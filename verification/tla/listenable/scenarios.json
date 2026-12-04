@@ -1,0 +1,76 @@
+{
+  "module": "Listenable.tla",
+  "source": [
+    "packages/fp_listenable/lib/src/batch_scope.dart",
+    "packages/fp_listenable/lib/src/batch_value_notifier.dart",
+    "packages/fp_listenable/lib/src/derived_node.dart"
+  ],
+  "scenarios": [
+    {
+      "name": "ListenableConforming",
+      "expect": "pass"
+    },
+    {
+      "name": "ListenableAbortConforming",
+      "expect": "pass"
+    },
+    {
+      "name": "ListenableProgress",
+      "expect": "pass"
+    },
+    {
+      "name": "ListenableWitnessMidFlushPull",
+      "expect": {
+        "invariant": "WitnessMidFlushPull"
+      }
+    },
+    {
+      "name": "ListenableWitnessNextWave",
+      "expect": {
+        "invariant": "WitnessNextWave"
+      }
+    },
+    {
+      "name": "ListenableWitnessDetachedMultiHop",
+      "expect": {
+        "invariant": "WitnessDetachedMultiHop"
+      }
+    },
+    {
+      "name": "ListenableNegNoRankOrder",
+      "expect": {
+        "invariant": "NoGlitch"
+      }
+    },
+    {
+      "name": "ListenableNegNoDetach",
+      "expect": {
+        "invariant": "NoDetachedSubscriptions"
+      }
+    },
+    {
+      "name": "ListenableNegDirectParentOnly",
+      "expect": {
+        "invariant": "DetachedReadFresh"
+      }
+    },
+    {
+      "name": "ListenableNegFlushInPlace",
+      "expect": {
+        "invariant": "AtMostOncePerWave"
+      }
+    },
+    {
+      "name": "ListenableNegDirtyQueueOnAbort",
+      "expect": {
+        "invariant": "SchedulerCleanWhenIdle"
+      }
+    },
+    {
+      "name": "ListenableNegNoPromoteNextWave",
+      "expect": {
+        "temporal": "FlushCompletes"
+      }
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+name: fp_listenable
+description: "Algebraic ValueListenable composition for Flutter: pure derived expressions, automatic ref-counted lifecycle, memoization, and glitch-free atomic batching."
+version: 0.1.0
+repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_listenable
+issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+topics:
+  - listenable
+  - flutter
+  - reactive
+  - functional
+
+environment:
+  sdk: ^3.10.0
+  flutter: '>=3.38.1'
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  kiri_check: ^1.4.0
+  lints: ^6.0.0
