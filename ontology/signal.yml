@@ -200,16 +200,24 @@ nodes:
     term: Bridge
     identifiers: [bridge]
     definition: >-
-      An adapter between a signal and a Flutter `ValueListenable`, in either direction: `asValueListenable`
-      and `asSignal`.
+      An adapter between a signal and an external observable, in either direction: `asValueListenable` and
+      `asSignal` for a Flutter `ValueListenable`. `SignalBridge` denotes an adapter that wraps an external
+      source as a signal; all covariant adapters of one source share one source identity.
     domain: signal
     bindings:
       - type: spec
         path: specs/runtime/listenable/spec.md
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/signal.dart
+        symbol: SignalBridge
       - type: file
         path: packages/fp_listenable/lib/src/bridge.dart
     evidence:
       - specs/runtime/listenable/spec.md
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/signal.dart
       - packages/fp_listenable/lib/src/bridge.dart
   batch_value_notifier:
     kind: concept

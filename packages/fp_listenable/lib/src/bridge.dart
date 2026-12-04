@@ -51,13 +51,23 @@ abstract final class ListenableBatch {
       SignalBatch.schedule(notifiable);
 }
 
-final Expando<_SignalAsValueListenable<Object?>> _asValueListenableCache =
-    Expando<_SignalAsValueListenable<Object?>>(
-      'fp_listenable.asValueListenable',
-    );
+/// Bridge views of one [Signal], one for each requested type argument.
+final Expando<Map<Type, _SignalAsValueListenable<Object?>>>
+_asValueListenableCache = Expando<Map<Type, _SignalAsValueListenable<Object?>>>(
+  'fp_listenable.asValueListenable',
+);
 
-final Expando<_ValueListenableSignalAdapter<Object?>> _asSignalCache =
-    Expando<_ValueListenableSignalAdapter<Object?>>('fp_listenable.asSignal');
+/// Bridge views of one [ValueListenable], one for each requested type
+/// argument.
+final Expando<Map<Type, _ValueListenableSignalAdapter<Object?>>>
+_asSignalCache = Expando<Map<Type, _ValueListenableSignalAdapter<Object?>>>(
+  'fp_listenable.asSignal',
+);
+
+/// Opaque identity that all [asSignal] views of one [ValueListenable] share.
+final Expando<Object> _sourceIdentityCache = Expando<Object>(
+  'fp_listenable.sourceIdentity',
+);
 
 /// Bridges any pure-Dart [Signal] to Flutter [ValueListenable].
 extension SignalValueListenableBridge<T> on Signal<T> {
@@ -65,20 +75,32 @@ extension SignalValueListenableBridge<T> on Signal<T> {
   ///
   /// Returns `this` directly when already a [ValueListenable], unwraps a
   /// bridged external [ValueListenable], or returns a cached read-only
-  /// [ValueListenable] forwarding to `this`.
+  /// [ValueListenable] forwarding to `this`. A call at a supertype argument
+  /// reuses a cached view of a subtype argument, and a new view never
+  /// replaces the cached view of another type argument.
   ValueListenable<T> asValueListenable() {
     if (this is ValueListenable<T>) {
       return this as ValueListenable<T>;
     }
-    if (this is _ValueListenableSignalAdapter<T>) {
-      return (this as _ValueListenableSignalAdapter<T>)._source;
+    if (this is _ValueListenableSignalAdapter<Object?>) {
+      final source = (this as _ValueListenableSignalAdapter<Object?>)._source;
+      if (source is ValueListenable<T>) {
+        return source;
+      }
     }
-    final existing = _asValueListenableCache[this];
-    if (existing is ValueListenable<T>) {
-      return existing as ValueListenable<T>;
+    final byType = _asValueListenableCache[this] ??=
+        <Type, _SignalAsValueListenable<Object?>>{};
+    final exact = byType[T];
+    if (exact != null) {
+      return exact as ValueListenable<T>;
+    }
+    for (final candidate in byType.values) {
+      if (candidate is ValueListenable<T>) {
+        return candidate as ValueListenable<T>;
+      }
     }
     final wrapped = _SignalAsValueListenable<T>(this);
-    _asValueListenableCache[this] = wrapped;
+    byType[T] = wrapped;
     return wrapped;
   }
 }
@@ -90,20 +112,33 @@ extension ValueListenableSignalBridge<T> on ValueListenable<T> {
   /// Returns `this` directly when already a [Signal], unwraps an
   /// [asValueListenable] wrapper cleanly without adding an extra listener hop,
   /// or returns a cached identity-stable [Signal] adapter for plain external
-  /// Flutter listenables.
+  /// Flutter listenables. A call at a supertype argument reuses a cached
+  /// adapter of a subtype argument, and a new adapter never replaces the
+  /// cached adapter of another type argument. All adapters of one listenable
+  /// share one [SignalBridge.sourceIdentity].
   Signal<T> asSignal() {
     if (this is Signal<T>) {
       return this as Signal<T>;
     }
-    if (this is _SignalAsValueListenable<T>) {
-      return (this as _SignalAsValueListenable<T>)._signal;
+    if (this is _SignalAsValueListenable<Object?>) {
+      final signal = (this as _SignalAsValueListenable<Object?>)._signal;
+      if (signal is Signal<T>) {
+        return signal;
+      }
     }
-    final existing = _asSignalCache[this];
-    if (existing is Signal<T>) {
-      return existing as Signal<T>;
+    final byType = _asSignalCache[this] ??=
+        <Type, _ValueListenableSignalAdapter<Object?>>{};
+    final exact = byType[T];
+    if (exact != null) {
+      return exact as Signal<T>;
+    }
+    for (final candidate in byType.values) {
+      if (candidate is Signal<T>) {
+        return candidate as Signal<T>;
+      }
     }
     final adapter = _ValueListenableSignalAdapter<T>(this);
-    _asSignalCache[this] = adapter;
+    byType[T] = adapter;
     return adapter;
   }
 }
@@ -131,10 +166,23 @@ final class _SignalAsValueListenable<T> implements ValueListenable<T> {
 }
 
 /// Pure-Dart [Signal] adapter over a plain external Flutter [ValueListenable].
-final class _ValueListenableSignalAdapter<T> implements Signal<T> {
-  _ValueListenableSignalAdapter(this._source);
+///
+/// Implements [SignalBridge], so the covariant adapters of one listenable
+/// share one scheduler node and label the listenable type in graph shapes.
+/// The [sourceIdentity] is an opaque object, so a consumer cannot reach a
+/// writable source through it.
+final class _ValueListenableSignalAdapter<T> implements SignalBridge<T> {
+  _ValueListenableSignalAdapter(this._source)
+    : _sourceIdentity = _sourceIdentityCache[_source] ??= Object();
 
   final ValueListenable<T> _source;
+  final Object _sourceIdentity;
+
+  @override
+  Object get sourceIdentity => _sourceIdentity;
+
+  @override
+  String? get debugLabel => '${_source.runtimeType}';
 
   @override
   T get value => _source.value;

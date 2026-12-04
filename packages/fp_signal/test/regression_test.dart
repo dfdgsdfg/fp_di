@@ -48,6 +48,49 @@ final class _Secret {
   String toString() => throw StateError('toString must not run');
 }
 
+/// Plain external observable that counts its listeners.
+final class _CountingObservable {
+  _CountingObservable(this._value);
+
+  int _value;
+  final List<SignalListener> _listeners = <SignalListener>[];
+
+  int get listenerCount => _listeners.length;
+
+  int get value => _value;
+
+  set value(int next) {
+    _value = next;
+    for (final listener in List<SignalListener>.of(_listeners)) {
+      listener();
+    }
+  }
+}
+
+/// Covariant [SignalBridge] view of one [_CountingObservable].
+final class _Bridge<T> implements SignalBridge<T> {
+  _Bridge(this._observable, this.sourceIdentity, {this.debugLabel});
+
+  final _CountingObservable _observable;
+
+  @override
+  final Object sourceIdentity;
+
+  @override
+  final String? debugLabel;
+
+  @override
+  T get value => _observable.value as T;
+
+  @override
+  void addListener(SignalListener listener) =>
+      _observable._listeners.add(listener);
+
+  @override
+  void removeListener(SignalListener listener) =>
+      _observable._listeners.remove(listener);
+}
+
 /// Custom rank-0 source that records commit and notify events in [log].
 final class _LoggingSource implements BatchSignalNotifiable<int> {
   _LoggingSource(this.name, this._committed, this.log);
@@ -554,6 +597,70 @@ void main() {
 
       final labelled = Signals.constant(_Secret(), debugLabel: 'secret');
       expect(SignalGraphShape.of(labelled).root.label, 'secret');
+    });
+
+    test('an unlabelled readOnly view labels the type of its signal', () {
+      final s = MutableSignal<int>(1);
+      final shape = SignalGraphShape.of(s.readOnly.map((int x) => x + 1));
+      expect(shape.root.inputs.single.label, 'MutableSignal<int>.readOnly');
+
+      final labelled = MutableSignal<int>(1, debugLabel: 'counter');
+      final labelledShape = SignalGraphShape.of(labelled.readOnly);
+      expect(labelledShape.root.label, 'counter');
+      s.dispose();
+      labelled.dispose();
+    });
+
+    test('a bridge labels its debugLabel or its type', () {
+      final observable = _CountingObservable(1);
+      final identity = Object();
+      final labelled = _Bridge<int>(observable, identity, debugLabel: 'ext');
+      expect(SignalGraphShape.of(labelled).root.label, 'ext');
+      final unlabelled = _Bridge<int>(observable, identity);
+      expect(SignalGraphShape.of(unlabelled).root.label, '_Bridge<int>');
+    });
+  });
+
+  group('V-T-RT-SG-004 bridge identity', () {
+    test('covariant bridges of one source share one rank-0 node', () {
+      final observable = _CountingObservable(1);
+      final identity = Object();
+      final asObj = _Bridge<Object?>(observable, identity);
+      final asInt = _Bridge<int>(observable, identity);
+
+      final left = asObj.map((Object? x) => x! as int);
+      final right = asInt.map((int x) => x * 10);
+      final diamond = (left, right).zip.mapN((int a, int b) => a + b);
+
+      final shape = SignalGraphShape.of(diamond);
+      expect(shape.hasDiamond, isTrue);
+      expect(shape.sources, hasLength(1));
+      expect(identical(shape.sources.single, asObj), isTrue);
+      // The source, two maps, the zip, and the mapN.
+      expect(shape.nodeCount, 5);
+
+      final seen = <int>[];
+      void onDiamond() => seen.add(diamond.value);
+      diamond.addListener(onDiamond);
+      expect(observable.listenerCount, 1);
+
+      observable.value = 2;
+      expect(seen, <int>[22]);
+      SignalBatch.run(() => observable.value = 3);
+      expect(seen, <int>[22, 33]);
+
+      diamond.removeListener(onDiamond);
+      expect(observable.listenerCount, 0);
+    });
+
+    test('bridges with distinct identities stay distinct sources', () {
+      final observable = _CountingObservable(1);
+      final a = _Bridge<int>(observable, Object());
+      final b = _Bridge<int>(observable, Object());
+      final sum = (a, b).zip.mapN((int x, int y) => x + y);
+      final shape = SignalGraphShape.of(sum);
+      expect(shape.hasDiamond, isFalse);
+      expect(shape.sources, hasLength(2));
     });
   });
 }

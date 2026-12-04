@@ -1,8 +1,28 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 import 'package:fp_listenable/tooling.dart';
 import 'package:fp_signal/fp_signal.dart';
+import 'package:fp_signal/tooling.dart';
+
+final class _CountingNotifier<T> extends ValueNotifier<T> {
+  _CountingNotifier(super.value);
+
+  int listenerCount = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    listenerCount++;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    listenerCount--;
+    super.removeListener(listener);
+  }
+}
 
 void main() {
   group('Signal <-> ValueListenable adapter bridge', () {
@@ -156,5 +176,109 @@ void main() {
         signal.dispose();
       },
     );
+  });
+  group('V-T-RT-VL-004 covariant bridge views', () {
+    test('asSignal at Object? then int keeps both cached views', () {
+      final vn = ValueNotifier<int>(1);
+      final ValueListenable<Object?> objView = vn;
+      final asObj = objView.asSignal();
+      final asInt = vn.asSignal();
+      expect(identical(asObj, asInt), isFalse);
+      expect(identical(objView.asSignal(), asObj), isTrue);
+      expect(identical(vn.asSignal(), asInt), isTrue);
+      vn.dispose();
+    });
+
+    test('asSignal at int then Object? reuses the int view', () {
+      final vn = ValueNotifier<int>(1);
+      final ValueListenable<Object?> objView = vn;
+      final asInt = vn.asSignal();
+      final asObj = objView.asSignal();
+      expect(identical(asObj, asInt), isTrue);
+      expect(identical(vn.asSignal(), asInt), isTrue);
+      vn.dispose();
+    });
+
+    test('asSignal at num then int keeps both cached views', () {
+      final vn = ValueNotifier<int>(1);
+      final ValueListenable<num> numView = vn;
+      final asNum = numView.asSignal();
+      final asInt = vn.asSignal();
+      expect(identical(asNum, asInt), isFalse);
+      expect(identical(numView.asSignal(), asNum), isTrue);
+      expect(identical(vn.asSignal(), asInt), isTrue);
+      vn.dispose();
+    });
+
+    test('covariant views of one notifier share one backing source', () {
+      final vn = _CountingNotifier<int>(1);
+      final ValueListenable<Object?> objView = vn;
+      final asObj = objView.asSignal();
+      final asInt = vn.asSignal();
+      expect(identical(asObj, asInt), isFalse);
+
+      final identity = (asInt as SignalBridge<int>).sourceIdentity;
+      expect(identity, isNot(isA<ValueListenable<Object?>>()));
+      expect(
+        identical((asObj as SignalBridge<Object?>).sourceIdentity, identity),
+        isTrue,
+      );
+
+      final left = asObj.map((Object? x) => x! as int);
+      final right = asInt.map((int x) => x + 1);
+      final diamond = (left, right).zip.mapN((int a, int b) => a + b);
+
+      final shape = ValueGraphShape.of(diamond.asValueListenable());
+      expect(shape.hasDiamond, isTrue);
+      expect(shape.sources, hasLength(1));
+      expect(identical(shape.sources.single, vn), isTrue);
+      // The source, two maps, the zip, and the mapN.
+      expect(shape.nodeCount, 5);
+      final signalShape = SignalGraphShape.of(diamond);
+      expect(signalShape.hasDiamond, isTrue);
+      expect(signalShape.sources, hasLength(1));
+      expect(signalShape.nodeCount, 5);
+
+      final seen = <int>[];
+      void onDiamond() => seen.add(diamond.value);
+      diamond.addListener(onDiamond);
+      expect(vn.listenerCount, 1);
+
+      vn.value = 2;
+      expect(seen, <int>[5]);
+      vn.value = 3;
+      expect(seen, <int>[5, 7]);
+
+      diamond.removeListener(onDiamond);
+      expect(vn.listenerCount, 0);
+      vn.dispose();
+    });
+
+    test('asValueListenable at Object? reuses the cached int view', () {
+      final sig = MutableSignal<int>(1);
+      final Signal<Object?> objView = sig;
+      final asInt = sig.asValueListenable();
+      expect(asInt, isA<ValueListenable<int>>());
+
+      expect(identical(objView.asValueListenable(), asInt), isTrue);
+      expect(identical(sig.asValueListenable(), asInt), isTrue);
+
+      ValueGraphShape.of(sig.asValueListenable());
+      expect(identical(sig.asValueListenable(), asInt), isTrue);
+      sig.dispose();
+    });
+
+    test('asValueListenable at Object? then int keeps both cached views', () {
+      final sig = MutableSignal<int>(1);
+      final Signal<Object?> objView = sig;
+      final asObj = objView.asValueListenable();
+      final asInt = sig.asValueListenable();
+      expect(asInt, isA<ValueListenable<int>>());
+      expect(identical(objView.asValueListenable(), asObj), isTrue);
+      expect(identical(sig.asValueListenable(), asInt), isTrue);
+      expect(identical(asInt.asSignal(), sig), isTrue);
+      expect(identical(asObj.asSignal(), sig), isTrue);
+      sig.dispose();
+    });
   });
 }

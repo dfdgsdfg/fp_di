@@ -358,11 +358,14 @@ final class _ExternalSignalAdapter {
   static final Expando<_ExternalSignalAdapter> _adapters =
       Expando<_ExternalSignalAdapter>('fp_signal.external');
 
+  /// Returns the shared adapter of the backing identity of [source], so the
+  /// covariant [SignalBridge] views of one external source share one node.
   static _ExternalSignalAdapter of(Signal<Object?> source) {
-    var adapter = _adapters[source];
+    final identity = _backingIdentity(source);
+    var adapter = _adapters[identity];
     if (adapter == null) {
       adapter = _ExternalSignalAdapter._(source);
-      _adapters[source] = adapter;
+      _adapters[identity] = adapter;
     }
     return adapter;
   }

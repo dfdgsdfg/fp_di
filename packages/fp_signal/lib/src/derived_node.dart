@@ -6,6 +6,9 @@ Object _backingIdentity(Signal<Object?> node) {
   if (node is ReadOnlySignal<Object?>) {
     return node._source;
   }
+  if (node is SignalBridge<Object?>) {
+    return node.sourceIdentity;
+  }
   return node;
 }
 

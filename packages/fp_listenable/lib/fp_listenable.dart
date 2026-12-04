@@ -9,6 +9,7 @@ export 'package:fp_signal/fp_signal.dart'
         ReadOnlySignal,
         Signal,
         SignalBatch,
+        SignalBridge,
         SignalEquals,
         SignalListener;
 
