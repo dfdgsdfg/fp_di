@@ -10,6 +10,39 @@ final class _ListenerError implements Exception {
   const _ListenerError();
 }
 
+/// External [Signal] whose first [addListener] call throws.
+final class _FlakyExternal implements Signal<int> {
+  _FlakyExternal(this._value);
+
+  int _value;
+  bool failNextAdd = true;
+  final List<SignalListener> _listeners = <SignalListener>[];
+
+  int get listenerCount => _listeners.length;
+
+  @override
+  int get value => _value;
+
+  set value(int next) {
+    _value = next;
+    for (final listener in List<SignalListener>.of(_listeners)) {
+      listener();
+    }
+  }
+
+  @override
+  void addListener(SignalListener listener) {
+    if (failNextAdd) {
+      failNextAdd = false;
+      throw StateError('subscribe failed');
+    }
+    _listeners.add(listener);
+  }
+
+  @override
+  void removeListener(SignalListener listener) => _listeners.remove(listener);
+}
+
 final class _Secret {
   @override
   String toString() => throw StateError('toString must not run');
@@ -376,6 +409,31 @@ void main() {
       expect(base2.hasListeners, isFalse);
       base1.dispose();
       base2.dispose();
+    });
+
+    test('a failed external subscribe rolls back and a retry notifies', () {
+      final base = MutableSignal<int>(1);
+      final external = _FlakyExternal(10);
+      final sum = (base, external).zip.mapN((int a, int b) => a + b);
+      var fires = 0;
+      void onSum() => fires++;
+
+      expect(() => sum.addListener(onSum), throwsStateError);
+      expect(base.hasListeners, isFalse);
+      expect(external.listenerCount, 0);
+
+      sum.addListener(onSum);
+      expect(external.listenerCount, 1);
+      expect(sum.value, 11);
+
+      external.value = 20;
+      expect(fires, 1);
+      expect(sum.value, 21);
+
+      sum.removeListener(onSum);
+      expect(external.listenerCount, 0);
+      expect(base.hasListeners, isFalse);
+      base.dispose();
     });
 
     test('a failed attach of the node itself rolls back every parent', () {

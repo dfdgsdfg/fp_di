@@ -52,8 +52,10 @@ abstract final class SignalBatch {
   /// them.
   ///
   /// [fn] must be synchronous. A callback that returns a [Future] throws an
-  /// [ArgumentError]. When that batch is the outermost one, the scheduler
-  /// discards its staged writes instead of committing them.
+  /// [ArgumentError]. When that batch is the outermost one and no flush is
+  /// running, the scheduler discards its staged writes instead of committing
+  /// them. A batch that a listener starts during a flush has already queued
+  /// its writes for the next wave, and those writes still commit.
   ///
   /// When [fn] throws, its error propagates even if a listener also throws
   /// during the flush.
@@ -376,7 +378,13 @@ final class _ExternalSignalAdapter {
     final wasEmpty = _dependents.isEmpty;
     _dependents.add(dependent);
     if (wasEmpty) {
-      _source.addListener(_onSourceChanged);
+      try {
+        _source.addListener(_onSourceChanged);
+      } catch (_) {
+        // Leave no dependent behind, so a retry subscribes the source again.
+        _dependents.remove(dependent);
+        rethrow;
+      }
     }
   }
 
