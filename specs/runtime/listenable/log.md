@@ -37,3 +37,25 @@ Append accepted decisions only. Newest at the bottom.
   batch staging cleanly via `BatchValueNotifiable`, prevents accidental cast
   back to writable state or inspection leakage via `BatchValueNotifier.readOnly`,
   and shares `fp_di`'s algebraic law, namespace, and static shape conventions.
+
+## [2026-12-04] decision | Split pure-Dart fp_signal core from Flutter fp_listenable adapter
+
+- Context: Dart provides `Iterable<T>` (sync pull), `Future<T>`, and `Stream<T>`,
+  leaving synchronous time-varying values (`Time -> T`) coupled to Flutter's
+  `ValueListenable<T>` when all batching and DAG logic lives directly inside
+  `fp_listenable`. Because `ValueListenable<T>` matches `value`, `addListener`,
+  and `removeListener` signatures trivially with a pure-Dart `Signal<T>` interface,
+  pure-Dart layers can own the engine while `fp_listenable` bridges Flutter types.
+- Decision: extract the pure-Dart synchronous time-axis core (`Signal<T>`,
+  `SignalBatch`, `BatchSignalNotifiable<T>`, `MutableSignal<T>`, `base` combinator
+  classes, extensions, and `SignalGraphShape`) into `specs/runtime/signal/`
+  (`fp_signal`), and redefine `fp_listenable` as the thin Flutter adapter
+  subclassing `*Signal` into `*ValueListenable` / `BatchValueNotifier`, delegating
+  `ListenableBatch` to `SignalBatch`, exposing bidirectional `asValueListenable()`
+  and `asSignal()` bridges, and wrapping `SignalGraphShape` in `ValueGraphShape`.
+- Consequences: mirrors `fp_di` / `fp_di_flutter` package symmetry across the
+  workspace, removes duplicated push-pull scheduling logic, enables pure-Dart
+  domain signals and unified `SignalBatch` transactions, and introduces a tracked
+  implementation gap (`G-RT-VL-001`) until `packages/fp_signal` lands and
+  `packages/fp_listenable` migrates onto it.
+- Supersedes: standalone Flutter-only engine boundary in the 2026-12-04 decision above.

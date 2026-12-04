@@ -346,3 +346,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: `observation_words` lists `inspector`, with the meaning that the DevTools topic gives it: the service extensions and events that a debug build serves to DevTools.
 - Consequences: The vocabulary check accepts `debugInspector`. The inspector still adds no node to `workspace.yml`.
 - References: [vocabulary.yml](vocabulary.yml), [DevTools log](../specs/tooling/devtools/log.md).
+
+## [2026-12-04] decision | Allow the words signal and signals for the synchronous time-axis Signal concept
+
+- Context: The `cancellation_token` concept listed `signal` and `signals` in `avoid`, so that lifecycle prose names the `CancellationToken` of a failure region a cancellation token. The workspace now specifies the pure-Dart synchronous time-axis package (`fp_signal`, `Signal<T>`) in `specs/runtime/signal/`, and the prose scan reported each use of `signal` and `signals`. The ontology rule keeps `avoid` for a word with one sense, because a word with another domain sense in `avoid` makes the prose scan flag its other uses.
+- Decision: The `cancellation_token` concept no longer lists `signal` and `signals` in `avoid`. Lifecycle prose still names the `CancellationToken` of a failure region a cancellation token.
+- Consequences: The signal and listenable specs can name `Signal<T>` and signals directly. The prose scan no longer reports a use of `signal` as a synonym of cancellation token in lifecycle docs, so review catches that use.
+- References: [lifecycle.yml](lifecycle.yml), [documentation_ontology.rules.md](../agents/rules/documentation_ontology.rules.md), [signal spec](../specs/runtime/signal/spec.md).

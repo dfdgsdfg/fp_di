@@ -1,33 +1,32 @@
 ---
 type: requirement
 title: "Algebraic ValueListenable Composition — Requirements"
-description: "Pure algebraic composition, safe memoization, automatic lifecycle, and glitch-free propagation for Flutter ValueListenable."
+description: "Flutter ValueListenable adapter over pure-Dart Signal composition, safe memoization, automatic lifecycle, and glitch-free propagation."
 tags: [runtime, listenable, algebra, flutter]
 id_prefix: "RT-VL"
 ---
 
 # Algebraic ValueListenable Composition — Requirements
 
-[Design](spec.md) · [Decision log](log.md)
+[Design](spec.md) · [Decision log](log.md) · [Known gaps](gap.md)
 
 ## Problem Statement
 
 Manual listener wiring and ad-hoc derived wrappers leak upstream subscriptions when disposal is missed.
 They also recompute uncached derivations on repeated reads or unrelated updates and suffer diamond glitches when multiple derived paths recombine.
 
-Synchronous observable values **MUST** support pure algebraic composition as first-class values with safe memoization, automatic attach/detach lifecycle management, and glitch-free batched propagation.
+Flutter `ValueListenable<T>` **MUST** adapt the pure-Dart synchronous time-axis core in [Signal algebra](../signal/requirements.md) as first-class algebraic expressions with zero duplicated propagation logic, shared atomic batching (`ListenableBatch` -> `SignalBatch`), bidirectional `Signal<T>` bridging, automatic attach/detach lifecycle management, and widget selection.
 
 ## Scope
 
-- Pure algebraic composition of synchronous observable values: constant unit, functor transformation, multi-input tuple product (arity 2 through 8), record-spread mapping, and equality deduplication.
-- Read-only concrete derived types and built-in mutable source notifiers that expose a non-writable native read-only view.
-- An extensible batch-participant contract allowing external host observables to customize staging and flush behavior within shared atomic batches.
-- Automatic reference-counted upstream attach/detach lifecycle with zero subscriptions allocated before first observation.
-- Version-aware memoization across both attached and detached reads.
-- Topological push-pull propagation with diamond glitch-freedom and exception-safe atomic batching across multiple sources.
-- Transparent adaptation of plain external synchronous observables, including shared-root diamond deduplication.
-- Static dependency-graph shape inspection without activating listeners.
-- Declarative widget-injected view observation and property-tested algebraic law verification.
+- Flutter `ValueListenable<T>` adapter layer extending the pure-Dart `fp_signal` core: derived `*ValueListenable` combinators inheriting `fp_signal` base classes and `BatchValueNotifier<T>` extending `MutableSignal<T>` while implementing `ValueNotifier<T>` and `BatchValueNotifiable<T>`.
+- Pure algebraic composition over `ValueListenable<T>`: constant unit, functor transformation, multi-input tuple product (arity 2 through 8), record-spread mapping, and equality deduplication.
+- Built-in `BatchValueNotifier<T>` exposing a non-writable native `ValueListenable<T>` `readOnly` view that also implements `Signal<T>`.
+- An extensible batch-participant contract (`BatchValueNotifiable<T>`) extending `BatchSignalNotifiable<T>` and delegating `ListenableBatch.run` / `ListenableBatch.schedule` to `SignalBatch` so pure-Dart signals and Flutter listenables share one atomic batch coordinator.
+- Bidirectional zero-duplication bridges between `Signal<T>` and `ValueListenable<T>` (`asValueListenable()` and `asSignal()`) preserving identity, `readOnly` encapsulation, and shared-root diamond deduplication.
+- Inherited reference-counted attach/detach lifecycle, version-aware memoization, and topological diamond glitch-freedom from [Signal algebra](../signal/requirements.md), plus transparent `asSignal()` adaptation of plain external Flutter `ValueListenable<T>` sources.
+- Static dependency-graph shape inspection (`ValueGraphShape`) over `SignalGraphShape` without activating listeners or unwrapping `readOnly` views.
+- Declarative widget-injected view observation (`ValueListenableSelector` and `ValueListenableBuilder`) and property-tested algebraic law verification.
 
 ## Out of Scope
 
@@ -38,8 +37,8 @@ Synchronous observable values **MUST** support pure algebraic composition as fir
 
 ## User Stories
 
-- <a id="r-us-rt-vl-001"></a>**R-US-RT-VL-001** — As a Flutter developer, I want to compose synchronous observable values using algebraic operators and read-only derived types, so that derived state behaves like pure reusable values matching `fp_di`.
-- <a id="r-us-rt-vl-002"></a>**R-US-RT-VL-002** — As a Flutter developer, I want derived values to memoize safely, avoid diamond glitches, and manage upstream subscriptions automatically, so that UI rebuilds stay minimal and forgotten disposals cannot leak memory.
+- <a id="r-us-rt-vl-001"></a>**R-US-RT-VL-001** — As a Flutter developer, I want to compose `ValueListenable<T>` values and pure-Dart `Signal<T>` sources using shared algebraic operators and read-only derived types, so that UI state adapts pure domain signals cleanly matching `fp_di`.
+- <a id="r-us-rt-vl-002"></a>**R-US-RT-VL-002** — As a Flutter developer, I want derived `ValueListenable` expressions to share `fp_signal`'s memoization, diamond glitch-freedom, unified batching, and automatic subscription cleanup, so that UI rebuilds stay minimal and forgotten disposals cannot leak memory.
 - <a id="r-us-rt-vl-003"></a>**R-US-RT-VL-003** — As an infrastructure maintainer, I want to inspect static dependency shapes without running listeners and verify algebraic laws via property tests, so that derived graphs stay predictable and diagnosable.
 
 ## Use Cases
@@ -48,7 +47,7 @@ Synchronous observable values **MUST** support pure algebraic composition as fir
   - Actor: library consumer
   - Trigger: constructing or combining derived observable expressions
   - Main flow:
-    - Building or combining derived expressions **MUST NOT** allocate upstream subscriptions or invoke transform functions eagerly.
+    - Building or combining derived expressions **MUST NOT** allocate upstream subscriptions or invoke transform functions eagerly, and calling `asValueListenable()` or `asSignal()` on compatible or already-bridged instances **MUST** return cached views or unwrap direct bridges cleanly without extra notification hops.
     - For pure, referentially transparent transforms, composition **MUST** satisfy functor identity, functor composition, product associativity, unit elimination, and idempotent equality deduplication.
   - Alternative flows:
     - Reordering inputs through product combinators **MUST** preserve element order in the resulting tuple or spread transform.
@@ -90,7 +89,8 @@ Synchronous observable values **MUST** support pure algebraic composition as fir
     - Batched writes across built-in source notifiers and custom batch-participant observables **MUST** commit rank-0 sources before flushing each active derived node and listener at most once.
     - Reading an attached derived node during an active flush when an upstream version has advanced **MUST** return a freshly evaluated value, re-entrant writes **MUST** enqueue for the next flush wave, and a nested batch inside an active flush **MUST** hold its writes until that inner batch ends before merging them into the outer scheduler's next flush wave.
     - External host observables **MAY** implement the public batch-participant contract to customize staging, coalescing, and flush behavior while participating natively in atomic batches, version-stamped memoization, and diamond glitch-freedom.
-    - Plain external synchronous observables **MUST** be adapted transparently and deduplicated by instance identity so diamonds over external sources are also glitch-free.
+    - Plain external synchronous Flutter observables **MUST** adapt transparently via `asSignal()` and deduplicate by instance identity so diamonds over external `ValueListenable` sources are also glitch-free.
+    - Cross-package compositions mixing pure-Dart `Signal<T>` sources and Flutter `ValueListenable<T>` nodes **MUST** share a single atomic batch coordinator (`ListenableBatch` -> `SignalBatch`) so `ListenableBatch.run` and `SignalBatch.run` coalesce updates atomically without torn intermediate snapshots.
   - Alternative flows:
     - If an exception is thrown inside a nested or outermost batch, batch depth **MUST** still restore cleanly and pending updates **MUST** flush once.
     - If an exception is thrown during a flush or consecutive re-entrant flush waves exceed the bounded wave limit, the scheduler **MUST** raise an error on cycle exhaustion and reset flush state and pending queues cleanly so subsequent updates recover.
@@ -102,7 +102,7 @@ Synchronous observable values **MUST** support pure algebraic composition as fir
   - Trigger: inspecting a derived expression's static structure
   - Main flow:
     - Every derived expression **MUST** expose its immutable upstream structure so tooling can compute root sources, graph depth, node count, diamond presence, and structured graph exports.
-    - Root source inspection **MUST** preserve read-only view encapsulation and **MUST NOT** unwrap read-only views into writable source notifiers; when both a writable notifier and its read-only view appear in the same graph, static counts and exports **MUST** treat them as one underlying source node.
+    - Root source inspection **MUST** preserve read-only view encapsulation and **MUST NOT** unwrap read-only views into writable source notifiers; when both a writable notifier and its read-only view (or a bridged `Signal<T>` view) appear in the same graph, static counts and exports **MUST** treat them as one underlying source node.
   - Alternative flows:
     - Cyclic constructions **MUST** be unrepresentable by immutable construction or rejected cleanly by shape inspection.
   - Postconditions:
@@ -122,11 +122,11 @@ Synchronous observable values **MUST** support pure algebraic composition as fir
 ## Verification
 
 - <a id="v-t-rt-vl-001"></a>**V-T-RT-VL-001** `[test]` Given generated observable DAGs (arity 2 through 8) and random write sequences, when algebraic law checks run, then functor identity, functor composition, product associativity, unit elimination, and idempotent deduplication hold across all generated histories. Covers: `R-US-RT-VL-001`, `R-UC-RT-VL-001`.
-- <a id="v-t-rt-vl-002"></a>**V-T-RT-VL-002** `[test]` Given derived graphs over built-in source notifiers (and their read-only views) plus external observables, when built, listened to, detached, re-attached, and disposed, then zero upstream listeners attach at construction, first listener cascades attach upward, last listener removal cascades detach to zero, re-attach succeeds, read-only views reject casts to writable or batch-participant types, and disposed notifiers ignore writes and late listener adds while keeping removals safe. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-002`.
+- <a id="v-t-rt-vl-002"></a>**V-T-RT-VL-002** `[test]` Given derived graphs over built-in source notifiers (and their `readOnly` views), bridged `Signal<T>` views, and external observables, when built, listened to, detached, re-attached, and disposed, then zero upstream listeners attach at construction, first listener cascades attach upward, last listener removal cascades detach to zero, re-attach succeeds, `readOnly` views reject casts to writable or batch-participant types (`MutableSignal`, `BatchValueNotifier`, `BatchSignalNotifiable`, `BatchValueNotifiable`), and disposed notifiers ignore writes and late listener adds while keeping removals safe. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-002`.
 - <a id="v-t-rt-vl-003"></a>**V-T-RT-VL-003** `[test]` Given attached and detached derived graphs (including multi-hop detached chains) with pure and throwing transforms plus custom equality predicates, when reads and writes repeat (including an initial-read transform throw), then cached values prevent duplicate evaluations, equal outputs retain prior instances and suppress notifications, unobserved writes skip custom equality, and transform exceptions leave prior caches intact or uninitialized for retry. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-003`.
-- <a id="v-t-rt-vl-004"></a>**V-T-RT-VL-004** `[test]` Given multi-branch diamond graphs over built-in notifiers, custom batch-participant implementations, and plain external observables plus nested atomic batches (including batch-time reads, transient write-and-revert sequences, mid-flush reads, re-entrant writes, nested re-entrant batches, mid-flush detachments, unbounded wave cycles, and thrown exceptions), when sources update, then staged values are readable inside the batch without poisoning detached caches, attached nodes keep committed snapshots until flush, rank-0 sources commit before derived recomputation, each active node evaluates and notifies at most once per wave, and batch/scheduler state recovers cleanly after exceptions or cycle errors. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-004`.
-- <a id="v-t-rt-vl-005"></a>**V-T-RT-VL-005** `[test]` Given composed observable graphs (including graphs combining a writable notifier and its read-only view) with side-effect counters on transforms and mock source listeners, when static shape inspection and exports execute, then roots, depth, node count, and diamond flags match (treating a notifier and its read-only view as one underlying node) while zero listeners attach, zero transforms execute, and read-only views stay encapsulated. Covers: `R-US-RT-VL-003`, `R-UC-RT-VL-005`.
-- <a id="v-t-rt-vl-006"></a>**V-T-RT-VL-006** `[test]` Given Flutter widgets wired via standard listenable builders and inline selector widgets over built-in source notifiers, read-only views, custom batch participants, and derived observables, when unrelated slices update, when the injected source swaps, when the selector updates on the same source, and when widgets unmount, then only matching slices rebuild, reused widgets immediately reflect the new selector, static child instances stay identical, and listeners detach synchronously on unmount. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-006`.
+- <a id="v-t-rt-vl-004"></a>**V-T-RT-VL-004** `[test]` Given multi-branch diamond graphs over built-in notifiers, custom batch-participant implementations, pure-Dart `Signal<T>` sources, and plain external `ValueListenable` sources plus nested atomic batches (`ListenableBatch.run` and `SignalBatch.run`, including batch-time reads, transient write-and-revert sequences, mid-flush reads, re-entrant writes, nested re-entrant batches, mid-flush detachments, unbounded wave cycles, and thrown exceptions), when sources update, then staged values are readable inside the batch without poisoning detached caches, attached nodes keep committed snapshots until flush, rank-0 sources commit before derived recomputation, each active node evaluates and notifies at most once per wave, and batch/scheduler state recovers cleanly after exceptions or cycle errors. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-004`.
+- <a id="v-t-rt-vl-005"></a>**V-T-RT-VL-005** `[test]` Given composed observable graphs (including graphs combining a writable notifier, its read-only view, and bridged `Signal<T>` views) with side-effect counters on transforms and mock source listeners, when static shape inspection and exports execute, then roots, depth, node count, and diamond flags match (treating a notifier and its views as one underlying node) while zero listeners attach, zero transforms execute, and read-only views stay encapsulated. Covers: `R-US-RT-VL-003`, `R-UC-RT-VL-005`.
+- <a id="v-t-rt-vl-006"></a>**V-T-RT-VL-006** `[test]` Given Flutter widgets wired via standard listenable builders and inline selector widgets over built-in source notifiers, read-only views, bridged pure-Dart `Signal<T>` views, custom batch participants, and derived observables, when unrelated slices update, when the injected source swaps, when the selector updates on the same source, and when widgets unmount, then only matching slices rebuild, reused widgets immediately reflect the new selector, static child instances stay identical, and listeners detach synchronously on unmount. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-006`.
 - <a id="v-t-rt-vl-007"></a>**V-T-RT-VL-007** `[test]` Given randomly generated derived DAGs over mixed writable, read-only, custom batch-participant, external, and constant sources with stateful command histories, when interleaved writes, nested coalescing batches, listener attach/detach, mid-flush pulls, re-entrant waves, source disposals, and static shape inspections execute, then every attached and detached read matches the pure reference model, evaluations and notifications occur at most once per wave, and unobserved listener counts stay zero. Covers: `R-US-RT-VL-001`, `R-US-RT-VL-002`, `R-UC-RT-VL-002`, `R-UC-RT-VL-003`, `R-UC-RT-VL-004`, `R-UC-RT-VL-005`.
-- <a id="v-t-rt-vl-008"></a>**V-T-RT-VL-008** `[test]` Given the bounded finite-state TLA+ model of the push-pull scheduler, attach/detach lifecycle, detached memoization, and flush exception cleanup, when TLC explores all conforming, progress, witness, and fault-injected scenarios, then every safety invariant and fair progress property holds while every witness triggers and every negative control violates its expected property. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-002`, `R-UC-RT-VL-003`, `R-UC-RT-VL-004`.
+- <a id="v-t-rt-vl-008"></a>**V-T-RT-VL-008** `[test]` Given the bounded finite-state TLA+ model of the shared push-pull scheduler, attach/detach lifecycle, detached memoization, and flush exception cleanup (shared with [V-T-RT-SG-007](../signal/requirements.md#v-t-rt-sg-007)), when TLC explores all conforming, progress, witness, and fault-injected scenarios, then every safety invariant and fair progress property holds while every witness triggers and every negative control violates its expected property. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-002`, `R-UC-RT-VL-003`, `R-UC-RT-VL-004`.
 - <a id="v-l-rt-vl-001"></a>**V-L-RT-VL-001** `[lint]` Given the spec topic and `fp_listenable` package, when strict spec validation, vocabulary checks, and static analysis run, then validation passes with zero warnings and `dart analyze` reports zero issues. Covers: `R-US-RT-VL-001`, `R-US-RT-VL-003`, `R-UC-RT-VL-005`.

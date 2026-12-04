@@ -367,7 +367,6 @@ nodes:
     kind: concept
     term: Cancellation token
     identifiers: [cancellation, cancel, canceled, token, controller, none]
-    avoid: [signal, signals]
     definition: >-
       The `CancellationToken` of one failure region: canceled when the work of that region must stop.
     domain: lifecycle

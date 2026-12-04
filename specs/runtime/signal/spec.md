@@ -1,0 +1,518 @@
+---
+type: spec
+title: "Algebraic Signal Composition — Design"
+description: "Pure-Dart fp_signal package design for synchronous time-axis composition, push-pull batching, and static DAG shape tooling."
+tags: [runtime, signal, algebra, dart]
+depends_on: ["specs/architecture/spec.md", "specs/verification/test/spec.md", "specs/verification/formal/spec.md"]
+---
+
+# Algebraic Signal Composition — Design
+
+[Requirements](requirements.md) · [Decision log](log.md)
+
+Architecture: [Project architecture](../../architecture/spec.md). Flutter binding sibling: [ValueListenable algebra](../listenable/spec.md).
+
+## Overview
+
+This topic specifies `fp_signal`, a pure-Dart package inside the `fp_di_workspace` monorepo satisfying [requirements.md](requirements.md).
+Dart provides synchronous pull sequences (`Iterable<T>`), single async computations (`Future<T>`), and async event streams (`Stream<T>`), whereas `Signal<T>` supplies the missing pure-Dart synchronous time-axis (`Time -> T`: synchronous `.value` lookup plus synchronous push invalidation) using method signatures compatible with Flutter's `ValueListenable<T>`.
+Following `fp_di` conventions (`Dependency`, `.map`, record `.zip` / `.mapN`, static `ShapeGraph`, property-tested laws), `fp_signal` models derived synchronous signals as pure immutable expressions backed by a rank-ordered two-phase push-pull scheduler.
+Derived classes and `MutableSignal<T>` use Dart `base class` modifiers so downstream platform adapters (such as `fp_listenable`) inherit the scheduler and ref-counted engine directly while implementing platform interfaces like `ValueListenable<T>` with zero engine duplication.
+
+## Conventions Shared with fp_di
+
+| Concept | `fp_di` (`Dependency`) | `fp_signal` (`Signal`) |
+|---|---|---|
+| **Core abstraction** | `Dependency<R>` (immutable recipe, carries output `<R>`) | `Signal<TOut>` (synchronous time-axis value + listeners, derived nodes inert until observed) |
+| **Type-first constructors** | `Dependency1<A, R>` .. `Dependency8` (`extends Dependency<R>`, named args) | `MapSignal<TIn, TOut>`, `DistinctSignal<T>`, `CombiningSignal2..8<..., TOut>` (`base class` implementing `Signal<TOut>`, named args) |
+| **Mutable / Extensible Source** | `Component<T>` / `Component.value` | `MutableSignal<T>` + `BatchSignalNotifiable<T>` protocol (`SignalBatch.run`, `SignalBatch.schedule`) |
+| **Unit / Constant** | `Dependency(create: () => x)` / `Component.value` | `ConstantSignal<T>` / `Signals.constant(x)` |
+| **Functor** | `dep.map(f)` | `signal.map(f, equals:, debugLabel:)` (shortcut for `MapSignal`) |
+| **Deduplication** | Explicit scope phase transitions | `signal.distinct(equals:, debugLabel:)` (shortcut for `DistinctSignal`) |
+| **Applicative product** | `(d1, d2).zip.mapN((a, b) => ...)` (2..8) | `(s1, s2).zip.mapN((a, b) => ...)` (2..8, shortcut for `CombiningSignal2..8`) |
+| **API boundary** | Functional chaining for algebra; named args for `Component` / `Module` / `Scope` | Functional chaining for `map` / `zip` / `mapN` / `distinct`; named args for `*Signal`, `MutableSignal` |
+| **Static graph tooling** | `package:fp_di/tooling.dart` `ShapeGraph.of(module)` (`toMermaid`, `toJsonObject`, `toJson`) | `package:fp_signal/tooling.dart` `SignalGraphShape.of(root)` (`sources`, `depth`, `nodeCount`, `hasDiamond`, `toMermaid`, `toJsonObject`, `toJson`) |
+| **Law verification** | `laws_test.dart` (`kiri_check` property tests) | Algebraic law and stateful property tests in pure Dart |
+
+## Context & Boundaries
+
+Package placement within `fp_di_workspace`:
+- `packages/fp_signal/` **MUST** depend only on the Dart SDK and **MUST NOT** depend on Flutter (`package:flutter/*`), `fp_di`, `fp_di_flutter`, or `fp_listenable`.
+- `fp_signal` **MUST NOT** inspect, reference, or branch on `ValueListenable` or any Flutter type; interoperability relies purely on structural signature alignment (`value`, `addListener`, `removeListener`) and library-controlled inheritance (`base class`).
+- `packages/fp_di/` **MAY** remain independent of `fp_signal`; pure-Dart domain hosts and `packages/fp_listenable/` compose over public `package:fp_signal/fp_signal.dart` and `package:fp_signal/tooling.dart` APIs.
+
+```mermaid
+flowchart LR
+    subgraph PureDart["package:fp_signal (Dart SDK only)"]
+        SignalIf["Signal<T> / ConstantSignal / SignalEquals"]
+        Source["MutableSignal / BatchSignalNotifiable / SignalBatch"]
+        Combinators["base class MapSignal / DistinctSignal / CombiningSignal2..8"]
+        Ext["SignalAlgebra (.map, .distinct) + Record .zip / .mapN"]
+        Scheduler["Two-phase Push-Pull Scheduler (rank 0 + rank 1..N DAG) + Expando"]
+        Tooling["package:fp_signal/tooling.dart (SignalGraphShape)"]
+    end
+
+    subgraph FlutterAdapter["package:fp_listenable (Optional Flutter Adapter)"]
+        VLSub["*ValueListenable extends *Signal implements ValueListenable"]
+        BVN["BatchValueNotifier extends MutableSignal implements ValueNotifier"]
+    end
+
+    subgraph Hosts["Pure-Dart Domain / CLI / Server / Test"]
+        DartHost["Domain State & Custom BatchSignalNotifiable"]
+        PlainExt["External Signal<T> Implementations"]
+    end
+
+    Source -->|scheduled in| Scheduler
+    Combinators -->|scheduled in| Scheduler
+    Ext -->|constructs| Combinators
+    Tooling -->|inspects without listening| Combinators
+    VLSub -->|inherits engine| Combinators
+    BVN -->|inherits staging & notify| Source
+    DartHost -->|implements| Source
+    PlainExt -->|adapted via Expando| Scheduler
+```
+
+## Provided Types and API
+
+All runtime API exports from `package:fp_signal/fp_signal.dart`. Static shape inspection exports from `package:fp_signal/tooling.dart`.
+
+### 1. Synchronous Time-Axis Protocol, Equality, and Constant Unit (`package:fp_signal/fp_signal.dart`)
+
+`SignalListener` (`void Function()`) deliberately matches Flutter's `VoidCallback`, and `Signal<T>` mirrors the three-member read/subscription shape of `ValueListenable<T>`, allowing downstream Flutter adapters to implement both `Signal<T>` and `ValueListenable<T>` cleanly on one object instance without stub forwarding.
+
+```dart
+/// Listener callback invoked synchronously when a [Signal] notifies dependents.
+typedef SignalListener = void Function();
+
+/// Custom equality predicate for filtering redundant updates.
+typedef SignalEquals<T> = bool Function(T previous, T next);
+
+/// Synchronous time-varying value (`Time -> T`) supporting direct lookup and
+/// push invalidation callbacks.
+abstract interface class Signal<T> {
+  /// Current value at the caller's observation point.
+  T get value;
+
+  /// Registers [listener] to be notified when the signal changes.
+  void addListener(SignalListener listener);
+
+  /// Unregisters a previously added [listener].
+  void removeListener(SignalListener listener);
+}
+
+/// Pure immutable constant signal (identity unit for algebraic laws).
+base class ConstantSignal<T> implements Signal<T> {
+  @override
+  final T value;
+  final String? debugLabel;
+
+  const ConstantSignal(this.value, {this.debugLabel});
+
+  @override
+  void addListener(SignalListener listener) {}
+
+  @override
+  void removeListener(SignalListener listener) {}
+}
+
+/// Entry-point constructors for constant [Signal] instances.
+abstract final class Signals {
+  static Signal<T> constant<T>(T value, {String? debugLabel}) =>
+      ConstantSignal<T>(value, debugLabel: debugLabel);
+}
+```
+
+### 2. Batch Participation Contract and `MutableSignal` (`package:fp_signal/fp_signal.dart`)
+
+`BatchSignalNotifiable<T>` is the open rank-0 extension point of `fp_signal`.
+Any `Signal<T>` implementing `BatchSignalNotifiable<T>` and calling `SignalBatch.schedule(this)` on mutation participates natively in `SignalBatch.run` transactions, version-stamped memoization, diamond glitch-freedom, and `SignalGraphShape` diagnostics without falling back to the external `Expando` adapter.
+`MutableSignal<T>` is a pure-Dart `base class` implementing `BatchSignalNotifiable<T>` with synchronous listener management, `readOnly` view caching, staged batch writes, and a protected `notifyListeners()` hook so Flutter's `BatchValueNotifier<T>` can extend it without reimplementing batching or version tracking.
+
+```dart
+/// Contract for a [Signal<T>] that participates natively in [SignalBatch.run]
+/// transactions, version-stamped memoization, and diamond flushes.
+abstract interface class BatchSignalNotifiable<T> implements Signal<T> {
+  /// Monotonic revision incremented whenever a committed change alters the value.
+  int get version;
+
+  /// Optional label used by [SignalGraphShape] diagnostics.
+  String? get debugLabel;
+
+  /// Commits staged updates when the active [SignalBatch.run] coordinator executes
+  /// phase-1 (rank-0) flush.
+  void flushBatch();
+}
+
+/// Coordinator hook used by callers and [BatchSignalNotifiable] implementations.
+abstract final class SignalBatch {
+  /// True while execution is inside a [SignalBatch.run] transaction.
+  static bool get isBatching;
+
+  /// Executes [fn] inside an atomic reactive transaction.
+  ///
+  /// Downstream attached nodes and listeners defer evaluation and flush once in
+  /// ascending topological rank order when the outermost [run] returns or throws.
+  static R run<R>(R Function() fn);
+
+  /// Schedules [notifiable] for the next rank-0 flush.
+  static void schedule(BatchSignalNotifiable<Object?> notifiable);
+}
+
+/// Mutable rank-0 source [Signal] implementing [BatchSignalNotifiable<T>], skipping
+/// equality checks while unobserved, supporting custom [equals], and exposing a
+/// stable non-writable [readOnly] view.
+base class MutableSignal<T> implements BatchSignalNotifiable<T> {
+  MutableSignal(
+    T initialValue, {
+    SignalEquals<T>? equals,
+    String? debugLabel,
+  });
+
+  /// Current value, returning the latest staged write during [SignalBatch.run].
+  @override
+  T get value;
+
+  set value(T next);
+
+  /// Stable non-writable [Signal<T>] view backed by this source.
+  ///
+  /// Returns the same cached wrapper instance on repeated reads. Cannot be cast
+  /// back to [MutableSignal<T>] or [BatchSignalNotifiable<T>], while participating
+  /// natively in [SignalBatch.run], version checks, and [SignalGraphShape].
+  Signal<T> get readOnly;
+
+  bool get isDisposed;
+  bool get hasListeners;
+
+  @override
+  int get version;
+
+  @override
+  String? get debugLabel;
+
+  @override
+  void addListener(SignalListener listener);
+
+  @override
+  void removeListener(SignalListener listener);
+
+  @override
+  void flushBatch();
+
+  /// Protected listener-dispatch hook for platform subclasses (such as
+  /// Flutter adapters) and internal batch flushes.
+  void notifyListeners();
+
+  void dispose();
+}
+```
+
+### 3. Concrete Derived `Signal` Base Classes (`package:fp_signal/fp_signal.dart`)
+
+Following `fp_di`'s `Dependency1..8`, concrete derived classes use named constructor arguments with explicit `<TIn..., TOut>` type parameters while implementing `Signal<TOut>` (erasing input types for consumers).
+They carry the `base class` modifier rather than `final class`: application code cannot arbitrarily `implements` them and forge invalid scheduler ranks, while platform adapters (such as `fp_listenable`'s `MapValueListenable`) **MAY** extend them directly (`final class MapValueListenable<TIn, TOut> extends MapSignal<TIn, TOut> implements ValueListenable<TOut>`) with zero engine duplication.
+
+```dart
+/// Functor projection from one [Signal<TIn>] to [TOut].
+base class MapSignal<TIn, TOut> implements Signal<TOut> {
+  MapSignal({
+    required Signal<TIn> source,
+    required TOut Function(TIn value) transform,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+/// Equality-filtering node suppressing consecutive equal values per [equals] (default `==`).
+base class DistinctSignal<T> implements Signal<T> {
+  DistinctSignal({
+    required Signal<T> source,
+    SignalEquals<T>? equals,
+    String? debugLabel,
+  });
+}
+
+/// 2-input combinator (`combineLatest` semantics over synchronous [Signal]s).
+/// Defined symmetrically for `CombiningSignal2` through `CombiningSignal8`.
+base class CombiningSignal2<TIn1, TIn2, TOut> implements Signal<TOut> {
+  CombiningSignal2({
+    required Signal<TIn1> source1,
+    required Signal<TIn2> source2,
+    required TOut Function(TIn1 value1, TIn2 value2) combiner,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+base class CombiningSignal3<TIn1, TIn2, TIn3, TOut> implements Signal<TOut> {
+  CombiningSignal3({
+    required Signal<TIn1> source1,
+    required Signal<TIn2> source2,
+    required Signal<TIn3> source3,
+    required TOut Function(TIn1 value1, TIn2 value2, TIn3 value3) combiner,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+// Symmetric base classes defined for CombiningSignal4 through CombiningSignal8.
+```
+
+### 4. Algebraic Chaining Extensions (`package:fp_signal/fp_signal.dart`)
+
+Extensions construct `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` directly and return `Signal<TOut>`:
+
+```dart
+extension SignalAlgebra<T> on Signal<T> {
+  /// Constructs a [MapSignal<T, R>] transforming each upstream value.
+  Signal<R> map<R>(
+    R Function(T value) transform, {
+    SignalEquals<R>? equals,
+    String? debugLabel,
+  });
+
+  /// Constructs a [DistinctSignal<T>] suppressing equal emissions.
+  Signal<T> distinct({
+    SignalEquals<T>? equals,
+    String? debugLabel,
+  });
+}
+
+// Record tuple products (defined for arity 2 through 8, matching fp_di .zip / .mapN):
+extension SignalRecord2<A, B> on (Signal<A>, Signal<B>) {
+  /// Constructs a [CombiningSignal2<A, B, (A, B)>] yielding `(a, b)`.
+  Signal<(A, B)> get zip;
+}
+
+extension SignalOfRecord2<A, B> on Signal<(A, B)> {
+  /// Spreads any 2-tuple [Signal] into `(A, B) -> R` via [MapSignal].
+  ///
+  /// Chaining `(a, b).zip.mapN(f)` creates a [CombiningSignal2] followed by
+  /// a [MapSignal] (depth 2). Construct [CombiningSignal2] directly when a
+  /// single fused node is desired.
+  Signal<R> mapN<R>(
+    R Function(A a, B b) transform, {
+    SignalEquals<R>? equals,
+    String? debugLabel,
+  });
+}
+// Symmetric extensions defined for SignalRecord3..8 and SignalOfRecord3..8.
+```
+
+### 5. Static DAG Shape Tooling (`package:fp_signal/tooling.dart`)
+
+Mirrors `ShapeGraph` from `package:fp_di/tooling.dart` without attaching listeners or evaluating transforms:
+
+```dart
+/// Immutable static descriptor of one node in a composed [Signal] DAG.
+final class SignalGraphNode {
+  final String label;
+  final int rank;
+  final List<SignalGraphNode> inputs;
+
+  const SignalGraphNode({
+    required this.label,
+    required this.rank,
+    required this.inputs,
+  });
+}
+
+/// Static dependency-graph analysis for an algebraic [Signal] root.
+///
+/// Inspects structure only: zero listeners attach and zero transforms execute.
+final class SignalGraphShape {
+  factory SignalGraphShape.of(Signal<Object?> root);
+
+  SignalGraphNode get root;
+
+  /// Leaf source nodes (`MutableSignal`, `MutableSignal.readOnly`, `BatchSignalNotifiable`, `ConstantSignal`, or external [Signal]).
+  ///
+  /// Preserves read-only encapsulation and never unwraps `readOnly` views into their underlying writable signal.
+  /// If only a `readOnly` view appears in the DAG, [sources] retains that `readOnly` instance; if both a mutable signal and its `readOnly` view appear, they count as one underlying source node across [nodeCount], [hasDiamond], [toMermaid], and [toJsonObject].
+  Set<Signal<Object?>> get sources;
+
+  /// Topological depth (0 for leaves/sources).
+  int get depth;
+
+  /// Total distinct nodes in the reachable DAG (deduplicating a mutable signal and its `readOnly` view as one node).
+  int get nodeCount;
+
+  /// True when any underlying source (including a shared backing signal of a `readOnly` view) reaches [root] through two or more distinct paths.
+  bool get hasDiamond;
+
+  /// Exports the DAG as Mermaid `flowchart TD`.
+  String toMermaid();
+
+  /// Exports a deterministic JSON object for tests and diagnostics.
+  Map<String, Object?> toJsonObject();
+
+  /// Exports indented JSON text for tests and diagnostics.
+  String toJson();
+}
+```
+
+### Usage Example
+
+```dart
+// 1) Built-in MutableSignal + readOnly view + pure-Dart algebraic chaining:
+final stateSignal = MutableSignal<CatalogState>(
+  const CatalogState.initial(),
+  debugLabel: 'catalogState',
+);
+final Signal<CatalogState> catalog = stateSignal.readOnly;
+
+final selectedCategory = MapSignal<CatalogState, Category>(
+  source: catalog,
+  transform: (s) => s.category,
+  debugLabel: 'selectedCategory',
+);
+final items = catalog.map((s) => s.items, debugLabel: 'items');
+final query = catalog.map((s) => s.query, debugLabel: 'query');
+
+// Diamond DAG: visibleItems recomputes at most once when selectedCategory, items, or query change.
+final Signal<List<Item>> visibleItems =
+    CombiningSignal3<Category, List<Item>, String, List<Item>>(
+  source1: selectedCategory,
+  source2: items,
+  source3: query,
+  combiner: filterItems,
+  debugLabel: 'visibleItems',
+);
+
+final Signal<bool> isReady = (visibleItems, busySignal)
+    .zip
+    .mapN((list, busy) => !busy && list.isNotEmpty);
+
+// Inspect DAG statically before adding listeners:
+// SignalGraphShape.of(visibleItems).hasDiamond == true;
+
+// Atomic batch updates multiple sources with 1 downstream flush:
+SignalBatch.run(() {
+  stateSignal.value = nextState;
+  busySignal.value = false;
+});
+```
+
+## Algebraic Laws
+
+For pure, referentially transparent transforms (`f`, `g`) without external mutation of emitted values:
+
+| Law | Equivalence | Condition / Equality Scope |
+|---|---|---|
+| **Functor identity** | `s.map((x) => x)` `≡` `s` | When `s` deduplicates with default `==` (same distinct value sequence and `.value`) |
+| **Functor composition** | `s.map(f).map(g)` `≡` `s.map((x) => g(f(x)))` | When `g` is extensional with respect to `==` on `f`'s output (`a == b` implies `g(a) == g(b)`) |
+| **Product associativity** | `((a, b).zip, c).zip` `≡` `(a, (b, c).zip).zip` | Equal modulo tuple nesting `((x, y), z)` vs `(x, (y, z))` under identical source writes |
+| **Left / Right unit** | `(Signals.constant(u), a).zip.mapN((_, x) => x)` `≡` `a` | Unit constant adds zero upstream notifications or listener leaks |
+| **Idempotent distinct** | `s.distinct().distinct()` `≡` `s.distinct()` | Same `SignalEquals<T>` predicate |
+| **Diamond glitch-freedom** | `a` -> (`b`, `c`) -> `(b, c).zip.mapN(f)` | `f` evaluates and downstream listeners fire at most once per `a` change |
+| **Batch atomicity** | `SignalBatch.run(() { x.value = x1; y.value = y1; })` | Active `(x, y).zip` observes only `(x1, y1)`, never `(x1, y0)` |
+| **Zero-leak purity** | Constructing `expr` without `addListener` (or after `removeListener` to 0) | Upstream listener count remains `0` |
+
+## Runtime Behavior
+
+### Lifecycle State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Detached: created (listenerCount == 0)
+    Detached --> Attached: first addListener (attach to parents)
+    Attached --> Attached: addListener / removeListener (count > 0)
+    Attached --> Detached: last removeListener (detach from parents)
+    Detached --> Detached: .value read (check parent versions/snapshots)
+```
+
+### Topological Diamond and Batch Flush
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant A as MutableSignal (rank 0)
+    participant T as Custom BatchSignalNotifiable (rank 0)
+    participant S as SignalBatch Scheduler
+    participant B as Left Map (rank 1)
+    participant D as Right Map (rank 1)
+    participant Z as CombiningSignal2 (rank 2)
+    participant L as Downstream Listener
+
+    C->>S: SignalBatch.run(depth = 1)
+    C->>A: value = a1
+    A->>S: SignalBatch.schedule(A) [staged]
+    C->>T: write(t1)
+    T->>S: SignalBatch.schedule(T) [staged]
+    Note over S: Inside SignalBatch.run; zero flushes or recomputations yet
+    C->>S: SignalBatch.run(depth = 0 -> two-phase flush)
+    S->>A: Phase 1a (rank 0): commit staged state without notifying yet
+    S->>A: Phase 1b (rank 0): notify rank-0 listeners -> enqueue B, D
+    S->>T: Phase 1b (rank 0): flushBatch() -> commit and notify rank-0 listeners
+    S->>B: Phase 2 (rank 1): recompute -> enqueue Z (rank 2)
+    S->>D: Phase 2 (rank 1): recompute -> Z already enqueued
+    S->>Z: Phase 2 (rank 2): recompute ONCE with (b1, d1)
+    alt Z output unchanged (equals/==)
+        Z-->>S: suppress notification
+    else Z output changed
+        Z->>L: notifyListeners() [exactly once]
+    end
+```
+
+### Internal Push-Pull Engine Contracts
+
+1. **Pure construction**: `ConstantSignal`, `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, and `.map` / `.distinct` / `.zip` / `.mapN` **MUST NOT** call `addListener` on inputs or evaluate transforms during construction.
+2. **Automatic ref-counted attach/detach**: A derived node **MUST** attach listeners to its direct inputs only when its listener count transitions `0 -> 1` (recursing upward), and **MUST** remove those listeners when its count transitions `1 -> 0` (cascading upward).
+3. **Version-stamped detached memoization**: Every `BatchSignalNotifiable` and derived node tracks a monotonic integer `version`, and derived nodes record upstream versions or snapshots at last evaluation. Reading `.value` while `Detached` **MUST** recursively validate upstream versions (for `BatchSignalNotifiable`, `readOnly` views, and derived nodes) or input snapshot values (for plain external `Signal` inputs) up to the sources, skip recomputation when unchanged, and propagate exceptions without mutating the prior cached value or leaving dirty flags stuck (when an initial evaluation throws before any cache exists, the node **MUST** remain uninitialized and retry on the next read). While `SignalBatch.isBatching` is true, detached `.value` reads **MUST** evaluate against current staged upstream values without committing staged values or input versions into cached state, preventing cache poisoning if a later write in the same batch reverts to the original committed value.
+4. **Two-phase topological flush, batch reads & re-entrancy**: Every node computes `rank = max(input.rank) + 1` statically from its immutable DAG inputs (`0` for `MutableSignal`, `MutableSignal.readOnly`, custom `BatchSignalNotifiable`, `ConstantSignal`, and external adapters). Inside `SignalBatch.run` (before Phase 1 begins), `MutableSignal.value` **MUST** return its latest staged value while `version` increments, downstream notifications, and attached derived recomputations defer until Phase 1 flush, and reading `.value` on an attached derived node **MUST** return its last committed cached snapshot. When `SignalBatch.schedule(notifiable)` runs outside `SignalBatch.run`, or when the outermost `SignalBatch.run` exits inside `finally`, the scheduler **MUST** execute a two-phase flush:
+   - **Phase 1a (built-in rank-0 commits)**: Commit staged values on all scheduled `MutableSignal` instances and advance their `version` before Phase 1b fires any listeners so rank-0 listeners reading another batched source during Phase 1b see all committed rank-0 values consistently.
+   - **Phase 1b (rank-0 notifications & custom participants)**: Fire committed notifications for built-in `MutableSignal` instances and invoke `flushBatch()` on scheduled custom `BatchSignalNotifiable` instances while coalescing downstream invalidations from their notifications. Mid-flush on-demand pulls become active once Phase 1a commits complete.
+   - **Phase 2 (rank 1..N)**: Evaluate enqueued derived signals in ascending `rank` order so all parents settle before any child runs, evaluating and notifying each active node at most once per flush.
+   - **Flush observation & re-entrancy**: Reading `.value` on an attached derived node during an active flush after Phase 1a when an upstream `version` has advanced **MUST** pull and recompute that node (and any dirty ancestors) on demand rather than returning a stale cached value. Writes scheduled via `SignalBatch.schedule` during an active flush **MUST** enqueue for the next flush wave, and a nested `SignalBatch.run` called inside a listener during an active flush **MUST** hold its writes until that inner batch finishes and merge them into the outer scheduler's next flush wave without interrupting the current rank walk. A derived node whose listener count drops to `0` during a flush **MUST** be skipped before its rank executes, and exceeding the bounded consecutive wave limit (100 waves) **MUST** throw a `StateError` after resetting scheduler state.
+5. **External `Signal` adaptation**: A process-wide `Expando` adapter **MUST** wrap plain external `Signal` implementations (those not implementing `BatchSignalNotifiable`) into a shared rank-0 node per instance (attaching lazily on first consumer and detaching at zero consumers), ensuring diamonds and `SignalBatch.run` deduplication over external signals remain glitch-free without leaking memory.
+6. **Zero-cost unobserved writes & equality filtering**: `MutableSignal` **MUST** check `identical` first and **MUST NOT** invoke custom `equals` or `==` during commit while `hasListeners == false` (zero attached listeners and zero active derived dependents); it still increments `version` when the committed value changes reference so detached readers observe fresh inputs. When `equals` (or `==` when `equals` is omitted) returns `true` for a recomputed derived value, the node **MUST** retain its previously cached value instance, **MUST NOT** increment `version`, and **MUST NOT** notify downstream listeners.
+7. **Exception-safe batching, flush recovery & disposal**: Nested `SignalBatch.run()` increments a depth counter and flushes inside `finally`, guaranteeing cleanup if the callback throws. If `flushBatch()`, a transform/combiner, `equals`, or a listener throws during a flush, or the re-entrant wave limit triggers, the scheduler **MUST** still reset its active flush state and clear pending queues in `finally` so subsequent updates and batches recover cleanly. `MutableSignal.dispose()` sets `isDisposed` to true, ignores subsequent writes and `addListener` calls, and keeps `removeListener` a safe no-op. `MutableSignal.readOnly` **MUST** return a stable (cached) wrapper instance per signal that cannot be cast to `MutableSignal<T>` or `BatchSignalNotifiable<T>` while participating natively in two-phase flushes, `version` checks, and `SignalGraphShape` (where `SignalGraphShape.sources` **MUST NOT** unwrap `readOnly` views into writable signals).
+
+## Constraints & Trade-offs
+
+- **Pure-Dart `base class` hierarchy for zero-duplication adapters**: Making `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` `base` classes with `SignalListener = void Function()` lets `fp_listenable` implement `ValueListenable<T>` and `ValueNotifier<T>` by direct inheritance (`extends *Signal implements ValueListenable`) without duplicating the push-pull scheduler, version tracking, or ref-counting logic, while preserving rank encapsulation against unauthorized `implements`.
+- **Static Applicative over ambient dynamic tracking**: Omitting monadic runtime dependency switching (`flatMap` or implicit `.value` read tracking) keeps the dependency graph a static DAG so `SignalGraphShape` inspects structure without execution and rank-based topological flushes require zero dynamic edge rewiring.
+- **Sibling pure-Dart core boundary**: Keeping `fp_signal` free of Flutter and `fp_di` preserves the same core/adapter symmetry established between `fp_di` and `fp_di_flutter`.
+
+## Verification
+
+Every criterion in [requirements.md](requirements.md#verification) binds to automated checks covering `fp_signal` following [Test specification](../../verification/test/spec.md) and [Formal verification](../../verification/formal/spec.md):
+
+- <a id="v-t-rt-sg-001"></a>**V-T-RT-SG-001** — `[test]` Algebraic law property suite
+  - **Layer:** unit + property (`kiri_check`, Dart VM)
+  - **Target:** `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, and `map` / `distinct` / `zip` / `mapN`
+  - **Files:** `packages/fp_signal/test/laws_test.dart`
+  - **Pass:** generated pure DAGs and random write histories satisfy functor identity, functor composition, product associativity (arity 2..8), left/right unit, and idempotent `distinct`.
+- <a id="v-t-rt-sg-002"></a>**V-T-RT-SG-002** — `[test]` Zero-cost construction, auto attach/detach, `readOnly` encapsulation, and `MutableSignal` disposal
+  - **Layer:** unit (Dart VM)
+  - **Target:** derived graph listener lifecycle, `MutableSignal.readOnly`, and `MutableSignal.dispose()`
+  - **Files:** `packages/fp_signal/test/lifecycle_test.dart`
+  - **Pass:** upstream listener count stays `0` on construction, transitions `0 -> 1` on first downstream listener, returns to `0` on last removal, re-attaches cleanly, returns a stable cached `readOnly` instance (`identical(s.readOnly, s.readOnly)`), rejects `s.readOnly is MutableSignal` and `s.readOnly is BatchSignalNotifiable`, ignores writes/`addListener` after `dispose()`, and keeps `removeListener` safe.
+- <a id="v-t-rt-sg-003"></a>**V-T-RT-SG-003** — `[test]` Version-stamped memoization, equality skip, and error isolation
+  - **Layer:** unit (Dart VM)
+  - **Target:** attached/detached `.value` caching, custom `SignalEquals`, transform exception recovery
+  - **Files:** `packages/fp_signal/test/memoization_test.dart`
+  - **Pass:** repeated attached/detached reads (including multi-hop detached chains) increment transform call count at most once per version change; equal outputs emit `0` downstream notifications and retain the previously cached value instance (`identical`); unobserved writes invoke custom `equals` `0` times; thrown transform errors propagate without corrupting prior cache, and initial-read throws leave the node uninitialized for subsequent retry.
+- <a id="v-t-rt-sg-004"></a>**V-T-RT-SG-004** — `[test]` Diamond glitch-freedom, custom `BatchSignalNotifiable`, external adaptation, and `SignalBatch.run()` recovery
+  - **Layer:** unit + fuzz (`kiri_check`, Dart VM)
+  - **Target:** two-phase rank-ordered scheduler, custom `BatchSignalNotifiable` + `SignalBatch.schedule`, external `Signal` `Expando`, `SignalBatch.run()` staged reads, detached non-poisoning, mid-flush consistency, nested re-entrant batches, wave limit guard, and exception recovery
+  - **Files:** `packages/fp_signal/test/diamond_batch_test.dart`
+  - **Pass:** generated and fixed diamond graphs expose staged writes via `.value` inside `SignalBatch.run()`, keep attached derived nodes on committed snapshots until flush, do not poison detached caches across `1 -> 2 -> 1` writes, execute Phase 1a commits before Phase 1b notifications, evaluate derived nodes and invoke listeners at most once per wave, pull on demand when read mid-flush, merge nested `SignalBatch.run` writes into the next wave, skip nodes detached mid-flush, throw `StateError` past 100 re-entrant waves, and recover scheduler state cleanly after exceptions.
+- <a id="v-t-rt-sg-005"></a>**V-T-RT-SG-005** — `[test]` Static `SignalGraphShape` inspection
+  - **Layer:** unit (Dart VM)
+  - **Target:** `SignalGraphShape.of`, `sources`, `depth`, `nodeCount`, `hasDiamond`, `toMermaid`, `toJsonObject`, `toJson`
+  - **Files:** `packages/fp_signal/test/shape_graph_test.dart`
+  - **Pass:** shape metadata and JSON/Mermaid exports match expected topology with `0` transform calls and `0` upstream listener attachments, `sources` never unwraps `readOnly` views, and graphs mixing a `MutableSignal` and its `readOnly` view deduplicate them across `nodeCount` / `hasDiamond` / exports.
+- <a id="v-t-rt-sg-006"></a>**V-T-RT-SG-006** — `[test]` Stateful model-based property suite (`kiri_check/stateful_test`)
+  - **Layer:** stateful property (`kiri_check`, Dart VM)
+  - **Target:** interleaved lifecycle, batching, coalescing, mid-flush pulls, re-entrancy, disposal, and static shape over generated signal DAGs
+  - **Files:** `packages/fp_signal/test/stateful_property_test.dart`
+  - **Pass:** all generated command sequences satisfy reference-model equivalence, at-most-once evaluation/notification per wave, exact listener ref-counting, and all coverage floors.
+- <a id="v-t-rt-sg-007"></a>**V-T-RT-SG-007** — `[test]` TLA+ formal model verification (`Listenable.tla` / `Signal.tla`)
+  - **Layer:** formal (`TLC`)
+  - **Target:** two-phase rank-ordered scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, mid-flush pull, next-wave promotion, and flush abort cleanup
+  - **Files:** `verification/tla/listenable/Listenable.tla`, `verification/tla/listenable/scenarios.json`
+  - **Pass:** all conforming, progress, witness, and negative-control scenarios exit `0` with `ok` under `verification/check.dart`.
+- <a id="v-l-rt-sg-001"></a>**V-L-RT-SG-001** — `[lint]` Spec validation, pure-Dart dependency check, vocabulary check, and Dart static analysis
+  - **Layer:** lint + static-analysis
+  - **Target:** `specs/runtime/signal` and `packages/fp_signal`
+  - **Pass:** `dart run agents/scripts/validate_specs.dart --final specs/runtime/signal`, `dart run agents/scripts/check_vocabulary.dart --prose`, zero `package:flutter/*` dependencies/imports in `packages/fp_signal`, and `dart analyze` exit `0` with zero warnings or issues.

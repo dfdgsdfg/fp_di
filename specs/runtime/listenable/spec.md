@@ -1,53 +1,59 @@
 ---
 type: spec
 title: "Algebraic ValueListenable Composition — Design"
-description: "Standalone fp_listenable package design aligned with fp_di algebraic conventions, generalized to Flutter ValueListenable."
+description: "Flutter ValueListenable adapter design over the pure-Dart fp_signal engine, matching fp_di algebraic conventions."
 tags: [runtime, listenable, algebra, flutter]
-depends_on: ["specs/architecture/spec.md", "specs/verification/test/spec.md"]
+depends_on: ["specs/architecture/spec.md", "specs/runtime/signal/spec.md", "specs/verification/test/spec.md"]
 ---
 
 # Algebraic ValueListenable Composition — Design
 
-[Requirements](requirements.md) · [Decision log](log.md)
+[Requirements](requirements.md) · [Decision log](log.md) · [Known gaps](gap.md)
 
-Architecture: [Project architecture](../../architecture/spec.md).
+Architecture: [Project architecture](../../architecture/spec.md). Pure-Dart core: [Signal algebra](../signal/spec.md). Note: current implementation divergence is tracked under [`G-RT-VL-001`](gap.md#g-rt-vl-001).
 
 ## Overview
 
-This topic specifies `fp_listenable`, a standalone Flutter package inside the `fp_di_workspace` monorepo satisfying [requirements.md](requirements.md).
-Following `fp_di` conventions (`Dependency`, `.map`, record `.zip` / `.mapN`, static `ShapeGraph`, property-tested laws), `fp_listenable` models derived synchronous observables as pure immutable `ValueListenable<T>` expressions backed by a hidden rank-ordered push-pull engine.
-The package introduces zero custom reactive view abstraction above Flutter's `ValueListenable<T>`: every `BatchValueNotifier`, `readOnly` view, concrete `*ValueListenable`, and combinator output is a standard `ValueListenable<T>`, while hosts can also implement `BatchValueNotifiable<T>` to customize batch staging and flush behavior.
+This topic specifies `fp_listenable`, a Flutter adapter package inside the `fp_di_workspace` monorepo satisfying [requirements.md](requirements.md) over the pure-Dart core in [Signal algebra](../signal/spec.md).
+Following `fp_di` / `fp_di_flutter` separation and conventions (`Dependency`, `.map`, record `.zip` / `.mapN`, static `ShapeGraph`, property-tested laws), `fp_listenable` exposes derived synchronous observables as Flutter `ValueListenable<T>` instances by subclassing `fp_signal` `base` combinators and `MutableSignal<T>` with zero duplicated scheduler logic.
+Every `BatchValueNotifier`, `readOnly` view, concrete `*ValueListenable`, and combinator output is both a standard `ValueListenable<T>` and a `Signal<T>`, while hosts can also implement `BatchValueNotifiable<T>` (`extends BatchSignalNotifiable<T>`) or bridge seamlessly via `.asValueListenable()` and `.asSignal()`.
 
 ## Conventions Shared with fp_di
 
 | Concept | `fp_di` (`Dependency`) | `fp_listenable` (`ValueListenable`) |
 |---|---|---|
-| **Core abstraction** | `Dependency<R>` (immutable recipe, carries output `<R>`) | `ValueListenable<TOut>` (immutable derived expression, carries output `<TOut>`, inert until observed) |
-| **Type-first constructors** | `Dependency1<A, R>` .. `Dependency8` (`extends Dependency<R>`, named args) | `MapValueListenable<TIn, TOut>`, `DistinctValueListenable<T>`, `CombiningValueListenable2..8<..., TOut>` (`implements ValueListenable<TOut>`, named args) |
-| **Mutable / Extensible Source** | `Component<T>` / `Component.value` | `BatchValueNotifier<T>` (`ValueNotifier<T>`) + `BatchValueNotifiable<T>` protocol (`ListenableBatch.run`, `ListenableBatch.schedule`) |
+| **Core abstraction** | `Dependency<R>` (immutable recipe, carries output `<R>`) | `ValueListenable<TOut>` (`implements Signal<TOut>`, inert until observed) |
+| **Type-first constructors** | `Dependency1<A, R>` .. `Dependency8` (`extends Dependency<R>`, named args) | `MapValueListenable<TIn, TOut>`, `DistinctValueListenable<T>`, `CombiningValueListenable2..8<..., TOut>` (`extends *Signal implements ValueListenable<TOut>`, named args) |
+| **Mutable / Extensible Source** | `Component<T>` / `Component.value` | `BatchValueNotifier<T>` (`extends MutableSignal<T> implements ValueNotifier<T>`) + `BatchValueNotifiable<T>` (`ListenableBatch` -> `SignalBatch`) |
 | **Unit / Constant** | `Dependency(create: () => x)` / `Component.value` | `ConstantValueListenable<T>` / `ValueListenables.constant(x)` |
 | **Functor** | `dep.map(f)` | `listenable.map(f, equals:, debugLabel:)` (shortcut for `MapValueListenable`) |
 | **Deduplication** | Explicit scope phase transitions | `listenable.distinct(equals:, debugLabel:)` (shortcut for `DistinctValueListenable`) |
 | **Applicative product** | `(d1, d2).zip.mapN((a, b) => ...)` (2..8) | `(v1, v2).zip.mapN((a, b) => ...)` (2..8, shortcut for `CombiningValueListenable2..8`) |
-| **API boundary** | Functional chaining for algebra; named args for `Component` / `Module` / `Scope` | Functional chaining for `map` / `zip` / `mapN` / `distinct`; named args for `*ValueListenable`, `BatchValueNotifier`, `ValueListenableSelector` |
-| **Static graph tooling** | `package:fp_di/tooling.dart` `ShapeGraph.of(module)` (`toMermaid`, `toJsonObject`, `toJson`) | `package:fp_listenable/tooling.dart` `ValueGraphShape.of(root)` (`sources`, `depth`, `hasDiamond`, `toMermaid`, `toJsonObject`, `toJson`) |
+| **API boundary** | Functional chaining for algebra; named args for `Component` / `Module` / `Scope` | Functional chaining for `map` / `zip` / `mapN` / `distinct` / `asValueListenable` / `asSignal`; named args for `*ValueListenable`, `BatchValueNotifier`, `ValueListenableSelector` |
+| **Static graph tooling** | `package:fp_di/tooling.dart` `ShapeGraph.of(module)` (`toMermaid`, `toJsonObject`, `toJson`) | `package:fp_listenable/tooling.dart` `ValueGraphShape.of(root)` wrapping `SignalGraphShape` |
 | **Law verification** | `laws_test.dart` (`kiri_check` property tests) | Algebraic law property tests in `fp_listenable` |
 
 ## Context & Boundaries
 
 Package placement within `fp_di_workspace`:
-- `packages/fp_listenable/` **MUST** depend only on the Flutter SDK (`package:flutter/foundation.dart`, `package:flutter/widgets.dart`) and **MUST NOT** depend on `fp_di`, `fp_di_flutter`, or any application-specific library.
-- `packages/fp_di/` remains pure Dart and **MUST NOT** depend on `fp_listenable`.
-- `fp_di_flutter` (`ScopeProvider.listenable`), Flutter widgets (`ValueListenableBuilder`, `ValueListenableSelector`), and external host abstractions (wrapping `BatchValueNotifier.readOnly` or implementing `BatchValueNotifiable`) consume standard `ValueListenable<T>` directly.
+- `packages/fp_listenable/` **MUST** depend only on `fp_signal` and the Flutter SDK (`package:flutter/foundation.dart`, `package:flutter/widgets.dart`), and **MUST NOT** depend on `fp_di`, `fp_di_flutter`, or any application-specific library.
+- `packages/fp_listenable/` **MUST NOT** duplicate the rank-ordered push-pull scheduler, version memoization, or ref-counting logic owned by `fp_signal`.
+- `packages/fp_di/` and `packages/fp_signal/` remain pure Dart and **MUST NOT** depend on `fp_listenable` or Flutter.
+- `fp_di_flutter` (`ScopeProvider.listenable`), Flutter widgets (`ValueListenableBuilder`, `ValueListenableSelector`), pure-Dart domain `Signal<T>` sources, and custom `BatchValueNotifiable` / `BatchSignalNotifiable` emitters interoperate through `ValueListenable<T>` and shared `SignalBatch` coordination.
 
 ```mermaid
 flowchart LR
-    subgraph Lib["package:fp_listenable"]
-        Source["BatchValueNotifier / BatchValueNotifiable / ListenableBatch"]
+    subgraph PureCore["package:fp_signal (Pure Dart)"]
+        SigEngine["Signal / MutableSignal / SignalBatch / base *Signal"]
+        SigTool["SignalGraphShape"]
+    end
+
+    subgraph Lib["package:fp_listenable (Flutter Adapter)"]
+        Source["BatchValueNotifier / BatchValueNotifiable / ListenableBatch (-> SignalBatch)"]
         Unit["ConstantValueListenable / ValueEquals"]
-        Classes["MapValueListenable / DistinctValueListenable / CombiningValueListenable2..8"]
+        Classes["MapValueListenable / DistinctValueListenable / CombiningValueListenable2..8 (extends *Signal)"]
+        Bridge["asValueListenable() / asSignal() + Expando Bridge"]
         Ext["ValueListenableAlgebra (.map, .distinct) + Record .zip / .mapN"]
-        Core["Two-phase Push-Pull Scheduler (rank 0 BatchValueNotifiable + rank 1..N DAG) + Expando"]
         Selector["ValueListenableSelector"]
         Tooling["package:fp_listenable/tooling.dart (ValueGraphShape)"]
     end
@@ -57,17 +63,20 @@ flowchart LR
         VLB["ValueListenableBuilder"]
     end
 
-    subgraph Hosts["Apps, Host Emitters & fp_di_flutter"]
+    subgraph Hosts["Apps, Domain Signals & fp_di_flutter"]
+        DomainSig["Pure-Dart Signal<T> / BatchSignalNotifiable"]
         HostEmitter["Custom BatchValueNotifiable / BatchValueNotifier.readOnly"]
         ScopeProv["ScopeProvider.listenable"]
     end
 
-    Source -->|scheduled in| Core
-    Classes -->|scheduled in| Core
+    Source -->|extends & delegates| SigEngine
+    Classes -->|extends| SigEngine
+    Bridge -->|adapts external| SigEngine
     Ext -->|constructs| Classes
-    Tooling -->|inspects without listening| Classes
+    Tooling -->|wraps| SigTool
     Classes -->|implements| VN
     Source -->|implements| VN
+    DomainSig -->|asValueListenable| Bridge
     HostEmitter -->|implements| Source
     VN -->|injected into| VLB
     VN -->|injected into| Selector
@@ -78,25 +87,16 @@ flowchart LR
 
 All runtime API exports from `package:fp_listenable/fp_listenable.dart`. Static shape inspection exports from `package:fp_listenable/tooling.dart`.
 
-### 1. Equality and Constant Unit (`package:fp_listenable/fp_listenable.dart`)
+### 1. Equality, Bridges, and Constant Unit (`package:fp_listenable/fp_listenable.dart`)
 
 ```dart
 /// Custom equality predicate for filtering redundant updates.
-typedef ValueEquals<T> = bool Function(T previous, T next);
+typedef ValueEquals<T> = SignalEquals<T>;
 
-/// Pure immutable constant observable (identity unit for algebraic laws).
-final class ConstantValueListenable<T> implements ValueListenable<T> {
-  @override
-  final T value;
-  final String? debugLabel;
-
-  const ConstantValueListenable(this.value, {this.debugLabel});
-
-  @override
-  void addListener(VoidCallback listener) {}
-
-  @override
-  void removeListener(VoidCallback listener) {}
+/// Pure immutable constant observable bridging [ConstantSignal] and [ValueListenable].
+final class ConstantValueListenable<T> extends ConstantSignal<T>
+    implements ValueListenable<T> {
+  const ConstantValueListenable(super.value, {super.debugLabel});
 }
 
 /// Entry-point constructors for constant [ValueListenable] instances.
@@ -104,119 +104,106 @@ abstract final class ValueListenables {
   static ValueListenable<T> constant<T>(T value, {String? debugLabel}) =>
       ConstantValueListenable<T>(value, debugLabel: debugLabel);
 }
+
+extension SignalValueListenableBridge<T> on Signal<T> {
+  /// Exposes any pure-Dart [Signal<T>] as a [ValueListenable<T>].
+  ///
+  /// If `this` already implements [ValueListenable<T>], returns `this`.
+  /// Otherwise returns a cached thin wrapper preserving read-only encapsulation
+  /// and forwarding directly to the underlying [Signal<T>].
+  ValueListenable<T> asValueListenable();
+}
+
+extension ValueListenableSignalBridge<T> on ValueListenable<T> {
+  /// Exposes any [ValueListenable<T>] as a [Signal<T>].
+  ///
+  /// If `this` already implements [Signal<T>], returns `this`. If `this` is a
+  /// bridged view created by [SignalValueListenableBridge.asValueListenable],
+  /// unwraps the underlying [Signal<T>] without adding a listener hop. Otherwise
+  /// adapts plain external Flutter listenables via a cached identity bridge.
+  Signal<T> asSignal();
+}
 ```
 
 ### 2. Batch Participation Contract and `BatchValueNotifier` (`package:fp_listenable/fp_listenable.dart`)
 
-`BatchValueNotifiable<T>` is the open rank-0 extension point of `fp_listenable`. Any `ValueListenable<T>` implementing `BatchValueNotifiable<T>` and calling `ListenableBatch.schedule(this)` on mutation participates natively in `ListenableBatch.run` transactions, version-stamped memoization, diamond glitch-freedom, and `ValueGraphShape` diagnostics without falling back to the external `Expando` adapter.
-Hosts with custom batching, coalescing, async-stream mirroring, or equality skipping semantics (such as application state emitters) can implement `BatchValueNotifiable<T>` directly, or delegate to `BatchValueNotifier<T>` and expose `readOnly`.
+`BatchValueNotifiable<T>` extends `BatchSignalNotifiable<T>` with `ValueListenable<T>` compatibility. Any custom `BatchValueNotifiable<T>` calling `ListenableBatch.schedule(this)` participates directly in `SignalBatch` transactions, `Signal<T>` / `ValueListenable<T>` diamonds, and `ValueGraphShape`.
 
 ```dart
 /// Contract for a [ValueListenable<T>] that participates natively in
-/// [ListenableBatch.run] transactions, version-stamped memoization, and diamond flushes.
+/// [ListenableBatch.run] / [SignalBatch.run] transactions, version-stamped
+/// memoization, and diamond flushes.
 abstract interface class BatchValueNotifiable<T>
-    implements ValueListenable<T> {
-  /// Monotonic revision incremented whenever a committed change alters the value.
-  int get version;
+    implements BatchSignalNotifiable<T>, ValueListenable<T> {}
 
-  /// Optional label used by [ValueGraphShape] diagnostics.
-  String? get debugLabel;
-
-  /// Commits staged updates and notifies registered listeners when the active
-  /// [ListenableBatch.run] coordinator executes phase-1 (rank-0) flush.
-  void flushBatch();
-}
-
-/// Coordinator hook used by callers and [BatchValueNotifiable] implementations.
+/// Thin Flutter-side coordinator forwarding directly to [SignalBatch].
 abstract final class ListenableBatch {
-  /// True while execution is inside a [ListenableBatch.run] transaction.
-  static bool get isBatching;
-
-  /// Executes [fn] inside an atomic reactive transaction.
-  ///
-  /// Downstream attached nodes and listeners defer evaluation and flush once in
-  /// ascending topological rank order when the outermost [run] returns or throws.
-  static R run<R>(R Function() fn);
-
-  /// Schedules [notifiable] for the next rank-0 flush.
-  ///
-  /// Inside [ListenableBatch.run], queues [notifiable] until the outermost batch exits.
-  /// Outside [ListenableBatch.run], immediately runs a scoped two-phase flush (phase 1
-  /// commits [notifiable], phase 2 recomputes downstream derived nodes once in
-  /// topological rank order).
-  static void schedule(BatchValueNotifiable<Object?> notifiable);
+  static bool get isBatching => SignalBatch.isBatching;
+  static R run<R>(R Function() fn) => SignalBatch.run(fn);
+  static void schedule(BatchSignalNotifiable<Object?> notifiable) =>
+      SignalBatch.schedule(notifiable);
 }
 
-/// Flutter [ValueNotifier]-compatible mutable source that implements
-/// [BatchValueNotifiable<T>], skips equality checks while unobserved, supports
-/// custom [equals], and exposes a non-writable [readOnly] view.
-class BatchValueNotifier<T>
-    with ChangeNotifier
+/// Flutter [ValueNotifier]-compatible mutable source extending [MutableSignal<T>]
+/// and implementing [BatchValueNotifiable<T>].
+base class BatchValueNotifier<T> extends MutableSignal<T>
     implements ValueNotifier<T>, BatchValueNotifiable<T> {
   BatchValueNotifier(
-    T initialValue, {
-    ValueEquals<T>? equals,
-    String? debugLabel,
+    super.initialValue, {
+    super.equals,
+    super.debugLabel,
   });
 
-  /// Current value, returning the latest staged write during [ListenableBatch.run].
-  @override
-  T get value;
-
-  @override
-  set value(T next);
-
-  /// Stable non-writable native [ValueListenable<T>] view backed by this notifier.
+  /// Stable non-writable view implementing both [ValueListenable<T>] and [Signal<T>].
   ///
   /// Returns the same cached wrapper instance on repeated reads. Cannot be cast
-  /// back to [BatchValueNotifier<T>] or [BatchValueNotifiable<T>], while
-  /// participating natively in [ListenableBatch.run], version checks, and [ValueGraphShape].
+  /// to [MutableSignal<T>], [BatchValueNotifier<T>], [BatchSignalNotifiable<T>],
+  /// or [BatchValueNotifiable<T>], while participating natively in batches and
+  /// [ValueGraphShape].
+  @override
   ValueListenable<T> get readOnly;
-
-  bool get isDisposed;
-
-  @override
-  int get version;
-
-  @override
-  String? get debugLabel;
-
-  @override
-  void flushBatch();
-
-  @override
-  void dispose();
 }
 ```
 
 ### 3. Concrete Derived ValueListenable Classes (`package:fp_listenable/fp_listenable.dart`)
 
-Following `fp_di`'s `Dependency1..8`, concrete derived classes use named constructor arguments with explicit `<TIn..., TOut>` type parameters while implementing `ValueListenable<TOut>` (erasing input types for consumers).
-They carry the `*ValueListenable` suffix rather than `*ValueNotifier` because derived outputs are strictly read-only (`ValueListenable` exposes no `set value`).
+Following `fp_di`'s `Dependency1..8`, concrete derived classes extend their pure-Dart `fp_signal` counterparts and implement `ValueListenable<TOut>`. Input constructors adapt incoming `ValueListenable` instances once via `.asSignal()`.
 
 ```dart
 /// Functor projection from one [ValueListenable<TIn>] to [TOut].
-final class MapValueListenable<TIn, TOut> implements ValueListenable<TOut> {
+final class MapValueListenable<TIn, TOut> extends MapSignal<TIn, TOut>
+    implements ValueListenable<TOut> {
   MapValueListenable({
     required ValueListenable<TIn> source,
     required TOut Function(TIn value) transform,
     ValueEquals<TOut>? equals,
     String? debugLabel,
-  });
+  }) : super(
+         source: source.asSignal(),
+         transform: transform,
+         equals: equals,
+         debugLabel: debugLabel,
+       );
 }
 
 /// Equality-filtering node suppressing consecutive equal values per [equals] (default `==`).
-final class DistinctValueListenable<T> implements ValueListenable<T> {
+final class DistinctValueListenable<T> extends DistinctSignal<T>
+    implements ValueListenable<T> {
   DistinctValueListenable({
     required ValueListenable<T> source,
     ValueEquals<T>? equals,
     String? debugLabel,
-  });
+  }) : super(
+         source: source.asSignal(),
+         equals: equals,
+         debugLabel: debugLabel,
+       );
 }
 
 /// 2-input combinator (`combineLatest` semantics over synchronous [ValueListenable]s).
 /// Defined symmetrically for `CombiningValueListenable2` through `CombiningValueListenable8`.
 final class CombiningValueListenable2<TIn1, TIn2, TOut>
+    extends CombiningSignal2<TIn1, TIn2, TOut>
     implements ValueListenable<TOut> {
   CombiningValueListenable2({
     required ValueListenable<TIn1> source1,
@@ -224,10 +211,17 @@ final class CombiningValueListenable2<TIn1, TIn2, TOut>
     required TOut Function(TIn1 value1, TIn2 value2) combiner,
     ValueEquals<TOut>? equals,
     String? debugLabel,
-  });
+  }) : super(
+         source1: source1.asSignal(),
+         source2: source2.asSignal(),
+         combiner: combiner,
+         equals: equals,
+         debugLabel: debugLabel,
+       );
 }
 
 final class CombiningValueListenable3<TIn1, TIn2, TIn3, TOut>
+    extends CombiningSignal3<TIn1, TIn2, TIn3, TOut>
     implements ValueListenable<TOut> {
   CombiningValueListenable3({
     required ValueListenable<TIn1> source1,
@@ -236,7 +230,14 @@ final class CombiningValueListenable3<TIn1, TIn2, TIn3, TOut>
     required TOut Function(TIn1 value1, TIn2 value2, TIn3 value3) combiner,
     ValueEquals<TOut>? equals,
     String? debugLabel,
-  });
+  }) : super(
+         source1: source1.asSignal(),
+         source2: source2.asSignal(),
+         source3: source3.asSignal(),
+         combiner: combiner,
+         equals: equals,
+         debugLabel: debugLabel,
+       );
 }
 // Symmetric classes defined for CombiningValueListenable4 through CombiningValueListenable8.
 ```
@@ -514,7 +515,7 @@ sequenceDiagram
     participant C as Caller
     participant A as BatchValueNotifier (rank 0)
     participant T as Custom BatchValueNotifiable (rank 0)
-    participant S as ListenableBatch Scheduler
+    participant S as SignalBatch Scheduler (via ListenableBatch)
     participant B as Left Map (rank 1)
     participant D as Right Map (rank 1)
     participant Z as CombiningValueListenable2 (rank 2)
@@ -525,10 +526,11 @@ sequenceDiagram
     A->>S: ListenableBatch.schedule(A) [staged]
     C->>T: write(idle)
     T->>S: ListenableBatch.schedule(T) [staged]
-    Note over S: Inside ListenableBatch.run; zero flushes or recomputations yet
-    C->>S: ListenableBatch.run(depth = 0 -> two-phase flush)
-    S->>A: Phase 1 (rank 0): flushBatch() -> enqueue B, D
-    S->>T: Phase 1 (rank 0): flushBatch() -> notify rank-0 listeners
+    Note over S: Inside SignalBatch.run; zero flushes or recomputations yet
+    C->>S: SignalBatch.run(depth = 0 -> two-phase flush)
+    S->>A: Phase 1a (rank 0): commit staged state without notifying yet
+    S->>A: Phase 1b (rank 0): notify rank-0 listeners -> enqueue B, D
+    S->>T: Phase 1b (rank 0): flushBatch() -> commit and notify rank-0 listeners
     S->>B: Phase 2 (rank 1): recompute -> enqueue Z (rank 2)
     S->>D: Phase 2 (rank 1): recompute -> Z already enqueued
     S->>Z: Phase 2 (rank 2): recompute ONCE with (b1, d1)
@@ -539,29 +541,24 @@ sequenceDiagram
     end
 ```
 
-### Internal Push-Pull Engine Contracts
+### Adapter and Delegated Engine Contracts
 
-1. **Pure construction**: `ConstantValueListenable`, `MapValueListenable`, `DistinctValueListenable`, `CombiningValueListenable2..8`, and `.map` / `.distinct` / `.zip` / `.mapN` **MUST NOT** call `addListener` on inputs or evaluate transforms during construction.
-2. **Automatic ref-counted attach/detach**: A derived node **MUST** attach listeners to its direct inputs only when its listener count transitions `0 -> 1` (recursing upward), and **MUST** remove those listeners when its count transitions `1 -> 0` (cascading upward).
-3. **Version-stamped detached memoization**: Every `BatchValueNotifiable` and derived node tracks a monotonic integer `version`, and derived nodes record upstream versions or snapshots at last evaluation. Reading `.value` while `Detached` **MUST** recursively validate upstream versions (for `BatchValueNotifiable`, `readOnly` views, and derived nodes) or input snapshot values (for external `ValueListenable` inputs) up to the sources, skip recomputation when unchanged, and propagate exceptions without mutating the prior cached value or leaving dirty flags stuck (when an initial evaluation throws before any cache exists, the node **MUST** remain uninitialized and retry on the next read). While `ListenableBatch.isBatching` is true, detached `.value` reads **MUST** evaluate against current staged upstream values without committing staged values or input versions to `_cachedValue`, preventing cache poisoning if a later write in the same batch reverts to the original committed value.
-4. **Two-phase topological flush, batch reads & re-entrancy**: Every node computes `rank = max(input.rank) + 1` statically from its immutable DAG inputs (`0` for `BatchValueNotifier`, `BatchValueNotifier.readOnly`, custom `BatchValueNotifiable`, `ConstantValueListenable`, and external adapters). Inside `ListenableBatch.run` (before Phase 1 `flushBatch()` begins), `BatchValueNotifier.value` **MUST** return its latest staged value while `version` increments, downstream notifications, and attached derived recomputations defer until Phase 1 `flushBatch()`, and reading `.value` on an attached derived node **MUST** return its last committed cached snapshot. When `ListenableBatch.schedule(notifiable)` runs outside `ListenableBatch.run`, or when the outermost `ListenableBatch.run` exits inside `finally`, the scheduler **MUST** execute a two-phase flush:
-   - **Phase 1 (rank 0)**: Commit staged values on built-in `BatchValueNotifier` instances before firing their Phase-1 listeners, and invoke `flushBatch()` on scheduled custom `BatchValueNotifiable` instances while coalescing downstream invalidations from their notifications. Mid-flush on-demand pulls become active once Phase-1 commits finish.
-   - **Phase 2 (rank 1..N)**: Evaluate enqueued derived `*ValueListenable` nodes in ascending `rank` order so all parents settle before any child runs, evaluating and notifying each active node at most once per flush.
-   - **Flush observation & re-entrancy**: Reading `.value` on an attached derived node during an active flush while an upstream `version` has already advanced **MUST** pull and recompute that node (and any dirty ancestors) on demand rather than returning a stale cached value. Writes scheduled via `ListenableBatch.schedule` during an active flush **MUST** enqueue for the next flush wave, and a nested `ListenableBatch.run` called inside a listener during an active flush **MUST** hold its writes until that inner batch finishes and merge them into the outer scheduler's next flush wave without interrupting the current rank walk. A derived node whose listener count drops to `0` during a flush **MUST** be skipped before its rank executes, and exceeding the bounded consecutive wave limit (100 waves) **MUST** throw a `StateError` after resetting scheduler state.
-5. **External `ValueListenable` adaptation**: A process-wide `Expando<_ExternalSourceAdapter>` **MUST** adapt plain external `ValueListenable` instances (those not implementing `BatchValueNotifiable`) into a shared rank-0 node per instance (attaching lazily on first consumer and detaching at zero consumers), ensuring diamonds and `ListenableBatch.run` deduplication over external Flutter listenables (`ValueNotifier`, `TextEditingController`) remain glitch-free without leaking memory. Direct listeners attached to a plain Flutter `ValueNotifier` still fire synchronously on write; `ListenableBatch.run` defers and deduplicates all `fp_listenable` derived nodes downstream of `_ExternalSourceAdapter`.
-6. **Zero-cost unobserved writes & equality filtering**: `BatchValueNotifier` **MUST** check `identical` first and **MUST NOT** invoke custom `equals` or `==` during `flushBatch()` while `hasListeners == false` (zero attached listeners and zero active derived dependents); it still increments `version` when the committed value changes reference so detached readers observe fresh inputs. When `equals` (or `==` when `equals` is omitted) returns `true` for a recomputed derived value, the node **MUST** retain its previously cached value instance, **MUST NOT** increment `version`, and **MUST NOT** notify downstream listeners.
-7. **Exception-safe batching, flush recovery & notifier disposal**: Nested `ListenableBatch.run()` increments a depth counter and flushes inside `finally`, guaranteeing cleanup if the callback throws. If `flushBatch()`, a transform/combiner, `equals`, a listener throws during a flush, or the re-entrant wave limit triggers, the scheduler **MUST** still reset its active flush state and clear pending queues in `finally` so subsequent updates and batches recover cleanly. `BatchValueNotifier.dispose()` sets `isDisposed` to true, ignores subsequent writes and `addListener` calls, and keeps `removeListener` a safe no-op. `BatchValueNotifier.readOnly` **MUST** return a stable (cached) wrapper instance per notifier that cannot be cast to `BatchValueNotifier<T>` or `BatchValueNotifiable<T>` while participating natively in two-phase flushes, `version` checks, and `ValueGraphShape` (where `ValueGraphShape.sources` **MUST NOT** unwrap `readOnly` views into writable notifiers).
-8. **Widget selector contract**: `ValueListenableSelector` **MUST** attach in `initState`, skip `setState` when selected output is equal per `equals`/`==`, re-subscribe cleanly in `didUpdateWidget` if `valueListenable` changes, re-evaluate `selector(valueListenable.value)` immediately whenever `valueListenable` or `selector` changes (preventing stale item data when a reused widget binds a new key or filter), reuse static `child`, and detach in `State.dispose()`.
+`fp_listenable` delegates all graph rank calculation, reference-counted attach/detach cascading, version-stamped detached multi-hop memoization, two-phase topological flushes (Phase 1a commits before Phase 1b notifications), mid-flush pulls, next-wave re-entrancy, bounded cycle recovery, and unobserved equality skipping to the shared `fp_signal` core contracts in [Signal algebra](../signal/spec.md#internal-push-pull-engine-contracts). The Flutter adapter enforces four boundary contracts on top:
+
+1. **Bidirectional zero-duplication bridges**: `*ValueListenable` and `ConstantValueListenable` implement `Signal<T>` directly via `fp_signal` inheritance, so `.asSignal()` returns `this` in O(1); bridged `Signal<T>` instances wrapped with `.asValueListenable()` return a cached identity wrapper that unwraps cleanly back on `.asSignal()` without inserting an extra listener hop.
+2. **External Flutter `ValueListenable` adaptation**: Calling `.asSignal()` on a plain external `ValueListenable<T>` (such as `ValueNotifier<T>` or `TextEditingController`) uses a process-wide `Expando` to return one shared adapter per instance, ensuring diamonds and `ListenableBatch.run` / `SignalBatch.run` deduplication over external Flutter listenables remain glitch-free without leaking memory. Direct listeners attached to a plain Flutter `ValueNotifier` still fire synchronously on write; `ListenableBatch.run` defers and deduplicates all downstream derived nodes.
+3. **`readOnly` & `ValueGraphShape` encapsulation**: `BatchValueNotifier.readOnly` implements both `ValueListenable<T>` and `Signal<T>` while rejecting casts to `MutableSignal<T>`, `BatchValueNotifier<T>`, `BatchSignalNotifiable<T>`, and `BatchValueNotifiable<T>`. `ValueGraphShape.of(root)` delegates to `SignalGraphShape.of(root.asSignal())` while surfacing original external `ValueListenable` sources and un-unwrapped `readOnly` views.
+4. **Widget selector contract**: `ValueListenableSelector` **MUST** attach in `initState`, skip `setState` when selected output is equal per `equals`/`==`, re-subscribe cleanly in `didUpdateWidget` if `valueListenable` changes, re-evaluate `selector(valueListenable.value)` immediately whenever `valueListenable` or `selector` changes (preventing stale item data when a reused widget binds a new key or filter), reuse static `child`, and detach in `State.dispose()`.
 
 ## Constraints & Trade-offs
 
-- **Self-implemented (~200-250 LOC) over third-party reactive packages**: Existing `ValueListenable` operator libraries lack cross-source atomic `ListenableBatch.run()` and rank-ordered diamond glitch-freedom while bundling mutable collection types, whereas ambient-tracking reactive libraries introduce a parallel reactive primitive rather than pure algebraic `ValueListenable` composition matching `fp_di`.
+- **Subclassing `fp_signal` `base` combinators over duplicating an engine**: Inheriting `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` while implementing `ValueListenable` / `ValueNotifier` guarantees zero duplicated scheduling logic, single-coordinator batching across Dart domain signals and Flutter UI widgets, and minimal adapter code (~100-150 LOC).
 - **Read-only `*ValueListenable` naming over writable `*ValueNotifier`**: Flutter treats `ValueListenable` as read-only and `ValueNotifier` as writable. Naming derived classes `MapValueListenable`, `DistinctValueListenable`, and `CombiningValueListenable2..8` prevents caller confusion about mutability.
-- **Sibling Flutter package boundary**: Keeping `fp_listenable` separate from pure-Dart `fp_di` upholds [Project architecture](../../architecture/spec.md)'s rule that `fp_di` never depends on Flutter.
+- **Sibling Flutter package boundary**: Keeping `fp_listenable` separate from pure-Dart `fp_di` and `fp_signal` upholds [Project architecture](../../architecture/spec.md)'s rule that pure-Dart packages never depend on Flutter.
 
 ## Verification
 
-Every criterion in [requirements.md](requirements.md#verification) binds to automated tests and checks in `fp_listenable` following [Test specification](../../verification/test/spec.md):
+Every criterion in [requirements.md](requirements.md#verification) binds to automated tests and checks in `fp_listenable` following [Test specification](../../verification/test/spec.md) (currently tracked against [`G-RT-VL-001`](gap.md#g-rt-vl-001) while `packages/fp_signal` separation is in progress):
 
 - <a id="v-t-rt-vl-001"></a>**V-T-RT-VL-001** — `[test]` Algebraic law property suite
   - **Layer:** unit + property (`kiri_check`)
@@ -600,7 +597,7 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Pass:** all generated command sequences satisfy reference-model equivalence, at-most-once evaluation/notification per wave, exact listener ref-counting, and all coverage floors.
 - <a id="v-t-rt-vl-008"></a>**V-T-RT-VL-008** — `[test]` TLA+ formal model verification (`Listenable.tla`)
   - **Layer:** formal (`TLC`)
-  - **Target:** two-phase rank-ordered scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, mid-flush pull, next-wave promotion, and flush abort cleanup
+  - **Target:** shared two-phase rank-ordered scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, mid-flush pull, next-wave promotion, and flush abort cleanup (shared with [`V-T-RT-SG-007`](../signal/requirements.md#v-t-rt-sg-007))
   - **Files:** `verification/tla/listenable/Listenable.tla`, `verification/tla/listenable/scenarios.json`
   - **Pass:** `ListenableConforming`, `ListenableAbortConforming`, `ListenableProgress`, all 3 witness scenarios, and all 6 negative controls exit `0` with `ok` under `verification/check.dart`.
 - <a id="v-l-rt-vl-001"></a>**V-L-RT-VL-001** — `[lint]` Spec validation, vocabulary check, and Dart static analysis
