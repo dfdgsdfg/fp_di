@@ -62,19 +62,38 @@ final class DiKey<T> implements DiKeyBase {
   int get hashCode => Object.hash(T, name);
 
   /// Whether this key has no name and its type is a core value type, such as
-  /// `int` or `String?`. An extension type over a core value type erases to
-  /// it, so such a key MUST have a name; the `Component` constructor rejects
-  /// it otherwise.
+  /// `int`, `String?`, or `RegExp`. An extension type over a core value type
+  /// erases to it, so such a key MUST have a name; the `Component`
+  /// constructor rejects it otherwise.
+  ///
+  /// The check covers common scalar value types only. An extension type over
+  /// a generic or collection type, such as
+  /// `extension type UserIds(List<String> ids)`, also erases to its
+  /// representation type, here `List<String>`. The check does not see it, so
+  /// its key MUST have a name: otherwise a child binding of `List<String>`
+  /// shadows the parent binding of `UserIds`, and the reverse.
   bool get needsName => name == null && _coreValueTypes.contains(T);
 
-  /// Whether this key names a type that no lookup can produce.
+  /// Whether this key names a type that no lookup can produce: `Future<X>`,
+  /// `FutureOr<X>`, or a nullable form of them, from `dart:async`.
   ///
-  /// `FutureOr<X>` and `Future<X>` arise from return-type inference at a
-  /// `publish` call site, never from a deliberate binding.
-  bool get isUnreachable {
-    final type = T.toString();
-    return type.startsWith('FutureOr<') || type.startsWith('Future<');
-  }
+  /// Such a type arises from return-type inference at a `publish` call site,
+  /// never from a deliberate binding. The check is a subtype test, so it
+  /// does not depend on the name of the type: a class of the application
+  /// that is also called `Future` stays reachable. A top type, such as
+  /// `Object?`, or `FutureOr<Object?>`, which normalizes to it, stays
+  /// reachable too.
+  bool get isUnreachable =>
+      T != _objectType &&
+      T != _nullableObjectType &&
+      T != _dynamicType &&
+      T != _voidType &&
+      <Future<Never>>[] is List<T>;
+
+  static final Type _objectType = _typeOf<Object>();
+  static final Type _nullableObjectType = _typeOf<Object?>();
+  static final Type _dynamicType = _typeOf<dynamic>();
+  static final Type _voidType = _typeOf<void>();
 
   @override
   String toString() => name == null ? 'DiKey<$T>' : 'DiKey<$T>($name)';
@@ -186,8 +205,11 @@ final class DiMapKey<T> extends DiCollectionKey<T> {
 
 Type _typeOf<X>() => X;
 
-/// The types that an extension type wraps most often. A key without a name
-/// of one of them is ambiguous, because the extension type erases to it.
+/// The scalar value types that an extension type wraps most often. A key
+/// without a name of one of them is ambiguous, because the extension type
+/// erases to it. The set holds no generic or collection type, such as
+/// `List<String>`: a key of such a type MAY be unnamed, so the caller names
+/// the key of an extension type over it.
 final Set<Type> _coreValueTypes = {
   _typeOf<bool>(),
   _typeOf<bool?>(),
@@ -209,6 +231,8 @@ final Set<Type> _coreValueTypes = {
   _typeOf<Uri?>(),
   _typeOf<Symbol>(),
   _typeOf<Symbol?>(),
+  _typeOf<RegExp>(),
+  _typeOf<RegExp?>(),
   _typeOf<Object>(),
   _typeOf<Object?>(),
 };

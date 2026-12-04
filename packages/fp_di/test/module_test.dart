@@ -390,7 +390,29 @@ void main() {
     test('rejects a disposed scope', () async {
       final di = Scope();
       await di.dispose();
-      expect(() => di.initialize(), throwsA(isA<DisposedScopeError>()));
+      await expectLater(di.initialize(), throwsA(isA<DisposedScopeError>()));
+    });
+
+    test('rejects a disposed scope through the future, never at once', () {
+      // A call on a disposed scope, or on the child of one, returns a
+      // failed future like `dispose` does. It does not throw at the call.
+      final root = Scope();
+      final child = root.child();
+      final disposal = root.dispose(); // the request alone disposes both
+      final rejected = <Object>[];
+      final calls = [
+        for (final scope in [root, child])
+          scope.initialize().then<void>(
+            (_) => fail('a disposed scope initialized'),
+            onError: (Object error) => rejected.add(error),
+          ),
+      ];
+      return Future.wait([disposal, ...calls]).then((_) {
+        expect(rejected, [
+          isA<DisposedScopeError>(),
+          isA<DisposedScopeError>(),
+        ]);
+      });
     });
 
     test('rejects a second call on an initialized scope', () async {

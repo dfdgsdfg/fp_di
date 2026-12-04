@@ -304,6 +304,12 @@ running mutation — an `initialize` or `dispose` called from a
 runtime raises `ReentrantMutationError` rather than deadlocking. A caller arriving
 from outside simply queues.
 
+The check also finds a call that comes back through another root. When an
+activation of root A initializes root B, and an activation of root B calls
+`dispose` or `initialize` on a scope of root A, that call fails with
+`ReentrantMutationError`. A call from root A to root B alone is not reentrant,
+because root B has its own queue.
+
 A call does not depend on the zone of an earlier, finished call. A mutation
 waits for the gate of the last mutation only while that gate is open. Otherwise
 it waits one hop on a fresh future of its own zone. This holds when the earlier

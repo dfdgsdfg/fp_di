@@ -129,7 +129,7 @@ void main() {
     // The request closes the lazy holder to a new creation, and rejects an
     // initialize.
     await expectLater(lazy.force(), throwsA(isA<DisposedLazyException>()));
-    expect(parent.initialize, throwsA(isA<DisposedScopeError>()));
+    await expectLater(parent.initialize(), throwsA(isA<DisposedScopeError>()));
 
     // A mutation of another scope of the root runs during the wait, and the
     // waiting member does not activate when its key arrives.

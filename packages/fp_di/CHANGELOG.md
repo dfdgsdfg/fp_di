@@ -6,6 +6,17 @@
 - When several members fail in one `initialize`, the rollback failures of the
   other failed members now follow those of the rethrown member in declaration
   order. Before, they followed the order in which the members failed.
+- Fix: a mutation that reaches its own root again through a mutation of
+  another root, as in root A, then root B, then root A, now fails at once with
+  `ReentrantMutationError`. Before, it waited for itself and never completed.
+- `Scope.initialize` of a disposed scope now returns a future that fails with
+  `DisposedScopeError`. Before, the call threw synchronously.
+- Fix: `DiKey.isUnreachable` now tests the type against `Future` and
+  `FutureOr` of `dart:async`. Before, it compared the type name, so it
+  rejected a class of the application called `Future`, and it missed a
+  minified `Future` under dart2js.
+- Breaking: a key without a name of `RegExp` or `RegExp?` is now rejected,
+  like a key of the other core value types.
 - Internal: the runtime keeps a failure as a cause value until the public
   error is made. The public exceptions and their fields do not change.
 
