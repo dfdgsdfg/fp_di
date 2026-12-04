@@ -143,7 +143,9 @@ final class UnreachableKeyError extends DiError {
 /// Every mutation is serialized on one queue, so a nested `initialize` or
 /// `dispose` issued from a `create`, a `dispose`, or a `Dependency`
 /// function would wait for a mutation that cannot finish until the nested
-/// call returns. The runtime reports this instead of deadlocking.
+/// call returns. The runtime reports this instead of deadlocking. The check
+/// also finds a call that comes back through a mutation of another root:
+/// root A, then root B, then root A again.
 ///
 /// {@category Errors}
 final class ReentrantMutationError extends DiError {

@@ -54,11 +54,18 @@ representation type at run time, so `DiKey<PoolSize>()` of an extension type
 over `int` is `DiKey<int>()`. Two such types would collide, and one alone
 would serve every reader of `int`. A `Component` therefore rejects a key
 without a name of `bool`, `int`, `double`, `num`, `String`, `BigInt`,
-`DateTime`, `Duration`, `Uri`, `Symbol`, or `Object`, nullable or not, in its
-key and in its reads. Give the extension type its key once, as `PoolSize.key`
-above, and read it with `Dependency.require<PoolSize>(key: PoolSize.key)`. An
-extension type over a class or a collection type still erases to that type;
-name its key as well, or use a wrapper class.
+`DateTime`, `Duration`, `Uri`, `Symbol`, `RegExp`, or `Object`, nullable or
+not, in its key and in its reads. Give the extension type its key once, as
+`PoolSize.key` above, and read it with
+`Dependency.require<PoolSize>(key: PoolSize.key)`.
+
+The check covers these scalar value types only. An extension type over a
+class, a generic type, or a collection type still erases to that type, and
+the `Component` does not reject its key. For example,
+`extension type UserIds(List<String> ids)` erases to `List<String>`, so
+`DiKey<UserIds>()` equals `DiKey<List<String>>()`. A child binding of one
+then shadows the parent binding of the other. Such a key MUST have a name,
+or use a wrapper class.
 
 ## Collections
 

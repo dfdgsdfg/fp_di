@@ -98,8 +98,9 @@ final class Component<A> extends ComponentBase {
   /// Throws an [ArgumentError] when [A] is `void`, `dynamic`, or `Null`, when
   /// the type of [key] is not exactly [A], or when the published key or a key
   /// that [dependency] reads is a [DiKey] without a name of a core value type
-  /// ([DiKey.needsName]). A key whose type is `FutureOr<...>` is rejected at
-  /// activation with `UnreachableKeyError`.
+  /// ([DiKey.needsName]). A key whose type is `Future<...>` or
+  /// `FutureOr<...>` of `dart:async` is rejected at activation with
+  /// `UnreachableKeyError` ([DiKey.isUnreachable]).
   factory Component({
     required Dependency<A> dependency,
     DiKey<A>? key,

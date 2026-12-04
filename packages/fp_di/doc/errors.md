@@ -23,7 +23,8 @@ a scope.
 
 - `initialize` throws `UndeclaredKeyError`, `DuplicateKeyError`, and
   `DependencyCycleError` for a module that it cannot run.
-- A lookup of a disposed scope throws `DisposedScopeError`.
+- A lookup of a disposed scope throws `DisposedScopeError`. An `initialize`
+  of a disposed scope returns a future that fails with `DisposedScopeError`.
 - A call in the wrong place throws `OutsideActivationError` or
   `ReentrantMutationError`.
 - A key of a `Future` or `FutureOr` type throws `UnreachableKeyError`, because

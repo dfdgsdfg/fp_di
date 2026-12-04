@@ -1159,7 +1159,7 @@ void main() {
           .skip(rolledBack + 1)
           .firstWhere((state) => !identical(state, states[rolledBack]));
       expect(next.phase, ScopePhase.disposing);
-      expect(scope.initialize, throwsA(isA<DisposedScopeError>()));
+      await expectLater(scope.initialize(), throwsA(isA<DisposedScopeError>()));
       // The value read was the result of a commit that did not occur.
       expect(releases, 1);
       expect(scope.isInitialized, isFalse);
@@ -1248,7 +1248,7 @@ void main() {
           .skip(rolledBack + 1)
           .firstWhere((state) => !identical(state, states[rolledBack]));
       expect(next.phase, ScopePhase.disposing);
-      expect(scope.initialize, throwsA(isA<DisposedScopeError>()));
+      await expectLater(scope.initialize(), throwsA(isA<DisposedScopeError>()));
       expect(releases, 1);
     });
   });

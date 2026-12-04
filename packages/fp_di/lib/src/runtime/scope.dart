@@ -138,10 +138,14 @@ final class Scope {
   /// expression:
   /// `final session = await app.child(module: module).initialize();`.
   ///
-  /// Throws a [StateError] when this scope is already initialized.
+  /// Fails with a [StateError] when this scope is already initialized. Fails
+  /// with a [DisposedScopeError] when the disposal of this scope or of an
+  /// ancestor was requested. The call never throws synchronously: each
+  /// failure arrives through the returned future.
   Future<Scope> initialize() {
-    _checkActive();
-    if (_scope.disposalRequested) throw DisposedScopeError();
+    if (_scope.disposalRequested) {
+      return Future<Scope>.error(DisposedScopeError(), StackTrace.current);
+    }
     return _runtime.mutate('initialize', () async {
       // Setup never starts for a scope whose disposal was requested while
       // this call waited in the queue.

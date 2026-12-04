@@ -103,6 +103,92 @@ void main() {
     await root.dispose();
   });
 
+  group('a mutation across two roots', () {
+    // Root A activates a member that initializes root B. Root B is a separate
+    // runtime, so its mutation runs inside the mutation of A.
+    Scope rootB(Future<void> Function() inside) => Scope(
+      module: Module(
+        components: [
+          Component<int>.effect(
+            dependency: Dependency(
+              create: () async {
+                await inside();
+                return 0;
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+
+    Scope rootA(Scope Function() b) => Scope(
+      module: Module(
+        components: [
+          Component<int>.effect(
+            dependency: Dependency(
+              create: () async {
+                await b().initialize();
+                return 0;
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+
+    test('A -> B: an independent root initializes inside A', () async {
+      var ran = false;
+      final b = rootB(() async => ran = true);
+      final a = rootA(() => b);
+      await a.initialize().timeout(const Duration(seconds: 5));
+      expect(ran, isTrue);
+      expect(b.isInitialized, isTrue);
+      await b.dispose();
+      await a.dispose();
+    });
+
+    test('A -> B -> A.dispose() fails at once with '
+        'ReentrantMutationError', () async {
+      late final Scope a;
+      Object? rejected;
+      final b = rootB(() async {
+        try {
+          await a.dispose().timeout(const Duration(seconds: 5));
+        } on Object catch (error) {
+          rejected = error;
+        }
+      });
+      a = rootA(() => b);
+      await a.initialize().timeout(const Duration(seconds: 5));
+      expect(rejected, isA<ReentrantMutationError>());
+      expect(a.isDisposed, isFalse);
+      await b.dispose();
+      await a.dispose();
+    });
+
+    test('A -> B -> A.initialize() of a child of A fails at once with '
+        'ReentrantMutationError', () async {
+      late final Scope child;
+      Object? rejected;
+      final b = rootB(() async {
+        try {
+          await child.initialize().timeout(const Duration(seconds: 5));
+        } on Object catch (error) {
+          rejected = error;
+        }
+      });
+      final a = rootA(() => b);
+      child = a.child(); // the same runtime as root A
+      await a.initialize().timeout(const Duration(seconds: 5));
+      expect(rejected, isA<ReentrantMutationError>());
+      expect(child.isInitialized, isFalse);
+      await child.initialize(); // A is idle now, so the child initializes
+      expect(child.isInitialized, isTrue);
+      await b.dispose();
+      await a.dispose();
+    });
+  });
+
   test('a nested mutation reports instead of deadlocking', () async {
     final di = Scope();
     final other = di.child(

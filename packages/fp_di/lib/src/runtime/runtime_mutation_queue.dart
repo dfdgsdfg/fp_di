@@ -10,10 +10,17 @@ const Object _mutationZoneKey = #fpDiActiveMutation;
 /// One mutation. A callback created inside it, such as a stream listener,
 /// keeps it in its zone; [running] tells a call from inside the running
 /// mutation apart from a later callback of a finished one.
+///
+/// A mutation of one root can run inside a mutation of another root, for
+/// example when an activation of root A initializes root B. The zone slot
+/// then holds the inner mutation, and [parent] keeps the enclosing one.
 final class _RuntimeMutation {
-  _RuntimeMutation(this.queue);
+  _RuntimeMutation(this.queue, {this.parent});
 
   final _RuntimeMutationQueue queue;
+
+  /// The mutation, possibly of another queue, that this mutation runs in.
+  final _RuntimeMutation? parent;
   bool running = true;
 }
 
@@ -42,11 +49,19 @@ final class _RuntimeMutationQueue {
 
   /// Whether the caller runs inside a mutation of this queue that has not
   /// finished. A mutation from there would wait for itself.
+  ///
+  /// The check follows the chain of enclosing mutations, so a call that
+  /// reaches this queue again through a mutation of another queue is
+  /// found too: root A, then root B, then root A again.
   bool get inMutation {
-    final mutation = Zone.current[_mutationZoneKey];
-    return mutation is _RuntimeMutation &&
-        identical(mutation.queue, this) &&
-        mutation.running;
+    for (
+      var current = Zone.current[_mutationZoneKey];
+      current is _RuntimeMutation;
+      current = current.parent
+    ) {
+      if (identical(current.queue, this) && current.running) return true;
+    }
+    return false;
   }
 
   /// Runs [action] as one mutation, after every mutation requested before it.
@@ -86,7 +101,13 @@ final class _RuntimeMutationQueue {
         }
       }
       _queued--;
-      final mutation = _RuntimeMutation(this);
+      // This code runs in the caller's zone, so the slot holds the mutation
+      // of another queue that the caller runs in, if any.
+      final enclosing = Zone.current[_mutationZoneKey];
+      final mutation = _RuntimeMutation(
+        this,
+        parent: enclosing is _RuntimeMutation ? enclosing : null,
+      );
       final slow = _watchSlow(operation, callerZone);
       try {
         assert(
