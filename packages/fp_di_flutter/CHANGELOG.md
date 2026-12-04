@@ -1,3 +1,10 @@
+## Unreleased
+
+- `ScopeProvider` stops to compare a key when no widget watches the key. A
+  watcher that unmounts releases its keys. A watcher that rebuilds with other
+  keys of the provider releases the old keys, and a change of an old key no
+  longer rebuilds it.
+
 ## 0.2.0
 
 - Added `ScopeBoundary(scope:, builder:, child:, debugLabel:)`. It holds the
