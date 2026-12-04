@@ -3,3 +3,6 @@ description: Stable domain IDs that group workspace nodes; a registry, not a hie
 domains:
   architecture: Workspace packages, the runtimes they need, and the accepted dependency direction between them.
   lifecycle: Domain concepts of the runtime lifecycle model and their preferred terms.
+  signal: >-
+    Domain concepts of synchronous time-axis signal composition, deferred batching, static graph inspection,
+    and the adaptation of signals to Flutter listenables, with their preferred terms.

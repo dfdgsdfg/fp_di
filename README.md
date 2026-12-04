@@ -29,13 +29,19 @@ before them. A failure disposes what was created, in reverse. Modules of
 components are values that you combine, edit, and inspect before anything
 runs.
 
-The workspace has four packages:
+The workspace has six packages:
 
 - [`fp_di`](packages/fp_di): the Dart runtime. It has no dependencies and does
   not import Flutter.
 - [`fp_di_flutter`](packages/fp_di_flutter): publishes a caller-owned scope to
   the widget tree, owns the scope of one subtree with `ScopeBuilder`, and
   reads with `BuildContext`.
+- [`fp_signal`](packages/fp_signal): synchronous time-axis signals for Dart,
+  with an algebra of derived signals, atomic batches, and static graph
+  inspection. It has no dependencies and does not import Flutter.
+- [`fp_listenable`](packages/fp_listenable): a Flutter adapter that composes
+  `ValueListenable` values over the engine of `fp_signal`, with a selector
+  widget.
 - [`fp_di_fpdart`](packages/fp_di_fpdart): a separate runtime of a static
   component graph on fpdart, with every failure as a `Left`. It does not
   depend on `fp_di`. It is experimental.
@@ -132,6 +138,16 @@ is one Flutter application. A widget test runs all of them:
 flutter test packages/fp_di_flutter/test/example_test.dart
 ```
 
+Each file in [`packages/fp_signal/example`](packages/fp_signal/example) runs
+with `dart run`. Each file in
+[`packages/fp_listenable/example`](packages/fp_listenable/example) is one
+Flutter application, and a widget test runs all of them:
+
+```sh
+dart run packages/fp_signal/example/basic.dart
+flutter test packages/fp_listenable/test/example_test.dart
+```
+
 ## Development
 
 ```sh
@@ -140,5 +156,9 @@ dart analyze
 dart run agents/scripts/test_core.dart
 dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test
 flutter test packages/fp_di_flutter/test
+dart run agents/scripts/test_core.dart packages/fp_signal/test
+flutter test packages/fp_listenable/test
+flutter test packages/fp_di_devtools/test
 dart run agents/scripts/validate_specs.dart --final
+dart run agents/scripts/check_vocabulary.dart --prose
 ```

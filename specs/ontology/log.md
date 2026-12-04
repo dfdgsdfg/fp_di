@@ -23,3 +23,10 @@ Append accepted decisions only. Newest at the bottom.
 - Consequences: A new public word needs an ontology edit in the same change, and a reviewer sees the vocabulary in one place. The script adds `analyzer` and `yaml` as root dev dependencies. It cannot tell whether a word sits under the right node, so review still owns meaning. Ordinary English words make poor `avoid` entries, because the prose scan cannot tell their senses apart.
 - Supersedes: [Add a concept kind for domain terms](#2026-11-03-decision--add-a-concept-kind-for-domain-terms), only by adding fields and a kind.
 - References: [format spec](spec.md#vocabulary), V-L-ONT-FMT-002.
+
+## [2026-12-04] decision | Extend concepts and the vocabulary check to every runtime package of the workspace
+
+- Context: The `concept` kind named a term of the DI model, and the vocabulary check read only `fp_di` and `fp_di_flutter`. The workspace now has `fp_signal` and `fp_listenable`, whose public types name terms of a signal model. CI runs the vocabulary check, but the format spec said that this repository has no CI workflow.
+- Decision: A `concept` names a domain term of any runtime model of this workspace. V-L-ONT-FMT-002 covers the public libraries of `fp_di`, `fp_di_flutter`, `fp_signal`, and `fp_listenable`. The sibling CI-workflow types stay out, because the CI workflow file owns its jobs.
+- Consequences: A new public word of a signal package needs an ontology edit in the same change. The check reads about twice as many public names. `fp_di_fpdart` and `fp_di_devtools` stay outside the check.
+- References: [format spec](spec.md#node-kinds), V-L-ONT-FMT-002, [ontology log](../../ontology/log.md).

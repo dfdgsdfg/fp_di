@@ -76,6 +76,13 @@ split, shared responsibilities, and paper adoption.
   scope to the widget tree, the scope of one widget subtree (`ScopeBuilder`),
   and Flutter-facing integration. It MAY depend on
   `fp_di`; the core package MUST NOT depend on Flutter.
+- `packages/fp_signal/` owns the Dart-only synchronous signals, their
+  algebra, atomic batches, and static graph inspection. It MUST NOT depend
+  on Flutter or on `fp_di`.
+- `packages/fp_listenable/` owns the Flutter `ValueListenable` adapter over
+  `fp_signal` and the selector widget. It MAY depend on `fp_signal`.
+- `specs/runtime/signal/` and `specs/runtime/listenable/` are the canonical
+  topics of these two packages.
 - `specs/runtime/lifecycle/` is the canonical lifecycle topic:
   [`requirements.md`](specs/runtime/lifecycle/requirements.md),
   [`spec.md`](specs/runtime/lifecycle/spec.md), and
@@ -100,9 +107,17 @@ split, shared responsibilities, and paper adoption.
   The experimental extension app is `packages/fp_di_devtools/`. A local build
   goes in `packages/fp_di/extension/devtools/`, which Git ignores. Contract:
   [DevTools extension](specs/tooling/devtools/spec.md).
+- Signal API: `packages/fp_signal/lib/fp_signal.dart`, with the graph
+  inspection in `packages/fp_signal/lib/tooling.dart`
+- Listenable API: `packages/fp_listenable/lib/fp_listenable.dart`, with the
+  graph inspection in `packages/fp_listenable/lib/tooling.dart`
 - Runtime examples: `packages/fp_di/example/`
+- Signal examples: `packages/fp_signal/example/`. The Flutter apps in
+  `packages/fp_listenable/example/` run in
+  `packages/fp_listenable/test/example_test.dart`.
 - Tests: `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
-  `packages/fp_di_flutter/test/`, and `packages/fp_di_devtools/test/`
+  `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
+  `packages/fp_signal/test/`, and `packages/fp_listenable/test/`
 - Lifecycle notes: `packages/fp_di/doc/lifecycle.md`
 
 ## Durable invariants
@@ -142,6 +157,9 @@ dart run agents/scripts/test_core.dart
 dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test
 flutter test packages/fp_di_flutter/test
 flutter test packages/fp_di_devtools/test
+dart run agents/scripts/test_core.dart packages/fp_signal/test
+flutter test packages/fp_listenable/test
+dart run agents/scripts/check_vocabulary.dart --prose
 ```
 
 Examples should remain runnable with `dart run`, as the example table of

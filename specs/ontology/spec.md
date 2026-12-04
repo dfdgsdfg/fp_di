@@ -18,7 +18,7 @@ workspace packages, platforms, and domain concepts. Concept nodes are the
 canonical definitions of shared terms; specs link them instead of keeping a
 glossary. The ontology is reviewed documentation. One script reads it:
 the [vocabulary check](#vocabulary) compares the words of the public API with
-the `identifiers` of the nodes. No schema file or CI step enforces the graph. This spec
+the `identifiers` of the nodes, and CI runs it. No schema file or CI step enforces the graph. This spec
 defines its format and vocabulary in response to [`requirements.md`](requirements.md).
 The selection of nodes stays small and source-backed. The ontology is not an inventory.
 
@@ -57,7 +57,7 @@ boundary, not classification or containment.
 | `repository` | A source repository, this one or an external one, as a unit of maintenance responsibility |
 | `component` | A buildable or composable unit defined here, such as a workspace package |
 | `platform` | A host runtime or SDK that a component needs to build or run |
-| `concept` | A domain term of the DI model with one meaning. The bound spec owns its behavior |
+| `concept` | A domain term of a runtime model of this workspace with one meaning. The bound spec owns its behavior |
 | `vocabulary` | A group of words that public identifiers take with their ordinary meaning from one source, such as the Dart SDK or Flutter |
 
 The sibling ontology also uses `entity`, `activity`, and `data_asset`. This
@@ -88,7 +88,7 @@ workspace. A package that a spec describes but that is not yet present is not a 
 
 `depends_on` among components and `specializes` among concepts are expected
 to be acyclic. The other types are not constrained. CI-workflow types and the `workflow` binding of the sibling
-ontology are not adopted, because this repository has no CI workflow.
+ontology are not adopted. The CI workflow file owns its jobs, and the ontology does not model them.
 
 ### Binding types
 
@@ -180,7 +180,7 @@ when both repositories mean the same logical object. Wording and evidence may di
 ### <a id="v-l-ont-fmt-002"></a>V-L-ONT-FMT-002 — `[lint]` Vocabulary of the public API
 
 - **Layer:** static analysis
-- **Target:** the public libraries of `fp_di` and `fp_di_flutter`, and `ontology/*.yml`
+- **Target:** the public libraries of `fp_di`, `fp_di_flutter`, `fp_signal`, and `fp_listenable`, and `ontology/*.yml`
 - **Command:** `dart run agents/scripts/check_vocabulary.dart --prose`
 - **Pass:** the script prints `OK` and exits with 0: no unknown, avoided, or conflicting word, no stale binding, and no avoided word in prose.
 - **Evidence:** present

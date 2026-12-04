@@ -1,0 +1,316 @@
+version: 1
+description: >-
+  Domain concepts of the synchronous signal model of fp_signal and of its Flutter adapter fp_listenable, with
+  one preferred term and one meaning each. The signal and listenable specs own their behavior, ordering, and
+  cost bounds. A file binding with a symbol names the public Dart identifier for the concept; a file binding
+  without a symbol names the file that declares a family of types or the members of the concept.
+nodes:
+  synchronous_signal:
+    kind: concept
+    term: Signal
+    identifiers: [signal, signals]
+    definition: >-
+      A synchronous time-varying value, `Signal<T>`: a current value that a caller reads directly, and the
+      listeners that it calls when the value changes.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/signal.dart
+        symbol: Signal
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/signal.dart
+  constant_signal:
+    kind: concept
+    term: Constant signal
+    identifiers: [constant]
+    definition: >-
+      A signal whose value never changes and that keeps no listener. It is the unit of the signal algebra.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/signal.dart
+        symbol: ConstantSignal
+      - type: file
+        path: packages/fp_listenable/lib/src/bridge.dart
+    evidence:
+      - specs/runtime/signal/spec.md
+      - specs/runtime/listenable/spec.md
+      - packages/fp_signal/lib/src/signal.dart
+      - packages/fp_listenable/lib/src/bridge.dart
+  batch_participant:
+    kind: concept
+    term: Batch participant
+    identifiers: [notifiable, flush, commit, discard, staged, notify]
+    definition: >-
+      A source signal that a batch schedules: it stages its writes during the batch and commits or discards
+      them when the batch ends. `BatchSignalNotifiable` denotes it.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/batch_scope.dart
+        symbol: BatchSignalNotifiable
+      - type: file
+        path: packages/fp_listenable/lib/src/bridge.dart
+    evidence:
+      - specs/runtime/signal/spec.md
+      - specs/runtime/listenable/spec.md
+      - packages/fp_signal/lib/src/batch_scope.dart
+      - packages/fp_signal/lib/src/mutable_signal.dart
+      - packages/fp_listenable/lib/src/bridge.dart
+  mutable_signal:
+    kind: concept
+    term: Mutable signal
+    identifiers: [mutable]
+    definition: A batch participant whose value a caller writes. `MutableSignal` denotes it.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/mutable_signal.dart
+        symbol: MutableSignal
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/mutable_signal.dart
+  read_only_signal:
+    kind: concept
+    term: Read-only view
+    identifiers: [read, only]
+    definition: A signal that reads the value of one mutable signal and cannot write it.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/mutable_signal.dart
+        symbol: ReadOnlySignal
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/mutable_signal.dart
+  derived_signal:
+    kind: concept
+    term: Derived signal
+    identifiers: [source, sources, transform, algebra]
+    definition: >-
+      A signal whose value is a pure function of the values of its source signals. The signal algebra (`map`,
+      `distinct`, and the record `zip` and `mapN`) describes one.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/combinators.dart
+      - type: file
+        path: packages/fp_signal/lib/src/extensions.dart
+    evidence:
+      - specs/runtime/signal/spec.md
+      - specs/runtime/listenable/spec.md
+      - packages/fp_signal/lib/src/combinators.dart
+      - packages/fp_signal/lib/src/extensions.dart
+      - packages/fp_listenable/lib/src/combinators.dart
+      - packages/fp_listenable/lib/src/extensions.dart
+  signal_combining:
+    kind: concept
+    term: Combining signal
+    identifiers: [combining, combiner]
+    definition: A derived signal whose combiner function reads the values of two to eight source signals.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/combinators.dart
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/combinators.dart
+  distinct_signal:
+    kind: concept
+    term: Distinct signal
+    identifiers: [distinct]
+    definition: A derived signal that passes on the value of its source only when the value is not equal to the last one.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/combinators.dart
+        symbol: DistinctSignal
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/combinators.dart
+  signal_batch:
+    kind: concept
+    term: Batch
+    identifiers: [batch, batching, run, schedule]
+    definition: >-
+      One atomic transaction of writes to batch participants, which `SignalBatch.run` or `ListenableBatch.run`
+      delimits.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/batch_scope.dart
+        symbol: SignalBatch
+      - type: file
+        path: packages/fp_listenable/lib/src/bridge.dart
+        symbol: ListenableBatch
+    evidence:
+      - specs/runtime/signal/spec.md
+      - specs/runtime/listenable/spec.md
+      - packages/fp_signal/lib/src/batch_scope.dart
+      - packages/fp_listenable/lib/src/bridge.dart
+  signal_graph_shape:
+    kind: concept
+    term: Signal graph shape
+    identifiers: [rank, diamond]
+    definition: >-
+      The static graph of one composed signal: each node with its rank and its inputs, read from the
+      descriptions of the derived signals before any listener attaches.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/signal/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/signal_graph_shape.dart
+        symbol: SignalGraphShape
+      - type: file
+        path: packages/fp_signal/lib/src/signal_graph_shape.dart
+        symbol: SignalGraphNode
+      - type: file
+        path: packages/fp_listenable/lib/src/value_graph_shape.dart
+        symbol: ValueGraphShape
+      - type: file
+        path: packages/fp_listenable/lib/src/value_graph_shape.dart
+        symbol: ValueGraphNode
+    evidence:
+      - specs/runtime/signal/spec.md
+      - specs/runtime/listenable/spec.md
+      - packages/fp_signal/lib/src/signal_graph_shape.dart
+      - packages/fp_listenable/lib/src/value_graph_shape.dart
+  listenable_bridge:
+    kind: concept
+    term: Bridge
+    identifiers: [bridge]
+    definition: >-
+      An adapter between a signal and a Flutter `ValueListenable`, in either direction: `asValueListenable`
+      and `asSignal`.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/listenable/spec.md
+      - type: file
+        path: packages/fp_listenable/lib/src/bridge.dart
+    evidence:
+      - specs/runtime/listenable/spec.md
+      - packages/fp_listenable/lib/src/bridge.dart
+  batch_value_notifier:
+    kind: concept
+    term: Batch value notifier
+    identifiers: [notifier]
+    definition: A mutable signal that is also a Flutter `ValueNotifier`. `BatchValueNotifier` denotes it.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/listenable/spec.md
+      - type: file
+        path: packages/fp_listenable/lib/src/batch_value_notifier.dart
+        symbol: BatchValueNotifier
+    evidence:
+      - specs/runtime/listenable/spec.md
+      - packages/fp_listenable/lib/src/batch_value_notifier.dart
+  value_listenable_selector:
+    kind: concept
+    term: Selector
+    identifiers: [selector]
+    definition: >-
+      A widget that builds its subtree from one projection of a `ValueListenable`, and rebuilds it only when
+      that projection changes.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/runtime/listenable/spec.md
+      - type: file
+        path: packages/fp_listenable/lib/src/selector.dart
+        symbol: ValueListenableSelector
+    evidence:
+      - specs/runtime/listenable/spec.md
+      - packages/fp_listenable/lib/src/selector.dart
+relations:
+  - from: constant_signal
+    type: specializes
+    to: synchronous_signal
+    description: A constant signal is a signal.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/signal.dart
+  - from: batch_participant
+    type: specializes
+    to: synchronous_signal
+    description: A batch participant is a signal.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/batch_scope.dart
+  - from: mutable_signal
+    type: specializes
+    to: batch_participant
+    description: A mutable signal takes part in batches.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/mutable_signal.dart
+  - from: read_only_signal
+    type: specializes
+    to: synchronous_signal
+    description: A read-only view is a signal.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/mutable_signal.dart
+  - from: read_only_signal
+    type: belongs_to
+    to: mutable_signal
+    description: A mutable signal keeps its one read-only view.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/mutable_signal.dart
+  - from: derived_signal
+    type: specializes
+    to: synchronous_signal
+    description: A derived signal is a signal.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/combinators.dart
+  - from: signal_combining
+    type: specializes
+    to: derived_signal
+    description: A combining signal is a derived signal.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/combinators.dart
+  - from: distinct_signal
+    type: specializes
+    to: derived_signal
+    description: A distinct signal is a derived signal.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/combinators.dart
+  - from: signal_batch
+    type: acts_on
+    to: batch_participant
+    description: A batch commits the staged writes of the participants that it schedules.
+    evidence:
+      - specs/runtime/signal/spec.md
+      - packages/fp_signal/lib/src/batch_scope.dart
+  - from: batch_value_notifier
+    type: specializes
+    to: mutable_signal
+    description: A batch value notifier is a mutable signal.
+    evidence:
+      - specs/runtime/listenable/spec.md
+      - packages/fp_listenable/lib/src/batch_value_notifier.dart
