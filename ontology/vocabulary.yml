@@ -12,6 +12,7 @@ nodes:
     identifiers:
       - add
       - cause
+      - equals
       - error
       - errors
       - exception
@@ -33,12 +34,13 @@ nodes:
       - packages/fp_di/lib/src/model/error.dart
       - packages/fp_di/lib/src/model/exception.dart
       - packages/fp_di/lib/src/runtime/scope.dart
+      - packages/fp_signal/lib/src/signal.dart
   flutter_words:
     kind: vocabulary
     term: Flutter vocabulary
     definition: >-
-      Words with the meaning that Flutter and the Provider package give them in widgets and in the lookup
-      from a BuildContext.
+      Words with the meaning that Flutter and the Provider package give them in widgets, in listenables, and
+      in the lookup from a BuildContext.
     identifiers:
       - boundary
       - build
@@ -48,6 +50,7 @@ nodes:
       - fixed
       - listen
       - listenable
+      - listenables
       - provider
       - snapshot
       - watch
@@ -56,19 +59,22 @@ nodes:
       - packages/fp_di_flutter/lib/src/di_extensions.dart
       - packages/fp_di_flutter/lib/src/scope_builder.dart
       - packages/fp_di_flutter/lib/src/scope_provider.dart
+      - packages/fp_listenable/lib/src/bridge.dart
   observation_words:
     kind: vocabulary
     term: Observation vocabulary
     definition: >-
-      Words of the read-only views of the runtime: labels, node states, listeners, slow-mutation reports,
-      and the shape graph of the tooling library.
+      Words of the read-only views of the runtimes: labels, node states, listeners, slow-mutation reports,
+      and the shape graphs of the tooling libraries.
     identifiers:
       - activating
       - chain
       - collapsed
+      - count
       - cycle
       - cycles
       - debug
+      - depth
       - depths
       - describe
       - edge
@@ -77,15 +83,18 @@ nodes:
       - failed
       - graph
       - ignoring
+      - inputs
       - inspector
       - label
       - labels
       - listener
+      - listeners
       - longest
       - mermaid
       - passes
       - queued
       - revision
+      - root
       - running
       - slow
       - state
@@ -96,6 +105,8 @@ nodes:
       - packages/fp_di/lib/src/model/change.dart
       - packages/fp_di/lib/src/model/shape_graph.dart
       - packages/fp_di/lib/src/runtime/scope.dart
+      - packages/fp_signal/lib/src/signal_graph_shape.dart
+      - packages/fp_signal/lib/src/mutable_signal.dart
   naming_prefixes:
     kind: vocabulary
     term: Package prefixes

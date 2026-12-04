@@ -50,6 +50,36 @@ nodes:
     evidence:
       - pubspec.yaml
       - specs/architecture/spec.md
+  fp_signal:
+    kind: component
+    definition: >-
+      Dart-only package for synchronous time-axis signals: their algebra, deferred batching, and static graph
+      inspection.
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/fp_signal
+      - type: spec
+        path: specs/runtime/signal/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/fp_signal/pubspec.yaml
+      - specs/runtime/signal/spec.md
+  fp_listenable:
+    kind: component
+    definition: >-
+      Flutter adapter package that composes ValueListenables over the engine of fp_signal and binds them to
+      widgets.
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/fp_listenable
+      - type: spec
+        path: specs/runtime/listenable/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/fp_listenable/pubspec.yaml
+      - specs/runtime/listenable/spec.md
   dart_sdk:
     kind: platform
     definition: Dart SDK and VM that build and run the core package without Flutter.
@@ -90,3 +120,23 @@ relations:
     evidence:
       - packages/fp_di/pubspec.yaml
       - agents/scripts/test_core.dart
+  - from: fp_signal
+    type: runs_on
+    to: dart_sdk
+    description: The signal package runs on the Dart VM without Flutter.
+    evidence:
+      - packages/fp_signal/pubspec.yaml
+      - specs/runtime/signal/spec.md
+  - from: fp_listenable
+    type: depends_on
+    to: fp_signal
+    description: The listenable adapter extends the public signal types and reuses their engine.
+    evidence:
+      - packages/fp_listenable/pubspec.yaml
+      - specs/runtime/listenable/spec.md
+  - from: fp_listenable
+    type: depends_on
+    to: flutter_sdk
+    description: The listenable adapter requires the Flutter SDK to build and run.
+    evidence:
+      - packages/fp_listenable/pubspec.yaml

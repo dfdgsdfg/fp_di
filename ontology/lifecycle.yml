@@ -231,9 +231,13 @@ nodes:
         path: specs/runtime/lifecycle/spec.md
       - type: spec
         path: specs/architecture/spec.md
+      - type: file
+        path: packages/fp_di/lib/src/runtime/scope.dart
+        symbol: DisposeHold
     evidence:
       - specs/runtime/lifecycle/spec.md
       - specs/runtime/lifecycle/requirements.md
+      - packages/fp_di/lib/src/runtime/scope.dart
       - specs/architecture/spec.md
   declaration:
     kind: concept

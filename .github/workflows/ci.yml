@@ -51,9 +51,23 @@ jobs:
       - name: DevTools extension tests
         run: flutter test packages/fp_di_devtools/test
 
+      - name: Signal tests
+        run: dart run agents/scripts/test_core.dart packages/fp_signal/test
+
+      - name: Listenable tests
+        run: flutter test packages/fp_listenable/test
+
       - name: Core examples
         run: |
           for example in packages/fp_di/example/*.dart; do
+            echo "::group::$example"
+            dart run "$example"
+            echo "::endgroup::"
+          done
+
+      - name: Signal examples
+        run: |
+          for example in packages/fp_signal/example/*.dart; do
             echo "::group::$example"
             dart run "$example"
             echo "::endgroup::"
@@ -72,6 +86,11 @@ jobs:
       - name: Publication dry run of fp_di_flutter
         working-directory: packages/fp_di_flutter
         run: flutter pub publish --dry-run
+
+      # fp_listenable has no dry run: it requires fp_signal from pub.dev.
+      - name: Publication dry run of fp_signal
+        working-directory: packages/fp_signal
+        run: dart pub publish --dry-run
 
       - name: Benchmarks on manual dispatch
         if: github.event_name == 'workflow_dispatch'
