@@ -17,7 +17,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   bool _isDisposed = false;
   final SignalEquals<T>? _equals;
   final String? _debugLabel;
-  final List<SignalListener> _listeners = <SignalListener>[];
+  final _ListenerList _listeners = _ListenerList();
 
   /// Stable non-writable [Signal] view backed by this signal.
   ///
@@ -68,13 +68,12 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   /// Dispatches notifications to currently registered listeners.
   void notifyListeners() {
     if (_isDisposed || _listeners.isEmpty) return;
-    final snapshot = List<SignalListener>.of(_listeners, growable: false);
-    for (final listener in snapshot) {
-      if (_isDisposed) return;
-      if (_listeners.contains(listener)) {
-        listener();
-      }
+    final single = _listeners.singleOrNull;
+    if (single != null) {
+      single();
+      return;
     }
+    _listeners.notifyMulti(isStopped: () => _isDisposed);
   }
 
   bool _commitStaged() {

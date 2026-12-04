@@ -45,18 +45,67 @@ abstract final class _Scheduler {
   static bool _isFlushing = false;
   static bool _inPhase2 = false;
   static bool _canPullMidFlush = false;
+  static int _flushCommitEpoch = 1;
+  static int _pullVisitEpoch = 0;
+  static int _detachedVisitEpoch = 0;
 
   static final Set<BatchSignalNotifiable<Object?>> _pendingSources =
       LinkedHashSet<BatchSignalNotifiable<Object?>>.identity();
   static final Set<BatchSignalNotifiable<Object?>> _nextWaveSources =
       LinkedHashSet<BatchSignalNotifiable<Object?>>.identity();
-  static final Set<_DerivedSignal<Object?>> _dirtyDerived =
-      LinkedHashSet<_DerivedSignal<Object?>>.identity();
-  static final Set<_DerivedSignal<Object?>> _nextWaveDerived =
-      LinkedHashSet<_DerivedSignal<Object?>>.identity();
+  static final List<_DerivedSignal<Object?>> _dirtyHeap =
+      <_DerivedSignal<Object?>>[];
+  static final List<_DerivedSignal<Object?>> _nextWaveDerived =
+      <_DerivedSignal<Object?>>[];
 
   static bool get isBatching => _batchDepth > 0;
   static bool get canPullMidFlush => _canPullMidFlush;
+  static int get flushCommitEpoch => _flushCommitEpoch;
+
+  static int nextPullVisitEpoch() => ++_pullVisitEpoch;
+  static int nextDetachedVisitEpoch() => ++_detachedVisitEpoch;
+
+  static void _heapPush(_DerivedSignal<Object?> node) {
+    if (node._enqueued) return;
+    node._enqueued = true;
+    _dirtyHeap.add(node);
+    var idx = _dirtyHeap.length - 1;
+    while (idx > 0) {
+      final parentIdx = (idx - 1) >> 1;
+      final parent = _dirtyHeap[parentIdx];
+      if (parent._rank <= node._rank) break;
+      _dirtyHeap[idx] = parent;
+      idx = parentIdx;
+    }
+    _dirtyHeap[idx] = node;
+  }
+
+  static _DerivedSignal<Object?> _heapPop() {
+    final top = _dirtyHeap[0];
+    final last = _dirtyHeap.removeLast();
+    if (_dirtyHeap.isNotEmpty) {
+      final length = _dirtyHeap.length;
+      final rank = last._rank;
+      var idx = 0;
+      while (true) {
+        final left = (idx << 1) + 1;
+        if (left >= length) break;
+        var smallest = left;
+        final right = left + 1;
+        if (right < length &&
+            _dirtyHeap[right]._rank < _dirtyHeap[left]._rank) {
+          smallest = right;
+        }
+        final child = _dirtyHeap[smallest];
+        if (rank <= child._rank) break;
+        _dirtyHeap[idx] = child;
+        idx = smallest;
+      }
+      _dirtyHeap[idx] = last;
+    }
+    top._enqueued = false;
+    return top;
+  }
 
   static R run<R>(R Function() fn) {
     _batchDepth++;
@@ -82,12 +131,8 @@ abstract final class _Scheduler {
   }
 
   static void enqueueDerived(_DerivedSignal<Object?> node) {
-    if (_isFlushing) {
-      _dirtyDerived.add(node);
-      return;
-    }
-    _dirtyDerived.add(node);
-    if (_batchDepth == 0) {
+    _heapPush(node);
+    if (!_isFlushing && _batchDepth == 0) {
       _flushAllWaves();
     }
   }
@@ -95,11 +140,19 @@ abstract final class _Scheduler {
   static void enqueueFromExternal(
     Iterable<_DerivedSignal<Object?>> dependents,
   ) {
+    _flushCommitEpoch++;
     if (_inPhase2) {
-      _nextWaveDerived.addAll(dependents);
+      for (final node in dependents) {
+        if (!node._enqueuedNextWave) {
+          node._enqueuedNextWave = true;
+          _nextWaveDerived.add(node);
+        }
+      }
       return;
     }
-    _dirtyDerived.addAll(dependents);
+    for (final node in dependents) {
+      _heapPush(node);
+    }
     if (!_isFlushing && _batchDepth == 0) {
       _flushAllWaves();
     }
@@ -107,7 +160,7 @@ abstract final class _Scheduler {
 
   static void ensureEnqueuedDuringFlush(_DerivedSignal<Object?> node) {
     assert(_isFlushing);
-    _dirtyDerived.add(node);
+    _heapPush(node);
   }
 
   static void _flushAllWaves() {
@@ -115,7 +168,7 @@ abstract final class _Scheduler {
     _isFlushing = true;
     try {
       var wave = 0;
-      while (_pendingSources.isNotEmpty || _dirtyDerived.isNotEmpty) {
+      while (_pendingSources.isNotEmpty || _dirtyHeap.isNotEmpty) {
         wave++;
         if (wave > _maxWaves) {
           throw StateError(
@@ -127,6 +180,7 @@ abstract final class _Scheduler {
         // mid-flush listeners never pull against a half-committed batch.
         _inPhase2 = false;
         _canPullMidFlush = false;
+        _flushCommitEpoch++;
         while (_pendingSources.isNotEmpty) {
           final sources = _pendingSources.toList(growable: false);
           _pendingSources.clear();
@@ -141,12 +195,14 @@ abstract final class _Scheduler {
               customSources.add(source);
             }
           }
+          _flushCommitEpoch++;
           for (var i = 0; i < customSources.length; i++) {
             final isLastCustom = i == customSources.length - 1;
             _canPullMidFlush =
                 isLastCustom &&
                 _pendingSources.isEmpty &&
                 builtInNotify.isEmpty;
+            _flushCommitEpoch++;
             customSources[i].flushBatch();
           }
           for (final notifier in builtInNotify) {
@@ -158,28 +214,12 @@ abstract final class _Scheduler {
         // Phase 2: evaluate attached derived nodes in ascending rank order.
         _canPullMidFlush = true;
         _inPhase2 = true;
-        while (_dirtyDerived.isNotEmpty) {
-          var minRank = _dirtyDerived.first._rank;
-          for (final node in _dirtyDerived) {
-            if (node._rank < minRank) {
-              minRank = node._rank;
-            }
-          }
-          final layer = <_DerivedSignal<Object?>>[];
-          for (final node in _dirtyDerived) {
-            if (node._rank == minRank) {
-              layer.add(node);
-            }
-          }
-          for (final node in layer) {
-            _dirtyDerived.remove(node);
-          }
-          for (final node in layer) {
-            if (node._isAttached) {
-              node._flushEvaluate();
-            } else {
-              node._pendingNotify = false;
-            }
+        while (_dirtyHeap.isNotEmpty) {
+          final node = _heapPop();
+          if (node._isAttached) {
+            node._flushEvaluate();
+          } else {
+            node._pendingNotify = false;
           }
         }
         _inPhase2 = false;
@@ -190,21 +230,27 @@ abstract final class _Scheduler {
           _nextWaveSources.clear();
         }
         if (_nextWaveDerived.isNotEmpty) {
-          _dirtyDerived.addAll(_nextWaveDerived);
+          for (final node in _nextWaveDerived) {
+            node._enqueuedNextWave = false;
+            _heapPush(node);
+          }
           _nextWaveDerived.clear();
         }
       }
     } finally {
-      for (final node in _dirtyDerived) {
+      for (final node in _dirtyHeap) {
+        node._enqueued = false;
         node._pendingNotify = false;
       }
       for (final node in _nextWaveDerived) {
+        node._enqueuedNextWave = false;
         node._pendingNotify = false;
       }
       _pendingSources.clear();
       _nextWaveSources.clear();
-      _dirtyDerived.clear();
+      _dirtyHeap.clear();
       _nextWaveDerived.clear();
+      _flushCommitEpoch++;
       _inPhase2 = false;
       _canPullMidFlush = false;
       _isFlushing = false;

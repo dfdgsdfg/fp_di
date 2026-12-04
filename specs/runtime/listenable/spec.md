@@ -554,6 +554,11 @@ sequenceDiagram
 3. **`readOnly` & `ValueGraphShape` encapsulation**: `BatchValueNotifier.readOnly` implements both `ValueListenable<T>` and `Signal<T>` while rejecting casts to `MutableSignal<T>`, `BatchValueNotifier<T>`, `BatchSignalNotifiable<T>`, and `BatchValueNotifiable<T>`. `ValueGraphShape.of(root)` delegates to `SignalGraphShape.of(root.asSignal())` while surfacing original external `ValueListenable` sources and un-unwrapped `readOnly` views.
 4. **Widget selector contract**: `ValueListenableSelector` **MUST** attach in `initState`, skip `setState` when selected output is equal per `equals`/`==`, re-subscribe cleanly in `didUpdateWidget` if `valueListenable` changes, re-evaluate `selector(valueListenable.value)` immediately whenever `valueListenable` or `selector` changes (preventing stale item data when a reused widget binds a new key or filter), reuse static `child`, and detach in `State.dispose()`.
 
+### Performance Cost Bounds and Adapter Overhead
+
+- **Adapter and widget cost suite**: Mirroring `fp_di` cost fixtures, [cost_test.dart](../../../packages/fp_listenable/test/cost_test.dart) runs via `flutter test packages/fp_listenable/test/cost_test.dart --concurrency=1 --reporter=expanded` across three workloads: `adapter.10hop_10000_writes` (`MutableSignal`, `BatchValueNotifier`, plain `ValueNotifier`, and `.readOnly.asValueListenable()`), `adapter.diamond_50_layers_200_writes` (`CombiningSignal2` vs `CombiningValueListenable2`), and `adapter.widget_selector_100_rows_50_updates` (100 `ValueListenableSelector` rows updated across 50 pumps).
+- **Zero-duplication scaling**: Because `*ValueListenable` and `BatchValueNotifier` inherit the shared `fp_signal` scheduler, adapter propagation inherits [R-UC-RT-SG-006](../signal/requirements.md#r-uc-rt-sg-006) scaling while single-row updates trigger only one extra selector rebuild per pump. Curated results are recorded alongside pure-Dart runs in [performance.md](../../../packages/fp_signal/doc/performance.md).
+
 ## Constraints & Trade-offs
 
 - **Subclassing `fp_signal` `base` combinators over duplicating an engine**: Inheriting `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` while implementing `ValueListenable` / `ValueNotifier` guarantees zero duplicated scheduling logic, single-coordinator batching across Dart domain signals and Flutter UI widgets, and minimal adapter code (~100-150 LOC).
@@ -604,6 +609,11 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Target:** shared two-phase rank-ordered scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, mid-flush pull, next-wave promotion, and flush abort cleanup (shared with [`V-T-RT-SG-007`](../signal/requirements.md#v-t-rt-sg-007))
   - **Files:** `verification/tla/listenable/Listenable.tla`, `verification/tla/listenable/scenarios.json`
   - **Pass:** `ListenableConforming`, `ListenableAbortConforming`, `ListenableProgress`, all 3 witness scenarios, and all 6 negative controls exit `0` with `ok` under `verification/check.dart`.
+- <a id="v-t-rt-vl-009"></a>**V-T-RT-VL-009** — `[test]` Adapter overhead comparison and widget selector cost suite
+  - **Layer:** Flutter unit + widget cost test
+  - **Target:** `BatchValueNotifier`, plain `ValueNotifier`, `.asValueListenable()`, `CombiningValueListenable2`, and `ValueListenableSelector`
+  - **Files:** `packages/fp_listenable/test/cost_test.dart`
+  - **Pass:** `adapter.10hop_10000_writes`, `adapter.diamond_50_layers_200_writes`, and `adapter.widget_selector_100_rows_50_updates` complete within their bounds (`1s` pure/adapter, `5s` widget pumps) with exactly `50` extra row rebuilds across 50 single-row updates and clean unmount listener detachment.
 - <a id="v-l-rt-vl-001"></a>**V-L-RT-VL-001** — `[lint]` Spec validation, vocabulary check, and Dart static analysis
   - **Layer:** lint + static-analysis
   - **Target:** `specs/runtime/listenable` and `packages/fp_listenable`

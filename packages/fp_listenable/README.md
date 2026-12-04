@@ -43,3 +43,15 @@ widget test in [`test/example_test.dart`](test/example_test.dart):
 ```sh
 flutter test packages/fp_listenable/test/example_test.dart
 ```
+
+## Performance
+
+Adapter overhead and `ValueListenableSelector` rebuild cost tests live in
+[`test/cost_test.dart`](test/cost_test.dart):
+
+```sh
+flutter test packages/fp_listenable/test/cost_test.dart --concurrency=1 --reporter=expanded
+```
+
+Curated numbers are recorded alongside the pure-Dart cost suite in
+[`fp_signal/doc/performance.md`](../fp_signal/doc/performance.md).

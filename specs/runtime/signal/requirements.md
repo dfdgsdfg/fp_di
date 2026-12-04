@@ -28,6 +28,7 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
 - Topological push-pull propagation with diamond glitch-freedom, mid-flush on-demand pulls, re-entrant next-wave promotion, bounded wave protection, and exception-safe flush recovery.
 - Transparent adaptation and instance-identity deduplication of plain external `Signal<T>` implementations.
 - Static dependency-graph shape inspection (`SignalGraphShape`) without activating listeners or evaluating transforms.
+- Bounded asymptotic scaling for listener fan-out, topological propagation, detached validation, and static graph inspection, backed by cost-bound tests in `test/cost_test.dart`.
 - Property-tested algebraic laws, stateful model-based property verification, and TLA+ formal model verification of the scheduler.
 
 ## Out of Scope
@@ -111,6 +112,20 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
   - Postconditions:
     - Shape inspection runs with zero listener attachments and zero transform evaluations.
 
+- <a id="r-uc-rt-sg-006"></a>**R-UC-RT-SG-006** — Bound propagation, fan-out, detached-read, and shape-inspection cost
+  - Actor: runtime or static graph tool
+  - Trigger: propagating updates across deep chains, multi-layer diamonds, dense ranks, or wide fan-outs; reading detached diamond graphs; or running `SignalGraphShape.of`
+  - Main flow:
+    - Listener registration and removal **SHOULD** cost constant time, and notifying `L` attached listeners **MUST** cost time linear in `L` (`O(L)`), avoiding quadratic membership scans on fan-out.
+    - Flushing a wave across `V` active dirty nodes, `E` edges, and `R` dirty ranks **MUST** evaluate each active node at most once in ascending rank order (`O(V + E + R log R)` via min-heap rank scheduling), avoiding exponential diamond recursion or quadratic rank scans.
+    - Mid-flush on-demand pulls and detached multi-hop validation across diamond graphs **MUST** deduplicate node visits per traversal epoch so each reachable node is checked at most once (`O(V + E)`).
+    - Static shape inspection (`SignalGraphShape.of`) **MUST** memoize visited nodes so shared diamond DAGs run in `O(V + E)` time.
+  - Alternative flows:
+    - A node with one active listener **MAY** store that listener inline with zero collection allocation and promote lazily on a second listener.
+    - Benchmark statistics describe the recorded environment and workloads; they do not establish a machine-specific latency target.
+  - Postconditions:
+    - Deep chains, wide fan-outs, dense ranks, and deep diamonds scale linearly or near-linearly rather than quadratically or exponentially.
+
 ## Verification
 
 - <a id="v-t-rt-sg-001"></a>**V-T-RT-SG-001** `[test]` Given generated signal DAGs (arity 2 through 8) and random write sequences, when algebraic law checks run on pure Dart VM, then functor identity, functor composition, product associativity, unit elimination, and idempotent deduplication hold across all generated histories. Covers: `R-US-RT-SG-001`, `R-UC-RT-SG-001`.
@@ -120,4 +135,5 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
 - <a id="v-t-rt-sg-005"></a>**V-T-RT-SG-005** `[test]` Given composed signal graphs (including graphs combining a `MutableSignal` and its `readOnly` view) with side-effect counters on transforms and source listeners, when static shape inspection and exports execute, then roots, depth, node count, and diamond flags match (treating a `MutableSignal` and its `readOnly` view as one underlying node) while zero listeners attach, zero transforms execute, and `readOnly` views stay encapsulated. Covers: `R-US-RT-SG-003`, `R-UC-RT-SG-005`.
 - <a id="v-t-rt-sg-006"></a>**V-T-RT-SG-006** `[test]` Given randomly generated derived signal DAGs over mixed mutable, `readOnly`, custom batch-participant, external `Signal`, and constant sources with stateful command histories, when interleaved writes, nested coalescing batches, listener attach/detach, mid-flush pulls, re-entrant waves, source disposals, and static shape inspections execute, then every attached and detached read matches the pure reference model, evaluations and notifications occur at most once per wave, and unobserved listener counts stay zero. Covers: `R-US-RT-SG-001`, `R-US-RT-SG-002`, `R-UC-RT-SG-002`, `R-UC-RT-SG-003`, `R-UC-RT-SG-004`, `R-UC-RT-SG-005`.
 - <a id="v-t-rt-sg-007"></a>**V-T-RT-SG-007** `[test]` Given the bounded finite-state TLA+ model of the push-pull scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, and flush exception cleanup, when TLC explores all conforming, progress, witness, and fault-injected scenarios, then every safety invariant and fair progress property holds while every witness triggers and every negative control violates its expected property. Covers: `R-US-RT-SG-002`, `R-US-RT-SG-003`, `R-UC-RT-SG-002`, `R-UC-RT-SG-003`, `R-UC-RT-SG-004`.
+- <a id="v-t-rt-sg-008"></a>**V-T-RT-SG-008** `[test]` Given large chain, wide fan-out, dense-rank, multi-source batch, cached-read, static-shape, and 100-layer attached and detached diamond fixtures, when sequential cost-bound tests run under `test_core.dart`, then every fixture completes within its generous upper bound separating linear or near-linear scaling from quadratic or exponential blowup and prints elapsed timings for reproducible measurement. Covers: `R-US-RT-SG-002`, `R-US-RT-SG-003`, `R-UC-RT-SG-006`.
 - <a id="v-l-rt-sg-001"></a>**V-L-RT-SG-001** `[lint]` Given the `specs/runtime/signal` topic and pure-Dart `fp_signal` package, when strict spec validation, Flutter-independence dependency checks, vocabulary checks, and `dart analyze` run, then zero Flutter SDK imports exist in `fp_signal`, validation reports zero warnings, and static analysis reports zero issues. Covers: `R-US-RT-SG-001`, `R-US-RT-SG-003`, `R-UC-RT-SG-001`, `R-UC-RT-SG-005`.

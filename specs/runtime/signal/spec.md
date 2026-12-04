@@ -472,6 +472,17 @@ sequenceDiagram
 5. **External `Signal` adaptation**: A process-wide `Expando` adapter **MUST** wrap plain external `Signal` implementations (those not implementing `BatchSignalNotifiable`) into a shared rank-0 node per instance (attaching lazily on first consumer and detaching at zero consumers), ensuring diamonds and `SignalBatch.run` deduplication over external signals remain glitch-free without leaking memory.
 6. **Zero-cost unobserved writes & equality filtering**: `MutableSignal` **MUST** check `identical` first and **MUST NOT** invoke custom `equals` or `==` during commit while `hasListeners == false` (zero attached listeners and zero active derived dependents); it still increments `version` when the committed value changes reference so detached readers observe fresh inputs. When `equals` (or `==` when `equals` is omitted) returns `true` for a recomputed derived value, the node **MUST** retain its previously cached value instance, **MUST NOT** increment `version`, and **MUST NOT** notify downstream listeners.
 7. **Exception-safe batching, flush recovery & disposal**: Nested `SignalBatch.run()` increments a depth counter and flushes inside `finally`, guaranteeing cleanup if the callback throws. If `flushBatch()`, a transform/combiner, `equals`, or a listener throws during a flush, or the re-entrant wave limit triggers, the scheduler **MUST** still reset its active flush state and clear pending queues in `finally` so subsequent updates and batches recover cleanly. `MutableSignal.dispose()` sets `isDisposed` to true, ignores subsequent writes and `addListener` calls, and keeps `removeListener` a safe no-op. `MutableSignal.readOnly` **MUST** return a stable (cached) wrapper instance per signal that cannot be cast to `MutableSignal<T>` or `BatchSignalNotifiable<T>` while participating natively in two-phase flushes, `version` checks, and `SignalGraphShape` (where `SignalGraphShape.sources` **MUST NOT** unwrap `readOnly` views into writable signals).
+8. **Asymptotic scaling contracts**:
+   - `_ListenerList` stores a single listener inline with zero collection allocation (`O(1)` add, remove, and dispatch) and promotes lazily to an insertion-ordered `LinkedHashMap<SignalListener, int>` so wide fan-out add, remove, and notification dispatch remain `O(L)` rather than `O(L^2)`.
+   - The `_Scheduler` wave queue uses a binary min-heap (`_dirtyHeap`) over dirty derived nodes sorted by static `rank` with `_enqueued` deduplication, avoiding `O(R^2)` linear rank scans on deep or dense graphs (`O(R log R)` per wave).
+   - Phase 2 flush recomputes each dequeued node locally against its settled parents (`_recomputeIfStale`) without recursive ancestor walks (`O(V + E)`).
+   - Mid-flush pulls (`_pullIfStaleDuringFlush`) and detached multi-hop validation (`_ensureFreshDetached`) stamp traversal epochs (`_pullVisitEpoch`, `_detachedVisitEpoch`) on visited nodes so shared diamond paths evaluate in `O(V + E)` time instead of exponential `O(2^D)`.
+   - `SignalGraphShape.of` memoizes visited nodes by backing identity and computes path counts iteratively in reverse post-order (`O(V + E)`).
+
+### Performance Cost Bounds and Reproducible Runs
+
+- **Cost-bound regression suite**: Mirroring `fp_di`'s `shape_cost_test.dart` and `module_test.dart` `initialize cost` group, [cost_test.dart](../../../packages/fp_signal/test/cost_test.dart) asserts generous 1-second `Stopwatch` upper bounds across 13 fixed workloads while printing per-workload elapsed milliseconds: `construct.chain_10000`, `lifecycle.fanout_1000`, `lifecycle.chain_1000`, `propagate.chain_1000`, `propagate.fanout_1000`, `propagate.selector_fanout_1000_hit_1`, `propagate.diamond_100_layers` (detached and attached), `propagate.dense_ranks_200`, `batch.multi_source_100`, `batch.coalesce_noop_1000`, `read.attached_1000000`, `read.detached_10hop_100000`, and `shape.diamond_100_layers`.
+- **Sequential measurement and curated snapshot**: Reproducible runs execute `dart run agents/scripts/test_core.dart packages/fp_signal/test/cost_test.dart --concurrency=1 --reporter=expanded` across fresh sequential Dart VMs. Curated median and min-max snapshots live in [performance.md](../../../packages/fp_signal/doc/performance.md); reported timings describe the recorded machine and SDK rather than a production latency target.
 
 ## Constraints & Trade-offs
 
@@ -518,6 +529,11 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Target:** two-phase rank-ordered scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, mid-flush pull, next-wave promotion, and flush abort cleanup
   - **Files:** `verification/tla/listenable/Listenable.tla`, `verification/tla/listenable/scenarios.json`
   - **Pass:** all conforming, progress, witness, and negative-control scenarios exit `0` with `ok` under `verification/check.dart`.
+- <a id="v-t-rt-sg-008"></a>**V-T-RT-SG-008** — `[test]` Cost-bound scaling suite and sequential performance fixtures
+  - **Layer:** cost-bound unit (Dart VM)
+  - **Target:** `_ListenerList`, binary min-heap rank scheduler, Phase 2 local recomputation, epoch-guarded mid-flush and detached diamond traversal, and `SignalGraphShape.of`
+  - **Files:** `packages/fp_signal/test/cost_test.dart`
+  - **Pass:** every one of the 13 fixtures in `cost_test.dart` completes under `1s` with exact evaluation, notification, and listener counts and prints elapsed milliseconds under sequential `--concurrency=1 --reporter=expanded` execution.
 - <a id="v-l-rt-sg-001"></a>**V-L-RT-SG-001** — `[lint]` Spec validation, pure-Dart dependency check, vocabulary check, and Dart static analysis
   - **Layer:** lint + static-analysis
   - **Target:** `specs/runtime/signal` and `packages/fp_signal`

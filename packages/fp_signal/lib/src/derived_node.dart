@@ -71,7 +71,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   final int _rank;
   final List<Signal<Object?>> _uniqueParents;
 
-  final List<SignalListener> _listeners = <SignalListener>[];
+  final _ListenerList _listeners = _ListenerList();
   final List<int> _lastVersions;
   final List<Object?> _lastExternalSnapshots;
 
@@ -79,6 +79,11 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   bool _hasValue = false;
   TOut? _cachedValue;
   bool _pendingNotify = false;
+  bool _enqueued = false;
+  bool _enqueuedNextWave = false;
+  int _settledCommitEpoch = 0;
+  int _lastPullVisitEpoch = 0;
+  int _lastDetachedVisitEpoch = 0;
 
   bool get _isAttached => _listeners.isNotEmpty;
 
@@ -98,15 +103,16 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   @override
   TOut get value {
     if (_isAttached) {
-      if (_Scheduler.canPullMidFlush) {
-        _pullIfStaleDuringFlush(duringFlush: true);
+      if (_Scheduler.canPullMidFlush &&
+          _settledCommitEpoch != _Scheduler.flushCommitEpoch) {
+        _pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
       }
       return _cachedValue as TOut;
     }
     if (_Scheduler.isBatching) {
       return _compute();
     }
-    _ensureFreshDetached();
+    _ensureFreshDetached(_Scheduler.nextDetachedVisitEpoch());
     return _cachedValue as TOut;
   }
 
@@ -178,11 +184,12 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   }
 
   void _ensureFreshOnAttach() {
-    _ensureFreshDetached();
+    _ensureFreshDetached(_Scheduler.nextDetachedVisitEpoch());
     if (_Scheduler.isBatching) {
       for (var i = 0; i < _lastVersions.length; i++) {
         _lastVersions[i] = -1;
       }
+      _settledCommitEpoch = 0;
       _Scheduler.enqueueDerived(this);
       return;
     }
@@ -193,9 +200,14 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
         _lastVersions[i] = _attachedVersionOf(input);
       }
     }
+    if (_Scheduler.canPullMidFlush) {
+      _settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    }
   }
 
-  void _ensureFreshDetached() {
+  void _ensureFreshDetached(int visitEpoch) {
+    if (_lastDetachedVisitEpoch == visitEpoch) return;
+
     var changed = !_hasValue;
     final externalReads = _inputs.isEmpty
         ? const <Object?>[]
@@ -207,7 +219,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
         case ConstantSignal<Object?>():
           if (_lastVersions[i] != 0) changed = true;
         case final _DerivedSignal<Object?> derived:
-          derived._ensureFreshDetached();
+          derived._ensureFreshDetached(visitEpoch);
           if (derived._version != _lastVersions[i]) changed = true;
         case final ReadOnlySignal<Object?> readOnly:
           if (readOnly._source.version != _lastVersions[i]) changed = true;
@@ -223,7 +235,12 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       }
     }
 
-    if (!changed) return;
+    if (!changed) {
+      if (!_Scheduler.isBatching) {
+        _lastDetachedVisitEpoch = visitEpoch;
+      }
+      return;
+    }
 
     final next = _compute();
 
@@ -248,6 +265,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
             _lastExternalSnapshots[i] = externalReads[i];
         }
       }
+      _lastDetachedVisitEpoch = visitEpoch;
     }
 
     if (_hasValue && _valuesEqual(_cachedValue as TOut, next)) {
@@ -258,14 +276,13 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     _version++;
   }
 
-  void _pullIfStaleDuringFlush({bool duringFlush = true}) {
-    if (!_isAttached) return;
-    for (final input in _inputs) {
-      if (input is _DerivedSignal<Object?>) {
-        input._pullIfStaleDuringFlush(duringFlush: duringFlush);
-      }
+  /// Recomputes locally once ancestors are already settled. Returns true if
+  /// [_cachedValue] / [_version] changed.
+  bool _recomputeIfStale() {
+    if (_hasValue && !_hasAttachedVersionMismatch()) {
+      _settledCommitEpoch = _Scheduler.flushCommitEpoch;
+      return false;
     }
-    if (_hasValue && !_hasAttachedVersionMismatch()) return;
 
     final next = _compute();
 
@@ -284,20 +301,40 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       }
     }
 
+    _settledCommitEpoch = _Scheduler.flushCommitEpoch;
+
     if (_hasValue && _valuesEqual(_cachedValue as TOut, next)) {
-      return;
+      return false;
     }
     _cachedValue = next;
     _hasValue = true;
     _version++;
-    if (duringFlush) {
+    return true;
+  }
+
+  void _pullIfStaleDuringFlush(int visitEpoch) {
+    if (!_isAttached) return;
+    if (_settledCommitEpoch == _Scheduler.flushCommitEpoch) return;
+    if (_lastPullVisitEpoch == visitEpoch) return;
+    _lastPullVisitEpoch = visitEpoch;
+
+    for (final input in _inputs) {
+      if (input is _DerivedSignal<Object?>) {
+        input._pullIfStaleDuringFlush(visitEpoch);
+      }
+    }
+
+    if (_recomputeIfStale()) {
       _pendingNotify = true;
       _Scheduler.ensureEnqueuedDuringFlush(this);
     }
   }
 
   void _flushEvaluate() {
-    _pullIfStaleDuringFlush(duringFlush: true);
+    if (_settledCommitEpoch != _Scheduler.flushCommitEpoch &&
+        _recomputeIfStale()) {
+      _pendingNotify = true;
+    }
     if (_pendingNotify) {
       _pendingNotify = false;
       _notifyListeners();
@@ -306,11 +343,11 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   void _notifyListeners() {
     if (_listeners.isEmpty) return;
-    final snapshot = List<SignalListener>.of(_listeners, growable: false);
-    for (final listener in snapshot) {
-      if (_listeners.contains(listener)) {
-        listener();
-      }
+    final single = _listeners.singleOrNull;
+    if (single != null) {
+      single();
+      return;
     }
+    _listeners.notifyMulti();
   }
 }

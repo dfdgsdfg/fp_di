@@ -577,5 +577,57 @@ void main() {
       join.removeListener(onJoin);
       s.dispose();
     });
+
+    test(
+      '100-layer attached and detached diamond evaluates in O(V+E) linear time',
+      () {
+        final root = MutableSignal<int>(1);
+        Signal<int> cur = root;
+        var mapEvals = 0;
+        var combineEvals = 0;
+        for (var i = 0; i < 100; i++) {
+          final l = cur.map((int x) {
+            mapEvals++;
+            return x + 1;
+          });
+          final r = cur.map((int x) {
+            mapEvals++;
+            return x + 2;
+          });
+          cur = CombiningSignal2<int, int, int>(
+            source1: l,
+            source2: r,
+            combiner: (int a, int b) {
+              combineEvals++;
+              return (a * 3 - b * 2) & 0x3fffffff;
+            },
+          );
+        }
+
+        // Detached initial read: 200 map + 100 combine evaluations.
+        final initial = cur.value;
+        expect(mapEvals, 200);
+        expect(combineEvals, 100);
+        expect(cur.value, initial);
+        expect(mapEvals, 200);
+        expect(combineEvals, 100);
+
+        // Attach + root write: 1 notification and 1 linear pass.
+        final log = <int>[];
+        void onEnd() => log.add(cur.value);
+        cur.addListener(onEnd);
+        expect(mapEvals, 200);
+        expect(combineEvals, 100);
+
+        root.value = 2;
+        expect(log, <int>[cur.value]);
+        expect(mapEvals, 400);
+        expect(combineEvals, 200);
+
+        cur.removeListener(onEnd);
+        expect(root.hasListeners, isFalse);
+        root.dispose();
+      },
+    );
   });
 }

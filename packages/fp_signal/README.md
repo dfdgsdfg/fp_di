@@ -40,3 +40,14 @@ Flutter dependencies:
 dart run packages/fp_signal/example/basic.dart
 dart run packages/fp_signal/example/diamond_batch.dart
 ```
+
+## Performance
+
+Cost-bound regression tests matching `fp_di`'s `cost` suite live in
+[`test/cost_test.dart`](test/cost_test.dart):
+
+```sh
+dart run agents/scripts/test_core.dart packages/fp_signal/test/cost_test.dart --concurrency=1 --reporter=expanded
+```
+
+Curated environment snapshots are documented in [`doc/performance.md`](doc/performance.md).
