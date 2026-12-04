@@ -22,3 +22,21 @@ glitch-free atomic batching with zero Flutter dependencies.
 - **Static DAG tooling**: `package:fp_signal/tooling.dart` exposes
   `SignalGraphShape` and `SignalGraphNode` without attaching listeners or
   evaluating transforms.
+
+## Examples
+
+Each script in [`example/`](example/) runs directly on the Dart VM with zero
+Flutter dependencies:
+
+| Example | Shows |
+|---|---|
+| [`basic.dart`](example/basic.dart) | `MutableSignal`, `.readOnly`, `.map`, `.zip.mapN`, detached reads, and `0 -> 1` / `1 -> 0` attach/detach |
+| [`diamond_batch.dart`](example/diamond_batch.dart) | Diamond glitch-freedom, `SignalBatch.run` staged reads, and `A -> B -> A` coalescing |
+| [`custom_batch_source.dart`](example/custom_batch_source.dart) | Custom `BatchSignalNotifiable` source sharing `SignalBatch.run` with `MutableSignal` and external `Signal`s |
+| [`memoization_and_distinct.dart`](example/memoization_and_distinct.dart) | Multi-hop detached memoization, `.distinct(equals: ...)`, and unobserved equality skipping |
+| [`shape_export.dart`](example/shape_export.dart) | Static `SignalGraphShape.of` inspection plus Mermaid and JSON export |
+
+```sh
+dart run packages/fp_signal/example/basic.dart
+dart run packages/fp_signal/example/diamond_batch.dart
+```
