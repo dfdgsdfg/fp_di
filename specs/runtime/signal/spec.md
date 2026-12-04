@@ -120,7 +120,23 @@ abstract final class Signals {
   static Signal<T> constant<T>(T value, {String? debugLabel}) =>
       ConstantSignal<T>(value, debugLabel: debugLabel);
 }
+
+/// Optional contract for a bridge adapter that wraps an external observable
+/// source.
+abstract interface class SignalBridge<T> implements Signal<T> {
+  /// Opaque identity that all covariant adapters of one source share.
+  Object get sourceIdentity;
+
+  /// Optional label used by [SignalGraphShape] diagnostics.
+  String? get debugLabel;
+}
 ```
+
+`SignalBridge<T>` lets a platform adapter wrap one external source in several covariant views, such as `Signal<int>` and `Signal<Object?>`.
+The scheduler and `SignalGraphShape` **MUST** treat all `SignalBridge` views with the same `sourceIdentity` as one rank-0 source.
+A diamond over two such views therefore attaches one upstream listener and notifies once for each change.
+The `sourceIdentity` is an `Expando` key, so it **MUST NOT** be a `String`, a `num`, a `bool`, `null`, or a record.
+It **SHOULD** be an opaque object that gives no access to a writable source.
 
 ### 2. Batch Participation Contract and `MutableSignal` (`package:fp_signal/fp_signal.dart`)
 
@@ -325,7 +341,9 @@ extension SignalOfRecord2<A, B> on Signal<(A, B)> {
 ### 5. Static DAG Shape Tooling (`package:fp_signal/tooling.dart`)
 
 Mirrors `ShapeGraph` from `package:fp_di/tooling.dart` without attaching listeners or evaluating transforms.
-A `ConstantSignal` without `debugLabel` **MUST** have the label `constant<Type>`, where `Type` is the runtime type of its value. The label never interpolates the value, so a shape export does not leak private data, copy a large collection, or call a throwing `toString`:
+A `ConstantSignal` without `debugLabel` **MUST** have the label `constant<Type>`, where `Type` is the runtime type of its value. The label never interpolates the value, so a shape export does not leak private data, copy a large collection, or call a throwing `toString`.
+A `readOnly` view without a `debugLabel` on its signal **MUST** have the label `<Type>.readOnly`, where `Type` is the runtime type of the backing signal (for example `MutableSignal<int>.readOnly`).
+A `SignalBridge` **MUST** have its `debugLabel` as its label, or its runtime type when `debugLabel` is `null`:
 
 ```dart
 /// Immutable static descriptor of one node in a composed [Signal] DAG.
@@ -349,7 +367,8 @@ final class SignalGraphShape {
 
   SignalGraphNode get root;
 
-  /// Leaf source nodes (`MutableSignal`, `MutableSignal.readOnly`, `BatchSignalNotifiable`, `ConstantSignal`, or external [Signal]).
+  /// Leaf source nodes (`MutableSignal`, `MutableSignal.readOnly`, `BatchSignalNotifiable`, `ConstantSignal`, [SignalBridge], or external [Signal]).
+  /// Covariant [SignalBridge] views with one `sourceIdentity` count as one source; [sources] keeps the first view that the walk reaches.
   ///
   /// Preserves read-only encapsulation and never unwraps `readOnly` views into their underlying writable signal.
   /// If only a `readOnly` view appears in the DAG, [sources] retains that `readOnly` instance; if both a mutable signal and its `readOnly` view appear, they count as one underlying source node across [nodeCount], [hasDiamond], [toMermaid], and [toJsonObject].
@@ -489,7 +508,7 @@ sequenceDiagram
    - **Phase 1b (rank-0 notifications)**: Call `notifyBatchListeners()` on each source whose `commitBatch()` returned `true`, while coalescing downstream invalidations from their notifications. Mid-flush on-demand pulls become active once Phase 1a commits complete, with the same rule for every source kind.
    - **Phase 2 (rank 1..N)**: Evaluate enqueued derived signals in ascending `rank` order so all parents settle before any child runs, evaluating and notifying each active node at most once per flush.
    - **Flush observation & re-entrancy**: Reading `.value` on an attached derived node during an active flush after Phase 1a when an upstream `version` has advanced **MUST** pull and recompute that node (and any dirty ancestors) on demand rather than returning a stale cached value. Writes scheduled via `SignalBatch.schedule` during an active flush **MUST** enqueue for the next flush wave, and a nested `SignalBatch.run` called inside a listener during an active flush **MUST** hold its writes until that inner batch finishes and merge them into the outer scheduler's next flush wave without interrupting the current rank walk. A derived node whose listener count drops to `0` during a flush **MUST** be skipped before its rank executes, and exceeding the bounded consecutive wave limit (100 waves) **MUST** throw a `StateError` after resetting scheduler state.
-5. **External `Signal` adaptation**: A process-wide `Expando` adapter **MUST** wrap plain external `Signal` implementations (those not implementing `BatchSignalNotifiable`) into a shared rank-0 node per instance (attaching lazily on first consumer and detaching at zero consumers), ensuring diamonds and `SignalBatch.run` deduplication over external signals remain glitch-free without leaking memory.
+5. **External `Signal` adaptation**: A process-wide `Expando` adapter **MUST** wrap plain external `Signal` implementations (those not implementing `BatchSignalNotifiable`) into a shared rank-0 node for each backing identity (attaching lazily on first consumer and detaching at zero consumers). The backing identity of a `SignalBridge` is its `sourceIdentity`, and the backing identity of any other external `Signal` is the instance itself, ensuring diamonds and `SignalBatch.run` deduplication over external signals remain glitch-free without leaking memory.
 6. **Zero-cost unobserved writes & equality filtering**: `MutableSignal` **MUST** check `identical` first and **MUST NOT** invoke custom `equals` or `==` during commit while `hasListeners == false` (zero attached listeners and zero active derived dependents); it still increments `version` when the committed value changes reference so detached readers observe fresh inputs. When `equals` (or `==` when `equals` is omitted) returns `true` for a recomputed derived value, the node **MUST** retain its previously cached value instance, **MUST NOT** increment `version`, and **MUST NOT** notify downstream listeners.
 7. **Exception-safe batching, flush recovery & disposal**: `SignalBatch.run()` is a synchronous deferred coalescing batch, not a transaction. Nested `SignalBatch.run()` increments a depth counter and flushes inside `finally`, so the outermost batch flushes its staged writes on return or throw without rollback. When the callback throws, that error **MUST** propagate even if a listener throws during the flush. A callback that returns a `Future` **MUST** throw `ArgumentError`; when the outermost batch runs outside a flush, it then **MUST** call `discardStaged()` on its pending sources instead of committing them, and still flushes the queued derived nodes. A rejected batch that a listener starts during a flush has already queued its writes for the next wave, and those writes still commit. If `commitBatch()`, `notifyBatchListeners()`, a transform/combiner, `equals`, or a listener throws during a flush, or the re-entrant wave limit triggers, the scheduler **MUST** call `discardStaged()` on every pending and next-wave source, reset its active flush state, and clear its queues in `finally` (`Listenable.tla`: `hasStaged' = [s \in Sources |-> FALSE]`), so no staged value resurrects in a later batch. `MutableSignal.dispose()` sets `isDisposed` to true, discards a staged write, removes the signal from the scheduler queues, clears its direct listeners, ignores subsequent writes and `addListener` calls, and keeps `removeListener` a safe no-op; the signal keeps its last committed value. `MutableSignal.readOnly` **MUST** return a stable (cached) wrapper instance per signal that cannot be cast to `MutableSignal<T>` or `BatchSignalNotifiable<T>` while participating natively in two-phase flushes, `version` checks, and `SignalGraphShape` (where `SignalGraphShape.sources` **MUST NOT** unwrap `readOnly` views into writable signals).
 8. **Asymptotic scaling contracts**:
@@ -534,12 +553,12 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-sg-004"></a>**V-T-RT-SG-004** — `[test]` Diamond glitch-freedom, custom `BatchSignalNotifiable`, external adaptation, and `SignalBatch.run()` recovery
   - **Layer:** unit + fuzz (`kiri_check`, Dart VM)
   - **Target:** two-phase rank-ordered scheduler, custom `BatchSignalNotifiable` + `SignalBatch.schedule`, external `Signal` `Expando`, `SignalBatch.run()` staged reads, detached non-poisoning, mid-flush consistency, nested re-entrant batches, wave limit guard, and exception recovery
-  - **Files:** `packages/fp_signal/test/diamond_batch_test.dart`, `packages/fp_signal/test/regression_test.dart` (two-phase custom sources, abort cleanup, error masking, async rejection, and detached reads mid-flush)
+  - **Files:** `packages/fp_signal/test/diamond_batch_test.dart`, `packages/fp_signal/test/regression_test.dart` (two-phase custom sources, abort cleanup, error masking, async rejection, detached reads mid-flush, and `SignalBridge` identity)
   - **Pass:** generated and fixed diamond graphs expose staged writes via `.value` inside `SignalBatch.run()`, keep attached derived nodes on committed snapshots until flush, do not poison detached caches across `1 -> 2 -> 1` writes, execute Phase 1a commits before Phase 1b notifications, evaluate derived nodes and invoke listeners at most once per wave, pull on demand when read mid-flush, merge nested `SignalBatch.run` writes into the next wave, skip nodes detached mid-flush, throw `StateError` past 100 re-entrant waves, and recover scheduler state cleanly after exceptions.
 - <a id="v-t-rt-sg-005"></a>**V-T-RT-SG-005** — `[test]` Static `SignalGraphShape` inspection
   - **Layer:** unit (Dart VM)
   - **Target:** `SignalGraphShape.of`, `sources`, `depth`, `nodeCount`, `hasDiamond`, `toMermaid`, `toJsonObject`, `toJson`
-  - **Files:** `packages/fp_signal/test/shape_graph_test.dart`, `packages/fp_signal/test/regression_test.dart` (constant labels)
+  - **Files:** `packages/fp_signal/test/shape_graph_test.dart`, `packages/fp_signal/test/regression_test.dart` (constant, `readOnly`, and `SignalBridge` labels)
   - **Pass:** shape metadata and JSON/Mermaid exports match expected topology with `0` transform calls and `0` upstream listener attachments, `sources` never unwraps `readOnly` views, and graphs mixing a `MutableSignal` and its `readOnly` view deduplicate them across `nodeCount` / `hasDiamond` / exports.
 - <a id="v-t-rt-sg-006"></a>**V-T-RT-SG-006** — `[test]` Stateful model-based property suite (`kiri_check/stateful_test`)
   - **Layer:** stateful property (`kiri_check`, Dart VM)

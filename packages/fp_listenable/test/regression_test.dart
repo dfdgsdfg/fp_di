@@ -78,6 +78,54 @@ final class _LoggingHost
   }
 }
 
+/// Custom host whose [value] changes only when [commitBatch] runs.
+final class _CommitOnlyHost
+    with ChangeNotifier
+    implements BatchValueNotifiable<int> {
+  _CommitOnlyHost(this._committed);
+
+  int _committed;
+  int? _staged;
+  bool _hasStaged = false;
+  int _version = 0;
+
+  @override
+  String? get debugLabel => null;
+
+  @override
+  int get version => _version;
+
+  @override
+  int get value => _committed;
+
+  void write(int next) {
+    _staged = next;
+    _hasStaged = true;
+    ListenableBatch.schedule(this);
+  }
+
+  @override
+  bool commitBatch() {
+    if (!_hasStaged) return false;
+    final next = _staged!;
+    _staged = null;
+    _hasStaged = false;
+    if (next == _committed) return false;
+    _committed = next;
+    _version++;
+    return hasListeners;
+  }
+
+  @override
+  void notifyBatchListeners() => notifyListeners();
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
+  }
+}
+
 /// Subclass that calls the protected [notifyListeners] hook.
 base class _PingNotifier extends BatchValueNotifier<int> {
   _PingNotifier(super.initialValue);
@@ -200,6 +248,26 @@ void main() {
       b.dispose();
     });
 
+    test('a direct listener of one custom host reads the committed value '
+        'of another host of the same batch', () {
+      final custom1 = _CommitOnlyHost(1);
+      final custom2 = _CommitOnlyHost(10);
+      final seen = <(int, int)>[];
+      void onCustom1() => seen.add((custom1.value, custom2.value));
+      custom1.addListener(onCustom1);
+
+      ListenableBatch.run(() {
+        custom1.write(2);
+        custom2.write(20);
+        expect(custom2.value, 10);
+      });
+
+      expect(seen, <(int, int)>[(2, 20)]);
+      custom1.removeListener(onCustom1);
+      custom1.dispose();
+      custom2.dispose();
+    });
+
     test('the protected notifyListeners hook still notifies listeners', () {
       final n = _PingNotifier(1);
       var fires = 0;
@@ -299,6 +367,37 @@ void main() {
       final mapped = secret.map((_Secret s) => 1);
       final shape = ValueGraphShape.of(mapped);
       expect(shape.root.inputs.single.label, 'constant<_Secret>');
+    });
+
+    test('an external notifier labels its own type, not the adapter', () {
+      final vn = ValueNotifier<int>(1);
+      final shape = ValueGraphShape.of(vn.map((int x) => x + 1));
+      expect(shape.root.inputs.single.label, 'ValueNotifier<int>');
+      expect(shape.toMermaid(), contains('ValueNotifier#lt;int#gt;'));
+      expect(
+        shape.toMermaid(),
+        isNot(contains('_ValueListenableSignalAdapter')),
+      );
+      expect(shape.toJson(), contains('"ValueNotifier<int>"'));
+      expect(shape.toJson(), isNot(contains('_ValueListenableSignalAdapter')));
+      vn.dispose();
+    });
+
+    test('an unlabelled readOnly view labels the type of its notifier', () {
+      final n = BatchValueNotifier<int>(1);
+      final shape = ValueGraphShape.of(n.readOnly.map((int x) => x + 1));
+      expect(
+        shape.root.inputs.single.label,
+        'BatchValueNotifier<int>.readOnly',
+      );
+
+      final labelled = BatchValueNotifier<int>(1, debugLabel: 'counter');
+      final labelledShape = ValueGraphShape.of(
+        labelled.readOnly.map((int x) => x + 1),
+      );
+      expect(labelledShape.root.inputs.single.label, 'counter');
+      n.dispose();
+      labelled.dispose();
     });
   });
 }

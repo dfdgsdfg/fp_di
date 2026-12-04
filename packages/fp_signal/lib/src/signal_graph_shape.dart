@@ -137,10 +137,12 @@ final class SignalGraphShape {
   final SignalGraphNode root;
 
   /// Leaf source nodes (`ConstantSignal`, `MutableSignal`,
-  /// `MutableSignal.readOnly`, `BatchSignalNotifiable`, or external [Signal]).
+  /// `MutableSignal.readOnly`, `BatchSignalNotifiable`, [SignalBridge], or
+  /// external [Signal]).
   ///
   /// Preserves read-only encapsulation and never unwraps `readOnly` views into
-  /// their underlying writable signal.
+  /// their underlying writable signal. Holds one entry for each backing
+  /// identity: the first covariant [SignalBridge] view that the walk reaches.
   final Set<Signal<Object?>> sources;
 
   /// Topological depth (`0` for leaves/sources).
@@ -161,10 +163,13 @@ final class SignalGraphShape {
     final ConstantSignal<Object?> c =>
       c.debugLabel ?? 'constant<${c.value.runtimeType}>',
     final MutableSignal<Object?> n => n.debugLabel ?? '${n.runtimeType}',
-    final ReadOnlySignal<Object?> r => r._source.debugLabel ?? 'ReadOnlySignal',
+    final ReadOnlySignal<Object?> r =>
+      r._source.debugLabel ?? '${r._source.runtimeType}.readOnly',
     final BatchSignalNotifiable<Object?> b =>
       b.debugLabel ?? '${b.runtimeType}',
     final _DerivedSignal<Object?> d => d._effectiveLabel,
+    final SignalBridge<Object?> bridge =>
+      bridge.debugLabel ?? '${bridge.runtimeType}',
     _ => '${node.runtimeType}',
   };
 

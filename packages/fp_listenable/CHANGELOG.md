@@ -6,6 +6,16 @@
   `notifyBatchListeners()`.
 - `ListenableBatch.run` inherits the `fp_signal` batch fixes: async callback
   rejection, preserved callback errors, abort cleanup, and iterative traversals.
+- `asSignal()` and `asValueListenable()` cache one view for each type
+  argument. A call at another type argument no longer replaces the cached
+  view, and a call at a supertype reuses a cached subtype view.
+- The `asSignal()` adapters of one `ValueListenable` implement `SignalBridge`
+  and share one scheduler node, so a diamond over `Signal<Object?>` and
+  `Signal<int>` views of one `ValueNotifier` notifies once for each write.
+- `ValueGraphShape` labels an external listenable with its own type (for
+  example `ValueNotifier<int>`) and an unlabelled `readOnly` view
+  `BatchValueNotifier<int>.readOnly`.
+- `fp_listenable` exports `SignalBridge`.
 
 ## 0.1.0
 

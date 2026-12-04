@@ -18,6 +18,7 @@ nodes:
       - exception
       - format
       - get
+      - identity
       - json
       - kind
       - message
