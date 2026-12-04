@@ -1,7 +1,11 @@
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fp_di/fp_di.dart';
+
+import 'watched_keys.dart';
 
 /// Makes one [Scope] available to descendants through the widget tree.
 ///
@@ -160,7 +164,7 @@ class ScopeProvider extends StatefulWidget {
   }
 }
 
-class _ScopeProviderState extends State<ScopeProvider> {
+class _ScopeProviderState extends State<ScopeProvider> implements WatchedKeys {
   int _version = 0;
 
   /// The aspects that changed since the last build: a key for a watcher of
@@ -275,6 +279,15 @@ class _ScopeProviderState extends State<ScopeProvider> {
   void watch(DiKey<Object?> key) {
     if (!_watched.containsKey(key)) _watched[key] = _read(key);
   }
+
+  /// Stops to compare the node of [key]. The element of the model calls it
+  /// when no dependent watches [key].
+  void unwatch(DiKey<Object?> key) {
+    _watched.remove(key);
+  }
+
+  @override
+  Set<DiKey<Object?>> get debugWatchedKeys => Set.of(_watched.keys);
 
   NodeState? _read(DiKey<Object?> key) {
     if (!_answers(_subscribed)) return null;
@@ -400,6 +413,10 @@ class _InheritedDiModel extends InheritedModel<Object> {
   final bool notifyAll;
 
   @override
+  InheritedModelElement<Object> createElement() =>
+      _InheritedDiModelElement(this);
+
+  @override
   bool updateShouldNotify(_InheritedDiModel oldWidget) {
     return scope != oldWidget.scope || version != oldWidget.version;
   }
@@ -414,6 +431,146 @@ class _InheritedDiModel extends InheritedModel<Object> {
     return dependencies.any(changedKeys.contains);
   }
 }
+
+/// The element of [_InheritedDiModel]. It keeps the aspects of the last
+/// build of each dependent, and it stops the watch of a key that no
+/// dependent watches.
+///
+/// The framework keeps each aspect of a dependent until the dependent leaves
+/// the tree, also when a later build does not register the aspect again.
+/// This element starts a new set of aspects at the first lookup in a new
+/// build of the dependent, after a frame. A dependent that rebuilds with
+/// other keys therefore stops to watch the old keys.
+///
+/// A lookup is in a new build when the dependent is dirty, after its own
+/// `setState` or a notification, or when it has another widget, after its
+/// parent rebuilt it. Any other lookup only adds an aspect. Such a lookup
+/// comes from a descendant builder that reads the context of the dependent,
+/// or from a `LayoutBuilder`. A dependent that rebuilds with no lookup of
+/// this provider keeps its aspects until it leaves the tree.
+final class _InheritedDiModelElement extends InheritedModelElement<Object> {
+  _InheritedDiModelElement(_InheritedDiModel super.widget);
+
+  /// The aspects of each dependent, with the frame and the widget of the
+  /// build that registered the first of them.
+  ///
+  /// The framework reads the same set through [getDependencies].
+  final Map<Element, _Lookups> _lookups = HashMap<Element, _Lookups>();
+
+  /// The number of aspects of all dependents that watch each key: one for
+  /// the value and one for the node of the key.
+  final Map<DiKey<Object?>, int> _counts = HashMap<DiKey<Object?>, int>();
+
+  /// The keys whose count fell to zero since the last sweep.
+  final Set<DiKey<Object?>> _released = HashSet<DiKey<Object?>>();
+
+  /// The number of sweeps. A sweep runs after each frame that has a lookup,
+  /// so a lookup of a later build reads another number.
+  int _frame = 0;
+
+  bool _sweepScheduled = false;
+
+  _ScopeProviderState get _state => (widget as _InheritedDiModel).state;
+
+  @override
+  void updateDependencies(Element dependent, Object? aspect) {
+    if (aspect == null) {
+      // This library always passes an aspect. A dependency without an aspect
+      // rebuilds the dependent at each notification and watches no key.
+      _remove(dependent);
+      super.updateDependencies(dependent, aspect);
+      return;
+    }
+    final lookups = _lookups[dependent];
+    if (lookups != null && !_isNewBuild(dependent, lookups)) {
+      if (lookups.aspects.add(aspect)) _retain(aspect);
+    } else {
+      // The first lookup of a new build replaces the aspects of the last one.
+      if (lookups != null) _release(lookups.aspects);
+      final aspects = HashSet<Object>()..add(aspect);
+      _lookups[dependent] = (
+        frame: _frame,
+        widget: dependent.widget,
+        aspects: aspects,
+      );
+      setDependencies(dependent, aspects);
+      _retain(aspect);
+    }
+    _scheduleSweep();
+  }
+
+  /// Whether a lookup of [dependent] starts a new build after [lookups].
+  ///
+  /// A build in the frame of [lookups] only adds aspects. The framework
+  /// clears the dirty flag after `build` and before the build of the
+  /// children. A rebuild from the parent always brings another widget,
+  /// because the framework does not rebuild a child for the same widget.
+  bool _isNewBuild(Element dependent, _Lookups lookups) =>
+      lookups.frame != _frame &&
+      (dependent.dirty || !identical(dependent.widget, lookups.widget));
+
+  @override
+  void removeDependent(Element dependent) {
+    _remove(dependent);
+    super.removeDependent(dependent);
+  }
+
+  void _remove(Element dependent) {
+    final lookups = _lookups.remove(dependent);
+    if (lookups == null) return;
+    _release(lookups.aspects);
+    _scheduleSweep();
+  }
+
+  void _retain(Object aspect) {
+    final key = _keyOf(aspect);
+    _counts[key] = (_counts[key] ?? 0) + 1;
+  }
+
+  void _release(Set<Object> aspects) {
+    for (final aspect in aspects) {
+      final key = _keyOf(aspect);
+      final count = _counts[key]! - 1;
+      if (count > 0) {
+        _counts[key] = count;
+      } else {
+        _counts.remove(key);
+        _released.add(key);
+      }
+    }
+  }
+
+  /// Sweeps after the frame. A key that a dependent releases and registers
+  /// again in the same frame stays watched, with the state it had.
+  void _scheduleSweep() {
+    if (_sweepScheduled) return;
+    _sweepScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) => _sweep());
+    // A build outside a frame has no frame that runs the callback.
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  void _sweep() {
+    _sweepScheduled = false;
+    _frame++;
+    if (_released.isEmpty) return;
+    final released = _released.toList();
+    _released.clear();
+    if (!mounted) return;
+    for (final key in released) {
+      if (!_counts.containsKey(key)) _state.unwatch(key);
+    }
+  }
+
+  static DiKey<Object?> _keyOf(Object aspect) => switch (aspect) {
+    _NodeAspect(:final key) => key,
+    _ => aspect as DiKey<Object?>,
+  };
+}
+
+/// The aspects of one dependent, with the frame and the widget of the build
+/// that registered the first of them.
+typedef _Lookups = ({int frame, Widget widget, Set<Object> aspects});
 
 /// The aspect of a widget that watches the node of [key].
 @immutable
