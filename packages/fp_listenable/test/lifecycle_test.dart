@@ -164,7 +164,10 @@ void main() {
 
       expect(identical(view1, view2), isTrue);
       expect(view1, isA<ValueListenable<int>>());
+      expect(view1, isA<Signal<int>>());
+      expect(view1 is MutableSignal<Object?>, isFalse);
       expect(view1 is BatchValueNotifier<Object?>, isFalse);
+      expect(view1 is BatchSignalNotifiable<Object?>, isFalse);
       expect(view1 is BatchValueNotifiable<Object?>, isFalse);
       expect(view1 is ValueNotifier<Object?>, isFalse);
 

@@ -9,6 +9,7 @@ workspace:
   - packages/fp_di_devtools
   - packages/fp_di_flutter
   - packages/fp_di_fpdart
+  - packages/fp_signal
   - packages/fp_listenable
 
 dev_dependencies:

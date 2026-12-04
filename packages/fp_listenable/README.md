@@ -1,10 +1,18 @@
 # fp_listenable
 
-Pure algebraic composition, version-stamped memoization, automatic
-ref-counted lifecycle management, and glitch-free batched propagation for
-Flutter `ValueListenable<T>`.
+Flutter `ValueListenable<T>` adapter over pure-Dart `fp_signal`: pure algebraic
+composition, version-stamped memoization, automatic ref-counted lifecycle
+management, glitch-free batched propagation, and bidirectional `Signal<T>`
+bridges.
 
 ## Features
+
+- **Built on `fp_signal`**: `*ValueListenable` combinators extend `fp_signal`
+  `base` classes, `BatchValueNotifier` extends `MutableSignal`, and
+  `ListenableBatch` delegates to `SignalBatch` with zero duplicated engine logic.
+- **Bidirectional bridges**: `.asValueListenable()` and `.asSignal()` expose
+  pure-Dart `Signal<T>` and Flutter `ValueListenable<T>` interchangeably while
+  preserving identity, `readOnly` encapsulation, and diamond deduplication.
 
 - **Pure derived expressions**: `ConstantValueListenable`, `MapValueListenable`,
   `DistinctValueListenable`, `CombiningValueListenable2` through

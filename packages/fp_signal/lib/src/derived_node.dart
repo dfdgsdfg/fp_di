@@ -1,41 +1,39 @@
 part of 'engine.dart';
 
 /// Returns the backing source identity used for parent-listener deduplication
-/// and diamond detection without leaking [_ReadOnlyValueListenable] wrappers.
-Object _backingIdentity(ValueListenable<Object?> node) {
-  if (node is _ReadOnlyValueListenable<Object?>) {
-    return node._notifier;
+/// and diamond detection without leaking [ReadOnlySignal] wrappers.
+Object _backingIdentity(Signal<Object?> node) {
+  if (node is ReadOnlySignal<Object?>) {
+    return node._source;
   }
   return node;
 }
 
-int _staticRankOf(ValueListenable<Object?> node) {
-  if (node is _DerivedValueListenable<Object?>) {
+int _staticRankOf(Signal<Object?> node) {
+  if (node is _DerivedSignal<Object?>) {
     return node._rank;
   }
   return 0;
 }
 
-int _attachedVersionOf(ValueListenable<Object?> node) => switch (node) {
-  ConstantValueListenable<Object?>() => 0,
-  final _DerivedValueListenable<Object?> derived => derived._version,
-  final _ReadOnlyValueListenable<Object?> readOnly =>
-    readOnly._notifier.version,
-  final BatchValueNotifiable<Object?> notifiable => notifiable.version,
-  _ => _ExternalSourceAdapter.of(node).version,
+int _attachedVersionOf(Signal<Object?> node) => switch (node) {
+  ConstantSignal<Object?>() => 0,
+  final _DerivedSignal<Object?> derived => derived._version,
+  final ReadOnlySignal<Object?> readOnly => readOnly._source.version,
+  final BatchSignalNotifiable<Object?> notifiable => notifiable.version,
+  _ => _ExternalSignalAdapter.of(node).version,
 };
 
 bool _sameSnapshot(Object? previous, Object? current) =>
     identical(previous, current) || previous == current;
 
-/// Internal base class for all read-only derived [ValueListenable] nodes.
-abstract base class _DerivedValueListenable<TOut>
-    implements ValueListenable<TOut> {
-  _DerivedValueListenable(
-    List<ValueListenable<Object?>> inputs, {
-    ValueEquals<TOut>? equals,
+/// Internal base class for all read-only derived [Signal] nodes.
+abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
+  _DerivedSignal(
+    List<Signal<Object?>> inputs, {
+    SignalEquals<TOut>? equals,
     String? debugLabel,
-  }) : _inputs = List<ValueListenable<Object?>>.unmodifiable(inputs),
+  }) : _inputs = List<Signal<Object?>>.unmodifiable(inputs),
        _equals = equals,
        _debugLabel = debugLabel,
        _rank = _computeRank(inputs),
@@ -43,7 +41,7 @@ abstract base class _DerivedValueListenable<TOut>
        _lastVersions = List<int>.filled(inputs.length, -1),
        _lastExternalSnapshots = List<Object?>.filled(inputs.length, null);
 
-  static int _computeRank(List<ValueListenable<Object?>> inputs) {
+  static int _computeRank(List<Signal<Object?>> inputs) {
     var maxParentRank = 0;
     for (final input in inputs) {
       final r = _staticRankOf(input);
@@ -54,28 +52,26 @@ abstract base class _DerivedValueListenable<TOut>
     return maxParentRank + 1;
   }
 
-  static List<ValueListenable<Object?>> _dedupeParents(
-    List<ValueListenable<Object?>> inputs,
-  ) {
+  static List<Signal<Object?>> _dedupeParents(List<Signal<Object?>> inputs) {
     final seen = Set<Object>.identity();
-    final unique = <ValueListenable<Object?>>[];
+    final unique = <Signal<Object?>>[];
     for (final input in inputs) {
-      if (input is ConstantValueListenable<Object?>) continue;
+      if (input is ConstantSignal<Object?>) continue;
       final id = _backingIdentity(input);
       if (seen.add(id)) {
         unique.add(input);
       }
     }
-    return List<ValueListenable<Object?>>.unmodifiable(unique);
+    return List<Signal<Object?>>.unmodifiable(unique);
   }
 
-  final List<ValueListenable<Object?>> _inputs;
-  final ValueEquals<TOut>? _equals;
+  final List<Signal<Object?>> _inputs;
+  final SignalEquals<TOut>? _equals;
   final String? _debugLabel;
   final int _rank;
-  final List<ValueListenable<Object?>> _uniqueParents;
+  final List<Signal<Object?>> _uniqueParents;
 
-  final List<VoidCallback> _listeners = <VoidCallback>[];
+  final List<SignalListener> _listeners = <SignalListener>[];
   final List<int> _lastVersions;
   final List<Object?> _lastExternalSnapshots;
 
@@ -115,7 +111,7 @@ abstract base class _DerivedValueListenable<TOut>
   }
 
   @override
-  void addListener(VoidCallback listener) {
+  void addListener(SignalListener listener) {
     final wasDetached = _listeners.isEmpty;
     _listeners.add(listener);
     if (wasDetached) {
@@ -131,7 +127,7 @@ abstract base class _DerivedValueListenable<TOut>
   }
 
   @override
-  void removeListener(VoidCallback listener) {
+  void removeListener(SignalListener listener) {
     final removed = _listeners.remove(listener);
     if (removed && _listeners.isEmpty) {
       _pendingNotify = false;
@@ -142,12 +138,12 @@ abstract base class _DerivedValueListenable<TOut>
   void _attachParents() {
     for (final parent in _uniqueParents) {
       switch (parent) {
-        case _DerivedValueListenable<Object?>():
-        case _ReadOnlyValueListenable<Object?>():
-        case BatchValueNotifiable<Object?>():
+        case _DerivedSignal<Object?>():
+        case ReadOnlySignal<Object?>():
+        case BatchSignalNotifiable<Object?>():
           parent.addListener(_onParentChanged);
         default:
-          _ExternalSourceAdapter.of(parent).attach(this);
+          _ExternalSignalAdapter.of(parent).attach(this);
       }
     }
   }
@@ -155,12 +151,12 @@ abstract base class _DerivedValueListenable<TOut>
   void _detachParents() {
     for (final parent in _uniqueParents) {
       switch (parent) {
-        case _DerivedValueListenable<Object?>():
-        case _ReadOnlyValueListenable<Object?>():
-        case BatchValueNotifiable<Object?>():
+        case _DerivedSignal<Object?>():
+        case ReadOnlySignal<Object?>():
+        case BatchSignalNotifiable<Object?>():
           parent.removeListener(_onParentChanged);
         default:
-          _ExternalSourceAdapter.of(parent).detach(this);
+          _ExternalSignalAdapter.of(parent).detach(this);
       }
     }
   }
@@ -173,7 +169,7 @@ abstract base class _DerivedValueListenable<TOut>
   bool _hasAttachedVersionMismatch() {
     for (var i = 0; i < _inputs.length; i++) {
       final input = _inputs[i];
-      if (input is ConstantValueListenable<Object?>) continue;
+      if (input is ConstantSignal<Object?>) continue;
       if (_attachedVersionOf(input) != _lastVersions[i]) {
         return true;
       }
@@ -193,7 +189,7 @@ abstract base class _DerivedValueListenable<TOut>
     // Stamp attached adapter versions so subsequent attached checks match.
     for (var i = 0; i < _inputs.length; i++) {
       final input = _inputs[i];
-      if (input is! ConstantValueListenable<Object?>) {
+      if (input is! ConstantSignal<Object?>) {
         _lastVersions[i] = _attachedVersionOf(input);
       }
     }
@@ -208,14 +204,14 @@ abstract base class _DerivedValueListenable<TOut>
     for (var i = 0; i < _inputs.length; i++) {
       final input = _inputs[i];
       switch (input) {
-        case ConstantValueListenable<Object?>():
+        case ConstantSignal<Object?>():
           if (_lastVersions[i] != 0) changed = true;
-        case final _DerivedValueListenable<Object?> derived:
+        case final _DerivedSignal<Object?> derived:
           derived._ensureFreshDetached();
           if (derived._version != _lastVersions[i]) changed = true;
-        case final _ReadOnlyValueListenable<Object?> readOnly:
-          if (readOnly._notifier.version != _lastVersions[i]) changed = true;
-        case final BatchValueNotifiable<Object?> notifiable:
+        case final ReadOnlySignal<Object?> readOnly:
+          if (readOnly._source.version != _lastVersions[i]) changed = true;
+        case final BatchSignalNotifiable<Object?> notifiable:
           if (notifiable.version != _lastVersions[i]) changed = true;
         default:
           final snapshot = input.value;
@@ -239,16 +235,16 @@ abstract base class _DerivedValueListenable<TOut>
       for (var i = 0; i < _inputs.length; i++) {
         final input = _inputs[i];
         switch (input) {
-          case ConstantValueListenable<Object?>():
+          case ConstantSignal<Object?>():
             _lastVersions[i] = 0;
-          case final _DerivedValueListenable<Object?> derived:
+          case final _DerivedSignal<Object?> derived:
             _lastVersions[i] = derived._version;
-          case final _ReadOnlyValueListenable<Object?> readOnly:
-            _lastVersions[i] = readOnly._notifier.version;
-          case final BatchValueNotifiable<Object?> notifiable:
+          case final ReadOnlySignal<Object?> readOnly:
+            _lastVersions[i] = readOnly._source.version;
+          case final BatchSignalNotifiable<Object?> notifiable:
             _lastVersions[i] = notifiable.version;
           default:
-            _lastVersions[i] = _ExternalSourceAdapter.of(input).version;
+            _lastVersions[i] = _ExternalSignalAdapter.of(input).version;
             _lastExternalSnapshots[i] = externalReads[i];
         }
       }
@@ -265,7 +261,7 @@ abstract base class _DerivedValueListenable<TOut>
   void _pullIfStaleDuringFlush({bool duringFlush = true}) {
     if (!_isAttached) return;
     for (final input in _inputs) {
-      if (input is _DerivedValueListenable<Object?>) {
+      if (input is _DerivedSignal<Object?>) {
         input._pullIfStaleDuringFlush(duringFlush: duringFlush);
       }
     }
@@ -276,14 +272,14 @@ abstract base class _DerivedValueListenable<TOut>
     for (var i = 0; i < _inputs.length; i++) {
       final input = _inputs[i];
       switch (input) {
-        case ConstantValueListenable<Object?>():
+        case ConstantSignal<Object?>():
           _lastVersions[i] = 0;
-        case _DerivedValueListenable<Object?>():
-        case _ReadOnlyValueListenable<Object?>():
-        case BatchValueNotifiable<Object?>():
+        case _DerivedSignal<Object?>():
+        case ReadOnlySignal<Object?>():
+        case BatchSignalNotifiable<Object?>():
           _lastVersions[i] = _attachedVersionOf(input);
         default:
-          _lastVersions[i] = _ExternalSourceAdapter.of(input).version;
+          _lastVersions[i] = _ExternalSignalAdapter.of(input).version;
           _lastExternalSnapshots[i] = input.value;
       }
     }
@@ -310,7 +306,7 @@ abstract base class _DerivedValueListenable<TOut>
 
   void _notifyListeners() {
     if (_listeners.isEmpty) return;
-    final snapshot = List<VoidCallback>.of(_listeners, growable: false);
+    final snapshot = List<SignalListener>.of(_listeners, growable: false);
     for (final listener in snapshot) {
       if (_listeners.contains(listener)) {
         listener();

@@ -1,27 +1,11 @@
-part of 'engine.dart';
+part of 'adapter.dart';
 
 /// Immutable static descriptor of one node in a composed [ValueListenable] DAG.
-final class ValueGraphNode {
-  /// Creates a static node descriptor.
-  const ValueGraphNode({
-    required this.label,
-    required this.rank,
-    required this.inputs,
-  });
+typedef ValueGraphNode = SignalGraphNode;
 
-  /// Display label for this node.
-  final String label;
-
-  /// Topological rank (`0` for sources).
-  final int rank;
-
-  /// Direct upstream input descriptors in declaration order.
-  final List<ValueGraphNode> inputs;
-}
-
-/// Static dependency-graph analysis for an algebraic [ValueListenable] root.
-///
-/// Inspects structure only: zero listeners attach and zero transforms execute.
+/// Static dependency-graph analysis for an algebraic [ValueListenable] root,
+/// delegating DAG traversal to [SignalGraphShape] without attaching listeners
+/// invoking transforms.
 final class ValueGraphShape {
   ValueGraphShape._({
     required this.root,
@@ -29,8 +13,8 @@ final class ValueGraphShape {
     required this.depth,
     required this.nodeCount,
     required this.hasDiamond,
-    required List<ValueGraphNode> orderedNodes,
-  }) : _orderedNodes = orderedNodes;
+    SignalGraphShape? signalShape,
+  }) : _signalShape = signalShape;
 
   /// Format identifier for [toJsonObject].
   static const String format = 'fp_listenable.shape';
@@ -41,78 +25,38 @@ final class ValueGraphShape {
   /// Analyzes the static DAG reachable from [root] without attaching listeners
   /// or invoking transforms.
   factory ValueGraphShape.of(ValueListenable<Object?> root) {
-    final visited = LinkedHashMap<Object, ValueGraphNode>.identity();
-    final ordered = <ValueGraphNode>[];
-    final leaves = LinkedHashSet<ValueListenable<Object?>>.identity();
-    final rawInputsByBacking =
-        LinkedHashMap<Object, List<ValueListenable<Object?>>>.identity();
-    final leafBackings = Set<Object>.identity();
-    final postOrder = <Object>[];
-
-    ValueGraphNode visit(ValueListenable<Object?> current) {
-      final backing = _backingIdentity(current);
-      final cached = visited[backing];
-      if (cached != null) return cached;
-
-      final List<ValueListenable<Object?>> directInputs;
-      if (current is _DerivedValueListenable<Object?>) {
-        directInputs = current._inputs;
-      } else {
-        directInputs = const <ValueListenable<Object?>>[];
-        leaves.add(current);
-        leafBackings.add(backing);
-      }
-
-      rawInputsByBacking[backing] = directInputs;
-
-      final childNodes = <ValueGraphNode>[
-        for (final input in directInputs) visit(input),
-      ];
-
-      final graphNode = ValueGraphNode(
-        label: _labelOf(current),
-        rank: _staticRankOf(current),
-        inputs: List<ValueGraphNode>.unmodifiable(childNodes),
+    // Plain external leaves stay un-adapted in ValueGraphShape.of so
+    // non-Signal roots do not allocate an adapter just for metadata.
+    if (root is! Signal<Object?> &&
+        root is! _SignalAsValueListenable<Object?>) {
+      final leaf = ValueGraphNode(
+        label: '${root.runtimeType}',
+        rank: 0,
+        inputs: const <ValueGraphNode>[],
       );
-      visited[backing] = graphNode;
-      ordered.add(graphNode);
-      postOrder.add(backing);
-      return graphNode;
+      final leaves = LinkedHashSet<ValueListenable<Object?>>.identity()
+        ..add(root);
+      return ValueGraphShape._(
+        root: leaf,
+        sources: Set<ValueListenable<Object?>>.unmodifiable(leaves),
+        depth: 0,
+        nodeCount: 1,
+        hasDiamond: false,
+      );
     }
 
-    final rootNode = visit(root);
-
-    // Count distinct paths from [root] to each backing identity (capped at 2)
-    // in reverse post-order (top-down topological order).
-    final pathCounts = LinkedHashMap<Object, int>.identity();
-    pathCounts[_backingIdentity(root)] = 1;
-    for (var i = postOrder.length - 1; i >= 0; i--) {
-      final backing = postOrder[i];
-      final count = pathCounts[backing] ?? 0;
-      if (count == 0) continue;
-      final inputs = rawInputsByBacking[backing]!;
-      for (final input in inputs) {
-        final target = _backingIdentity(input);
-        final nextCount = (pathCounts[target] ?? 0) + count;
-        pathCounts[target] = nextCount >= 2 ? 2 : nextCount;
-      }
+    final signalShape = SignalGraphShape.of(root.asSignal());
+    final mappedSources = LinkedHashSet<ValueListenable<Object?>>.identity();
+    for (final src in signalShape.sources) {
+      mappedSources.add(src.asValueListenable());
     }
-
-    var diamond = false;
-    for (final leafBacking in leafBackings) {
-      if ((pathCounts[leafBacking] ?? 0) >= 2) {
-        diamond = true;
-        break;
-      }
-    }
-
     return ValueGraphShape._(
-      root: rootNode,
-      sources: Set<ValueListenable<Object?>>.unmodifiable(leaves),
-      depth: rootNode.rank,
-      nodeCount: ordered.length,
-      hasDiamond: diamond,
-      orderedNodes: List<ValueGraphNode>.unmodifiable(ordered),
+      root: signalShape.root,
+      sources: Set<ValueListenable<Object?>>.unmodifiable(mappedSources),
+      depth: signalShape.depth,
+      nodeCount: signalShape.nodeCount,
+      hasDiamond: signalShape.hasDiamond,
+      signalShape: signalShape,
     );
   }
 
@@ -120,11 +64,11 @@ final class ValueGraphShape {
   final ValueGraphNode root;
 
   /// Leaf source nodes (`ConstantValueListenable`, `BatchValueNotifier`,
-  /// `BatchValueNotifier.readOnly`, `BatchValueNotifiable`, or external
-  /// [ValueListenable]).
+  /// `BatchValueNotifier.readOnly`, `BatchValueNotifiable`, bridged `Signal`,
+  /// or external [ValueListenable]).
   ///
   /// Preserves read-only encapsulation and never unwraps `readOnly` views into
-  /// their underlying writable notifier.
+  /// their underlying writable notifier or signal.
   final Set<ValueListenable<Object?>> sources;
 
   /// Topological depth (`0` for leaves/sources).
@@ -137,68 +81,42 @@ final class ValueGraphShape {
   /// `readOnly` view) reaches [root] through two or more distinct paths.
   final bool hasDiamond;
 
-  final List<ValueGraphNode> _orderedNodes;
-
-  static String _labelOf(ValueListenable<Object?> node) => switch (node) {
-    final ConstantValueListenable<Object?> c =>
-      c.debugLabel ?? 'constant(${c.value})',
-    final BatchValueNotifier<Object?> n => n.debugLabel ?? '${n.runtimeType}',
-    final _ReadOnlyValueListenable<Object?> r =>
-      r._notifier.debugLabel ?? 'ReadOnlyValueListenable',
-    final BatchValueNotifiable<Object?> b => b.debugLabel ?? '${b.runtimeType}',
-    final _DerivedValueListenable<Object?> d => d._effectiveLabel,
-    _ => '${node.runtimeType}',
-  };
+  final SignalGraphShape? _signalShape;
 
   /// Exports the DAG as a Mermaid `flowchart TD` graph.
   String toMermaid() {
-    final ids = LinkedHashMap<ValueGraphNode, String>.identity();
-    for (var i = 0; i < _orderedNodes.length; i++) {
-      ids[_orderedNodes[i]] = 'n$i';
+    final delegate = _signalShape;
+    if (delegate != null) {
+      return delegate.toMermaid();
     }
-    final lines = <String>['flowchart TD'];
-    for (final node in _orderedNodes) {
-      final id = ids[node]!;
-      lines.add('  $id["${_escapeMermaid(node.label)}"]');
-    }
-    for (final node in _orderedNodes) {
-      final toId = ids[node]!;
-      for (final input in node.inputs) {
-        final fromId = ids[input]!;
-        lines.add('  $fromId --> $toId');
-      }
-    }
-    return lines.join('\n');
+    return 'flowchart TD\n  n0["${_escapeMermaid(root.label)}"]';
   }
 
   /// Exports a deterministic JSON object for tests and diagnostics.
   Map<String, Object?> toJsonObject() {
-    final ids = LinkedHashMap<ValueGraphNode, int>.identity();
-    for (var i = 0; i < _orderedNodes.length; i++) {
-      ids[_orderedNodes[i]] = i;
+    final delegate = _signalShape;
+    if (delegate != null) {
+      return <String, Object?>{
+        ...delegate.toJsonObject(),
+        'format': format,
+        'version': version,
+      };
     }
     return <String, Object?>{
       'format': format,
       'version': version,
-      'depth': depth,
-      'nodeCount': nodeCount,
-      'hasDiamond': hasDiamond,
+      'depth': 0,
+      'nodeCount': 1,
+      'hasDiamond': false,
       'nodes': <Map<String, Object?>>[
-        for (var i = 0; i < _orderedNodes.length; i++)
-          <String, Object?>{
-            'id': i,
-            'label': _orderedNodes[i].label,
-            'rank': _orderedNodes[i].rank,
-            'inputs': <int>[
-              for (final input in _orderedNodes[i].inputs) ids[input]!,
-            ],
-          },
+        <String, Object?>{
+          'id': 0,
+          'label': root.label,
+          'rank': 0,
+          'inputs': const <int>[],
+        },
       ],
-      'edges': <Map<String, Object?>>[
-        for (var i = 0; i < _orderedNodes.length; i++)
-          for (final input in _orderedNodes[i].inputs)
-            <String, Object?>{'from': ids[input]!, 'to': i},
-      ],
+      'edges': const <Map<String, Object?>>[],
     };
   }
 

@@ -8,7 +8,7 @@ id_prefix: "RT-VL"
 
 # Algebraic ValueListenable Composition — Requirements
 
-[Design](spec.md) · [Decision log](log.md) · [Known gaps](gap.md)
+[Design](spec.md) · [Decision log](log.md)
 
 ## Problem Statement
 

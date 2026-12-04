@@ -1,0 +1,22 @@
+name: fp_signal
+description: "Pure-Dart synchronous time-axis composition: algebraic Signal combinators, automatic ref-counted lifecycle, memoization, and glitch-free atomic batching."
+version: 0.1.0
+repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_signal
+issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+topics:
+  - signal
+  - reactive
+  - functional
+  - dart
+
+environment:
+  sdk: ^3.10.0
+
+resolution: workspace
+
+dependencies: {}
+
+dev_dependencies:
+  kiri_check: ^1.4.0
+  lints: ^6.0.0
+  test: ^1.25.0

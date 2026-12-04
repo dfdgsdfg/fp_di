@@ -1,9 +1,8 @@
 part of 'engine.dart';
 
-/// Contract for a [ValueListenable] that participates natively in
-/// [ListenableBatch.run] transactions, version-stamped memoization, and diamond
-/// flushes.
-abstract interface class BatchValueNotifiable<T> implements ValueListenable<T> {
+/// Contract for a [Signal] that participates natively in [SignalBatch.run]
+/// transactions, version-stamped memoization, and diamond flushes.
+abstract interface class BatchSignalNotifiable<T> implements Signal<T> {
   /// Monotonic revision incremented whenever a committed change alters the
   /// value.
   int get version;
@@ -12,13 +11,13 @@ abstract interface class BatchValueNotifiable<T> implements ValueListenable<T> {
   String? get debugLabel;
 
   /// Commits staged updates and notifies registered listeners when the active
-  /// [ListenableBatch.run] coordinator executes phase-1 (rank-0) flush.
+  /// [SignalBatch.run] coordinator executes phase-1 (rank-0) flush.
   void flushBatch();
 }
 
-/// Coordinator hook used by callers and [BatchValueNotifiable] implementations.
-abstract final class ListenableBatch {
-  /// True while execution is inside a [ListenableBatch.run] transaction.
+/// Coordinator hook for callers and [BatchSignalNotifiable] implementations.
+abstract final class SignalBatch {
+  /// True while execution is inside a [SignalBatch.run] transaction.
   static bool get isBatching => _Scheduler.isBatching;
 
   /// Executes [fn] inside an atomic reactive transaction.
@@ -30,11 +29,11 @@ abstract final class ListenableBatch {
 
   /// Schedules [notifiable] for the next rank-0 flush.
   ///
-  /// Inside [ListenableBatch.run], queues [notifiable] until the outermost
-  /// batch exits. Outside [ListenableBatch.run], immediately runs a scoped
-  /// two-phase flush (phase 1 commits [notifiable], phase 2 recomputes
-  /// downstream derived nodes once in topological rank order).
-  static void schedule(BatchValueNotifiable<Object?> notifiable) =>
+  /// Inside [SignalBatch.run], queues [notifiable] until the outermost batch
+  /// exits. Outside [SignalBatch.run], immediately runs a scoped two-phase
+  /// flush (phase 1 commits [notifiable], phase 2 recomputes downstream derived
+  /// nodes once in topological rank order).
+  static void schedule(BatchSignalNotifiable<Object?> notifiable) =>
       _Scheduler.schedule(notifiable);
 }
 
@@ -47,14 +46,14 @@ abstract final class _Scheduler {
   static bool _inPhase2 = false;
   static bool _canPullMidFlush = false;
 
-  static final Set<BatchValueNotifiable<Object?>> _pendingSources =
-      LinkedHashSet<BatchValueNotifiable<Object?>>.identity();
-  static final Set<BatchValueNotifiable<Object?>> _nextWaveSources =
-      LinkedHashSet<BatchValueNotifiable<Object?>>.identity();
-  static final Set<_DerivedValueListenable<Object?>> _dirtyDerived =
-      LinkedHashSet<_DerivedValueListenable<Object?>>.identity();
-  static final Set<_DerivedValueListenable<Object?>> _nextWaveDerived =
-      LinkedHashSet<_DerivedValueListenable<Object?>>.identity();
+  static final Set<BatchSignalNotifiable<Object?>> _pendingSources =
+      LinkedHashSet<BatchSignalNotifiable<Object?>>.identity();
+  static final Set<BatchSignalNotifiable<Object?>> _nextWaveSources =
+      LinkedHashSet<BatchSignalNotifiable<Object?>>.identity();
+  static final Set<_DerivedSignal<Object?>> _dirtyDerived =
+      LinkedHashSet<_DerivedSignal<Object?>>.identity();
+  static final Set<_DerivedSignal<Object?>> _nextWaveDerived =
+      LinkedHashSet<_DerivedSignal<Object?>>.identity();
 
   static bool get isBatching => _batchDepth > 0;
   static bool get canPullMidFlush => _canPullMidFlush;
@@ -71,7 +70,7 @@ abstract final class _Scheduler {
     }
   }
 
-  static void schedule(BatchValueNotifiable<Object?> notifiable) {
+  static void schedule(BatchSignalNotifiable<Object?> notifiable) {
     if (_isFlushing) {
       _nextWaveSources.add(notifiable);
       return;
@@ -82,7 +81,7 @@ abstract final class _Scheduler {
     }
   }
 
-  static void enqueueDerived(_DerivedValueListenable<Object?> node) {
+  static void enqueueDerived(_DerivedSignal<Object?> node) {
     if (_isFlushing) {
       _dirtyDerived.add(node);
       return;
@@ -94,7 +93,7 @@ abstract final class _Scheduler {
   }
 
   static void enqueueFromExternal(
-    Iterable<_DerivedValueListenable<Object?>> dependents,
+    Iterable<_DerivedSignal<Object?>> dependents,
   ) {
     if (_inPhase2) {
       _nextWaveDerived.addAll(dependents);
@@ -106,7 +105,7 @@ abstract final class _Scheduler {
     }
   }
 
-  static void ensureEnqueuedDuringFlush(_DerivedValueListenable<Object?> node) {
+  static void ensureEnqueuedDuringFlush(_DerivedSignal<Object?> node) {
     assert(_isFlushing);
     _dirtyDerived.add(node);
   }
@@ -120,21 +119,21 @@ abstract final class _Scheduler {
         wave++;
         if (wave > _maxWaves) {
           throw StateError(
-            'ListenableBatch flush exceeded $_maxWaves re-entrant waves.',
+            'SignalBatch flush exceeded $_maxWaves re-entrant waves.',
           );
         }
 
-        // Phase 1a & 1b: commit built-in notifiers before notifying so
+        // Phase 1a & 1b: commit built-in mutable signals before notifying so
         // mid-flush listeners never pull against a half-committed batch.
         _inPhase2 = false;
         _canPullMidFlush = false;
         while (_pendingSources.isNotEmpty) {
           final sources = _pendingSources.toList(growable: false);
           _pendingSources.clear();
-          final builtInNotify = <BatchValueNotifier<Object?>>[];
-          final customSources = <BatchValueNotifiable<Object?>>[];
+          final builtInNotify = <MutableSignal<Object?>>[];
+          final customSources = <BatchSignalNotifiable<Object?>>[];
           for (final source in sources) {
-            if (source is BatchValueNotifier<Object?>) {
+            if (source is MutableSignal<Object?>) {
               if (source._commitStaged()) {
                 builtInNotify.add(source);
               }
@@ -166,7 +165,7 @@ abstract final class _Scheduler {
               minRank = node._rank;
             }
           }
-          final layer = <_DerivedValueListenable<Object?>>[];
+          final layer = <_DerivedSignal<Object?>>[];
           for (final node in _dirtyDerived) {
             if (node._rank == minRank) {
               layer.add(node);
@@ -213,31 +212,31 @@ abstract final class _Scheduler {
   }
 }
 
-/// Process-wide adapter unifying plain external [ValueListenable] instances as
-/// shared rank-0 nodes so diamonds and batches deduplicate without leaking.
-final class _ExternalSourceAdapter {
-  _ExternalSourceAdapter._(this._source);
+/// Process-wide adapter unifying plain external [Signal] instances as shared
+/// rank-0 nodes so diamonds and batches deduplicate without leaking.
+final class _ExternalSignalAdapter {
+  _ExternalSignalAdapter._(this._source);
 
-  static final Expando<_ExternalSourceAdapter> _adapters =
-      Expando<_ExternalSourceAdapter>('fp_listenable.external');
+  static final Expando<_ExternalSignalAdapter> _adapters =
+      Expando<_ExternalSignalAdapter>('fp_signal.external');
 
-  static _ExternalSourceAdapter of(ValueListenable<Object?> source) {
+  static _ExternalSignalAdapter of(Signal<Object?> source) {
     var adapter = _adapters[source];
     if (adapter == null) {
-      adapter = _ExternalSourceAdapter._(source);
+      adapter = _ExternalSignalAdapter._(source);
       _adapters[source] = adapter;
     }
     return adapter;
   }
 
-  final ValueListenable<Object?> _source;
-  final Set<_DerivedValueListenable<Object?>> _dependents =
-      LinkedHashSet<_DerivedValueListenable<Object?>>.identity();
+  final Signal<Object?> _source;
+  final Set<_DerivedSignal<Object?>> _dependents =
+      LinkedHashSet<_DerivedSignal<Object?>>.identity();
   int _version = 0;
 
   int get version => _version;
 
-  void attach(_DerivedValueListenable<Object?> dependent) {
+  void attach(_DerivedSignal<Object?> dependent) {
     final wasEmpty = _dependents.isEmpty;
     _dependents.add(dependent);
     if (wasEmpty) {
@@ -245,7 +244,7 @@ final class _ExternalSourceAdapter {
     }
   }
 
-  void detach(_DerivedValueListenable<Object?> dependent) {
+  void detach(_DerivedSignal<Object?> dependent) {
     final removed = _dependents.remove(dependent);
     if (removed && _dependents.isEmpty) {
       _source.removeListener(_onSourceChanged);

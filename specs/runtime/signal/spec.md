@@ -205,6 +205,12 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
 
   void dispose();
 }
+
+/// Non-writable view backed by a [MutableSignal] that intentionally omits
+/// writable and batch-coordinator interfaces. Platform adapters may extend it.
+base class ReadOnlySignal<T> implements Signal<T> {
+  ReadOnlySignal(MutableSignal<T> source);
+}
 ```
 
 ### 3. Concrete Derived `Signal` Base Classes (`package:fp_signal/fp_signal.dart`)

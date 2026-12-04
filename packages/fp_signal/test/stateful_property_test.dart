@@ -1,0 +1,962 @@
+// Stateful model-based property tests for fp_signal (V-T-RT-SG-006).
+//
+// Environment variables:
+//   FP_SIGNAL_SEED    run seed (default 20261204)
+//   FP_SIGNAL_GRAPHS  number of generated DAGs (default 6)
+//   FP_SIGNAL_CYCLES  cycles per graph (default 25)
+//   FP_SIGNAL_STEPS   max commands per cycle (default 30)
+import 'dart:io';
+import 'dart:math';
+
+import 'package:fp_signal/fp_signal.dart';
+import 'package:fp_signal/tooling.dart';
+import 'package:kiri_check/kiri_check.dart';
+import 'package:kiri_check/stateful_test.dart';
+import 'package:test/test.dart';
+
+int _env(String name, int fallback, {int? min}) {
+  final text = Platform.environment[name];
+  if (text == null) return fallback;
+  final value = int.tryParse(text.trim());
+  if (value == null) {
+    throw ArgumentError.value(text, name, 'is not an integer');
+  }
+  if (min != null && value < min) {
+    throw ArgumentError.value(text, name, 'must be at least $min');
+  }
+  return value;
+}
+
+abstract final class _Coverage {
+  static int writes = 0;
+  static int batches = 0;
+  static int coalesces = 0;
+  static int attaches = 0;
+  static int detaches = 0;
+  static int detachedReads = 0;
+  static int midFlushPulls = 0;
+  static int reentrantWrites = 0;
+  static int equalSuppressions = 0;
+  static int disposals = 0;
+  static int shapeChecks = 0;
+
+  static List<String> missing() => <String>[
+    if (writes == 0) 'writes',
+    if (batches == 0) 'batches',
+    if (coalesces == 0) 'coalesces',
+    if (attaches == 0) 'attaches',
+    if (detaches == 0) 'detaches',
+    if (detachedReads == 0) 'detachedReads',
+    if (midFlushPulls == 0) 'midFlushPulls',
+    if (reentrantWrites == 0) 'reentrantWrites',
+    if (equalSuppressions == 0) 'equalSuppressions',
+    if (disposals == 0) 'disposals',
+    if (shapeChecks == 0) 'shapeChecks',
+  ];
+}
+
+enum _SourceKind { batchWritable, batchReadOnly, customNotifiable, external }
+
+enum _DerivedKind { map, parityDistinct, combine2, zipMapN, combine3 }
+
+final class _CountingExternalSignal implements Signal<int> {
+  _CountingExternalSignal(this._value);
+
+  int _value;
+  final List<SignalListener> _listeners = <SignalListener>[];
+  int listenerCount = 0;
+
+  @override
+  int get value => _value;
+
+  set value(int next) {
+    if (_value == next) return;
+    _value = next;
+    for (final listener in List<SignalListener>.of(_listeners)) {
+      if (_listeners.contains(listener)) {
+        listener();
+      }
+    }
+  }
+
+  @override
+  void addListener(SignalListener listener) {
+    listenerCount++;
+    _listeners.add(listener);
+  }
+
+  @override
+  void removeListener(SignalListener listener) {
+    listenerCount--;
+    _listeners.remove(listener);
+  }
+
+  void dispose() => _listeners.clear();
+}
+
+final class _CustomHostSignal implements BatchSignalNotifiable<int> {
+  _CustomHostSignal(this._committed);
+
+  int _committed;
+  int? _staged;
+  bool _hasStaged = false;
+  int _version = 0;
+  final List<SignalListener> _listeners = <SignalListener>[];
+
+  @override
+  String? get debugLabel => 'customHost';
+
+  @override
+  int get version => _version;
+
+  @override
+  int get value =>
+      (SignalBatch.isBatching && _hasStaged) ? _staged! : _committed;
+
+  bool get hasListeners => _listeners.isNotEmpty;
+
+  @override
+  void addListener(SignalListener listener) => _listeners.add(listener);
+
+  @override
+  void removeListener(SignalListener listener) => _listeners.remove(listener);
+
+  void write(int next) {
+    _staged = next;
+    _hasStaged = true;
+    SignalBatch.schedule(this);
+  }
+
+  @override
+  void flushBatch() {
+    if (!_hasStaged) return;
+    final next = _staged!;
+    _staged = null;
+    _hasStaged = false;
+    if (identical(_committed, next)) return;
+    if (hasListeners && _committed == next) return;
+    _committed = next;
+    _version++;
+    if (hasListeners) {
+      for (final listener in List<SignalListener>.of(_listeners)) {
+        if (_listeners.contains(listener)) {
+          listener();
+        }
+      }
+    }
+  }
+
+  void dispose() => _listeners.clear();
+}
+
+final class _DerivedSpec {
+  const _DerivedSpec({
+    required this.kind,
+    required this.inputs,
+    required this.constantOffset,
+    required this.parityEquals,
+  });
+
+  final _DerivedKind kind;
+  final List<int> inputs;
+  final int constantOffset;
+  final bool parityEquals;
+}
+
+final class _GraphSpec {
+  _GraphSpec({
+    required this.seed,
+    required this.sourceKinds,
+    required this.initialValues,
+    required this.derived,
+  });
+
+  factory _GraphSpec.generate(int baseSeed, int index) {
+    final rng = Random(baseSeed ^ (index * 0x9e3779b9));
+    final sourceKinds = <_SourceKind>[
+      _SourceKind.batchWritable,
+      _SourceKind.batchReadOnly,
+      _SourceKind.customNotifiable,
+      _SourceKind.external,
+    ];
+    final sourceCount = sourceKinds.length;
+    final initialValues = <int>[
+      for (var i = 0; i < sourceCount; i++) rng.nextInt(5) + 1,
+    ];
+
+    final derived = <_DerivedSpec>[];
+    const derivedCount = 6;
+    for (var i = 0; i < derivedCount; i++) {
+      final totalAvailable = sourceCount + i;
+      final kind = switch (i) {
+        0 => _DerivedKind.map,
+        1 => _DerivedKind.parityDistinct,
+        2 => _DerivedKind.combine2,
+        3 => _DerivedKind.zipMapN,
+        4 => _DerivedKind.combine3,
+        _ => _DerivedKind.values[rng.nextInt(_DerivedKind.values.length)],
+      };
+
+      int pickNode() => rng.nextInt(totalAvailable);
+
+      final inputs = switch (kind) {
+        _DerivedKind.map => <int>[i == 0 ? 0 : pickNode()],
+        _DerivedKind.parityDistinct => <int>[i == 1 ? 0 : pickNode()],
+        _DerivedKind.combine2 =>
+          i == 2
+              ? <int>[sourceCount, sourceCount + 1]
+              : <int>[pickNode(), pickNode()],
+        _DerivedKind.zipMapN => <int>[
+          i == 3 ? 1 : pickNode(),
+          i == 3 ? 1 : pickNode(),
+        ],
+        _DerivedKind.combine3 => <int>[
+          sourceCount,
+          sourceCount + 1,
+          sourceCount + 2,
+        ],
+      };
+
+      derived.add(
+        _DerivedSpec(
+          kind: kind,
+          inputs: inputs,
+          constantOffset: rng.nextInt(3) + 1,
+          parityEquals: kind == _DerivedKind.parityDistinct || i == 2,
+        ),
+      );
+    }
+
+    return _GraphSpec(
+      seed: (baseSeed ^ (index * 0x517cc1b7)) & 0x7fffffff,
+      sourceKinds: sourceKinds,
+      initialValues: initialValues,
+      derived: derived,
+    );
+  }
+
+  final int seed;
+  final List<_SourceKind> sourceKinds;
+  final List<int> initialValues;
+  final List<_DerivedSpec> derived;
+
+  int get sourceCount => sourceKinds.length;
+  int get derivedCount => derived.length;
+
+  Set<int> sourceDepsOf(int d) {
+    final result = <int>{};
+    void visit(int node) {
+      if (node < sourceCount) {
+        result.add(node);
+        return;
+      }
+      for (final inp in derived[node - sourceCount].inputs) {
+        visit(inp);
+      }
+    }
+
+    visit(sourceCount + d);
+    return result;
+  }
+}
+
+final class _Model {
+  _Model(this.spec)
+    : disposed = List<bool>.filled(spec.sourceCount, false),
+      extListeners = List<int>.filled(spec.derivedCount, 0);
+
+  final _GraphSpec spec;
+  final List<bool> disposed;
+  final List<int> extListeners;
+
+  bool get hasLiveBatchSource {
+    for (var i = 0; i < spec.sourceCount; i++) {
+      final k = spec.sourceKinds[i];
+      if ((k == _SourceKind.batchWritable || k == _SourceKind.batchReadOnly) &&
+          !disposed[i]) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+final class _Harness {
+  _Harness(this.spec) {
+    for (var i = 0; i < spec.sourceCount; i++) {
+      final init = spec.initialValues[i];
+      _sourceValues.add(init);
+      _disposed.add(false);
+      switch (spec.sourceKinds[i]) {
+        case _SourceKind.batchWritable:
+          final n = MutableSignal<int>(init, debugLabel: 's$i');
+          _mutableSignals[i] = n;
+          _sourceSignals.add(n);
+        case _SourceKind.batchReadOnly:
+          final n = MutableSignal<int>(init, debugLabel: 's$i');
+          _mutableSignals[i] = n;
+          _sourceSignals.add(n.readOnly);
+        case _SourceKind.customNotifiable:
+          final c = _CustomHostSignal(init);
+          _customSignals[i] = c;
+          _sourceSignals.add(c);
+        case _SourceKind.external:
+          final e = _CountingExternalSignal(init);
+          _externalSignals[i] = e;
+          _sourceSignals.add(e);
+      }
+    }
+
+    const constUnit = ConstantSignal<int>(7, debugLabel: 'unit7');
+    final allNodes = <Signal<int>>[..._sourceSignals];
+    for (var i = 0; i < spec.derivedCount; i++) {
+      final d = spec.derived[i];
+      _evalCounts.add(0);
+      _notifyCounts.add(0);
+      _parityExpected.add(null);
+      _listenerGroups.add(<SignalListener>[]);
+
+      bool parityEq(int a, int b) => a.isEven == b.isEven;
+      final eq = d.parityEquals ? parityEq : null;
+
+      late final Signal<int> node;
+      switch (d.kind) {
+        case _DerivedKind.map:
+          final src = allNodes[d.inputs[0]];
+          node = src.map((int x) {
+            _evalCounts[i]++;
+            return x + d.constantOffset;
+          }, equals: eq);
+        case _DerivedKind.parityDistinct:
+          final src = allNodes[d.inputs[0]];
+          node = (src, constUnit).zip
+              .mapN((int x, int u) {
+                _evalCounts[i]++;
+                return x + u;
+              }, equals: parityEq)
+              .distinct(equals: parityEq);
+        case _DerivedKind.combine2:
+          final s1 = allNodes[d.inputs[0]];
+          final s2 = allNodes[d.inputs[1]];
+          node = CombiningSignal2<int, int, int>(
+            source1: s1,
+            source2: s2,
+            combiner: (int a, int b) {
+              _evalCounts[i]++;
+              return a + b + d.constantOffset;
+            },
+            equals: eq,
+          );
+        case _DerivedKind.zipMapN:
+          final s1 = allNodes[d.inputs[0]];
+          final s2 = allNodes[d.inputs[1]];
+          node = (s1, s2).zip.mapN((int a, int b) {
+            _evalCounts[i]++;
+            return (a * 2) + b;
+          }, equals: eq);
+        case _DerivedKind.combine3:
+          final s1 = allNodes[d.inputs[0]];
+          final s2 = allNodes[d.inputs[1]];
+          final s3 = allNodes[d.inputs[2]];
+          node = CombiningSignal3<int, int, int, int>(
+            source1: s1,
+            source2: s2,
+            source3: s3,
+            combiner: (int a, int b, int c) {
+              _evalCounts[i]++;
+              return a + b + c;
+            },
+            equals: eq,
+          );
+      }
+      _derivedNodes.add(node);
+      allNodes.add(node);
+    }
+  }
+
+  final _GraphSpec spec;
+  final List<int> _sourceValues = <int>[];
+  final List<bool> _disposed = <bool>[];
+  final Map<int, MutableSignal<int>> _mutableSignals =
+      <int, MutableSignal<int>>{};
+  final Map<int, _CustomHostSignal> _customSignals = <int, _CustomHostSignal>{};
+  final Map<int, _CountingExternalSignal> _externalSignals =
+      <int, _CountingExternalSignal>{};
+  final List<Signal<int>> _sourceSignals = <Signal<int>>[];
+
+  final List<Signal<int>> _derivedNodes = <Signal<int>>[];
+  final List<int> _evalCounts = <int>[];
+  final List<int> _notifyCounts = <int>[];
+  final List<int?> _parityExpected = <int?>[];
+  final List<List<SignalListener>> _listenerGroups = <List<SignalListener>>[];
+
+  bool _isAttached(int d) => _listenerGroups[d].isNotEmpty;
+
+  bool _isEffectivelyAttached(int d) {
+    if (_isAttached(d)) return true;
+    for (var j = d + 1; j < spec.derivedCount; j++) {
+      if (spec.derived[j].inputs.contains(spec.sourceCount + d) &&
+          _isEffectivelyAttached(j)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _syncSubgraphParity(int rootD) {
+    final visited = <int>{};
+    void visit(int node) {
+      if (node < spec.sourceCount) return;
+      final dIdx = node - spec.sourceCount;
+      if (!visited.add(dIdx)) return;
+      for (final inp in spec.derived[dIdx].inputs) {
+        visit(inp);
+      }
+      _syncExpectedParity(dIdx);
+    }
+
+    visit(spec.sourceCount + rootD);
+  }
+
+  void _syncAllAttachedParity() {
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (_isEffectivelyAttached(i)) {
+        _syncExpectedParity(i);
+      }
+    }
+  }
+
+  int _expectedNodeValue(int idx, {Map<int, int>? overrideSources}) {
+    if (idx < spec.sourceCount) {
+      return overrideSources?[idx] ?? _sourceValues[idx];
+    }
+    final dIdx = idx - spec.sourceCount;
+    final d = spec.derived[dIdx];
+    final raw = switch (d.kind) {
+      _DerivedKind.map =>
+        _expectedNodeValue(d.inputs[0], overrideSources: overrideSources) +
+            d.constantOffset,
+      _DerivedKind.parityDistinct =>
+        _expectedNodeValue(d.inputs[0], overrideSources: overrideSources) + 7,
+      _DerivedKind.combine2 =>
+        _expectedNodeValue(d.inputs[0], overrideSources: overrideSources) +
+            _expectedNodeValue(d.inputs[1], overrideSources: overrideSources) +
+            d.constantOffset,
+      _DerivedKind.zipMapN =>
+        (_expectedNodeValue(d.inputs[0], overrideSources: overrideSources) *
+                2) +
+            _expectedNodeValue(d.inputs[1], overrideSources: overrideSources),
+      _DerivedKind.combine3 =>
+        _expectedNodeValue(d.inputs[0], overrideSources: overrideSources) +
+            _expectedNodeValue(d.inputs[1], overrideSources: overrideSources) +
+            _expectedNodeValue(d.inputs[2], overrideSources: overrideSources),
+    };
+
+    if (d.parityEquals && overrideSources == null) {
+      final prev = _parityExpected[dIdx];
+      if (prev != null && prev.isEven == raw.isEven) {
+        return prev;
+      }
+    }
+    return raw;
+  }
+
+  void _syncExpectedParity(int dIdx) {
+    final prev = _parityExpected[dIdx];
+    final d = spec.derived[dIdx];
+    final raw = switch (d.kind) {
+      _DerivedKind.map => _expectedNodeValue(d.inputs[0]) + d.constantOffset,
+      _DerivedKind.parityDistinct => _expectedNodeValue(d.inputs[0]) + 7,
+      _DerivedKind.combine2 =>
+        _expectedNodeValue(d.inputs[0]) +
+            _expectedNodeValue(d.inputs[1]) +
+            d.constantOffset,
+      _DerivedKind.zipMapN =>
+        (_expectedNodeValue(d.inputs[0]) * 2) + _expectedNodeValue(d.inputs[1]),
+      _DerivedKind.combine3 =>
+        _expectedNodeValue(d.inputs[0]) +
+            _expectedNodeValue(d.inputs[1]) +
+            _expectedNodeValue(d.inputs[2]),
+    };
+    if (!d.parityEquals || prev == null || prev.isEven != raw.isEven) {
+      _parityExpected[dIdx] = raw;
+    } else if (_isEffectivelyAttached(dIdx)) {
+      _Coverage.equalSuppressions++;
+    }
+  }
+
+  void _applyWriteToSource(int s, int next) {
+    if (!_disposed[s]) {
+      _sourceValues[s] = next;
+    }
+    switch (spec.sourceKinds[s]) {
+      case _SourceKind.batchWritable:
+      case _SourceKind.batchReadOnly:
+        _mutableSignals[s]!.value = next;
+      case _SourceKind.customNotifiable:
+        _customSignals[s]!.write(next);
+      case _SourceKind.external:
+        _externalSignals[s]!.value = next;
+    }
+  }
+
+  void _verifyAttachedInvariants({
+    required List<int> evalsBefore,
+    required List<int> notifiesBefore,
+    required int maxPerNode,
+  }) {
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (_isAttached(i)) {
+        expect(
+          _derivedNodes[i].value,
+          _expectedNodeValue(spec.sourceCount + i),
+        );
+        expect(_evalCounts[i] - evalsBefore[i], lessThanOrEqualTo(maxPerNode));
+        expect(
+          _notifyCounts[i] - notifiesBefore[i],
+          lessThanOrEqualTo(_listenerGroups[i].length * maxPerNode),
+        );
+      }
+    }
+    _verifySourceListenerCounts();
+  }
+
+  void _verifySourceListenerCounts() {
+    final neededSources = <int>{};
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (_isAttached(i)) {
+        neededSources.addAll(spec.sourceDepsOf(i));
+      }
+    }
+    for (var s = 0; s < spec.sourceCount; s++) {
+      final shouldHave = !_disposed[s] && neededSources.contains(s);
+      switch (spec.sourceKinds[s]) {
+        case _SourceKind.batchWritable:
+        case _SourceKind.batchReadOnly:
+          expect(_mutableSignals[s]!.hasListeners, shouldHave);
+        case _SourceKind.customNotifiable:
+          expect(_customSignals[s]!.hasListeners, shouldHave);
+        case _SourceKind.external:
+          expect(_externalSignals[s]!.listenerCount, shouldHave ? 1 : 0);
+      }
+    }
+  }
+
+  void writeSource(int s, int next) {
+    _Coverage.writes++;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
+    _applyWriteToSource(s, next);
+    _syncAllAttachedParity();
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 1,
+    );
+  }
+
+  void batchWrite(
+    int s1,
+    int v1,
+    int s2,
+    int v2, {
+    required bool nested,
+    required bool coalesce,
+  }) {
+    _Coverage.batches++;
+    if (coalesce) _Coverage.coalesces++;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
+    final old1 = _sourceValues[s1];
+
+    int? detachedIdx;
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (!_isAttached(i)) {
+        detachedIdx = i;
+        break;
+      }
+    }
+
+    SignalBatch.run(() {
+      expect(SignalBatch.isBatching, isTrue);
+      _applyWriteToSource(s1, v1);
+      if (spec.sourceKinds[s1] != _SourceKind.external && !_disposed[s1]) {
+        expect(_sourceSignals[s1].value, v1);
+      }
+      if (detachedIdx != null) {
+        int expectedMidBatch(int idx) {
+          if (idx < spec.sourceCount) return _sourceValues[idx];
+          final dIdx = idx - spec.sourceCount;
+          if (_isEffectivelyAttached(dIdx)) {
+            return _parityExpected[dIdx] ?? _expectedNodeValue(idx);
+          }
+          final d = spec.derived[dIdx];
+          return switch (d.kind) {
+            _DerivedKind.map =>
+              expectedMidBatch(d.inputs[0]) + d.constantOffset,
+            _DerivedKind.parityDistinct => expectedMidBatch(d.inputs[0]) + 7,
+            _DerivedKind.combine2 =>
+              expectedMidBatch(d.inputs[0]) +
+                  expectedMidBatch(d.inputs[1]) +
+                  d.constantOffset,
+            _DerivedKind.zipMapN =>
+              (expectedMidBatch(d.inputs[0]) * 2) +
+                  expectedMidBatch(d.inputs[1]),
+            _DerivedKind.combine3 =>
+              expectedMidBatch(d.inputs[0]) +
+                  expectedMidBatch(d.inputs[1]) +
+                  expectedMidBatch(d.inputs[2]),
+          };
+        }
+
+        final stagedRead = _derivedNodes[detachedIdx].value;
+        expect(stagedRead, expectedMidBatch(spec.sourceCount + detachedIdx));
+      }
+      if (nested) {
+        SignalBatch.run(() {
+          _applyWriteToSource(s2, v2);
+        });
+      } else {
+        _applyWriteToSource(s2, v2);
+      }
+      if (coalesce) {
+        _applyWriteToSource(s1, old1);
+      }
+      for (var i = 0; i < spec.derivedCount; i++) {
+        if (_isAttached(i) && _parityExpected[i] != null) {
+          expect(_derivedNodes[i].value, _parityExpected[i]);
+        }
+      }
+    });
+
+    expect(SignalBatch.isBatching, isFalse);
+    _syncAllAttachedParity();
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 1,
+    );
+  }
+
+  void attachListener(int d) {
+    _Coverage.attaches++;
+    final node = _derivedNodes[d];
+    int? lastSeen;
+    void listener() {
+      _notifyCounts[d]++;
+      final current = node.value;
+      if (spec.derived[d].parityEquals && lastSeen != null) {
+        expect(current.isEven, isNot(lastSeen!.isEven));
+      }
+      lastSeen = current;
+    }
+
+    _listenerGroups[d].add(listener);
+    node.addListener(listener);
+    _syncSubgraphParity(d);
+    lastSeen = node.value;
+    expect(lastSeen, _expectedNodeValue(spec.sourceCount + d));
+    _verifySourceListenerCounts();
+  }
+
+  void detachListener(int d) {
+    _Coverage.detaches++;
+    final listener = _listenerGroups[d].removeLast();
+    _derivedNodes[d].removeListener(listener);
+    _verifySourceListenerCounts();
+  }
+
+  void readValue(int d) {
+    final wasAttached = _isAttached(d);
+    if (!wasAttached) {
+      _Coverage.detachedReads++;
+    }
+    final first = _derivedNodes[d].value;
+    if (!wasAttached) {
+      _syncSubgraphParity(d);
+    }
+    expect(first, _expectedNodeValue(spec.sourceCount + d));
+
+    final evalsBefore = _evalCounts[d];
+    final second = _derivedNodes[d].value;
+    expect(second, first);
+    expect(_evalCounts[d], evalsBefore);
+  }
+
+  void midFlushPullRead(int s, int d, int nextVal) {
+    _Coverage.midFlushPulls++;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
+    int? pulledValue;
+    late SignalListener tempListener;
+    tempListener = () {
+      pulledValue = _derivedNodes[d].value;
+    };
+
+    final src = _sourceSignals[s];
+    src.addListener(tempListener);
+    _applyWriteToSource(s, nextVal);
+    src.removeListener(tempListener);
+
+    _syncAllAttachedParity();
+    if (pulledValue != null) {
+      expect(pulledValue, _expectedNodeValue(spec.sourceCount + d));
+    }
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 1,
+    );
+  }
+
+  void reentrantWrite(int triggerD, int triggerS, int v1, int targetS, int v2) {
+    _Coverage.reentrantWrites++;
+    var fired = false;
+    late SignalListener hook;
+    hook = () {
+      if (!fired) {
+        fired = true;
+        _syncAllAttachedParity();
+        _applyWriteToSource(targetS, v2);
+      }
+    };
+
+    _derivedNodes[triggerD].addListener(hook);
+    _applyWriteToSource(triggerS, v1);
+    _derivedNodes[triggerD].removeListener(hook);
+
+    _syncAllAttachedParity();
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (_isAttached(i)) {
+        expect(
+          _derivedNodes[i].value,
+          _expectedNodeValue(spec.sourceCount + i),
+        );
+      }
+    }
+    _verifySourceListenerCounts();
+  }
+
+  void disposeSource(int s) {
+    _Coverage.disposals++;
+    final n = _mutableSignals[s]!;
+    n.dispose();
+    _disposed[s] = true;
+    expect(n.isDisposed, isTrue);
+    n.value = 9999; // Ignored after dispose.
+    expect(n.value, _sourceValues[s]);
+  }
+
+  void inspectShape(int d) {
+    _Coverage.shapeChecks++;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final extListenersBefore = <int, int>{
+      for (final MapEntry(:key, :value) in _externalSignals.entries)
+        key: value.listenerCount,
+    };
+
+    final shape = SignalGraphShape.of(_derivedNodes[d]);
+    expect(_evalCounts, evalsBefore);
+    for (final MapEntry(:key, :value) in extListenersBefore.entries) {
+      expect(_externalSignals[key]!.listenerCount, value);
+    }
+    for (final src in shape.sources) {
+      for (var s = 0; s < spec.sourceCount; s++) {
+        if (spec.sourceKinds[s] == _SourceKind.batchReadOnly) {
+          expect(identical(src, _mutableSignals[s]), isFalse);
+        }
+      }
+    }
+    expect(shape.depth, greaterThanOrEqualTo(1));
+    expect(shape.nodeCount, greaterThanOrEqualTo(2));
+    expect(shape.toMermaid(), startsWith('flowchart TD'));
+    expect(shape.toJsonObject()['format'], SignalGraphShape.format);
+  }
+
+  void close() {
+    for (var d = 0; d < spec.derivedCount; d++) {
+      for (final l in _listenerGroups[d].toList()) {
+        _derivedNodes[d].removeListener(l);
+      }
+      _listenerGroups[d].clear();
+    }
+    for (final n in _mutableSignals.values) {
+      n.dispose();
+    }
+    for (final c in _customSignals.values) {
+      c.dispose();
+    }
+    for (final e in _externalSignals.values) {
+      e.dispose();
+    }
+  }
+}
+
+final class _SignalBehavior extends Behavior<_Model, _Harness> {
+  _SignalBehavior(this.spec);
+
+  final _GraphSpec spec;
+
+  @override
+  _Model initialState() => _Model(spec);
+
+  @override
+  _Harness createSystem(_Model state) => _Harness(state.spec);
+
+  @override
+  Future<void> destroySystem(_Harness system) async {
+    system.close();
+  }
+
+  @override
+  List<Command<_Model, _Harness>> generateCommands(_Model state) {
+    final sourceIdx = integer(min: 0, max: spec.sourceCount - 1);
+    final derivedIdx = integer(min: 0, max: spec.derivedCount - 1);
+    final valGen = integer(min: 1, max: 12);
+
+    final write = Action2<_Model, _Harness, int, int, void>(
+      'WriteSource',
+      sourceIdx,
+      valGen,
+      precondition: (_Model m, int s, int _) => !m.disposed[s],
+      nextState: (_Model m, int s, int _) {},
+      run: (_Harness h, int s, int v) => h.writeSource(s, v),
+    );
+
+    final batch =
+        Action6<_Model, _Harness, int, int, int, int, bool, bool, void>(
+          'BatchWrite',
+          sourceIdx,
+          valGen,
+          sourceIdx,
+          valGen,
+          boolean(),
+          boolean(),
+          precondition:
+              (_Model m, int s1, int _, int s2, int _, bool _, bool _) =>
+                  !m.disposed[s1] && !m.disposed[s2],
+          nextState: (_Model m, int _, int _, int _, int _, bool _, bool _) {},
+          run: (_Harness h, int s1, int v1, int s2, int v2, bool n, bool c) =>
+              h.batchWrite(s1, v1, s2, v2, nested: n, coalesce: c),
+        );
+
+    final attach = Action1<_Model, _Harness, int, void>(
+      'AttachListener',
+      derivedIdx,
+      precondition: (_Model m, int d) => m.extListeners[d] < 3,
+      nextState: (_Model m, int d) => m.extListeners[d]++,
+      run: (_Harness h, int d) => h.attachListener(d),
+    );
+
+    final detach = Action1<_Model, _Harness, int, void>(
+      'DetachListener',
+      derivedIdx,
+      precondition: (_Model m, int d) => m.extListeners[d] > 0,
+      nextState: (_Model m, int d) => m.extListeners[d]--,
+      run: (_Harness h, int d) => h.detachListener(d),
+    );
+
+    final read = Action1<_Model, _Harness, int, void>(
+      'ReadValue',
+      derivedIdx,
+      nextState: (_Model m, int d) {},
+      run: (_Harness h, int d) => h.readValue(d),
+    );
+
+    final midFlushPull = Action3<_Model, _Harness, int, int, int, void>(
+      'MidFlushPullRead',
+      sourceIdx,
+      derivedIdx,
+      valGen,
+      precondition: (_Model m, int s, int d, int _) =>
+          !m.disposed[s] &&
+          m.extListeners[d] > 0 &&
+          spec.sourceDepsOf(d).contains(s),
+      nextState: (_Model m, int _, int _, int _) {},
+      run: (_Harness h, int s, int d, int v) => h.midFlushPullRead(s, d, v),
+    );
+
+    final reentrant = Action5<_Model, _Harness, int, int, int, int, int, void>(
+      'ReentrantWrite',
+      derivedIdx,
+      sourceIdx,
+      valGen,
+      sourceIdx,
+      valGen,
+      precondition: (_Model m, int d, int s1, int _, int s2, int _) =>
+          !m.disposed[s1] &&
+          !m.disposed[s2] &&
+          m.extListeners[d] > 0 &&
+          spec.sourceDepsOf(d).contains(s1),
+      nextState: (_Model m, int _, int _, int _, int _, int _) {},
+      run: (_Harness h, int d, int s1, int v1, int s2, int v2) =>
+          h.reentrantWrite(d, s1, v1, s2, v2),
+    );
+
+    final dispose = Action1<_Model, _Harness, int, void>(
+      'DisposeSource',
+      sourceIdx,
+      precondition: (_Model m, int s) =>
+          (spec.sourceKinds[s] == _SourceKind.batchWritable ||
+              spec.sourceKinds[s] == _SourceKind.batchReadOnly) &&
+          !m.disposed[s] &&
+          m.hasLiveBatchSource,
+      nextState: (_Model m, int s) => m.disposed[s] = true,
+      run: (_Harness h, int s) => h.disposeSource(s),
+    );
+
+    final inspect = Action1<_Model, _Harness, int, void>(
+      'InspectShape',
+      derivedIdx,
+      nextState: (_Model m, int d) {},
+      run: (_Harness h, int d) => h.inspectShape(d),
+    );
+
+    return <Command<_Model, _Harness>>[
+      write,
+      write,
+      batch,
+      batch,
+      attach,
+      attach,
+      detach,
+      read,
+      read,
+      midFlushPull,
+      reentrant,
+      dispose,
+      inspect,
+    ];
+  }
+}
+
+void main() {
+  final seed = _env('FP_SIGNAL_SEED', 20261204);
+  final graphs = _env('FP_SIGNAL_GRAPHS', 6, min: 1);
+  final cycles = _env('FP_SIGNAL_CYCLES', 25, min: 1);
+  final steps = _env('FP_SIGNAL_STEPS', 30, min: 1);
+
+  tearDownAll(() {
+    final missing = _Coverage.missing();
+    if (missing.isNotEmpty) {
+      throw StateError(
+        'Stateful property suite missed coverage floors: ${missing.join(', ')}',
+      );
+    }
+  });
+
+  group('V-T-RT-SG-006 stateful model-based property tests', () {
+    for (var g = 0; g < graphs; g++) {
+      final spec = _GraphSpec.generate(seed, g);
+      property('seed=$seed graph=$g', () {
+        runBehavior<_Model, _Harness>(
+          _SignalBehavior(spec),
+          seed: spec.seed,
+          maxCycles: cycles,
+          maxSteps: steps,
+          maxCommandTries: steps * 10,
+        );
+      });
+    }
+  });
+}
