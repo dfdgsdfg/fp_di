@@ -20,9 +20,11 @@ bridges.
   combinators.
 - **Automatic lifecycle**: upstream subscriptions attach on the first listener
   (`0 -> 1`) and detach when the last listener is removed (`1 -> 0`).
-- **Atomic batching and diamond glitch-freedom**: `BatchValueNotifier`,
-  `BatchValueNotifiable`, and `ListenableBatch.run` commit rank-0 sources before
-  flushing derived nodes in topological rank order.
+- **Coalescing batches and diamond glitch-freedom**: `ListenableBatch.run`
+  delegates to `SignalBatch.run`, a synchronous deferred coalescing batch that
+  flushes staged writes on return or throw without rollback. `BatchValueNotifier`
+  and custom `BatchValueNotifiable` sources all commit before any rank-0
+  notification, and derived nodes flush in topological rank order.
 - **Static DAG tooling**: `package:fp_listenable/tooling.dart` exposes
   `ValueGraphShape` and `ValueGraphNode` without attaching listeners or running
   transforms.

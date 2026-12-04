@@ -49,7 +49,11 @@ final class SignalGraphShape {
     final leafBackings = Set<Object>.identity();
     final postOrder = <Object>[];
 
-    SignalGraphNode visit(Signal<Object?> current) {
+    // Iterative post-order DFS: inputs in declaration order, so the node
+    // order (and the JSON and Mermaid ids) match a recursive walk.
+    final frames = <_ShapeFrame>[];
+
+    SignalGraphNode? enter(Signal<Object?> current) {
       final backing = _backingIdentity(current);
       final cached = visited[backing];
       if (cached != null) return cached;
@@ -62,25 +66,38 @@ final class SignalGraphShape {
         leaves.add(current);
         leafBackings.add(backing);
       }
-
       rawInputsByBacking[backing] = directInputs;
-
-      final childNodes = <SignalGraphNode>[
-        for (final input in directInputs) visit(input),
-      ];
-
-      final graphNode = SignalGraphNode(
-        label: _labelOf(current),
-        rank: _staticRankOf(current),
-        inputs: List<SignalGraphNode>.unmodifiable(childNodes),
-      );
-      visited[backing] = graphNode;
-      ordered.add(graphNode);
-      postOrder.add(backing);
-      return graphNode;
+      frames.add(_ShapeFrame(current, backing, directInputs));
+      return null;
     }
 
-    final rootNode = visit(root);
+    SignalGraphNode? rootNode = enter(root);
+    while (frames.isNotEmpty) {
+      final frame = frames.last;
+      if (frame.cursor < frame.inputs.length) {
+        final input = frame.inputs[frame.cursor++];
+        final cached = enter(input);
+        if (cached != null) {
+          frame.children.add(cached);
+        }
+        continue;
+      }
+      frames.removeLast();
+      final graphNode = SignalGraphNode(
+        label: _labelOf(frame.signal),
+        rank: _staticRankOf(frame.signal),
+        inputs: List<SignalGraphNode>.unmodifiable(frame.children),
+      );
+      visited[frame.backing] = graphNode;
+      ordered.add(graphNode);
+      postOrder.add(frame.backing);
+      if (frames.isEmpty) {
+        rootNode = graphNode;
+      } else {
+        frames.last.children.add(graphNode);
+      }
+    }
+    final rootGraphNode = rootNode!;
 
     // Count distinct paths from [root] to each backing identity (capped at 2)
     // in reverse post-order (top-down topological order).
@@ -107,9 +124,9 @@ final class SignalGraphShape {
     }
 
     return SignalGraphShape._(
-      root: rootNode,
+      root: rootGraphNode,
       sources: Set<Signal<Object?>>.unmodifiable(leaves),
-      depth: rootNode.rank,
+      depth: rootGraphNode.rank,
       nodeCount: ordered.length,
       hasDiamond: diamond,
       orderedNodes: List<SignalGraphNode>.unmodifiable(ordered),
@@ -139,7 +156,10 @@ final class SignalGraphShape {
   final List<SignalGraphNode> _orderedNodes;
 
   static String _labelOf(Signal<Object?> node) => switch (node) {
-    final ConstantSignal<Object?> c => c.debugLabel ?? 'constant(${c.value})',
+    // Label the type only: the value may hold private data, be large, or
+    // throw from `toString`.
+    final ConstantSignal<Object?> c =>
+      c.debugLabel ?? 'constant<${c.value.runtimeType}>',
     final MutableSignal<Object?> n => n.debugLabel ?? '${n.runtimeType}',
     final ReadOnlySignal<Object?> r => r._source.debugLabel ?? 'ReadOnlySignal',
     final BatchSignalNotifiable<Object?> b =>
@@ -202,6 +222,16 @@ final class SignalGraphShape {
 
   /// Exports indented JSON text for tests and diagnostics.
   String toJson() => const JsonEncoder.withIndent('  ').convert(toJsonObject());
+}
+
+final class _ShapeFrame {
+  _ShapeFrame(this.signal, this.backing, this.inputs);
+
+  final Signal<Object?> signal;
+  final Object backing;
+  final List<Signal<Object?>> inputs;
+  final List<SignalGraphNode> children = <SignalGraphNode>[];
+  int cursor = 0;
 }
 
 String _escapeMermaid(String text) {

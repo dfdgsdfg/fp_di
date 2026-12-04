@@ -45,7 +45,7 @@ final class CartController {
 
   bool get hasListeners => _price.hasListeners || _quantity.hasListeners;
 
-  /// Atomically updates both price and quantity in one batch flush.
+  /// Updates both price and quantity in one coalesced batch flush.
   void applyBulkUpgrade() {
     ListenableBatch.run(() {
       _price.value = _price.value + 50;

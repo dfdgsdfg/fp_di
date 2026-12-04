@@ -65,18 +65,8 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
     _listeners.remove(listener);
   }
 
-  /// Dispatches notifications to currently registered listeners.
-  void notifyListeners() {
-    if (_isDisposed || _listeners.isEmpty) return;
-    final single = _listeners.singleOrNull;
-    if (single != null) {
-      single();
-      return;
-    }
-    _listeners.notifyMulti(isStopped: () => _isDisposed);
-  }
-
-  bool _commitStaged() {
+  @override
+  bool commitBatch() {
     if (_isDisposed || !_hasStaged) return false;
     final next = _staged as T;
     _staged = null;
@@ -95,18 +85,37 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   }
 
   @override
-  void flushBatch() {
-    if (_commitStaged()) {
-      notifyListeners();
+  void notifyBatchListeners() {
+    if (_isDisposed || _listeners.isEmpty) return;
+    final single = _listeners.singleOrNull;
+    if (single != null) {
+      single();
+      return;
     }
+    _listeners.notifyMulti(isStopped: () => _isDisposed);
   }
 
-  /// Releases listeners and prevents future writes or registrations.
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
+  }
+
+  /// Freezes this signal at its last committed value and releases its direct
+  /// listeners.
+  ///
+  /// Discards a staged write and removes this signal from the batch
+  /// scheduler. Later writes and [addListener] calls are ignored, and
+  /// [removeListener] stays a safe no-op. The direct listeners include the
+  /// subscriptions of downstream derived nodes, but each derived node stays
+  /// attached until its own last `removeListener` call. Until then it reads
+  /// the frozen value and receives no further notification from this signal.
   void dispose() {
     if (_isDisposed) return;
     _isDisposed = true;
     _staged = null;
     _hasStaged = false;
+    _Scheduler.unschedule(this);
     _listeners.clear();
   }
 }

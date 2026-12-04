@@ -84,6 +84,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   int _settledCommitEpoch = 0;
   int _lastPullVisitEpoch = 0;
   int _lastDetachedVisitEpoch = 0;
+  int _detachedEnterEpoch = 0;
 
   bool get _isAttached => _listeners.isNotEmpty;
 
@@ -110,25 +111,90 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       return _cachedValue as TOut;
     }
     if (_Scheduler.isBatching) {
-      return _compute();
+      return _readDetachedInBatch();
     }
-    _ensureFreshDetached(_Scheduler.nextDetachedVisitEpoch());
+    final activeEpoch = _Scheduler._activeDetachedReadEpoch;
+    if (activeEpoch != 0) {
+      // A nested read from a transform of the outermost read: every node
+      // that this read already validated returns its cache directly.
+      _ensureFreshDetached(activeEpoch);
+      return _cachedValue as TOut;
+    }
+    final epoch = _Scheduler.nextDetachedVisitEpoch();
+    _Scheduler._activeDetachedReadEpoch = epoch;
+    try {
+      _ensureFreshDetached(epoch);
+    } finally {
+      _Scheduler._activeDetachedReadEpoch = 0;
+    }
     return _cachedValue as TOut;
+  }
+
+  /// Evaluates this detached node against the staged values of the batch.
+  ///
+  /// Uses a memo that the outermost read owns, so each reachable detached
+  /// node computes at most once for each outermost read. Does not change
+  /// [_cachedValue], [_hasValue], [_version], or [_lastVersions], so a write
+  /// that reverts later in the same batch cannot poison the detached cache.
+  TOut _readDetachedInBatch() {
+    final outer = _Scheduler._batchReadMemo;
+    if (outer != null) {
+      if (!outer.containsKey(this)) {
+        _evaluateDetachedInBatch(outer);
+      }
+      return outer[this] as TOut;
+    }
+    final memo = Map<_DerivedSignal<Object?>, Object?>.identity();
+    _Scheduler._batchReadMemo = memo;
+    try {
+      _evaluateDetachedInBatch(memo);
+      return memo[this] as TOut;
+    } finally {
+      _Scheduler._batchReadMemo = null;
+    }
+  }
+
+  /// Iterative post-order evaluation of the detached ancestors of this node.
+  ///
+  /// An attached ancestor is not visited: [_compute] reads its `.value`,
+  /// which keeps the attached semantics.
+  void _evaluateDetachedInBatch(Map<_DerivedSignal<Object?>, Object?> memo) {
+    final nodes = <_DerivedSignal<Object?>>[this];
+    final cursors = <int>[0];
+    while (nodes.isNotEmpty) {
+      final top = nodes.length - 1;
+      final node = nodes[top];
+      final cursor = cursors[top];
+      if (cursor < node._inputs.length) {
+        cursors[top] = cursor + 1;
+        final input = node._inputs[cursor];
+        if (input is _DerivedSignal<Object?> &&
+            !input._isAttached &&
+            !memo.containsKey(input)) {
+          nodes.add(input);
+          cursors.add(0);
+        }
+        continue;
+      }
+      nodes.removeLast();
+      cursors.removeLast();
+      memo[node] = node._compute();
+    }
   }
 
   @override
   void addListener(SignalListener listener) {
     final wasDetached = _listeners.isEmpty;
     _listeners.add(listener);
-    if (wasDetached) {
-      _attachParents();
-      try {
-        _ensureFreshOnAttach();
-      } catch (_) {
-        _listeners.remove(listener);
-        _detachParents();
-        rethrow;
+    if (!wasDetached) return;
+    try {
+      _attachCascade();
+    } catch (_) {
+      _listeners.remove(listener);
+      if (_listeners.isEmpty) {
+        _pendingNotify = false;
       }
+      rethrow;
     }
   }
 
@@ -136,34 +202,111 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   void removeListener(SignalListener listener) {
     final removed = _listeners.remove(listener);
     if (removed && _listeners.isEmpty) {
-      _pendingNotify = false;
-      _detachParents();
+      _detachCascade();
     }
   }
 
-  void _attachParents() {
-    for (final parent in _uniqueParents) {
-      switch (parent) {
-        case _DerivedSignal<Object?>():
-        case ReadOnlySignal<Object?>():
-        case BatchSignalNotifiable<Object?>():
-          parent.addListener(_onParentChanged);
-        default:
-          _ExternalSignalAdapter.of(parent).attach(this);
+  /// Attaches the parents of this newly attached node, and the parents of
+  /// every derived ancestor that becomes attached with it, without recursion.
+  ///
+  /// Each newly attached node refreshes after its own parents attach and
+  /// refresh, so it never computes from a stale or empty parent cache. When
+  /// any attach or refresh throws, every edge that this call attached is
+  /// removed in reverse order before the error propagates.
+  void _attachCascade() {
+    final nodes = <_DerivedSignal<Object?>>[this];
+    final cursors = <int>[0];
+    final edgeChildren = <_DerivedSignal<Object?>>[];
+    final edgeParents = <Signal<Object?>>[];
+    try {
+      while (nodes.isNotEmpty) {
+        final top = nodes.length - 1;
+        final node = nodes[top];
+        final cursor = cursors[top];
+        if (cursor < node._uniqueParents.length) {
+          cursors[top] = cursor + 1;
+          final parent = node._uniqueParents[cursor];
+          if (parent is _DerivedSignal<Object?>) {
+            final newlyAttached = parent._listeners.isEmpty;
+            parent._listeners.add(node._onParentChanged);
+            edgeChildren.add(node);
+            edgeParents.add(parent);
+            if (newlyAttached) {
+              nodes.add(parent);
+              cursors.add(0);
+            }
+          } else {
+            node._attachSourceParent(parent);
+            edgeChildren.add(node);
+            edgeParents.add(parent);
+          }
+          continue;
+        }
+        nodes.removeLast();
+        cursors.removeLast();
+        node._ensureFreshOnAttach();
+      }
+    } catch (_) {
+      for (var i = edgeChildren.length - 1; i >= 0; i--) {
+        try {
+          edgeChildren[i]._detachEdge(edgeParents[i]);
+        } catch (_) {
+          // Keep unwinding: the original error propagates below.
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// Detaches this node and every derived ancestor that loses its last
+  /// listener with it, without recursion.
+  void _detachCascade() {
+    final pending = <_DerivedSignal<Object?>>[this];
+    while (pending.isNotEmpty) {
+      final node = pending.removeLast();
+      node._pendingNotify = false;
+      for (final parent in node._uniqueParents) {
+        if (parent is _DerivedSignal<Object?>) {
+          if (parent._listeners.remove(node._onParentChanged) &&
+              parent._listeners.isEmpty) {
+            pending.add(parent);
+          }
+        } else {
+          node._detachSourceParent(parent);
+        }
       }
     }
   }
 
-  void _detachParents() {
-    for (final parent in _uniqueParents) {
-      switch (parent) {
-        case _DerivedSignal<Object?>():
-        case ReadOnlySignal<Object?>():
-        case BatchSignalNotifiable<Object?>():
-          parent.removeListener(_onParentChanged);
-        default:
-          _ExternalSignalAdapter.of(parent).detach(this);
+  /// Removes one edge that [_attachCascade] attached, without cascading.
+  void _detachEdge(Signal<Object?> parent) {
+    if (parent is _DerivedSignal<Object?>) {
+      if (parent._listeners.remove(_onParentChanged) &&
+          parent._listeners.isEmpty) {
+        parent._pendingNotify = false;
       }
+    } else {
+      _detachSourceParent(parent);
+    }
+  }
+
+  void _attachSourceParent(Signal<Object?> parent) {
+    switch (parent) {
+      case ReadOnlySignal<Object?>():
+      case BatchSignalNotifiable<Object?>():
+        parent.addListener(_onParentChanged);
+      default:
+        _ExternalSignalAdapter.of(parent).attach(this);
+    }
+  }
+
+  void _detachSourceParent(Signal<Object?> parent) {
+    switch (parent) {
+      case ReadOnlySignal<Object?>():
+      case BatchSignalNotifiable<Object?>():
+        parent.removeListener(_onParentChanged);
+      default:
+        _ExternalSignalAdapter.of(parent).detach(this);
     }
   }
 
@@ -205,9 +348,43 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     }
   }
 
+  /// Validates this node and its detached derived ancestors for [visitEpoch]
+  /// with an iterative post-order pass, then recomputes the stale ones.
+  ///
+  /// An attached derived ancestor is never refreshed through this path,
+  /// because that would change its cache without a notification. See
+  /// [_refreshDetachedLocal].
   void _ensureFreshDetached(int visitEpoch) {
     if (_lastDetachedVisitEpoch == visitEpoch) return;
+    _detachedEnterEpoch = visitEpoch;
+    final nodes = <_DerivedSignal<Object?>>[this];
+    final cursors = <int>[0];
+    while (nodes.isNotEmpty) {
+      final top = nodes.length - 1;
+      final node = nodes[top];
+      final cursor = cursors[top];
+      if (cursor < node._inputs.length) {
+        cursors[top] = cursor + 1;
+        final input = node._inputs[cursor];
+        if (input is _DerivedSignal<Object?> &&
+            !input._isAttached &&
+            input._lastDetachedVisitEpoch != visitEpoch &&
+            input._detachedEnterEpoch != visitEpoch) {
+          input._detachedEnterEpoch = visitEpoch;
+          nodes.add(input);
+          cursors.add(0);
+        }
+        continue;
+      }
+      nodes.removeLast();
+      cursors.removeLast();
+      node._refreshDetachedLocal(visitEpoch);
+    }
+  }
 
+  /// Recomputes this node when an input changed. Every detached derived
+  /// input is already validated for [visitEpoch].
+  void _refreshDetachedLocal(int visitEpoch) {
     var changed = !_hasValue;
     final externalReads = _inputs.isEmpty
         ? const <Object?>[]
@@ -219,7 +396,12 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
         case ConstantSignal<Object?>():
           if (_lastVersions[i] != 0) changed = true;
         case final _DerivedSignal<Object?> derived:
-          derived._ensureFreshDetached(visitEpoch);
+          if (derived._isAttached && _Scheduler.canPullMidFlush) {
+            // Pull through the flush path, which marks the parent for
+            // notification. Otherwise the parent keeps its committed
+            // snapshot until the flush evaluates it.
+            derived._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+          }
           if (derived._version != _lastVersions[i]) changed = true;
         case final ReadOnlySignal<Object?> readOnly:
           if (readOnly._source.version != _lastVersions[i]) changed = true;
@@ -312,21 +494,39 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     return true;
   }
 
+  bool _needsPull(int visitEpoch) =>
+      _isAttached &&
+      _settledCommitEpoch != _Scheduler.flushCommitEpoch &&
+      _lastPullVisitEpoch != visitEpoch;
+
+  /// Settles this attached node and its stale attached ancestors mid-flush
+  /// with an iterative post-order pass. A node whose value changes is marked
+  /// for notification and queued for Phase 2.
   void _pullIfStaleDuringFlush(int visitEpoch) {
-    if (!_isAttached) return;
-    if (_settledCommitEpoch == _Scheduler.flushCommitEpoch) return;
-    if (_lastPullVisitEpoch == visitEpoch) return;
+    if (!_needsPull(visitEpoch)) return;
     _lastPullVisitEpoch = visitEpoch;
-
-    for (final input in _inputs) {
-      if (input is _DerivedSignal<Object?>) {
-        input._pullIfStaleDuringFlush(visitEpoch);
+    final nodes = <_DerivedSignal<Object?>>[this];
+    final cursors = <int>[0];
+    while (nodes.isNotEmpty) {
+      final top = nodes.length - 1;
+      final node = nodes[top];
+      final cursor = cursors[top];
+      if (cursor < node._inputs.length) {
+        cursors[top] = cursor + 1;
+        final input = node._inputs[cursor];
+        if (input is _DerivedSignal<Object?> && input._needsPull(visitEpoch)) {
+          input._lastPullVisitEpoch = visitEpoch;
+          nodes.add(input);
+          cursors.add(0);
+        }
+        continue;
       }
-    }
-
-    if (_recomputeIfStale()) {
-      _pendingNotify = true;
-      _Scheduler.ensureEnqueuedDuringFlush(this);
+      nodes.removeLast();
+      cursors.removeLast();
+      if (node._recomputeIfStale()) {
+        node._pendingNotify = true;
+        _Scheduler.ensureEnqueuedDuringFlush(node);
+      }
     }
   }
 

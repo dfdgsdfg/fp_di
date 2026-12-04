@@ -1,5 +1,5 @@
 // Implementing BatchSignalNotifiable for a custom rank-0 source that
-// shares SignalBatch transactions with MutableSignal and external Signals.
+// shares SignalBatch batches with MutableSignal and external Signals.
 import 'package:fp_signal/fp_signal.dart';
 
 /// Custom host batch participant scheduling commits onto [SignalBatch].
@@ -33,20 +33,34 @@ final class _HostCounter implements BatchSignalNotifiable<int> {
     SignalBatch.schedule(this);
   }
 
+  /// Phase 1a: commits the staged write and reports whether to notify.
   @override
-  void flushBatch() {
-    if (!_hasStaged) return;
+  bool commitBatch() {
+    if (!_hasStaged) return false;
     final next = _staged!;
     _staged = null;
     _hasStaged = false;
-    if (_committed == next) return;
+    if (_committed == next) return false;
     _committed = next;
     _version++;
+    return _listeners.isNotEmpty;
+  }
+
+  /// Phase 1b: runs after every source of the wave committed.
+  @override
+  void notifyBatchListeners() {
     for (final listener in List<SignalListener>.of(_listeners)) {
       if (_listeners.contains(listener)) {
         listener();
       }
     }
+  }
+
+  /// Abort cleanup: drops a staged write that did not commit.
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
   }
 
   void dispose() => _listeners.clear();

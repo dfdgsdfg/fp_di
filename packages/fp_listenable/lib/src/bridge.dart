@@ -28,7 +28,7 @@ abstract final class ValueListenables {
 }
 
 /// Contract for a [ValueListenable] that participates natively in
-/// [ListenableBatch.run] / [SignalBatch.run] transactions, version-stamped
+/// [ListenableBatch.run] / [SignalBatch.run] batches, version-stamped
 /// memoization, and diamond flushes.
 abstract interface class BatchValueNotifiable<T>
     implements BatchSignalNotifiable<T>, SignalValueListenable<T> {}
@@ -36,10 +36,14 @@ abstract interface class BatchValueNotifiable<T>
 /// Thin Flutter-side batch coordinator delegating directly to [SignalBatch].
 abstract final class ListenableBatch {
   /// True while execution is inside a [ListenableBatch.run] or
-  /// [SignalBatch.run] transaction.
+  /// [SignalBatch.run] batch.
   static bool get isBatching => SignalBatch.isBatching;
 
-  /// Executes [fn] inside the shared atomic reactive transaction.
+  /// Executes [fn] inside the shared synchronous deferred coalescing batch.
+  ///
+  /// Delegates to [SignalBatch.run]: the outermost batch flushes staged writes
+  /// on return or throw without rollback, and a callback that returns a
+  /// [Future] throws an [ArgumentError].
   static R run<R>(R Function() fn) => SignalBatch.run(fn);
 
   /// Schedules [notifiable] for the next rank-0 flush on [SignalBatch].

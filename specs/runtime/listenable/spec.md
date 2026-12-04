@@ -131,11 +131,11 @@ extension ValueListenableSignalBridge<T> on ValueListenable<T> {
 
 ### 2. Batch Participation Contract and `BatchValueNotifier` (`package:fp_listenable/fp_listenable.dart`)
 
-`BatchValueNotifiable<T>` extends `BatchSignalNotifiable<T>` with `ValueListenable<T>` compatibility. Any custom `BatchValueNotifiable<T>` calling `ListenableBatch.schedule(this)` participates directly in `SignalBatch` transactions, `Signal<T>` / `ValueListenable<T>` diamonds, and `ValueGraphShape`.
+`BatchValueNotifiable<T>` extends `BatchSignalNotifiable<T>` with `ValueListenable<T>` compatibility. Any custom `BatchValueNotifiable<T>` calling `ListenableBatch.schedule(this)` participates directly in `SignalBatch` batches, `Signal<T>` / `ValueListenable<T>` diamonds, and `ValueGraphShape`. A participant implements the three steps of the batch participation contract of [Signal algebra](../signal/spec.md): `commitBatch()`, `notifyBatchListeners()`, and `discardStaged()`. `ListenableBatch.run` is the same synchronous deferred coalescing batch as `SignalBatch.run`: it flushes staged writes on return or throw without rollback, and it rejects a callback that returns a `Future`.
 
 ```dart
 /// Contract for a [ValueListenable<T>] that participates natively in
-/// [ListenableBatch.run] / [SignalBatch.run] transactions, version-stamped
+/// [ListenableBatch.run] / [SignalBatch.run] batches, version-stamped
 /// memoization, and diamond flushes.
 abstract interface class BatchValueNotifiable<T>
     implements BatchSignalNotifiable<T>, SignalValueListenable<T> {}
@@ -166,6 +166,12 @@ base class BatchValueNotifier<T> extends MutableSignal<T>
   /// [ValueGraphShape].
   @override
   SignalValueListenable<T> get readOnly;
+
+  /// Satisfies the [ChangeNotifier] interface; delegates to
+  /// [notifyBatchListeners]. Not part of the public writable surface.
+  @protected
+  @override
+  void notifyListeners();
 }
 ```
 
@@ -416,7 +422,7 @@ final ValueListenable<bool> isReady = (visibleItems, busyListenable)
 // Inspect DAG statically before UI mount:
 // ValueGraphShape.of(visibleItems).hasDiamond == true;
 
-// Atomic batch updates multiple sources with 1 downstream flush:
+// A coalescing batch updates multiple sources with 1 downstream flush:
 ListenableBatch.run(() {
   stateNotifier.value = nextState;
   busyNotifier.value = false;
@@ -449,16 +455,25 @@ class CustomHostEmitter<T>
   }
 
   @override
-  void flushBatch() {
-    if (_disposed || !_hasStaged) return;
+  bool commitBatch() {
+    if (_disposed || !_hasStaged) return false;
     final next = _staged as T;
     _staged = null;
     _hasStaged = false;
-    if (identical(_committed, next)) return;
-    if (hasListeners && _committed == next) return;
+    if (identical(_committed, next)) return false;
+    if (hasListeners && _committed == next) return false;
     _committed = next;
     _version++;
-    notifyListeners();
+    return hasListeners;
+  }
+
+  @override
+  void notifyBatchListeners() => notifyListeners();
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
   }
 
   @override
@@ -496,7 +511,7 @@ For pure, referentially transparent transforms (`f`, `g`) without external mutat
 | **Left / Right unit** | `(ValueListenables.constant(u), a).zip.mapN((_, x) => x)` `≡` `a` | Unit constant adds zero upstream notifications or listener leaks |
 | **Idempotent distinct** | `v.distinct().distinct()` `≡` `v.distinct()` | Same `ValueEquals<T>` predicate |
 | **Diamond glitch-freedom** | `a` -> (`b`, `c`) -> `(b, c).zip.mapN(f)` | `f` evaluates and downstream listeners fire at most once per `a` change |
-| **Batch atomicity** | `ListenableBatch.run(() { x.value = x1; y.value = y1; })` | Active `(x, y).zip` observes only `(x1, y1)`, never `(x1, y0)` |
+| **Batch coalescing** | `ListenableBatch.run(() { x.value = x1; y.value = y1; })` | Active `(x, y).zip` observes only `(x1, y1)`, never `(x1, y0)`; a throw inside the callback does not roll back `x1` or `y1` |
 | **Zero-leak purity** | Constructing `expr` without `addListener` (or after `removeListener` to 0) | Upstream listener count remains `0` |
 
 ## Runtime Behavior
@@ -532,9 +547,10 @@ sequenceDiagram
     T->>S: ListenableBatch.schedule(T) [staged]
     Note over S: Inside SignalBatch.run; zero flushes or recomputations yet
     C->>S: SignalBatch.run(depth = 0 -> two-phase flush)
-    S->>A: Phase 1a (rank 0): commit staged state without notifying yet
-    S->>A: Phase 1b (rank 0): notify rank-0 listeners -> enqueue B, D
-    S->>T: Phase 1b (rank 0): flushBatch() -> commit and notify rank-0 listeners
+    S->>A: Phase 1a (rank 0): commitBatch() -> true
+    S->>T: Phase 1a (rank 0): commitBatch() -> true
+    S->>A: Phase 1b (rank 0): notifyBatchListeners() -> enqueue B, D
+    S->>T: Phase 1b (rank 0): notifyBatchListeners()
     S->>B: Phase 2 (rank 1): recompute -> enqueue Z (rank 2)
     S->>D: Phase 2 (rank 1): recompute -> Z already enqueued
     S->>Z: Phase 2 (rank 2): recompute ONCE with (b1, d1)
@@ -561,7 +577,7 @@ sequenceDiagram
 
 ## Constraints & Trade-offs
 
-- **Subclassing `fp_signal` `base` combinators over duplicating an engine**: Inheriting `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` while implementing `ValueListenable` / `ValueNotifier` guarantees zero duplicated scheduling logic, single-coordinator batching across Dart domain signals and Flutter UI widgets, and minimal adapter code (~100-150 LOC).
+- **Subclassing `fp_signal` `base` combinators over duplicating an engine**: Inheriting `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` while implementing `ValueListenable` / `ValueNotifier` guarantees zero duplicated scheduling logic, single-coordinator batching across Dart domain signals and Flutter UI widgets, and adapter code limited to interface implementations: `*ValueListenable` subclasses of the `fp_signal` combinators, `BatchValueNotifier`, the `Signal` / `ValueListenable` bridges, the `ValueListenable` chaining extensions, `ValueGraphShape`, and `ValueListenableSelector`. The adapter contains no scheduler, ref-counting, or version-tracking code.
 - **Read-only `*ValueListenable` naming over writable `*ValueNotifier`**: Flutter treats `ValueListenable` as read-only and `ValueNotifier` as writable. Naming derived classes `MapValueListenable`, `DistinctValueListenable`, and `CombiningValueListenable2..8` prevents caller confusion about mutability.
 - **Sibling Flutter package boundary**: Keeping `fp_listenable` separate from pure-Dart `fp_di` and `fp_signal` upholds [Project architecture](../../architecture/spec.md)'s rule that pure-Dart packages never depend on Flutter.
 
@@ -577,7 +593,7 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-vl-002"></a>**V-T-RT-VL-002** — `[test]` Zero-cost construction, auto attach/detach, `readOnly` encapsulation, and notifier disposal
   - **Layer:** unit
   - **Target:** derived graph listener lifecycle, `BatchValueNotifier.readOnly`, and `BatchValueNotifier.dispose()`
-  - **Files:** `packages/fp_listenable/test/lifecycle_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`
+  - **Files:** `packages/fp_listenable/test/lifecycle_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`, `packages/fp_listenable/test/regression_test.dart` (attach rollback)
   - **Pass:** upstream listener count stays `0` on construction, transitions `0 -> 1` on first downstream listener, returns to `0` on last removal, re-attaches cleanly, returns a stable cached `readOnly` instance (`identical(n.readOnly, n.readOnly)`), rejects `notifier.readOnly is BatchValueNotifier` and `notifier.readOnly is BatchValueNotifiable`, ignores writes/`addListener` after `dispose()`, and keeps `removeListener` safe.
 - <a id="v-t-rt-vl-003"></a>**V-T-RT-VL-003** — `[test]` Version-stamped memoization, equality skip, and error isolation
   - **Layer:** unit
@@ -587,12 +603,12 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-vl-004"></a>**V-T-RT-VL-004** — `[test]` Diamond glitch-freedom, custom `BatchValueNotifiable`, external adaptation, and `ListenableBatch.run()` recovery
   - **Layer:** unit + fuzz (`kiri_check`)
   - **Target:** two-phase rank-ordered scheduler, custom `BatchValueNotifiable` + `ListenableBatch.schedule`, `_ExternalSourceAdapter` `Expando`, `ListenableBatch.run()` read-your-own-writes, detached non-poisoning, mid-flush consistency, nested re-entrant batches, wave limit guard, and exception recovery
-  - **Files:** `packages/fp_listenable/test/diamond_batch_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`
+  - **Files:** `packages/fp_listenable/test/diamond_batch_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`, `packages/fp_listenable/test/regression_test.dart` (two-phase custom hosts, abort cleanup, error masking, async rejection, detached reads mid-flush, and the protected `notifyListeners` hook)
   - **Pass:** generated and fixed diamond graphs (over `BatchValueNotifier`, `BatchValueNotifier.readOnly`, custom `BatchValueNotifiable`, and plain `ValueNotifier`) expose staged writes via `.value` inside `ListenableBatch.run()`, keep attached derived nodes on committed snapshots until flush, do not poison detached caches across `1 -> 2 -> 1` writes, commit rank-0 updates first, evaluate derived nodes and invoke listeners at most once per wave, pull on demand when read mid-flush, merge nested `ListenableBatch.run` writes cleanly into the next wave, skip nodes detached mid-flush, throw `StateError` past 100 re-entrant waves, and recover scheduler state cleanly after exceptions.
 - <a id="v-t-rt-vl-005"></a>**V-T-RT-VL-005** — `[test]` Static `ValueGraphShape` inspection
   - **Layer:** unit
   - **Target:** `ValueGraphShape.of`, `sources`, `depth`, `nodeCount`, `hasDiamond`, `toMermaid`, `toJsonObject`, `toJson`
-  - **Files:** `packages/fp_listenable/test/shape_graph_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`
+  - **Files:** `packages/fp_listenable/test/shape_graph_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`, `packages/fp_listenable/test/regression_test.dart` (constant labels)
   - **Pass:** shape metadata and JSON/Mermaid exports match expected topology with `0` transform calls and `0` upstream listener attachments, `sources` never unwraps `readOnly` views, and graphs mixing a notifier and its `readOnly` view deduplicate them across `nodeCount` / `hasDiamond` / exports.
 - <a id="v-t-rt-vl-006"></a>**V-T-RT-VL-006** — `[test]` `ValueListenableBuilder` and `ValueListenableSelector` widget behavior
   - **Layer:** widget
@@ -612,7 +628,7 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-vl-009"></a>**V-T-RT-VL-009** — `[test]` Adapter overhead comparison and widget selector cost suite
   - **Layer:** Flutter unit + widget cost test
   - **Target:** `BatchValueNotifier`, plain `ValueNotifier`, `.asValueListenable()`, `CombiningValueListenable2`, and `ValueListenableSelector`
-  - **Files:** `packages/fp_listenable/test/cost_test.dart`
+  - **Files:** `packages/fp_listenable/test/cost_test.dart`, `packages/fp_listenable/test/regression_test.dart` (detached batch diamond and 10,000-hop chain)
   - **Pass:** `adapter.10hop_10000_writes`, `adapter.diamond_50_layers_200_writes`, and `adapter.widget_selector_100_rows_50_updates` complete within their bounds (`1s` pure/adapter, `5s` widget pumps) with exactly `50` extra row rebuilds across 50 single-row updates and clean unmount listener detachment.
 - <a id="v-l-rt-vl-001"></a>**V-L-RT-VL-001** — `[lint]` Spec validation, vocabulary check, and Dart static analysis
   - **Layer:** lint + static-analysis

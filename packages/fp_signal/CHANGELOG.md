@@ -1,3 +1,24 @@
+## Unreleased
+
+- Breaking: `BatchSignalNotifiable.flushBatch()` is replaced by
+  `commitBatch()`, `notifyBatchListeners()`, and `discardStaged()`. Every
+  scheduled source commits before any Phase-1 notification.
+- Breaking: `MutableSignal.notifyListeners()` is removed; the scheduler
+  notifies through `notifyBatchListeners()`.
+- `SignalBatch.run` rejects a callback that returns a `Future`, keeps the
+  callback error when a listener also throws during the flush, and is
+  documented as a coalescing batch without rollback.
+- An aborted flush discards uncommitted staged values, and
+  `MutableSignal.dispose()` removes the signal from the scheduler queues.
+- A detached read inside a Phase-1 listener no longer suppresses the
+  notification of an attached parent.
+- A failed `addListener` removes every upstream subscription it added, so a
+  retry works.
+- Detached reads inside a batch compute each node once per read, and all graph
+  traversals are iterative (no stack overflow on 10,000-hop chains).
+- `SignalGraphShape` labels an unlabelled constant `constant<Type>` instead of
+  interpolating its value.
+
 ## 0.1.0
 
 - Initial release with pure-Dart synchronous time-axis interface `Signal<T>`,

@@ -1,4 +1,4 @@
-// Diamond glitch-freedom and atomic batching with SignalBatch.run.
+// Diamond glitch-freedom and coalescing batches with SignalBatch.run.
 import 'package:fp_signal/fp_signal.dart';
 
 void main() {
@@ -32,8 +32,8 @@ void main() {
     'value=${grandTotal.value}, evals=$evalCount, events=$notifications',
   );
 
-  // Atomic batch across multiple sources: staged writes are readable inline,
-  // while downstream recomputes once in topological order on exit.
+  // Coalescing batch across multiple sources: staged writes are readable
+  // inline, while downstream recomputes once in topological order on exit.
   SignalBatch.run(() {
     basePrice.value = 300;
     shippingFee.value = 25;

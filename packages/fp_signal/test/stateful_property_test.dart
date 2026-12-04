@@ -128,22 +128,31 @@ final class _CustomHostSignal implements BatchSignalNotifiable<int> {
   }
 
   @override
-  void flushBatch() {
-    if (!_hasStaged) return;
+  bool commitBatch() {
+    if (!_hasStaged) return false;
     final next = _staged!;
     _staged = null;
     _hasStaged = false;
-    if (identical(_committed, next)) return;
-    if (hasListeners && _committed == next) return;
+    if (identical(_committed, next)) return false;
+    if (hasListeners && _committed == next) return false;
     _committed = next;
     _version++;
-    if (hasListeners) {
-      for (final listener in List<SignalListener>.of(_listeners)) {
-        if (_listeners.contains(listener)) {
-          listener();
-        }
+    return hasListeners;
+  }
+
+  @override
+  void notifyBatchListeners() {
+    for (final listener in List<SignalListener>.of(_listeners)) {
+      if (_listeners.contains(listener)) {
+        listener();
       }
     }
+  }
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
   }
 
   void dispose() => _listeners.clear();

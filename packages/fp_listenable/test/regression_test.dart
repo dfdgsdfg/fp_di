@@ -1,0 +1,304 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fp_listenable/fp_listenable.dart';
+import 'package:fp_listenable/tooling.dart';
+
+final class _CallbackError implements Exception {
+  const _CallbackError();
+}
+
+final class _ListenerError implements Exception {
+  const _ListenerError();
+}
+
+final class _Secret {
+  @override
+  String toString() => throw StateError('toString must not run');
+}
+
+/// Custom host source that records commit and notify events in [log].
+final class _LoggingHost
+    with ChangeNotifier
+    implements BatchValueNotifiable<int> {
+  _LoggingHost(this.name, this._committed, this.log);
+
+  final String name;
+  final List<String> log;
+  int _committed;
+  int? _staged;
+  bool _hasStaged = false;
+  int _version = 0;
+
+  /// Runs inside Phase 1b before [notifyListeners], outside the error
+  /// handling of [ChangeNotifier].
+  void Function()? beforeNotify;
+
+  @override
+  String? get debugLabel => name;
+
+  @override
+  int get version => _version;
+
+  bool get hasStaged => _hasStaged;
+
+  @override
+  int get value =>
+      (ListenableBatch.isBatching && _hasStaged) ? _staged! : _committed;
+
+  void write(int next) {
+    _staged = next;
+    _hasStaged = true;
+    ListenableBatch.schedule(this);
+  }
+
+  @override
+  bool commitBatch() {
+    if (!_hasStaged) return false;
+    final next = _staged!;
+    _staged = null;
+    _hasStaged = false;
+    if (next == _committed) return false;
+    _committed = next;
+    _version++;
+    log.add('commit $name');
+    return hasListeners;
+  }
+
+  @override
+  void notifyBatchListeners() {
+    log.add('notify $name');
+    beforeNotify?.call();
+    notifyListeners();
+  }
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
+  }
+}
+
+/// Subclass that calls the protected [notifyListeners] hook.
+base class _PingNotifier extends BatchValueNotifier<int> {
+  _PingNotifier(super.initialValue);
+
+  void ping() => notifyListeners();
+}
+
+void main() {
+  group('V-T-RT-VL-004 flush and batch regressions', () {
+    test('a detached read inside a source listener keeps the attached '
+        'parent notification', () {
+      final base = BatchValueNotifier<int>(1);
+      final watched = base.map((int x) => x * 2);
+      final detached = watched.map((int x) => x + 1);
+
+      final reads = <int>[];
+      void onBase() => reads.add(detached.value);
+      base.addListener(onBase);
+
+      var fires = 0;
+      void onWatched() => fires++;
+      watched.addListener(onWatched);
+
+      base.value = 2;
+      expect(reads, <int>[5]);
+      expect(fires, 1);
+
+      watched.removeListener(onWatched);
+      base.removeListener(onBase);
+      base.dispose();
+    });
+
+    test('a listener exception discards staged values of next-wave '
+        'sources', () {
+      final a = BatchValueNotifier<int>(1);
+      final c = BatchValueNotifier<int>(100);
+      void onA() {
+        c.value = 200;
+        throw const _ListenerError();
+      }
+
+      a.addListener(onA);
+      expect(() => a.value = 2, throwsA(isA<_ListenerError>()));
+      expect(c.value, 100);
+      expect(ListenableBatch.run(() => c.value), 100);
+
+      a.removeListener(onA);
+      a.dispose();
+      c.dispose();
+    });
+
+    test('a callback exception is not masked by a listener exception', () {
+      final s = BatchValueNotifier<int>(1);
+      void onS() => throw const _ListenerError();
+      s.addListener(onS);
+
+      expect(
+        () => ListenableBatch.run<void>(() {
+          s.value = 2;
+          throw const _CallbackError();
+        }),
+        throwsA(isA<_CallbackError>()),
+      );
+      expect(s.value, 2);
+      expect(ListenableBatch.isBatching, isFalse);
+
+      s.removeListener(onS);
+      s.dispose();
+    });
+
+    test('an async callback is rejected and leaves no staged state', () {
+      final s = BatchValueNotifier<int>(1);
+      expect(
+        () => ListenableBatch.run(() async {
+          s.value = 2;
+        }),
+        throwsArgumentError,
+      );
+      expect(ListenableBatch.isBatching, isFalse);
+      expect(s.value, 1);
+      expect(ListenableBatch.run(() => s.value), 1);
+      s.dispose();
+    });
+
+    test('custom hosts all commit in Phase 1a before Phase 1b notifies', () {
+      final log = <String>[];
+      final a = _LoggingHost('a', 1, log);
+      final b = _LoggingHost('b', 10, log);
+      void onA() => log.add('a sees b=v${b.version}');
+      void onB() => log.add('b sees a=v${a.version}');
+      a.addListener(onA);
+      b.addListener(onB);
+
+      ListenableBatch.run(() {
+        a.write(2);
+        b.write(20);
+      });
+
+      expect(log, <String>[
+        'commit a',
+        'commit b',
+        'notify a',
+        'a sees b=v1',
+        'notify b',
+        'b sees a=v1',
+      ]);
+
+      a.beforeNotify = () {
+        b.write(99);
+        throw const _ListenerError();
+      };
+      expect(() => a.write(3), throwsA(isA<_ListenerError>()));
+      expect(b.hasStaged, isFalse);
+      expect(ListenableBatch.run(() => b.value), 20);
+
+      a.beforeNotify = null;
+      a.removeListener(onA);
+      b.removeListener(onB);
+      a.dispose();
+      b.dispose();
+    });
+
+    test('the protected notifyListeners hook still notifies listeners', () {
+      final n = _PingNotifier(1);
+      var fires = 0;
+      void onN() => fires++;
+      n.addListener(onN);
+      n.ping();
+      expect(fires, 1);
+      n.removeListener(onN);
+      n.dispose();
+    });
+  });
+
+  group('V-T-RT-VL-002 attach rollback', () {
+    test('a failed multi-parent attach rolls back and a retry succeeds', () {
+      final base1 = BatchValueNotifier<int>(1);
+      final base2 = BatchValueNotifier<int>(2);
+      final healthy = base1.map((int x) => x + 1);
+      var fail = true;
+      final failingParent = base2.map((int x) {
+        if (fail) throw StateError('parent failed');
+        return x * 10;
+      });
+      final joined = (healthy, failingParent).zip.mapN((int h, int f) => h + f);
+      void noop() {}
+
+      expect(() => joined.addListener(noop), throwsStateError);
+      expect(base1.hasListeners, isFalse);
+      expect(base2.hasListeners, isFalse);
+
+      fail = false;
+      joined.addListener(noop);
+      expect(joined.value, 22);
+      joined.removeListener(noop);
+      expect(base1.hasListeners, isFalse);
+      base1.dispose();
+      base2.dispose();
+    });
+  });
+
+  group('V-T-RT-VL-009 detached batch reads and deep chains', () {
+    test('a 12-layer detached diamond read in a batch computes each layer '
+        'once', () {
+      final root = BatchValueNotifier<int>(1);
+      var calls = 0;
+      ValueListenable<int> current = root;
+      for (var i = 0; i < 12; i++) {
+        final parent = current;
+        current = CombiningValueListenable2<int, int, int>(
+          source1: parent,
+          source2: parent,
+          combiner: (int a, int b) {
+            calls++;
+            return a + b;
+          },
+        );
+      }
+      final top = current;
+
+      expect(top.value, 4096);
+      calls = 0;
+      ListenableBatch.run(() {
+        root.value = 2;
+        expect(top.value, 8192);
+      });
+      expect(calls, lessThanOrEqualTo(12));
+      root.dispose();
+    });
+
+    test('a 10,000-hop chain supports reads, attach, writes, detach, and '
+        'shape inspection', () {
+      final root = BatchValueNotifier<int>(0);
+      ValueListenable<int> current = root;
+      for (var i = 0; i < 10000; i++) {
+        current = current.map((int x) => x + 1);
+      }
+      final tip = current;
+      void noop() {}
+
+      expect(tip.value, 10000);
+      expect(ListenableBatch.run(() => tip.value), 10000);
+      tip.addListener(noop);
+      root.value = 5;
+      expect(tip.value, 10005);
+      tip.removeListener(noop);
+      expect(root.hasListeners, isFalse);
+
+      final shape = ValueGraphShape.of(tip);
+      expect(shape.nodeCount, 10001);
+      expect(shape.depth, 10000);
+      root.dispose();
+    });
+  });
+
+  group('V-T-RT-VL-005 shape labels', () {
+    test('a constant without debugLabel labels its type, not its value', () {
+      final secret = ValueListenables.constant(_Secret());
+      final mapped = secret.map((_Secret s) => 1);
+      final shape = ValueGraphShape.of(mapped);
+      expect(shape.root.inputs.single.label, 'constant<_Secret>');
+    });
+  });
+}
