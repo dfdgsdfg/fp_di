@@ -2,7 +2,7 @@
 
 Pure-Dart synchronous time-axis composition (`Signal<T>`): algebraic combinators,
 version-stamped memoization, automatic ref-counted lifecycle management, and
-glitch-free atomic batching with zero Flutter dependencies.
+glitch-free coalescing batches with zero Flutter dependencies.
 
 ## Features
 
@@ -15,10 +15,14 @@ glitch-free atomic batching with zero Flutter dependencies.
   `.zip`, `.mapN` combinators.
 - **Automatic lifecycle**: upstream subscriptions attach on the first listener
   (`0 -> 1`) and detach when the last listener is removed (`1 -> 0`).
-- **Atomic batching and diamond glitch-freedom**: `MutableSignal`,
-  `BatchSignalNotifiable`, and `SignalBatch.run` commit built-in rank-0 sources
-  before Phase-1 notifications and flush derived nodes once in topological rank
-  order.
+- **Coalescing batches and diamond glitch-freedom**: `SignalBatch.run` is a
+  synchronous deferred coalescing batch. It flushes staged writes once when the
+  callback returns or throws, without rollback, and rejects a callback that
+  returns a `Future`. The flush commits every scheduled rank-0 source
+  (`MutableSignal` or custom `BatchSignalNotifiable`) before any Phase-1
+  notification, then evaluates derived nodes once in topological rank order.
+- **Deep graphs**: attach, detach, detached reads, and `SignalGraphShape.of`
+  use explicit stacks, so a chain of 10,000 hops does not overflow the stack.
 - **Static DAG tooling**: `package:fp_signal/tooling.dart` exposes
   `SignalGraphShape` and `SignalGraphNode` without attaching listeners or
   evaluating transforms.

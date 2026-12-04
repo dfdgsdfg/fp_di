@@ -34,23 +34,34 @@ final class _CustomEmitter<T> implements BatchSignalNotifiable<T> {
   }
 
   @override
-  void flushBatch() {
-    if (!_hasStaged) return;
+  bool commitBatch() {
+    if (!_hasStaged) return false;
     final next = _staged as T;
     _staged = null;
     _hasStaged = false;
     if (throwOnFlush) {
       throw StateError('flush error');
     }
-    if (identical(_committed, next)) return;
-    if (_listeners.isNotEmpty && _committed == next) return;
+    if (identical(_committed, next)) return false;
+    if (_listeners.isNotEmpty && _committed == next) return false;
     _committed = next;
     _version++;
+    return _listeners.isNotEmpty;
+  }
+
+  @override
+  void notifyBatchListeners() {
     for (final listener in List<SignalListener>.of(_listeners)) {
       if (_listeners.contains(listener)) {
         listener();
       }
     }
+  }
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
   }
 
   void dispose() => _listeners.clear();

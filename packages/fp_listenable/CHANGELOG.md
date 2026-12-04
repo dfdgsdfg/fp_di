@@ -1,3 +1,12 @@
+## Unreleased
+
+- Breaking: custom `BatchValueNotifiable` sources implement `commitBatch()`,
+  `notifyBatchListeners()`, and `discardStaged()` instead of `flushBatch()`.
+- `BatchValueNotifier.notifyListeners()` is `@protected` and delegates to
+  `notifyBatchListeners()`.
+- `ListenableBatch.run` inherits the `fp_signal` batch fixes: async callback
+  rejection, preserved callback errors, abort cleanup, and iterative traversals.
+
 ## 0.1.0
 
 - Initial release with `ConstantValueListenable`, `ValueListenables`,

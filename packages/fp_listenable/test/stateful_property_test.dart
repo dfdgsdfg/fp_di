@@ -108,18 +108,25 @@ final class _CustomHostNotifier
   }
 
   @override
-  void flushBatch() {
-    if (!_hasStaged) return;
+  bool commitBatch() {
+    if (!_hasStaged) return false;
     final next = _staged!;
     _staged = null;
     _hasStaged = false;
-    if (identical(_committed, next)) return;
-    if (hasListeners && _committed == next) return;
+    if (identical(_committed, next)) return false;
+    if (hasListeners && _committed == next) return false;
     _committed = next;
     _version++;
-    if (hasListeners) {
-      notifyListeners();
-    }
+    return hasListeners;
+  }
+
+  @override
+  void notifyBatchListeners() => notifyListeners();
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
   }
 }
 

@@ -419,5 +419,40 @@ void main() {
       expect(sw.elapsed, lessThan(bound));
       root.dispose();
     });
+
+    test('deep.chain_10000 read, lifecycle, write, and shape within 1 s', () {
+      final root = MutableSignal<int>(0);
+      Signal<int> current = root;
+      for (var i = 0; i < 10000; i++) {
+        current = current.map((int x) => x + 1);
+      }
+      final tip = current;
+      void noop() {}
+
+      // Every traversal is iterative: no step may overflow the stack.
+      final sw = Stopwatch()..start();
+      final detached = tip.value;
+      final staged = SignalBatch.run(() {
+        root.value = 1;
+        return tip.value;
+      });
+      tip.addListener(noop);
+      root.value = 2;
+      final attached = tip.value;
+      tip.removeListener(noop);
+      final shape = SignalGraphShape.of(tip);
+      sw.stop();
+
+      // ignore: avoid_print
+      print('deep.chain_10000: ${sw.elapsedMicroseconds / 1000.0} ms');
+      expect(detached, 10000);
+      expect(staged, 10001);
+      expect(attached, 10002);
+      expect(root.hasListeners, isFalse);
+      expect(shape.nodeCount, 10001);
+      expect(shape.depth, 10000);
+      expect(sw.elapsed, lessThan(bound));
+      root.dispose();
+    });
   });
 }

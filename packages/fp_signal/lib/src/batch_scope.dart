@@ -1,7 +1,12 @@
 part of 'engine.dart';
 
 /// Contract for a [Signal] that participates natively in [SignalBatch.run]
-/// transactions, version-stamped memoization, and diamond flushes.
+/// batches, version-stamped memoization, and diamond flushes.
+///
+/// The scheduler drives each scheduled participant in two steps. First, it
+/// calls [commitBatch] on every scheduled participant of a wave. Then it calls
+/// [notifyBatchListeners] on each participant whose [commitBatch] returned
+/// `true`. A listener therefore never observes a half-committed wave.
 abstract interface class BatchSignalNotifiable<T> implements Signal<T> {
   /// Monotonic revision incremented whenever a committed change alters the
   /// value.
@@ -10,21 +15,48 @@ abstract interface class BatchSignalNotifiable<T> implements Signal<T> {
   /// Optional label used by static graph diagnostics.
   String? get debugLabel;
 
-  /// Commits staged updates and notifies registered listeners when the active
-  /// [SignalBatch.run] coordinator executes phase-1 (rank-0) flush.
-  void flushBatch();
+  /// Phase 1a: commits the staged write, if any.
+  ///
+  /// Increments [version] when the committed value changes. Returns `true`
+  /// only when Phase 1b must call [notifyBatchListeners]. Does not notify
+  /// listeners.
+  bool commitBatch();
+
+  /// Phase 1b: dispatches notifications to the registered listeners.
+  ///
+  /// The scheduler calls this method only after [commitBatch] returned `true`
+  /// and after every source of the same wave committed.
+  void notifyBatchListeners();
+
+  /// Abort cleanup: discards an uncommitted staged write.
+  ///
+  /// Does not change [version] and does not notify listeners. The scheduler
+  /// calls this method on every source that is still scheduled when a flush
+  /// aborts, and on every pending source when [SignalBatch.run] rejects an
+  /// asynchronous callback. Implementations must not throw.
+  void discardStaged();
 }
 
 /// Coordinator hook for callers and [BatchSignalNotifiable] implementations.
 abstract final class SignalBatch {
-  /// True while execution is inside a [SignalBatch.run] transaction.
+  /// True while execution is inside a [SignalBatch.run] batch.
   static bool get isBatching => _Scheduler.isBatching;
 
-  /// Executes [fn] inside an atomic reactive transaction.
+  /// Executes [fn] inside a synchronous deferred coalescing batch.
   ///
-  /// Downstream attached nodes and listeners defer evaluation and flush once in
-  /// ascending topological rank order when the outermost [run] returns or
-  /// throws.
+  /// Writes to batch participants stage inside [fn], and downstream attached
+  /// nodes and listeners defer evaluation. When the outermost [run] returns
+  /// or throws, the scheduler flushes the staged writes once in ascending
+  /// topological rank order. A batch is not a transaction: a throw inside
+  /// [fn] does not roll back the staged writes, and the flush still commits
+  /// them.
+  ///
+  /// [fn] must be synchronous. A callback that returns a [Future] throws an
+  /// [ArgumentError]. When that batch is the outermost one, the scheduler
+  /// discards its staged writes instead of committing them.
+  ///
+  /// When [fn] throws, its error propagates even if a listener also throws
+  /// during the flush.
   static R run<R>(R Function() fn) => _Scheduler.run(fn);
 
   /// Schedules [notifiable] for the next rank-0 flush.
@@ -48,6 +80,19 @@ abstract final class _Scheduler {
   static int _flushCommitEpoch = 1;
   static int _pullVisitEpoch = 0;
   static int _detachedVisitEpoch = 0;
+
+  /// Visit epoch of the outermost detached `.value` read in progress, or `0`.
+  ///
+  /// A nested detached read from inside a transform reuses this epoch, so
+  /// each node validates at most once for each outermost read.
+  static int _activeDetachedReadEpoch = 0;
+
+  /// Memo of the detached values that one outermost read computes inside a
+  /// batch, or `null`.
+  ///
+  /// The outermost detached read inside [SignalBatch.run] owns the memo and
+  /// clears it when it returns or throws.
+  static Map<_DerivedSignal<Object?>, Object?>? _batchReadMemo;
 
   static final Set<BatchSignalNotifiable<Object?>> _pendingSources =
       LinkedHashSet<BatchSignalNotifiable<Object?>>.identity();
@@ -109,13 +154,50 @@ abstract final class _Scheduler {
 
   static R run<R>(R Function() fn) {
     _batchDepth++;
+    var failed = false;
+    var rejectedAsync = false;
     try {
-      return fn();
+      final result = fn();
+      if (result is Future) {
+        rejectedAsync = true;
+        throw ArgumentError(
+          'SignalBatch.run requires a synchronous callback; async/Future '
+          'callbacks break batch boundaries.',
+        );
+      }
+      return result;
+    } catch (_) {
+      failed = true;
+      rethrow;
     } finally {
       _batchDepth--;
       if (_batchDepth == 0 && !_isFlushing) {
-        _flushAllWaves();
+        if (rejectedAsync) {
+          // Do not commit the writes staged before the first `await`. Still
+          // flush, so nodes queued by external changes or attaches settle.
+          _discardPendingSources();
+        }
+        if (failed) {
+          // The flush resets scheduler state in its own `finally`. A listener
+          // error from the flush must not mask the callback error, which
+          // propagates when this `finally` completes normally.
+          try {
+            _flushAllWaves();
+          } catch (_) {}
+        } else {
+          _flushAllWaves();
+        }
       }
+    }
+  }
+
+  static void _discardPendingSources() {
+    try {
+      for (final source in _pendingSources) {
+        source.discardStaged();
+      }
+    } finally {
+      _pendingSources.clear();
     }
   }
 
@@ -128,6 +210,12 @@ abstract final class _Scheduler {
     if (_batchDepth == 0) {
       _flushAllWaves();
     }
+  }
+
+  /// Removes [notifiable] from the pending and next-wave source queues.
+  static void unschedule(BatchSignalNotifiable<Object?> notifiable) {
+    _pendingSources.remove(notifiable);
+    _nextWaveSources.remove(notifiable);
   }
 
   static void enqueueDerived(_DerivedSignal<Object?> node) {
@@ -176,38 +264,28 @@ abstract final class _Scheduler {
           );
         }
 
-        // Phase 1a & 1b: commit built-in mutable signals before notifying so
-        // mid-flush listeners never pull against a half-committed batch.
+        // Phase 1a: commit every scheduled source before any notification,
+        // so a Phase 1b listener never pulls against a half-committed wave.
         _inPhase2 = false;
         _canPullMidFlush = false;
         _flushCommitEpoch++;
         while (_pendingSources.isNotEmpty) {
+          // The sources stay in `_pendingSources` until all of them commit,
+          // so an abort can still discard the values that did not commit.
           final sources = _pendingSources.toList(growable: false);
-          _pendingSources.clear();
-          final builtInNotify = <MutableSignal<Object?>>[];
-          final customSources = <BatchSignalNotifiable<Object?>>[];
+          final changed = <BatchSignalNotifiable<Object?>>[];
           for (final source in sources) {
-            if (source is MutableSignal<Object?>) {
-              if (source._commitStaged()) {
-                builtInNotify.add(source);
-              }
-            } else {
-              customSources.add(source);
+            if (source.commitBatch()) {
+              changed.add(source);
             }
           }
+          _pendingSources.clear();
           _flushCommitEpoch++;
-          for (var i = 0; i < customSources.length; i++) {
-            final isLastCustom = i == customSources.length - 1;
-            _canPullMidFlush =
-                isLastCustom &&
-                _pendingSources.isEmpty &&
-                builtInNotify.isEmpty;
-            _flushCommitEpoch++;
-            customSources[i].flushBatch();
-          }
-          for (final notifier in builtInNotify) {
+
+          // Phase 1b: notify the listeners of every changed source.
+          for (final source in changed) {
             _canPullMidFlush = _pendingSources.isEmpty;
-            notifier.notifyListeners();
+            source.notifyBatchListeners();
           }
         }
 
@@ -238,6 +316,18 @@ abstract final class _Scheduler {
         }
       }
     } finally {
+      // Abort cleanup (`Listenable.tla`: `hasStaged' = [s \in Sources |->
+      // FALSE]`): a staged value that did not commit must not resurrect in a
+      // later batch. The sets are empty after a completed flush. An error
+      // from `discardStaged` must not replace the error of the abort.
+      for (final source in <BatchSignalNotifiable<Object?>>[
+        ..._pendingSources,
+        ..._nextWaveSources,
+      ]) {
+        try {
+          source.discardStaged();
+        } catch (_) {}
+      }
       for (final node in _dirtyHeap) {
         node._enqueued = false;
         node._pendingNotify = false;

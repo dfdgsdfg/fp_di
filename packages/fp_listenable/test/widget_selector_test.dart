@@ -39,18 +39,25 @@ final class _CustomHost<T>
   bool get hasListeners => super.hasListeners;
 
   @override
-  void flushBatch() {
-    if (!_hasStaged) return;
+  bool commitBatch() {
+    if (!_hasStaged) return false;
     final next = _staged as T;
     _staged = null;
     _hasStaged = false;
-    if (identical(_committed, next)) return;
-    if (hasListeners && _committed == next) return;
+    if (identical(_committed, next)) return false;
+    if (hasListeners && _committed == next) return false;
     _committed = next;
     _version++;
-    if (hasListeners) {
-      notifyListeners();
-    }
+    return hasListeners;
+  }
+
+  @override
+  void notifyBatchListeners() => notifyListeners();
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
   }
 }
 

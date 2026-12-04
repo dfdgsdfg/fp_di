@@ -9,6 +9,15 @@ base class BatchValueNotifier<T> extends MutableSignal<T>
   /// Creates a mutable source initialized to [initialValue].
   BatchValueNotifier(super.initialValue, {super.equals, super.debugLabel});
 
+  /// Dispatches notifications to the registered listeners.
+  ///
+  /// Satisfies the [ChangeNotifier] interface of [ValueNotifier]. The batch
+  /// scheduler notifies through [notifyBatchListeners] after a commit, so a
+  /// caller outside a subclass never needs this method.
+  @protected
+  @override
+  void notifyListeners() => notifyBatchListeners();
+
   /// Stable non-writable view implementing both [ValueListenable] and [Signal].
   ///
   /// Returns the same cached wrapper instance on repeated reads. Cannot be cast
