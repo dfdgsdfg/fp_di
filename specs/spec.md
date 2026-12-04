@@ -14,6 +14,7 @@ This navigation document owns no independent requirements or implementation cont
 |---|---|
 | [Project architecture](architecture/spec.md) | Package split, core/Flutter responsibilities, and paper adoption |
 | [Runtime lifecycle](runtime/lifecycle/spec.md) | Activation, rollback, dependency targets, and withdrawal |
+| [ValueListenable algebra](runtime/listenable/spec.md) | Algebraic `ValueListenable` composition, memoization, batching, and static DAG shape tooling (`fp_listenable`) |
 | [Automated tests](verification/test/spec.md) | Test layers, deterministic fixtures, and [fuzz provenance and manifests](verification/test/spec.md#fuzz-evidence-artifacts) |
 | [Benchmark evidence](verification/test/spec.md#benchmark-evidence-artifacts) | Timing protocol, samples, statistics, manifests, and source provenance |
 | [Formal verification](verification/formal/spec.md) | TLA+ model design, properties, bounds, and optional Lean proof boundary |

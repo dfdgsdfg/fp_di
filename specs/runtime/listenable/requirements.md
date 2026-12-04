@@ -1,0 +1,130 @@
+---
+type: requirement
+title: "Algebraic ValueListenable Composition — Requirements"
+description: "Pure algebraic composition, safe memoization, automatic lifecycle, and glitch-free propagation for Flutter ValueListenable."
+tags: [runtime, listenable, algebra, flutter]
+id_prefix: "RT-VL"
+---
+
+# Algebraic ValueListenable Composition — Requirements
+
+[Design](spec.md) · [Decision log](log.md)
+
+## Problem Statement
+
+Manual listener wiring and ad-hoc derived wrappers leak upstream subscriptions when disposal is missed.
+They also recompute uncached derivations on repeated reads or unrelated updates and suffer diamond glitches when multiple derived paths recombine.
+
+Synchronous observable values **MUST** support pure algebraic composition as first-class values with safe memoization, automatic attach/detach lifecycle management, and glitch-free batched propagation.
+
+## Scope
+
+- Pure algebraic composition of synchronous observable values: constant unit, functor transformation, multi-input tuple product (arity 2 through 8), record-spread mapping, and equality deduplication.
+- Read-only concrete derived types and built-in mutable source notifiers that expose a non-writable native read-only view.
+- An extensible batch-participant contract allowing external host observables to customize staging and flush behavior within shared atomic batches.
+- Automatic reference-counted upstream attach/detach lifecycle with zero subscriptions allocated before first observation.
+- Version-aware memoization across both attached and detached reads.
+- Topological push-pull propagation with diamond glitch-freedom and exception-safe atomic batching across multiple sources.
+- Transparent adaptation of plain external synchronous observables, including shared-root diamond deduplication.
+- Static dependency-graph shape inspection without activating listeners.
+- Declarative widget-injected view observation and property-tested algebraic law verification.
+
+## Out of Scope
+
+- Asynchronous stream operators such as debounce, throttle, take, or async flat-mapping.
+- Ambient global read tracking or hook-style view subscriptions.
+- Mutable reactive collection types such as observable lists, maps, or sets.
+- Dependency injection scope activation and rollback protocols (owned by [Runtime lifecycle](../lifecycle/requirements.md)).
+
+## User Stories
+
+- <a id="r-us-rt-vl-001"></a>**R-US-RT-VL-001** — As a Flutter developer, I want to compose synchronous observable values using algebraic operators and read-only derived types, so that derived state behaves like pure reusable values matching `fp_di`.
+- <a id="r-us-rt-vl-002"></a>**R-US-RT-VL-002** — As a Flutter developer, I want derived values to memoize safely, avoid diamond glitches, and manage upstream subscriptions automatically, so that UI rebuilds stay minimal and forgotten disposals cannot leak memory.
+- <a id="r-us-rt-vl-003"></a>**R-US-RT-VL-003** — As an infrastructure maintainer, I want to inspect static dependency shapes without running listeners and verify algebraic laws via property tests, so that derived graphs stay predictable and diagnosable.
+
+## Use Cases
+
+- <a id="r-uc-rt-vl-001"></a>**R-UC-RT-VL-001** — Pure value construction and algebraic laws
+  - Actor: library consumer
+  - Trigger: constructing or combining derived observable expressions
+  - Main flow:
+    - Building or combining derived expressions **MUST NOT** allocate upstream subscriptions or invoke transform functions eagerly.
+    - For pure, referentially transparent transforms, composition **MUST** satisfy functor identity, functor composition, product associativity, unit elimination, and idempotent equality deduplication.
+  - Alternative flows:
+    - Reordering inputs through product combinators **MUST** preserve element order in the resulting tuple or spread transform.
+  - Postconditions:
+    - Derived declarations remain inert pure values until observed or read.
+
+- <a id="r-uc-rt-vl-002"></a>**R-UC-RT-VL-002** — Automatic attach/detach lifecycle and source-notifier disposal
+  - Actor: listener owner or mutable source notifier owner
+  - Trigger: adding the first listener, removing the last listener, or disposing a source notifier
+  - Main flow:
+    - A derived expression **MUST** attach to its upstream sources only when its first listener registers, cascading upward through the dependency graph.
+    - Removing the last listener **MUST** detach from all upstream sources automatically, returning upstream listener counts to zero.
+    - Mutable source notifiers **MUST** expose a non-writable native read-only view and support explicit disposal that ignores subsequent writes and listener registrations.
+  - Alternative flows:
+    - Adding a listener again after full detachment **MUST** re-attach cleanly and resume synchronized updates.
+    - Removing a listener after source disposal **MUST** be a safe no-op.
+  - Postconditions:
+    - Unobserved derived expressions retain zero active upstream subscriptions.
+
+- <a id="r-uc-rt-vl-003"></a>**R-UC-RT-VL-003** — Safe memoization across attached and detached reads
+  - Actor: reactive reader or downstream observer
+  - Trigger: reading a derived value or updating an upstream source
+  - Main flow:
+    - While attached, repeated direct reads between upstream updates **MUST** return the cached result without re-evaluating the transform.
+    - Equal recomputed outputs **MUST** retain the prior cached instance, keep the version unchanged, and suppress downstream notification.
+    - While detached, repeated reads when upstream versions or input snapshots have not changed **MUST** return the cached result without retaining live upstream subscriptions.
+  - Alternative flows:
+    - When a mutable source notifier has no active listeners or attached dependents, writes **MUST** skip custom equality checks.
+    - If a transform throws during evaluation, the exception **MUST** propagate without corrupting the prior valid cache or leaving internal flags dirty; if no valid cached value exists yet, the node **MUST** remain uninitialized and retry on the next read.
+  - Postconditions:
+    - Redundant recomputations and equal-value rebuilds are suppressed safely.
+
+- <a id="r-uc-rt-vl-004"></a>**R-UC-RT-VL-004** — Topological diamond glitch-freedom and extensible atomic batching
+  - Actor: multi-source coordinator, upstream updater, or host batch participant
+  - Trigger: an upstream change fanning through a diamond graph or multiple writes inside an atomic batch
+  - Main flow:
+    - When one source reaches a downstream combination through multiple intermediate paths, the downstream node **MUST** evaluate and notify at most once per upstream change.
+    - Inside an atomic batch before flush begins, reads on a mutable source notifier **MUST** return its latest staged value, attached derived nodes **MUST** return their last committed cached snapshot, and detached derived reads **MUST** evaluate current staged inputs without committing staged results into their version-stamped cache.
+    - Batched writes across built-in source notifiers and custom batch-participant observables **MUST** commit rank-0 sources before flushing each active derived node and listener at most once.
+    - Reading an attached derived node during an active flush when an upstream version has advanced **MUST** return a freshly evaluated value, re-entrant writes **MUST** enqueue for the next flush wave, and a nested batch inside an active flush **MUST** hold its writes until that inner batch ends before merging them into the outer scheduler's next flush wave.
+    - External host observables **MAY** implement the public batch-participant contract to customize staging, coalescing, and flush behavior while participating natively in atomic batches, version-stamped memoization, and diamond glitch-freedom.
+    - Plain external synchronous observables **MUST** be adapted transparently and deduplicated by instance identity so diamonds over external sources are also glitch-free.
+  - Alternative flows:
+    - If an exception is thrown inside a nested or outermost batch, batch depth **MUST** still restore cleanly and pending updates **MUST** flush once.
+    - If an exception is thrown during a flush or consecutive re-entrant flush waves exceed the bounded wave limit, the scheduler **MUST** raise an error on cycle exhaustion and reset flush state and pending queues cleanly so subsequent updates recover.
+  - Postconditions:
+    - No active observer ever observes a torn intermediate combination across batched or diamond updates, and transient staged reads during a batch never poison detached caches.
+
+- <a id="r-uc-rt-vl-005"></a>**R-UC-RT-VL-005** — Static dependency-graph shape inspection
+  - Actor: maintainer, test suite, or diagnostic tool
+  - Trigger: inspecting a derived expression's static structure
+  - Main flow:
+    - Every derived expression **MUST** expose its immutable upstream structure so tooling can compute root sources, graph depth, node count, diamond presence, and structured graph exports.
+    - Root source inspection **MUST** preserve read-only view encapsulation and **MUST NOT** unwrap read-only views into writable source notifiers; when both a writable notifier and its read-only view appear in the same graph, static counts and exports **MUST** treat them as one underlying source node.
+  - Alternative flows:
+    - Cyclic constructions **MUST** be unrepresentable by immutable construction or rejected cleanly by shape inspection.
+  - Postconditions:
+    - Shape inspection runs with zero listener attachments and zero transform evaluations.
+
+- <a id="r-uc-rt-vl-006"></a>**R-UC-RT-VL-006** — Widget-injected view observation and host integration
+  - Actor: widget subtree or external host facade
+  - Trigger: widget mount, source replacement, selector change, slice change, widget unmount, or host emitter read-only forwarding
+  - Main flow:
+    - Every built-in source notifier, read-only view, custom batch participant, and derived observable **MUST** work directly with Flutter's standard synchronous listenable builders while preserving static child reuse.
+    - An inline selector widget **MUST** accept an injected observable source, project a selected slice, rebuild only when that slice changes, update listeners if the injected source swaps, re-evaluate the selected slice immediately when either the source or selector updates so reused widgets never render stale data, and detach synchronously on unmount.
+  - Alternative flows:
+    - A host application facade **MAY** either expose a source notifier's non-writable read-only view or implement the public batch-participant contract directly so consumers participate natively in batching and diamond deduplication without unsafe write access.
+  - Postconditions:
+    - Unmounted widgets retain no live listeners, static children do not rebuild needlessly, and host abstractions keep write encapsulation.
+
+## Verification
+
+- <a id="v-t-rt-vl-001"></a>**V-T-RT-VL-001** `[test]` Given generated observable DAGs (arity 2 through 8) and random write sequences, when algebraic law checks run, then functor identity, functor composition, product associativity, unit elimination, and idempotent deduplication hold across all generated histories. Covers: `R-US-RT-VL-001`, `R-UC-RT-VL-001`.
+- <a id="v-t-rt-vl-002"></a>**V-T-RT-VL-002** `[test]` Given derived graphs over built-in source notifiers (and their read-only views) plus external observables, when built, listened to, detached, re-attached, and disposed, then zero upstream listeners attach at construction, first listener cascades attach upward, last listener removal cascades detach to zero, re-attach succeeds, read-only views reject casts to writable or batch-participant types, and disposed notifiers ignore writes and late listener adds while keeping removals safe. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-002`.
+- <a id="v-t-rt-vl-003"></a>**V-T-RT-VL-003** `[test]` Given attached and detached derived graphs (including multi-hop detached chains) with pure and throwing transforms plus custom equality predicates, when reads and writes repeat (including an initial-read transform throw), then cached values prevent duplicate evaluations, equal outputs retain prior instances and suppress notifications, unobserved writes skip custom equality, and transform exceptions leave prior caches intact or uninitialized for retry. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-003`.
+- <a id="v-t-rt-vl-004"></a>**V-T-RT-VL-004** `[test]` Given multi-branch diamond graphs over built-in notifiers, custom batch-participant implementations, and plain external observables plus nested atomic batches (including batch-time reads, transient write-and-revert sequences, mid-flush reads, re-entrant writes, nested re-entrant batches, mid-flush detachments, unbounded wave cycles, and thrown exceptions), when sources update, then staged values are readable inside the batch without poisoning detached caches, attached nodes keep committed snapshots until flush, rank-0 sources commit before derived recomputation, each active node evaluates and notifies at most once per wave, and batch/scheduler state recovers cleanly after exceptions or cycle errors. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-004`.
+- <a id="v-t-rt-vl-005"></a>**V-T-RT-VL-005** `[test]` Given composed observable graphs (including graphs combining a writable notifier and its read-only view) with side-effect counters on transforms and mock source listeners, when static shape inspection and exports execute, then roots, depth, node count, and diamond flags match (treating a notifier and its read-only view as one underlying node) while zero listeners attach, zero transforms execute, and read-only views stay encapsulated. Covers: `R-US-RT-VL-003`, `R-UC-RT-VL-005`.
+- <a id="v-t-rt-vl-006"></a>**V-T-RT-VL-006** `[test]` Given Flutter widgets wired via standard listenable builders and inline selector widgets over built-in source notifiers, read-only views, custom batch participants, and derived observables, when unrelated slices update, when the injected source swaps, when the selector updates on the same source, and when widgets unmount, then only matching slices rebuild, reused widgets immediately reflect the new selector, static child instances stay identical, and listeners detach synchronously on unmount. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-006`.
+- <a id="v-l-rt-vl-001"></a>**V-L-RT-VL-001** `[lint]` Given the spec topic and `fp_listenable` package, when strict spec validation, vocabulary checks, and static analysis run, then validation passes with zero warnings and `dart analyze` reports zero issues. Covers: `R-US-RT-VL-001`, `R-US-RT-VL-003`, `R-UC-RT-VL-005`.
