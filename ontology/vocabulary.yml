@@ -11,26 +11,93 @@ nodes:
     definition: Words with the meaning that the Dart SDK and its conventions give them.
     identifiers:
       - add
+      - await
+      - can
       - cause
+      - clear
+      - compare
+      - complete
+      - completed
+      - contains
+      - copy
+      - current
+      - dart
+      - default
+      - empty
+      - end
       - equals
       - error
       - errors
       - exception
+      - first
       - format
       - get
       - identity
+      - include
+      - index
+      - init
+      - initial
+      - inner
+      - iterations
       - json
       - kind
+      - left
+      - length
+      - line
+      - list
+      - literal
+      - local
+      - loop
+      - m
+      - match
+      - matched
+      - matches
+      - matching
+      - max
+      - merge
       - message
+      - minimal
+      - mixin
+      - mode
+      - names
+      - never
+      - new
+      - next
+      - non
       - object
+      - one
       - operation
+      - original
+      - out
+      - param
+      - params
       - path
+      - pop
+      - popped
+      - probability
+      - process
+      - random
       - reentrant
+      - register
       - remove
+      - reset
+      - resolved
+      - restore
+      - result
+      - right
+      - send
       - stack
+      - start
+      - string
+      - throw
+      - top
+      - total
       - trace
+      - update
+      - use
       - value
       - version
+      - was
     evidence:
       - packages/fp_di/lib/src/model/error.dart
       - packages/fp_di/lib/src/model/exception.dart
@@ -46,14 +113,19 @@ nodes:
       - boundary
       - build
       - builder
+      - change
       - child
       - context
       - fixed
+      - flutter
       - listen
       - listenable
       - listenables
+      - mount
+      - mounted
       - provider
       - snapshot
+      - ui
       - watch
       - widget
     evidence:
@@ -69,18 +141,34 @@ nodes:
       and the shape graphs of the tooling libraries.
     identifiers:
       - activating
+      - actual
+      - after
+      - allowed
+      - attempts
+      - before
+      - blocked
+      - bound
+      - bounded
       - chain
+      - check
       - collapsed
       - count
       - cycle
       - cycles
       - debug
+      - delta
+      - deltas
       - depth
       - depths
       - describe
+      - description
+      - detach
+      - during
       - edge
       - edges
       - elapsed
+      - enabled
+      - expected
       - failed
       - graph
       - ignoring
@@ -88,18 +176,37 @@ nodes:
       - inspector
       - label
       - labels
+      - lifecycle
       - listener
       - listeners
       - longest
       - mermaid
+      - ongoing
+      - outcome
+      - passed
       - passes
+      - pending
       - queued
+      - rate
+      - reached
+      - reason
+      - report
+      - resolutions
+      - resumed
+      - revealed
       - revision
       - root
       - running
       - slow
       - state
+      - summary
+      - tag
+      - tags
+      - target
+      - test
       - threshold
+      - truncated
+      - verify
       - waiting
       - unsettled
     evidence:

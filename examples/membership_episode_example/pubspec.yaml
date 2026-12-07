@@ -1,0 +1,13 @@
+name: membership_episode_example
+description: Pilot example demonstrating algebraic TemporalSpec composition, runtime assert monitoring, stateful PBT shrinking, and composable model checking on a MembershipEpisode-style mediated ViewModel.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  fp_temporal: ^0.1.0
+
+dev_dependencies:
+  test: ^1.25.0

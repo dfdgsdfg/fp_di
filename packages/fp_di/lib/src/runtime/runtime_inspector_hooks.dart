@@ -1,4 +1,4 @@
-// The test seam of the DevTools inspector (specs/tooling/devtools,
+// The test seam of the DevTools inspector (specs/di/devtools,
 // "Registration"). Not exported from any public library.
 //
 // The inspector registers its service extensions and posts its events only

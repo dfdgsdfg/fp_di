@@ -1,0 +1,34 @@
+{
+  "module": "Obligation.tla",
+  "source": [
+    "packages/fp_temporal/lib/src/runtime/temporal_monitor.dart"
+  ],
+  "scenarios": [
+    {
+      "name": "ObligationConforming",
+      "expect": "pass"
+    },
+    {
+      "name": "ObligationProgress",
+      "expect": "pass"
+    },
+    {
+      "name": "ObligationNegLeakTimerOnResolve",
+      "expect": {
+        "invariant": "NoDanglingTimerAfterResolveOrDispose"
+      }
+    },
+    {
+      "name": "ObligationNegLeakTimerOnDispose",
+      "expect": {
+        "invariant": "NoDanglingTimerAfterResolveOrDispose"
+      }
+    },
+    {
+      "name": "ObligationNegIgnoreStrongDispose",
+      "expect": {
+        "invariant": "StrongDisposeDetectsOpenObligation"
+      }
+    }
+  ]
+}

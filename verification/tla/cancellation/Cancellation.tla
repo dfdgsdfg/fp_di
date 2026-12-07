@@ -2,7 +2,7 @@
 (***************************************************************************)
 (* Cancellation of activation episodes.                                    *)
 (*                                                                         *)
-(* This module models the design in specs/runtime/lifecycle/spec.md        *)
+(* This module models the design in specs/di/lifecycle/spec.md        *)
 (* "Cancellation", which the runtime implements (cancellation.dart,        *)
 (* runtime.dart). The model is more general than the runtime: its          *)
 (* composite regions that catch a failure have no runtime counterpart,     *)

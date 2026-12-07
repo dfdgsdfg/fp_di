@@ -49,7 +49,7 @@ List<CoreNode<S, P, N>> coreCauseSearch<
 }
 
 /// The error of a `Scope.get` call for [key] from [scope], when the key has
-/// no value (specs/runtime/lifecycle, "The cause of an unavailable key").
+/// no value (specs/di/lifecycle, "The cause of an unavailable key").
 ///
 /// The search starts at the node that `findNode` returns and follows
 /// [coreCauseSearch].

@@ -105,7 +105,7 @@ carries operations with a commutativity contract, which make effects at
 different keys provably independent; a `DiKey` carries only a value. The
 independence and confluence theorems rest on those parts, so fp_di does not
 claim them. The
-[paper adoption](specs/architecture/spec.md#paper-adoption) table states what
+[paper adoption](specs/di/architecture/spec.md#paper-adoption) table states what
 is adopted and what is left out.
 
 The combination is checked, not only stated:

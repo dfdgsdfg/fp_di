@@ -110,7 +110,7 @@ final class _Runtime {
       coreNodeBehind(reader, key);
 
   /// The error of a `Scope.get` call for [key] from [scope], when the key
-  /// has no value (specs/runtime/lifecycle, "The cause of an unavailable
+  /// has no value (specs/di/lifecycle, "The cause of an unavailable
   /// key"). The search is [coreUnavailable].
   UnavailableKeyException unavailable(
     _RuntimeScope scope,
@@ -147,7 +147,7 @@ final class _Runtime {
   /// The phase of [node], computed from the fields of the node.
   NodePhase phaseOf(_RuntimeNode node) => coreNodePhase(node);
 
-  // ---- The state of the runtime (specs/runtime/lifecycle, "State of the
+  // ---- The state of the runtime (specs/di/lifecycle, "State of the
   // runtime"). A node holds its `NodeState`, which `refresh` replaces at a
   // transition. A scope holds its phase, and `stateOf` builds its
   // `ScopeState` at a read, for the scopes that a transition changed.

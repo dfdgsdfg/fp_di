@@ -1,5 +1,5 @@
 // The test-only faults of the runtime self-checks, the deliberate defects,
-// and the self-check mute (specs/runtime/lifecycle, "Self-checks and runtime
+// and the self-check mute (specs/di/lifecycle, "Self-checks and runtime
 // cost"). Not exported from any public library.
 //
 // A self-check confirms an internal invariant inside an `assert`. A fault

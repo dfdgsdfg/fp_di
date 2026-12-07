@@ -205,7 +205,7 @@ The runtime runs one reconciliation at the end of `initialize`, which repeats
 its passes until the targets settle. A member that first activates during that
 closing reconciliation fails the call in the same way as a member that fails
 earlier. The
-[lifecycle spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/runtime/lifecycle/spec.md#scope-declaration-and-initialization)
+[lifecycle spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/di/lifecycle/spec.md#scope-declaration-and-initialization)
 owns the contract.
 
 ### Holds of a disposal
@@ -414,7 +414,7 @@ To find an interference, test the module in more than one completion order.
 Gate the slow members with a `Completer`, open the gates in different orders,
 and compare the state after `initialize()` and after `dispose()`.
 
-The effect independence research (`specs/runtime/lifecycle/researches/effect-independence.researches.md`)
+The effect independence research (`specs/di/lifecycle/researches/effect-independence.researches.md`)
 gives the definition behind these patterns and the reasons that the runtime
 does not check them.
 

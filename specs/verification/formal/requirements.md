@@ -2,8 +2,9 @@
 type: requirement
 title: "Formal Verification Requirements"
 description: "Model scope, reproducibility, and evidence obligations for lifecycle verification."
-tags: [verification, formal, lifecycle]
+tags: [verification, formal, lifecycle, temporal, signal]
 id_prefix: "VR-FORM"
+legacy_id_prefixes: [VR-FM]
 ---
 
 # Formal Verification Requirements
@@ -24,6 +25,8 @@ correctness of unrestricted Dart callbacks.
 - Safety properties, conditional liveness, negative controls, and model-to-code mapping.
 - Reproducible evidence and translation of counterexamples into regression fixtures.
 - Conditions for optional algebraic proofs.
+- Bounded TLA+ self-verification of `fp_temporal` (`Obligation.tla` for runtime liveness obligations, `AdapterLifecycle.tla` for Flutter observer/zone cleanup) and differential validation (`Differential.tla`) comparing `fp_temporal`'s pure-Dart `ModelChecker` against TLC on safety, stuttering, `WF`, and `SF` liveness.
+- Bounded TLA+ verification of the `fp_signal` / `fp_listenable` push-pull scheduler (`Listenable.tla`).
 
 ## Out of Scope
 
@@ -35,6 +38,8 @@ correctness of unrestricted Dart callbacks.
 ## User Stories
 
 - <a id="r-us-vr-form-001"></a>**R-US-VR-FORM-001** — As a runtime maintainer, I want lifecycle counterexamples tied to code boundaries, so that model findings can detect implementation defects.
+- <a id="r-us-vr-fm-001"></a>**R-US-VR-FM-001** — As a maintainer of `fp_temporal`, I want bounded TLA+ models with pinned TLC execution and negative controls for obligation and Flutter adapter lifecycles, so that timer leaks, double-reports, and listener leaks are caught before release.
+- <a id="r-us-vr-fm-002"></a>**R-US-VR-FM-002** — As a user of the pure-Dart `ModelChecker`, I want a differential check against TLC on shared safety and `WF`/`SF` liveness models, so that Tarjan SCC fairness pruning matches standard TLA+ semantics.
 
 ## Use Cases
 
@@ -62,9 +67,45 @@ correctness of unrestricted Dart callbacks.
   - Alternative flows: a Lean proof MAY support algebraic claims only with explicit hypotheses and an audited axiom set; unproved placeholders MUST NOT close a claim.
   - Postcondition: another checkout can reproduce the stated result and its limits.
 
+- <a id="r-uc-vr-fm-001"></a>**R-UC-VR-FM-001** — Run pinned TLC scenarios with complete evidence validation
+  - Actor: maintainer or CI runner
+  - Trigger: running `dart run verification/check.dart` (with optional `--fetch` and `--scenario NAME`)
+  - Preconditions: Java 11+ on `PATH` and `verification/toolchain.lock.json`
+  - Main flow: The runner **MUST** verify the TLC jar SHA-256 against `verification/toolchain.lock.json`, execute each selected conforming, progress, and negative configuration, classify TLC logs strictly (`pass`, `invariant`, `temporal`, `incomplete`), reject tool/parse errors or truncated traces as `incomplete`, verify report completeness via `verification/evidence.dart`, and emit `output/verification/<runId>/report.json`.
+  - Alternative flows: A missing or mismatched jar or unknown `--scenario` **MUST** exit with code 2. Any incomplete or unexpected outcome **MUST** exit with code 1.
+  - Postcondition: Passing runs produce reproducible, checksum-verified evidence manifests.
+
+- <a id="r-uc-vr-fm-002"></a>**R-UC-VR-FM-002** — Verify `TemporalMonitor` obligation lifecycle in `Obligation.tla`
+  - Actor: TLC model checker
+  - Trigger: running `Obligation*` scenarios
+  - Preconditions: `verification/tla/obligation/Obligation.tla` and `scenarios.json`
+  - Main flow: Conforming configurations **MUST** prove `TypeOK`, `NoDanglingTimerAfterResolveOrDispose`, `AtMostOneActiveTimer`, `NoFalsePositiveOnWeakDispose`, and `StrongDisposeDetectsOpenObligation`, plus liveness `ObligationEventuallySettles` under weak fairness. Negative controls (deliberate `Fault` switches such as forgetting to cancel the timer on resolve/dispose or ignoring `allowDispose`) **MUST** fail with their exact expected invariant or temporal violation.
+  - Alternative flows: Bounds remain finite and explicit in `.cfg` files.
+  - Postcondition: Core obligation and timer state transitions are exhaustively checked within bounds.
+
+- <a id="r-uc-vr-fm-003"></a>**R-UC-VR-FM-003** — Verify Flutter adapter lifecycle in `AdapterLifecycle.tla`
+  - Actor: TLC model checker
+  - Trigger: running `Adapter*` scenarios
+  - Preconditions: `verification/tla/adapter_lifecycle/AdapterLifecycle.tla` and `scenarios.json`
+  - Main flow: Conforming configurations **MUST** prove `TypeOK`, `NoObserverLeakAfterDetach`, `NoPostFrameUpdateAfterDispose`, and `TimerCountNonNegativeAndAccurate` across `attach`, `buildStart`/`postFrame`/`idle`, `didUpdateWidget`, `timerCreate`/`fire`/`cancel`, and `detach`. Negative controls (e.g. omitting the post-frame `_attached`/disposed guard or double-decrementing a canceled timer) **MUST** violate the matching invariant.
+  - Alternative flows: Flutter engine scheduling stays abstracted to explicit `build`/`postFrame`/`detach` transitions.
+  - Postcondition: Flutter observer and async-zone lifecycle invariants are formally checked.
+
+- <a id="r-uc-vr-fm-004"></a>**R-UC-VR-FM-004** — Differentially validate Dart `ModelChecker` against TLC
+  - Actor: verification test suite
+  - Trigger: running the differential checker script or test
+  - Preconditions: Shared finite protocol models (`Oscillator` for `WF` vs `SF` fairness, `BoundedCounter` for safety, `RequestLifecycle` for stuttering) defined in both TLA+ and Dart `TemporalModel`
+  - Main flow: For every shared scenario (conforming, stuttering without fairness, `WF` vs `SF` contrast, self-loop `<<A>>_s` fairness, and safety violation), `fp_temporal`'s `ModelChecker` **MUST** produce the exact same verdict (`pass`, `invariant`, or `temporal`) as TLC's scenario specification.
+  - Alternative flows: When TLC is available locally, the check runs both TLC and Dart `ModelChecker` live and compares outcomes directly.
+  - Postcondition: Semantic agreement between `ModelChecker` and TLC is verified automatically.
+
 ## Verification
 
 - <a id="v-t-vr-form-001"></a>**V-T-VR-FORM-001** `[test]` Given the finite conforming configurations, when model checking completes, then all enabled safety properties and the conditional liveness check pass within the declared bounds. Covers: R-UC-VR-FORM-001.
 - <a id="v-t-vr-form-002"></a>**V-T-VR-FORM-002** `[test]` Given deliberately defective configurations, when each runs, then the expected property is violated with a usable trace; paired conforming runs pass and tool errors fail the harness. Covers: R-US-VR-FORM-001, R-UC-VR-FORM-002.
 - <a id="v-t-vr-form-003"></a>**V-T-VR-FORM-003** `[test]` Given retained counterexample scenarios, when corresponding Dart regressions execute, then their observable assertions match the mapped lifecycle criteria. Covers: R-US-VR-FORM-001, R-UC-VR-FORM-002.
 - <a id="v-t-vr-form-004"></a>**V-T-VR-FORM-004** `[test]` Given a verification report, when the evidence harness checks it, then required metadata is present and absent/partial runs cannot be classified as passed. Covers: R-UC-VR-FORM-003.
+- <a id="v-t-vr-fm-001"></a>**V-T-VR-FM-001** `[test]` Given `verification/evidence.dart` and its fixture suite, when `dart run agents/scripts/test_core.dart verification/test` executes, then complete, missing-field, tool-error, cut-trace, and unexpected-negative evidence fixtures classify accurately. Covers: R-US-VR-FM-001, R-UC-VR-FM-001.
+- <a id="v-t-vr-fm-002"></a>**V-T-VR-FM-002** `[test]` Given `Obligation.tla` conforming, progress, and negative configurations, when `dart run verification/check.dart --scenario ...` runs with pinned TLC 1.7.4, then conforming and progress scenarios pass and every negative control triggers its exact expected violation with a complete trace. Covers: R-US-VR-FM-001, R-UC-VR-FM-001, R-UC-VR-FM-002.
+- <a id="v-t-vr-fm-003"></a>**V-T-VR-FM-003** `[test]` Given `AdapterLifecycle.tla` conforming, progress, and negative configurations, when `dart run verification/check.dart --scenario ...` runs with pinned TLC 1.7.4, then conforming and progress scenarios pass and every negative control triggers its exact expected violation. Covers: R-US-VR-FM-001, R-UC-VR-FM-001, R-UC-VR-FM-003.
+- <a id="v-t-vr-fm-004"></a>**V-T-VR-FM-004** `[test]` Given shared finite safety, stuttering, `WF`, and `SF` scenarios, when both TLC and `fp_temporal`'s `ModelChecker` run via the differential test, then every scenario yields identical pass/violation verdicts. Covers: R-US-VR-FM-002, R-UC-VR-FM-004.

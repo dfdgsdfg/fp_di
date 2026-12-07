@@ -3,7 +3,8 @@
 // `check.dart` runs TLC and writes `report.json`; this library decides what a
 // TLC log means and whether a report is complete evidence. It has no I/O, so
 // `verification/test/evidence_test.dart` checks it with synthetic logs and
-// reports (V-T-VR-FORM-004). See specs/verification/formal/spec.md.
+// reports (V-T-VR-FORM-004, V-T-VR-FM-001).
+// See specs/verification/formal/spec.md.
 
 /// The outcome of one TLC run: `'pass'`, `{'invariant': name}`,
 /// `{'temporal': name}`, or `'incomplete'`.
@@ -73,36 +74,74 @@ bool _completeTrace(String log, String header, {bool lasso = false}) {
       .map((line) => line.trimRight())
       .toList();
   final stateLine = RegExp(r'^State \d+:');
+  final stutteringLine = RegExp(r'^State \d+: Stuttering$');
+  final backToStateLine = RegExp(r'^Back to state \d+');
+  final summaryLine = RegExp(
+    r'^\d+ states generated, \d+ distinct states found',
+  );
   var states = 0;
   var closed = false;
   for (var i = 0; i < lines.length; i++) {
-    final line = lines[i];
-    if (line.contains('Stuttering') || line.contains('Back to state')) {
+    final line = lines[i].trim();
+    if (stutteringLine.hasMatch(line) || backToStateLine.hasMatch(line)) {
       closed = true;
       continue;
     }
     if (!stateLine.hasMatch(line)) continue;
     states++;
-    // The next non-empty line is the state's body, not the next header.
+    // The next non-empty line must be a state variable assignment body, not
+    // another header, lasso marker, or TLC summary line.
     final body = lines
         .skip(i + 1)
-        .firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
-    if (body.isEmpty || stateLine.hasMatch(body)) return false;
+        .map((l) => l.trim())
+        .firstWhere((l) => l.isNotEmpty, orElse: () => '');
+    if (body.isEmpty ||
+        stateLine.hasMatch(body) ||
+        backToStateLine.hasMatch(body) ||
+        summaryLine.hasMatch(body)) {
+      return false;
+    }
   }
   return states > 0 && (!lasso || closed);
 }
 
-/// The indented entries that follow [header] in a TLC configuration.
+/// All entries that follow [header] (and its singular form, e.g. `PROPERTY`
+/// for `PROPERTIES`) in a TLC configuration, supporting multiple blocks,
+/// inline entries, tabs, and `\*` line comments.
 List<String> section(String cfg, String header) {
+  final singular = switch (header) {
+    'PROPERTIES' => 'PROPERTY',
+    'INVARIANTS' => 'INVARIANT',
+    'CONSTANTS' => 'CONSTANT',
+    _ => header,
+  };
+  final entries = <String>[];
   final lines = cfg.split('\n');
-  final start = lines.indexWhere((l) => l.trim() == header);
-  if (start < 0) return const [];
-  return lines
-      .skip(start + 1)
-      .takeWhile((l) => l.startsWith(' '))
-      .map((l) => l.trim())
-      .where((l) => l.isNotEmpty)
-      .toList();
+  var inSection = false;
+  for (final raw in lines) {
+    final commentIdx = raw.indexOf(r'\*');
+    final stripped = (commentIdx >= 0 ? raw.substring(0, commentIdx) : raw)
+        .trimRight();
+    final trimmed = stripped.trim();
+    if (trimmed.isEmpty) continue;
+
+    final indented = stripped.startsWith(' ') || stripped.startsWith('\t');
+    if (!indented) {
+      final tokens = trimmed.split(RegExp(r'\s+'));
+      final keyword = tokens.first;
+      if (keyword == header || keyword == singular) {
+        inSection = true;
+        if (tokens.length > 1) {
+          entries.add(trimmed.substring(keyword.length).trim());
+        }
+      } else {
+        inSection = false;
+      }
+    } else if (inSection) {
+      entries.add(trimmed);
+    }
+  }
+  return entries;
 }
 
 /// `'incomplete'`, `'ok'` when [observed] equals [expected], or
@@ -148,7 +187,11 @@ List<String> reportProblems(Map<String, Object?> report) {
 
   missing('report', report, reportFields);
   final tool = report['tool'];
-  if (tool is Map<String, Object?>) missing('tool', tool, toolFields);
+  if (tool is! Map<String, Object?>) {
+    if (tool != null) problems.add('report: tool must be a map');
+  } else {
+    missing('tool', tool, toolFields);
+  }
   final models = report['models'];
   if (models is! List || models.isEmpty) {
     problems.add('report: no model');
@@ -159,7 +202,10 @@ List<String> reportProblems(Map<String, Object?> report) {
     final name = '${model['model']}';
     missing(name, model, modelFields);
     final scenarios = model['scenarios'];
-    if (scenarios is! List) continue;
+    if (scenarios is! List || scenarios.isEmpty) {
+      problems.add('$name: no scenarios');
+      continue;
+    }
     for (final scenario in scenarios.cast<Map<String, Object?>>()) {
       scenarioCount++;
       final where = '$name/${scenario['name']}';
@@ -175,8 +221,11 @@ List<String> reportProblems(Map<String, Object?> report) {
         problems.add(
           '$where: $status (expected $expected, observed $observed)',
         );
-      } else if (scenario['distinctStates'] == null) {
-        problems.add('$where: no state counts');
+      } else {
+        final distinct = int.tryParse('${scenario['distinctStates'] ?? ''}');
+        if (distinct == null || distinct <= 0) {
+          problems.add('$where: no state counts');
+        }
       }
     }
   }

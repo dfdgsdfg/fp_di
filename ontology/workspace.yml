@@ -14,12 +14,12 @@ nodes:
       - type: package
         path: packages/fp_di
       - type: spec
-        path: specs/architecture/spec.md
+        path: specs/di/architecture/spec.md
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
       - pubspec.yaml
-      - specs/architecture/spec.md
+      - specs/di/architecture/spec.md
   fp_di_flutter:
     kind: component
     definition: >-
@@ -32,10 +32,10 @@ nodes:
       - type: package
         path: packages/fp_di_flutter
       - type: spec
-        path: specs/architecture/spec.md
+        path: specs/di/architecture/spec.md
     evidence:
       - pubspec.yaml
-      - specs/architecture/spec.md
+      - specs/di/architecture/spec.md
   fp_di_devtools:
     kind: component
     definition: >-
@@ -46,10 +46,10 @@ nodes:
       - type: package
         path: packages/fp_di_devtools
       - type: spec
-        path: specs/tooling/devtools/spec.md
+        path: specs/di/devtools/spec.md
     evidence:
       - pubspec.yaml
-      - specs/architecture/spec.md
+      - specs/di/architecture/spec.md
   fp_signal:
     kind: component
     definition: >-
@@ -60,11 +60,13 @@ nodes:
       - type: package
         path: packages/fp_signal
       - type: spec
-        path: specs/runtime/signal/spec.md
+        path: specs/signal/architecture/spec.md
+      - type: spec
+        path: specs/signal/core/spec.md
     evidence:
       - pubspec.yaml
       - packages/fp_signal/pubspec.yaml
-      - specs/runtime/signal/spec.md
+      - specs/signal/core/spec.md
   fp_listenable:
     kind: component
     definition: >-
@@ -75,11 +77,43 @@ nodes:
       - type: package
         path: packages/fp_listenable
       - type: spec
-        path: specs/runtime/listenable/spec.md
+        path: specs/signal/architecture/spec.md
+      - type: spec
+        path: specs/signal/listenable/spec.md
     evidence:
       - pubspec.yaml
       - packages/fp_listenable/pubspec.yaml
-      - specs/runtime/listenable/spec.md
+      - specs/signal/listenable/spec.md
+  fp_temporal:
+    kind: component
+    definition: >-
+      Pure-Dart temporal logic runtime monitor, algebraic TemporalSpec composition, explicit-state model
+      checker, stateful PBT with shrinking, and spec-to-model bridge.
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/fp_temporal
+      - type: spec
+        path: specs/temporal/architecture/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/fp_temporal/pubspec.yaml
+      - specs/temporal/architecture/spec.md
+  fp_temporal_flutter:
+    kind: component
+    definition: >-
+      Flutter widget lifecycle observer, Zone async resource tracker, and widget_test matchers for
+      fp_temporal.
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/fp_temporal_flutter
+      - type: spec
+        path: specs/temporal/architecture/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/fp_temporal_flutter/pubspec.yaml
+      - specs/temporal/architecture/spec.md
   dart_sdk:
     kind: platform
     definition: Dart SDK and VM that build and run the core package without Flutter.
@@ -99,7 +133,7 @@ relations:
     description: The adapter composes over the public lifecycle and lookup APIs of the core.
     evidence:
       - packages/fp_di_flutter/pubspec.yaml
-      - specs/architecture/spec.md
+      - specs/di/architecture/spec.md
   - from: fp_di_flutter
     type: depends_on
     to: flutter_sdk
@@ -112,7 +146,7 @@ relations:
     description: The extension app is a Flutter web app; it does not depend on the core.
     evidence:
       - packages/fp_di_devtools/pubspec.yaml
-      - specs/architecture/spec.md
+      - specs/di/architecture/spec.md
   - from: fp_di_core
     type: runs_on
     to: dart_sdk
@@ -126,17 +160,37 @@ relations:
     description: The signal package runs on the Dart VM without Flutter.
     evidence:
       - packages/fp_signal/pubspec.yaml
-      - specs/runtime/signal/spec.md
+      - specs/signal/core/spec.md
   - from: fp_listenable
     type: depends_on
     to: fp_signal
     description: The listenable adapter extends the public signal types and reuses their engine.
     evidence:
       - packages/fp_listenable/pubspec.yaml
-      - specs/runtime/listenable/spec.md
+      - specs/signal/listenable/spec.md
   - from: fp_listenable
     type: depends_on
     to: flutter_sdk
     description: The listenable adapter requires the Flutter SDK to build and run.
     evidence:
       - packages/fp_listenable/pubspec.yaml
+  - from: fp_temporal
+    type: runs_on
+    to: dart_sdk
+    description: The temporal core runs on the Dart VM without Flutter.
+    evidence:
+      - packages/fp_temporal/pubspec.yaml
+      - specs/temporal/architecture/spec.md
+  - from: fp_temporal_flutter
+    type: depends_on
+    to: fp_temporal
+    description: The temporal Flutter adapter composes over the public fp_temporal API.
+    evidence:
+      - packages/fp_temporal_flutter/pubspec.yaml
+      - specs/temporal/architecture/spec.md
+  - from: fp_temporal_flutter
+    type: depends_on
+    to: flutter_sdk
+    description: The temporal Flutter adapter requires the Flutter SDK to build and run.
+    evidence:
+      - packages/fp_temporal_flutter/pubspec.yaml

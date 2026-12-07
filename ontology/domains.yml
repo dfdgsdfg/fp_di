@@ -6,3 +6,6 @@ domains:
   signal: >-
     Domain concepts of synchronous time-axis signal composition, deferred batching, static graph inspection,
     and the adaptation of signals to Flutter listenables, with their preferred terms.
+  temporal: >-
+    Domain concepts of temporal logic monitoring, algebraic TemporalSpec composition, explicit-state model
+    checking, stateful property-based testing, and Flutter temporal adapters.

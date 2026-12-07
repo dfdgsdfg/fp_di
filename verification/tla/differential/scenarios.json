@@ -1,0 +1,40 @@
+{
+  "module": "Differential.tla",
+  "source": [
+    "packages/fp_temporal/lib/src/model_checker/model_checker.dart",
+    "packages/fp_temporal/lib/src/model_checker/model_spec.dart",
+    "verification/test/tlc_differential_test.dart"
+  ],
+  "scenarios": [
+    {
+      "name": "DiffBoundedCounter",
+      "expect": {
+        "invariant": "LessThan4"
+      }
+    },
+    {
+      "name": "DiffRequestNoFairness",
+      "expect": {
+        "temporal": "BusyResolves"
+      }
+    },
+    {
+      "name": "DiffRequestWeakFairness",
+      "expect": "pass"
+    },
+    {
+      "name": "DiffOscillatorWeakFairness",
+      "expect": {
+        "temporal": "ReachesDone"
+      }
+    },
+    {
+      "name": "DiffOscillatorStrongFairness",
+      "expect": "pass"
+    },
+    {
+      "name": "DiffRetrySelfLoopWeakFairness",
+      "expect": "pass"
+    }
+  ]
+}

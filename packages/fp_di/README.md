@@ -272,7 +272,7 @@ that order.
 
 Each value of the API has a shape, and each combinator computes the shape of
 its result from the shapes of its parts. The rules below restate the
-[lifecycle spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/runtime/lifecycle/spec.md#shape-algebra), whose
+[lifecycle spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/di/lifecycle/spec.md#shape-algebra), whose
 rules the tests of the package check. The two rules for `+` follow from the
 rules for a module. Read `A` as `DiKey<A>()`. The shapes are the coeffect
 algebra of the paper: the spatial half. When a `Dependency` composes, its

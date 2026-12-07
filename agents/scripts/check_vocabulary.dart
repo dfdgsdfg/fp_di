@@ -43,6 +43,9 @@ const _publicLibraries = <String>[
   'packages/fp_signal/lib/tooling.dart',
   'packages/fp_listenable/lib/fp_listenable.dart',
   'packages/fp_listenable/lib/tooling.dart',
+  'packages/fp_temporal/lib/fp_temporal.dart',
+  'packages/fp_temporal/lib/tooling.dart',
+  'packages/fp_temporal_flutter/lib/fp_temporal_flutter.dart',
 ];
 
 /// English function words that carry no vocabulary meaning. The word check

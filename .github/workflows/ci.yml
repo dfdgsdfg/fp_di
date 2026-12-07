@@ -57,6 +57,15 @@ jobs:
       - name: Listenable tests
         run: flutter test packages/fp_listenable/test
 
+      - name: Temporal core tests
+        run: dart run agents/scripts/test_core.dart packages/fp_temporal/test
+
+      - name: Temporal Flutter tests
+        run: flutter test packages/fp_temporal_flutter/test
+
+      - name: Temporal example tests
+        run: dart run agents/scripts/test_core.dart examples/membership_episode_example/test
+
       - name: Core examples
         run: |
           for example in packages/fp_di/example/*.dart; do

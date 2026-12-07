@@ -4,7 +4,8 @@
 //
 // Exits non-zero unless every selected scenario completes with its expected
 // outcome. A tool error, parse error, timeout, or missing toolchain is
-// incomplete evidence, never a pass. See specs/verification/formal/spec.md.
+// incomplete evidence, never a pass. See specs/verification/formal/spec.md
+// (R-UC-VR-FORM-001, R-UC-VR-FM-001, V-T-VR-FM-002..004).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -16,11 +17,23 @@ const _modelsRoot = 'verification/tla';
 const _timeout = Duration(minutes: 5);
 
 Future<void> main(List<String> args) async {
-  final fetch = args.contains('--fetch');
-  final selected = <String>{
-    for (var i = 0; i < args.length - 1; i++)
-      if (args[i] == '--scenario') args[i + 1],
-  };
+  var fetch = false;
+  final selected = <String>{};
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--fetch') {
+      fetch = true;
+    } else if (arg == '--scenario') {
+      if (i + 1 >= args.length || args[i + 1].startsWith('--')) {
+        stderr.writeln('ERROR: --scenario requires a scenario name');
+        exit(2);
+      }
+      selected.add(args[++i]);
+    } else {
+      stderr.writeln('ERROR: unknown argument "$arg"');
+      exit(2);
+    }
+  }
 
   final lock =
       jsonDecode(File(_lockPath).readAsStringSync()) as Map<String, Object?>;
@@ -37,13 +50,35 @@ Future<void> main(List<String> args) async {
       );
     }
     jar.parent.createSync(recursive: true);
-    final download = await Process.run('curl', [
-      '-sSfL',
-      '-o',
-      jar.path,
-      tlc['url']! as String,
-    ]);
-    if (download.exitCode != 0) _fail('Download failed: ${download.stderr}');
+    // Download to a partial file and publish it only after its checksum
+    // matches the lock, so an interrupted or wrong download never stays at
+    // the pinned path.
+    final partial = File('${jar.path}.part');
+    final ProcessResult download;
+    try {
+      download = await Process.run('curl', [
+        '-sSfL',
+        '-o',
+        partial.path,
+        tlc['url']! as String,
+      ]);
+    } on ProcessException {
+      _fail('curl is not on PATH; it is required by --fetch.');
+    }
+    if (download.exitCode != 0) {
+      if (partial.existsSync()) partial.deleteSync();
+      _fail('Download failed: ${download.stderr}');
+    }
+    final partialHash = await _sha256(partial.path);
+    if (partialHash != tlc['sha256']) {
+      partial.deleteSync();
+      _fail(
+        'Checksum mismatch for the downloaded ${tlc['url']}: '
+        '$partialHash != ${tlc['sha256']}',
+      );
+    }
+    partial.renameSync(jar.path);
+    stdout.writeln('Fetched TLC ${tlc['version']} to ${jar.path}');
   }
   final jarHash = await _sha256(jar.path);
   if (jarHash != tlc['sha256']) {
@@ -119,9 +154,10 @@ Future<void> main(List<String> args) async {
       'lockSha256': await _sha256(_lockPath),
     },
     'assumptions':
-        'Bounded exhaustive search of each configuration; '
-        'liveness under the weak-fairness assumptions in FairSpec. '
-        'Not a refinement proof of the Dart implementation.',
+        'Bounded exhaustive search of each configuration with the finite '
+        'constants in its .cfg; liveness under the WF/SF assumptions of the '
+        'named SPECIFICATION. Not a refinement proof of the Dart or Flutter '
+        'implementation.',
     'models': reports,
   };
   // A passing run must also be complete evidence: every field present and

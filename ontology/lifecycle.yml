@@ -14,12 +14,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/component.dart
         symbol: Component
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart
       - packages/fp_di/lib/src/model/lease.dart
   component_node:
@@ -30,12 +30,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/component.dart
         symbol: ComponentNode
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart
   scope:
     kind: concept
@@ -47,12 +47,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/runtime/scope.dart
         symbol: Scope
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/context.dart
   dependency_key:
     kind: concept
@@ -64,12 +64,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/key.dart
         symbol: DiKey
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/key.dart
   binding_record:
     kind: concept
@@ -78,9 +78,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   publisher:
     kind: concept
     term: Publisher
@@ -90,9 +90,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   publication:
     kind: concept
     term: Publication
@@ -100,9 +100,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   activation_episode:
     kind: concept
     term: Activation episode
@@ -114,11 +114,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/context.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/context.dart
   lease:
     kind: concept
@@ -127,11 +127,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/lease.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/lease.dart
   dispose_function:
     kind: concept
@@ -142,11 +142,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/dependency.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/dependency.dart
       - packages/fp_di/lib/src/model/lease.dart
   release:
@@ -158,9 +158,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   rollback:
     kind: concept
     term: Rollback
@@ -169,9 +169,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   cleanup:
     kind: concept
     term: Cleanup
@@ -179,9 +179,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   deactivation:
     kind: concept
     term: Deactivation
@@ -189,9 +189,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   withdrawal:
     kind: concept
     term: Withdrawal
@@ -199,9 +199,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   disposal:
     kind: concept
     term: Disposal
@@ -210,11 +210,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/runtime/scope.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/runtime/scope.dart
       - packages/fp_di/lib/src/model/component.dart
   disposal_hold:
@@ -228,17 +228,17 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: spec
-        path: specs/architecture/spec.md
+        path: specs/di/architecture/spec.md
       - type: file
         path: packages/fp_di/lib/src/runtime/scope.dart
         symbol: DisposeHold
     evidence:
-      - specs/runtime/lifecycle/spec.md
-      - specs/runtime/lifecycle/requirements.md
+      - specs/di/lifecycle/spec.md
+      - specs/di/lifecycle/requirements.md
       - packages/fp_di/lib/src/runtime/scope.dart
-      - specs/architecture/spec.md
+      - specs/di/architecture/spec.md
   declaration:
     kind: concept
     term: Declaration
@@ -247,11 +247,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/runtime/scope.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/runtime/scope.dart
       - packages/fp_di/lib/src/model/module.dart
   reader:
@@ -261,9 +261,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   dependent:
     kind: concept
     term: Dependent
@@ -272,9 +272,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   mutation:
     kind: concept
     term: Mutation
@@ -285,11 +285,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/change.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/change.dart
   runtime_state:
     kind: concept
@@ -310,11 +310,11 @@ nodes:
       - states
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/state.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/state.dart
   setup:
     kind: concept
@@ -324,9 +324,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   dormant:
     kind: concept
     term: Dormant
@@ -336,9 +336,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   shape:
     kind: concept
     term: Shape
@@ -349,11 +349,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/component.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart
       - packages/fp_di/lib/src/model/module.dart
       - packages/fp_di/lib/src/model/shape_graph.dart
@@ -364,9 +364,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   cancellation_token:
     kind: concept
     term: Cancellation token
@@ -376,12 +376,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/cancellation.dart
         symbol: CancellationToken
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/cancellation.dart
   collection_key:
     kind: concept
@@ -395,12 +395,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/key.dart
         symbol: DiCollectionKey
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/key.dart
   contribution:
     kind: concept
@@ -412,11 +412,11 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/component.dart
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart
   membership:
     kind: concept
@@ -427,9 +427,9 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   dependency_source:
     kind: concept
     term: Dependency
@@ -441,12 +441,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/dependency.dart
         symbol: Dependency
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/dependency.dart
   module:
     kind: concept
@@ -456,12 +456,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/module.dart
         symbol: Module
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/module.dart
   lazy_value:
     kind: concept
@@ -471,12 +471,12 @@ nodes:
     domain: lifecycle
     bindings:
       - type: spec
-        path: specs/runtime/lifecycle/spec.md
+        path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/lease.dart
         symbol: Lazy
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/lease.dart
 relations:
   - from: disposal_hold
@@ -484,177 +484,177 @@ relations:
     to: scope
     description: A scope keeps each open hold that it gave until the hold closes or the disposal of the scope starts.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: component_node
     type: belongs_to
     to: scope
     description: A scope owns each node that it creates.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: binding_record
     type: part_of
     to: scope
     description: A binding record is an entry of the scope that holds it.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: binding_record
     type: belongs_to
     to: publisher
     description: The publisher owns the binding record and withdraws it.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: publication
     type: specializes
     to: binding_record
     description: A publication is a binding record that is still staged.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: publication
     type: part_of
     to: activation_episode
     description: The episode that stages a publication holds it until commit or rollback.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: activation_episode
     type: belongs_to
     to: component_node
     description: An episode is one activation attempt of its node.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: lease
     type: belongs_to
     to: activation_episode
     description: A successful acquisition belongs to the activation episode that made it.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: dispose_function
     type: part_of
     to: lease
     description: Each lease carries the dispose function that reverses its acquisition.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/lease.dart
   - from: release
     type: acts_on
     to: lease
     description: A release runs the dispose function of one lease.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: release
     type: part_of
     to: rollback
     description: A rollback consists of releases.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: release
     type: part_of
     to: cleanup
     description: A cleanup consists of releases.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: rollback
     type: acts_on
     to: activation_episode
     description: A rollback releases the leases of an episode that did not commit.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: cleanup
     type: acts_on
     to: activation_episode
     description: A cleanup releases the leases of a committed episode.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: cleanup
     type: part_of
     to: deactivation
     description: The cleanup of a node is a step of its deactivation.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: withdrawal
     type: part_of
     to: deactivation
     description: The withdrawal of a node's binding records is a step of its deactivation.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: withdrawal
     type: acts_on
     to: publisher
     description: A withdrawal removes a publisher from new lookup.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: deactivation
     type: acts_on
     to: component_node
     description: A deactivation tears down one active node.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: failure_region
     type: part_of
     to: activation_episode
     description: The failure regions of an episode form its tree of cancellation tokens.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: cancellation_token
     type: belongs_to
     to: failure_region
     description: A failure region has its own cancellation token.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: contribution
     type: specializes
     to: binding_record
     description: A contribution is the binding record that one component adds to a collection key.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: contribution
     type: part_of
     to: membership
     description: The contributions that a reader sees form its membership of a collection key.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: disposal
     type: acts_on
     to: component_node
     description: A disposal removes one node for good.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart
   - from: disposal
     type: acts_on
     to: scope
     description: A disposal removes a scope, its descendants, and their nodes for good.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/runtime/scope.dart
   - from: declaration
     type: belongs_to
     to: scope
     description: A scope owns the declarations of its module from its creation.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/runtime/scope.dart
   - from: dependent
     type: specializes
     to: component_node
     description: A dependent is a node.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: setup
     type: part_of
     to: activation_episode
     description: Setup is the first part of an activation episode.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: dormant
     type: specializes
     to: component_node
     description: A dormant node is a node.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
   - from: dependency_key
     type: part_of
     to: shape
     description: A shape consists of dependency keys.
     evidence:
-      - specs/runtime/lifecycle/spec.md
+      - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart

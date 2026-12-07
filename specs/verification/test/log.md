@@ -28,21 +28,21 @@ tags: [verification, testing, decisions]
 - Decision: The graph fixes call sites. The start of a `create` reads its scope and requests the disposal of its scope or of a member, and the request MUST fail with `ReentrantMutationError` and start nothing. A `dispose` callback, a listener of each scope, and the `errors` subscriber read their scope and call into a disposal that a command already requested. One listener throws at a fixed call. The new checks are `NestedCall` and `ListenerFailure`. The defect `RuntimeDefect.lateReentrancyCheck` records the disposal request and cancels the setup in flight before the rejection, and `RuntimeDefect.keepThrowingListener` keeps a listener that threw.
 - Consequences: A release that runs after its mutation finished is a site from which the runtime accepts a call, so the sites other than `create` call only into a requested disposal, and the model of the preconditions stays exact. A call of `Scope.child` from a site is out of scope, because the lifecycle contract does not state its result inside a mutation. V-T-VR-TEST-005 and V-T-VR-TEST-006 change.
 - Alternatives: A request from every site into any scope makes the result depend on whether the site runs inside a mutation, which the harness cannot read. A subscriber that throws reaches the zone of the runtime and not a recipient that the contract names.
-- References: [Random lifecycle histories](spec.md#random-lifecycle-histories), [lifecycle requirements](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-028).
+- References: [Random lifecycle histories](spec.md#random-lifecycle-histories), [lifecycle requirements](../../di/lifecycle/requirements.md#r-uc-rt-lc-028).
 
 ## [2026-11-13] decision | Check the error of get and Module.requiring in the random histories
 
 - Context: The cause in the error of `get` and the selection of the members that require absent keys had unit tests only. Their search depends on the phases of nodes over a tree of scopes and on collection reads, which unit tests fix by hand.
 - Decision: After each command, `UnavailableCause` compares `failedNodeStates` of the `get` of each declared key without a value with a search that the harness runs over the generated reads and the reported states. At the start of each case, `RequiringPartition` compares `requiring` and `withoutRequiring` of each module with a fixed point of the harness, for keys that the descriptor fixes. The defect `RuntimeDefect.dropFailedNodes` empties `failedNodeStates`.
 - Consequences: The search of the harness repeats the rules of R-UC-RT-LC-030 and reads `missing` from the state, which `RuntimeState` checks. `RequiringPartition` has no defect, because the runtime holds no defect switch in its model code. V-T-VR-TEST-005 and V-T-VR-TEST-006 change.
-- References: [Random lifecycle histories](spec.md#random-lifecycle-histories), [lifecycle requirements](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-030).
+- References: [Random lifecycle histories](spec.md#random-lifecycle-histories), [lifecycle requirements](../../di/lifecycle/requirements.md#r-uc-rt-lc-030).
 
 ## [2026-11-15] decision | Run the holds of a disposal in the random histories
 
 - Context: Holds of a disposal let mutations of other scopes, withdrawals, and initializations run between the request of a disposal and its mutation. The random histories requested and ran a disposal in one queue step, so no history reached that window.
 - Decision: The core histories gain `OpenHold`, `CloseHold`, and `DisposeIgnoringHolds`, a terminal phase that closes the open holds before it completes the gates, and the checks `NoDisposalWhileHeld`, `NoSetupAfterRequest`, `OpenHoldsCurrent`, and `IgnoredHoldsReported`, each with a deliberate defect. The teardown of a disposal that waits starts when the listener reads `disposing`, and the wait belongs to the owner of the disposal. The adapter histories gain routes below a `ScopeBoundary`, a logout that does not wait, a disposal that ignores the holds, and the check `NoReleaseBeforeUnmount` with its harness defect.
 - Consequences: The window of a wait is checked with real interleavings in both packages. The default core run initializes fewer roots, because hold commands take some steps; the floors still hold. `Lazy` is not in the graphs, so its closing at the request stays with `Lazy.tla` and a fixed test.
-- References: [random lifecycle histories](spec.md#random-lifecycle-histories), [V-T-RT-LC-043](../../runtime/lifecycle/requirements.md#v-t-rt-lc-043), [V-T-AR-UI-011](../../architecture/requirements.md#v-t-ar-ui-011).
+- References: [random lifecycle histories](spec.md#random-lifecycle-histories), [V-T-RT-LC-043](../../di/lifecycle/requirements.md#v-t-rt-lc-043), [V-T-AR-UI-011](../../di/architecture/requirements.md#v-t-ar-ui-011).
 
 ## [2026-11-17] decision | Retain source-attributed fuzz evidence per invocation
 
@@ -57,3 +57,15 @@ tags: [verification, testing, decisions]
 - Decision: Record benchmark samples, aggregate statistics, and source provenance per invocation. Reuse the existing operation timers and record the execution protocol.
 - Consequences: Comparisons can inspect original samples and source identity. Samples from failed or incomplete execution cannot supply passed evidence. Existing test guards remain active. JIT and machine effects still limit comparisons, and source snapshots consume additional storage.
 - References: [R-UC-VR-TEST-007](requirements.md#r-uc-vr-test-007), [Benchmark evidence artifacts](spec.md#benchmark-evidence-artifacts).
+
+## [2026-12-05] decision | Author temporal meta-PBT law tests in pure Dart without external PBT dependencies
+
+- Context: `fp_temporal` (formerly `dart_temporal`) already ships its own deterministic PRNG and PBT runner; adding an external PBT library for core tests would introduce unnecessary version coupling.
+- Decision: Implement seeded randomized generators directly in `packages/fp_temporal/test/meta_laws_test.dart` covering `PastEvaluator` denotational equivalence, `TemporalSpec` algebra, `ModelChecker` graph laws, and DDMin 1-minimality.
+- Consequences: Meta-PBT runs directly on the Dart VM via `agents/scripts/test_core.dart` with zero additional dependencies and deterministic failure seeds.
+
+## [2026-12-07] decision | Consolidate temporal meta-PBT and benchmark requirements into specs/verification/test
+
+- Context: Importing `fp_temporal` into `fp_di_workspace` placed package-level verification topics (`checker`, `bridge`) under `specs/temporal/`, while cross-cutting property-based testing and benchmark methodology belong with the workspace meta test policy.
+- Decision: Merge `VR-QL` (`R-US-VR-QL-*`, `R-UC-VR-QL-*`, `V-T-VR-QL-*`) into `specs/verification/test` via `legacy_id_prefixes: [VR-QL]` rather than maintaining a separate `specs/verification/quality/` topic.
+- Consequences: All workspace property-based testing, fuzz provenance, and benchmark evidence policies live in one canonical meta topic while preserving existing `VR-QL` identifiers.

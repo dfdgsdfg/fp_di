@@ -1,5 +1,5 @@
 # The categories follow the layers of the public API in
-# specs/architecture/spec.md (Chaining and arguments). Each public type
+# specs/di/architecture/spec.md (Chaining and arguments). Each public type
 # names its category with `{@category ...}` in its doc comment. A category
 # without a markdown file has no topic page.
 dartdoc:

@@ -1,0 +1,288 @@
+version: 1
+description: >-
+  Domain concepts of temporal logic monitoring, algebraic TemporalSpec composition, explicit-state model
+  checking, stateful property-based testing, and Flutter temporal adapters for fp_temporal and
+  fp_temporal_flutter.
+nodes:
+  temporal_spec:
+    kind: concept
+    term: Temporal spec
+    identifiers: [temporal, spec, overridden, where]
+    definition: >-
+      An immutable algebraic value (`TemporalSpec`) declaring safety, transition, and liveness properties
+      with monoid composition (`+`, `empty`, `without`, `overriddenBy`, `where`).
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/architecture/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/formula/temporal_spec.dart
+        symbol: TemporalSpec
+    evidence:
+      - specs/temporal/architecture/spec.md
+      - packages/fp_temporal/lib/src/formula/temporal_spec.dart
+  temporal_expression:
+    kind: concept
+    term: Temporal expression
+    identifiers: [expr, atom, const, implies, iff, once, historically, prev, previously, since, antecedent, consequent, predicate, operators]
+    definition: >-
+      A typed propositional and past-time linear temporal logic AST (`TemporalExpr`) supporting online and
+      offline denotational evaluation.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/formula/temporal_expr.dart
+        symbol: TemporalExpr
+    evidence:
+      - specs/temporal/monitor/spec.md
+      - packages/fp_temporal/lib/src/formula/temporal_expr.dart
+  temporal_property:
+    kind: concept
+    term: Temporal property
+    identifiers: [always, transition, transitions, leads, eventually, property, properties, prop, within, allow, trigger, triggered, triggers, untriggered, formula, liveness]
+    definition: >-
+      A temporal contract entry (`AlwaysProperty`, `TransitionProperty`, `LeadsToProperty`,
+      `EventuallyProperty`) evaluated against trace snapshots.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/formula/temporal_property.dart
+        symbol: TemporalProperty
+    evidence:
+      - specs/temporal/monitor/spec.md
+      - packages/fp_temporal/lib/src/formula/temporal_property.dart
+  temporal_snapshot:
+    kind: concept
+    term: Temporal snapshot
+    identifiers: [snapshots, step, steps, status, busy, idle, external, notification, env, async, emit, render, app, route, foreground, background, hidden, paused, detached, deactivated, covered, building, frame, post, did, dependencies, unmounted, futures, microtask, microtasks]
+    definition: >-
+      An immutable point-in-time record (`TemporalSnapshot`) capturing state, action, event, async, widget,
+      app-lifecycle, and route channels.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/trace/temporal_snapshot.dart
+        symbol: TemporalSnapshot
+    evidence:
+      - specs/temporal/monitor/spec.md
+      - packages/fp_temporal/lib/src/trace/temporal_snapshot.dart
+  trace_ring_buffer:
+    kind: concept
+    term: Trace ring buffer
+    identifiers: [buffer, ring, capacity, history, violation, violations, formatted]
+    definition: >-
+      A bounded circular trace buffer (`TraceRingBuffer`) preserving recent snapshots for diagnostics and
+      `TemporalViolation` counterexample formatting.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/trace/trace_buffer.dart
+        symbol: TraceRingBuffer
+    evidence:
+      - specs/temporal/monitor/spec.md
+      - packages/fp_temporal/lib/src/trace/trace_buffer.dart
+  past_evaluator:
+    kind: concept
+    term: Past evaluator
+    identifiers: [evaluator, evaluate, compile, capture, bit, bits, past]
+    definition: >-
+      An $O(1)$ per-step online compiler and evaluator (`PastEvaluator`) for past-time LTL expressions with
+      bit-packed state capture and restore.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/runtime/past_evaluator.dart
+        symbol: PastEvaluator
+    evidence:
+      - specs/temporal/monitor/spec.md
+      - packages/fp_temporal/lib/src/runtime/past_evaluator.dart
+  temporal_monitor:
+    kind: concept
+    term: Temporal monitor
+    identifiers: [monitor, monitors, sink, quiescence, coverage, evaluations, timer, timers, internal, registry, host, mixin, attach, zone, session, aggregate, managed, record, recorded]
+    definition: >-
+      The online runtime monitor (`TemporalMonitor`), VM registry (`TemporalRegistry`), host mixin, and
+      test-zone controller (`TemporalTestZone`) enforcing specs inside debug assertions.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/runtime/temporal_monitor.dart
+        symbol: TemporalMonitor
+      - type: file
+        path: packages/fp_temporal/lib/src/runtime/temporal_registry.dart
+        symbol: TemporalRegistry
+      - type: file
+        path: packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart
+        symbol: TemporalTestZone
+    evidence:
+      - specs/temporal/monitor/spec.md
+      - packages/fp_temporal/lib/src/runtime/temporal_monitor.dart
+      - packages/fp_temporal/lib/src/runtime/temporal_registry.dart
+      - packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart
+  temporal_model:
+    kind: concept
+    term: Temporal model
+    identifiers: [model, action, actions, guard, guards, deterministic, nondet, choices, fairness, fair, constraint, weak, strong, stutter, stuttering, invariant, invariants]
+    definition: >-
+      A finite explicit-state transition model (`TemporalModel`) with guarded actions, weak/strong fairness
+      constraints, and safety/temporal properties.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/checker/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/model_checker/model_spec.dart
+        symbol: TemporalModel
+    evidence:
+      - specs/temporal/checker/spec.md
+      - packages/fp_temporal/lib/src/model_checker/model_spec.dart
+  model_checker:
+    kind: concept
+    term: Model checker
+    identifiers: [checker, explored, counterexample, lasso, shortest, extract, prefixes, prefix, bfs, violated]
+    definition: >-
+      An explicit-state BFS safety and iterative Tarjan-SCC fairness checker (`ModelChecker`) producing
+      shortest counterexamples and lasso traces.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/checker/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/model_checker/model_checker.dart
+        symbol: ModelChecker
+    evidence:
+      - specs/temporal/checker/spec.md
+      - packages/fp_temporal/lib/src/model_checker/model_checker.dart
+  stdlib_lifecycle_models:
+    kind: concept
+    term: Composable lifecycle models
+    identifiers: [system, composed, compose, suppressed, mediation, channel, fifo, enqueue, event, queue, task, tasks, spawn, subscription, subscriptions, request, requests, reply, replies, consume, activates, generation, flight, retarget, stale, sync, synchronous, profile, concurrent, sequential, mixed, vm]
+    definition: >-
+      Built-in reusable `TemporalModule` models (`DartAsyncModel`, `FlutterWidgetModel`,
+      `MediationChannelModel`) composed via `ComposedSystem`.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/checker/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/stdlib/composed_system.dart
+        symbol: ComposedSystem
+      - type: file
+        path: packages/fp_temporal/lib/src/stdlib/dart_async_model.dart
+        symbol: DartAsyncModel
+      - type: file
+        path: packages/fp_temporal/lib/src/stdlib/flutter_widget_model.dart
+        symbol: FlutterWidgetModel
+      - type: file
+        path: packages/fp_temporal/lib/src/stdlib/mediation_channel_model.dart
+        symbol: MediationChannelModel
+    evidence:
+      - specs/temporal/checker/spec.md
+      - packages/fp_temporal/lib/src/stdlib/composed_system.dart
+      - packages/fp_temporal/lib/src/stdlib/dart_async_model.dart
+      - packages/fp_temporal/lib/src/stdlib/flutter_widget_model.dart
+      - packages/fp_temporal/lib/src/stdlib/mediation_channel_model.dart
+  temporal_pbt:
+    kind: concept
+    term: Temporal property-based testing
+    identifiers: [pbt, fuzz, generator, seed, rng, runs, rounds, turns, weight, guided, execute, executed, execution, vacuity, vacuous, shrink, deadlock, drain, classifications, classify, diff, hit, improved, regressed, stats, yield, reordered, interleaving, replay, replayed, reproduced]
+    definition: >-
+      Stateful property-based testing with async fuzz interleaving (`AsyncFuzzController`), DDMin shrinking,
+      vacuity diagnostics, and generator diff comparison (`TemporalGenerator`, `TemporalPbtDiff`).
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/checker/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/pbt/async_fuzz_controller.dart
+        symbol: AsyncFuzzController
+      - type: file
+        path: packages/fp_temporal/lib/src/pbt/temporal_generator.dart
+        symbol: TemporalGenerator
+    evidence:
+      - specs/temporal/checker/spec.md
+      - packages/fp_temporal/lib/src/pbt/async_fuzz_controller.dart
+      - packages/fp_temporal/lib/src/pbt/temporal_generator.dart
+  spec_model_bridge:
+    kind: concept
+    term: Spec-to-model bridge
+    identifiers: [project, projector, lift, bindings, bound, unrolls]
+    definition: >-
+      Product construction (`TemporalSpecBridge`) projecting a `TemporalSpec` onto a `TemporalModel` with
+      past-time history tracking and path invariants.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/bridge/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/bridge/spec_model_bridge.dart
+        symbol: TemporalSpecBridge
+    evidence:
+      - specs/temporal/bridge/spec.md
+      - packages/fp_temporal/lib/src/bridge/spec_model_bridge.dart
+  temporal_refinement:
+    kind: concept
+    term: Temporal refinement
+    identifiers: [refinement, abstract, diverged, confirmed, confirm, mismatch, illegal, validate, validation, valid, invalid]
+    definition: >-
+      Runtime-to-model conformance checking (`TemporalRefinement`), offline trace validation, and model
+      counterexample replay.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/bridge/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/bridge/temporal_refinement.dart
+        symbol: TemporalRefinement
+    evidence:
+      - specs/temporal/bridge/spec.md
+      - packages/fp_temporal/lib/src/bridge/temporal_refinement.dart
+  spec_inspector:
+    kind: concept
+    term: Temporal tooling inspector
+    identifiers: [inspect]
+    definition: >-
+      Non-executing JSON and Mermaid inspection utilities for `TemporalSpec` and `TemporalModel` exported
+      by `package:fp_temporal/tooling.dart`.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/architecture/spec.md
+      - type: file
+        path: packages/fp_temporal/lib/src/tooling/spec_inspector.dart
+    evidence:
+      - specs/temporal/architecture/spec.md
+      - packages/fp_temporal/lib/src/tooling/spec_inspector.dart
+  temporal_flutter_adapter:
+    kind: concept
+    term: Temporal Flutter adapter
+    identifiers: [observer, unmount, tokens]
+    definition: >-
+      Flutter widget lifecycle observer (`TemporalWidgetObserver`, `TemporalWidgetScope`), async zone
+      tracker (`TemporalAsyncZone`), and `widget_test` matchers (`fp_temporal_flutter`).
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/architecture/spec.md
+      - type: file
+        path: packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart
+        symbol: TemporalWidgetObserver
+      - type: file
+        path: packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart
+        symbol: TemporalAsyncZone
+    evidence:
+      - specs/temporal/architecture/spec.md
+      - packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart
+      - packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart

@@ -20,7 +20,7 @@ address remains stable because it follows the product/technical domain.
 Use the smallest coherent topic: `specs/{domain}/` by default. Add an optional
 `{sub-domain}/` only when contracts need independent requirements, design, and
 decision lifecycles. Package names alone do not justify separate topics.
-For example, `specs/architecture/` owns the whole project's architecture, while
+For example, `specs/di/architecture/` owns the whole project's architecture, while
 `specs/verification/test/` and `specs/verification/formal/` own distinct methods.
 In these rules, `{topic}` means either `{domain}` or `{domain}/{sub-domain}`.
 

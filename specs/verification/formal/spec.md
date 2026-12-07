@@ -11,24 +11,30 @@ tags: [verification, formal, lifecycle]
 
 ## Overview
 
-TLA+ with TLC is the primary model-checking approach for the selected serialized
-Dart lifecycle. Lean remains optional for algebraic laws with explicit witnesses.
-This document designs the verification system. Eight focused models, one
+TLA+ with TLC is the workspace-wide primary model-checking approach across
+domain runtimes (`fp_di`, `fp_signal` / `fp_listenable`, and `fp_temporal`).
+Lean remains optional for algebraic laws with explicit witnesses.
+This workspace meta specification designs the TLA+ verification system, pinned
+TLC runner (`verification/check.dart`), and evidence rules
+(`verification/evidence.dart`). For the DI lifecycle, eight focused models, one
 integration model, and their runner are executable: `Lazy.tla` (memoized resources), `Teardown.tla`
 (concurrent release of a disposed scope), `Disposal.tla`
 (callers of `dispose`), `Reentrancy.tla` (mutation identity in callback
 zones), `Reporting.tla` (delivery of failures), `Reconcile.tla`
 (reconciliation and withdrawal), `Initialize.tla` (one `initialize` call), and
 `Cancellation.tla` (the planned cancellation design), and `Integration.tla`
-(histories that cross the cancellation, disposal, and reporting models). Each
+(histories that cross the cancellation, disposal, and reporting models). For the
+signal scheduler, `Listenable.tla` checks push-pull rank ordering, automatic
+attach/detach, mid-flush pulls, and batch flush integrity. Each
 focused model owns a part of
 the lifecycle instead of one whole-runtime model, so each stays small enough
 to explore exhaustively. `verification/evidence.dart` holds the pure evidence
 rules of the runner, and its tests check them. Lean proofs remain absent. The topic
 has no open gap; the model boundaries below state what each model leaves to
-tests. Runtime semantics remain owned
-by [lifecycle](../../runtime/lifecycle/spec.md), package placement by
-[architecture](../../architecture/spec.md), and concrete test methods
+tests. DI runtime semantics remain owned
+by [lifecycle](../../di/lifecycle/spec.md), DI package placement by
+[DI architecture](../../di/architecture/spec.md), signal architecture by
+[signal architecture](../../signal/architecture/spec.md), and concrete test methods
 by [automated tests](../test/spec.md).
 
 ## Verification Boundary
@@ -42,21 +48,21 @@ programs. A returned lease is modeled; unregistered effects are outside the mode
 The mutation queue serializes distinct initializations and disposals. External
 requests MAY enqueue while a callback is pending; they MUST NOT mutate bindings
 until their mutation runs. The steps of one activation run in order. The
-branches of a `zipPar` overlap, and no model covers them yet; [V-T-RT-LC-024](../../runtime/lifecycle/requirements.md#v-t-rt-lc-024)
+branches of a `zipPar` overlap, and no model covers them yet; [V-T-RT-LC-024](../../di/lifecycle/requirements.md#v-t-rt-lc-024)
 owns their evidence. Two
 independent members of one module MAY complete in either order. Every member in
 flight MUST settle before a module rollback.
 Do not introduce per-node parallel transitions merely because TLA+ permits them.
 
 The paper's witnesses, independence, and confluence hypotheses are not inferred
-from Dart shape metadata. See the [source mapping](../../runtime/lifecycle/researches/spatiotemporal-composability.researches.md).
+from Dart shape metadata. See the [source mapping](../../di/lifecycle/researches/spatiotemporal-composability.researches.md).
 
 ## State and Actions
 
 | Model state | Meaning / implementation correspondence |
 |---|---|
 | `scopeParent`, `scopeState` | Scope ancestry and live/disposing/disposed status; `_RuntimeScope`, `disposeScope` |
-| `phase`, `registered`, `epoch` | States of the [lifecycle state diagram](../../runtime/lifecycle/spec.md#runtime-behavior): Dormant, Activating, Active, RollingBack, Deactivating, Blocked, AwaitingWithdrawal, Removed; `_RuntimeNode` flags and each activation episode |
+| `phase`, `registered`, `epoch` | States of the [lifecycle state diagram](../../di/lifecycle/spec.md#runtime-behavior): Dormant, Activating, Active, RollingBack, Deactivating, Blocked, AwaitingWithdrawal, Removed; `_RuntimeNode` flags and each activation episode |
 | `required`, `observed`, `allowedPublishes` | Required reads, optional reads, publication bounds; descriptor shape |
 | `bindings`, `available` | Nearest scoped resolution by publisher node identity; `_RuntimePublisher`, `resolve` |
 | `committed` | Identities of the external reads, including explicit absence; node's committed view |
@@ -106,47 +112,47 @@ Names below designate planned model operators; they are not new runtime requirem
 | Property | Assertion | Runtime obligation |
 |---|---|---|
 | `TypeOK` | State values stay within their declared finite domains | Model validity |
-| `UniqueBinding` | At most one committed publisher per scope/key | [R-UC-RT-LC-001](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-001) |
-| `VisibleBinding` | A committed publisher of a node lives in the node's scope or an ancestor; a contribution of a child scope never reaches a reader of the parent | [R-UC-RT-LC-018](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-018) |
-| `LeaseAccounted` | Every acquired, not-yet-attempted lease has exactly one live cleanup owner | [R-UC-RT-LC-002](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-002) |
-| `ReleaseAtMostOnce` | Each lease has at most one release attempt | [R-UC-RT-LC-002](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-002) |
-| `ClosedActivation` | Staged work exists only in the open episode of a node; a lease that lands after its episode closed (committed, failed, rolled back, or replaced by a rebuild) is released once by that episode and never joins the node | [R-UC-RT-LC-002](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-002) |
-| `DependentFirst` | Publisher release begins only after dependent cleanup attempts finish; their committed reads remain valid meanwhile | [R-UC-RT-LC-003](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-003) |
-| `NoResurrection` | Permanently removed nodes cannot start another episode | [R-UC-RT-LC-003](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-003) |
-| `OptionalEligibility` | Missing optional reads alone do not disable activation | [R-UC-RT-LC-004](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-004) |
-| `StableTargets` | At successful quiescence, active committed identities equal resolved targets and eligible unfailed nodes are active | [R-UC-RT-LC-004](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-004) |
-| `NoNeutralReload` | Reexecution requires a relevant target change or explicit creation/retry trigger | [R-UC-RT-LC-004](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-004) |
-| `UnsettledFailsInit` | At the pass bound, a stale member of the `initialize` that runs the reconciliation fails that call instead of letting it succeed | [R-UC-RT-LC-004](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-004), [R-UC-RT-LC-009](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-009) |
-| `AtomicPublication` | Failed activation leaves no staged publication publicly visible; sibling settlement precedes rollback | [R-UC-RT-LC-001](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-001), [R-UC-RT-LC-005](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-005) |
-| `CancelPrompt` | A disposal request cancels the episode token in the same step, independent of queue position | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `NoCommitAfterCancel` | An episode whose owner disposal was requested never commits or publishes | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `NoSetupAfterCancel` | Setup never starts for an owner whose disposal was already requested | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `CancelPropagatesToDependents` | A withdrawal request cancels the root token of every in-flight episode that reads the withdrawn publisher, transitively | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `SignalBeforeInverse` | No dispose function starts before the token of the failure region that acquired its lease is canceled | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `NoStepAfterCancel` | After the token of a region is canceled, no new primitive or composition step starts in that region or its descendants | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `NoCancelLivelock` | For each withdrawal request, each node is canceled at most once before that withdrawal finishes | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `CaughtFailureIsolated` | A caught region failure does not cancel the parent token; a fallback in the parent can commit. A failure of the fallback step itself may cancel the parent token | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `CleanupBeforeNextSetup` | A setup that enters the queue after a disposal mutation starts only after that disposal's rollback and release attempts finish; a setup of another scope MAY run while a disposal waits for holds outside the queue | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `AcquireOnlyOnUse`, `SingleFlight`, `AtMostOneSuccess` | A memoized resource is acquired only after a get, with at most one acquisition in flight and one success | [R-UC-RT-LC-007](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-007) |
-| `NoAcquireAfterRelease` | A released holder never starts an acquisition | [R-UC-RT-LC-007](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-007) |
-| `NoCreationAfterRequest` (Lazy) | A holder whose owner disposal was requested never starts an acquisition | [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034) |
-| `NoActivationWhileRequested` (Reconcile) | No node of a scope whose disposal was requested commits an activation, also while a hold delays that disposal and publishers of an ancestor come and go | [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034) |
-| `HeldDisposalCompletes` (Cancellation, Reconcile) | A held disposal request finishes once its holds close, under fairness that includes the close | [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034) |
-| `ReleaseAfterRequest` (Lazy) | The release of a holder whose owner disposal was requested follows, under fairness that includes the request | [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034) |
-| `DependentFirst` (Lazy) | Left-composed dependencies are released only after the holder has no live or in-flight lease | [R-UC-RT-LC-003](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-003), [R-UC-RT-LC-007](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-007) |
-| `RecipientsExact` (Integration) | A late dispose failure of a canceled activation reaches the caller of that activation (`initialize`, or `Scope.errors` for an automatic activation or a withdrawal); dispose callers receive only the dispose failures of the disposal itself | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `NoLostDisposeFailure` (Integration) | Every release that ran and failed reaches one recipient | [R-UC-RT-LC-002](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-002) |
-| `CallersAgree` | All callers of one disposal receive the same result | [R-UC-RT-LC-002](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-002) |
-| `SharedResult`, `CallersAgreeD` (Disposal) | The callers of one disposal that waited for holds receive its result, and a waiting caller of a child receives the result of the disposal that released the child | [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034) |
-| `NoDisposalWhileHeld` | The disposal mutation of a scope does not start while a hold of the scope or of a descendant is open, unless a call ignored the holds. A deactivation that the withdrawal of a publisher of an ancestor causes is not part of that disposal and may run | [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034) |
-| `HeldDisposalProgress` | A requested disposal finishes its release attempts when every hold of its subtree closes or a call ignores the holds, under the assumption that one of the two comes | [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034) |
-| `DisposalAfterRollback` | A disposal mutation never overlaps the mutation of the activation that it canceled | [R-UC-RT-LC-003](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-003), [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `NoReactivateBeforeWithdrawal` | A reader that a withdrawal canceled activates again only after the publisher's release and the end of the withdrawal | [R-UC-RT-LC-008](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-008) |
-| `DependentsFirst`, `ValuesAlive` (Teardown) | A node of a disposed scope starts its release only after every dependent outside its read cycle finished, so its release runs while the values it read are alive | [R-UC-RT-LC-021](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-021), [R-UC-RT-LC-003](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-003) |
-| `OneStepPerNode`, `EachStepOnce` (Teardown) | The dispose functions of one node without a `zipPar` run one at a time, and a released node finished as many as it registered. The model counts them and has no identity of a dispose function, so it checks neither their order nor that each one runs once; `ReverseAcquisition` of `Initialize.tla` and the Dart tests check the order | [R-UC-RT-LC-021](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-021) |
-| `ReportOrder`, `CycleSchedule` (Teardown) | The dispose failures list the started calls in descending id, each with the nodes it released in release order, whatever order concurrent releases finished in; the Cycle graph releases 3, 2, 1, 4 and reports the dispose failures of 1 and 4 as 1, 4 | [R-UC-RT-LC-021](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-021) |
-| `TeardownCompletes` (Teardown) | Every node releases under fairness, also with a read cycle | [R-UC-RT-LC-021](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-021) |
-| `LeaseAccounted` (Lazy), `ReleaseCompletes` | A finished release attempted every acquired lease exactly once; a started release finishes under fairness | [R-UC-RT-LC-002](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-002), [R-UC-RT-LC-007](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-007) |
+| `UniqueBinding` | At most one committed publisher per scope/key | [R-UC-RT-LC-001](../../di/lifecycle/requirements.md#r-uc-rt-lc-001) |
+| `VisibleBinding` | A committed publisher of a node lives in the node's scope or an ancestor; a contribution of a child scope never reaches a reader of the parent | [R-UC-RT-LC-018](../../di/lifecycle/requirements.md#r-uc-rt-lc-018) |
+| `LeaseAccounted` | Every acquired, not-yet-attempted lease has exactly one live cleanup owner | [R-UC-RT-LC-002](../../di/lifecycle/requirements.md#r-uc-rt-lc-002) |
+| `ReleaseAtMostOnce` | Each lease has at most one release attempt | [R-UC-RT-LC-002](../../di/lifecycle/requirements.md#r-uc-rt-lc-002) |
+| `ClosedActivation` | Staged work exists only in the open episode of a node; a lease that lands after its episode closed (committed, failed, rolled back, or replaced by a rebuild) is released once by that episode and never joins the node | [R-UC-RT-LC-002](../../di/lifecycle/requirements.md#r-uc-rt-lc-002) |
+| `DependentFirst` | Publisher release begins only after dependent cleanup attempts finish; their committed reads remain valid meanwhile | [R-UC-RT-LC-003](../../di/lifecycle/requirements.md#r-uc-rt-lc-003) |
+| `NoResurrection` | Permanently removed nodes cannot start another episode | [R-UC-RT-LC-003](../../di/lifecycle/requirements.md#r-uc-rt-lc-003) |
+| `OptionalEligibility` | Missing optional reads alone do not disable activation | [R-UC-RT-LC-004](../../di/lifecycle/requirements.md#r-uc-rt-lc-004) |
+| `StableTargets` | At successful quiescence, active committed identities equal resolved targets and eligible unfailed nodes are active | [R-UC-RT-LC-004](../../di/lifecycle/requirements.md#r-uc-rt-lc-004) |
+| `NoNeutralReload` | Reexecution requires a relevant target change or explicit creation/retry trigger | [R-UC-RT-LC-004](../../di/lifecycle/requirements.md#r-uc-rt-lc-004) |
+| `UnsettledFailsInit` | At the pass bound, a stale member of the `initialize` that runs the reconciliation fails that call instead of letting it succeed | [R-UC-RT-LC-004](../../di/lifecycle/requirements.md#r-uc-rt-lc-004), [R-UC-RT-LC-009](../../di/lifecycle/requirements.md#r-uc-rt-lc-009) |
+| `AtomicPublication` | Failed activation leaves no staged publication publicly visible; sibling settlement precedes rollback | [R-UC-RT-LC-001](../../di/lifecycle/requirements.md#r-uc-rt-lc-001), [R-UC-RT-LC-005](../../di/lifecycle/requirements.md#r-uc-rt-lc-005) |
+| `CancelPrompt` | A disposal request cancels the episode token in the same step, independent of queue position | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `NoCommitAfterCancel` | An episode whose owner disposal was requested never commits or publishes | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `NoSetupAfterCancel` | Setup never starts for an owner whose disposal was already requested | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `CancelPropagatesToDependents` | A withdrawal request cancels the root token of every in-flight episode that reads the withdrawn publisher, transitively | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `SignalBeforeInverse` | No dispose function starts before the token of the failure region that acquired its lease is canceled | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `NoStepAfterCancel` | After the token of a region is canceled, no new primitive or composition step starts in that region or its descendants | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `NoCancelLivelock` | For each withdrawal request, each node is canceled at most once before that withdrawal finishes | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `CaughtFailureIsolated` | A caught region failure does not cancel the parent token; a fallback in the parent can commit. A failure of the fallback step itself may cancel the parent token | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `CleanupBeforeNextSetup` | A setup that enters the queue after a disposal mutation starts only after that disposal's rollback and release attempts finish; a setup of another scope MAY run while a disposal waits for holds outside the queue | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `AcquireOnlyOnUse`, `SingleFlight`, `AtMostOneSuccess` | A memoized resource is acquired only after a get, with at most one acquisition in flight and one success | [R-UC-RT-LC-007](../../di/lifecycle/requirements.md#r-uc-rt-lc-007) |
+| `NoAcquireAfterRelease` | A released holder never starts an acquisition | [R-UC-RT-LC-007](../../di/lifecycle/requirements.md#r-uc-rt-lc-007) |
+| `NoCreationAfterRequest` (Lazy) | A holder whose owner disposal was requested never starts an acquisition | [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034) |
+| `NoActivationWhileRequested` (Reconcile) | No node of a scope whose disposal was requested commits an activation, also while a hold delays that disposal and publishers of an ancestor come and go | [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034) |
+| `HeldDisposalCompletes` (Cancellation, Reconcile) | A held disposal request finishes once its holds close, under fairness that includes the close | [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034) |
+| `ReleaseAfterRequest` (Lazy) | The release of a holder whose owner disposal was requested follows, under fairness that includes the request | [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034) |
+| `DependentFirst` (Lazy) | Left-composed dependencies are released only after the holder has no live or in-flight lease | [R-UC-RT-LC-003](../../di/lifecycle/requirements.md#r-uc-rt-lc-003), [R-UC-RT-LC-007](../../di/lifecycle/requirements.md#r-uc-rt-lc-007) |
+| `RecipientsExact` (Integration) | A late dispose failure of a canceled activation reaches the caller of that activation (`initialize`, or `Scope.errors` for an automatic activation or a withdrawal); dispose callers receive only the dispose failures of the disposal itself | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `NoLostDisposeFailure` (Integration) | Every release that ran and failed reaches one recipient | [R-UC-RT-LC-002](../../di/lifecycle/requirements.md#r-uc-rt-lc-002) |
+| `CallersAgree` | All callers of one disposal receive the same result | [R-UC-RT-LC-002](../../di/lifecycle/requirements.md#r-uc-rt-lc-002) |
+| `SharedResult`, `CallersAgreeD` (Disposal) | The callers of one disposal that waited for holds receive its result, and a waiting caller of a child receives the result of the disposal that released the child | [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034) |
+| `NoDisposalWhileHeld` | The disposal mutation of a scope does not start while a hold of the scope or of a descendant is open, unless a call ignored the holds. A deactivation that the withdrawal of a publisher of an ancestor causes is not part of that disposal and may run | [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034) |
+| `HeldDisposalProgress` | A requested disposal finishes its release attempts when every hold of its subtree closes or a call ignores the holds, under the assumption that one of the two comes | [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034) |
+| `DisposalAfterRollback` | A disposal mutation never overlaps the mutation of the activation that it canceled | [R-UC-RT-LC-003](../../di/lifecycle/requirements.md#r-uc-rt-lc-003), [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `NoReactivateBeforeWithdrawal` | A reader that a withdrawal canceled activates again only after the publisher's release and the end of the withdrawal | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
+| `DependentsFirst`, `ValuesAlive` (Teardown) | A node of a disposed scope starts its release only after every dependent outside its read cycle finished, so its release runs while the values it read are alive | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021), [R-UC-RT-LC-003](../../di/lifecycle/requirements.md#r-uc-rt-lc-003) |
+| `OneStepPerNode`, `EachStepOnce` (Teardown) | The dispose functions of one node without a `zipPar` run one at a time, and a released node finished as many as it registered. The model counts them and has no identity of a dispose function, so it checks neither their order nor that each one runs once; `ReverseAcquisition` of `Initialize.tla` and the Dart tests check the order | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021) |
+| `ReportOrder`, `CycleSchedule` (Teardown) | The dispose failures list the started calls in descending id, each with the nodes it released in release order, whatever order concurrent releases finished in; the Cycle graph releases 3, 2, 1, 4 and reports the dispose failures of 1 and 4 as 1, 4 | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021) |
+| `TeardownCompletes` (Teardown) | Every node releases under fairness, also with a read cycle | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021) |
+| `LeaseAccounted` (Lazy), `ReleaseCompletes` | A finished release attempted every acquired lease exactly once; a started release finishes under fairness | [R-UC-RT-LC-002](../../di/lifecycle/requirements.md#r-uc-rt-lc-002), [R-UC-RT-LC-007](../../di/lifecycle/requirements.md#r-uc-rt-lc-007) |
 
 Quiescence MUST be defined independently as an empty request queue, no in-flight
 work, and no enabled non-stuttering lifecycle action. Defining it as target
@@ -199,7 +205,7 @@ checks that decision from the mutation identity that a callback keeps.
 It models the holds as counts that close in any order and the disposal of the
 child as one step. A hold that closes inside a mutation, the zone that queues
 the waiting disposal, and the closing of `Lazy` holders at the request are
-outside it; [V-T-RT-LC-041](../../runtime/lifecycle/requirements.md#v-t-rt-lc-041) covers them. `Cancellation.tla` gives a held request its transaction id when its holds
+outside it; [V-T-RT-LC-041](../../di/lifecycle/requirements.md#v-t-rt-lc-041) covers them. `Cancellation.tla` gives a held request its transaction id when its holds
 close, so the queue order and `CleanupBeforeNextSetup` hold for the setups
 that enter the queue after it, and it reserves the ids of the waiting requests.
 `Reconcile.tla` takes a held request only between transactions and has no
@@ -241,7 +247,7 @@ other models.
 
 No model represents the wait of a mutation for the gate of the previous mutation,
 or the zone of a future. `Disposal.tla` and `Reentrancy.tla` take the queue as a
-FIFO. The zone assumption of the runtime has test evidence only ([V-T-RT-LC-030](../../runtime/lifecycle/requirements.md#v-t-rt-lc-030)).
+FIFO. The zone assumption of the runtime has test evidence only ([V-T-RT-LC-030](../../di/lifecycle/requirements.md#v-t-rt-lc-030)).
 
 A single configuration need not combine the whole product state space. Each
 report MUST disclose which dimensions were fixed and which were explored.
@@ -266,22 +272,22 @@ flowchart TD
 |---|---|---|
 | Initialize: let a lease that lands after closure join the node (`MutateAfterClose`), or stage after closure (`StageAfterClose`) | `ClosedActivation` | Internal guard (`_activating` checks the open episode); no public API reaches a closed activation, so no Dart bridge exists |
 | Initialize: drop a lease that lands after closure (`LateLeak`) | `LeaseAccounted` | model only |
-| Skip rechecking active targets after dormant publication | `StableTargets` | [V-T-RT-LC-004](../../runtime/lifecycle/requirements.md#v-t-rt-lc-004) (`regression_test.dart`) |
-| Treat optional reads as required | `OptionalEligibility` | [V-T-RT-LC-004](../../runtime/lifecycle/requirements.md#v-t-rt-lc-004) |
-| Omit a read from the committed view | `NoNeutralReload` or `StableTargets` | [V-T-RT-LC-004](../../runtime/lifecycle/requirements.md#v-t-rt-lc-004) |
-| Release publisher before its readers | `DependentFirst` | [V-T-RT-LC-003](../../runtime/lifecycle/requirements.md#v-t-rt-lc-003) |
-| Cancel the token only when the disposal mutation runs | `CancelPrompt` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
-| Start the setup of a held owner during the wait (`SetupWhileHeld`) | `NoSetupAfterCancel` | [V-T-RT-LC-041](../../runtime/lifecycle/requirements.md#v-t-rt-lc-041) (`dispose_hold_test.dart`) |
-| Commit an activation that settles after a disposal request | `NoCommitAfterCancel` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
-| Start queued setup for a disposed owner | `NoSetupAfterCancel` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
-| Cancel the token of only the withdrawn publisher's own episode | `CancelPropagatesToDependents` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
-| Roll back a composite stage before canceling the token of its region | `SignalBeforeInverse` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
-| Keep a withdrawal-canceled node eligible | `NoCancelLivelock` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
-| Cancel the parent token on a caught child failure | `CaughtFailureIsolated` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
-| Roll back the episode root before canceling its token | `SignalBeforeInverse` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
-| Skip the checkpoint between composition steps | `NoStepAfterCancel` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
-| Let the next setup overlap a canceled rollback | `CleanupBeforeNextSetup` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
-| Abandon an uncooperative lease on cancellation | `LeaseAccounted` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Skip rechecking active targets after dormant publication | `StableTargets` | [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004) (`regression_test.dart`) |
+| Treat optional reads as required | `OptionalEligibility` | [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004) |
+| Omit a read from the committed view | `NoNeutralReload` or `StableTargets` | [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004) |
+| Release publisher before its readers | `DependentFirst` | [V-T-RT-LC-003](../../di/lifecycle/requirements.md#v-t-rt-lc-003) |
+| Cancel the token only when the disposal mutation runs | `CancelPrompt` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
+| Start the setup of a held owner during the wait (`SetupWhileHeld`) | `NoSetupAfterCancel` | [V-T-RT-LC-041](../../di/lifecycle/requirements.md#v-t-rt-lc-041) (`dispose_hold_test.dart`) |
+| Commit an activation that settles after a disposal request | `NoCommitAfterCancel` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
+| Start queued setup for a disposed owner | `NoSetupAfterCancel` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Cancel the token of only the withdrawn publisher's own episode | `CancelPropagatesToDependents` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
+| Roll back a composite stage before canceling the token of its region | `SignalBeforeInverse` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`) |
+| Keep a withdrawal-canceled node eligible | `NoCancelLivelock` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Cancel the parent token on a caught child failure | `CaughtFailureIsolated` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Roll back the episode root before canceling its token | `SignalBeforeInverse` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Skip the checkpoint between composition steps | `NoStepAfterCancel` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Let the next setup overlap a canceled rollback | `CleanupBeforeNextSetup` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Abandon an uncooperative lease on cancellation | `LeaseAccounted` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
 | Reporting: only the first failed member's rollback failures are kept (`DropLater`) | `NoLostDisposeFailure` | `review_regression_test.dart` 4 |
 | Reporting: a dispose failure replaces the cause of a `Lazy` creation (`DisposeFailureReplacesCause`) | `CausePreserved` | `review_regression_test.dart` 2a |
 | Reporting: the dispose failures of a creation that settles after the owner's release began are dropped (`SwallowShutdown`) | `NoLostDisposeFailure` | `review_regression_test.dart` 2b |
@@ -291,54 +297,54 @@ flowchart TD
 | Reentrancy: the zone marks the runtime, so every callback is reentrant (`RuntimeIdentity`) | `FinishedMayMutate` | `review_regression_test.dart` 5 |
 | Reentrancy: no callback is reentrant, even in its own mutation (`NoCheck`) | `NoSelfWait` | `review_regression_test.dart` 3, 6 |
 | Reentrancy: a callback's mutation starts at once instead of queuing (`RunNow`) | `OneRunning` | model only |
-| Teardown: a node starts once its dependents have only started (`NoWait`) | `DependentsFirst` | [V-T-RT-LC-023](../../runtime/lifecycle/requirements.md#v-t-rt-lc-023) (`concurrent_teardown_test.dart`, a publisher waits for every dependent) |
-| Teardown: the cycle fallback begins a stuck node without the walk, such as a publisher that a live cycle reads (`AnyFallback`) | `DependentsFirst` | [V-T-RT-LC-023](../../runtime/lifecycle/requirements.md#v-t-rt-lc-023) (`teardown_scheduler_test.dart`, Cycle graph) |
-| Teardown: no cycle fallback (`NoFallback`) | `TeardownCompletes` under fairness | [V-T-RT-LC-023](../../runtime/lifecycle/requirements.md#v-t-rt-lc-023) (`teardown_scheduler_test.dart` times out without the fallback) |
-| Teardown: the dispose functions of one node overlap (`ParallelSteps`) | `OneStepPerNode` | [V-T-RT-LC-015](../../runtime/lifecycle/requirements.md#v-t-rt-lc-015) (`zip_test.dart`, a later release held on a gate); fuzz `StepSerial` ([V-T-VR-TEST-006](../test/requirements.md#v-t-vr-test-006)) |
-| Teardown: dispose failures in the order they occurred (`CompletionOrder`) | `ReportOrder` | [V-T-RT-LC-023](../../runtime/lifecycle/requirements.md#v-t-rt-lc-023) (the dispose failures follow node order) |
+| Teardown: a node starts once its dependents have only started (`NoWait`) | `DependentsFirst` | [V-T-RT-LC-023](../../di/lifecycle/requirements.md#v-t-rt-lc-023) (`concurrent_teardown_test.dart`, a publisher waits for every dependent) |
+| Teardown: the cycle fallback begins a stuck node without the walk, such as a publisher that a live cycle reads (`AnyFallback`) | `DependentsFirst` | [V-T-RT-LC-023](../../di/lifecycle/requirements.md#v-t-rt-lc-023) (`teardown_scheduler_test.dart`, Cycle graph) |
+| Teardown: no cycle fallback (`NoFallback`) | `TeardownCompletes` under fairness | [V-T-RT-LC-023](../../di/lifecycle/requirements.md#v-t-rt-lc-023) (`teardown_scheduler_test.dart` times out without the fallback) |
+| Teardown: the dispose functions of one node overlap (`ParallelSteps`) | `OneStepPerNode` | [V-T-RT-LC-015](../../di/lifecycle/requirements.md#v-t-rt-lc-015) (`zip_test.dart`, a later release held on a gate); fuzz `StepSerial` ([V-T-VR-TEST-006](../test/requirements.md#v-t-vr-test-006)) |
+| Teardown: dispose failures in the order they occurred (`CompletionOrder`) | `ReportOrder` | [V-T-RT-LC-023](../../di/lifecycle/requirements.md#v-t-rt-lc-023) (the dispose failures follow node order) |
 | Disposal: a repeated call completes before the cleanup ends (`CompleteEarly`) | `CompleteAfterCleanup` | `review_regression_test.dart` 1 |
 | Disposal: a call after the scope is marked disposed completes before the disposal's future (`DisposedShortcut`) | `NoopAfterEnd` | `review_regression_test.dart` 7 |
 | Disposal: a call from inside a mutation shares the disposal before the reentrancy check (`ShareFirst`) | `NoSelfWait`, and `DisposalCompletes` under fairness | `review_regression_test.dart` 6 |
 | Disposal: a rejected call marks its target first (`MarkFirst`) | `NoMarkWithoutDisposal` | `review_regression_test.dart` 3 |
 | Disposal: a request queues the disposal with a hold open (`NoWait`) | `NoDisposalWhileHeld` | `dispose_hold_test.dart`, the release log stays empty until the last hold closes |
 | Disposal: the disposal of the target leaves a waiting caller of its child (`LoseDescendant`) | `HeldDisposalProgress` under fairness | `dispose_hold_test.dart`, an ancestor that ignores the holds ends the wait of a descendant |
-| Reconcile: rebuild a node whose target is unchanged (`RebuildUnchanged`) | `NoNeutralReload` | [V-T-RT-LC-004](../../runtime/lifecycle/requirements.md#v-t-rt-lc-004) |
-| Reconcile: activate a node of a scope whose held disposal waits, when a publisher returns (`ActivateWhileHeld`) | `NoActivationWhileRequested` | [V-T-RT-LC-041](../../runtime/lifecycle/requirements.md#v-t-rt-lc-041) |
-| Reconcile: activate a disposed member again (`ResurrectRemoved`) | `NoResurrection` | [V-T-RT-LC-003](../../runtime/lifecycle/requirements.md#v-t-rt-lc-003) |
-| Reconcile: let `initialize` succeed with its own members stale at the pass bound (`UnsettledSucceeds`) | `UnsettledFailsInit` | [V-T-RT-LC-004](../../runtime/lifecycle/requirements.md#v-t-rt-lc-004) (`regression_test.dart`) |
-| Reconcile: keep a disposed contributor in the membership, so a strict reader waits for it (`CaptureMembership`) | `StableTargets` | [V-T-RT-LC-020](../../runtime/lifecycle/requirements.md#v-t-rt-lc-020) (`collection_test.dart`, a contributor disposed by itself) |
-| Reconcile: count a reader's own contribution in its membership (`OwnMember`) | `StableTargets` | [V-T-RT-LC-018](../../runtime/lifecycle/requirements.md#v-t-rt-lc-018) (`collection_test.dart`, a reused reader that contributes) |
-| Reconcile: count and resolve a contribution of a child scope (`ChildVisible`) | `VisibleBinding` | [V-T-RT-LC-018](../../runtime/lifecycle/requirements.md#v-t-rt-lc-018), [V-T-RT-LC-020](../../runtime/lifecycle/requirements.md#v-t-rt-lc-020) (`collection_test.dart`) |
+| Reconcile: rebuild a node whose target is unchanged (`RebuildUnchanged`) | `NoNeutralReload` | [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004) |
+| Reconcile: activate a node of a scope whose held disposal waits, when a publisher returns (`ActivateWhileHeld`) | `NoActivationWhileRequested` | [V-T-RT-LC-041](../../di/lifecycle/requirements.md#v-t-rt-lc-041) |
+| Reconcile: activate a disposed member again (`ResurrectRemoved`) | `NoResurrection` | [V-T-RT-LC-003](../../di/lifecycle/requirements.md#v-t-rt-lc-003) |
+| Reconcile: let `initialize` succeed with its own members stale at the pass bound (`UnsettledSucceeds`) | `UnsettledFailsInit` | [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004) (`regression_test.dart`) |
+| Reconcile: keep a disposed contributor in the membership, so a strict reader waits for it (`CaptureMembership`) | `StableTargets` | [V-T-RT-LC-020](../../di/lifecycle/requirements.md#v-t-rt-lc-020) (`collection_test.dart`, a contributor disposed by itself) |
+| Reconcile: count a reader's own contribution in its membership (`OwnMember`) | `StableTargets` | [V-T-RT-LC-018](../../di/lifecycle/requirements.md#v-t-rt-lc-018) (`collection_test.dart`, a reused reader that contributes) |
+| Reconcile: count and resolve a contribution of a child scope (`ChildVisible`) | `VisibleBinding` | [V-T-RT-LC-018](../../di/lifecycle/requirements.md#v-t-rt-lc-018), [V-T-RT-LC-020](../../di/lifecycle/requirements.md#v-t-rt-lc-020) (`collection_test.dart`) |
 | Initialize: skip the rebuild of a stale descendant node (`SkipRebuild`) | `ScopeOutcome` | model only |
 | Initialize: release the old leases of a rebuilt node again in the rollback (`ReleaseRebuilt`) | `ReleaseAtMostOnce` | model only |
 | Initialize: lose the dependency edge of a rebuilt node (`RebuildLosesEdge`) | `DependentFirst` | model only |
-| Integration: the late dispose failure joins the dispose result (`MisrouteLate`) | `RecipientsExact` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
-| Integration: the late dispose failure reaches no recipient (`DropLate`) | `NoLostDisposeFailure` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
-| Integration: a later dispose caller observes success (`SecondCallerOk`) | `CallersAgree` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
+| Integration: the late dispose failure joins the dispose result (`MisrouteLate`) | `RecipientsExact` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
+| Integration: the late dispose failure reaches no recipient (`DropLate`) | `NoLostDisposeFailure` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
+| Integration: a later dispose caller observes success (`SecondCallerOk`) | `CallersAgree` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
 | Integration: the disposal starts during the activation mutation (`OverlapDispose`) | `DisposalAfterRollback` | model only |
-| Integration: roll back at the cancellation, before the late acquisition settles (`RollbackAtSignal`) | `SettleBeforeRollback` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) |
-| Integration: the canceled reader activates while it awaits the withdrawal (`ReactivateEarly`) | `NoReactivateBeforeWithdrawal` | [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
+| Integration: roll back at the cancellation, before the late acquisition settles (`RollbackAtSignal`) | `SettleBeforeRollback` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) |
+| Integration: the canceled reader activates while it awaits the withdrawal (`ReactivateEarly`) | `NoReactivateBeforeWithdrawal` | [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008) (`cancellation_test.dart`, integration histories) |
 | Integration: the rollback waits for the disposal that waits for it (`RollbackAwaitsDispose`) | `IntegrationCompletes` under fairness | model only |
-| Initialize: start rollback before an in-flight sibling settles (`EarlyRollback`) | `SettleBeforeRollback` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: publish a binding before the activation completes (`PublishEarly`) | `AtomicPublication` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: release leases in acquisition order (`AcqOrder`) | `ReverseAcquisition` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: start a member before its publisher settles (`EarlyStart`) | `PublishersFirst` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: start a member after a failure (`StartAfterFailure`) | `NoStartAfterFailure` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: roll back a publisher before its dependents (`SkipDependents`) | `DependentFirst` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: roll back a publisher before its dependents, with a woken descendant (`SkipDependentsWake`) | `WokenDormantAfterRollback` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: release a failed member's leases again in rollback (`DoubleRelease`) | `ReleaseAtMostOnce` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: drop a lease on failure (`DropLease`) | `LeaseAccounted` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: roll back in declaration order (`DeclOrder`) | `ReverseDeclaration` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Initialize: rethrow the first failure in time (`RethrowEarliest`) | `RethrowFirstDeclared` | [V-T-RT-LC-009](../../runtime/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../runtime/lifecycle/requirements.md#v-t-rt-lc-014) |
-| Lazy: acquire during activation (`EagerAcquire`) | `AcquireOnlyOnUse` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
-| Lazy: reacquire after success (`NoMemo`) | `AtMostOneSuccess` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
-| Lazy: concurrent first forces each acquire (`NoSingleFlight`) | `SingleFlight` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
-| Lazy: acquire after the request of the owner disposal (`ForceAfterRequest`) | `NoCreationAfterRequest` | [V-T-RT-LC-041](../../runtime/lifecycle/requirements.md#v-t-rt-lc-041) |
-| Lazy: acquire after release (`AcquireAfterRelease`) | `NoAcquireAfterRelease` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
-| Lazy: late acquisition also releases itself (`SelfRelease`) | `ReleaseAtMostOnce` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
-| Lazy: release forgets an acquired lease (`DropLease`) | `LeaseAccounted` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
-| Lazy: release does not await in-flight work (`NoSettleWait`) | `DependentFirst` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
-| Lazy: release waits for callers to stop observing (`WaitForCallers`) | `ReleaseCompletes` | [V-T-RT-LC-007](../../runtime/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Initialize: start rollback before an in-flight sibling settles (`EarlyRollback`) | `SettleBeforeRollback` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: publish a binding before the activation completes (`PublishEarly`) | `AtomicPublication` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: release leases in acquisition order (`AcqOrder`) | `ReverseAcquisition` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: start a member before its publisher settles (`EarlyStart`) | `PublishersFirst` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: start a member after a failure (`StartAfterFailure`) | `NoStartAfterFailure` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: roll back a publisher before its dependents (`SkipDependents`) | `DependentFirst` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: roll back a publisher before its dependents, with a woken descendant (`SkipDependentsWake`) | `WokenDormantAfterRollback` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: release a failed member's leases again in rollback (`DoubleRelease`) | `ReleaseAtMostOnce` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: drop a lease on failure (`DropLease`) | `LeaseAccounted` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: roll back in declaration order (`DeclOrder`) | `ReverseDeclaration` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Initialize: rethrow the first failure in time (`RethrowEarliest`) | `RethrowFirstDeclared` | [V-T-RT-LC-009](../../di/lifecycle/requirements.md#v-t-rt-lc-009), [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) |
+| Lazy: acquire during activation (`EagerAcquire`) | `AcquireOnlyOnUse` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Lazy: reacquire after success (`NoMemo`) | `AtMostOneSuccess` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Lazy: concurrent first forces each acquire (`NoSingleFlight`) | `SingleFlight` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Lazy: acquire after the request of the owner disposal (`ForceAfterRequest`) | `NoCreationAfterRequest` | [V-T-RT-LC-041](../../di/lifecycle/requirements.md#v-t-rt-lc-041) |
+| Lazy: acquire after release (`AcquireAfterRelease`) | `NoAcquireAfterRelease` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Lazy: late acquisition also releases itself (`SelfRelease`) | `ReleaseAtMostOnce` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Lazy: release forgets an acquired lease (`DropLease`) | `LeaseAccounted` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Lazy: release does not await in-flight work (`NoSettleWait`) | `DependentFirst` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
+| Lazy: release waits for callers to stop observing (`WaitForCallers`) | `ReleaseCompletes` | [V-T-RT-LC-007](../../di/lifecycle/requirements.md#v-t-rt-lc-007) |
 
 The [traceability chain](../test/spec.md#traceability-chain) of the test
 topic links each check of the random lifecycle histories to its requirement,
@@ -374,6 +380,10 @@ distinguishes property violations from evaluation/tool failures.
 | `verification/tla/teardown/Teardown.tla`, `*.cfg`, `scenarios.json` | present | Concurrent teardown of a disposed scope along the reverse of its committed reads: readiness, the cycle fallback, LIFO dispose functions per node, and the order of the reported dispose failures |
 | `verification/tla/disposal/Disposal.tla`, `*.cfg`, `scenarios.json` | present | Host callers of `dispose()` and callers of `dispose()` inside a mutation: the disposed mark, the completion of the shared future, and each caller's result, including a failed cleanup; an early completion; a reentrant call that shares or marks before its check |
 | `verification/tla/cancellation/Cancellation.tla`, `*.cfg`, `scenarios.json` | present | Disposal request, episode token, cooperative and uncooperative acquisitions, tree of tokens with failure regions, `awaitingWithdrawal`, withdrawal propagation to in-flight dependents, checkpoints between steps, rollback without commit, and the next queued setup |
+| `verification/tla/listenable/Listenable.tla`, `*.cfg`, `scenarios.json` | present | Signal/listenable two-phase push-pull scheduler, rank ordering, `0->1` / `1->0` attach-detach, mid-flush pulls, next-wave promotion, and batch abort cleanup |
+| `verification/tla/obligation/Obligation.tla`, `*.cfg`, `scenarios.json` | present | `fp_temporal` `TemporalMonitor` liveness obligation, `withinSteps`, `Timer`, `allowDispose`, and `checkQuiescence` model with `Fault` switches |
+| `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`, `*.cfg`, `scenarios.json` | present | `fp_temporal_flutter` `TemporalWidgetObserver` and `TemporalAsyncZone` mount, `build`/`postFrame`, `didUpdateWidget`, timer settle/cancel, and `detach` model with `Fault` switches |
+| `verification/tla/differential/Differential.tla`, `*.cfg`, `scenarios.json` | present | Shared safety, stuttering, `WF`, and `SF` reference scenarios paired with `verification/test/tlc_differential_test.dart` |
 | `verification/toolchain.lock.json` | present | TLC 1.7.4 source URL and SHA-256, minimum Java; no floating latest download |
 | `verification/check.dart` | present | Verifies the pinned jar, runs named scenarios, classifies pass/violation/incomplete, writes evidence; nonzero on incomplete or unexpected outcome |
 | `verification/evidence.dart` | present | Pure evidence rules: log classification, configuration sections, scenario status, and report completeness, which `check.dart` applies to its own report before it writes it |
@@ -435,7 +445,7 @@ initial lifecycle model or current package tests.
 - **Target:** retained counterexample cases
 - **Files:** `packages/fp_di/test/regression_test.dart`, `packages/fp_di/test/cancellation_test.dart`
 - **Fixtures:** Translate retained cases using controlled completions and release counters.
-- **Pass:** Exact domain assertions from [V-T-RT-LC-002](../../runtime/lifecycle/requirements.md#v-t-rt-lc-002), [V-T-RT-LC-003](../../runtime/lifecycle/requirements.md#v-t-rt-lc-003), [V-T-RT-LC-004](../../runtime/lifecycle/requirements.md#v-t-rt-lc-004), and [V-T-RT-LC-008](../../runtime/lifecycle/requirements.md#v-t-rt-lc-008). `regression_test.dart` bridges the `SkipRecheck` counterexample of `Reconcile.tla`; `cancellation_test.dart` bridges the owner-disposal (`NoSignal`, `CommitAfterCancel`, `SetupAfterCancel`, `SkipCheckpoint`, `OverlapSetup`, `AbandonUncoop`), withdrawal (`OnlyOwnEpisode`, `KeepEligible`), and failure-region (`RootRollbackFirst`, `CaughtLeaksParent`) counterexamples of `Cancellation.tla`.
+- **Pass:** Exact domain assertions from [V-T-RT-LC-002](../../di/lifecycle/requirements.md#v-t-rt-lc-002), [V-T-RT-LC-003](../../di/lifecycle/requirements.md#v-t-rt-lc-003), [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004), and [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008). `regression_test.dart` bridges the `SkipRecheck` counterexample of `Reconcile.tla`; `cancellation_test.dart` bridges the owner-disposal (`NoSignal`, `CommitAfterCancel`, `SetupAfterCancel`, `SkipCheckpoint`, `OverlapSetup`, `AbandonUncoop`), withdrawal (`OnlyOwnEpisode`, `KeepEligible`), and failure-region (`RootRollbackFirst`, `CaughtLeaksParent`) counterexamples of `Cancellation.tla`.
 - **Evidence:** present
 
 ### <a id="v-t-vr-form-004"></a>V-T-VR-FORM-004 — `[test]` Evidence harness
@@ -445,6 +455,42 @@ initial lifecycle model or current package tests.
 - **Files:** `verification/test/evidence_test.dart`
 - **Fixtures:** Synthetic TLC logs (completed, invariant and temporal violations, parse error, timeout, empty) and reports (complete, missing field, interrupted scenario, negative control that passes, status that disagrees with the outcomes, missing state counts, empty, failed).
 - **Pass:** Only complete valid expected outcomes count as passed: `reportProblems` is empty only for the complete report, and the runner marks a run failed when its own report has problems.
+- **Evidence:** present
+
+### <a id="v-t-vr-fm-001"></a>V-T-VR-FM-001 — `[test]` Evidence classifier and report completeness unit tests
+
+- **Layer:** unit (Dart VM)
+- **Target:** `verification/evidence.dart`
+- **Files:** `verification/test/evidence_test.dart`
+- **Fixtures:** synthetic TLC logs (pass, invariant, temporal lasso, cut trace, Java error, parse error) and report maps
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test` exits 0 with all evidence classification tests passing.
+- **Evidence:** present
+
+### <a id="v-t-vr-fm-002"></a>V-T-VR-FM-002 — `[test]` `Obligation.tla` conforming, progress, and negative controls
+
+- **Layer:** formal (TLC 1.7.4)
+- **Target:** `verification/tla/obligation/Obligation.tla`
+- **Files:** `verification/tla/obligation/scenarios.json`, `verification/check.dart`, [`packages/fp_temporal/lib/src/runtime/temporal_monitor.dart`](../../../packages/fp_temporal/lib/src/runtime/temporal_monitor.dart)
+- **Fixtures:** `ObligationConforming`, `ObligationProgress`, and three `ObligationNeg*` configurations
+- **Pass:** `dart run verification/check.dart --scenario ObligationConforming ...` exits 0 with every positive scenario passing and every negative control triggering its named violation.
+- **Evidence:** present
+
+### <a id="v-t-vr-fm-003"></a>V-T-VR-FM-003 — `[test]` `AdapterLifecycle.tla` conforming, progress, and negative controls
+
+- **Layer:** formal (TLC 1.7.4)
+- **Target:** `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`
+- **Files:** `verification/tla/adapter_lifecycle/scenarios.json`, `verification/check.dart`, [`packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart), [`packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart`](../../../packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart)
+- **Fixtures:** `AdapterConforming`, `AdapterProgress`, and three `AdapterNeg*` configurations
+- **Pass:** `dart run verification/check.dart` passes all `Adapter*` scenarios with complete evidence and zero incomplete runs.
+- **Evidence:** present
+
+### <a id="v-t-vr-fm-004"></a>V-T-VR-FM-004 — `[test]` TLC vs. Dart `ModelChecker` differential verification
+
+- **Layer:** integration (Dart VM + TLC 1.7.4)
+- **Target:** `ModelChecker` vs. `verification/tla/differential/Differential.tla`
+- **Files:** `verification/test/tlc_differential_test.dart`, `verification/tla/differential/scenarios.json`
+- **Fixtures:** shared `BoundedCounter`, `RequestLifecycle`, `StrongVsWeakFairness`, and `RetrySelfLoop` models
+- **Pass:** `dart run verification/check.dart` passes all `Diff*` scenarios and `dart run agents/scripts/test_core.dart verification/test` confirms 100% verdict agreement between TLC and `ModelChecker`.
 - **Evidence:** present
 
 The documentation validator checks this topic's shape and references only. It

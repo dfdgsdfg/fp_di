@@ -1,4 +1,4 @@
-// The DevTools inspector of the core package (specs/tooling/devtools).
+// The DevTools inspector of the core package (specs/di/devtools).
 // V-T-TL-DT-001 covers the registration in a debug build only,
 // V-T-TL-DT-002 the query answers, V-T-TL-DT-003 the events, and
 // V-T-TL-DT-004 the values on request.

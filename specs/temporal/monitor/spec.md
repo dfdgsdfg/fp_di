@@ -1,0 +1,142 @@
+---
+type: spec
+title: "Runtime Temporal Monitor Spec"
+description: "Design of TemporalSnapshot, PastEvaluator, TemporalMonitor obligation state machine, TraceRingBuffer, and TemporalTestZone."
+tags: [runtime, monitor, ptltl, liveness]
+---
+
+# Runtime Temporal Monitor Spec
+
+[Requirements](requirements.md) · [Decisions](log.md)
+
+## Overview
+
+The runtime monitor evaluates Quint-style temporal properties online against a
+unified 6+2 channel `TemporalSnapshot` timeline. Propositional and past-time
+LTL operators execute in $O(1)$ memory via `PastEvaluator`, while liveness
+properties (`LeadsTo`, `Eventually`) run an explicit obligation state machine
+bounded by step count, Zone-aware `Timer`, `dispose`, and quiescence.
+
+## Building Blocks
+
+- Formula AST and builders:
+  [`packages/fp_temporal/lib/src/formula/temporal_expr.dart`](../../../packages/fp_temporal/lib/src/formula/temporal_expr.dart),
+  [`packages/fp_temporal/lib/src/formula/temporal_property.dart`](../../../packages/fp_temporal/lib/src/formula/temporal_property.dart)
+- Unified snapshot and counterexample buffer:
+  [`packages/fp_temporal/lib/src/trace/temporal_snapshot.dart`](../../../packages/fp_temporal/lib/src/trace/temporal_snapshot.dart),
+  [`packages/fp_temporal/lib/src/trace/trace_buffer.dart`](../../../packages/fp_temporal/lib/src/trace/trace_buffer.dart)
+- Online evaluator, monitor, and zone session:
+  [`packages/fp_temporal/lib/src/runtime/past_evaluator.dart`](../../../packages/fp_temporal/lib/src/runtime/past_evaluator.dart),
+  [`packages/fp_temporal/lib/src/runtime/temporal_monitor.dart`](../../../packages/fp_temporal/lib/src/runtime/temporal_monitor.dart),
+  [`packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart`](../../../packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart)
+
+## Runtime Behavior
+
+### Unified 6+2 Channel Snapshot Semantics
+
+Every call to a `TemporalSink` method constructs an immutable
+`TemporalSnapshot<S, N, E, ExtE, ExtN>` with:
+
+- Persistent channels carried forward across steps: `state`, `hasState`,
+  `status`, `disposed`, `widget`, `asyncEnv`.
+- Transient channels populated only on the emitting step: `prevState`, `event`,
+  `notification`, `externalEvent`, `externalNotification`, `failure`.
+- Bounded history: `TraceRingBuffer` retains the last `maxTraceHistory`
+  snapshots (default 64) in $O(1)$ per step for `TemporalViolation` formatting.
+
+### Online Past-Time LTL Evaluation (`PastEvaluator`)
+
+Each past-time operator maintains one boolean bit updated per step:
+
+| Operator | State update at step `i` | Initial value before step 0 |
+|---|---|---|
+| `once(P)` | `seen[i] = P[i] \|\| seen[i-1]` | `false` |
+| `historically(P)` | `all[i] = P[i] && all[i-1]` | `true` |
+| `previously(P)` | `out[i] = prev[i-1]; prev[i] = P[i]` | `false` |
+| `since(P, Q)` | `hold[i] = Q[i] \|\| (P[i] && hold[i-1])` | `false` |
+
+Short-circuit policy in `_AndEval`, `_OrEval`, `_ImpliesEval`, and
+`_AlwaysCompiled`:
+
+- If the right-hand expression has `hasPastOperators == true`, the evaluator
+  **MUST** call `step(snapshot)` on both branches on every step so nested past
+  bits never drift.
+- If the right-hand expression has `hasPastOperators == false`, the evaluator
+  **MUST** short-circuit when the left-hand value or `when` guard decides the
+  result, preserving Dart null- and type-narrowing idioms.
+
+### Liveness Obligation Lifecycle (`LeadsTo` & `Eventually`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Idle: trigger && target (resolved immediately)
+    Idle --> Pending: trigger && !target [open obligation, start optional Timer]
+    Pending --> Idle: target becomes true [cancel Timer, resolution++]
+    Pending --> Violated: elapsedSteps > withinSteps
+    Pending --> Violated: Timer(within) fires
+    Pending --> Violated: checkQuiescence()
+    Pending --> Idle: onDispose() && allowDispose == true [cancel Timer]
+    Pending --> Violated: onDispose() && allowDispose == false [cancel Timer]
+    Violated --> [*]
+```
+
+### Violation Delivery & `TemporalTestZone`
+
+```mermaid
+sequenceDiagram
+    participant VM as Monitored VM
+    participant Mon as TemporalMonitor
+    participant Zone as TemporalTestZone
+    participant Caller as Test / App
+
+    VM->>Mon: record step (onEvent / onStateChange / ...)
+    Mon->>Mon: push snapshot to TraceRingBuffer
+    Mon->>Mon: evaluate compiled properties & update coverage
+    alt Violation detected
+        Mon->>Zone: check TemporalTestZone.current
+        alt Inside capture zone (throwOnViolation=false)
+            Zone->>Zone: append TemporalViolation to session.violations
+        else Outside capture zone (or throwOnViolation=true)
+            Mon-->>Caller: throw TemporalViolation (AssertionError)
+        end
+    end
+```
+
+## Verification
+
+### <a id="v-t-rt-mn-001"></a>V-T-RT-MN-001 — `[test]` Safety, transition, and ptLTL online evaluation
+
+- **Layer:** unit
+- **Target:** `TemporalMonitor`, `PastEvaluator`, `TraceRingBuffer`, `TemporalViolation`
+- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart)
+- **Fixtures:** inline `TemporalMonitor<int, String, String, String, String>` traces
+- **Pass:** Valid traces with `always`, `transition`, `once`, `historically`, `previously`, and `since` record zero violations; violating traces emit `TemporalViolation` containing monitor name, property name, and `violated here` marker.
+- **Evidence:** present
+
+### <a id="v-t-rt-mn-002"></a>V-T-RT-MN-002 — `[test]` Past-aware eager evaluation vs. propositional short-circuiting
+
+- **Layer:** unit
+- **Target:** `PastEvaluator` (`_ImpliesEval`), `_AlwaysCompiled` (`when` guard)
+- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart), [`examples/membership_episode_example/test/membership_episode_verification_test.dart`](../../../examples/membership_episode_example/test/membership_episode_verification_test.dart)
+- **Fixtures:** `ShortCircuitTest` (`finish => once(start)`) and `mediaMediationSpec` (`when: extNotif is PlayMediaExtNotif`)
+- **Pass:** `once(start)` evaluates true after an earlier `start` step where `finish` was false; `when`-guarded type casts never throw when the guard is false.
+- **Evidence:** present
+
+### <a id="v-t-rt-mn-003"></a>V-T-RT-MN-003 — `[test]` Bounded and disposal liveness obligation boundaries
+
+- **Layer:** unit + widget
+- **Target:** `_LeadsToCompiled`, `_EventuallyCompiled`, `onDispose`, `Timer` cleanup
+- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart), [`packages/fp_temporal_flutter/test/temporal_flutter_widget_test.dart`](../../../packages/fp_temporal_flutter/test/temporal_flutter_widget_test.dart)
+- **Fixtures:** `StepsVM`, `DisposeLivenessVM`, `TimeoutVM`, `_CounterWidgetVM`
+- **Pass:** `withinSteps=2`, `within=20ms`, `FakeAsync` 6s pump, and `allowDispose=false` each report the expected `TemporalViolation`, while `allowDispose=true` clears without error or dangling timers.
+- **Evidence:** present
+
+### <a id="v-t-rt-mn-004"></a>V-T-RT-MN-004 — `[test]` Zone-based capture and coverage aggregation
+
+- **Layer:** unit
+- **Target:** `TemporalTestZone.capture`, `TemporalTestZone.runManaged`, `TemporalPropertyCoverage`
+- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart), [`packages/fp_temporal/test/pbt_shrinking_test.dart`](../../../packages/fp_temporal/test/pbt_shrinking_test.dart)
+- **Fixtures:** captured monitor sessions and PBT trials
+- **Pass:** Violations are captured without crashing; `aggregateCoverage()` sums `evaluations`, `triggers`, `resolutions`, and `violations` across all monitors created in the zone.
+- **Evidence:** present

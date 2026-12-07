@@ -7,7 +7,7 @@ The DevTools extension app of `fp_di`. It is a Flutter web app that DevTools
 loads in its `fp_di` tab. The app reads a running app through the inspector of
 the core package and changes nothing. The package is not published.
 
-Contract: [DevTools extension](../../specs/tooling/devtools/spec.md).
+Contract: [DevTools extension](../../specs/di/devtools/spec.md).
 
 ## Build and check
 

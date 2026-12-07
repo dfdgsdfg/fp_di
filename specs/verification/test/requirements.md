@@ -1,14 +1,15 @@
 ---
 type: requirement
 title: "Verification Test Strategy Requirements"
-description: "Observable test policy and evidence boundaries for the Dart runtime and Flutter adapter."
-tags: [verification, testing, dart, flutter]
+description: "Workspace-wide observable test policy, property-based testing, fuzz manifests, and benchmark evidence boundaries."
+tags: [verification, testing, pbt, benchmark, dart, flutter]
 id_prefix: "VR-TEST"
+legacy_id_prefixes: [VR-QL]
 ---
 
 # Verification Test Strategy Requirements
 
-[Test design](spec.md) · [Runtime lifecycle requirements](../../runtime/lifecycle/requirements.md) · [Lifecycle specification](../../runtime/lifecycle/spec.md)
+[Test design](spec.md) · [Runtime lifecycle requirements](../../di/lifecycle/requirements.md) · [Lifecycle specification](../../di/lifecycle/spec.md)
 
 ## Problem Statement
 
@@ -39,6 +40,8 @@ more of these orders and keep each failure reproducible.
 - Random histories that mix callbacks on gates with callbacks that settle synchronously or in a microtask, optional and collection reads, a tree of scopes with shadowed keys, calls into the runtime from callbacks, listeners, and the `errors` stream, and the cause of a lookup without a value.
 - Persistent fuzz run manifests, source provenance, coverage counts, and failure reports.
 - Persistent benchmark manifests, source provenance, operation timings, and sample statistics.
+- Seeded randomized meta-PBT law tests for `fp_temporal` internals (`packages/fp_temporal/test/meta_laws_test.dart`): `PastEvaluator` denotational equivalence, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness graph laws, and DDMin 1-minimality.
+- Reproducible `fp_temporal` performance and AOT zero-cost benchmark suite (`benchmark/temporal_benchmark.dart`) and smoke verification (`packages/fp_temporal/test/benchmark_smoke_test.dart`).
 
 ## Out of Scope
 
@@ -56,6 +59,8 @@ more of these orders and keep each failure reproducible.
 - <a id="r-us-vr-test-001"></a>**R-US-VR-TEST-001** — As a runtime maintainer, I want lifecycle tests to control asynchronous completion explicitly, so that failures identify a reproducible ordering or ownership violation.
 - <a id="r-us-vr-test-002"></a>**R-US-VR-TEST-002** — As an application author, I want core and Flutter checks to run at their package boundaries, so that adapter regressions and runtime regressions are distinguished.
 - <a id="r-us-vr-test-003"></a>**R-US-VR-TEST-003** — As a reviewer of formal or lifecycle evidence, I want each result to state its fixture bounds and known gaps, so that a passing test is not mistaken for full conformance.
+- <a id="r-us-vr-ql-001"></a>**R-US-VR-QL-001** — As an `fp_temporal` maintainer, I want randomized meta-PBT law tests proving our evaluator, algebra, model checker, and shrinker hold over hundreds of generated ASTs, specs, and graphs, so that corner-case regressions fail immediately.
+- <a id="r-us-vr-ql-002"></a>**R-US-VR-QL-002** — As a Flutter architect evaluating adoption in production apps, I want reproducible quantitative benchmarks for debug monitor overhead, release AOT binary delta, model-checker scaling, and PBT throughput, so that frame-budget and CI-time safety are verified.
 
 ## Use Cases
 
@@ -94,7 +99,7 @@ more of these orders and keep each failure reproducible.
 - <a id="r-uc-vr-test-005"></a>**R-UC-VR-TEST-005** — Confirm that a check of the random histories detects its defect
   - Actor: test harness
   - Trigger: a run of the core suite
-  - Preconditions: Dart assertions are enabled. The runtime has a test-only deliberate defect for the check, read only inside an `assert` ([R-UC-RT-LC-024](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-024)).
+  - Preconditions: Dart assertions are enabled. The runtime has a test-only deliberate defect for the check, read only inside an `assert` ([R-UC-RT-LC-024](../../di/lifecycle/requirements.md#r-uc-rt-lc-024)).
   - Main flow: The harness MUST set one deliberate defect, run the random histories with a fixed seed and small bounds, and expect a violation of the named check. A fixed history MAY replace the random histories when it reproduces a formal counterexample. One test MUST set the defect, run the histories, decide detection, and reset the defect, so test order and test selection cannot separate them. When the defect is also a self-check fault, the harness MUST mute the self-checks, so the check of the histories meets the defect and not the self-check.
   - Alternative flows: A run that reports no violation of the named check MUST fail and name the defect, the seed, and the checks that reported instead. A check without a reachable defect MUST be listed as without automatic evidence.
   - Postcondition: The harness resets every defect, fault, and mute after each control, so no other test sees them.
@@ -115,6 +120,30 @@ more of these orders and keep each failure reproducible.
   - Alternative flows: A failed sample MUST retain its logs and partial observations. A missing sample or metric MUST NOT become a zero measurement. Failed, incomplete, or source-inconsistent execution MUST NOT produce passed benchmark evidence. An interrupted invocation MUST retain its initial manifest without a passed result.
   - Postcondition: Later invocations preserve earlier evidence. Benchmark statistics describe the recorded environment and workloads; they do not establish a production latency target.
 
+- <a id="r-uc-vr-ql-001"></a>**R-UC-VR-QL-001** — Verify `PastEvaluator` against denotational ptLTL semantics
+  - Actor: automated test suite
+  - Trigger: running `packages/fp_temporal/test/meta_laws_test.dart`
+  - Preconditions: Seeded random generator of `TemporalExpr` ASTs (`const`, `atom`, `not`, `and`, `or`, `implies`, `iff`, `once`, `historically`, `previously`, `since`) and boolean traces
+  - Main flow: For at least 200 randomly generated nested formulas and traces, the online $O(1)$ `PastEvaluator` output at every index `i` **MUST** equal an independent offline denotational reference function over `trace[0..i]`. Calling `reset()` **MUST** restore exact equivalence on a fresh trace.
+  - Alternative flows: Purely propositional implications with guarded throwing predicates on the right branch **MUST** remain short-circuited without throwing.
+  - Postcondition: Online ptLTL evaluation is verified equivalent to mathematical ptLTL semantics across nested formulas.
+
+- <a id="r-uc-vr-ql-002"></a>**R-UC-VR-QL-002** — Verify `TemporalSpec` algebra, `ModelChecker` graph laws, and DDMin 1-minimality
+  - Actor: automated test suite
+  - Trigger: running `packages/fp_temporal/test/meta_laws_test.dart`
+  - Preconditions: Seeded random generators for `TemporalSpec` lists, finite directed graphs, and failing PBT step sequences
+  - Main flow: Randomized `TemporalSpec` checks **MUST** verify monoid identity, associativity, `without`/`where` order preservation, and `overriddenBy` replacement invariants. Randomized graph checks **MUST** verify that `ModelChecker` safety counterexamples match exact shortest-path length and that adding `WF`/`SF` fairness monotonically preserves or expands passing liveness verdicts (`none => WF => SF`), with every returned Lasso containing valid transitions in the model. Randomized shrinker checks **MUST** verify subsequence preservation, target-property reproduction, and 1-minimality.
+  - Alternative flows: Graphs with zero violations pass cleanly without false positives.
+  - Postcondition: Core algebraic and graph-theoretic invariants hold over randomized inputs.
+
+- <a id="r-uc-vr-ql-003"></a>**R-UC-VR-QL-003** — Run reproducible performance and AOT zero-cost benchmarks
+  - Actor: developer or maintainer
+  - Trigger: executing `dart run benchmark/temporal_benchmark.dart [--quick] [--json]`
+  - Preconditions: Resolved workspace (`flutter pub get`)
+  - Main flow: The benchmark **MUST** measure and report structured metrics (human-readable table and `--json` output) for: (1) debug `TemporalMonitor` + `TemporalRegistry` µs/step and ops/sec across safety, ptLTL, and `LeadsTo` properties, (2) release AOT (`dart compile exe`) binary byte delta and step throughput comparing a plain baseline VM against a `TemporalHostMixin` VM, (3) `ModelChecker` BFS + Tarjan SCC latency across 1K, 10K, and 50K states (or reduced bounds in `--quick`), and (4) `temporalPropertyTest` steps/sec throughput.
+  - Alternative flows: `--quick` executes fast scaled iterations suitable for automated smoke testing in under 15 seconds.
+  - Postcondition: Quantitative performance and release zero-cost numbers are reproducible on demand.
+
 ## Verification
 
 - <a id="v-t-vr-test-001"></a>**V-T-VR-TEST-001** `[test]` Given a core runtime lifecycle scenario, when its package test runs with a fresh context and explicit event assertions, then activation failure, rollback, teardown, and publisher withdrawal outcomes are asserted without timing-based ordering checks. Covers: R-US-VR-TEST-001, R-UC-VR-TEST-001.
@@ -127,14 +156,17 @@ more of these orders and keep each failure reproducible.
 - <a id="v-t-vr-test-008"></a>**V-T-VR-TEST-008** `[test]` Given successful, failed, skipped, and truncated fuzz event logs, when the evidence recorder completes, then only a complete successful execution receives a passed manifest. Separate invocations retain distinct directories. A source edit changes the recorded source identity. An actual fuzz invocation retains its configuration, coverage, and test results under `output/`. Covers: R-US-VR-TEST-003, R-UC-VR-TEST-006.
 - <a id="v-t-vr-test-009"></a>**V-T-VR-TEST-009** `[test]` Given complete benchmark samples and failed, skipped, malformed, or missing observations, when the benchmark recorder completes, then only complete consistent execution receives passed evidence. Each expected metric retains its original values and correct median, minimum, and maximum. Missing or duplicate metrics prevent complete results. An actual invocation retains its manifest, source identity, logs, and measured samples under `output/`. Covers: R-US-VR-TEST-003, R-UC-VR-TEST-007.
 - <a id="v-l-vr-test-001"></a>**V-L-VR-TEST-001** `[lint]` Given the workspace and the configured Dart/Flutter SDK, when static analysis runs, then the relevant package analysis completes without analyzer diagnostics. Covers: R-US-VR-TEST-002, R-UC-VR-TEST-003.
+- <a id="v-t-vr-ql-001"></a>**V-T-VR-QL-001** `[test]` Given 200+ randomly generated nested `TemporalExpr` ASTs and boolean traces, when evaluated by `PastEvaluator` and an independent denotational offline reference, then outputs match at every step and after `reset()`. Covers: R-US-VR-QL-001, R-UC-VR-QL-001.
+- <a id="v-t-vr-ql-002"></a>**V-T-VR-QL-002** `[test]` Given randomly generated `TemporalSpec` values, finite directed graphs, and failing PBT histories, when meta-law tests run, then monoid/edit laws, shortest-BFS length, `none => WF => SF` monotonicity, valid Lasso transitions, and DDMin 1-minimality all hold. Covers: R-US-VR-QL-001, R-UC-VR-QL-002.
+- <a id="v-t-vr-ql-003"></a>**V-T-VR-QL-003** `[test]` Given `benchmark/temporal_benchmark.dart --quick --json`, when executed in the benchmark smoke test, then it exits 0 and emits valid JSON containing non-zero metrics for debug monitor latency, release AOT binary comparison, `ModelChecker` scaling, and PBT throughput. Covers: R-US-VR-QL-002, R-UC-VR-QL-003.
 
 The exact runtime behavior represented by these tests remains owned by the
-[canonical lifecycle verification criteria](../../runtime/lifecycle/requirements.md).
+[canonical lifecycle verification criteria](../../di/lifecycle/requirements.md).
 This topic's `V-*` IDs describe test method and evidence quality; they do not
 replace or restate any `RT-LC` ID.
 
 ## References
 
-- [Canonical lifecycle requirements](../../runtime/lifecycle/requirements.md), including the `RT-LC` acceptance and verification IDs.
-- [Canonical lifecycle design and evidence boundary](../../runtime/lifecycle/spec.md).
+- [Canonical lifecycle requirements](../../di/lifecycle/requirements.md), including the `RT-LC` acceptance and verification IDs.
+- [Canonical lifecycle design and evidence boundary](../../di/lifecycle/spec.md).
 - [Lifecycle verification workflow](../../../agents/rules/verification.rules.md).

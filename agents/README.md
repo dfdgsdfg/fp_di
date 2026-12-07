@@ -2,7 +2,7 @@
 
 [AGENTS.md](../AGENTS.md) is the shared project entry point.
 [Documentation rules](rules/documentation_spec.rules.md) own authoring conventions;
-[the lifecycle topic](../specs/runtime/lifecycle/spec.md) owns the runtime contract.
+[the lifecycle topic](../specs/di/lifecycle/spec.md) owns the runtime contract.
 
 ## Shared paths
 
@@ -35,7 +35,7 @@ agents launched inside Zed use their own instruction discovery.
 `documentation_spec.rules.md` routes spec authoring to the shared contract and
 one rule per artifact (`documentation_spec_*.rules.md`).
 `documentation_ontology.rules.md` owns the root `ontology/` map. Its format spec
-lives at `specs/ontology/` because `specs/architecture/` is already a topic.
+lives at `specs/ontology/` because `specs/di/architecture/` is already a topic.
 The rules use arc42, C4, requirement and verification IDs, known-gap fields,
 and the ADR decision grammar.
 

@@ -1,0 +1,150 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+/// Proves that `TemporalHostMixin` + `TemporalSpec` + `TemporalRegistry` incur
+/// ZERO runtime and ZERO binary-size overhead in Dart release AOT binaries
+/// (`dart compile exe` strips `assert(...)` and tree-shakes the entire spec).
+void main() {
+  test('release AOT binary strips temporal monitor and sentinel strings '
+      'completely', () async {
+    const sentinel = '__FP_TEMPORAL_ZERO_COST_SENTINEL_918273__';
+    const getterSentinel = '__GETTER_SENTINEL_918273__';
+    final tempDir = await Directory.systemTemp.createTemp('fp_temporal_aot_');
+    try {
+      final scriptFile = File('${tempDir.path}/release_probe.dart');
+      final exeFile = File('${tempDir.path}/release_probe.exe');
+
+      // Use package_config from the workspace root so `package:fp_temporal`
+      // resolves.
+      final workspaceRoot = _findWorkspaceRoot();
+      final packageConfig =
+          '${workspaceRoot.path}/.dart_tool/package_config.json';
+
+      await scriptFile.writeAsString('''
+import 'package:fp_temporal/fp_temporal.dart';
+
+final class ProbeVM with TemporalHostMixin<int, void, String, void, void> {
+  ProbeVM() {
+    initTemporalMonitor(initialState: 1);
+  }
+
+  @override
+  String get temporalMonitorName {
+    print('$getterSentinel');
+    return '$getterSentinel';
+  }
+
+  @override
+  TemporalSpec<int, void, String, void, void> get temporalSpec =>
+      TemporalSpec.build(
+        (spec) {
+          spec.invariant(
+            '$sentinel',
+            holds: (s) => !s.hasState || s.state! > 0,
+            label: '$sentinel',
+          );
+        },
+        debugLabel: '$sentinel',
+      );
+
+  void emitInvalid() {
+    recordTemporal((m) => m.onStateChange(-999));
+  }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+void main() {
+  final vm = ProbeVM();
+  // Would throw TemporalViolation in debug; must be no-op in AOT release!
+  vm.emitInvalid();
+  vm.dispose();
+  print('RELEASE_OK');
+}
+''');
+
+      // 1. Compile release AOT executable.
+      final compile = await Process.run(Platform.resolvedExecutable, [
+        'compile',
+        'exe',
+        '--packages=$packageConfig',
+        scriptFile.path,
+        '-o',
+        exeFile.path,
+      ]);
+      expect(
+        compile.exitCode,
+        0,
+        reason:
+            'dart compile exe failed:\n${compile.stdout}\n${compile.stderr}',
+      );
+
+      // 2. Run release executable: must succeed cleanly (monitor stripped!).
+      final run = await Process.run(exeFile.path, const []);
+      expect(run.exitCode, 0, reason: 'Release binary failed: ${run.stderr}');
+      expect((run.stdout as String).trim(), 'RELEASE_OK');
+
+      // 3. Inspect compiled AOT binary bytes: sentinel strings must be 0
+      // bytes!
+      final binaryBytes = await exeFile.readAsBytes();
+      final binaryLatin1 = latin1.decode(binaryBytes, allowInvalid: true);
+      expect(
+        binaryLatin1.contains(sentinel) ||
+            binaryLatin1.contains(getterSentinel),
+        isFalse,
+        reason:
+            'Sentinel string was found in release AOT binary — '
+            'tree-shaking failed!',
+      );
+
+      // 4. Negative control: with --enable-asserts the sentinel must survive.
+      final debugExeFile = File('${tempDir.path}/debug_probe.exe');
+      final debugCompile = await Process.run(Platform.resolvedExecutable, [
+        'compile',
+        'exe',
+        '--enable-asserts',
+        '--packages=$packageConfig',
+        scriptFile.path,
+        '-o',
+        debugExeFile.path,
+      ]);
+      expect(
+        debugCompile.exitCode,
+        0,
+        reason:
+            'dart compile exe --enable-asserts failed:\n'
+            '${debugCompile.stdout}\n${debugCompile.stderr}',
+      );
+      final debugLatin1 = latin1.decode(
+        await debugExeFile.readAsBytes(),
+        allowInvalid: true,
+      );
+      expect(
+        debugLatin1.contains(sentinel),
+        isTrue,
+        reason: 'Sentinel must survive when assertions are enabled.',
+      );
+    } finally {
+      if (tempDir.existsSync()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
+  });
+}
+
+Directory _findWorkspaceRoot() {
+  var dir = Directory.current;
+  while (true) {
+    final config = File('${dir.path}/.dart_tool/package_config.json');
+    if (config.existsSync()) return dir;
+    final parent = dir.parent;
+    if (parent.path == dir.path) {
+      throw StateError(
+        'Could not locate workspace .dart_tool/package_config.json',
+      );
+    }
+    dir = parent;
+  }
+}

@@ -1,6 +1,6 @@
 part of 'scope.dart';
 
-// The DevTools inspector (specs/tooling/devtools). It reads the state of the
+// The DevTools inspector (specs/di/devtools). It reads the state of the
 // runtime and changes nothing. The `Scope` factory reaches it only inside an
 // `assert`, so a build without assertions never runs it. The inspector
 // touches `dart:developer` only through `RuntimeInspectorHooks`.

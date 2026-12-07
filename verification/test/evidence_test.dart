@@ -1,4 +1,5 @@
-// V-T-VR-FORM-004: only complete, valid, expected outcomes count as passed.
+// V-T-VR-FORM-004, V-T-VR-FM-001: only complete, valid, expected outcomes count
+// as passed.
 //
 // Run: dart run agents/scripts/test_core.dart verification/test
 import 'package:test/test.dart';
@@ -247,10 +248,27 @@ void main() {
       expect(problems, contains(contains('status ok should be unexpected')));
     });
 
-    test('a passing scenario needs state counts', () {
+    test('a passing scenario needs positive state counts', () {
       expect(reportProblems(_report([_scenario(distinctStates: null)])), [
         'M.tla/S: no state counts',
       ]);
+      expect(reportProblems(_report([_scenario(distinctStates: '0')])), [
+        'M.tla/S: no state counts',
+      ]);
+    });
+
+    test('rejects non-map tool and empty model scenarios', () {
+      final badTool = _report([_scenario()])..['tool'] = 'not-a-map';
+      expect(reportProblems(badTool), contains('report: tool must be a map'));
+
+      final emptyModel = _report([_scenario()]);
+      (emptyModel['models']! as List<Object?>).add({
+        'model': 'Empty.tla',
+        'modelSha256': 'x',
+        'sources': const <String>[],
+        'scenarios': const <Object?>[],
+      });
+      expect(reportProblems(emptyModel), contains('Empty.tla: no scenarios'));
     });
 
     test('an empty or failed report does not pass', () {
@@ -259,6 +277,51 @@ void main() {
         reportProblems(_report([_scenario()], status: 'failed')),
         contains('report: status failed'),
       );
+    });
+  });
+
+  group('adversarial evidence hardening', () {
+    test(
+      'rejects state header immediately followed by summary or Back to state',
+      () {
+        const cutBeforeSummary = '''
+Error: Invariant Safe is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\\ x = 0
+
+State 2: <Step>
+
+26 states generated, 10 distinct states found, 0 states left on queue.
+Finished in 00s at (2026-12-06 00:00:00)
+''';
+        expect(classify(cutBeforeSummary, 12, const []), 'incomplete');
+
+        const cutBeforeBack = '''
+Error: Temporal properties were violated.
+Error: The following behavior constitutes a counter-example:
+State 1: <Initial predicate>
+
+Back to state 1: <Step>
+Finished in 00s at (2026-12-06 00:00:00)
+''';
+        expect(classify(cutBeforeBack, 13, const ['Live']), 'incomplete');
+      },
+    );
+
+    test('section parses multiple blocks, singular headers, and tabs', () {
+      const cfg = '''
+PROPERTIES
+  PropA
+PROPERTY PropB
+PROPERTIES
+\tPropC \\* inline comment
+INVARIANTS
+  Inv1
+INVARIANT Inv2
+''';
+      expect(section(cfg, 'PROPERTIES'), ['PropA', 'PropB', 'PropC']);
+      expect(section(cfg, 'INVARIANTS'), ['Inv1', 'Inv2']);
     });
   });
 

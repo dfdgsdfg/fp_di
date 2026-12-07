@@ -1,0 +1,1125 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import '../runtime/temporal_test_zone.dart';
+import '../trace/trace_buffer.dart';
+import 'async_fuzz_controller.dart';
+import 'temporal_generator.dart';
+
+/// How the PBT runner interleaves actions with pending async operations.
+enum AsyncInterleavingMode {
+  /// Wait for microtasks after every step; complete pending ops before next
+  /// action.
+  sequential,
+
+  /// Fire actions without waiting for pending ops to drain, randomly
+  /// interleaving completions out-of-order.
+  concurrent,
+
+  /// Mix both sequential bursts and out-of-order async completions.
+  mixed,
+}
+
+/// A single fuzzable action executable on [VM] during stateful PBT.
+/// Returned futures must not await pending controller operations. Use a
+/// detached action for controller-driven work. The runner rejects pending
+/// controller work while awaiting an action, rather than deadlocking.
+final class PbtAction<VM> {
+  /// Unique action name reported in traces and statistics.
+  final String name;
+
+  /// Relative selection weight when multiple actions are enabled.
+  final int weight;
+
+  /// Optional precondition determining whether this action can run.
+  final bool Function(VM vm)? guard;
+  final FutureOr<void> Function(VM vm, PbtContext ctx) _runGuided;
+
+  /// Creates an action receiving `(vm, rng, fuzz)`.
+  PbtAction({
+    required this.name,
+    required FutureOr<void> Function(
+      VM vm,
+      Random rng,
+      AsyncFuzzController fuzz,
+    )
+    run,
+    this.weight = 1,
+    this.guard,
+  }) : assert(weight > 0, 'weight must be positive'),
+       _runGuided = ((vm, ctx) => run(vm, ctx.rng, ctx.fuzz));
+
+  /// Action receiving a full [PbtContext] with `rng`, `fuzz`, `classify`, and
+  /// `tag` for Ephyra-style observability.
+  const PbtAction.guided({
+    required this.name,
+    required FutureOr<void> Function(VM vm, PbtContext ctx) run,
+    this.weight = 1,
+    this.guard,
+  }) : assert(weight > 0, 'weight must be positive'),
+       _runGuided = run;
+
+  /// Synchronous action convenience constructor (great for constructor
+  /// tear-offs and zero-arg commands without `build_runner`).
+  factory PbtAction.sync(
+    String name,
+    void Function(VM vm) run, {
+    int weight = 1,
+    bool Function(VM vm)? guard,
+  }) => PbtAction<VM>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (vm, _) => run(vm),
+  );
+
+  /// Fire-and-forget async action convenience constructor (lets the PBT runner
+  /// interleave pending completions via [AsyncFuzzController]).
+  factory PbtAction.async(
+    String name,
+    Future<void> Function(VM vm, Random rng) run, {
+    int weight = 1,
+    bool Function(VM vm)? guard,
+  }) => PbtAction<VM>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (vm, ctx) {
+      unawaited(run(vm, ctx.rng));
+    },
+  );
+
+  /// Returns whether this action's [guard] allows execution on [vm].
+  bool isEnabled(VM vm) => guard?.call(vm) ?? true;
+
+  /// Runs this action against [vm] with [ctx].
+  FutureOr<void> execute(VM vm, PbtContext ctx) => _runGuided(vm, ctx);
+}
+
+/// Deterministic recorded step enabling exact replay, corpus JSON
+/// serialization, and DDMin shrinking.
+sealed class RecordedPbtStep {
+  /// Human-readable description of this step.
+  final String description;
+
+  /// Creates a recorded step with [description].
+  const RecordedPbtStep(this.description);
+
+  /// Serializes this step to a JSON-compatible map.
+  Map<String, Object?> toJson();
+
+  /// Deserializes a [RecordedPbtStep] from [json].
+  static RecordedPbtStep fromJson(Map<String, Object?> json) {
+    final kind = json['kind'] as String;
+    return switch (kind) {
+      'action' => RecordedActionStep(
+        actionIndex: json['actionIndex'] as int,
+        actionName: json['actionName'] as String?,
+        stepSeed: json['stepSeed'] as int,
+        description: json['description'] as String,
+      ),
+      'completePending' => RecordedCompletePendingStep(
+        pendingIndex: json['pendingIndex'] as int,
+        asError: json['asError'] as bool,
+        description: json['description'] as String,
+      ),
+      'yield' => const RecordedYieldStep(),
+      _ => throw ArgumentError.value(kind, 'kind', 'Unknown RecordedPbtStep'),
+    };
+  }
+}
+
+/// Recorded invocation of a [PbtAction].
+final class RecordedActionStep extends RecordedPbtStep {
+  /// Index of the action in the generator's action list.
+  final int actionIndex;
+
+  /// Name of the invoked action, or `null` in legacy corpus records.
+  final String? actionName;
+
+  /// Seed passed to the per-step [Random] instance.
+  final int stepSeed;
+
+  /// Creates a recorded action step.
+  const RecordedActionStep({
+    required this.actionIndex,
+    this.actionName,
+    required this.stepSeed,
+    required String description,
+  }) : super(description);
+
+  @override
+  /// Serializes this report to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': 'action',
+    'actionIndex': actionIndex,
+    if (actionName != null) 'actionName': actionName,
+    'stepSeed': stepSeed,
+    'description': description,
+  };
+}
+
+/// Recorded completion of a pending [AsyncFuzzController] operation.
+final class RecordedCompletePendingStep extends RecordedPbtStep {
+  /// Index into the pending operation queue at the time of completion.
+  final int pendingIndex;
+
+  /// Whether the pending operation was completed with an error.
+  final bool asError;
+
+  /// Creates a recorded async-completion step.
+  const RecordedCompletePendingStep({
+    required this.pendingIndex,
+    required this.asError,
+    required String description,
+  }) : super(description);
+
+  @override
+  /// Serializes this report to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': 'completePending',
+    'pendingIndex': pendingIndex,
+    'asError': asError,
+    'description': description,
+  };
+}
+
+/// Recorded microtask yield between PBT steps.
+final class RecordedYieldStep extends RecordedPbtStep {
+  /// Creates a recorded microtask-yield step.
+  const RecordedYieldStep() : super('yield(microtasks)');
+
+  @override
+  Map<String, Object?> toJson() => const <String, Object?>{
+    'kind': 'yield',
+    'description': 'yield(microtasks)',
+  };
+}
+
+/// Summary report returned when [temporalPropertyTest] passes, including
+/// Ephyra-style action guard stats, classification histograms, and vacuity
+/// diagnostics.
+final class TemporalPropertyTestReport {
+  /// Master seed used for the test run.
+  final int seed;
+
+  /// Number of test runs completed.
+  final int runsCompleted;
+
+  /// Total recorded steps executed across all runs.
+  final int totalSteps;
+
+  /// Aggregated coverage per temporal property.
+  final Map<String, TemporalPropertyCoverage> coverage;
+
+  /// Aggregated guard and execution counts per action name.
+  final Map<String, PbtActionStats> actionStats;
+
+  /// Counts of classification labels recorded via [PbtContext.classify].
+  final Map<String, int> classifications;
+
+  /// Categorical tag histograms recorded via [PbtContext.tag].
+  final Map<String, Map<String, int>> tags;
+
+  /// Creates a PBT summary report.
+  const TemporalPropertyTestReport({
+    required this.seed,
+    required this.runsCompleted,
+    required this.totalSteps,
+    required this.coverage,
+    this.actionStats = const {},
+    this.classifications = const {},
+    this.tags = const {},
+  });
+
+  /// Properties whose trigger / antecedent never became true across all runs.
+  List<String> get vacuousProperties => List<String>.unmodifiable([
+    for (final cov in coverage.values)
+      if (!cov.wasTriggered) cov.propertyName,
+  ]);
+
+  /// Serializes this report to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'seed': seed,
+    'runsCompleted': runsCompleted,
+    'totalSteps': totalSteps,
+    'vacuousProperties': vacuousProperties,
+    'temporalCoverage': <String, Object?>{
+      for (final entry in coverage.entries)
+        entry.key: <String, Object?>{
+          'kind': entry.value.propertyKind,
+          'evaluations': entry.value.evaluations,
+          'triggers': entry.value.triggers,
+          'resolutions': entry.value.resolutions,
+          'violations': entry.value.violations,
+          'vacuous': !entry.value.wasTriggered,
+        },
+    },
+    'actionStats': <String, Object?>{
+      for (final entry in actionStats.entries) entry.key: entry.value.toJson(),
+    },
+    'classifications': classifications,
+    'tags': tags,
+  };
+
+  /// Returns a formatted JSON representation of this report.
+  String toJsonString() => const JsonEncoder.withIndent('  ').convert(toJson());
+
+  /// Formats a human-readable summary of coverage and action statistics.
+  String formatSummary() {
+    final buf = StringBuffer()
+      ..writeln(
+        '[TemporalPBT] PASSED: $runsCompleted runs, $totalSteps total steps '
+        '(seed=$seed)',
+      )
+      ..writeln('  Property Coverage:');
+    for (final cov in coverage.values) {
+      final vac = cov.wasTriggered ? '' : ' [VACUOUS]';
+      buf.writeln('    - $cov$vac');
+    }
+    if (actionStats.isNotEmpty) {
+      buf.writeln('  Action Stats:');
+      for (final stat in actionStats.values) {
+        buf.writeln('    - $stat');
+      }
+    }
+    if (classifications.isNotEmpty) {
+      buf.writeln('  Classifications: $classifications');
+    }
+    if (tags.isNotEmpty) {
+      buf.writeln('  Tags: $tags');
+    }
+    return buf.toString();
+  }
+}
+
+/// Raised when a temporal property fails during [temporalPropertyTest],
+/// including the shrunk minimal counterexample sequence and replayable
+/// [createSeed].
+final class TemporalPropertyFailure extends AssertionError {
+  /// Master seed of the failing test run.
+  final int seed;
+
+  /// Seed used to instantiate the failing VM instance.
+  final int createSeed;
+
+  /// Zero-based index of the failing run.
+  final int runIndex;
+
+  /// Step count before DDMin shrinking.
+  final int originalStepCount;
+
+  /// Shrunk minimal step sequence that reproduces [violation].
+  final List<RecordedPbtStep> minimalSteps;
+
+  /// Temporal property violation observed on [minimalSteps].
+  final TemporalViolation violation;
+
+  /// Whether pending async operations were drained before final checks.
+  final bool drainBeforeCheck;
+
+  /// Whether quiescence was checked at the end of the run.
+  final bool checkQuiescence;
+
+  /// Partial report accumulated up to the failing run, if available.
+  final TemporalPropertyTestReport? report;
+
+  /// Creates a [TemporalPropertyFailure].
+  TemporalPropertyFailure({
+    required this.seed,
+    required this.createSeed,
+    required this.runIndex,
+    required this.originalStepCount,
+    required this.minimalSteps,
+    required this.violation,
+    this.drainBeforeCheck = true,
+    this.checkQuiescence = true,
+    this.report,
+  }) : super(
+         _format(
+           seed: seed,
+           runIndex: runIndex,
+           originalStepCount: originalStepCount,
+           minimalSteps: minimalSteps,
+           violation: violation,
+         ),
+       );
+
+  /// Converts this failure into a serializable [TemporalCounterexampleRecord].
+  TemporalCounterexampleRecord toCounterexampleRecord({
+    String generatorName = 'TemporalGenerator',
+  }) => TemporalCounterexampleRecord(
+    generatorName: generatorName,
+    monitorName: violation.monitorName,
+    drainBeforeCheck: drainBeforeCheck,
+    checkQuiescence: checkQuiescence,
+    seed: seed,
+    createSeed: createSeed,
+    runIndex: runIndex,
+    propertyName: violation.propertyName,
+    propertyKind: violation.propertyKind,
+    reason: violation.reason,
+    originalStepCount: originalStepCount,
+    steps: minimalSteps,
+    formattedTrace: violation.formattedTrace,
+  );
+
+  static String _format({
+    required int seed,
+    required int runIndex,
+    required int originalStepCount,
+    required List<RecordedPbtStep> minimalSteps,
+    required TemporalViolation violation,
+  }) {
+    final buf = StringBuffer()
+      ..writeln(
+        '[TemporalPropertyFailure] seed=$seed, run=#$runIndex '
+        '(shrunk $originalStepCount steps -> ${minimalSteps.length} steps)',
+      )
+      ..writeln('  Minimal Action Sequence:');
+    for (var i = 0; i < minimalSteps.length; i++) {
+      buf.writeln('    ${i + 1}. ${minimalSteps[i].description}');
+    }
+    buf
+      ..writeln()
+      ..write(violation.message);
+    return buf.toString();
+  }
+}
+
+/// Raised when one or more properties listed in `requireTriggered` were never
+/// triggered across all PBT runs (vacuous pass guard).
+final class TemporalVacuityFailure extends AssertionError {
+  /// Master seed of the test run.
+  final int seed;
+
+  /// Names of required properties that were never triggered.
+  final List<String> untriggeredProperties;
+
+  /// Aggregated coverage across all runs.
+  final Map<String, TemporalPropertyCoverage> coverage;
+
+  /// Full report from the vacuous test run, if available.
+  final TemporalPropertyTestReport? report;
+
+  /// Creates a [TemporalVacuityFailure].
+  TemporalVacuityFailure({
+    required this.seed,
+    required this.untriggeredProperties,
+    required this.coverage,
+    this.report,
+  }) : super(
+         '[TemporalVacuityFailure] seed=$seed\n'
+         '  Properties were never triggered (vacuous pass): '
+         '${untriggeredProperties.join(', ')}\n'
+         '  Observed coverage:\n'
+         '${coverage.values.map((c) => '    - $c').join('\n')}',
+       );
+}
+
+/// Runs a [TemporalGenerator] against its paired VM/oracle, returning a
+/// structured [TemporalGeneratorRunResult] (JSON-ready for Ephyra-style
+/// hill-climbing and corpus recording).
+Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
+  TemporalGenerator<VM> generator, {
+  int? runs,
+  int? maxSteps,
+  int? seed,
+  bool shrink = true,
+  bool throwOnFailure = false,
+}) async {
+  try {
+    final report = await temporalPropertyTest<VM>(
+      create: generator.create,
+      actions: generator.actions,
+      dispose: generator.dispose,
+      runs: runs ?? generator.defaultRuns,
+      maxSteps: maxSteps ?? generator.defaultMaxSteps,
+      seed: seed,
+      interleaving: generator.interleaving,
+      asyncErrorProbability: generator.asyncErrorProbability,
+      drainBeforeCheck: generator.drainBeforeCheck,
+      checkQuiescence: generator.checkQuiescence,
+      shrink: shrink,
+      requireTriggered: generator.requireTriggered,
+      initialPrefixes: generator.initialPrefixes,
+    );
+    return TemporalGeneratorRunResult(
+      generatorName: generator.name,
+      passed: true,
+      report: report,
+    );
+  } on TemporalPropertyFailure catch (failure) {
+    if (throwOnFailure) rethrow;
+    return TemporalGeneratorRunResult(
+      generatorName: generator.name,
+      passed: false,
+      failure: failure,
+      counterexample: failure.toCounterexampleRecord(
+        generatorName: generator.name,
+      ),
+    );
+  } on TemporalVacuityFailure catch (vacuity) {
+    if (throwOnFailure) rethrow;
+    return TemporalGeneratorRunResult(
+      generatorName: generator.name,
+      passed: false,
+      vacuityFailure: vacuity,
+    );
+  }
+}
+
+/// Deterministically replays a saved [TemporalCounterexampleRecord] against
+/// [generator], returning the reproduced [TemporalViolation] or `null` if the
+/// defect has been fixed.
+Future<TemporalViolation?> replayCounterexample<VM>(
+  TemporalGenerator<VM> generator,
+  TemporalCounterexampleRecord record,
+) => _replaySteps<VM>(
+  steps: record.steps,
+  createSeed: record.createSeed,
+  create: generator.create,
+  actions: generator.actions,
+  dispose: generator.dispose,
+  drainBeforeCheck: record.drainBeforeCheck,
+  checkQuiescence: record.checkQuiescence,
+);
+
+/// Runs a stateful property-based test against a real VM/state machine whose
+/// attached `TemporalMonitor` acts as the temporal oracle.
+///
+/// When [initialPrefixes] is non-empty, each run first replays one seeded
+/// prefix of action indices into [actions] (for example BFS shortest
+/// prefixes from `ModelChecker.extractShortestPrefixes`). The runner flushes
+/// microtasks after each prefix action and abandons the rest of the prefix
+/// when an action guard is disabled. Prefix steps are recorded as ordinary
+/// [RecordedActionStep]s, so shrinking and corpus replay include them. When
+/// [initialPrefixes] is empty, the random sequence is the same as before.
+Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
+  required VM Function(Random rng, AsyncFuzzController fuzz) create,
+  required List<PbtAction<VM>> actions,
+  FutureOr<void> Function(VM vm)? dispose,
+  int runs = 100,
+  int maxSteps = 25,
+  int? seed,
+  AsyncInterleavingMode interleaving = AsyncInterleavingMode.mixed,
+  double asyncErrorProbability = 0.25,
+  bool drainBeforeCheck = true,
+  bool checkQuiescence = true,
+  bool shrink = true,
+  List<String> requireTriggered = const [],
+  List<List<int>> initialPrefixes = const [],
+}) async {
+  assert(runs > 0, 'runs must be positive');
+  assert(maxSteps > 0, 'maxSteps must be positive');
+  assert(actions.isNotEmpty, 'actions must not be empty');
+  for (final prefix in initialPrefixes) {
+    for (final index in prefix) {
+      if (index < 0 || index >= actions.length) {
+        throw RangeError.range(
+          index,
+          0,
+          actions.length - 1,
+          'initialPrefixes',
+          'Prefix action index is out of range',
+        );
+      }
+    }
+  }
+
+  final effectiveSeed =
+      seed ?? DateTime.now().microsecondsSinceEpoch & 0x7fffffff;
+  final masterRng = Random(effectiveSeed);
+  final aggregatedCoverage = <String, TemporalPropertyCoverage>{};
+  final aggregatedActionStats = <String, PbtActionStats>{
+    for (final a in actions) a.name: PbtActionStats(actionName: a.name),
+  };
+  final aggregatedClassifications = <String, int>{};
+  final aggregatedTags = <String, Map<String, int>>{};
+  var totalSteps = 0;
+  final requiredCoverage = <({String monitor, String property}), bool>{};
+
+  TemporalPropertyTestReport buildReport(int completedRuns) =>
+      TemporalPropertyTestReport(
+        seed: effectiveSeed,
+        runsCompleted: completedRuns,
+        totalSteps: totalSteps,
+        coverage: Map<String, TemporalPropertyCoverage>.unmodifiable(
+          aggregatedCoverage,
+        ),
+        actionStats: Map<String, PbtActionStats>.unmodifiable(
+          aggregatedActionStats,
+        ),
+        classifications: Map<String, int>.unmodifiable(
+          aggregatedClassifications,
+        ),
+        tags: Map<String, Map<String, int>>.unmodifiable({
+          for (final entry in aggregatedTags.entries)
+            entry.key: Map<String, int>.unmodifiable(entry.value),
+        }),
+      );
+
+  for (var runIndex = 0; runIndex < runs; runIndex++) {
+    final runSeed = masterRng.nextInt(0x7fffffff);
+    final runRng = Random(runSeed);
+    final createSeed = runRng.nextInt(0x7fffffff);
+
+    final result = await _executeRun<VM>(
+      createSeed: createSeed,
+      runRng: runRng,
+      create: create,
+      actions: actions,
+      dispose: dispose,
+      maxSteps: maxSteps,
+      interleaving: interleaving,
+      asyncErrorProbability: asyncErrorProbability,
+      drainBeforeCheck: drainBeforeCheck,
+      checkQuiescence: checkQuiescence,
+      initialPrefixes: initialPrefixes,
+    );
+
+    totalSteps += result.steps.length;
+    for (final entry in result.requiredCoverage.entries) {
+      requiredCoverage[entry.key] =
+          (requiredCoverage[entry.key] ?? false) || entry.value;
+    }
+
+    for (final entry in result.coverage.entries) {
+      final existing = aggregatedCoverage.putIfAbsent(
+        entry.key,
+        () => TemporalPropertyCoverage(
+          propertyName: entry.value.propertyName,
+          propertyKind: entry.value.propertyKind,
+        ),
+      );
+      existing.mergeFrom(entry.value);
+    }
+    for (final entry in result.actionStats.entries) {
+      aggregatedActionStats
+          .putIfAbsent(entry.key, () => PbtActionStats(actionName: entry.key))
+          .mergeFrom(entry.value);
+    }
+    for (final entry in result.classifications.entries) {
+      aggregatedClassifications[entry.key] =
+          (aggregatedClassifications[entry.key] ?? 0) + entry.value;
+    }
+    for (final entry in result.tags.entries) {
+      final bucket = aggregatedTags.putIfAbsent(
+        entry.key,
+        () => <String, int>{},
+      );
+      for (final tagEntry in entry.value.entries) {
+        bucket[tagEntry.key] = (bucket[tagEntry.key] ?? 0) + tagEntry.value;
+      }
+    }
+
+    if (result.violation != null) {
+      final originalViolation = result.violation!;
+      var minimalSteps = result.steps;
+      var minimalViolation = originalViolation;
+
+      if (shrink) {
+        final shrunk = await _shrinkSteps<VM>(
+          steps: minimalSteps,
+          targetProperty: originalViolation.propertyName,
+          targetMonitor: originalViolation.monitorName,
+          createSeed: createSeed,
+          create: create,
+          actions: actions,
+          dispose: dispose,
+          drainBeforeCheck: drainBeforeCheck,
+          checkQuiescence: checkQuiescence,
+        );
+        minimalSteps = shrunk.steps;
+        minimalViolation = shrunk.violation ?? originalViolation;
+      }
+
+      throw TemporalPropertyFailure(
+        seed: effectiveSeed,
+        createSeed: createSeed,
+        runIndex: runIndex,
+        originalStepCount: result.steps.length,
+        minimalSteps: minimalSteps,
+        violation: minimalViolation,
+        drainBeforeCheck: drainBeforeCheck,
+        checkQuiescence: checkQuiescence,
+        report: buildReport(runIndex + 1),
+      );
+    }
+  }
+
+  final finalReport = buildReport(runs);
+
+  // Vacuity check: ensure required properties were actually exercised.
+  if (requireTriggered.isNotEmpty) {
+    final untriggered = <String>[];
+    for (final propName in requireTriggered) {
+      final matches = requiredCoverage.entries.where(
+        (e) =>
+            e.key.property == propName ||
+            '${e.key.monitor}.${e.key.property}' == propName,
+      );
+      if (matches.isEmpty || matches.any((e) => !e.value)) {
+        untriggered.add(propName);
+      }
+    }
+    if (untriggered.isNotEmpty) {
+      throw TemporalVacuityFailure(
+        seed: effectiveSeed,
+        untriggeredProperties: untriggered,
+        coverage: aggregatedCoverage,
+        report: finalReport,
+      );
+    }
+  }
+
+  return finalReport;
+}
+
+typedef _RunResult = ({
+  List<RecordedPbtStep> steps,
+  TemporalViolation? violation,
+  Map<String, TemporalPropertyCoverage> coverage,
+  Map<({String monitor, String property}), bool> requiredCoverage,
+  Map<String, PbtActionStats> actionStats,
+  Map<String, int> classifications,
+  Map<String, Map<String, int>> tags,
+});
+
+/// Awaits [pending] returned by a [PbtAction], rejecting actions that appear
+/// deadlocked waiting on pending [AsyncFuzzController] work or that never
+/// complete.
+///
+/// Yields a small number of event-loop turns before declaring a controller
+/// deadlock so ordinary non-controller `async` actions (such as
+/// `await Future.value()`) succeed even while unrelated fuzz ops are pending.
+Future<void> awaitBoundedPbtAction(
+  FutureOr<void> pending,
+  AsyncFuzzController fuzz,
+  String actionName, {
+  int fuzzDeadlockTurns = 4,
+  int maxNonFuzzTurns = 500,
+}) async {
+  if (pending is! Future<void>) return;
+  var done = false;
+  Object? error;
+  StackTrace? stack;
+  final observed = pending.then(
+    (_) {
+      done = true;
+    },
+    onError: (Object e, StackTrace st) {
+      error = e;
+      stack = st;
+      done = true;
+    },
+  );
+  var turns = 0;
+  while (!done) {
+    await Future<void>.delayed(Duration.zero);
+    turns++;
+    if (done) break;
+    if (fuzz.hasPending && turns >= fuzzDeadlockTurns) {
+      throw StateError(
+        'Action $actionName returned a Future with pending fuzz operations; '
+        'detach controller-driven work',
+      );
+    }
+    if (turns >= maxNonFuzzTurns) {
+      throw StateError(
+        'Action $actionName returned a Future that did not complete after '
+        '$maxNonFuzzTurns event-loop turns',
+      );
+    }
+  }
+  await observed;
+  if (error != null) Error.throwWithStackTrace(error!, stack!);
+}
+
+Future<_RunResult> _executeRun<VM>({
+  required int createSeed,
+  Random? runRng,
+  List<RecordedPbtStep>? replaySteps,
+  required VM Function(Random rng, AsyncFuzzController fuzz) create,
+  required List<PbtAction<VM>> actions,
+  required FutureOr<void> Function(VM vm)? dispose,
+  int maxSteps = 1,
+  AsyncInterleavingMode interleaving = AsyncInterleavingMode.mixed,
+  double asyncErrorProbability = 0.25,
+  required bool drainBeforeCheck,
+  required bool checkQuiescence,
+  List<List<int>> initialPrefixes = const [],
+}) async {
+  if (actions.map((a) => a.name).toSet().length != actions.length) {
+    throw StateError('PBT action names must be unique');
+  }
+  final steps = <RecordedPbtStep>[];
+  final fuzz = AsyncFuzzController();
+  final stats = <String, PbtActionStats>{
+    for (final a in actions) a.name: PbtActionStats(actionName: a.name),
+  };
+  final classifications = <String, int>{};
+  final tags = <String, Map<String, int>>{};
+
+  final managed = await TemporalTestZone.runManaged<void>(() async {
+    final session = TemporalTestZone.current!;
+    final runCompleter = Completer<void>();
+    unawaited(
+      runZonedGuarded(
+        () async {
+          VM? vm;
+          var created = false;
+          try {
+            final instance = create(Random(createSeed), fuzz);
+            vm = instance;
+            created = true;
+            await AsyncFuzzController.flushMicrotasks();
+
+            Future<void> runStep(RecordedPbtStep step) async {
+              // Discovery, prefix seeding, replay, and shrinking all share this
+              // exact execution engine so schedules reproduce faithfully.
+              switch (step) {
+                case RecordedActionStep(
+                  :final actionIndex,
+                  :final actionName,
+                  :final stepSeed,
+                ):
+                  final matches = actions
+                      .where((a) => a.name == actionName)
+                      .toList();
+                  final PbtAction<VM> action;
+                  if (actionName != null) {
+                    if (matches.length != 1) {
+                      throw StateError(
+                        'Missing or ambiguous corpus action: $actionName',
+                      );
+                    }
+                    action = matches.single;
+                  } else {
+                    if (actionIndex < 0 ||
+                        actionIndex >= actions.length ||
+                        actions[actionIndex].name != step.description) {
+                      throw StateError(
+                        'Incompatible legacy corpus action: '
+                        '${step.description} at $actionIndex',
+                      );
+                    }
+                    action = actions[actionIndex];
+                  }
+                  if (!action.isEnabled(instance)) return;
+                  stats[action.name]!.executed++;
+                  final ctx = PbtContext(
+                    rng: Random(stepSeed),
+                    fuzz: fuzz,
+                    onClassify: (label) => classifications[label] =
+                        (classifications[label] ?? 0) + 1,
+                    onTag: (category, value) {
+                      final bucket = tags.putIfAbsent(
+                        category,
+                        () => <String, int>{},
+                      );
+                      bucket[value] = (bucket[value] ?? 0) + 1;
+                    },
+                  );
+                  await awaitBoundedPbtAction(
+                    action.execute(instance, ctx),
+                    fuzz,
+                    action.name,
+                  );
+                case RecordedCompletePendingStep(
+                  :final pendingIndex,
+                  :final asError,
+                ):
+                  await fuzz.completeAt(pendingIndex, asError: asError);
+                case RecordedYieldStep():
+                  await AsyncFuzzController.flushMicrotasks();
+              }
+            }
+
+            if (replaySteps == null &&
+                initialPrefixes.isNotEmpty &&
+                session.violations.isEmpty) {
+              final rng = runRng!;
+              final prefix =
+                  initialPrefixes[rng.nextInt(initialPrefixes.length)];
+              for (final actionIndex in prefix) {
+                if (session.violations.isNotEmpty) break;
+                final action = actions[actionIndex];
+                final stat = stats[action.name]!;
+                stat.attempts++;
+                if (!action.isEnabled(instance)) {
+                  stat.guardBlocked++;
+                  break;
+                }
+                final step = RecordedActionStep(
+                  actionIndex: actionIndex,
+                  actionName: action.name,
+                  stepSeed: rng.nextInt(0x7fffffff),
+                  description: action.name,
+                );
+                steps.add(step);
+                await runStep(step);
+                if (session.violations.isNotEmpty) break;
+                const yieldStep = RecordedYieldStep();
+                steps.add(yieldStep);
+                await runStep(yieldStep);
+              }
+            }
+
+            final budget =
+                replaySteps?.length ?? (1 + runRng!.nextInt(maxSteps));
+            var yieldNext = false;
+            for (var i = 0; i < budget || yieldNext; i++) {
+              if (session.violations.isNotEmpty) break;
+              RecordedPbtStep step;
+              if (replaySteps != null) {
+                step = replaySteps[i];
+              } else if (yieldNext) {
+                i--;
+                yieldNext = false;
+                step = const RecordedYieldStep();
+              } else {
+                final rng = runRng!;
+                final complete =
+                    fuzz.hasPending &&
+                    switch (interleaving) {
+                      AsyncInterleavingMode.sequential => true,
+                      AsyncInterleavingMode.concurrent =>
+                        rng.nextDouble() < 0.45,
+                      AsyncInterleavingMode.mixed => rng.nextDouble() < 0.55,
+                    };
+                final enabled = <int>[];
+                var weight = 0;
+                if (!complete) {
+                  for (var j = 0; j < actions.length; j++) {
+                    final action = actions[j];
+                    stats[action.name]!.attempts++;
+                    if (action.isEnabled(instance)) {
+                      enabled.add(j);
+                      weight += action.weight;
+                    } else {
+                      stats[action.name]!.guardBlocked++;
+                    }
+                  }
+                }
+                if (complete || (enabled.isEmpty && fuzz.hasPending)) {
+                  final index = complete ? rng.nextInt(fuzz.pendingCount) : 0;
+                  final asError =
+                      complete && rng.nextDouble() < asyncErrorProbability;
+                  step = RecordedCompletePendingStep(
+                    pendingIndex: index,
+                    asError: asError,
+                    description:
+                        'complete(#$index${asError ? " [error]" : ""})',
+                  );
+                } else if (enabled.isEmpty) {
+                  break;
+                } else {
+                  final index = _pickWeighted(enabled, actions, weight, rng);
+                  step = RecordedActionStep(
+                    actionIndex: index,
+                    actionName: actions[index].name,
+                    stepSeed: rng.nextInt(0x7fffffff),
+                    description: actions[index].name,
+                  );
+                  yieldNext =
+                      interleaving == AsyncInterleavingMode.sequential ||
+                      (interleaving == AsyncInterleavingMode.mixed &&
+                          rng.nextBool());
+                }
+              }
+              steps.add(step);
+              await runStep(step);
+            }
+
+            if (session.violations.isEmpty && drainBeforeCheck) {
+              await fuzz.drainAll();
+            }
+            if (session.violations.isEmpty && checkQuiescence) {
+              session.checkAllQuiescence();
+            }
+          } catch (err, st) {
+            if (!runCompleter.isCompleted) {
+              runCompleter.completeError(err, st);
+            }
+          } finally {
+            try {
+              if (created && dispose != null) {
+                await dispose(vm as VM);
+                await AsyncFuzzController.flushMicrotasks();
+              }
+            } catch (err, st) {
+              if (!runCompleter.isCompleted) {
+                runCompleter.completeError(err, st);
+              }
+            } finally {
+              session.disposeAllMonitors();
+            }
+            if (!runCompleter.isCompleted) {
+              runCompleter.complete();
+            }
+          }
+        },
+        (Object error, StackTrace stack) {
+          session.reportViolation(
+            TemporalViolation.fromSnapshots(
+              monitorName: 'TemporalPBT',
+              propertyName: 'unhandledAsyncError',
+              propertyKind: 'UnhandledError',
+              formulaDescription: 'no unhandled async errors',
+              reason: 'Unhandled async error from detached action: $error',
+              stepIndex: steps.length,
+              trace: const [],
+            ),
+          );
+        },
+      ),
+    );
+    await runCompleter.future;
+  });
+
+  final session = managed.session;
+  final requiredCoverage = <({String monitor, String property}), bool>{};
+  for (final entry in session.coverageByMonitor().entries) {
+    for (final cov in entry.value.entries) {
+      final key = (monitor: entry.key.name, property: cov.key);
+      // Equal monitor names must not hide a vacuous monitor in a trial.
+      requiredCoverage[key] =
+          (requiredCoverage[key] ?? true) && cov.value.wasTriggered;
+    }
+  }
+  return (
+    steps: steps,
+    violation: session.violations.isEmpty ? null : session.violations.first,
+    coverage: session.aggregateCoverage(),
+    requiredCoverage: requiredCoverage,
+    actionStats: stats,
+    classifications: classifications,
+    tags: tags,
+  );
+}
+
+Future<TemporalViolation?> _replaySteps<VM>({
+  required List<RecordedPbtStep> steps,
+  required int createSeed,
+  required VM Function(Random rng, AsyncFuzzController fuzz) create,
+  required List<PbtAction<VM>> actions,
+  required FutureOr<void> Function(VM vm)? dispose,
+  required bool drainBeforeCheck,
+  required bool checkQuiescence,
+}) async => (await _executeRun<VM>(
+  createSeed: createSeed,
+  replaySteps: steps,
+  create: create,
+  actions: actions,
+  dispose: dispose,
+  drainBeforeCheck: drainBeforeCheck,
+  checkQuiescence: checkQuiescence,
+)).violation;
+
+/// DDMin + single-step shrinking that minimizes [steps] while preserving the
+/// exact [targetProperty] violation.
+Future<({List<RecordedPbtStep> steps, TemporalViolation? violation})>
+_shrinkSteps<VM>({
+  required List<RecordedPbtStep> steps,
+  required String targetProperty,
+  required String targetMonitor,
+  required int createSeed,
+  required VM Function(Random rng, AsyncFuzzController fuzz) create,
+  required List<PbtAction<VM>> actions,
+  required FutureOr<void> Function(VM vm)? dispose,
+  required bool drainBeforeCheck,
+  required bool checkQuiescence,
+}) async {
+  var current = List<RecordedPbtStep>.of(steps);
+  TemporalViolation? bestViolation;
+
+  Future<bool> reproduces(
+    List<RecordedPbtStep> candidate, {
+    bool catchErrors = true,
+  }) async {
+    try {
+      final v = await _replaySteps<VM>(
+        steps: candidate,
+        createSeed: createSeed,
+        create: create,
+        actions: actions,
+        dispose: dispose,
+        drainBeforeCheck: drainBeforeCheck,
+        checkQuiescence: checkQuiescence,
+      );
+      if (v != null &&
+          v.propertyName == targetProperty &&
+          v.monitorName == targetMonitor) {
+        bestViolation = v;
+        return true;
+      }
+      return false;
+    } catch (_) {
+      if (!catchErrors) rethrow;
+      return false;
+    }
+  }
+
+  if (!await reproduces(current, catchErrors: false)) {
+    throw StateError(
+      'Recorded counterexample does not reproduce '
+      '$targetMonitor.$targetProperty',
+    );
+  }
+
+  // Phase 1: DDMin chunk removal.
+  var chunkCount = 2;
+  while (current.length >= 2 && chunkCount <= current.length) {
+    final chunkSize = (current.length / chunkCount).ceil();
+    var reduced = false;
+    for (var start = 0; start < current.length; start += chunkSize) {
+      final end = min(start + chunkSize, current.length);
+      final candidate = <RecordedPbtStep>[
+        ...current.sublist(0, start),
+        ...current.sublist(end),
+      ];
+      if (await reproduces(candidate)) {
+        current = candidate;
+        chunkCount = max(2, chunkCount - 1);
+        reduced = true;
+        break;
+      }
+    }
+    if (!reduced) {
+      if (chunkCount == current.length) break;
+      chunkCount = min(current.length, chunkCount * 2);
+    }
+  }
+
+  // Phase 2: Single-step removal to fixpoint.
+  var changed = true;
+  while (changed && current.isNotEmpty) {
+    changed = false;
+    for (var i = current.length - 1; i >= 0; i--) {
+      final candidate = List<RecordedPbtStep>.of(current)..removeAt(i);
+      if (await reproduces(candidate)) {
+        current = candidate;
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  return (steps: current, violation: bestViolation);
+}
+
+int _pickWeighted<VM>(
+  List<int> enabledIndices,
+  List<PbtAction<VM>> actions,
+  int totalWeight,
+  Random rng,
+) {
+  var roll = rng.nextInt(totalWeight);
+  for (final idx in enabledIndices) {
+    roll -= actions[idx].weight;
+    if (roll < 0) return idx;
+  }
+  return enabledIndices.last;
+}

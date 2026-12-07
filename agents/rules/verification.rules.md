@@ -5,27 +5,27 @@ paths:
   - "packages/fp_di_flutter/lib/src/**"
   - "packages/**/test/**"
   - "agents/scripts/validate_specs.dart"
-  - "specs/runtime/lifecycle/**"
+  - "specs/di/lifecycle/**"
   - "specs/verification/**"
-  - "specs/architecture/**"
+  - "specs/di/architecture/**"
 globs:
   - "packages/fp_di/lib/src/**"
   - "packages/fp_di_flutter/lib/src/**"
   - "packages/**/test/**"
   - "agents/scripts/validate_specs.dart"
-  - "specs/runtime/lifecycle/**"
+  - "specs/di/lifecycle/**"
   - "specs/verification/**"
-  - "specs/architecture/**"
+  - "specs/di/architecture/**"
 ---
 
 # Lifecycle Verification Workflow
 
 Canonical test policy: [automated tests](../../specs/verification/test/spec.md).
 Canonical formal policy: [formal verification](../../specs/verification/formal/spec.md).
-Runtime behavior: [lifecycle spec](../../specs/runtime/lifecycle/spec.md).
-Requirements and acceptance criteria: [lifecycle requirements](../../specs/runtime/lifecycle/requirements.md).
+Runtime behavior: [lifecycle spec](../../specs/di/lifecycle/spec.md).
+Requirements and acceptance criteria: [lifecycle requirements](../../specs/di/lifecycle/requirements.md).
 Known implementation differences: the `gap.md` of a topic, while one is open.
-Accepted rationale: [lifecycle decision log](../../specs/runtime/lifecycle/log.md).
+Accepted rationale: [lifecycle decision log](../../specs/di/lifecycle/log.md).
 This rule owns operating instructions. The canonical topic owns properties and
 assumptions.
 

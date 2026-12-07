@@ -67,7 +67,7 @@ Language choice and document-specific style: [documentation rules](agents/rules/
 
 ## Scope and ownership
 
-The [project architecture](specs/architecture/spec.md) explains the package
+The [project architecture](specs/di/architecture/spec.md) explains the package
 split, shared responsibilities, and paper adoption.
 
 - `packages/fp_di/` owns the Dart-only component algebra, keys, context,
@@ -81,12 +81,21 @@ split, shared responsibilities, and paper adoption.
   on Flutter or on `fp_di`.
 - `packages/fp_listenable/` owns the Flutter `ValueListenable` adapter over
   `fp_signal` and the selector widget. It MAY depend on `fp_signal`.
-- `specs/runtime/signal/` and `specs/runtime/listenable/` are the canonical
-  topics of these two packages.
-- `specs/runtime/lifecycle/` is the canonical lifecycle topic:
-  [`requirements.md`](specs/runtime/lifecycle/requirements.md),
-  [`spec.md`](specs/runtime/lifecycle/spec.md), and
-  [`log.md`](specs/runtime/lifecycle/log.md), with a `gap.md` while a verified
+- `packages/fp_temporal/` owns the pure-Dart temporal logic runtime monitor
+  (`assert` zero-cost), algebraic `TemporalSpec` composition, stateful PBT with
+  shrinking, explicit-state BFS/Tarjan-SCC model checker, and spec-to-model
+  bridge. It MUST NOT depend on Flutter.
+- `packages/fp_temporal_flutter/` owns the Flutter widget lifecycle observer,
+  `Zone` async resource tracker, and `widget_test` matchers over
+  `fp_temporal`. It MAY depend on `fp_temporal` and Flutter.
+- `specs/di/` owns DI specs (`architecture/`, `lifecycle/`, `devtools/`).
+- `specs/signal/` owns signal specs (`architecture/`, `core/`, `listenable/`).
+- `specs/temporal/` owns temporal specs (`architecture/`, `monitor/`,
+  `checker/`, `bridge/`).
+- `specs/di/lifecycle/` is the canonical lifecycle topic:
+  [`requirements.md`](specs/di/lifecycle/requirements.md),
+  [`spec.md`](specs/di/lifecycle/spec.md), and
+  [`log.md`](specs/di/lifecycle/log.md), with a `gap.md` while a verified
   gap is open. Keep durable requirements, accepted design, verified gaps, and
   accepted decisions in those artifacts.
 - [`specs/spec.md`](specs/spec.md) is a navigation/index document for the
@@ -106,18 +115,25 @@ split, shared responsibilities, and paper adoption.
 - DevTools inspector: `packages/fp_di/lib/src/runtime/runtime_inspector.dart`.
   The experimental extension app is `packages/fp_di_devtools/`. A local build
   goes in `packages/fp_di/extension/devtools/`, which Git ignores. Contract:
-  [DevTools extension](specs/tooling/devtools/spec.md).
+  [DevTools extension](specs/di/devtools/spec.md).
 - Signal API: `packages/fp_signal/lib/fp_signal.dart`, with the graph
   inspection in `packages/fp_signal/lib/tooling.dart`
 - Listenable API: `packages/fp_listenable/lib/fp_listenable.dart`, with the
   graph inspection in `packages/fp_listenable/lib/tooling.dart`
+- Temporal API: `packages/fp_temporal/lib/fp_temporal.dart`, with the spec
+  inspection in `packages/fp_temporal/lib/tooling.dart`
+- Temporal Flutter API:
+  `packages/fp_temporal_flutter/lib/fp_temporal_flutter.dart`
 - Runtime examples: `packages/fp_di/example/`
 - Signal examples: `packages/fp_signal/example/`. The Flutter apps in
   `packages/fp_listenable/example/` run in
   `packages/fp_listenable/test/example_test.dart`.
+- Temporal example: `examples/membership_episode_example/`
 - Tests: `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
   `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
-  `packages/fp_signal/test/`, and `packages/fp_listenable/test/`
+  `packages/fp_signal/test/`, `packages/fp_listenable/test/`,
+  `packages/fp_temporal/test/`, `packages/fp_temporal_flutter/test/`,
+  `examples/membership_episode_example/test/`, and `verification/test/`
 - Lifecycle notes: `packages/fp_di/doc/lifecycle.md`
 
 ## Durable invariants
@@ -159,6 +175,10 @@ flutter test packages/fp_di_flutter/test
 flutter test packages/fp_di_devtools/test
 dart run agents/scripts/test_core.dart packages/fp_signal/test
 flutter test packages/fp_listenable/test
+dart run agents/scripts/test_core.dart packages/fp_temporal/test
+flutter test packages/fp_temporal_flutter/test
+dart run agents/scripts/test_core.dart examples/membership_episode_example/test
+dart run agents/scripts/test_core.dart verification/test
 dart run agents/scripts/check_vocabulary.dart --prose
 ```
 

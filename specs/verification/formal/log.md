@@ -12,7 +12,7 @@ tags: [verification, formal, decisions]
 - Context: The observed defects concern ownership and dependency-state histories. The paper also has algebraic hypotheses that arbitrary Dart callbacks do not satisfy automatically.
 - Decision: Define a bounded TLA+/TLC model of the selected serialized runtime as the primary formal verification target, with negative controls and explicit code/test correspondence. Keep Lean optional for separately stated algebraic theorems.
 - Consequences: Transition counterexamples have a concrete regression path, while model bounds and callback assumptions remain visible. A model pass supplies neither a Dart refinement proof nor full paper conformance. Model/runner implementation is still absent.
-- References: [Model design](spec.md), [paper mapping](../../runtime/lifecycle/researches/spatiotemporal-composability.researches.md).
+- References: [Model design](spec.md), [paper mapping](../../di/lifecycle/researches/spatiotemporal-composability.researches.md).
 
 ## [2026-11-02] decision | Start executable verification with the memoized-resource model
 
@@ -33,11 +33,23 @@ tags: [verification, formal, decisions]
 - Context: The public type `DisposeIssue` became `DisposeFailure`. The models and the specs named the same thing an issue: one release that ran and failed.
 - Decision: The models and the specs use the term dispose failure. The property `NoLostIssue` is `NoLostDisposeFailure`, and `NoCycleIssuePair` is `NoCycleDisposeFailurePair`. The constant `MaxIssues` is `MaxDisposeFailures`. The defect `IssueReplacesCause` is `DisposeFailureReplacesCause`. The scenarios `ReportingNegIssueReplacesCause` and `TeardownWitnessCycleIssues` are `ReportingNegDisposeFailureReplacesCause` and `TeardownWitnessCycleDisposeFailures`. The check of the random histories has the prefix `NoLostDisposeFailure:`.
 - Consequences: No state, action, or property changes its meaning. The word failure alone keeps its meaning in the models: a failed creation or a failed activation, as in `MaxFailures`. Each scenario has the same expected result as before. Each scenario of the four changed models that explores its whole state space has the same state counts as before.
-- References: [formal specification](spec.md), [lifecycle log](../../runtime/lifecycle/log.md), [test specification](../test/spec.md#traceability-chain).
+- References: [formal specification](spec.md), [lifecycle log](../../di/lifecycle/log.md), [test specification](../test/spec.md#traceability-chain).
 
 ## [2026-11-15] decision | Model the wait for holds outside the queue
 
 - Context: A held disposal waits outside the mutation queue, so setups, withdrawals, and reconciliations of other scopes run between its request and its mutation. `Cancellation.tla` and `Reconcile.tla` queued a disposal at its request, and `Lazy.tla` closed a holder only at its release.
 - Decision: `Cancellation.tla` gets held targets whose disposal takes its transaction id when the holds close, with the ids of waiting requests reserved. `Lazy.tla` gets the request of the owner, after which no acquisition starts. `Reconcile.tla` gets a held request of a child scope during which a publisher of its parent leaves and returns. Each model gets a safety scenario, a progress scenario, and one negative control.
 - Consequences: The existing scenarios keep their state counts, because the new behavior is off in their configurations. `Reconcile.tla` takes a request only between transactions and has no request of the root during a hold of the child; `Cancellation.tla` and `Disposal.tla` own those cases.
-- References: [scenario matrix](spec.md#bounds-and-scenario-matrix), [R-UC-RT-LC-034](../../runtime/lifecycle/requirements.md#r-uc-rt-lc-034).
+- References: [scenario matrix](spec.md#bounds-and-scenario-matrix), [R-UC-RT-LC-034](../../di/lifecycle/requirements.md#r-uc-rt-lc-034).
+
+## [2026-12-05] decision | Reuse fp_di's pinned-TLC runner and focused TLA+ model architecture for fp_temporal self-verification
+
+- Context: `fp_temporal` (formerly `dart_temporal`) itself contains subtle stateful lifecycles (liveness obligation timers, Flutter observer/zone teardown) and an explicit-state `ModelChecker` whose fairness semantics must match TLA+.
+- Decision: Adopt `fp_di`'s pinned TLC 1.7.4 lockfile, strict evidence classifier (`verification/evidence.dart`), and focused TLA+ models (`Obligation.tla`, `AdapterLifecycle.tla`, `Differential.tla`) rather than one monolithic runtime model.
+- Consequences: Each model stays small enough for fast exhaustive checking with explicit negative controls, and `Differential.tla` provides an independent TLC oracle for `fp_temporal`'s pure-Dart `ModelChecker`.
+
+## [2026-12-07] decision | Consolidate fp_di, fp_signal/fp_listenable, and fp_temporal TLA+ verification under specs/verification/formal
+
+- Context: Importing `fp_temporal` and `fp_temporal_flutter` into `fp_di_workspace` united the DI, signal (`Listenable.tla`), and temporal (`Obligation.tla`, `AdapterLifecycle.tla`, `Differential.tla`) TLA+ suites under one shared `verification/` runner.
+- Decision: Elevate `specs/verification/formal` to the workspace meta formal-verification specification, retain `VR-FM` via `legacy_id_prefixes: [VR-FM]`, and upgrade `verification/check.dart`, `verification/evidence.dart`, and `verification/test/evidence_test.dart` to the hardened superset.
+- Consequences: One TLC runner, lockfile, and evidence rule set verify all domain TLA+ models across the workspace without duplicating formal-harness specifications.

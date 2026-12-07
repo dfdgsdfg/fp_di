@@ -3,7 +3,7 @@ type: spec
 title: "Ontology Format Specification"
 description: "Format, vocabulary, bindings, interpretation limits, role division, and cross-repository ID alignment for the local documentation-only ontology."
 tags: [ontology, documentation]
-depends_on: ["specs/architecture/spec.md"]
+depends_on: ["specs/di/architecture/spec.md"]
 ---
 
 # Ontology Format Specification
@@ -77,7 +77,7 @@ workspace. A package that a spec describes but that is not yet present is not a 
 
 | Type | Source → target | Meaning |
 |---|---|---|
-| `depends_on` | component → component, platform, or repository | The source requires the target to build, compose, or run. Edges between packages record only the accepted direction in [Project Architecture](../architecture/spec.md) |
+| `depends_on` | component → component, platform, or repository | The source requires the target to build, compose, or run. Edges between packages record only the accepted direction in [Project Architecture](../di/architecture/spec.md) |
 | `derived_from` | component → repository | Lineage: content or design ported from the target. No runtime dependency is implied |
 | `owned_by` | component → repository | Code maintenance responsibility. Record it only where ownership crosses repositories. Other members are implicitly owned by this repository |
 | `runs_on` | component → platform | The host runtime that executes the source |
@@ -212,7 +212,7 @@ A selective graph is cheap to review but cannot answer completeness questions.
 ## References
 
 - [`ontology/AGENTS.md`](../../ontology/AGENTS.md)
-- [Project Architecture](../architecture/spec.md)
+- [Project Architecture](../di/architecture/spec.md)
 - [Ontology authoring rule](../../agents/rules/documentation_ontology.rules.md)
 - [`documentation.rules.md`](../../agents/rules/documentation.rules.md)
 - [`documentation_spec_decisions.rules.md`](../../agents/rules/documentation_spec_decisions.rules.md)
