@@ -48,8 +48,10 @@ class _NotificationListenerState<N>
   @override
   void didUpdateWidget(ViewModelNotificationListener<N> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget._viewModel, widget._viewModel) ||
-        !identical(oldWidget._source, widget._source)) {
+    final sourceChanged = (oldWidget._stream != null || widget._stream != null)
+        ? oldWidget._stream != widget._stream
+        : !identical(oldWidget._viewModel, widget._viewModel);
+    if (sourceChanged) {
       unawaited(_subscription?.cancel());
       _subscribe();
     }
@@ -166,8 +168,7 @@ class _TransformState<T> extends State<ViewEventTransformBuilder<T>> {
   void didUpdateWidget(ViewEventTransformBuilder<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget._mode != widget._mode ||
-        oldWidget.duration != widget.duration ||
-        oldWidget.equals != widget.equals) {
+        oldWidget.duration != widget.duration) {
       _timer?.cancel();
       _hasPrevious = false;
       _previous = null;

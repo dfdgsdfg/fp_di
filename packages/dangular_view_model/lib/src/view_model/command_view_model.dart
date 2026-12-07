@@ -94,7 +94,7 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
 
   @override
   void registerObserver(StateMachineObserver observer) {
-    if (isDisposed) return;
+    if (isDisposing || isDisposed) return;
     if (observer is ViewModelObserver) _viewObservers.add(observer);
     super.registerObserver(observer);
   }

@@ -137,7 +137,7 @@ class _VmElement<VM extends ViewModel<dynamic, dynamic, dynamic>>
   @override
   void removeDependent(Element dependent) {
     _dependents.remove(dependent);
-    _bags[dependent]?.dispose();
+    _bags[dependent]?.removeOwned(this);
     super.removeDependent(dependent);
   }
 
@@ -171,7 +171,7 @@ extension ViewModelContext on BuildContext {
       [vm.state, vm.transition],
       () => (vm.state.valueOrNull, vm.transition.value),
       null,
-      scoped: true,
+      owner: scope,
     );
     return vm;
   }
@@ -184,12 +184,13 @@ extension ViewModelContext on BuildContext {
     R Function(VM vm) selector, {
     bool Function(R previous, R next)? equals,
   }) {
-    final vm = _scope<VM>(this).vm;
+    final scope = _scope<VM>(this);
+    final vm = scope.vm;
     return _bag(this).read<R>(
       [vm.state, vm.transition],
       () => selector(vm),
       equals,
-      scoped: true,
+      owner: scope,
     );
   }
 }
@@ -228,8 +229,9 @@ _ElementSubscriptionBag _bag(BuildContext context) {
 }
 
 class _Selection {
-  _Selection(this.sources, this.select, this.equals, this.value);
+  _Selection(this.sources, this.select, this.equals, this.value, {this.owner});
   final List<StateSource<dynamic>> sources;
+  final Object? owner;
   Object? Function() select;
   bool Function(Object?, Object?) equals;
   Object? value;
@@ -250,12 +252,13 @@ class _ElementSubscriptionBag {
   bool _reading = false;
   bool _scheduled = false;
   int _slot = 0;
+  int _pruneEpoch = 0;
 
   R read<R>(
     List<StateSource<dynamic>> sources,
     R Function() selector,
     bool Function(R, R)? equals, {
-    bool scoped = false,
+    Object? owner,
   }) {
     if (!_reading) {
       _reading = true;
@@ -270,16 +273,17 @@ class _ElementSubscriptionBag {
     bool compare(Object? a, Object? b) =>
         equals == null ? a == b : equals(a as R, b as R);
     if (index < _entries.length &&
-        !_sameSources(_entries[index].sources, sources)) {
+        (!identical(_entries[index].owner, owner) ||
+            !_sameSources(_entries[index].sources, sources))) {
       for (final entry in _entries.skip(index)) {
         entry.dispose();
       }
       _entries.removeRange(index, _entries.length);
     }
     if (index == _entries.length) {
-      final entry = _Selection(sources, selector, compare, value);
+      final entry = _Selection(sources, selector, compare, value, owner: owner);
       _entries.add(entry);
-      if (!scoped) {
+      if (owner == null) {
         for (final source in sources) {
           // A selector can itself capture a context. Keep the entire bag weak
           // from the source, so that capture cannot retain an unmounted tree.
@@ -330,16 +334,16 @@ class _ElementSubscriptionBag {
     }
     if (!changed || _scheduled) return;
     _scheduled = true;
-    _reading = false;
-    for (final entry in _entries) {
-      entry.touched = false;
-    }
     void rebuild() {
       _scheduled = false;
+      _reading = false;
       final target = element.target;
       if (target == null || !target.mounted) {
         dispose();
         return;
+      }
+      for (final entry in _entries) {
+        entry.touched = false;
       }
       target.markNeedsBuild();
       _pruneAfterFrame();
@@ -354,12 +358,15 @@ class _ElementSubscriptionBag {
   }
 
   void _pruneAfterFrame() {
+    final epoch = ++_pruneEpoch;
     SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (epoch != _pruneEpoch) return;
       final target = element.target;
       if (target == null || !target.mounted) {
         dispose();
         return;
       }
+      if (target.dirty) return;
       _entries.removeWhere((entry) {
         if (entry.touched) return false;
         entry.dispose();
@@ -369,7 +376,17 @@ class _ElementSubscriptionBag {
     });
   }
 
+  void removeOwned(Object owner) {
+    _entries.removeWhere((entry) {
+      if (!identical(entry.owner, owner)) return false;
+      entry.dispose();
+      return true;
+    });
+  }
+
   void dispose() {
+    ++_pruneEpoch;
+    _scheduled = false;
     for (final entry in _entries) {
       entry.dispose();
     }

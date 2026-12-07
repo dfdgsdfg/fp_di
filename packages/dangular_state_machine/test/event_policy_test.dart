@@ -211,4 +211,46 @@ void main() {
       expect(machine.state.value, 0);
     }
   });
+
+  test('throwing bindContext settles job and does not lock runner', () async {
+    for (final policy in [
+      const EventPolicy.droppable(),
+      const EventPolicy.sequential(),
+      const EventPolicy.debounceSequential(Duration(milliseconds: 1)),
+    ]) {
+      final errors = <Object>[];
+      final machine = _BindFailMachine(policy, errors)..init();
+      await machine.addCompletable(-1).timeout(const Duration(seconds: 1));
+      expect(errors, hasLength(1));
+      await machine.addCompletable(42).timeout(const Duration(seconds: 1));
+      expect(machine.state.value, 42);
+      await machine.dispose();
+    }
+  });
+}
+
+final class _BindFailCommand extends Command<int, int> {
+  _BindFailCommand(this.policy);
+  @override
+  final EventPolicy policy;
+  @override
+  Type get eventType => int;
+  @override
+  CommandContext<int, int> bindContext(CommandContext<int, dynamic> context) {
+    if (context.event == -1) throw StateError('bind failed');
+    return super.bindContext(context);
+  }
+
+  @override
+  void execute(CommandContext<int, int> context) => context.emit(context.event);
+}
+
+final class _BindFailMachine extends CommandStateMachine<int, int> {
+  _BindFailMachine(this.policy, this.errors) : super(initialState: 0);
+  final EventPolicy policy;
+  final List<Object> errors;
+  @override
+  List<Command<int, dynamic>> get commands => [_BindFailCommand(policy)];
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
 }

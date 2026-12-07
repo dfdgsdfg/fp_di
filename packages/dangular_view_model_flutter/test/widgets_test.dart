@@ -206,4 +206,121 @@ void main() {
     expect(values, [2]);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'ViewModelNotificationListener keeps subscription across parent rebuilds',
+    (tester) async {
+      var listens = 0;
+      var cancels = 0;
+      final controller = StreamController<String>.broadcast(
+        onListen: () => listens++,
+        onCancel: () => cancels++,
+      );
+      final received = <String>[];
+      final vm = FakeViewModel<int, String, String>(initialState: 0);
+      late StateSetter rebuildParent;
+      var tick = 0;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuildParent = setState;
+            return Column(
+              children: [
+                Text('$tick', textDirection: TextDirection.ltr),
+                ViewModelNotificationListener<String>(
+                  viewModel: vm,
+                  onNotification: (_, value) => received.add(value),
+                  child: const SizedBox(),
+                ),
+                ViewModelNotificationListener<String>(
+                  stream: controller.stream,
+                  onNotification: (_, value) => received.add(value),
+                  child: const SizedBox(),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      expect(listens, 1);
+      expect(cancels, 0);
+
+      rebuildParent(() => tick++);
+      await tester.pump();
+      rebuildParent(() => tick++);
+      await tester.pump();
+
+      expect(listens, 1);
+      expect(cancels, 0);
+
+      vm.emitNotification('vm');
+      controller.add('stream');
+      await tester.pump();
+      expect(received, ['vm', 'stream']);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(cancels, 1);
+      await controller.close();
+      await vm.dispose();
+    },
+  );
+
+  testWidgets(
+    'ViewEventTransformBuilder keeps timer and distinct state across rebuilds',
+    (tester) async {
+      late void Function(String) emitDebounced;
+      late void Function(String) emitDistinct;
+      final debounced = <String>[];
+      final distinct = <String>[];
+      late StateSetter rebuildParent;
+      var tick = 0;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuildParent = setState;
+            return Column(
+              children: [
+                Text('$tick', textDirection: TextDirection.ltr),
+                ViewEventTransformBuilder<String>.debounceDistinct(
+                  duration: const Duration(milliseconds: 100),
+                  equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+                  onEvent: debounced.add,
+                  builder: (_, emit) {
+                    emitDebounced = emit;
+                    return const SizedBox();
+                  },
+                ),
+                ViewEventTransformBuilder<String>.distinct(
+                  equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+                  onEvent: distinct.add,
+                  builder: (_, emit) {
+                    emitDistinct = emit;
+                    return const SizedBox();
+                  },
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      emitDebounced('Hello');
+      emitDistinct('Alpha');
+      await tester.pump(const Duration(milliseconds: 50));
+
+      rebuildParent(() => tick++);
+      await tester.pump();
+
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(debounced, ['Hello']);
+
+      emitDistinct('alpha');
+      expect(distinct, ['Alpha']);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

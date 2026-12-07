@@ -1,4 +1,5 @@
 import 'package:dangular_view_model_flutter/dangular_view_model_flutter.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart' hide VoidCallback;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -333,4 +334,191 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await vm.dispose();
   });
+
+  testWidgets(
+    'removing one VM dependent preserves other VMs and direct sources',
+    (tester) async {
+      final firstVm = CountVm();
+      final secondVm = FakeViewModel<int, String, String>(initialState: 0);
+      final cell = StateCell<int>(initialState: 0);
+      final directSource = CountingSource(cell);
+      var builds = 0;
+      late Element consumerElement;
+
+      await tester.pumpWidget(
+        ViewModelScope<CountVm>.value(
+          viewModel: firstVm,
+          child: ViewModelScope<FakeViewModel<int, String, String>>.value(
+            viewModel: secondVm,
+            child: Builder(
+              builder: (context) {
+                consumerElement = context as Element;
+                context.selectVm<CountVm, int>((vm) => vm.state.value.$1);
+                context.selectVm<FakeViewModel<int, String, String>, int>(
+                  (vm) => vm.state.value,
+                );
+                directSource.selectIn(context, (value) => value);
+                builds++;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(builds, 1);
+      expect(firstVm.countedState.listeners, 1);
+      expect(directSource.listeners, 1);
+
+      InheritedElement? firstInherited;
+      tester.element(find.byType(ViewModelScope<CountVm>)).visitChildElements((
+        child,
+      ) {
+        if (child is InheritedElement) firstInherited = child;
+      });
+      expect(firstInherited, isNotNull);
+
+      // Exercise _VmElement.removeDependent directly for single-scope removal.
+      // ignore: invalid_use_of_protected_member
+      firstInherited!.removeDependent(consumerElement);
+
+      expect(directSource.listeners, 1);
+      secondVm.emitState(1);
+      await tester.pump();
+      expect(builds, 2);
+      cell.emit(1);
+      await tester.pump();
+      expect(builds, 3);
+
+      await tester.pumpWidget(const SizedBox());
+      cell.emit(2);
+      expect(directSource.listeners, 0);
+      cell.close();
+      await firstVm.dispose();
+      await secondVm.dispose();
+    },
+  );
+
+  testWidgets(
+    'same-frame persistentCallbacks emission does not prune active watches',
+    (tester) async {
+      final vm = CountVm();
+      final cell = StateCell<int>(initialState: 0);
+      final directSource = CountingSource(cell);
+      var builds = 0;
+      var emitInBuild = false;
+      late StateSetter trigger;
+
+      final watcher = Builder(
+        builder: (context) {
+          context.watchVm<CountVm>();
+          directSource.watchIn(context);
+          builds++;
+          return const SizedBox();
+        },
+      );
+
+      await tester.pumpWidget(
+        ViewModelScope<CountVm>.value(
+          viewModel: vm,
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              trigger = setState;
+              return Column(
+                children: [
+                  watcher,
+                  Builder(
+                    builder: (_) {
+                      if (emitInBuild) {
+                        emitInBuild = false;
+                        cell.emit(1);
+                        vm.emitState((1, 'b'));
+                      }
+                      return const SizedBox();
+                    },
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      expect(builds, 1);
+      expect(directSource.listeners, 1);
+
+      trigger(() {
+        emitInBuild = true;
+      });
+      await tester.pump();
+      await tester.pump();
+
+      expect(directSource.listeners, 1);
+      expect(vm.countedState.listeners, 1);
+      expect(vm.countedTransition.listeners, 1);
+
+      final before = builds;
+      cell.emit(2);
+      await tester.pump();
+      expect(builds, before + 1);
+
+      await tester.pumpWidget(const SizedBox());
+      cell.emit(3);
+      expect(directSource.listeners, 0);
+      cell.close();
+      await vm.dispose();
+    },
+  );
+
+  testWidgets(
+    'postFrameCallback emission before prune does not drop active watches',
+    (tester) async {
+      final cell = StateCell<int>(initialState: 0);
+      final source = CountingSource(cell);
+      var builds = 0;
+      var schedulePostFrameEmit = false;
+      late StateSetter trigger;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            trigger = setState;
+            if (schedulePostFrameEmit) {
+              schedulePostFrameEmit = false;
+              SchedulerBinding.instance.addPostFrameCallback((_) {
+                cell.emit(1);
+              });
+            }
+            return Builder(
+              builder: (context) {
+                source.watchIn(context);
+                builds++;
+                return const SizedBox();
+              },
+            );
+          },
+        ),
+      );
+
+      expect(builds, 1);
+      expect(source.listeners, 1);
+
+      trigger(() {
+        schedulePostFrameEmit = true;
+      });
+      await tester.pump();
+      await tester.pump();
+
+      expect(source.listeners, 1);
+      final before = builds;
+      cell.emit(2);
+      await tester.pump();
+      expect(builds, before + 1);
+
+      await tester.pumpWidget(const SizedBox());
+      cell.emit(3);
+      expect(source.listeners, 0);
+      cell.close();
+    },
+  );
 }

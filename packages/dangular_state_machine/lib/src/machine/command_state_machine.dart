@@ -159,7 +159,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   @override
   void registerObserver(StateMachineObserver observer) {
-    if (_disposed) return;
+    if (_disposing || _disposed) return;
     if (_observers.add(observer)) _notify(() => observer.onCreate(this));
   }
 
@@ -238,8 +238,10 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     if (_inactive) return;
     final previous = _cell.valueOrNull;
     _cell.emit(next);
-    for (final observer in List<StateMachineObserver>.of(_observers)) {
-      _notify(() => observer.onChange(this, previous, next as Object));
+    if (next != null) {
+      for (final observer in List<StateMachineObserver>.of(_observers)) {
+        _notify(() => observer.onChange(this, previous, next as Object));
+      }
     }
   }
 
@@ -386,13 +388,21 @@ final class _Runner<S, E> {
     );
     _active.add(job);
     final source = _Context<S, E>(machine, job.event, controller.token);
-    final context = command.bindContext(source);
     void finish() {
       source.emitter.finish();
       controller.dispose();
       _active.remove(job);
       job.settle();
       if (_queue.isNotEmpty && !machine._inactive) _start(_queue.removeFirst());
+    }
+
+    final CommandContext<S, dynamic> context;
+    try {
+      context = command.bindContext(source);
+    } catch (error, stack) {
+      machine._reportError(error, stack);
+      finish();
+      return;
     }
 
     FutureOr<void> failure(Object error, StackTrace stack) {

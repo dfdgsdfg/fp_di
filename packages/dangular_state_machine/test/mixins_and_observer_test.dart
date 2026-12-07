@@ -202,4 +202,39 @@ void main() {
     await machine.dispose();
     expect(observer.calls, ['create']);
   });
+
+  test(
+    'nullable state transitions to null without observer TypeError',
+    () async {
+      final observer = _Observer();
+      final machine = _NullableMachine(observers: [observer])..init();
+      await machine.addCompletable(null);
+      expect(machine.state.value, isNull);
+      await machine.addCompletable(1);
+      expect(machine.state.value, 1);
+      await machine.dispose();
+      expect(observer.calls, ['create', 'event', 'change:null:1', 'dispose']);
+    },
+  );
+}
+
+final class _NullableSet extends Command<int?, int?> {
+  @override
+  Type get eventType => Null;
+  @override
+  void execute(CommandContext<int?, int?> context) => context.emit(null);
+}
+
+final class _NonNullSet extends Command<int?, int> {
+  @override
+  Type get eventType => int;
+  @override
+  void execute(CommandContext<int?, int> context) =>
+      context.emit(context.event);
+}
+
+final class _NullableMachine extends CommandStateMachine<int?, int?> {
+  _NullableMachine({super.observers}) : super(initialState: 0);
+  @override
+  List<Command<int?, dynamic>> get commands => [_NullableSet(), _NonNullSet()];
 }

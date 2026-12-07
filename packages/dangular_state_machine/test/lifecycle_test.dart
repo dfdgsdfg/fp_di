@@ -183,4 +183,42 @@ void main() {
     await machine.dispose();
     expect(source._closed, isFalse);
   });
+
+  test(
+    'registerObserver ignores late registration during async dispose',
+    () async {
+      final cleanup = Completer<void>();
+      final machine = _Machine()..cleanup = cleanup;
+      machine.init();
+      final observer = _LateObserver();
+      final disposing = machine.dispose();
+      expect(machine.isDisposing, isTrue);
+      machine.registerObserver(observer);
+      cleanup.complete();
+      await disposing;
+      expect(observer.calls, isEmpty);
+    },
+  );
+}
+
+final class _LateObserver implements StateMachineObserver {
+  final calls = <String>[];
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) => calls.add('create');
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) => calls.add('dispose');
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
 }

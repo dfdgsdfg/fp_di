@@ -208,4 +208,26 @@ void main() {
       channels.close();
     },
   );
+
+  test(
+    'registerObserver ignores late registration during async dispose',
+    () async {
+      final cleanup = Completer<void>();
+      final vm = _AsyncDisposeVm(cleanup)..init();
+      final observer = RecordingObserver();
+      final disposing = vm.dispose();
+      expect(vm.isDisposing, isTrue);
+      vm.registerObserver(observer);
+      cleanup.complete();
+      await disposing;
+      expect(observer.calls, isEmpty);
+    },
+  );
+}
+
+class _AsyncDisposeVm extends CommandViewModel<int, String, int> {
+  _AsyncDisposeVm(this.cleanup) : super(initialState: 0);
+  final Completer<void> cleanup;
+  @override
+  Future<void> onDispose() => cleanup.future;
 }
