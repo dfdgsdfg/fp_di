@@ -71,7 +71,7 @@ final class _Delegate extends Command<int, String> {
   void after(CommandContext<int, String> context) => aspects.add('after');
 }
 
-class _Machine extends StateMachineBase<int, Object>
+class _Machine extends CommandStateMachine<int, Object>
     with
         ShadowStateMixin<String, int, Object>,
         ExternalChannelMixin<String, String, int, Object>,

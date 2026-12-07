@@ -228,4 +228,26 @@ void main() {
     expect(find.text('after-build'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('AppRouterDelegate operates directly against AppRouter proxy', (
+    tester,
+  ) async {
+    final rootRouter = RouterStateMachine(initialRoutes: [TestRoute('root')]);
+    await rootRouter.init();
+    addTearDown(rootRouter.dispose);
+    final proxy = SessionRouterProxy(rootRouter);
+    final delegate = AppRouterDelegate(router: proxy);
+    addTearDown(delegate.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+    expect(find.text('root'), findsOneWidget);
+    await proxy.pushRoute(TestRoute('child'));
+    await tester.pumpAndSettle();
+    expect(find.text('child'), findsOneWidget);
+    expect(await delegate.popRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('root'), findsOneWidget);
+    proxy.detach();
+    expect(await delegate.popRoute(), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -32,49 +32,57 @@ nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, cell, events, emitter, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers]
+    identifiers: [machine, cell, mutable, disposing, events, emitter, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers]
     definition: >-
-      A pure-Dart contract-first state machine (`StateMachine`, `StateMachineBase`, `StateCell`) executing
-      isolated `Command` handlers under explicit `EventPolicy` rules, `CancelToken`, and capability mixins.
+      A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateCell`,
+      `MutableStateSource`) executing isolated `Command` handlers under explicit `EventPolicy` rules,
+      `CancelToken`, and capability mixins.
     domain: state_machine
     bindings:
       - type: spec
         path: specs/state_machine/core/spec.md
       - type: file
-        path: packages/dangular_state_machine/lib/src/state_machine_base.dart
-        symbol: StateMachineBase
+        path: packages/dangular_state_machine/lib/src/machine/command_state_machine.dart
+        symbol: CommandStateMachine
       - type: file
-        path: packages/dangular_state_machine/lib/src/command.dart
+        path: packages/dangular_state_machine/lib/src/command/contract.dart
         symbol: Command
       - type: file
-        path: packages/dangular_state_machine/lib/src/event_policy.dart
+        path: packages/dangular_state_machine/lib/src/command/contract.dart
         symbol: EventPolicy
       - type: file
-        path: packages/dangular_state_machine/lib/src/cancel_token.dart
+        path: packages/dangular_state_machine/lib/src/cancel/contract.dart
         symbol: CancelToken
       - type: file
-        path: packages/dangular_state_machine/lib/src/state_cell.dart
+        path: packages/dangular_state_machine/lib/src/state/state_cell.dart
         symbol: StateCell
+      - type: file
+        path: packages/dangular_state_machine/lib/src/state/contract.dart
+        symbol: MutableStateSource
     evidence:
       - specs/state_machine/core/spec.md
-      - packages/dangular_state_machine/lib/src/state_machine_base.dart
-      - packages/dangular_state_machine/lib/src/command.dart
+      - packages/dangular_state_machine/lib/src/machine/command_state_machine.dart
+      - packages/dangular_state_machine/lib/src/command/contract.dart
   view_model:
     kind: concept
     term: View model
-    identifiers: [view, notifications, fake, select, throttle]
+    identifiers: [view, channels, notifications, fake, select, throttle]
     definition: >-
-      A UI state machine (`ViewModel`, `ViewModelBase`) adding `TransitionStatus` and one-shot notifications,
-      observed by `ViewModelScope`, `watchVm`, `selectVm`, and `ViewEventTransformBuilder`.
+      A UI state machine (`ViewModel`, `CommandViewModel`) adding `TransitionStatus`, `ViewChannels`, and
+      one-shot notifications, observed by `ViewModelScope`, `watchVm`, `selectVm`, and
+      `ViewEventTransformBuilder`.
     domain: state_machine
     bindings:
       - type: spec
         path: specs/state_machine/view_model/spec.md
       - type: file
-        path: packages/dangular_view_model/lib/src/view_model.dart
-        symbol: ViewModelBase
+        path: packages/dangular_view_model/lib/src/view_model/command_view_model.dart
+        symbol: CommandViewModel
       - type: file
-        path: packages/dangular_view_model/lib/src/fake_view_model.dart
+        path: packages/dangular_view_model/lib/src/view_model/contract.dart
+        symbol: ViewChannels
+      - type: file
+        path: packages/dangular_view_model/lib/src/view_model/fake_view_model.dart
         symbol: FakeViewModel
       - type: file
         path: packages/dangular_view_model_flutter/lib/src/bindings.dart
@@ -84,7 +92,7 @@ nodes:
         symbol: ViewModelNotificationListener
     evidence:
       - specs/state_machine/view_model/spec.md
-      - packages/dangular_view_model/lib/src/view_model.dart
+      - packages/dangular_view_model/lib/src/view_model/command_view_model.dart
       - packages/dangular_view_model_flutter/lib/src/bindings.dart
   queued_router:
     kind: concept
@@ -92,67 +100,78 @@ nodes:
     identifiers: [router, routes, route, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back]
     definition: >-
       An event-queued Flutter navigation state machine (`RouterStateMachine`, `AppRouterDelegate`) running
-      `Parse -> Resolve -> Apply`, with `SessionRouterProxy`, `RouteExitTracker`, and `StrayModalRouteDetector`.
+      `Parse -> Resolve -> Apply` via `PatternRouteParser`, `SessionRouterProxy`, `RouteExitTracker`,
+      and `StrayModalRouteDetector`.
     domain: router
     bindings:
       - type: spec
         path: specs/router/core/spec.md
       - type: file
-        path: packages/dangular_router/lib/src/router_state_machine.dart
+        path: packages/dangular_router/lib/src/router/router_state_machine.dart
         symbol: RouterStateMachine
       - type: file
-        path: packages/dangular_router/lib/src/router_delegate.dart
+        path: packages/dangular_router/lib/src/delegate/router_delegate.dart
         symbol: AppRouterDelegate
       - type: file
-        path: packages/dangular_router/lib/src/route_resolver.dart
+        path: packages/dangular_router/lib/src/parser/pattern_route_parser.dart
+        symbol: PatternRouteParser
+      - type: file
+        path: packages/dangular_router/lib/src/resolver/contract.dart
         symbol: RouteResolver
       - type: file
-        path: packages/dangular_router/lib/src/session_router.dart
+        path: packages/dangular_router/lib/src/router/session_router_proxy.dart
         symbol: SessionRouterProxy
       - type: file
-        path: packages/dangular_router/lib/src/route_exit_tracker.dart
+        path: packages/dangular_router/lib/src/delegate/route_exit_tracker.dart
         symbol: RouteExitTracker
       - type: file
-        path: packages/dangular_router/lib/src/stray_modal_route_detector.dart
+        path: packages/dangular_router/lib/src/delegate/stray_modal_route_detector.dart
         symbol: StrayModalRouteDetector
     evidence:
       - specs/router/core/spec.md
-      - packages/dangular_router/lib/src/router_state_machine.dart
-      - packages/dangular_router/lib/src/router_delegate.dart
+      - packages/dangular_router/lib/src/router/router_state_machine.dart
+      - packages/dangular_router/lib/src/delegate/router_delegate.dart
   overlay_orchestration:
     kind: concept
     term: Overlay orchestration
     identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color]
     definition: >-
       A declarative Flutter overlay stack (`OverlayNavigator`, `OverlayRoute`), z-order `OverlayLayer`
-      lanes, priority `OverlayScheduler`, `RouterOverlayMediator`, and `PageOverlayStateMachine`.
+      lanes, `PriorityOverlayScheduler`, `OverlayMediator` (`RouterOverlayMediator`), and
+      `PageOverlayStateMachine`.
     domain: router
     bindings:
       - type: spec
         path: specs/router/overlay/spec.md
       - type: file
-        path: packages/dangular_overlay/lib/src/overlay_navigator.dart
+        path: packages/dangular_overlay/lib/src/navigator/contract.dart
         symbol: OverlayNavigator
       - type: file
-        path: packages/dangular_overlay/lib/src/overlay_route.dart
+        path: packages/dangular_overlay/lib/src/route/contract.dart
         symbol: OverlayRoute
       - type: file
-        path: packages/dangular_overlay/lib/src/overlay_scheduler.dart
+        path: packages/dangular_overlay/lib/src/scheduler/contract.dart
         symbol: OverlayScheduler
       - type: file
-        path: packages/dangular_overlay/lib/src/router_overlay_mediator.dart
+        path: packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart
+        symbol: PriorityOverlayScheduler
+      - type: file
+        path: packages/dangular_overlay/lib/src/mediator/contract.dart
+        symbol: OverlayMediator
+      - type: file
+        path: packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart
         symbol: RouterOverlayMediator
       - type: file
-        path: packages/dangular_overlay/lib/src/page_overlay.dart
+        path: packages/dangular_overlay/lib/src/page/page_overlay_state_machine.dart
         symbol: PageOverlayStateMachine
     evidence:
       - specs/router/overlay/spec.md
-      - packages/dangular_overlay/lib/src/overlay_navigator.dart
-      - packages/dangular_overlay/lib/src/overlay_scheduler.dart
+      - packages/dangular_overlay/lib/src/navigator/contract.dart
+      - packages/dangular_overlay/lib/src/scheduler/contract.dart
   dangular_bindings:
     kind: concept
     term: Enterprise stack bindings
-    identifiers: [adapter, delegated, mapper, metadata, visibility]
+    identifiers: [adapter, controller, delegated, mapper, metadata, visibility]
     definition: >-
       Optional integration packages (`dangular_fp_di`, `dangular_fp_di_flutter`, `dangular_temporal`,
       `dangular_temporal_flutter`) connecting dangular machines, view models, and routers with `fp_di` and
@@ -167,7 +186,10 @@ nodes:
         path: packages/dangular_fp_di/lib/src/cancel_token_bridge.dart
         symbol: FpDiCancelTokenAdapter
       - type: file
-        path: packages/dangular_fp_di_flutter/lib/src/session_router_controller.dart
+        path: packages/dangular_fp_di_flutter/lib/src/session/contract.dart
+        symbol: SessionRouterController
+      - type: file
+        path: packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart
         symbol: FpDiSessionRouterController
       - type: file
         path: packages/dangular_temporal/lib/src/temporal_view_model_observer.dart

@@ -49,7 +49,7 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Declarative `OverlayRoute<T>` Hierarchy (`lib/src/overlay_route.dart`)
+### 1. Declarative `OverlayRoute<T>` Hierarchy (`lib/src/route/`)
 
 - `enum OverlayLayer { persistent, bottomSheet, dialog, debug }` (ascending z-order).
 - `abstract class OverlayRoute<T>`:
@@ -68,7 +68,7 @@ flowchart LR
   - `PersistentOverlayRoute` (`layer: OverlayLayer.persistent`, `isPinned: true`, no scrim)
   - `DebugOverlayRoute` (`layer: OverlayLayer.debug`, `isPinned: true`, no scrim; ignored when assertions are disabled)
 
-### 2. App-Global Navigator & Host Renderer (`lib/src/overlay_navigator.dart`, `lib/src/overlay_host_view.dart`)
+### 2. App-Global Navigator & Host Renderer (`lib/src/navigator/`)
 
 - `OverlayNavigatorState`: immutable `{List<OverlayRoute<dynamic>> stack, PatternPath? currentPatternPath}`
   with computed `visibleStack` (filtered by exact `allowedRoutes` match and
@@ -86,7 +86,7 @@ flowchart LR
   Built-in subtypes: `PushOverlayEvent`, `PopOverlayEvent(id:, result:)`,
   `PopAllOverlayEvent({includePinned: false, includePersistent: false})`,
   `RouteChangedOverlayEvent(PatternPath?)`.
-- `class OverlayNavigatorStateMachine extends StateMachineBase<OverlayNavigatorState, OverlayNavigatorEvent> implements OverlayNavigator`:
+- `class OverlayNavigatorStateMachine extends CommandStateMachine<OverlayNavigatorState, OverlayNavigatorEvent> implements OverlayNavigator`:
   - Open `class` (not `base`) accepting optional
     `List<Command<OverlayNavigatorState, dynamic>> extraCommands = const []`.
   - Duplicate `id` push replaces the existing entry and calls
@@ -100,15 +100,14 @@ flowchart LR
   `child` beneath the sorted `visibleStack` lanes inside a `Stack`, wrapping
   modal lanes with scrim/barrier tap-to-dismiss and `OverlayRouteNavigator`.
 
-### 3. `OverlayScheduler` (`lib/src/overlay_scheduler.dart`)
+### 3. `OverlayScheduler` (`lib/src/scheduler/`)
 
 - `abstract interface class OverlayScheduler`:
-  - `factory OverlayScheduler() = DefaultOverlayScheduler;`
   - Exposes `StateSource<OverlaySchedulerState> get state`,
     `OverlaySchedulerState get currentState`, `bool get isDisposed`,
     `void enqueue(OverlaySchedulerRoute route)`, `void notifyActiveDismissed()`,
     `void clear()`, and `void dispose()`.
-- `class DefaultOverlayScheduler implements OverlayScheduler`:
+- `class PriorityOverlayScheduler implements OverlayScheduler`:
   - Open `class` backed by a pure-Dart priority queue (`SplayTreeMap<int, Queue<OverlaySchedulerRoute>>`),
     enforcing strictly one active entry at a time (lowest integer `priority`
     first, FIFO among equal priorities).
@@ -116,7 +115,7 @@ flowchart LR
   - `AppOverlaySchedulerRoute(OverlayRoute<dynamic> route, {int? priority})`
   - `PageOverlaySchedulerRoute({required PageOverlayTarget target, required PageOverlayRoute<dynamic> route, int? priority})`
 
-### 4. Page-Scoped Overlays (`lib/src/page_overlay.dart`)
+### 4. Page-Scoped Overlays (`lib/src/page/`)
 
 - `abstract class PageOverlayEvent`: open base event class with built-in
   subtypes (`PushPageOverlayEvent`, `PopPageOverlayEvent`,
@@ -125,13 +124,13 @@ flowchart LR
   `void pushPageOverlay(PageOverlayRoute<dynamic> route);`,
   `void popPageOverlay(String id, [Object? result]);`,
   `void popAllPageOverlays();`.
-- `class PageOverlayStateMachine extends StateMachineBase<PageOverlayState, PageOverlayEvent> implements PageOverlayTarget`:
+- `class PageOverlayStateMachine extends CommandStateMachine<PageOverlayState, PageOverlayEvent> implements PageOverlayTarget`:
   open `class` (not `base`) accepting optional `extraCommands` and completing
   all open page overlay futures on `onDispose()`.
 - `PageOverlayHost`: renders page content beneath its local `PageOverlayStateMachine`
   stack, automatically below app-global `OverlayHostView` lanes.
 
-### 5. `RouterOverlayMediator` (`lib/src/router_overlay_mediator.dart`)
+### 5. `OverlayMediator` & `RouterOverlayMediator` (`lib/src/mediator/`)
 
 - Constructor takes `AppRouter router`, `OverlayNavigator overlayNavigator`,
   and optional `OverlayScheduler? scheduler`.
@@ -214,7 +213,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-nv-ovl-005"></a>V-T-NV-OVL-005 — `[test]` Overlay interfaces, open events, and plain subclassing
 
 - **Layer:** unit / widget (`flutter test`)
-- **Target:** `OverlayNavigator`, `OverlayScheduler`, `DefaultOverlayScheduler`, `OverlayNavigatorEvent`, `PageOverlayEvent`, `OverlayNavigatorStateMachine`, `PageOverlayStateMachine`
+- **Target:** `OverlayNavigator`, `OverlayScheduler`, `PriorityOverlayScheduler`, `OverlayMediator`, `OverlayNavigatorEvent`, `PageOverlayEvent`, `OverlayNavigatorStateMachine`, `PageOverlayStateMachine`
 - **Files:** `packages/dangular_overlay/test/overlay_extensibility_test.dart`
 - **Fakes / Fixtures:** external plain `class` custom events, `extraCommands`, and custom `implements OverlayNavigator` / `implements OverlayScheduler` fakes
 - **Pass:** custom external overlay/page events run via `extraCommands`; custom `OverlayNavigator` and `OverlayScheduler` implementations work directly in `OverlayHostView` and `RouterOverlayMediator`; plain `class` subclasses compile without `base` or `final`.

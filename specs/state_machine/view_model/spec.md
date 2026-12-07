@@ -30,7 +30,7 @@ C4 component view within a **Flutter or Dart host isolate**.
 flowchart LR
   subgraph vmpkg[dangular_view_model - Pure Dart]
     vmContract[ViewModel, TransitionStatus, ViewCommand, ViewModelObserver]
-    vmBase[ViewModelBase extends StateMachineBase]
+    vmBase[CommandViewModel extends CommandStateMachine]
     fakeVm[FakeViewModel]
     vmContract --> vmBase
     vmContract --> fakeVm
@@ -48,7 +48,7 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Pure-Dart `dangular_view_model` (`packages/dangular_view_model/lib/src/`)
+### 1. Pure-Dart `dangular_view_model` (`packages/dangular_view_model/lib/src/view_model/`)
 
 - `enum TransitionStatus { init, busy, idle, failure }` with convenience getters
   `isInit`, `isBusy`, `isIdle`, `isFailure`.
@@ -64,11 +64,12 @@ flowchart LR
   - `bool get isBusy;`
   - `void emitTransition(TransitionStatus status);`
   - `void emitNotification(N notification);`
+- `abstract interface class ViewChannels<N>`: public capability interface for view transition and notification channels.
 - `abstract class ViewCommand<S, N, E> extends Command<S, E>`:
-  - Adapts `CommandContext<S, E>` via the VM's registered UI channel capability
+  - Adapts `CommandContext<S, E>` via the host's `ViewChannels<N>` capability
     so `executeView(ViewCommandContext<S, N, E> context)` is strongly typed
-    without forcing UI channels onto `dangular_state_machine`.
-- `abstract class ViewModelBase<S, N, E> extends StateMachineBase<S, E> implements ViewModel<S, N, E>`:
+    without forcing UI channels onto `dangular_state_machine` or `CommandViewModel`.
+- `abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E> implements ViewModel<S, N, E>`:
   - Owns a seeded `StateCell<TransitionStatus>(initialValue: TransitionStatus.init)`
     and a broadcast `StreamController<N>.broadcast(sync: false)`.
   - Registers both channels with `registerDisposer` for automatic disposal.
@@ -119,7 +120,7 @@ flowchart LR
 sequenceDiagram
   participant W as Descendant Widget (Element)
   participant Bag as _ElementSubscriptionBag (Expando)
-  participant VM as ViewModelBase
+  participant VM as CommandViewModel
   participant Cell as StateCell
 
   W->>Bag: context.selectVm((vm) => vm.state.value.count)
@@ -140,10 +141,10 @@ sequenceDiagram
 
 All criteria bind directly to [requirements.md](requirements.md#verification).
 
-#### <a id="v-t-vm-core-001"></a>V-T-VM-CORE-001 — `[test]` Pure-Dart `ViewModelBase` channels and observer
+#### <a id="v-t-vm-core-001"></a>V-T-VM-CORE-001 — `[test]` Pure-Dart `CommandViewModel` channels and observer
 
 - **Layer:** unit (Dart VM)
-- **Target:** `ViewModelBase`, `ViewCommand`, `ViewModelObserver`
+- **Target:** `CommandViewModel`, `ViewChannels`, `ViewCommand`, `ViewModelObserver`
 - **Files:** `packages/dangular_view_model/test/view_model_test.dart`
 - **Fakes / Fixtures:** pure-Dart test ViewModel and `ViewCommand`
 - **Pass:** `transition` starts at `init`, toggles `busy`/`idle`, one-shot notifications do not replay to late listeners, observer captures transition and notification events, disposal closes all channels cleanly.
@@ -163,7 +164,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** widget (`flutter test`)
 - **Target:** `ViewModelScope`, `readVm`, `maybeReadVm`
 - **Files:** `packages/dangular_view_model_flutter/test/view_model_scope_test.dart`
-- **Fakes / Fixtures:** `FakeViewModel` and tracking `ViewModelBase`
+- **Fakes / Fixtures:** `FakeViewModel` and tracking `CommandViewModel`
 - **Pass:** owned scope calls `init()` once and `dispose()` on unmount; `.value` scope preserves caller VM on unmount and updates descendants on swap; missing scope throws on `readVm` and returns `null` on `maybeReadVm`.
 - **Evidence:** present
 

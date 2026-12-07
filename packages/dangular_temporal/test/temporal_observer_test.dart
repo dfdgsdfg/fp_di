@@ -3,7 +3,7 @@ import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:fp_temporal/fp_temporal.dart';
 import 'package:test/test.dart';
 
-final class Machine extends StateMachineBase<int, String> {
+final class Machine extends CommandStateMachine<int, String> {
   Machine({super.observers}) : super(initialState: 0);
   @override
   List<Command<int, dynamic>> get commands => [Increment()];
@@ -17,7 +17,7 @@ final class Increment extends Command<int, String> {
       context.emit(context.currentState + 1);
 }
 
-final class Vm extends ViewModelBase<int, String, String> {
+final class Vm extends CommandViewModel<int, String, String> {
   Vm({super.observers}) : super(initialState: 0);
   @override
   List<Command<int, dynamic>> get commands => [Increment()];

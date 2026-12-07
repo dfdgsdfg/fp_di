@@ -1,7 +1,7 @@
 {
   "module": "FpDiSession.tla",
   "source": [
-    "packages/dangular_fp_di_flutter/lib/src/session_router_controller.dart"
+    "packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart"
   ],
   "scenarios": [
     {

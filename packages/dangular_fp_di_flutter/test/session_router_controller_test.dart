@@ -78,7 +78,9 @@ void main() {
             ],
           ),
         );
-        expect(controller.activeSessionRouter, isNull);
+        expect(controller, isA<SessionRouterController>());
+        final SessionRouterController contract = controller;
+        expect(contract.activeSessionRouter, isNull);
         gate.complete();
         final session = await starting;
         expect(scopes.value, same(session));

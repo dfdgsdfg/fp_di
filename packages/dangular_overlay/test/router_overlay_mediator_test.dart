@@ -38,7 +38,7 @@ void main() {
       final router = RouterStateMachine(initialRoutes: [root]);
       final nav = OverlayNavigatorStateMachine();
       final page = PageOverlayStateMachine();
-      final scheduler = OverlayScheduler();
+      final scheduler = PriorityOverlayScheduler();
       await router.init();
       await nav.init();
       await page.init();

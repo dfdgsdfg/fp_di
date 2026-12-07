@@ -48,7 +48,7 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Unified `RouteDefinition` & `AppRoute` (`lib/src/route.dart`)
+### 1. Unified `RouteDefinition` & `AppRoute` (`lib/src/route/`)
 
 - Simplifies route declaration into one value (`RouteDefinition`) instead of
   separate Spec + Factory + path-list boilerplate:
@@ -63,7 +63,7 @@ flowchart LR
 - `class RouterModalPage<T> extends Page<T>` (marker base for URL-addressable
   modals exempt from `StrayModalRouteDetector`).
 
-### 2. Queued `RouterStateMachine` (`lib/src/router_state_machine.dart`)
+### 2. Queued `RouterStateMachine` (`lib/src/router/`)
 
 - `final class RouterState`: immutable `{List<AppRoute> stack}` with getters
   `currentRoute`, `currentPath`, `currentPatternPath`, `canPop`, `length`.
@@ -74,7 +74,7 @@ flowchart LR
   handled by `extraCommands`.
 - `enum RouterQueuePolicy { sequential, restartable, droppable }` per event
   (default `sequential`).
-- `class RouterStateMachine extends StateMachineBase<RouterState, RouterEvent> implements AppRouter, SystemBackHandleable`:
+- `class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent> implements AppRouter, SystemBackHandleable`:
   - Overrides `scheduleEvent` with a single FIFO command queue supporting
     `sequential`, `restartable` (cancelling/dropping queued same-type pending
     work), and `droppable` (dropping incoming event if same type is active or
@@ -85,7 +85,10 @@ flowchart LR
     leaves `stack.length >= 1`, `PushRouterEvent` suppresses duplicate top
     `CanonicalPath` unless `allowDuplicate: true`.
 
-### 3. `Parse -> Resolve -> Apply` (`lib/src/route_parser.dart`, `lib/src/route_resolver.dart`)
+### 3. `Parse -> Resolve -> Apply` (`lib/src/parser/`, `lib/src/resolver/`)
+
+- `abstract interface class RouteParser` (`PatternRouteParser` default implementation):
+  - `RouteParseResult parseResult(Uri uri);`
 
 - `sealed class RouteParseResult`:
   - `RouteParseSuccess(CanonicalPath path, List<AppRoute> routes)`
@@ -98,10 +101,10 @@ flowchart LR
 - `abstract interface class RouteResolver<Entry>`:
   - Synchronous `RouteResolveResult resolve(RouteParseResult parseResult, {required Entry entryType, required RouteStackMutationType mutationType});`
 
-### 4. `AppRouterDelegate` & Opt-In Web Sync (`lib/src/router_delegate.dart`)
+### 4. `AppRouterDelegate` & Opt-In Web Sync (`lib/src/delegate/`)
 
 - Implements `RouterDelegate<String>` with `ChangeNotifier`, listening to
-  `RouterStateMachine.state` and deferring `notifyListeners()` via microtask if
+  `AppRouter.state` and deferring `notifyListeners()` via microtask if
   triggered mid-build.
 - Page cache: `cacheKey = '${route.key}#$index#${route.path}'`; evicts keys not
   in the active stack on rebuild.
@@ -113,7 +116,7 @@ flowchart LR
 - Opt-in Web adapter: `PassThroughRouteInformationParser` (`RouteInformationParser<String>`)
   and `enableWebUrlSync` flag exposing `currentConfiguration` as `currentPath.toString()`.
 
-### 5. Session Safety & Stray Modal Detection (`lib/src/session_router.dart`, `lib/src/route_exit_tracker.dart`, `lib/src/stray_modal_route_detector.dart`)
+### 5. Session Safety & Stray Modal Detection (`lib/src/router/`, `lib/src/delegate/`)
 
 - `final class SessionRouterProxy implements AppRouter`: wraps an underlying
   `AppRouter` during a session lifetime; once `detach()` is called, immediately

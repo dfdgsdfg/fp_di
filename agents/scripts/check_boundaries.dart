@@ -17,6 +17,9 @@
 // 6. `dangular_router` MUST NOT depend on or import `dangular_overlay`.
 // 7. `dangular_view_model_flutter` MUST NOT depend on `provider`,
 //    `dangular_router`, or `dangular_overlay`.
+// 8. Every `contract.dart` under `packages/dangular_*/lib/` imports/exports
+//    only SDK, allowed kernel/Flutter contracts, or other `contract.dart`
+//    files, and forms a cycle-free DAG.
 import 'dart:io';
 
 const _workspacePackages = <String>[
@@ -247,6 +250,8 @@ void main() {
     }
   }
 
+  final contracts = _checkContractDag(root, errors);
+
   if (errors.isNotEmpty) {
     for (final error in errors) {
       stderr.writeln('ERROR: $error');
@@ -256,8 +261,87 @@ void main() {
   }
 
   stdout.writeln(
-    'OK boundaries verified for ${_workspacePackages.length} packages',
+    'OK boundaries verified for ${_workspacePackages.length} packages '
+    '($contracts contract files, acyclic DAG)',
   );
+}
+
+int _checkContractDag(Directory root, List<String> errors) {
+  final rootPrefix = '${root.path}/';
+  final graph = <String, Set<String>>{};
+  for (final pkg in _workspacePackages) {
+    if (!pkg.startsWith('dangular_')) continue;
+    final libDir = Directory('${root.path}/packages/$pkg/lib');
+    if (!libDir.existsSync()) continue;
+    for (final entity in libDir.listSync(recursive: true)) {
+      if (entity is! File) continue;
+      if (!entity.path.endsWith('/contract.dart')) continue;
+      final rel = entity.path.substring(rootPrefix.length);
+      final deps = graph.putIfAbsent(rel, () => <String>{});
+      final text = entity.readAsStringSync();
+      for (final match in _importOrExportPattern.allMatches(text)) {
+        final uri = match.group(1)!;
+        if (uri.startsWith('dart:')) continue;
+        if (uri.startsWith('package:flutter/')) continue;
+        if (uri == 'package:fp_path/fp_path.dart' ||
+            uri == 'package:fp_di/fp_di.dart' ||
+            uri == 'package:fp_temporal/fp_temporal.dart') {
+          continue;
+        }
+        if (uri.startsWith('package:')) {
+          final parts = uri.substring('package:'.length).split('/');
+          final targetPkg = parts.first;
+          final targetPath = parts.skip(1).join('/');
+          if (targetPkg.startsWith('dangular_') &&
+              targetPath == 'contract.dart') {
+            deps.add('packages/$targetPkg/lib/contract.dart');
+            continue;
+          }
+          errors.add(
+            '$rel: contract.dart MUST NOT depend on non-contract $uri',
+          );
+          continue;
+        }
+        if (uri == 'contract.dart' || uri.endsWith('/contract.dart')) {
+          final resolved = entity.parent.uri.resolve(uri).toFilePath();
+          if (!resolved.startsWith(rootPrefix)) {
+            errors.add('$rel: contract URI escapes workspace: $uri');
+            continue;
+          }
+          deps.add(resolved.substring(rootPrefix.length));
+          continue;
+        }
+        errors.add(
+          '$rel: contract.dart MUST NOT reference implementation URI $uri',
+        );
+      }
+    }
+  }
+
+  final color = <String, int>{};
+  final stack = <String>[];
+  void visit(String node) {
+    final state = color[node] ?? 0;
+    if (state == 2) return;
+    if (state == 1) {
+      final start = stack.indexOf(node);
+      final cycle = [...stack.sublist(start), node].join(' -> ');
+      errors.add('contract dependency cycle detected: $cycle');
+      return;
+    }
+    color[node] = 1;
+    stack.add(node);
+    for (final dep in graph[node] ?? const <String>{}) {
+      visit(dep);
+    }
+    stack.removeLast();
+    color[node] = 2;
+  }
+
+  for (final node in graph.keys.toList()..sort()) {
+    visit(node);
+  }
+  return graph.length;
 }
 
 Set<String> _parseRuntimeDependencies(String yaml) {

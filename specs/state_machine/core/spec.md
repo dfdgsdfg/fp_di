@@ -14,7 +14,7 @@ tags: [state-machine, command, concurrency, cancellation]
 `dangular_state_machine` is a zero-dependency pure-Dart OOP state machine
 engine. It exposes minimal consumer contracts (`abstract interface class`) for
 faking and encapsulation, a single Template Method base implementation
-(`abstract class StateMachineBase<S, E>`) unifying synchronous and
+(`abstract class CommandStateMachine<S, E>`) unifying synchronous and
 policy-driven commands over one `StateCell<S>`, hierarchical `CancelToken`
 propagation, machine-wide `scheduleEvent`, and composable `mixin` capabilities.
 
@@ -33,7 +33,7 @@ flowchart LR
     cell[StateCell - Sync Read + Listener + Stream View]
     cancel[CancelToken & CancelTokenController]
     runner[CommandRunner & Pure-Dart EventPolicy Transformers]
-    base[StateMachineBase - Template Method Lifecycle & Disposers]
+    base[CommandStateMachine - Template Method Lifecycle & Disposers]
     mixins[Capability Mixins: ShadowState, ExternalChannel, PeriodicEvent]
     contracts --> base
     cell --> base
@@ -46,7 +46,7 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Public OOP Contracts (`lib/src/contracts.dart`)
+### 1. Public OOP Contracts (`lib/contract.dart` & `lib/src/*/contract.dart`)
 
 - `typedef VoidCallback = void Function();`
 - `abstract interface class StateSource<S>`:
@@ -74,7 +74,7 @@ flowchart LR
   - `void onError(StateMachine<dynamic, dynamic> sm, Object error, StackTrace stackTrace) {}`
   - `void onDispose(StateMachine<dynamic, dynamic> sm) {}`
 
-### 2. Cooperative Cancellation (`lib/src/cancel_token.dart`)
+### 2. Cooperative Cancellation (`lib/src/cancel/`)
 
 - `abstract interface class CancelToken`:
   - `bool get isCancelled;`
@@ -87,9 +87,10 @@ flowchart LR
     reentrant checks observe `isCancelled == true`, snapshots listener list).
   - `void dispose();`
 
-### 3. Unified State Storage (`lib/src/state_cell.dart`)
+### 3. Unified State Storage (`lib/src/state/`)
 
-- `final class StateCell<S> implements StateSource<S>`:
+- `abstract interface class MutableStateSource<S> implements StateSource<S>`
+- `final class StateCell<S> implements MutableStateSource<S>`:
   - Holds optional initial state, synchronous `value`/`valueOrNull`/`hasValue`,
     O(1) listener registration/removal (safe against mutation during notify),
     and a lazy broadcast `StreamController<S>` created only when `.stream` is
@@ -98,7 +99,7 @@ flowchart LR
   - Replaces the legacy split between `BehaviorSubject` (`Inlineable`/`Transformable`)
     and `ValueNotifier` (`Pullable`) with a single zero-dependency primitive.
 
-### 4. Commands, Context & Pure-Dart Concurrency Policies (`lib/src/command.dart`, `lib/src/event_policy.dart`)
+### 4. Commands, Context & Pure-Dart Concurrency Policies (`lib/src/command/`)
 
 - `sealed class EventPolicy`:
   - `const EventPolicy.inline()` (synchronous fast path when command returns non-Future)
@@ -134,7 +135,7 @@ flowchart LR
   - `Completer<void> get completer;`
   - `mixin CompletableEventMixin implements CompletableEvent`
 
-### 5. Template Method `StateMachineBase<S, E>` (`lib/src/state_machine_base.dart`)
+### 5. Template Method `CommandStateMachine<S, E>` (`lib/src/machine/`)
 
 - Constructor is pure (assigns fields, binds optional `parentCancelToken`,
   attaches initial `observers`, optionally seeds `initialState`, notifies
@@ -155,14 +156,14 @@ flowchart LR
 
 ### 6. Capability Mixins (`lib/src/mixins/`)
 
-- `mixin ShadowStateMixin<U, S, E> on StateMachineBase<S, E>`: holds
+- `mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E>`: holds
   mutable shadow state `U` invisible to `state` listeners, exposed to commands
   via `context.capability<ShadowStateAccess<U>>()`.
-- `mixin ExternalChannelMixin<EE, EN, S, E> on StateMachineBase<S, E>`:
+- `mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>`:
   provides `Stream<EN> get externalNotifications`,
   `void onExternalEvent(EE event)`, and `context.capability<ExternalNotificationEmitter<EN>>()`,
   auto-closing via `registerDisposer`.
-- `mixin PeriodicEventMixin<S, E> on StateMachineBase<S, E>`: drives
+- `mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>`: drives
   `startPeriodicEvent()` / `stopPeriodicEvent()` using `Timer.periodic` and a
   fresh `E periodicEvent()` factory, short-circuiting on `isDisposing || isDisposed`
   and auto-cancelling via `registerDisposer`.
@@ -174,7 +175,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
   participant Caller
-  participant SM as StateMachineBase
+  participant SM as CommandStateMachine
   participant Policy as EventPolicy Runner
   participant Cmd as Command
   participant Cell as StateCell
@@ -203,7 +204,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-sm-core-001"></a>V-T-SM-CORE-001 — `[test]` Pure construction, idempotent lifecycle, and disposer registration
 
 - **Layer:** unit (Dart VM)
-- **Target:** `StateMachineBase`, `StateCell`
+- **Target:** `CommandStateMachine`, `MutableStateSource`, `StateCell`
 - **Files:** `packages/dangular_state_machine/test/lifecycle_test.dart`
 - **Fakes / Fixtures:** pure-Dart test state machine subclasses
 - **Pass:** constructor never runs `onInit`; duplicate `init()`/`dispose()` are idempotent; duplicate `eventType` throws `StateError`; registered disposers run in LIFO order even when subclass omits `super`.
@@ -230,7 +231,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-sm-core-004"></a>V-T-SM-CORE-004 — `[test]` Custom `scheduleEvent` and `CompletableEvent` settlement
 
 - **Layer:** unit (Dart VM)
-- **Target:** `StateMachineBase.scheduleEvent`, `addCompletable`, `CompletableEventMixin`
+- **Target:** `CommandStateMachine.scheduleEvent`, `addCompletable`, `CompletableEventMixin`
 - **Files:** `packages/dangular_state_machine/test/scheduler_test.dart`
 - **Fakes / Fixtures:** queue-backed subclass covering success, error, drop, and dispose-while-queued
 - **Pass:** every `addCompletable` future settles cleanly across success, error, drop, and disposal paths with zero hanging futures.

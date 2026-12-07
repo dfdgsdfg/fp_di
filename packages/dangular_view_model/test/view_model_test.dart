@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:test/test.dart';
 
-class TestVm extends ViewModelBase<int, String, int> {
+class TestVm extends CommandViewModel<int, String, int> {
   TestVm({super.observers, super.transitionCell, super.notificationSink})
     : super(initialState: 0);
   @override
@@ -60,8 +60,31 @@ class RecordingObserver implements ViewModelObserver {
   ) => calls.add(error);
 }
 
+final class _CustomChannels implements ViewChannels<String> {
+  final _transition = StateCell<TransitionStatus>(
+    initialState: TransitionStatus.init,
+  );
+  final notices = <String>[];
+  @override
+  StateSource<TransitionStatus> get transition => _transition;
+  @override
+  void emitTransition(TransitionStatus status) => _transition.emit(status);
+  @override
+  void emitNotification(String notification) => notices.add(notification);
+  void close() => _transition.close();
+}
+
+final class _ChannelHost extends CommandStateMachine<int, int> {
+  _ChannelHost(this.channels) : super(initialState: 0) {
+    registerCapability<ViewChannels<String>>(channels);
+  }
+  final _CustomChannels channels;
+  @override
+  List<Command<int, dynamic>> get commands => [const Increment()];
+}
+
 void main() {
-  test("plain class extends ViewModelBase", () async {
+  test("plain class extends CommandViewModel", () async {
     final vm = TestVm()..init();
     await vm.addCompletable(1);
     expect(vm.state.value, 1);
@@ -171,4 +194,18 @@ void main() {
     await vm.dispose();
     expect(observer.calls, ['create']);
   });
+
+  test(
+    'ViewCommand works with custom ViewChannels without CommandViewModel',
+    () async {
+      final channels = _CustomChannels();
+      final host = _ChannelHost(channels)..init();
+      await host.addCompletable(5);
+      expect(host.state.value, 5);
+      expect(channels.transition.value, TransitionStatus.idle);
+      expect(channels.notices, ['done']);
+      await host.dispose();
+      channels.close();
+    },
+  );
 }

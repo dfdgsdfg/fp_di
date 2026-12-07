@@ -1,15 +1,10 @@
 import 'dart:async';
 
-import '../state_machine_base.dart';
-
-/// Capability interface for emitting outbound external notifications.
-abstract interface class ExternalNotificationEmitter<EN> {
-  /// Emits an external [notification] to subscribed listeners.
-  void emitExternalNotification(EN notification);
-}
+import '../machine/command_state_machine.dart';
+import 'contract.dart';
 
 /// Mixin adding inbound external events and outbound notification channels.
-mixin ExternalChannelMixin<EE, EN, S, E> on StateMachineBase<S, E>
+mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     implements ExternalNotificationEmitter<EN> {
   StreamController<EN>? _externalController;
 

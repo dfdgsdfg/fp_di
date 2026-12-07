@@ -10,7 +10,7 @@ final class _Set extends Command<int, int> {
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
 
-base class _Machine extends StateMachineBase<int, int> {
+base class _Machine extends CommandStateMachine<int, int> {
   _Machine({super.stateCell});
   final calls = <String>[];
   Completer<void>? initialization;
@@ -33,6 +33,40 @@ base class _Machine extends StateMachineBase<int, int> {
   void onDispose() => calls.add('dispose');
   void disposer(FutureOr<void> Function() callback) =>
       registerDisposer(callback);
+}
+
+final class _CustomMutableSource<S> implements MutableStateSource<S> {
+  _CustomMutableSource(this._value);
+  S _value;
+  var _closed = false;
+  final _listeners = <void Function(S)>[];
+  @override
+  S get value => _value;
+  @override
+  S? get valueOrNull => _value;
+  @override
+  bool get hasValue => true;
+  @override
+  Stream<S> get stream => const Stream.empty();
+  @override
+  VoidCallback listen(void Function(S state) listener) {
+    _listeners.add(listener);
+    return () => _listeners.remove(listener);
+  }
+
+  @override
+  void emit(S nextState) {
+    _value = nextState;
+    for (final listener in List<void Function(S)>.of(_listeners)) {
+      listener(nextState);
+    }
+  }
+
+  @override
+  void close() {
+    _closed = true;
+    _listeners.clear();
+  }
 }
 
 void main() {
@@ -137,5 +171,16 @@ void main() {
     cell.emit(2);
     expect(cell.value, 2);
     cell.close();
+  });
+
+  test('CommandStateMachine accepts custom MutableStateSource', () async {
+    final source = _CustomMutableSource<int>(10);
+    final machine = _Machine(stateCell: source);
+    await machine.init();
+    await machine.addCompletable(42);
+    expect(source.value, 42);
+    expect(machine.state.value, 42);
+    await machine.dispose();
+    expect(source._closed, isFalse);
   });
 }

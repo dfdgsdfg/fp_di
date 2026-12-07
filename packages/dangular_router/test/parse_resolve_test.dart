@@ -28,13 +28,20 @@ final class _Resolver implements RouteResolver<_Entry> {
   }
 }
 
+final class _StubParser implements RouteParser {
+  _StubParser(this.result);
+  final RouteParseResult result;
+  @override
+  RouteParseResult parseResult(Uri uri) => result;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final id = pathParam<int>(name: 'id', codec: PathCodecs.integer);
   final pattern = (PatternPath.root / 'item' / id).withAliases([
     PatternPath.root / 'legacy' / id,
   ]);
-  RouteParser parser() => RouteParser([
+  PatternRouteParser parser() => PatternRouteParser([
     RouteDefinition(
       pattern: pattern,
       name: 'item',
@@ -74,7 +81,7 @@ void main() {
 
   test('V-T-NV-RTR-002 required query validation has no fallback policy', () {
     final page = queryParam<int>(name: 'page', codec: PathCodecs.integer);
-    final routes = RouteParser([
+    final routes = PatternRouteParser([
       RouteDefinition(
         pattern: (PatternPath.root / 'search') & page,
         name: 'search',
@@ -205,6 +212,27 @@ void main() {
         raw,
       );
       expect(parser.restoreRouteInformation(raw).uri.toString(), raw);
+    },
+  );
+
+  test(
+    'RouterStateMachine accepts a custom RouteParser implementation',
+    () async {
+      final target = TestRoute('stub');
+      final router = ObservedRouter(
+        initialRoutes: [TestRoute('root')],
+        parser: _StubParser(RouteParseSuccess(target.path, [target])),
+        resolver: _Resolver(),
+      );
+      await router.init();
+      addTearDown(router.dispose);
+      await router.addCompletable(
+        ResolveRawPathRouterEvent(
+          Uri.parse('/anything'),
+          entryType: _Entry.internal,
+        ),
+      );
+      expect(router.currentState.currentRoute.key, 'stub');
     },
   );
 }

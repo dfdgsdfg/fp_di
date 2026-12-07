@@ -212,7 +212,7 @@ void main() {
       for (final page in pages) {
         await page.init();
       }
-      final scheduler = OverlayScheduler();
+      final scheduler = PriorityOverlayScheduler();
       final bridge = RouterOverlayMediator(
         router: scheduledRouter,
         overlayNavigator: scheduledNav,

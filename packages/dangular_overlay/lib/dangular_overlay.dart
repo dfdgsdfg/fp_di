@@ -2,9 +2,11 @@
 /// bridges.
 library;
 
-export 'src/overlay_host_view.dart';
-export 'src/overlay_navigator.dart';
-export 'src/overlay_route.dart';
-export 'src/overlay_scheduler.dart';
-export 'src/page_overlay.dart';
-export 'src/router_overlay_mediator.dart';
+export 'contract.dart';
+export 'src/mediator/router_overlay_mediator.dart';
+export 'src/navigator/overlay_host_view.dart';
+export 'src/navigator/overlay_navigator_state_machine.dart';
+export 'src/page/page_overlay_host.dart';
+export 'src/page/page_overlay_state_machine.dart';
+export 'src/route/overlay_routes.dart';
+export 'src/scheduler/priority_overlay_scheduler.dart';

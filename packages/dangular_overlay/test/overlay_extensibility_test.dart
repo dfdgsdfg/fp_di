@@ -59,7 +59,7 @@ class ExtendedPageOverlay extends PageOverlayStateMachine {
   ExtendedPageOverlay({super.extraCommands});
 }
 
-class ExtendedScheduler extends DefaultOverlayScheduler {}
+class ExtendedScheduler extends PriorityOverlayScheduler {}
 
 class FakeOverlayNavigator implements OverlayNavigator {
   final _cell = StateCell<OverlayNavigatorState>(
@@ -232,9 +232,9 @@ void main() {
     },
   );
 
-  test('scheduler factory and plain subclass expose state and disposal', () {
-    for (final scheduler in [OverlayScheduler(), ExtendedScheduler()]) {
-      expect(scheduler, isA<DefaultOverlayScheduler>());
+  test('scheduler priority subclass exposes state and disposal', () {
+    for (final scheduler in [PriorityOverlayScheduler(), ExtendedScheduler()]) {
+      expect(scheduler, isA<PriorityOverlayScheduler>());
       expect(scheduler.isDisposed, isFalse);
       final route = DialogOverlayRoute<void>(id: 'scheduled', builder: content);
       scheduler.enqueue(AppOverlaySchedulerRoute(route));
@@ -261,6 +261,7 @@ void main() {
       overlayNavigator: nav,
       scheduler: scheduler,
     )..initialize();
+    expect(mediator, isA<OverlayMediator>());
     addTearDown(mediator.dispose);
     await tester.pumpWidget(
       Directionality(

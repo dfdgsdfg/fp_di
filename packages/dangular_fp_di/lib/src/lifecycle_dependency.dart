@@ -1,4 +1,4 @@
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_view_model/contract.dart';
 import 'package:fp_di/fp_di.dart';
 
 /// Lifecycle helpers for [StateMachine] dependencies in `fp_di`.

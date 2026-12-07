@@ -8,7 +8,7 @@ Initialize state machines before dispatching events or initializing a mediator:
 ```dart
 final overlays = OverlayNavigatorStateMachine();
 await overlays.init();
-final scheduler = OverlayScheduler();
+final scheduler = PriorityOverlayScheduler();
 final mediator = RouterOverlayMediator(
   router: router,
   overlayNavigator: overlays,

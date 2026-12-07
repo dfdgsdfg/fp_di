@@ -135,7 +135,7 @@ sequenceDiagram
   participant RVis as TemporalRouterVisibilityObserver
   participant WObs as TemporalWidgetObserver
   participant Scope as TemporalViewModelScope
-  participant VM as ViewModelBase
+  participant VM as CommandViewModel
   participant VObs as TemporalViewModelObserver
   participant Mon as TemporalMonitor
 
@@ -166,7 +166,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** unit (Dart VM)
 - **Target:** `TemporalStateMachineObserver`, `TemporalViewModelObserver`, `TransitionStatus` mapper, external channel helpers
 - **Files:** `packages/dangular_temporal/test/temporal_observer_test.dart`
-- **Fakes / Fixtures:** `StateMachineBase`, `ViewModelBase`, `TemporalSpec`, `TemporalTestZone`
+- **Fakes / Fixtures:** `CommandStateMachine`, `CommandViewModel`, `TemporalSpec`, `TemporalTestZone`
 - **Pass:** all channels (create, event, state, transition, notification, external event/notification, dispose) record accurately; `TransitionStatus` maps 1:1; liveness obligations check on quiescence and dispose; monitor detaches on dispose.
 - **Evidence:** present.
 
@@ -175,7 +175,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** unit (Dart VM)
 - **Target:** `TemporalStateMachineObserver.onError`, `TemporalViewModelObserver.onError`
 - **Files:** `packages/dangular_temporal/test/violation_isolation_test.dart`
-- **Fakes / Fixtures:** violating `TemporalSpec`, `ViewModelBase` emitting both domain errors and invariant violations
+- **Fakes / Fixtures:** violating `TemporalSpec`, `CommandViewModel` emitting both domain errors and invariant violations
 - **Pass:** domain errors record via `onFailure`; `TemporalViolation` never recurses into `onFailure`; violations capture in `TemporalTestZone.capture` and surface via `onViolation` or uncaught zone error outside a capturing zone.
 - **Evidence:** present.
 
@@ -184,7 +184,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalViewModelScope`, `TemporalViewModelScope.value`
 - **Files:** `packages/dangular_temporal_flutter/test/temporal_view_model_scope_test.dart`
-- **Fakes / Fixtures:** `ViewModelBase`, `TemporalSpec`, `TemporalTestZone`, `testWidgets`
+- **Fakes / Fixtures:** `CommandViewModel`, `TemporalSpec`, `TemporalTestZone`, `testWidgets`
 - **Pass:** widget render phases, `paramKey` updates, and VM channels unify on one `TemporalMonitor`; violating widget+VM properties report via `containsTemporalViolation`; `.value` scope unregisters cleanly across swap and unmount without disposing caller VM.
 - **Evidence:** present.
 

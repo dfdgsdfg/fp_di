@@ -35,7 +35,7 @@ final class _Inline extends Command<int, int> {
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
 
-final class _Machine extends StateMachineBase<int, Object> {
+final class _Machine extends CommandStateMachine<int, Object> {
   _Machine(EventPolicy policy) : super(initialState: 0) {
     command = _Command(policy, started, contexts);
   }

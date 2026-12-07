@@ -21,7 +21,7 @@ Flutter widget lifecycle observer (`TemporalWidgetObserver`,
 Without dedicated binding packages, engineers must manually wire
 `StateMachineObserver` / `ViewModelObserver` callbacks into `TemporalRegistry`,
 translate `TransitionStatus`, guard against `TemporalViolation` feedback loops
-through `StateMachineBase.onError`, wrap `ViewModelScope` with
+through `CommandStateMachine.onError`, wrap `ViewModelScope` with
 `TemporalWidgetScope`, and bridge `dangular_router` stack transitions into
 route-visibility snapshots. The workspace needs dedicated optional binding
 packages (`dangular_temporal` in pure Dart and `dangular_temporal_flutter` in
@@ -43,7 +43,7 @@ isolation.
     inside `assert(...)` blocks.
   - Explicit `TemporalViolation` isolation so violations raised by the monitor
     never recurse into `onFailure` and never disappear silently behind
-    `StateMachineBase` observer error isolation.
+    `CommandStateMachine` observer error isolation.
 - Flutter `dangular_temporal_flutter` package depending on `dangular_temporal`,
   `fp_temporal`, `fp_temporal_flutter`, `dangular_view_model`,
   `dangular_view_model_flutter`, `dangular_router`, `fp_path`, and `flutter`:
@@ -71,18 +71,18 @@ isolation.
 ## Use Cases
 
 - <a id="r-uc-bd-tmp-001"></a>**R-UC-BD-TMP-001** — Monitor `StateMachine` and `ViewModel` channels via observers inside `assert(...)`
-  - Actor: `StateMachineBase`, `ViewModelBase`, or test harness
+  - Actor: `CommandStateMachine`, `CommandViewModel`, or test harness
   - Trigger: attaching `TemporalStateMachineObserver` or `TemporalViewModelObserver` and dispatching events
   - Preconditions: assertions enabled in debug/test runs
   - Main flow: On creation or attachment, the observer **MUST** attach the `TemporalSpec` via `TemporalRegistry.attachSpec` inside `assert(...)` (passing initial state if present). Events, state changes, mapped `TransitionStatus` transitions, one-shot notifications, external channel events/notifications, domain errors, and disposal **MUST** forward into the host's `TemporalMonitor`. On `onDispose`, the observer **MUST** invoke `monitor.onDispose()` and detach the monitor via `TemporalRegistry.detach`.
   - Alternative flows: In release mode (assertions disabled), `spec` factory closures **MUST NOT** execute and observer callbacks **MUST** be no-ops.
   - Postcondition: `TemporalTestZone.capture` and `TemporalTestZone.runManaged` observe complete traces, coverage, and quiescence checks across all `StateMachine` and `ViewModel` channels.
 
-- <a id="r-uc-bd-tmp-002"></a>**R-UC-BD-TMP-002** — Isolate `TemporalViolation` from `StateMachineBase` observer error handling
+- <a id="r-uc-bd-tmp-002"></a>**R-UC-BD-TMP-002** — Isolate `TemporalViolation` from `CommandStateMachine` observer error handling
   - Actor: `TemporalStateMachineObserver` / `TemporalViewModelObserver`
   - Trigger: a temporal property fails during an observer callback
   - Preconditions: monitor detects a safety, transition, or liveness violation
-  - Main flow: Inside `TemporalTestZone.capture` (or `runManaged(throwOnViolation: false)`), violations **MUST** be captured cleanly by the zone session without polluting `monitor.onFailure`. Outside a capturing zone (or with `throwOnViolation: true`), if `StateMachineBase` catches a `TemporalViolation` and passes it to `observer.onError`, the observer **MUST NOT** re-record that `TemporalViolation` as a domain failure and **MUST** surface it via `onViolation` (when supplied) or `Zone.current.handleUncaughtError`.
+  - Main flow: Inside `TemporalTestZone.capture` (or `runManaged(throwOnViolation: false)`), violations **MUST** be captured cleanly by the zone session without polluting `monitor.onFailure`. Outside a capturing zone (or with `throwOnViolation: true`), if `CommandStateMachine` catches a `TemporalViolation` and passes it to `observer.onError`, the observer **MUST NOT** re-record that `TemporalViolation` as a domain failure and **MUST** surface it via `onViolation` (when supplied) or `Zone.current.handleUncaughtError`.
   - Alternative flows: Non-violation domain errors passed to `onError` **MUST** still be recorded via `monitor.onFailure(error)`.
   - Postcondition: Temporal violations never trigger infinite recursion and never disappear silently behind observer isolation.
 

@@ -32,10 +32,11 @@ bridging for route changes and system back.
   with unique `id`, priority/layer bucket, `allowedRoutes` (`Set<PatternPath>?`),
   `isPinned`, and lazy `Future<T?> get future` result channel.
 - Pure consumer contracts `OverlayNavigator` (`abstract interface class`) and
-  `OverlayScheduler` (`abstract interface class` backed by
-  `DefaultOverlayScheduler`), plus open `abstract class` overlay events
-  (`OverlayNavigatorEvent`, `PageOverlayEvent`) and `extraCommands` hooks on
-  `OverlayNavigatorStateMachine` and `PageOverlayStateMachine`.
+  `OverlayScheduler` (`abstract interface class` implemented by
+  `PriorityOverlayScheduler`), `OverlayMediator` (`abstract interface class`
+  implemented by `RouterOverlayMediator`), plus open `abstract class` overlay
+  events (`OverlayNavigatorEvent`, `PageOverlayEvent`) and `extraCommands` hooks
+  on `OverlayNavigatorStateMachine` and `PageOverlayStateMachine`.
 - App-global `OverlayNavigatorStateMachine` (implementing `OverlayNavigator`)
   and `OverlayHostView` rendering distinct z-order lanes (persistent ->
   bottomSheet -> dialog -> debug) and injecting route-scoped

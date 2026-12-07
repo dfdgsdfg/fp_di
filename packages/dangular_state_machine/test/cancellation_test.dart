@@ -33,7 +33,7 @@ final class _Binding extends Command<int, bool> {
   }
 }
 
-final class _Machine extends StateMachineBase<int, bool> {
+final class _Machine extends CommandStateMachine<int, bool> {
   _Machine(this.command, {super.parentCancelToken}) : super(initialState: 0);
   final _Binding command;
   final errors = <Object>[];

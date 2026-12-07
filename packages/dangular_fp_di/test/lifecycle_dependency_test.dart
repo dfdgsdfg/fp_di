@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 final class _Resource {}
 
-final class _Machine extends StateMachineBase<int, Object> {
+final class _Machine extends CommandStateMachine<int, Object> {
   _Machine(this.events, {this.gate, this.failure}) : super(initialState: 0);
   final List<String> events;
   final Completer<void>? gate;
@@ -25,7 +25,7 @@ final class _Machine extends StateMachineBase<int, Object> {
   void onDispose() => events.add('machine dispose');
 }
 
-final class _Vm extends ViewModelBase<int, String, Object> {
+final class _Vm extends CommandViewModel<int, String, Object> {
   _Vm() : super(initialState: 0);
 }
 

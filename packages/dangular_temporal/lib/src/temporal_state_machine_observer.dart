@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/contract.dart';
 import 'package:fp_temporal/fp_temporal.dart';
 
 /// Assert-only [StateMachineObserver] that monitors [TemporalSpec] properties.

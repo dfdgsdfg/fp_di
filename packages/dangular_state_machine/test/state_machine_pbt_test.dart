@@ -71,7 +71,7 @@ class _Observer implements StateMachineObserver {
   ) {}
 }
 
-class _Machine extends StateMachineBase<int, _Work> {
+class _Machine extends CommandStateMachine<int, _Work> {
   _Machine(CancelToken parent, _Observer observer)
     : super(initialState: -1, parentCancelToken: parent, observers: [observer]);
   @override

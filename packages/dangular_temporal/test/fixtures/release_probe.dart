@@ -2,7 +2,7 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_temporal/dangular_temporal.dart';
 import 'package:fp_temporal/fp_temporal.dart';
 
-final class Machine extends StateMachineBase<int, String> {
+final class Machine extends CommandStateMachine<int, String> {
   Machine() : super(initialState: 0);
   int registrations = 0;
   @override

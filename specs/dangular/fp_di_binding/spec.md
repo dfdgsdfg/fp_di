@@ -92,7 +92,7 @@ flowchart LR
 
 ### 2. Flutter Adapter `dangular_fp_di_flutter` (`packages/dangular_fp_di_flutter/lib/src/`)
 
-- `DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>` (`lib/src/di_view_model_scope.dart`):
+- `DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>` (`lib/src/scope/di_view_model_scope.dart`):
   - Default constructor `DiViewModelScope({DiKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
     - Observes `context.watchMaybeDiNode<VM>(key: key)` from the closest
       `ScopeProvider`.
@@ -111,7 +111,7 @@ flowchart LR
       `childScope.dispose()` safely.
     - While ready, publishes `ScopeProvider.fixed(scope: childScope, child: DiViewModelScope<VM>(...))`.
     - On `dispose()`, calls `unawaited(childScope.dispose())`.
-- `FpDiSessionRouterController` (`lib/src/session_router_controller.dart`):
+- `FpDiSessionRouterController` (`lib/src/session/fp_di_session_router_controller.dart`) implements `SessionRouterController`:
   - Coordinates `Scope appScope`, `ValueNotifier<Scope> scopeListenable`, and
     `AppRouter rootRouter`.
   - Exposes `Scope? get activeSessionScope` and `SessionRouterProxy? get activeSessionRouter`.
@@ -165,7 +165,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** unit (Dart VM)
 - **Target:** `cancelTokenFromFpDi`, `dangularCancelToken`
 - **Files:** `packages/dangular_fp_di/test/cancel_token_bridge_test.dart`
-- **Fakes / Fixtures:** `fp_di.CancellationController`, `fp_di.Scope`, test `StateMachineBase` with async cancellable command
+- **Fakes / Fixtures:** `fp_di.CancellationController`, `fp_di.Scope`, test `CommandStateMachine` with async cancellable command
 - **Pass:** pre-canceled tokens map to cancelled `CancelToken`; live cancellation fires listeners once and cancels in-flight commands on `Scope.dispose()`.
 - **Evidence:** present.
 
@@ -174,7 +174,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** unit (Dart VM)
 - **Target:** `withStateMachineLifecycle`, `stateMachineComponent`, `viewModelComponent`
 - **Files:** `packages/dangular_fp_di/test/lifecycle_dependency_test.dart`
-- **Fakes / Fixtures:** tracking `StateMachineBase`, `ViewModelBase`, and failing-init `StateMachineBase`
+- **Fakes / Fixtures:** tracking `CommandStateMachine`, `CommandViewModel`, and failing-init `CommandStateMachine`
 - **Pass:** `init()` runs before publication; throwing `init()` triggers `dispose()` during rollback; normal `Scope.dispose()` disposes machines strictly before their dependencies release.
 - **Evidence:** present.
 
@@ -192,7 +192,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** widget (`flutter test`)
 - **Target:** `DiViewModelScope`, `DiViewModelScope.childScope`
 - **Files:** `packages/dangular_fp_di_flutter/test/di_view_model_scope_test.dart`
-- **Fakes / Fixtures:** `ScopeProvider`, tracking `ViewModelBase`, async-init module, failing module
+- **Fakes / Fixtures:** `ScopeProvider`, tracking `CommandViewModel`, async-init module, failing module
 - **Pass:** descendants receive `VM` via `watchVm`/`selectVm`; ancestor-owned VMs are not disposed on widget unmount; child scopes initialize, render placeholder/error states, rebind cleanly, and dispose on unmount including mid-flight unmount.
 - **Evidence:** present.
 

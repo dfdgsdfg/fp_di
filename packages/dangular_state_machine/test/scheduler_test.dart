@@ -20,7 +20,7 @@ final class _Command extends Command<int, _Event> {
   }
 }
 
-final class _Queued extends StateMachineBase<int, _Event> {
+final class _Queued extends CommandStateMachine<int, _Event> {
   _Queued() : super(initialState: 0);
   final scheduled = <bool>[];
   final errors = <Object>[];

@@ -18,7 +18,7 @@ void main() {
   test(
     'V-T-NV-OVL-002 single active, ascending pending priority and FIFO ties',
     () async {
-      final queue = OverlayScheduler();
+      final queue = PriorityOverlayScheduler();
       addTearDown(queue.dispose);
       final active = AppOverlaySchedulerRoute(app('active', priority: 99));
       final low = AppOverlaySchedulerRoute(app('low', priority: 7));
@@ -44,7 +44,7 @@ void main() {
   test(
     'V-T-NV-OVL-002 clear settles dropped futures; dispose detaches listeners',
     () async {
-      final queue = OverlayScheduler();
+      final queue = PriorityOverlayScheduler();
       var changes = 0;
       final unsubscribe = queue.state.listen((_) => changes++);
       queue.enqueue(AppOverlaySchedulerRoute(app('active')));
@@ -78,7 +78,7 @@ void main() {
     await dead.init();
     await unregistered.init();
     await dead.dispose();
-    final queue = OverlayScheduler();
+    final queue = PriorityOverlayScheduler();
     final mediator = RouterOverlayMediator(
       router: router,
       overlayNavigator: nav,
@@ -142,7 +142,7 @@ void main() {
     await nav.init();
     addTearDown(router.dispose);
     addTearDown(nav.dispose);
-    final queue = OverlayScheduler();
+    final queue = PriorityOverlayScheduler();
     addTearDown(queue.dispose);
     final old = app('old');
     queue.enqueue(AppOverlaySchedulerRoute(old));
@@ -179,7 +179,7 @@ void main() {
       await router.init();
       await nav.init();
       await page.init();
-      final queue = OverlayScheduler();
+      final queue = PriorityOverlayScheduler();
       final mediator = RouterOverlayMediator(
         router: router,
         overlayNavigator: nav,

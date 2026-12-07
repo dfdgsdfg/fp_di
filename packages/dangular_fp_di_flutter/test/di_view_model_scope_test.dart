@@ -17,7 +17,7 @@ final class _Set extends Command<int, int> {
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
 
-final class _Vm extends ViewModelBase<int, String, Object> {
+final class _Vm extends CommandViewModel<int, String, Object> {
   _Vm(int value, {this.gate, this.failure}) : super(initialState: value);
   final Completer<void>? gate;
   final Object? failure;

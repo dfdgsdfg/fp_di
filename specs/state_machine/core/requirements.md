@@ -88,14 +88,14 @@ safe mixin capabilities without Flutter or `rxdart` dependencies.
 - <a id="r-uc-sm-core-004"></a>**R-UC-SM-CORE-004** — Extend machines with capability mixins, delegated commands, and observers
   - Actor: domain author or mediator
   - Trigger: mixing in shadow state, external channel, or periodic heartbeat, or registering observers
-  - Preconditions: host extends `StateMachineBase`
+  - Preconditions: host extends `CommandStateMachine`
   - Main flow: Shadow state updates **MUST NOT** notify state listeners. External channels **MUST** deliver inbound external events and outbound delegate notifications symmetrically and close on disposal. Periodic heartbeat mixins **MUST** invoke a fresh event factory per tick, short-circuit when disposed, and auto-cancel their timer on machine disposal without subclass `super.dispose()` boilerplate. Observers **MUST** receive `onCreate`, `onEvent`, `onChange`, `onError`, and `onDispose` hooks.
   - Alternative flows: Delegated commands **MAY** share action logic across machines and run `before` / `after` / `afterSuccess` / `afterFailure` aspect hooks.
   - Postcondition: Cross-cutting capabilities compose cleanly without bloating core generics.
 
 ## Verification
 
-- <a id="v-t-sm-core-001"></a>**V-T-SM-CORE-001** `[test]` Given a `StateMachineBase` subclass with registered disposers and mixins, when constructed, initialized twice, and disposed twice, then construction runs no `onInit`, `init()` and `dispose()` are idempotent, duplicate command registrations throw `StateError`, and all disposers run on disposal. Covers: R-US-SM-CORE-001, R-US-SM-CORE-003, R-UC-SM-CORE-001.
+- <a id="v-t-sm-core-001"></a>**V-T-SM-CORE-001** `[test]` Given a `CommandStateMachine` subclass with registered disposers and mixins, when constructed, initialized twice, and disposed twice, then construction runs no `onInit`, `init()` and `dispose()` are idempotent, duplicate command registrations throw `StateError`, and all disposers run on disposal. Covers: R-US-SM-CORE-001, R-US-SM-CORE-003, R-UC-SM-CORE-001.
 - <a id="v-t-sm-core-002"></a>**V-T-SM-CORE-002** `[test]` Given commands under `inline`, `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` policies, when overlapping events arrive, then each policy enforces its exact execution/cancellation semantics and superseded commands cannot emit after cancellation. Covers: R-US-SM-CORE-002, R-UC-SM-CORE-002.
 - <a id="v-t-sm-core-003"></a>**V-T-SM-CORE-003** `[test]` Given a hierarchical `parentCancelToken` (simulating session teardown) and stream-bound `onEach`/`forEach` commands, when the parent token cancels or the machine disposes mid-flight, then active command tokens cancel synchronously, subscriptions close, and late emissions become no-ops. Covers: R-US-SM-CORE-002, R-UC-SM-CORE-002.
 - <a id="v-t-sm-core-004"></a>**V-T-SM-CORE-004** `[test]` Given a machine overriding `scheduleEvent` with a sequential/droppable queue and `addCompletable`, when events succeed, throw, drop, or are pending at disposal, then every returned `Future` settles cleanly without hanging. Covers: R-US-SM-CORE-001, R-UC-SM-CORE-003.

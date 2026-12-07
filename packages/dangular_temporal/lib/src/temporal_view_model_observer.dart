@@ -1,4 +1,4 @@
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_view_model/contract.dart';
 import 'package:fp_temporal/fp_temporal.dart';
 
 import 'temporal_state_machine_observer.dart';
@@ -73,7 +73,8 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
           (m) => m.onTransitionStatus(status.toTemporalTransitionStatus()),
         );
       } on TemporalViolation catch (error, stack) {
-        // ViewModelBase isolates view callbacks through its domain error hook.
+        // CommandViewModel isolates view callbacks through its domain error
+        // hook.
         onError(vm, error, stack);
       }
       return true;

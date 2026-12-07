@@ -1,9 +1,9 @@
 {
   "module": "Overlay.tla",
   "source": [
-    "packages/dangular_overlay/lib/src/overlay_scheduler.dart",
-    "packages/dangular_overlay/lib/src/overlay_navigator.dart",
-    "packages/dangular_overlay/lib/src/router_overlay_mediator.dart"
+    "packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart",
+    "packages/dangular_overlay/lib/src/navigator/overlay_navigator_state_machine.dart",
+    "packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart"
   ],
   "scenarios": [
     {

@@ -1,16 +1,8 @@
-import '../state_machine_base.dart';
-
-/// Capability interface exposing mutable shadow state of type [U].
-abstract interface class ShadowStateAccess<U> {
-  /// Current shadow state value.
-  U get shadowState;
-
-  /// Updates the shadow state to [value].
-  set shadowState(U value);
-}
+import '../machine/command_state_machine.dart';
+import 'contract.dart';
 
 /// Mixin exposing [ShadowStateAccess] as a state machine capability.
-mixin ShadowStateMixin<U, S, E> on StateMachineBase<S, E>
+mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E>
     implements ShadowStateAccess<U> {
   U? _shadowState;
   bool _hasShadowState = false;

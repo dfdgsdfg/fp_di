@@ -514,7 +514,7 @@ relations:
   - from: dangular_temporal_flutter
     type: depends_on
     to: dangular_view_model
-    description: dangular_temporal_flutter binds ViewModelBase types.
+    description: dangular_temporal_flutter binds CommandViewModel types.
     evidence:
       - packages/dangular_temporal_flutter/pubspec.yaml
   - from: dangular_temporal_flutter

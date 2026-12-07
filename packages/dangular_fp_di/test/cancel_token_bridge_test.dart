@@ -21,7 +21,7 @@ final class _Wait extends Command<int, bool> {
   }
 }
 
-final class _Machine extends StateMachineBase<int, bool> {
+final class _Machine extends CommandStateMachine<int, bool> {
   _Machine(CancelToken token, this.command)
     : super(initialState: 0, parentCancelToken: token);
   final _Wait command;

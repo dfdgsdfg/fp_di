@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import '../state_machine_base.dart';
+import '../machine/command_state_machine.dart';
 
 /// Mixin that periodically dispatches an event until stopped or disposed.
-mixin PeriodicEventMixin<S, E> on StateMachineBase<S, E> {
+mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E> {
   Timer? _periodicTimer;
   bool _periodicDisposerRegistered = false;
 

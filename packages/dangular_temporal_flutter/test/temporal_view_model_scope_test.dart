@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_temporal/fp_temporal.dart';
 
-final class Vm extends ViewModelBase<int, String, String> {
+final class Vm extends CommandViewModel<int, String, String> {
   Vm() : super(initialState: 0);
   bool monitoredAtInit = false;
   int disposals = 0;

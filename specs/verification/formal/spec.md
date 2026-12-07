@@ -501,7 +501,7 @@ initial lifecycle model or current package tests.
 
 - **Layer:** formal (TLC 1.7.4)
 - **Target:** `verification/tla/state_machine/StateMachine.tla`
-- **Files:** `verification/tla/state_machine/scenarios.json`, `verification/check.dart`, [`packages/dangular_state_machine/lib/src/state_machine_base.dart`](../../../packages/dangular_state_machine/lib/src/state_machine_base.dart), [`packages/dangular_state_machine/lib/src/cancel_token.dart`](../../../packages/dangular_state_machine/lib/src/cancel_token.dart)
+- **Files:** `verification/tla/state_machine/scenarios.json`, `verification/check.dart`, [`packages/dangular_state_machine/lib/src/machine/command_state_machine.dart`](../../../packages/dangular_state_machine/lib/src/machine/command_state_machine.dart), [`packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart`](../../../packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart)
 - **Fixtures:** `StateMachineConforming`, `StateMachineProgress`, `StateMachineNegStaleEmit`, `StateMachineNegDropHangsCompleter`
 - **Pass:** `dart run verification/check.dart` passes all four `StateMachine*` scenarios with complete evidence.
 - **Evidence:** present
@@ -510,7 +510,7 @@ initial lifecycle model or current package tests.
 
 - **Layer:** formal (TLC 1.7.4)
 - **Target:** `verification/tla/router/Router.tla`
-- **Files:** `verification/tla/router/scenarios.json`, `verification/check.dart`, [`packages/dangular_router/lib/src/router_state_machine.dart`](../../../packages/dangular_router/lib/src/router_state_machine.dart), [`packages/dangular_router/lib/src/session_router.dart`](../../../packages/dangular_router/lib/src/session_router.dart)
+- **Files:** `verification/tla/router/scenarios.json`, `verification/check.dart`, [`packages/dangular_router/lib/src/router/router_state_machine.dart`](../../../packages/dangular_router/lib/src/router/router_state_machine.dart), [`packages/dangular_router/lib/src/router/session_router_proxy.dart`](../../../packages/dangular_router/lib/src/router/session_router_proxy.dart)
 - **Fixtures:** `RouterConforming`, `RouterProgress`, `RouterNegEmptyPop`, `RouterNegDetachedMutates`
 - **Pass:** `dart run verification/check.dart` passes all four `Router*` scenarios with complete evidence.
 - **Evidence:** present
@@ -519,7 +519,7 @@ initial lifecycle model or current package tests.
 
 - **Layer:** formal (TLC 1.7.4)
 - **Target:** `verification/tla/overlay/Overlay.tla`
-- **Files:** `verification/tla/overlay/scenarios.json`, `verification/check.dart`, [`packages/dangular_overlay/lib/src/overlay_scheduler.dart`](../../../packages/dangular_overlay/lib/src/overlay_scheduler.dart), [`packages/dangular_overlay/lib/src/overlay_navigator.dart`](../../../packages/dangular_overlay/lib/src/overlay_navigator.dart), [`packages/dangular_overlay/lib/src/router_overlay_mediator.dart`](../../../packages/dangular_overlay/lib/src/router_overlay_mediator.dart)
+- **Files:** `verification/tla/overlay/scenarios.json`, `verification/check.dart`, [`packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart`](../../../packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart), [`packages/dangular_overlay/lib/src/navigator/overlay_navigator_state_machine.dart`](../../../packages/dangular_overlay/lib/src/navigator/overlay_navigator_state_machine.dart), [`packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart`](../../../packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart)
 - **Fixtures:** `OverlayConforming`, `OverlayProgress`, `OverlayNegPersistentConsumesBack`, `OverlayNegDeadTargetStalls`
 - **Pass:** `dart run verification/check.dart` passes all four `Overlay*` scenarios with complete evidence.
 - **Evidence:** present
@@ -528,7 +528,7 @@ initial lifecycle model or current package tests.
 
 - **Layer:** formal (TLC 1.7.4)
 - **Target:** `verification/tla/fp_di_session/FpDiSession.tla`
-- **Files:** `verification/tla/fp_di_session/scenarios.json`, `verification/check.dart`, [`packages/dangular_fp_di_flutter/lib/src/session_router_controller.dart`](../../../packages/dangular_fp_di_flutter/lib/src/session_router_controller.dart)
+- **Files:** `verification/tla/fp_di_session/scenarios.json`, `verification/check.dart`, [`packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart`](../../../packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart)
 - **Fixtures:** `FpDiSessionConforming`, `FpDiSessionProgress`, `FpDiSessionNegDisposeBeforeSwitch`, `FpDiSessionNegNoDetach`
 - **Pass:** `dart run verification/check.dart` passes all four `FpDiSession*` scenarios with complete evidence.
 - **Evidence:** present

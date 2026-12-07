@@ -1,8 +1,8 @@
 {
   "module": "Router.tla",
   "source": [
-    "packages/dangular_router/lib/src/router_state_machine.dart",
-    "packages/dangular_router/lib/src/session_router.dart"
+    "packages/dangular_router/lib/src/router/router_state_machine.dart",
+    "packages/dangular_router/lib/src/router/session_router_proxy.dart"
   ],
   "scenarios": [
     {

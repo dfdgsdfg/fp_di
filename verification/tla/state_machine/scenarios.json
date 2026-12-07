@@ -1,8 +1,8 @@
 {
   "module": "StateMachine.tla",
   "source": [
-    "packages/dangular_state_machine/lib/src/state_machine_base.dart",
-    "packages/dangular_state_machine/lib/src/cancel_token.dart"
+    "packages/dangular_state_machine/lib/src/machine/command_state_machine.dart",
+    "packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart"
   ],
   "scenarios": [
     {

@@ -117,7 +117,7 @@ final class _Emit extends Command<int, int> {
   }
 }
 
-final class _Machine extends StateMachineBase<int, int> {
+final class _Machine extends CommandStateMachine<int, int> {
   _Machine(this.command) : super(initialState: 0);
   final Command<int, int> command;
   @override
@@ -194,7 +194,7 @@ final class _ChannelCommand extends ViewCommand<int, int, int> {
   }
 }
 
-final class _Vm extends ViewModelBase<int, int, int> {
+final class _Vm extends CommandViewModel<int, int, int> {
   _Vm() : super(initialState: 0);
   @override
   List<Command<int, dynamic>> get commands => [_ChannelCommand()];
@@ -233,7 +233,7 @@ Future<Map<String, Object?>> _channels(int n) async {
 
 final class _Resource {}
 
-final class _Managed extends StateMachineBase<int, int> {
+final class _Managed extends CommandStateMachine<int, int> {
   _Managed(CancelToken token, this.disposal)
     : super(initialState: 0, parentCancelToken: token);
   final List<String> disposal;
@@ -296,7 +296,7 @@ final class Step extends Command<int, int> {
   @override
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
-final class Vm extends ViewModelBase<int, int, int> {
+final class Vm extends CommandViewModel<int, int, int> {
   Vm() : super(initialState: 0);
   @override
   List<Command<int, dynamic>> get commands => [Step()];

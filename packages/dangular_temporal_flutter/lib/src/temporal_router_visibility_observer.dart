@@ -1,4 +1,4 @@
-import 'package:dangular_router/dangular_router.dart';
+import 'package:dangular_router/contract.dart';
 import 'package:fp_path/fp_path.dart';
 import 'package:fp_temporal_flutter/fp_temporal_flutter.dart';
 
