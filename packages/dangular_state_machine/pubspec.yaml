@@ -1,0 +1,13 @@
+name: dangular_state_machine
+description: Zero-dependency pure-Dart OOP contract-first state machine engine with commands, concurrency policies, cooperative cancellation, scheduling, and capability mixins.
+version: 0.1.0
+repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_state_machine
+issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^6.0.0

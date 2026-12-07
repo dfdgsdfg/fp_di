@@ -384,6 +384,10 @@ distinguishes property violations from evaluation/tool failures.
 | `verification/tla/obligation/Obligation.tla`, `*.cfg`, `scenarios.json` | present | `fp_temporal` `TemporalMonitor` liveness obligation, `withinSteps`, `Timer`, `allowDispose`, and `checkQuiescence` model with `Fault` switches |
 | `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`, `*.cfg`, `scenarios.json` | present | `fp_temporal_flutter` `TemporalWidgetObserver` and `TemporalAsyncZone` mount, `build`/`postFrame`, `didUpdateWidget`, timer settle/cancel, and `detach` model with `Fault` switches |
 | `verification/tla/differential/Differential.tla`, `*.cfg`, `scenarios.json` | present | Shared safety, stuttering, `WF`, and `SF` reference scenarios paired with `verification/test/tlc_differential_test.dart` |
+| `verification/tla/state_machine/StateMachine.tla`, `*.cfg`, `scenarios.json` | present | `dangular_state_machine` commands (`restartable`, `sequential`, `droppable`), `parentCancelToken`, `dispose()`, stale-emit guards, and `CompletableEvent` settlement |
+| `verification/tla/router/Router.tla`, `*.cfg`, `scenarios.json` | present | `dangular_router` FIFO queue, `StackNeverEmpty`, top-duplicate suppression, `SessionRouterProxy.detach()`, and queued event settlement |
+| `verification/tla/overlay/Overlay.tla`, `*.cfg`, `scenarios.json` | present | `dangular_overlay` `OverlayScheduler` priority promotion, dead page target skipping, `route.future` completion, and `RouterOverlayMediator.handleSystemBack()` precedence |
+| `verification/tla/fp_di_session/FpDiSession.tla`, `*.cfg`, `scenarios.json` | present | `dangular_fp_di_flutter` `FpDiSessionRouterController` ordering across `SessionRouterProxy`, `scopeListenable`, widget reads, and `sessionScope.dispose()` |
 | `verification/toolchain.lock.json` | present | TLC 1.7.4 source URL and SHA-256, minimum Java; no floating latest download |
 | `verification/check.dart` | present | Verifies the pinned jar, runs named scenarios, classifies pass/violation/incomplete, writes evidence; nonzero on incomplete or unexpected outcome |
 | `verification/evidence.dart` | present | Pure evidence rules: log classification, configuration sections, scenario status, and report completeness, which `check.dart` applies to its own report before it writes it |
@@ -491,6 +495,42 @@ initial lifecycle model or current package tests.
 - **Files:** `verification/test/tlc_differential_test.dart`, `verification/tla/differential/scenarios.json`
 - **Fixtures:** shared `BoundedCounter`, `RequestLifecycle`, `StrongVsWeakFairness`, and `RetrySelfLoop` models
 - **Pass:** `dart run verification/check.dart` passes all `Diff*` scenarios and `dart run agents/scripts/test_core.dart verification/test` confirms 100% verdict agreement between TLC and `ModelChecker`.
+- **Evidence:** present
+
+### <a id="v-t-vr-dfm-001"></a>V-T-VR-DFM-001 — `[test]` `StateMachine.tla` conforming, progress, and negative controls
+
+- **Layer:** formal (TLC 1.7.4)
+- **Target:** `verification/tla/state_machine/StateMachine.tla`
+- **Files:** `verification/tla/state_machine/scenarios.json`, `verification/check.dart`, [`packages/dangular_state_machine/lib/src/state_machine_base.dart`](../../../packages/dangular_state_machine/lib/src/state_machine_base.dart), [`packages/dangular_state_machine/lib/src/cancel_token.dart`](../../../packages/dangular_state_machine/lib/src/cancel_token.dart)
+- **Fixtures:** `StateMachineConforming`, `StateMachineProgress`, `StateMachineNegStaleEmit`, `StateMachineNegDropHangsCompleter`
+- **Pass:** `dart run verification/check.dart` passes all four `StateMachine*` scenarios with complete evidence.
+- **Evidence:** present
+
+### <a id="v-t-vr-dfm-002"></a>V-T-VR-DFM-002 — `[test]` `Router.tla` conforming, progress, and negative controls
+
+- **Layer:** formal (TLC 1.7.4)
+- **Target:** `verification/tla/router/Router.tla`
+- **Files:** `verification/tla/router/scenarios.json`, `verification/check.dart`, [`packages/dangular_router/lib/src/router_state_machine.dart`](../../../packages/dangular_router/lib/src/router_state_machine.dart), [`packages/dangular_router/lib/src/session_router.dart`](../../../packages/dangular_router/lib/src/session_router.dart)
+- **Fixtures:** `RouterConforming`, `RouterProgress`, `RouterNegEmptyPop`, `RouterNegDetachedMutates`
+- **Pass:** `dart run verification/check.dart` passes all four `Router*` scenarios with complete evidence.
+- **Evidence:** present
+
+### <a id="v-t-vr-dfm-003"></a>V-T-VR-DFM-003 — `[test]` `Overlay.tla` conforming, progress, and negative controls
+
+- **Layer:** formal (TLC 1.7.4)
+- **Target:** `verification/tla/overlay/Overlay.tla`
+- **Files:** `verification/tla/overlay/scenarios.json`, `verification/check.dart`, [`packages/dangular_overlay/lib/src/overlay_scheduler.dart`](../../../packages/dangular_overlay/lib/src/overlay_scheduler.dart), [`packages/dangular_overlay/lib/src/overlay_navigator.dart`](../../../packages/dangular_overlay/lib/src/overlay_navigator.dart), [`packages/dangular_overlay/lib/src/router_overlay_mediator.dart`](../../../packages/dangular_overlay/lib/src/router_overlay_mediator.dart)
+- **Fixtures:** `OverlayConforming`, `OverlayProgress`, `OverlayNegPersistentConsumesBack`, `OverlayNegDeadTargetStalls`
+- **Pass:** `dart run verification/check.dart` passes all four `Overlay*` scenarios with complete evidence.
+- **Evidence:** present
+
+### <a id="v-t-vr-dfm-004"></a>V-T-VR-DFM-004 — `[test]` `FpDiSession.tla` conforming, progress, and negative controls
+
+- **Layer:** formal (TLC 1.7.4)
+- **Target:** `verification/tla/fp_di_session/FpDiSession.tla`
+- **Files:** `verification/tla/fp_di_session/scenarios.json`, `verification/check.dart`, [`packages/dangular_fp_di_flutter/lib/src/session_router_controller.dart`](../../../packages/dangular_fp_di_flutter/lib/src/session_router_controller.dart)
+- **Fixtures:** `FpDiSessionConforming`, `FpDiSessionProgress`, `FpDiSessionNegDisposeBeforeSwitch`, `FpDiSessionNegNoDetach`
+- **Pass:** `dart run verification/check.dart` passes all four `FpDiSession*` scenarios with complete evidence.
 - **Evidence:** present
 
 The documentation validator checks this topic's shape and references only. It

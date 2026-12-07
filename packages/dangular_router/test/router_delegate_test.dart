@@ -1,0 +1,231 @@
+import 'dart:async';
+
+import 'package:dangular_router/dangular_router.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'router_state_machine_test.dart' show TestRoute;
+
+final class _HoldEvent extends PopRouterEvent {}
+
+final class _HoldCommand extends Command<RouterState, _HoldEvent> {
+  _HoldCommand(this.gate);
+  final Completer<void> gate;
+  @override
+  Type get eventType => _HoldEvent;
+  @override
+  Future<void> execute(CommandContext<RouterState, _HoldEvent> context) =>
+      gate.future;
+}
+
+class _Counter extends StatefulWidget {
+  const _Counter(this.label, this.onMount);
+  final String label;
+  final void Function() onMount;
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  int value = 0;
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: TextButton(
+      onPressed: () => setState(() => value++),
+      child: Text('${widget.label}:$value'),
+    ),
+  );
+}
+
+class _BuildMutation extends StatelessWidget {
+  const _BuildMutation(this.mutate);
+  final void Function() mutate;
+  @override
+  Widget build(BuildContext context) {
+    mutate();
+    return const SizedBox();
+  }
+}
+
+void main() {
+  testWidgets('V-T-NV-RTR-003 queued page removals preserve newer pushes', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final router = RouterStateMachine(
+      initialRoutes: [TestRoute('root'), TestRoute('a')],
+      extraCommands: [_HoldCommand(gate)],
+    );
+    await router.init();
+    final delegate = AppRouterDelegate(router: router);
+    addTearDown(delegate.dispose);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+    final active = router.addCompletable(_HoldEvent());
+    final pushed = router.pushRoute(TestRoute('newer'));
+    delegate.navigatorKey.currentState!.pop();
+    gate.complete();
+    await Future.wait([active, pushed]);
+    await tester.pumpAndSettle();
+    expect(router.currentState.stack.map((route) => route.key), [
+      'root',
+      'newer',
+    ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'V-T-NV-RTR-003 caches surviving pages, remounts new identities, evicts '
+    'popped pages',
+    (tester) async {
+      var roots = 0;
+      var details = 0;
+      final root = TestRoute('root', child: _Counter('root', () => roots++));
+      final detail = TestRoute(
+        'detail',
+        child: _Counter('detail', () => details++),
+      );
+      final router = RouterStateMachine(initialRoutes: [root]);
+      await router.init();
+      final delegate = AppRouterDelegate(router: router);
+      addTearDown(router.dispose);
+      addTearDown(delegate.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+      await tester.tap(find.text('root:0'));
+      await tester.pump();
+      final rootPage = tester
+          .widget<Navigator>(find.byType(Navigator))
+          .pages
+          .single;
+      await router.pushRoute(detail);
+      await tester.pumpAndSettle();
+      final pages = tester.widget<Navigator>(find.byType(Navigator)).pages;
+      expect(identical(pages.first, rootPage), isTrue);
+      expect(pages.last.key, const ValueKey<String>('detail#1#/detail'));
+      final detailPage = pages.last;
+      await tester.tap(find.text('detail:0'));
+      await tester.pump();
+      await router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('root:1'), findsOneWidget);
+      expect(roots, 1);
+      await router.pushRoute(detail);
+      await tester.pumpAndSettle();
+      expect(details, 2);
+      expect(find.text('detail:0'), findsOneWidget);
+      expect(
+        identical(
+          tester.widget<Navigator>(find.byType(Navigator)).pages.last,
+          detailPage,
+        ),
+        isFalse,
+      );
+      await router.replaceTop(
+        TestRoute(
+          'different',
+          path: detail.path,
+          child: _Counter('replacement', () => details++),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(details, 3);
+      expect(find.text('replacement:0'), findsOneWidget);
+      expect(roots, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-RTR-003 Navigator removal synchronizes the router without double '
+    'pops',
+    (tester) async {
+      final router = RouterStateMachine(
+        initialRoutes: [TestRoute('root'), TestRoute('a'), TestRoute('b')],
+      );
+      await router.init();
+      final delegate = AppRouterDelegate(router: router);
+      addTearDown(delegate.dispose);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+      delegate.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(router.currentState.currentRoute.key, 'a');
+      await router.pop();
+      await tester.pumpAndSettle();
+      expect(router.currentState.currentRoute.key, 'root');
+      expect(router.currentState.length, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-RTR-003 system back awaits pre-handler before stack pop and root '
+    'fallback',
+    (tester) async {
+      final router = RouterStateMachine(
+        initialRoutes: [TestRoute('root'), TestRoute('a')],
+      );
+      await router.init();
+      final delegate = AppRouterDelegate(router: router);
+      addTearDown(delegate.dispose);
+      addTearDown(router.dispose);
+      final gate = Completer<bool>();
+      var calls = 0;
+      router.onSystemBack = () {
+        calls++;
+        return gate.future;
+      };
+      final back = delegate.popRoute();
+      expect(calls, 1);
+      expect(router.currentState.length, 2);
+      gate.complete(true);
+      expect(await back, isTrue);
+      expect(router.currentState.length, 2);
+      router.onSystemBack = () async {
+        calls++;
+        return false;
+      };
+      expect(await delegate.popRoute(), isTrue);
+      expect(router.currentState.length, 1);
+      expect(await delegate.popRoute(), isFalse);
+      expect(calls, 3);
+      router.onSystemBack = null;
+      expect(await delegate.popRoute(), isFalse);
+    },
+  );
+
+  testWidgets('V-T-NV-RTR-003 mid-build changes notify after the build', (
+    tester,
+  ) async {
+    late RouterStateMachine router;
+    var mutated = false;
+    router = RouterStateMachine(
+      initialRoutes: [
+        TestRoute(
+          'root',
+          child: _BuildMutation(() {
+            if (mutated) return;
+            mutated = true;
+            unawaited(router.pushRoute(TestRoute('after-build')));
+          }),
+        ),
+      ],
+    );
+    await router.init();
+    final delegate = AppRouterDelegate(router: router);
+    addTearDown(delegate.dispose);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('after-build'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

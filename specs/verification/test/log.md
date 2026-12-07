@@ -69,3 +69,9 @@ tags: [verification, testing, decisions]
 - Context: Importing `fp_temporal` into `fp_di_workspace` placed package-level verification topics (`checker`, `bridge`) under `specs/temporal/`, while cross-cutting property-based testing and benchmark methodology belong with the workspace meta test policy.
 - Decision: Merge `VR-QL` (`R-US-VR-QL-*`, `R-UC-VR-QL-*`, `V-T-VR-QL-*`) into `specs/verification/test` via `legacy_id_prefixes: [VR-QL]` rather than maintaining a separate `specs/verification/quality/` topic.
 - Consequences: All workspace property-based testing, fuzz provenance, and benchmark evidence policies live in one canonical meta topic while preserving existing `VR-QL` identifiers.
+
+## [2026-12-07] decision | Integrate dangular PBT suites and benchmarks under specs/verification/test with VR-DQL identifiers
+
+- Context: Importing `dangular` added deterministic seeded PBT suites (`fp_path`, `dangular_state_machine`, `dangular_router`, `dangular_overlay`), `benchmark/dangular_benchmark.dart`, and `select_vm_benchmark_test.dart`, whose upstream spec used `VR-QL` identifiers already retained by `fp_temporal`.
+- Decision: Add `VR-DQL` to `legacy_id_prefixes` in `specs/verification/test/requirements.md` and register those suites and benchmarks under `V-T-VR-DQL-001..004`.
+- Consequences: All workspace PBT, fuzz, and benchmark policies stay consolidated in one meta topic with unique traceable IDs.

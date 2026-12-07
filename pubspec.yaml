@@ -13,10 +13,26 @@ workspace:
   - packages/fp_listenable
   - packages/fp_temporal
   - packages/fp_temporal_flutter
+  - packages/fp_path
+  - packages/dangular_state_machine
+  - packages/dangular_view_model
+  - packages/dangular_view_model_flutter
+  - packages/dangular_router
+  - packages/dangular_overlay
+  - packages/dangular_fp_di
+  - packages/dangular_fp_di_flutter
+  - packages/dangular_temporal
+  - packages/dangular_temporal_flutter
   - examples/membership_episode_example
 
 dev_dependencies:
   analyzer: ^12.1.0
+  dangular_fp_di: ^0.1.0
+  dangular_state_machine: ^0.1.0
+  dangular_temporal: ^0.1.0
+  dangular_view_model: ^0.1.0
+  fp_di: ^0.2.0
+  fp_path: ^0.1.0
   fp_temporal: ^0.1.0
   lints: ^6.0.0
   test: ^1.25.0

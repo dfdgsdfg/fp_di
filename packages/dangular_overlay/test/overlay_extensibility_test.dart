@@ -1,0 +1,303 @@
+import 'package:dangular_overlay/dangular_overlay.dart';
+import 'package:dangular_router/dangular_router.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:flutter/widgets.dart' hide OverlayRoute;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fp_path/fp_path.dart';
+
+import 'router_overlay_mediator_test.dart' show TestAppRoute;
+
+class CustomOverlayEvent extends OverlayNavigatorEvent {
+  const CustomOverlayEvent(this.route);
+  final OverlayRoute<dynamic> route;
+}
+
+class CustomPageOverlayEvent extends PageOverlayEvent {
+  const CustomPageOverlayEvent(this.route);
+  final PageOverlayRoute<dynamic> route;
+}
+
+class CustomOverlayCommand
+    extends Command<OverlayNavigatorState, CustomOverlayEvent> {
+  @override
+  Type get eventType => CustomOverlayEvent;
+  @override
+  void execute(CommandContext<OverlayNavigatorState, CustomOverlayEvent> c) =>
+      c.emit(OverlayNavigatorState(stack: [c.event.route]));
+}
+
+class CustomPageCommand
+    extends Command<PageOverlayState, CustomPageOverlayEvent> {
+  @override
+  Type get eventType => CustomPageOverlayEvent;
+  @override
+  void execute(CommandContext<PageOverlayState, CustomPageOverlayEvent> c) =>
+      c.emit(PageOverlayState(stack: [c.event.route]));
+}
+
+class OverridePush extends Command<OverlayNavigatorState, PushOverlayEvent> {
+  @override
+  Type get eventType => PushOverlayEvent;
+  @override
+  void execute(CommandContext<OverlayNavigatorState, PushOverlayEvent> c) =>
+      c.event.route.onDismiss(null);
+}
+
+class OverridePagePush extends Command<PageOverlayState, PushPageOverlayEvent> {
+  @override
+  Type get eventType => PushPageOverlayEvent;
+  @override
+  void execute(CommandContext<PageOverlayState, PushPageOverlayEvent> c) =>
+      c.event.route.onDismiss(null);
+}
+
+class ExtendedNavigator extends OverlayNavigatorStateMachine {
+  ExtendedNavigator({super.extraCommands});
+}
+
+class ExtendedPageOverlay extends PageOverlayStateMachine {
+  ExtendedPageOverlay({super.extraCommands});
+}
+
+class ExtendedScheduler extends DefaultOverlayScheduler {}
+
+class FakeOverlayNavigator implements OverlayNavigator {
+  final _cell = StateCell<OverlayNavigatorState>(
+    initialState: OverlayNavigatorState(),
+  );
+  @override
+  StateSource<OverlayNavigatorState> get state => _cell;
+  @override
+  OverlayNavigatorState get currentState => _cell.value;
+  @override
+  bool get isDisposed => false;
+  @override
+  void add(OverlayNavigatorEvent event) {
+    switch (event) {
+      case PushOverlayEvent(:final route):
+        _cell.emit(
+          OverlayNavigatorState(
+            stack: [...currentState.stack, route],
+            currentPatternPath: currentState.currentPatternPath,
+          ),
+        );
+      case PopOverlayEvent(:final id, :final result):
+        for (final route in currentState.stack.where((r) => r.id == id)) {
+          route.dismissDynamic(result);
+        }
+        _cell.emit(
+          OverlayNavigatorState(
+            stack: currentState.stack.where((r) => r.id != id).toList(),
+            currentPatternPath: currentState.currentPatternPath,
+          ),
+        );
+      case RouteChangedOverlayEvent(:final patternPath):
+        _cell.emit(
+          OverlayNavigatorState(
+            stack: currentState.stack,
+            currentPatternPath: patternPath,
+          ),
+        );
+      default:
+        throw UnsupportedError('$event');
+    }
+  }
+
+  @override
+  Future<void> addCompletable(OverlayNavigatorEvent event) async => add(event);
+  @override
+  Future<void> push(OverlayRoute<dynamic> route) =>
+      addCompletable(PushOverlayEvent(route));
+  @override
+  Future<void> pop(String id, [Object? result]) =>
+      addCompletable(PopOverlayEvent(id: id, result: result));
+  @override
+  Future<void> popAll({
+    bool includePinned = false,
+    bool includePersistent = false,
+  }) async {
+    for (final route in currentState.stack.toList()) {
+      if (route.layer == OverlayLayer.persistent
+          ? includePersistent
+          : !route.isPinned || includePinned) {
+        await pop(route.id);
+      }
+    }
+  }
+
+  @override
+  Future<void> setCurrentPatternPath(PatternPath? patternPath) =>
+      addCompletable(RouteChangedOverlayEvent(patternPath));
+  void close() => _cell.close();
+}
+
+class CustomOverlayScheduler implements OverlayScheduler {
+  final _cell = StateCell<OverlaySchedulerState>(
+    initialState: const OverlaySchedulerState(),
+  );
+  int dismissals = 0;
+  int clears = 0;
+  @override
+  bool isDisposed = false;
+  @override
+  StateSource<OverlaySchedulerState> get state => _cell;
+  @override
+  OverlaySchedulerState get currentState => _cell.value;
+  @override
+  void enqueue(OverlaySchedulerRoute route) =>
+      _cell.emit(OverlaySchedulerState(active: route));
+  @override
+  void notifyActiveDismissed() {
+    dismissals++;
+    _cell.emit(const OverlaySchedulerState());
+  }
+
+  @override
+  void clear() {
+    clears++;
+    final active = currentState.active;
+    _cell.emit(const OverlaySchedulerState());
+    active?.route.onDismiss(null);
+  }
+
+  @override
+  void dispose() {
+    clear();
+    isDisposed = true;
+    _cell.close();
+  }
+}
+
+Widget content(BuildContext context) => const Text('custom overlay');
+
+void main() {
+  test('V-T-NV-OVL-005 plain subclasses handle custom events', () async {
+    final nav = ExtendedNavigator(extraCommands: [CustomOverlayCommand()]);
+    final page = ExtendedPageOverlay(extraCommands: [CustomPageCommand()]);
+    await nav.init();
+    await page.init();
+    addTearDown(nav.dispose);
+    addTearDown(page.dispose);
+    final route = DialogOverlayRoute<int>(id: 'custom', builder: content);
+    final local = PageOverlayRoute<int>(id: 'local', builder: content);
+    await nav.addCompletable(CustomOverlayEvent(route));
+    await page.addCompletable(CustomPageOverlayEvent(local));
+    expect(nav.currentState.stack, [route]);
+    expect(page.state.value.stack, [local]);
+    await nav.pop(route.id, 42);
+    page.popPageOverlay(local.id, 7);
+    await expectLater(route.future, completion(42));
+    await expectLater(local.future, completion(7));
+  });
+
+  test('extraCommands override built-in handlers without duplicates', () async {
+    final nav = OverlayNavigatorStateMachine(extraCommands: [OverridePush()]);
+    final page = PageOverlayStateMachine(extraCommands: [OverridePagePush()]);
+    await nav.init();
+    await page.init();
+    addTearDown(nav.dispose);
+    addTearDown(page.dispose);
+    final route = DialogOverlayRoute<void>(id: 'override', builder: content);
+    final local = PageOverlayRoute<void>(id: 'override', builder: content);
+    await nav.push(route);
+    await page.addCompletable(PushPageOverlayEvent(local));
+    expect(nav.currentState.stack, isEmpty);
+    expect(page.state.value.stack, isEmpty);
+    await expectLater(route.future, completion(isNull));
+    await expectLater(local.future, completion(isNull));
+  });
+
+  test(
+    'navigator convenience methods preserve defaults and typed results',
+    () async {
+      final nav = OverlayNavigatorStateMachine();
+      await nav.init();
+      addTearDown(nav.dispose);
+      final path = PatternPath.root / 'page';
+      await nav.setCurrentPatternPath(path);
+      expect(nav.currentState.currentPatternPath, path);
+      final persistent = PersistentOverlayRoute(
+        id: 'persistent',
+        builder: content,
+      );
+      final modal = DialogOverlayRoute<int>(id: 'modal', builder: content);
+      await nav.push(persistent);
+      await nav.push(modal);
+      await nav.popAll();
+      expect(nav.currentState.stack, [persistent]);
+      await expectLater(modal.future, completion(isNull));
+      await nav.popAll(includePinned: true, includePersistent: true);
+      expect(nav.currentState.stack, isEmpty);
+      await expectLater(persistent.future, completion(isNull));
+    },
+  );
+
+  test('scheduler factory and plain subclass expose state and disposal', () {
+    for (final scheduler in [OverlayScheduler(), ExtendedScheduler()]) {
+      expect(scheduler, isA<DefaultOverlayScheduler>());
+      expect(scheduler.isDisposed, isFalse);
+      final route = DialogOverlayRoute<void>(id: 'scheduled', builder: content);
+      scheduler.enqueue(AppOverlaySchedulerRoute(route));
+      expect(scheduler.currentState.active?.route, route);
+      scheduler.dispose();
+      expect(scheduler.isDisposed, isTrue);
+      expect(scheduler.currentState.active, isNull);
+    }
+  });
+
+  testWidgets('V-T-NV-OVL-005 custom interfaces render, sync and dismiss', (
+    tester,
+  ) async {
+    final root = TestAppRoute('root');
+    final router = RouterStateMachine(initialRoutes: [root]);
+    await router.init();
+    addTearDown(router.dispose);
+    final nav = FakeOverlayNavigator();
+    final scheduler = CustomOverlayScheduler();
+    addTearDown(nav.close);
+    addTearDown(scheduler.dispose);
+    final mediator = RouterOverlayMediator(
+      router: router,
+      overlayNavigator: nav,
+      scheduler: scheduler,
+    )..initialize();
+    addTearDown(mediator.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: OverlayHostView(overlayNavigator: nav, child: const SizedBox()),
+      ),
+    );
+    expect(nav.currentState.currentPatternPath, root.patternPath);
+    final route = DialogOverlayRoute<int>(
+      id: 'custom',
+      builder: (context) => GestureDetector(
+        onTap: () => OverlayRouteNavigator.of<int>(context).pop(42),
+        child: const Text('custom overlay'),
+      ),
+    );
+    scheduler.enqueue(AppOverlaySchedulerRoute(route));
+    await tester.pump();
+    expect(find.text('custom overlay'), findsOneWidget);
+    await tester.tap(find.text('custom overlay'));
+    await tester.pump();
+    await expectLater(route.future, completion(42));
+    expect(scheduler.dismissals, 1);
+    expect(find.text('custom overlay'), findsNothing);
+    final next = TestAppRoute('next');
+    await router.pushRoute(next);
+    expect(nav.currentState.currentPatternPath, next.patternPath);
+    scheduler.enqueue(
+      AppOverlaySchedulerRoute(
+        DialogOverlayRoute<void>(id: 'back', builder: content),
+      ),
+    );
+    expect(await mediator.handleSystemBack(), isTrue);
+    await tester.pump();
+    expect(nav.currentState.stack, isEmpty);
+    mediator.dispose();
+    expect(router.onSystemBack, isNull);
+    expect(scheduler.clears, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

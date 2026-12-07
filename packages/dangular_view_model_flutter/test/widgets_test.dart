@@ -1,0 +1,209 @@
+import 'dart:async';
+
+import 'package:dangular_view_model_flutter/dangular_view_model_flutter.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('V-T-VM-CORE-005: notifications do not replay and swap cleanly', (
+    tester,
+  ) async {
+    final first = FakeViewModel<int, String, String>(initialState: 0);
+    final second = FakeViewModel<int, String, String>(initialState: 0);
+    final received = <String>[];
+    first.emitNotification('past');
+    Widget listener(FakeViewModel<int, String, String> vm) =>
+        ViewModelNotificationListener<String>(
+          viewModel: vm,
+          onNotification: (_, value) => received.add(value),
+          child: const SizedBox(),
+        );
+    await tester.pumpWidget(listener(first));
+    expect(received, isEmpty);
+    first.emitNotification('first');
+    await tester.pump();
+    expect(received, ['first']);
+    await tester.pumpWidget(listener(second));
+    first.emitNotification('old');
+    second.emitNotification('second');
+    await tester.pump();
+    expect(received, ['first', 'second']);
+    await tester.pumpWidget(const SizedBox());
+    second.emitNotification('after');
+    await tester.pump();
+    expect(received, ['first', 'second']);
+    await first.dispose();
+    await second.dispose();
+  });
+
+  testWidgets('notification stream identity swaps and cancellation', (
+    tester,
+  ) async {
+    final first = StreamController<int>.broadcast();
+    final second = StreamController<int>.broadcast();
+    final received = <int>[];
+    Widget listener(Stream<int> stream) => ViewModelNotificationListener<int>(
+      stream: stream,
+      onNotification: (_, value) => received.add(value),
+      child: const SizedBox(),
+    );
+    await tester.pumpWidget(listener(first.stream));
+    expect(first.hasListener, isTrue);
+    first.add(1);
+    await tester.pump();
+    await tester.pumpWidget(listener(second.stream));
+    expect(first.hasListener, isFalse);
+    expect(second.hasListener, isTrue);
+    second.add(2);
+    await tester.pump();
+    expect(received, [1, 2]);
+    await tester.pumpWidget(const SizedBox());
+    expect(second.hasListener, isFalse);
+    await first.close();
+    await second.close();
+  });
+
+  testWidgets('debounce keeps last input and cancels on dispose', (
+    tester,
+  ) async {
+    late void Function(int) input;
+    final values = <int>[];
+    await tester.pumpWidget(
+      ViewEventTransformBuilder<int>.debounce(
+        duration: const Duration(milliseconds: 100),
+        onEvent: values.add,
+        builder: (_, emit) {
+          input = emit;
+          return const SizedBox();
+        },
+      ),
+    );
+    input(1);
+    await tester.pump(const Duration(milliseconds: 60));
+    input(2);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(values, isEmpty);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(values, [2]);
+    input(3);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, [2]);
+    input(4);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, [2]);
+  });
+
+  testWidgets('throttle emits leading input and opens after duration', (
+    tester,
+  ) async {
+    late void Function(int) input;
+    final values = <int>[];
+    await tester.pumpWidget(
+      ViewEventTransformBuilder<int>.throttle(
+        duration: const Duration(milliseconds: 100),
+        onEvent: values.add,
+        builder: (_, emit) {
+          input = emit;
+          return const SizedBox();
+        },
+      ),
+    );
+    input(1);
+    input(2);
+    expect(values, [1]);
+    await tester.pump(const Duration(milliseconds: 99));
+    input(3);
+    expect(values, [1]);
+    await tester.pump(const Duration(milliseconds: 1));
+    input(4);
+    expect(values, [1, 4]);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, [1, 4]);
+  });
+
+  testWidgets('distinct supports null and custom equality', (tester) async {
+    late void Function(String?) input;
+    final values = <String?>[];
+    await tester.pumpWidget(
+      ViewEventTransformBuilder<String?>.distinct(
+        equals: (a, b) => a?.toLowerCase() == b?.toLowerCase(),
+        onEvent: values.add,
+        builder: (_, emit) {
+          input = emit;
+          return const SizedBox();
+        },
+      ),
+    );
+    input(null);
+    input(null);
+    input('A');
+    input('a');
+    input('B');
+    input('A');
+    expect(values, [null, 'A', 'B', 'A']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('debounceDistinct compares delivered values', (tester) async {
+    late void Function(int) input;
+    final values = <int>[];
+    await tester.pumpWidget(
+      ViewEventTransformBuilder<int>.debounceDistinct(
+        duration: const Duration(milliseconds: 100),
+        onEvent: values.add,
+        builder: (_, emit) {
+          input = emit;
+          return const SizedBox();
+        },
+      ),
+    );
+    input(1);
+    input(2);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, [2]);
+    input(2);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, [2]);
+    input(3);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, [2, 3]);
+    input(4);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, [2, 3]);
+  });
+
+  testWidgets('transform reconfiguration cancels pending old behavior', (
+    tester,
+  ) async {
+    late void Function(int) input;
+    final values = <int>[];
+    Widget builder(BuildContext context, void Function(int) emit) {
+      input = emit;
+      return const SizedBox();
+    }
+
+    await tester.pumpWidget(
+      ViewEventTransformBuilder<int>.debounce(
+        duration: const Duration(milliseconds: 100),
+        onEvent: values.add,
+        builder: builder,
+      ),
+    );
+    input(1);
+    await tester.pumpWidget(
+      ViewEventTransformBuilder<int>.distinct(
+        onEvent: values.add,
+        builder: builder,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(values, isEmpty);
+    input(2);
+    input(2);
+    expect(values, [2]);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

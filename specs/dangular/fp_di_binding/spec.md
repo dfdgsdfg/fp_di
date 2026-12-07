@@ -1,0 +1,215 @@
+---
+type: spec
+title: "fp_di Binding — Spec"
+description: "Design of dangular_fp_di (pure-Dart cancellation, lifecycle, and ScopeKeyStateSource adapters) and dangular_fp_di_flutter (DiViewModelScope and FpDiSessionRouterController)."
+tags: [fp-di, binding, di, lifecycle, flutter]
+---
+
+# fp_di Binding — Spec
+
+[Requirements](requirements.md) · [Decisions](log.md)
+
+## Overview
+
+`dangular_fp_di` and `dangular_fp_di_flutter` provide optional integration
+between the sibling `fp_di` / `fp_di_flutter` packages and the core `dangular`
+suite without adding `fp_di` dependencies to any core package. `dangular_fp_di`
+stays pure Dart (bridging cancellation tokens, `StateMachine`/`ViewModel`
+component lifecycles, and reactive `StateSource` reads), while
+`dangular_fp_di_flutter` bridges `ScopeProvider`, `ViewModelScope`, and
+`SessionRouterProxy`.
+
+This design fulfills [the fp_di binding requirements](requirements.md) and
+records durable choices in [the decision log](log.md).
+
+## Context & Boundaries
+
+C4 component view within a **Dart or Flutter application isolate**.
+
+```mermaid
+flowchart LR
+  subgraph core[Core dangular Suite - Zero fp_di deps]
+    sm[dangular_state_machine]
+    vm[dangular_view_model]
+    vmf[dangular_view_model_flutter]
+    rtr[dangular_router]
+  end
+  subgraph ext[Sibling fp_di Suite]
+    fpdi[fp_di - Pure Dart]
+    fpdif[fp_di_flutter - Flutter]
+  end
+  subgraph bind[dangular fp_di Bindings]
+    bdfp[dangular_fp_di - Pure Dart]
+    bdfpf[dangular_fp_di_flutter - Flutter]
+  end
+  bdfp --> fpdi
+  bdfp --> sm
+  bdfp --> vm
+  bdfpf --> bdfp
+  bdfpf --> fpdi
+  bdfpf --> fpdif
+  bdfpf --> vmf
+  bdfpf --> rtr
+```
+
+## Building Blocks
+
+### 1. Pure-Dart `dangular_fp_di` (`packages/dangular_fp_di/lib/src/`)
+
+- Cancellation bridge (`lib/src/cancel_token_bridge.dart`):
+  - `FpDiCancelTokenAdapter` / `CancelToken cancelTokenFromFpDi(fp_di.CancellationToken source)`:
+    creates a `CancelTokenController` that cancels immediately if
+    `source.isCanceled` is true, or cancels once when `source.whenCanceled`
+    completes. Exposes the read-only `CancelToken` view (`controller.token`).
+  - `Dependency<CancelToken> dangularCancelToken()`: wraps
+    `Dependency.cancellation().map(cancelTokenFromFpDi)` so any `Dependency`
+    can zip/combine activation cancellation into a `StateMachine` or `ViewModel`
+    constructor (`parentCancelToken:`).
+- Lifecycle-managed `Dependency` and `Component` helpers (`lib/src/lifecycle_dependency.dart`):
+  - `extension DangularStateMachineDependency<SM extends StateMachine<dynamic, dynamic>> on Dependency<SM>`:
+    - `Dependency<SM> withStateMachineLifecycle({bool autoInit = true})`:
+      transforms `Dependency<SM>` via `.map((machine) async { ... }, dispose: (machine) => machine.dispose())`.
+      When `autoInit` is true and `!machine.isInitialized`, awaits
+      `machine.init()`, catching any error to call `await machine.dispose()`
+      before rethrowing so `fp_di` transactional rollback leaves no leaks.
+  - `Component<SM> stateMachineComponent<SM extends StateMachine<dynamic, dynamic>>({required Dependency<SM> dependency, DiKey<SM>? key, bool autoInit = true, String? debugLabel})`:
+    convenience constructor creating an `fp_di.Component<SM>` with
+    `dependency.withStateMachineLifecycle(autoInit: autoInit)`.
+  - `Component<VM> viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>(...)`:
+    typed convenience alias for `ViewModel` components.
+- Reactive `Scope` key adapter (`lib/src/scope_state_source.dart`):
+  - `final class ScopeKeyStateSource<T> implements StateSource<T?>`:
+    - Constructor takes `Scope scope`, `{DiKey<T>? key}`.
+    - Backed by `StateCell<T?>(initialState: scope.isDisposed ? null : scope.maybeGet<T>(key: key))`.
+    - Registers a listener via `scope.addListener(_onTransition)` while
+      `!scope.isDisposed`.
+    - On each scope transition: if `scope.isDisposed`, detaches listener and
+      closes cleanly (never calls `scope.maybeGet` on a disposing scope);
+      otherwise reads `next = scope.maybeGet<T>(key: key)` and emits only if
+      `!identical(next, _cell.valueOrNull)` and `next != _cell.valueOrNull`.
+    - Exposes `void close()` (idempotent) to detach the scope listener and
+      close the `StateCell`.
+
+### 2. Flutter Adapter `dangular_fp_di_flutter` (`packages/dangular_fp_di_flutter/lib/src/`)
+
+- `DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>` (`lib/src/di_view_model_scope.dart`):
+  - Default constructor `DiViewModelScope({DiKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
+    - Observes `context.watchMaybeDiNode<VM>(key: key)` from the closest
+      `ScopeProvider`.
+    - When `node?.state.phase == NodePhase.active`, wraps `child` in
+      `ViewModelScope<VM>.value(viewModel: node!.value, child: child)`.
+    - When `node?.state.phase == NodePhase.activationFailed` and `errorBuilder != null`,
+      renders `errorBuilder(context, node!.activationException!.cause)`.
+    - Otherwise renders `placeholderBuilder?.call(context) ?? const SizedBox.shrink()`.
+    - Never disposes `VM`; `fp_di` retains sole ownership.
+  - Child-scope constructor `DiViewModelScope.childScope({required Module Function(BuildContext context) moduleBuilder, DiKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
+    - In `initState` / `didChangeDependencies` (once), obtains parent `Scope`
+      from `ScopeProvider.of(context)`, creates `childScope = parent.child(module: moduleBuilder(context))`,
+      and kicks off `childScope.initialize()`.
+    - Tracks initialization state (`pending`, `ready`, `failed`). If unmounted
+      before `initialize()` completes, suppresses `setState` and awaits/triggers
+      `childScope.dispose()` safely.
+    - While ready, publishes `ScopeProvider.fixed(scope: childScope, child: DiViewModelScope<VM>(...))`.
+    - On `dispose()`, calls `unawaited(childScope.dispose())`.
+- `FpDiSessionRouterController` (`lib/src/session_router_controller.dart`):
+  - Coordinates `Scope appScope`, `ValueNotifier<Scope> scopeListenable`, and
+    `AppRouter rootRouter`.
+  - Exposes `Scope? get activeSessionScope` and `SessionRouterProxy? get activeSessionRouter`.
+  - `Future<Scope> openSession(Module sessionModule)`:
+    - If a session is already active, closes it first via `closeSession()`.
+    - Creates `sessionScope = appScope.child(module: sessionModule)` and awaits
+      `sessionScope.initialize()`.
+    - Creates `SessionRouterProxy(rootRouter)` and updates
+      `scopeListenable.value = sessionScope`.
+    - If `initialize()` fails, disposes/rolls back without modifying
+      `scopeListenable.value`.
+  - `Future<void> closeSession()`:
+    - Idempotent and deduplicated against concurrent calls.
+    - Step 1 (synchronous): calls `_activeSessionRouter?.detach()` and clears
+      `_activeSessionRouter`.
+    - Step 2 (synchronous): sets `scopeListenable.value = appScope` BEFORE
+      calling `dispose()` so Flutter descendants never read a disposing scope.
+    - Step 3 (asynchronous): awaits `sessionScope.dispose()`.
+
+## Runtime Behavior
+
+### Safe Session Teardown Sequence (`FpDiSessionRouterController.closeSession`)
+
+```mermaid
+sequenceDiagram
+  participant Caller as Logout Caller
+  participant Ctrl as FpDiSessionRouterController
+  participant Proxy as SessionRouterProxy
+  participant Notif as ValueNotifier<Scope>
+  participant Scope as Session fp_di Scope
+  participant VM as Session ViewModel
+
+  Caller->>Ctrl: closeSession()
+  Ctrl->>Proxy: detach() (synchronous)
+  Note over Proxy: Future session dispatches become no-ops
+  Ctrl->>Notif: value = appScope (synchronous)
+  Note over Notif: ScopeProvider reads now hit appScope, never DisposedScopeError
+  Ctrl->>Scope: await dispose()
+  Scope->>VM: CancellationToken canceled -> CancelToken.cancel()
+  Scope->>VM: await dispose() (reverse dependency order)
+  Scope-->>Ctrl: disposal complete
+  Ctrl-->>Caller: Future<void> completes
+```
+
+## Verification
+
+All criteria bind directly to [requirements.md](requirements.md#verification).
+
+#### <a id="v-t-bd-fpdi-001"></a>V-T-BD-FPDI-001 — `[test]` Cancellation token bridging
+
+- **Layer:** unit (Dart VM)
+- **Target:** `cancelTokenFromFpDi`, `dangularCancelToken`
+- **Files:** `packages/dangular_fp_di/test/cancel_token_bridge_test.dart`
+- **Fakes / Fixtures:** `fp_di.CancellationController`, `fp_di.Scope`, test `StateMachineBase` with async cancellable command
+- **Pass:** pre-canceled tokens map to cancelled `CancelToken`; live cancellation fires listeners once and cancels in-flight commands on `Scope.dispose()`.
+- **Evidence:** present.
+
+#### <a id="v-t-bd-fpdi-002"></a>V-T-BD-FPDI-002 — `[test]` Lifecycle-managed `StateMachine` and `ViewModel` components
+
+- **Layer:** unit (Dart VM)
+- **Target:** `withStateMachineLifecycle`, `stateMachineComponent`, `viewModelComponent`
+- **Files:** `packages/dangular_fp_di/test/lifecycle_dependency_test.dart`
+- **Fakes / Fixtures:** tracking `StateMachineBase`, `ViewModelBase`, and failing-init `StateMachineBase`
+- **Pass:** `init()` runs before publication; throwing `init()` triggers `dispose()` during rollback; normal `Scope.dispose()` disposes machines strictly before their dependencies release.
+- **Evidence:** present.
+
+#### <a id="v-t-bd-fpdi-003"></a>V-T-BD-FPDI-003 — `[test]` `ScopeKeyStateSource` reactive observation
+
+- **Layer:** unit (Dart VM)
+- **Target:** `ScopeKeyStateSource`
+- **Files:** `packages/dangular_fp_di/test/scope_state_source_test.dart`
+- **Fakes / Fixtures:** `fp_di.Scope` with dynamic/withdrawable components
+- **Pass:** initial value is seeded synchronously; activations, reactivations, and withdrawals emit accurately; closing detaches listener; disposing the observed scope never throws `DisposedScopeError`.
+- **Evidence:** present.
+
+#### <a id="v-t-bd-fpdi-004"></a>V-T-BD-FPDI-004 — `[test]` `DiViewModelScope` ancestor and child-scope lifecycles
+
+- **Layer:** widget (`flutter test`)
+- **Target:** `DiViewModelScope`, `DiViewModelScope.childScope`
+- **Files:** `packages/dangular_fp_di_flutter/test/di_view_model_scope_test.dart`
+- **Fakes / Fixtures:** `ScopeProvider`, tracking `ViewModelBase`, async-init module, failing module
+- **Pass:** descendants receive `VM` via `watchVm`/`selectVm`; ancestor-owned VMs are not disposed on widget unmount; child scopes initialize, render placeholder/error states, rebind cleanly, and dispose on unmount including mid-flight unmount.
+- **Evidence:** present.
+
+#### <a id="v-t-bd-fpdi-005"></a>V-T-BD-FPDI-005 — `[test]` `FpDiSessionRouterController` teardown ordering
+
+- **Layer:** widget (`flutter test`)
+- **Target:** `FpDiSessionRouterController`
+- **Files:** `packages/dangular_fp_di_flutter/test/session_router_controller_test.dart`
+- **Fakes / Fixtures:** `ScopeProvider.listenable`, `RouterStateMachine`, slow-dispose session component
+- **Pass:** `closeSession()` detaches `SessionRouterProxy` and switches `scopeListenable.value` back to `appScope` before `sessionScope.dispose()` begins; widgets reading `ScopeProvider` during logout never throw `DisposedScopeError`; detached proxy ignores post-logout dispatches.
+- **Evidence:** present.
+
+#### <a id="v-l-bd-fpdi-001"></a>V-L-BD-FPDI-001 — `[lint]` `fp_di` binding boundary and static analysis
+
+- **Layer:** static-analysis
+- **Target:** `packages/dangular_fp_di/`, `packages/dangular_fp_di_flutter/`
+- **Files:** `agents/scripts/check_boundaries.dart`
+- **Fakes / Fixtures:** none
+- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` exit 0 with zero issues.
+- **Evidence:** present.

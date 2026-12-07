@@ -2,9 +2,9 @@
 type: requirement
 title: "Formal Verification Requirements"
 description: "Model scope, reproducibility, and evidence obligations for lifecycle verification."
-tags: [verification, formal, lifecycle, temporal, signal]
+tags: [verification, formal, lifecycle, temporal, signal, dangular]
 id_prefix: "VR-FORM"
-legacy_id_prefixes: [VR-FM]
+legacy_id_prefixes: [VR-FM, VR-DFM]
 ---
 
 # Formal Verification Requirements
@@ -27,6 +27,7 @@ correctness of unrestricted Dart callbacks.
 - Conditions for optional algebraic proofs.
 - Bounded TLA+ self-verification of `fp_temporal` (`Obligation.tla` for runtime liveness obligations, `AdapterLifecycle.tla` for Flutter observer/zone cleanup) and differential validation (`Differential.tla`) comparing `fp_temporal`'s pure-Dart `ModelChecker` against TLC on safety, stuttering, `WF`, and `SF` liveness.
 - Bounded TLA+ verification of the `fp_signal` / `fp_listenable` push-pull scheduler (`Listenable.tla`).
+- Bounded TLA+ verification of `dangular` stateful protocols (`StateMachine.tla`, `Router.tla`, `Overlay.tla`, `FpDiSession.tla`) with conforming, progress, and fault-injected negative controls.
 
 ## Out of Scope
 
@@ -40,6 +41,7 @@ correctness of unrestricted Dart callbacks.
 - <a id="r-us-vr-form-001"></a>**R-US-VR-FORM-001** — As a runtime maintainer, I want lifecycle counterexamples tied to code boundaries, so that model findings can detect implementation defects.
 - <a id="r-us-vr-fm-001"></a>**R-US-VR-FM-001** — As a maintainer of `fp_temporal`, I want bounded TLA+ models with pinned TLC execution and negative controls for obligation and Flutter adapter lifecycles, so that timer leaks, double-reports, and listener leaks are caught before release.
 - <a id="r-us-vr-fm-002"></a>**R-US-VR-FM-002** — As a user of the pure-Dart `ModelChecker`, I want a differential check against TLC on shared safety and `WF`/`SF` liveness models, so that Tarjan SCC fairness pruning matches standard TLA+ semantics.
+- <a id="r-us-vr-dfm-001"></a>**R-US-VR-DFM-001** — As a maintainer of `dangular`, I want bounded TLA+ verification with fault-injected negative controls for state-machine cancellation, FIFO router stacks, priority overlay scheduling, and `fp_di` session teardown, so that subtle race conditions are caught before release.
 
 ## Use Cases
 
@@ -99,6 +101,14 @@ correctness of unrestricted Dart callbacks.
   - Alternative flows: When TLC is available locally, the check runs both TLC and Dart `ModelChecker` live and compares outcomes directly.
   - Postcondition: Semantic agreement between `ModelChecker` and TLC is verified automatically.
 
+- <a id="r-uc-vr-dfm-001"></a>**R-UC-VR-DFM-001** — Model-check `dangular` concurrency, routing, overlay, and `fp_di` session protocols
+  - Actor: TLC model checker
+  - Trigger: checking `StateMachine.tla`, `Router.tla`, `Overlay.tla`, and `FpDiSession.tla`
+  - Preconditions: finite state bounds declared in each scenario `.cfg`
+  - Main flow: Every positive `Conforming` and `Progress` scenario **MUST** pass with zero invariant or temporal violations. Every negative `Neg*` scenario **MUST** fail with its exact named invariant or single-property temporal violation and a complete counterexample trace.
+  - Alternative flows: If a negative control passes unexpectedly or triggers a different violation than expected, `check.dart` **MUST** fail the run.
+  - Postcondition: Safety invariants and liveness obligations are verified within stated finite bounds and proven sensitive to real faults.
+
 ## Verification
 
 - <a id="v-t-vr-form-001"></a>**V-T-VR-FORM-001** `[test]` Given the finite conforming configurations, when model checking completes, then all enabled safety properties and the conditional liveness check pass within the declared bounds. Covers: R-UC-VR-FORM-001.
@@ -109,3 +119,7 @@ correctness of unrestricted Dart callbacks.
 - <a id="v-t-vr-fm-002"></a>**V-T-VR-FM-002** `[test]` Given `Obligation.tla` conforming, progress, and negative configurations, when `dart run verification/check.dart --scenario ...` runs with pinned TLC 1.7.4, then conforming and progress scenarios pass and every negative control triggers its exact expected violation with a complete trace. Covers: R-US-VR-FM-001, R-UC-VR-FM-001, R-UC-VR-FM-002.
 - <a id="v-t-vr-fm-003"></a>**V-T-VR-FM-003** `[test]` Given `AdapterLifecycle.tla` conforming, progress, and negative configurations, when `dart run verification/check.dart --scenario ...` runs with pinned TLC 1.7.4, then conforming and progress scenarios pass and every negative control triggers its exact expected violation. Covers: R-US-VR-FM-001, R-UC-VR-FM-001, R-UC-VR-FM-003.
 - <a id="v-t-vr-fm-004"></a>**V-T-VR-FM-004** `[test]` Given shared finite safety, stuttering, `WF`, and `SF` scenarios, when both TLC and `fp_temporal`'s `ModelChecker` run via the differential test, then every scenario yields identical pass/violation verdicts. Covers: R-US-VR-FM-002, R-UC-VR-FM-004.
+- <a id="v-t-vr-dfm-001"></a>**V-T-VR-DFM-001** `[test]` Given `StateMachine.tla` and its scenarios (`StateMachineConforming`, `StateMachineProgress`, `StateMachineNegStaleEmit`, `StateMachineNegDropHangsCompleter`), when checked by pinned TLC 1.7.4, then positive scenarios pass and negative fault switches trigger their exact expected invariant and temporal violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
+- <a id="v-t-vr-dfm-002"></a>**V-T-VR-DFM-002** `[test]` Given `Router.tla` and its scenarios (`RouterConforming`, `RouterProgress`, `RouterNegEmptyPop`, `RouterNegDetachedMutates`), when checked by pinned TLC 1.7.4, then stack non-emptiness, detached-proxy isolation, and FIFO queue settlement pass and fault switches trigger their exact expected violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
+- <a id="v-t-vr-dfm-003"></a>**V-T-VR-DFM-003** `[test]` Given `Overlay.tla` and its scenarios (`OverlayConforming`, `OverlayProgress`, `OverlayNegPersistentConsumesBack`, `OverlayNegDeadTargetStalls`), when checked by pinned TLC 1.7.4, then single-active scheduling, back-button precedence, and dead-target drain liveness pass and fault switches trigger their exact expected violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
+- <a id="v-t-vr-dfm-004"></a>**V-T-VR-DFM-004** `[test]` Given `FpDiSession.tla` and its scenarios (`FpDiSessionConforming`, `FpDiSessionProgress`, `FpDiSessionNegDisposeBeforeSwitch`, `FpDiSessionNegNoDetach`), when checked by pinned TLC 1.7.4, then teardown ordering invariants pass and fault switches trigger `WidgetNeverReadsDisposingScope` and `NoRouterMutationAfterSessionClose`. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.

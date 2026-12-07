@@ -46,6 +46,16 @@ const _publicLibraries = <String>[
   'packages/fp_temporal/lib/fp_temporal.dart',
   'packages/fp_temporal/lib/tooling.dart',
   'packages/fp_temporal_flutter/lib/fp_temporal_flutter.dart',
+  'packages/fp_path/lib/fp_path.dart',
+  'packages/dangular_state_machine/lib/dangular_state_machine.dart',
+  'packages/dangular_view_model/lib/dangular_view_model.dart',
+  'packages/dangular_view_model_flutter/lib/dangular_view_model_flutter.dart',
+  'packages/dangular_router/lib/dangular_router.dart',
+  'packages/dangular_overlay/lib/dangular_overlay.dart',
+  'packages/dangular_fp_di/lib/dangular_fp_di.dart',
+  'packages/dangular_fp_di_flutter/lib/dangular_fp_di_flutter.dart',
+  'packages/dangular_temporal/lib/dangular_temporal.dart',
+  'packages/dangular_temporal_flutter/lib/dangular_temporal_flutter.dart',
 ];
 
 /// English function words that carry no vocabulary meaning. The word check

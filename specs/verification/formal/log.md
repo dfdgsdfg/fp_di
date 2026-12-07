@@ -53,3 +53,9 @@ tags: [verification, formal, decisions]
 - Context: Importing `fp_temporal` and `fp_temporal_flutter` into `fp_di_workspace` united the DI, signal (`Listenable.tla`), and temporal (`Obligation.tla`, `AdapterLifecycle.tla`, `Differential.tla`) TLA+ suites under one shared `verification/` runner.
 - Decision: Elevate `specs/verification/formal` to the workspace meta formal-verification specification, retain `VR-FM` via `legacy_id_prefixes: [VR-FM]`, and upgrade `verification/check.dart`, `verification/evidence.dart`, and `verification/test/evidence_test.dart` to the hardened superset.
 - Consequences: One TLC runner, lockfile, and evidence rule set verify all domain TLA+ models across the workspace without duplicating formal-harness specifications.
+
+## [2026-12-07] decision | Integrate dangular TLA+ models under specs/verification/formal with VR-DFM identifiers
+
+- Context: Importing the `dangular` suite added four TLA+ models (`StateMachine.tla`, `Router.tla`, `Overlay.tla`, `FpDiSession.tla`) whose upstream verification spec used `VR-FM` identifiers already assigned to `fp_temporal` self-verification.
+- Decision: Add `VR-DFM` to `legacy_id_prefixes` in `specs/verification/formal/requirements.md` and register the four `dangular` TLA+ models and 16 scenarios under `V-T-VR-DFM-001..004`.
+- Consequences: All 17 TLA+ models (199 scenarios) across DI, signal, temporal, and dangular share one formal verification registry with zero ID collisions.

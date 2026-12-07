@@ -1,0 +1,16 @@
+name: dangular_view_model
+description: Pure-Dart UI ViewModel specialization over dangular_state_machine with transition status, one-shot notifications, and FakeViewModel.
+version: 0.1.0
+repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_view_model
+issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  dangular_state_machine: ^0.1.0
+
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^6.0.0

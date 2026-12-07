@@ -10,8 +10,17 @@ nodes:
     term: Dart vocabulary
     definition: Words with the meaning that the Dart SDK and its conventions give them.
     identifiers:
+      - access
       - add
+      - alive
+      - arguments
+      - assert
+      - auto
       - await
+      - boolean
+      - call
+      - callback
+      - cancelled
       - can
       - cause
       - clear
@@ -22,22 +31,37 @@ nodes:
       - copy
       - current
       - dart
+      - data
       - default
+      - double
+      - duration
+      - dynamic
+      - each
       - empty
+      - enable
       - end
+      - enum
       - equals
       - error
       - errors
       - exception
+      - exit
+      - extra
       - first
       - format
+      - found
+      - future
       - get
       - identity
       - include
       - index
+      - information
       - init
       - initial
       - inner
+      - integer
+      - interval
+      - invoked
       - iterations
       - json
       - kind
@@ -59,45 +83,70 @@ nodes:
       - minimal
       - mixin
       - mode
+      - named
       - names
       - never
       - new
       - next
       - non
+      - "null"
       - object
       - one
       - operation
       - original
       - out
+      - override
       - param
+      - parameters
       - params
+      - parent
+      - pass
       - path
+      - pinned
       - pop
       - popped
       - probability
       - process
       - random
+      - raw
       - reentrant
       - register
+      - registered
+      - rejected
       - remove
+      - replace
+      - required
       - reset
       - resolved
       - restore
       - result
       - right
       - send
+      - should
       - stack
       - start
+      - stop
+      - stream
       - string
+      - success
+      - through
       - throw
+      - timeout
       - top
       - total
       - trace
+      - uncaught
+      - until
       - update
+      - uri
+      - url
       - use
       - value
       - version
+      - void
+      - wait
       - was
+      - web
     evidence:
       - packages/fp_di/lib/src/model/error.dart
       - packages/fp_di/lib/src/model/exception.dart
@@ -123,7 +172,11 @@ nodes:
       - listenables
       - mount
       - mounted
+      - navigator
+      - paint
+      - placeholder
       - provider
+      - rebuild
       - snapshot
       - ui
       - watch
@@ -163,6 +216,8 @@ nodes:
       - describe
       - description
       - detach
+      - detected
+      - done
       - during
       - edge
       - edges
@@ -207,6 +262,7 @@ nodes:
       - threshold
       - truncated
       - verify
+      - visible
       - waiting
       - unsettled
     evidence:
@@ -224,6 +280,8 @@ nodes:
     identifiers:
       - di
       - base
+      - fp
+      - dangular
     evidence:
       - packages/fp_di/lib/src/runtime/scope.dart
       - packages/fp_di/lib/src/model/key.dart

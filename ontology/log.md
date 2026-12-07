@@ -374,3 +374,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Reorganize `specs/` under `specs/di/`, `specs/signal/` (adding `specs/signal/architecture/`), and `specs/temporal/`, with workspace meta specs under `specs/verification/` and `specs/ontology/`. Add the `temporal` domain (`ontology/domains.yml`), `fp_temporal` and `fp_temporal_flutter` nodes and edges (`ontology/workspace.yml`), `ontology/temporal.yml` concepts, and ordinary Dart/Flutter/observation vocabulary entries in `ontology/vocabulary.yml`, and include `fp_temporal` / `fp_temporal_flutter` public libraries in `agents/scripts/check_vocabulary.dart`.
 - Consequences: All three package families share one symmetric spec topology and one checked vocabulary across public APIs and spec prose.
 - References: [domains.yml](domains.yml), [workspace.yml](workspace.yml), [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [temporal architecture](../specs/temporal/architecture/spec.md).
+
+## [2026-12-07] decision | Add path, state_machine, router, and dangular domains for the dangular package suite
+
+- Context: Importing `fp_path` and the nine `dangular_*` packages added typed path algebra, contract-first state machines and view models, queued routing and overlay orchestration, and optional `fp_di` / `fp_temporal` stack bindings.
+- Decision: Add domains `path`, `state_machine`, `router`, and `dangular` (`ontology/domains.yml`), register all ten packages and their dependency edges (`ontology/workspace.yml`), define their domain concepts in `ontology/dangular.yml`, add ordinary Dart/Flutter/observation vocabulary and package prefixes (`fp`, `dangular`) in `ontology/vocabulary.yml`, and include all ten public libraries in `agents/scripts/check_vocabulary.dart`.
+- Consequences: All workspace packages share one checked ontology and vocabulary gate across public APIs and spec prose.
+- References: [domains.yml](domains.yml), [workspace.yml](workspace.yml), [dangular.yml](dangular.yml), [vocabulary.yml](vocabulary.yml), [dangular architecture](../specs/dangular/architecture/spec.md).

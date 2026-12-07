@@ -1,0 +1,29 @@
+{
+  "module": "StateMachine.tla",
+  "source": [
+    "packages/dangular_state_machine/lib/src/state_machine_base.dart",
+    "packages/dangular_state_machine/lib/src/cancel_token.dart"
+  ],
+  "scenarios": [
+    {
+      "name": "StateMachineConforming",
+      "expect": "pass"
+    },
+    {
+      "name": "StateMachineProgress",
+      "expect": "pass"
+    },
+    {
+      "name": "StateMachineNegStaleEmit",
+      "expect": {
+        "invariant": "NoStaleEmitAfterCancelOrDispose"
+      }
+    },
+    {
+      "name": "StateMachineNegDropHangsCompleter",
+      "expect": {
+        "temporal": "AllCompletableEventuallySettle"
+      }
+    }
+  ]
+}

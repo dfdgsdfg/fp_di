@@ -1,0 +1,210 @@
+import 'package:dangular_router/dangular_router.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fp_path/fp_path.dart';
+
+import 'router_state_machine_test.dart' show TestRoute, ObservedRouter;
+
+enum _Entry { internal, deepLink, notification }
+
+final class _Resolver implements RouteResolver<_Entry> {
+  final calls = <(_Entry, RouteStackMutationType)>[];
+  @override
+  RouteResolveResult resolve(
+    RouteParseResult parseResult, {
+    required _Entry entryType,
+    required RouteStackMutationType mutationType,
+  }) {
+    calls.add((entryType, mutationType));
+    if (parseResult case RouteParseSuccess(:final routes)) {
+      return RouteResolveProceed(routes, mutationType);
+    }
+    if (entryType == _Entry.deepLink) {
+      return RouteResolveRedirect([
+        TestRoute('fallback'),
+      ], RouteStackMutationType.setStack);
+    }
+    return const RouteResolveRejected('Unknown internal or notification route');
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final id = pathParam<int>(name: 'id', codec: PathCodecs.integer);
+  final pattern = (PatternPath.root / 'item' / id).withAliases([
+    PatternPath.root / 'legacy' / id,
+  ]);
+  RouteParser parser() => RouteParser([
+    RouteDefinition(
+      pattern: pattern,
+      name: 'item',
+      builder: (path) => [TestRoute('root'), TestRoute('item', path: path)],
+    ),
+    RouteDefinition(
+      pattern: PatternPath.root / 'empty',
+      name: 'empty',
+      builder: (_) => [],
+    ),
+  ]);
+
+  test('V-T-NV-RTR-002 parser canonicalizes primary and alias URLs', () {
+    final routes = parser();
+    for (final uri in ['/item/42', '/legacy/42']) {
+      final result = routes.parseResult(Uri.parse(uri));
+      expect(result, isA<RouteParseSuccess>());
+      final success = result as RouteParseSuccess;
+      expect(success.path.toString(), '/item/42');
+      expect(success.path.pathOf(id), 42);
+      expect(success.routes.length, 2);
+      expect(() => success.routes.clear(), throwsUnsupportedError);
+    }
+    expect(
+      (routes.parseResult(Uri.parse('/item/bad')) as RouteParseFailure).reason,
+      RouteParseFailureReason.invalidParameters,
+    );
+    expect(
+      (routes.parseResult(Uri.parse('/unknown')) as RouteParseFailure).reason,
+      RouteParseFailureReason.notFound,
+    );
+    expect(
+      (routes.parseResult(Uri.parse('/empty')) as RouteParseFailure).reason,
+      RouteParseFailureReason.emptyRoutes,
+    );
+  });
+
+  test('V-T-NV-RTR-002 required query validation has no fallback policy', () {
+    final page = queryParam<int>(name: 'page', codec: PathCodecs.integer);
+    final routes = RouteParser([
+      RouteDefinition(
+        pattern: (PatternPath.root / 'search') & page,
+        name: 'search',
+        builder: (path) => [TestRoute('search', path: path)],
+      ),
+    ]);
+    expect(
+      (routes.parseResult(Uri.parse('/search')) as RouteParseFailure).reason,
+      RouteParseFailureReason.invalidParameters,
+    );
+    expect(
+      (routes.parseResult(Uri.parse('/search?page=no')) as RouteParseFailure)
+          .reason,
+      RouteParseFailureReason.invalidParameters,
+    );
+    expect(
+      routes.parseResult(Uri.parse('/search?page=2')),
+      isA<RouteParseSuccess>(),
+    );
+  });
+
+  test(
+    'V-T-NV-RTR-002 proceed, redirect, and rejection depend on entry type',
+    () async {
+      final resolver = _Resolver();
+      final router = ObservedRouter(
+        initialRoutes: [TestRoute('root')],
+        parser: parser(),
+        resolver: resolver,
+      );
+      await router.init();
+      addTearDown(router.dispose);
+      Future<void> resolve(
+        String path,
+        _Entry entry, [
+        RouteStackMutationType type = RouteStackMutationType.setStack,
+      ]) => router.addCompletable(
+        ResolveRawPathRouterEvent(
+          Uri.parse(path),
+          entryType: entry,
+          mutationType: type,
+        ),
+      );
+      await resolve('/legacy/7', _Entry.internal);
+      expect(router.currentState.currentPath.toString(), '/item/7');
+      final snapshot = router.currentState;
+      await resolve('/missing', _Entry.notification);
+      expect(identical(router.currentState, snapshot), isTrue);
+      await resolve('/missing', _Entry.internal);
+      expect(identical(router.currentState, snapshot), isTrue);
+      await resolve('/missing', _Entry.deepLink);
+      expect(router.currentState.currentRoute.key, 'fallback');
+      await resolve(
+        '/item/8',
+        _Entry.notification,
+        RouteStackMutationType.push,
+      );
+      expect(router.currentState.length, 3);
+      await resolve(
+        '/item/9',
+        _Entry.internal,
+        RouteStackMutationType.replaceTop,
+      );
+      expect(router.currentState.currentPath.toString(), '/item/9');
+      await resolve('/item/9', _Entry.internal, RouteStackMutationType.none);
+      expect(router.currentState.length, 4);
+      await resolve('/item/9', _Entry.internal, RouteStackMutationType.pop);
+      expect(router.currentState.length, 3);
+      await resolve(
+        '/item/8',
+        _Entry.internal,
+        RouteStackMutationType.popUntil,
+      );
+      expect(router.currentState.length, 1);
+      expect(resolver.calls.first, (
+        _Entry.internal,
+        RouteStackMutationType.setStack,
+      ));
+      expect(router.errors, isEmpty);
+    },
+  );
+
+  test(
+    'V-T-NV-RTR-002 initial paths accept one non-root route per lifecycle',
+    () async {
+      final router = ObservedRouter(
+        initialRoutes: [TestRoute('root')],
+        parser: parser(),
+        resolver: _Resolver(),
+      );
+      await router.init();
+      addTearDown(router.dispose);
+      final delegate = AppRouterDelegate(
+        router: router,
+        entryType: _Entry.deepLink,
+        enableWebUrlSync: true,
+      );
+      addTearDown(delegate.dispose);
+      await delegate.setInitialRoutePath('/');
+      await delegate.setInitialRoutePath('/legacy/1');
+      expect(delegate.currentConfiguration, '/item/1');
+      await router.pushRoute(TestRoute('manual'));
+      await delegate.setInitialRoutePath('/legacy/1');
+      await delegate.setInitialRoutePath('/item/2');
+      expect(delegate.currentConfiguration, '/manual');
+      await delegate.setNewRoutePath('/item/3');
+      expect(delegate.currentConfiguration, '/item/3');
+      final another = AppRouterDelegate(
+        router: router,
+        entryType: _Entry.deepLink,
+      );
+      addTearDown(another.dispose);
+      await another.setInitialRoutePath('/item/4');
+      expect(router.currentState.currentPath.toString(), '/item/4');
+      expect(another.currentConfiguration, isNull);
+    },
+  );
+
+  test(
+    'V-T-NV-RTR-002 web parser passes encoded URLs in both directions',
+    () async {
+      const parser = PassThroughRouteInformationParser();
+      const raw = '/item/4?return=%2Fhome';
+      expect(
+        await parser.parseRouteInformation(
+          RouteInformation(uri: Uri.parse(raw)),
+        ),
+        raw,
+      );
+      expect(parser.restoreRouteInformation(raw).uri.toString(), raw);
+    },
+  );
+}

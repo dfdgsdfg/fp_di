@@ -1,0 +1,70 @@
+import 'dart:async';
+
+import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:test/test.dart';
+
+import 'view_model_test.dart' show RecordingObserver;
+
+void main() {
+  test('V-T-VM-CORE-002: imperative channels and event recording', () async {
+    final observer = RecordingObserver();
+    final vm = FakeViewModel<int, String, String>(
+      initialState: 1,
+      observers: [observer],
+    );
+    final states = <int>[];
+    final statuses = <TransitionStatus>[];
+    final notices = <String>[];
+    final detachState = vm.state.listen(states.add);
+    final detachTransition = vm.transition.listen(statuses.add);
+    final done = Completer<void>();
+    final sub = vm.notification.listen(notices.add, onDone: done.complete);
+    vm.init();
+    expect(vm.isInitialized, isTrue);
+    vm.emitState(2);
+    vm.emitTransition(TransitionStatus.busy);
+    vm.emitNotification('hello');
+    expect(states, [2]);
+    expect(statuses, [TransitionStatus.busy]);
+    expect(vm.isBusy, isTrue);
+    vm.add('first');
+    await vm.addCompletable('second');
+    await Future<void>.delayed(Duration.zero);
+    expect(vm.events, ['first', 'second']);
+    expect(notices, ['hello']);
+    expect(observer.calls, [
+      'create',
+      (1, 2),
+      TransitionStatus.busy,
+      'hello',
+      'first',
+      'second',
+    ]);
+    await vm.dispose();
+    await done.future;
+    vm.emitState(9);
+    vm.emitTransition(TransitionStatus.failure);
+    vm.emitNotification('ignored');
+    vm.add('ignored');
+    expect(vm.isDisposed, isTrue);
+    expect(vm.state.value, 2);
+    expect(vm.events, ['first', 'second']);
+    expect(observer.calls.last, 'dispose');
+    detachState();
+    detachTransition();
+    await sub.cancel();
+  });
+
+  test('fake supports absent initial state and late listeners', () async {
+    final vm = FakeViewModel<int, String, void>();
+    expect(vm.state.hasValue, isFalse);
+    expect(vm.state.valueOrNull, isNull);
+    vm.emitNotification('past');
+    final values = <String>[];
+    final sub = vm.notification.listen(values.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(values, isEmpty);
+    await vm.dispose();
+    await sub.cancel();
+  });
+}

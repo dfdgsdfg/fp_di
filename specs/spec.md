@@ -1,18 +1,19 @@
 ---
 type: index
 title: "fp_di Workspace Specifications"
-description: "Entry point to domain contracts (di, signal, temporal) and workspace meta verification and ontology contracts."
-tags: [di, signal, temporal, verification, ontology]
+description: "Entry point to independent domain contracts, the integrated enterprise dangular stack, and workspace meta verification and ontology contracts."
+tags: [di, signal, temporal, path, state_machine, router, dangular, verification, ontology]
 ---
 
 # fp_di Workspace Specifications
 
 Canonical domain topics live under `specs/<domain>/<topic>/`, separated from
-workspace-wide meta verification and ontology topics under `specs/verification/`
-and `specs/ontology/`. This navigation document owns no independent
-requirements or implementation contract.
+the integrated enterprise stack (`specs/dangular/`) and workspace-wide meta
+verification and ontology topics (`specs/verification/`, `specs/ontology/`).
+This navigation document owns no independent requirements or implementation
+contract.
 
-## Domain Specifications
+## Independent Domain Specifications
 
 | Domain | Topic | Responsibility |
 |---|---|---|
@@ -26,6 +27,19 @@ requirements or implementation contract.
 | `temporal` | [Runtime monitor](temporal/monitor/spec.md) | Unified 6+2 channel `TemporalSnapshot`, Quint-style formula AST, online ptLTL/LTLf evaluation, bounded liveness, and `TemporalTestZone` |
 | `temporal` | [Verification checker](temporal/checker/spec.md) | Explicit-state BFS, Tarjan SCC `WF`/`SF` fairness, built-in composable lifecycle modules, and stateful PBT with shrinking |
 | `temporal` | [Spec-to-model bridge](temporal/bridge/spec.md) | `TemporalSpec`-to-`TemporalModel` projection with past-time product automata, `TemporalRefinement` conformance, trace validation, counterexample replay, and BFS-prefix PBT |
+| `path` | [Typed path algebra](path/core/spec.md) | Zero-dependency pure-Dart sealed `RouteablePath` ADT (`PatternPath`, `CanonicalPath`), typed codecs, DSL operators, and alias matching (`fp_path`) |
+| `state_machine` | [State machine core](state_machine/core/spec.md) | Pure-Dart contract-first state machine, commands, concurrency policies, cooperative cancellation, scheduling, and capability mixins (`dangular_state_machine`) |
+| `state_machine` | [View model & Flutter binding](state_machine/view_model/spec.md) | UI transition/notification channels, `ViewModelScope`, Element-level `watchVm`/`selectVm`, notification listener, and event transform builder (`dangular_view_model`, `dangular_view_model_flutter`) |
+| `router` | [Router](router/core/spec.md) | Event-queued `RouterDelegate`, `Parse -> Resolve -> Apply`, page caching, session detach, exit tracking, stray modal detection, and opt-in web sync (`dangular_router`) |
+| `router` | [Overlay orchestration](router/overlay/spec.md) | Declarative overlay routes, z-order lanes, `allowedRoutes`, priority `OverlayScheduler`, `RouterOverlayMediator`, and page-scoped overlays (`dangular_overlay`) |
+
+## Enterprise Integrated Stack
+
+| Domain | Topic | Responsibility |
+|---|---|---|
+| `dangular` | [Enterprise stack architecture](dangular/architecture/spec.md) | Combined package DAG, `fp_*` vs `dangular_*` boundary rules, and full-stack composition with `fp_di` and `fp_temporal` |
+| `dangular` | [`fp_di` binding](dangular/fp_di_binding/spec.md) | Optional `fp_di` cancellation bridge, managed `StateMachine`/`ViewModel` components, `ScopeKeyStateSource`, `DiViewModelScope`, and session router teardown (`dangular_fp_di`, `dangular_fp_di_flutter`) |
+| `dangular` | [`fp_temporal` binding](dangular/temporal_binding/spec.md) | Optional zero-cost `assert`-only `StateMachine`/`ViewModel` temporal observers, `TemporalViewModelScope`, and router visibility bridge (`dangular_temporal`, `dangular_temporal_flutter`) |
 
 ## Workspace Meta Specifications
 

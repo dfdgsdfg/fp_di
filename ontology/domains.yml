@@ -9,3 +9,13 @@ domains:
   temporal: >-
     Domain concepts of temporal logic monitoring, algebraic TemporalSpec composition, explicit-state model
     checking, stateful property-based testing, and Flutter temporal adapters.
+  path: Domain concepts of typed path algebra, route codecs, and URI parsing for fp_path.
+  state_machine: >-
+    Domain concepts of contract-first state machines, commands, concurrency policies, view models, and
+    provider-free Flutter bindings.
+  router: >-
+    Domain concepts of event-queued Flutter navigation, session proxies, declarative overlay lanes, and
+    priority overlay scheduling.
+  dangular: >-
+    Enterprise integrated stack architecture and optional binding layers connecting dangular packages with
+    fp_di and fp_temporal.

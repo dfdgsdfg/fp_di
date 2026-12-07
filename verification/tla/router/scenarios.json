@@ -1,0 +1,29 @@
+{
+  "module": "Router.tla",
+  "source": [
+    "packages/dangular_router/lib/src/router_state_machine.dart",
+    "packages/dangular_router/lib/src/session_router.dart"
+  ],
+  "scenarios": [
+    {
+      "name": "RouterConforming",
+      "expect": "pass"
+    },
+    {
+      "name": "RouterProgress",
+      "expect": "pass"
+    },
+    {
+      "name": "RouterNegEmptyPop",
+      "expect": {
+        "invariant": "StackNeverEmpty"
+      }
+    },
+    {
+      "name": "RouterNegDetachedMutates",
+      "expect": {
+        "invariant": "DetachedProxyNeverMutatesStack"
+      }
+    }
+  ]
+}

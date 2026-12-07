@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:test/test.dart';
+
+class TestVm extends ViewModelBase<int, String, int> {
+  TestVm({super.observers, super.transitionCell, super.notificationSink})
+    : super(initialState: 0);
+  @override
+  List<Command<int, dynamic>> get commands => [const Increment()];
+}
+
+class Increment extends ViewCommand<int, String, int> {
+  const Increment();
+  @override
+  Type get eventType => int;
+  @override
+  void executeView(ViewCommandContext<int, String, int> context) {
+    expect(context.currentTransition, TransitionStatus.init);
+    expect(context.hasState, isTrue);
+    expect(context.currentStateOrNull, 0);
+    context.emitTransition(TransitionStatus.busy);
+    expect(context.isBusy, isTrue);
+    context.emit(context.currentState + context.event);
+    context.emitNotification('done');
+    context.emitTransition(TransitionStatus.idle);
+  }
+}
+
+class RecordingObserver implements ViewModelObserver {
+  final calls = <Object?>[];
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) => calls.add('create');
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) =>
+      calls.add(event);
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object next,
+  ) => calls.add((previous, next));
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) => calls.add(status);
+  @override
+  void onNotification(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    Object notification,
+  ) => calls.add(notification);
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) => calls.add('dispose');
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) => calls.add(error);
+}
+
+void main() {
+  test("plain class extends ViewModelBase", () async {
+    final vm = TestVm()..init();
+    await vm.addCompletable(1);
+    expect(vm.state.value, 1);
+    await vm.dispose();
+  });
+
+  test('V-T-VM-CORE-001: commands, channels, observers and closure', () async {
+    final observer = RecordingObserver();
+    final vm = TestVm(observers: [observer]);
+    expect(vm.transition.value.isInit, isTrue);
+    expect(vm.isBusy, isFalse);
+    expect(TransitionStatus.failure.isFailure, isTrue);
+    expect(TransitionStatus.idle.isIdle, isTrue);
+    final transitions = <TransitionStatus>[];
+    final states = <int>[];
+    final notices = <String>[];
+    final stateDone = Completer<void>();
+    final transitionDone = Completer<void>();
+    final noticeDone = Completer<void>();
+    final detach = vm.transition.listen(transitions.add);
+    final stateSub = vm.state.stream.listen(
+      states.add,
+      onDone: stateDone.complete,
+    );
+    final transitionSub = vm.transition.stream.listen(
+      (_) {},
+      onDone: transitionDone.complete,
+    );
+    final noticeSub = vm.notification.listen(
+      notices.add,
+      onDone: noticeDone.complete,
+    );
+    vm.init();
+    await vm.addCompletable(3);
+    expect(vm.state.value, 3);
+    expect(transitions, [TransitionStatus.busy, TransitionStatus.idle]);
+    await Future<void>.delayed(Duration.zero);
+    expect(states, [3]);
+    expect(notices, ['done']);
+    final lateNotices = <String>[];
+    final lateSub = vm.notification.listen(lateNotices.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(lateNotices, isEmpty);
+    vm.emitNotification('later');
+    await Future<void>.delayed(Duration.zero);
+    expect(lateNotices, ['later']);
+    expect(observer.calls, [
+      'create',
+      3,
+      TransitionStatus.busy,
+      (0, 3),
+      'done',
+      TransitionStatus.idle,
+      'later',
+    ]);
+    await vm.dispose();
+    await Future.wait([
+      stateDone.future,
+      transitionDone.future,
+      noticeDone.future,
+    ]);
+    vm.emitNotification('ignored');
+    vm.emitTransition(TransitionStatus.failure);
+    await vm.addCompletable(8);
+    expect(vm.transition.value, TransitionStatus.idle);
+    expect(observer.calls.last, 'dispose');
+    detach();
+    await Future.wait([
+      stateSub.cancel(),
+      transitionSub.cancel(),
+      noticeSub.cancel(),
+      lateSub.cancel(),
+    ]);
+  });
+
+  test('shared channels survive child disposal and bubble', () async {
+    final cell = StateCell<TransitionStatus>(
+      initialState: TransitionStatus.init,
+    );
+    final sink = StreamController<String>.broadcast();
+    final values = <String>[];
+    final sub = sink.stream.listen(values.add);
+    final vm = TestVm(transitionCell: cell, notificationSink: sink.sink);
+    vm.emitTransition(TransitionStatus.busy);
+    vm.emitNotification('child');
+    await Future<void>.delayed(Duration.zero);
+    expect(cell.value.isBusy, isTrue);
+    expect(values, ['child']);
+    await vm.dispose();
+    cell.emit(TransitionStatus.failure);
+    sink.add('parent');
+    await Future<void>.delayed(Duration.zero);
+    expect(cell.value.isFailure, isTrue);
+    expect(values, ['child', 'parent']);
+    cell.close();
+    await sink.close();
+    await sub.cancel();
+  });
+
+  test('observer removal suppresses UI channel callbacks', () async {
+    final observer = RecordingObserver();
+    final vm = TestVm();
+    vm.registerObserver(observer);
+    vm.unregisterObserver(observer);
+    vm.emitTransition(TransitionStatus.failure);
+    vm.emitNotification('hidden');
+    await vm.dispose();
+    expect(observer.calls, ['create']);
+  });
+}

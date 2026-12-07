@@ -1,0 +1,292 @@
+// Enforces package dependency and import boundaries for the dangular workspace.
+//
+// Usage: dart run agents/scripts/check_boundaries.dart
+//
+// Checks:
+// 1. Pure Dart packages (`fp_path`, `dangular_state_machine`,
+//    `dangular_view_model`, `dangular_fp_di`, `dangular_temporal`) have no
+//    Flutter, `dart:ui`, or `provider` dependencies or imports.
+// 2. Zero-dependency base packages (`fp_path`, `dangular_state_machine`)
+//    declare no runtime `dependencies:` in pubspec.yaml.
+// 3. Core six suite packages MUST NOT depend on or import `fp_di`,
+//    `fp_di_flutter`, `fp_temporal`, or `fp_temporal_flutter`.
+// 4. Binding packages MUST stay mutually isolated (`fp_di` bindings MUST NOT
+//    depend on `fp_temporal`, and vice versa) and `provider`-free.
+// 5. No package imports another workspace or sibling package's `src/`
+//    internals.
+// 6. `dangular_router` MUST NOT depend on or import `dangular_overlay`.
+// 7. `dangular_view_model_flutter` MUST NOT depend on `provider`,
+//    `dangular_router`, or `dangular_overlay`.
+import 'dart:io';
+
+const _workspacePackages = <String>[
+  'fp_path',
+  'dangular_state_machine',
+  'dangular_view_model',
+  'dangular_view_model_flutter',
+  'dangular_router',
+  'dangular_overlay',
+  'dangular_fp_di',
+  'dangular_fp_di_flutter',
+  'dangular_temporal',
+  'dangular_temporal_flutter',
+];
+
+const _siblingPublicPackages = <String>[
+  'fp_di',
+  'fp_di_flutter',
+  'fp_temporal',
+  'fp_temporal_flutter',
+];
+
+const _coreSuitePackages = <String>{
+  'fp_path',
+  'dangular_state_machine',
+  'dangular_view_model',
+  'dangular_view_model_flutter',
+  'dangular_router',
+  'dangular_overlay',
+};
+
+const _pureDartPackages = <String>{
+  'fp_path',
+  'dangular_state_machine',
+  'dangular_view_model',
+  'dangular_fp_di',
+  'dangular_temporal',
+};
+
+const _zeroDepPackages = <String>{'fp_path', 'dangular_state_machine'};
+
+const _fpDiBindingPackages = <String>{
+  'dangular_fp_di',
+  'dangular_fp_di_flutter',
+};
+
+const _temporalBindingPackages = <String>{
+  'dangular_temporal',
+  'dangular_temporal_flutter',
+};
+
+final _importOrExportPattern = RegExp(
+  r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
+  multiLine: true,
+);
+
+void main() {
+  final root = _findRepositoryRoot();
+  final errors = <String>[];
+
+  for (final pkg in _workspacePackages) {
+    final pkgDir = Directory('${root.path}/packages/$pkg');
+    if (!pkgDir.existsSync()) {
+      errors.add('packages/$pkg: directory missing');
+      continue;
+    }
+
+    final pubspec = File('${pkgDir.path}/pubspec.yaml');
+    if (!pubspec.existsSync()) {
+      errors.add('packages/$pkg/pubspec.yaml: file missing');
+      continue;
+    }
+
+    final runtimeDeps = _parseRuntimeDependencies(pubspec.readAsStringSync());
+
+    if (_zeroDepPackages.contains(pkg) && runtimeDeps.isNotEmpty) {
+      errors.add(
+        'packages/$pkg/pubspec.yaml: expected zero runtime dependencies, '
+        'found ${runtimeDeps.join(', ')}',
+      );
+    }
+
+    if (runtimeDeps.contains('provider')) {
+      errors.add('packages/$pkg/pubspec.yaml: MUST NOT depend on provider');
+    }
+
+    if (_pureDartPackages.contains(pkg)) {
+      if (runtimeDeps.contains('flutter')) {
+        errors.add(
+          'packages/$pkg/pubspec.yaml: pure Dart package MUST NOT depend on '
+          'flutter',
+        );
+      }
+    }
+
+    if (_coreSuitePackages.contains(pkg)) {
+      for (final forbidden in const [
+        'fp_di',
+        'fp_di_flutter',
+        'fp_temporal',
+        'fp_temporal_flutter',
+        'dangular_fp_di',
+        'dangular_fp_di_flutter',
+        'dangular_temporal',
+        'dangular_temporal_flutter',
+      ]) {
+        if (runtimeDeps.contains(forbidden)) {
+          errors.add(
+            'packages/$pkg/pubspec.yaml: core suite package MUST NOT depend '
+            'on $forbidden',
+          );
+        }
+      }
+    }
+
+    if (_fpDiBindingPackages.contains(pkg)) {
+      for (final forbidden in const [
+        'fp_temporal',
+        'fp_temporal_flutter',
+        'dangular_temporal',
+        'dangular_temporal_flutter',
+      ]) {
+        if (runtimeDeps.contains(forbidden)) {
+          errors.add(
+            'packages/$pkg/pubspec.yaml: fp_di binding MUST NOT depend on '
+            '$forbidden',
+          );
+        }
+      }
+    }
+
+    if (_temporalBindingPackages.contains(pkg)) {
+      for (final forbidden in const [
+        'fp_di',
+        'fp_di_flutter',
+        'dangular_fp_di',
+        'dangular_fp_di_flutter',
+      ]) {
+        if (runtimeDeps.contains(forbidden)) {
+          errors.add(
+            'packages/$pkg/pubspec.yaml: temporal binding MUST NOT depend on '
+            '$forbidden',
+          );
+        }
+      }
+    }
+
+    if (pkg == 'dangular_view_model') {
+      final unexpected = runtimeDeps.difference({'dangular_state_machine'});
+      if (unexpected.isNotEmpty) {
+        errors.add(
+          'packages/$pkg/pubspec.yaml: unexpected runtime dependencies '
+          '${unexpected.join(', ')}',
+        );
+      }
+    }
+
+    if (pkg == 'dangular_view_model_flutter') {
+      for (final forbidden in const [
+        'provider',
+        'dangular_router',
+        'dangular_overlay',
+      ]) {
+        if (runtimeDeps.contains(forbidden)) {
+          errors.add(
+            'packages/$pkg/pubspec.yaml: MUST NOT depend on $forbidden',
+          );
+        }
+      }
+    }
+
+    if (pkg == 'dangular_router' && runtimeDeps.contains('dangular_overlay')) {
+      errors.add(
+        'packages/dangular_router/pubspec.yaml: MUST NOT depend on '
+        'dangular_overlay',
+      );
+    }
+
+    for (final sub in const ['lib', 'test']) {
+      final dir = Directory('${pkgDir.path}/$sub');
+      if (!dir.existsSync()) continue;
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final rel = entity.path.substring(root.path.length + 1);
+        final text = entity.readAsStringSync();
+        for (final match in _importOrExportPattern.allMatches(text)) {
+          final uri = match.group(1)!;
+          if (_pureDartPackages.contains(pkg) &&
+              (uri.startsWith('package:flutter/') ||
+                  uri == 'dart:ui' ||
+                  uri.startsWith('package:provider/'))) {
+            errors.add('$rel: pure Dart package imports forbidden URI $uri');
+          }
+          if (uri.startsWith('package:provider/')) {
+            errors.add('$rel: workspace package MUST NOT import $uri');
+          }
+          if (pkg == 'dangular_router' &&
+              uri.startsWith('package:dangular_overlay/')) {
+            errors.add('$rel: dangular_router MUST NOT import $uri');
+          }
+          if (_coreSuitePackages.contains(pkg)) {
+            for (final forbidden in const [
+              'fp_di',
+              'fp_di_flutter',
+              'fp_temporal',
+              'fp_temporal_flutter',
+              'dangular_fp_di',
+              'dangular_fp_di_flutter',
+              'dangular_temporal',
+              'dangular_temporal_flutter',
+            ]) {
+              if (uri.startsWith('package:$forbidden/')) {
+                errors.add('$rel: core suite package MUST NOT import $uri');
+              }
+            }
+          }
+          for (final other in <String>[
+            ..._workspacePackages,
+            ..._siblingPublicPackages,
+          ]) {
+            if (other == pkg) continue;
+            if (uri.startsWith('package:$other/src/')) {
+              errors.add('$rel: cross-package src/ import forbidden: $uri');
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (errors.isNotEmpty) {
+    for (final error in errors) {
+      stderr.writeln('ERROR: $error');
+    }
+    exitCode = 1;
+    return;
+  }
+
+  stdout.writeln(
+    'OK boundaries verified for ${_workspacePackages.length} packages',
+  );
+}
+
+Set<String> _parseRuntimeDependencies(String yaml) {
+  final deps = <String>{};
+  var inDeps = false;
+  for (final rawLine in yaml.split('\n')) {
+    final line = rawLine.replaceFirst(RegExp(r'#.*$'), '');
+    if (line.trim().isEmpty) continue;
+    if (!line.startsWith(' ') && !line.startsWith('\t')) {
+      inDeps = line.trim() == 'dependencies:';
+      continue;
+    }
+    if (!inDeps) continue;
+    final match = RegExp(r'^\s{2}([A-Za-z0-9_]+)\s*:').firstMatch(line);
+    if (match != null) {
+      deps.add(match.group(1)!);
+    }
+  }
+  return deps;
+}
+
+Directory _findRepositoryRoot() {
+  var directory = File.fromUri(Platform.script).parent;
+  while (directory.parent.path != directory.path) {
+    if (Directory('${directory.path}/specs').existsSync() &&
+        Directory('${directory.path}/agents').existsSync()) {
+      return directory;
+    }
+    directory = directory.parent;
+  }
+  throw StateError('Could not find repository root from ${Platform.script}');
+}

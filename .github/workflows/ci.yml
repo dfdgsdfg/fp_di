@@ -66,6 +66,42 @@ jobs:
       - name: Temporal example tests
         run: dart run agents/scripts/test_core.dart examples/membership_episode_example/test
 
+      - name: Package boundaries
+        run: dart run agents/scripts/check_boundaries.dart
+
+      - name: fp_path tests
+        run: dart run agents/scripts/test_core.dart packages/fp_path/test
+
+      - name: dangular_state_machine tests
+        run: dart run agents/scripts/test_core.dart packages/dangular_state_machine/test
+
+      - name: dangular_view_model tests
+        run: dart run agents/scripts/test_core.dart packages/dangular_view_model/test
+
+      - name: dangular_view_model_flutter tests
+        run: flutter test packages/dangular_view_model_flutter/test
+
+      - name: dangular_router tests
+        run: flutter test packages/dangular_router/test
+
+      - name: dangular_overlay tests
+        run: flutter test packages/dangular_overlay/test
+
+      - name: dangular_fp_di tests
+        run: dart run agents/scripts/test_core.dart packages/dangular_fp_di/test
+
+      - name: dangular_fp_di_flutter tests
+        run: flutter test packages/dangular_fp_di_flutter/test
+
+      - name: dangular_temporal tests
+        run: dart run agents/scripts/test_core.dart packages/dangular_temporal/test
+
+      - name: dangular_temporal_flutter tests
+        run: flutter test packages/dangular_temporal_flutter/test
+
+      - name: dangular benchmark smoke tests
+        run: dart run agents/scripts/test_core.dart benchmark/test
+
       - name: Core examples
         run: |
           for example in packages/fp_di/example/*.dart; do

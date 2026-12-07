@@ -1,0 +1,203 @@
+import 'package:dangular_overlay/dangular_overlay.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Widget content(String id, {VoidCallback? onTap}) => GestureDetector(
+  behavior: HitTestBehavior.opaque,
+  onTap: onTap,
+  child: SizedBox(width: 80, height: 80, child: Text(id)),
+);
+
+Widget host(PageOverlayStateMachine page, {Widget? child}) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: PageOverlayHost(
+    pageOverlay: page,
+    child: child ?? const SizedBox.expand(),
+  ),
+);
+
+void main() {
+  test(
+    'V-T-NV-OVL-004 page duplicate replacement, typed pop, popAll and disposal',
+    () async {
+      final page = PageOverlayStateMachine();
+      await page.init();
+      expect(page.isAlive, isTrue);
+      final a = PageOverlayRoute<int>(id: 'a', builder: (_) => content('a'));
+      final b = PageOverlayRoute<int>(id: 'a', builder: (_) => content('b'));
+      page.pushPageOverlay(a);
+      page.pushPageOverlay(b);
+      await expectLater(a.future, completion(isNull));
+      expect(page.state.value.stack, [b]);
+      expect(() => page.state.value.stack.clear(), throwsUnsupportedError);
+      page.popPageOverlay('a', 123);
+      expect(await b.future, 123);
+      page.popPageOverlay('unknown');
+      final c = PageOverlayRoute<void>(id: 'c', builder: (_) => content('c'));
+      page.pushPageOverlay(c);
+      page.popAllPageOverlays();
+      await expectLater(c.future, completion(isNull));
+      final d = PageOverlayRoute<void>(id: 'd', builder: (_) => content('d'));
+      page.pushPageOverlay(d);
+      await page.dispose();
+      await expectLater(d.future, completion(isNull));
+      expect(page.isAlive, isFalse);
+      final late = PageOverlayRoute<void>(
+        id: 'late',
+        builder: (_) => content('late'),
+      );
+      page.pushPageOverlay(late);
+      await expectLater(late.future, completion(isNull));
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-OVL-004 route navigator closes local overlay with typed result',
+    (tester) async {
+      final page = PageOverlayStateMachine();
+      await page.init();
+      addTearDown(() => page.isDisposed ? null : page.dispose());
+      final local = PageOverlayRoute<String>(
+        id: 'local',
+        builder: (context) => content(
+          'local',
+          onTap: () =>
+              OverlayRouteNavigator.of<String>(context).pop('local-result'),
+        ),
+      );
+      page.pushPageOverlay(local);
+      await tester.pumpWidget(host(page));
+      expect(find.text('local'), findsOneWidget);
+      await tester.tap(find.text('local'));
+      await tester.pump();
+      expect(await local.future, 'local-result');
+      expect(find.text('local'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-OVL-004 page overlays paint below global persistent surfaces and '
+    'dialogs',
+    (tester) async {
+      final page = PageOverlayStateMachine();
+      final nav = OverlayNavigatorStateMachine();
+      await page.init();
+      await nav.init();
+      addTearDown(() => page.isDisposed ? null : page.dispose());
+      addTearDown(nav.dispose);
+      final taps = <String>[];
+      page.pushPageOverlay(
+        PageOverlayRoute<void>(
+          id: 'page',
+          builder: (_) => content('page', onTap: () => taps.add('page')),
+        ),
+      );
+      nav.add(
+        PushOverlayEvent(
+          PersistentOverlayRoute(
+            id: 'persistent',
+            builder: (_) =>
+                content('persistent', onTap: () => taps.add('persistent')),
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: OverlayHostView(
+            overlayNavigator: nav,
+            child: PageOverlayHost(
+              pageOverlay: page,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.tapAt(const Offset(40, 40));
+      expect(taps, ['persistent']);
+      nav.add(
+        PushOverlayEvent(
+          DialogOverlayRoute<void>(
+            id: 'dialog',
+            builder: (_) => content('dialog', onTap: () => taps.add('dialog')),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tapAt(const Offset(400, 300));
+      expect(taps.last, 'dialog');
+      nav.add(const PopAllOverlayEvent(includePersistent: true));
+      await tester.pump();
+      await tester.tapAt(const Offset(40, 40));
+      expect(taps.last, 'page');
+      expect(find.text('page'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-OVL-004 page unmount resolves open futures and makes target '
+    'unavailable',
+    (tester) async {
+      final page = PageOverlayStateMachine();
+      await page.init();
+      addTearDown(() => page.isDisposed ? null : page.dispose());
+      final open = PageOverlayRoute<void>(
+        id: 'open',
+        builder: (_) => content('open'),
+      );
+      page.pushPageOverlay(open);
+      await tester.pumpWidget(host(page));
+      await tester.pumpWidget(const SizedBox());
+      await expectLater(open.future, completion(isNull));
+      expect(page.isAlive, isFalse);
+      final late = PageOverlayRoute<void>(
+        id: 'late',
+        builder: (_) => content('late'),
+      );
+      page.pushPageOverlay(late);
+      await expectLater(late.future, completion(isNull));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-OVL-004 page host resubscribes and defers build-time mutations',
+    (tester) async {
+      final first = PageOverlayStateMachine();
+      final next = PageOverlayStateMachine();
+      await first.init();
+      await next.init();
+      addTearDown(() => first.isDisposed ? null : first.dispose());
+      addTearDown(() => next.isDisposed ? null : next.dispose());
+      final old = PageOverlayRoute<void>(
+        id: 'old',
+        builder: (_) => content('old'),
+      );
+      first.pushPageOverlay(old);
+      await tester.pumpWidget(host(first));
+      await tester.pumpWidget(
+        host(
+          next,
+          child: Builder(
+            builder: (_) {
+              if (next.state.value.stack.isEmpty) {
+                next.pushPageOverlay(
+                  PageOverlayRoute<void>(
+                    id: 'build',
+                    builder: (_) => content('build'),
+                  ),
+                );
+              }
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await expectLater(old.future, completion(isNull));
+      expect(find.text('old'), findsNothing);
+      expect(find.text('build'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

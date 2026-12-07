@@ -1,0 +1,28 @@
+{
+  "module": "FpDiSession.tla",
+  "source": [
+    "packages/dangular_fp_di_flutter/lib/src/session_router_controller.dart"
+  ],
+  "scenarios": [
+    {
+      "name": "FpDiSessionConforming",
+      "expect": "pass"
+    },
+    {
+      "name": "FpDiSessionProgress",
+      "expect": "pass"
+    },
+    {
+      "name": "FpDiSessionNegDisposeBeforeSwitch",
+      "expect": {
+        "invariant": "WidgetNeverReadsDisposingScope"
+      }
+    },
+    {
+      "name": "FpDiSessionNegNoDetach",
+      "expect": {
+        "invariant": "NoRouterMutationAfterSessionClose"
+      }
+    }
+  ]
+}
