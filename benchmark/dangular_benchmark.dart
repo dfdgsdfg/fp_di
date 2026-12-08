@@ -186,7 +186,7 @@ final class _ChannelCommand extends ViewCommand<int, int, int> {
   @override
   Type get eventType => int;
   @override
-  void executeView(ViewCommandContext<int, int, int> context) {
+  void execute(ViewCommandContext<int, int, int> context) {
     context.emitTransition(TransitionStatus.busy);
     context.emit(context.event);
     context.emitNotification(context.event);

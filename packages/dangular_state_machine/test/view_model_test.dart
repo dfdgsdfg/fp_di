@@ -26,7 +26,7 @@ class Increment extends ViewCommand<int, String, int> {
   @override
   Type get eventType => int;
   @override
-  void executeView(ViewCommandContext<int, String, int> context) {
+  void execute(ViewCommandContext<int, String, int> context) {
     expect(context.currentTransition, TransitionStatus.init);
     expect(context.hasState, isTrue);
     expect(context.currentStateOrNull, 0);
@@ -45,7 +45,7 @@ class Batch extends ViewCommand<int, String, BatchStep> {
   @override
   Type get eventType => BatchStep;
   @override
-  void executeView(ViewCommandContext<int, String, BatchStep> context) {
+  void execute(ViewCommandContext<int, String, BatchStep> context) {
     SignalBatch.run(() {
       context.emit(context.currentState + 10);
       context.emitTransition(TransitionStatus.busy);
@@ -290,7 +290,7 @@ void main() {
     await vm.addCompletable(_ScreenLoadEvent(false));
     await Future<void>.delayed(Duration.zero);
     expect(vm.state.value, const _ScreenState(1));
-    expect(vm.hookLog, ['beforeView', 'executeView', 'afterView']);
+    expect(vm.hookLog, ['before', 'execute', 'after']);
     expect(vm.transition.value, TransitionStatus.idle);
     expect(
       vm.capturedViewContexts.every(
@@ -304,12 +304,7 @@ void main() {
     vm.capturedViewContexts.clear();
     await vm.addCompletable(_ScreenLoadEvent(true));
     await Future<void>.delayed(Duration.zero);
-    expect(vm.hookLog, [
-      'beforeView',
-      'executeView',
-      'onErrorView',
-      'afterView',
-    ]);
+    expect(vm.hookLog, ['before', 'execute', 'onError', 'after']);
     expect(
       vm.capturedViewContexts.every(
         (c) => identical(c, vm.capturedViewContexts.first),
@@ -385,15 +380,15 @@ final class _DelegatedViewCommand
       _AppViewContext(super.bindContext(context));
 
   @override
-  void beforeView(covariant _AppViewContext context) {
-    log.add('beforeView');
+  void before(covariant _AppViewContext context) {
+    log.add('before');
     contexts.add(context);
     context.emitTransition(TransitionStatus.busy);
   }
 
   @override
-  void executeView(covariant _AppViewContext context) {
-    log.add('executeView');
+  void execute(covariant _AppViewContext context) {
+    log.add('execute');
     contexts.add(context);
     if (context.event.fail) throw StateError('boom');
     context.emit(_ScreenState(context.currentState.count + 1));
@@ -402,19 +397,19 @@ final class _DelegatedViewCommand
   }
 
   @override
-  void onErrorView(
+  void onError(
     covariant _AppViewContext context,
     Object error,
     StackTrace stackTrace,
   ) {
-    log.add('onErrorView');
+    log.add('onError');
     contexts.add(context);
     context.emitTransition(TransitionStatus.failure);
   }
 
   @override
-  void afterView(covariant _AppViewContext context) {
-    log.add('afterView');
+  void after(covariant _AppViewContext context) {
+    log.add('after');
     contexts.add(context);
     if (!context.event.fail) context.emitNotification('after-done');
   }

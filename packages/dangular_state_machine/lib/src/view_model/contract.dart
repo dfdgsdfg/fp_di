@@ -82,7 +82,7 @@ abstract interface class ViewChannels<N> {
   void emitNotification(N notification);
 }
 
-/// Execution context passed to [ViewCommand.executeView].
+/// Execution context passed to [ViewCommand.execute].
 abstract interface class ViewCommandContext<S, N, E>
     implements CommandContext<S, E> {
   /// Current transition status of the owning view model.
@@ -118,40 +118,20 @@ abstract class ViewCommand<S, N, E> extends Command<S, E> {
   }
 
   @override
-  FutureOr<void> execute(covariant ViewCommandContext<S, N, E> context) =>
-      executeView(context);
+  FutureOr<void> execute(covariant ViewCommandContext<S, N, E> context);
 
   @override
-  FutureOr<void> before(covariant ViewCommandContext<S, N, E> context) =>
-      beforeView(context);
-
-  @override
-  FutureOr<void> after(covariant ViewCommandContext<S, N, E> context) =>
-      afterView(context);
+  FutureOr<void> before(covariant ViewCommandContext<S, N, E> context) {}
 
   @override
   FutureOr<void> onError(
     covariant ViewCommandContext<S, N, E> context,
     Object error,
     StackTrace stackTrace,
-  ) => onErrorView(context, error, stackTrace);
-
-  /// Executes this command using the view-aware [context].
-  FutureOr<void> executeView(covariant ViewCommandContext<S, N, E> context);
-
-  /// View-aware hook invoked before [executeView].
-  FutureOr<void> beforeView(covariant ViewCommandContext<S, N, E> context) {}
-
-  /// View-aware hook invoked after [beforeView] or [executeView] throws an
-  /// uncaught [error] while the run is not cancelled.
-  FutureOr<void> onErrorView(
-    covariant ViewCommandContext<S, N, E> context,
-    Object error,
-    StackTrace stackTrace,
   ) {}
 
-  /// View-aware hook invoked after execution finishes.
-  FutureOr<void> afterView(covariant ViewCommandContext<S, N, E> context) {}
+  @override
+  FutureOr<void> after(covariant ViewCommandContext<S, N, E> context) {}
 }
 
 final class _ViewContext<S, N, E> implements ViewCommandContext<S, N, E> {
