@@ -1,6 +1,9 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/contract.dart';
+import '../cancel/contract.dart';
+import '../command/contract.dart';
+import '../machine/contract.dart';
+import '../state/contract.dart';
 
 /// Lifecycle status of a view model transition.
 enum TransitionStatus {
@@ -29,10 +32,11 @@ enum TransitionStatus {
   bool get isFailure => this == failure;
 }
 
-/// State machine extended with transition status and notification channels.
+/// State machine extended with seeded transition status and notification
+/// channels.
 abstract interface class ViewModel<S, N, E> implements StateMachine<S, E> {
-  /// Observable transition status source.
-  StateSource<TransitionStatus> get transition;
+  /// Seeded observable transition status source.
+  SeededStateSource<TransitionStatus> get transition;
 
   /// Broadcast stream of view notifications.
   Stream<N> get notification;
@@ -58,8 +62,8 @@ abstract interface class ViewModelObserver implements StateMachineObserver {
 
 /// Capability interface exposing view transition and notification channels.
 abstract interface class ViewChannels<N> {
-  /// Observable transition status source.
-  StateSource<TransitionStatus> get transition;
+  /// Seeded observable transition status source.
+  SeededStateSource<TransitionStatus> get transition;
 
   /// Emits a new transition [status].
   void emitTransition(TransitionStatus status);

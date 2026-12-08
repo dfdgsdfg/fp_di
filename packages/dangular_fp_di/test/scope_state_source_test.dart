@@ -133,7 +133,10 @@ void main() {
         );
         await scope.initialize();
         final source = ScopeKeyStateSource<_Value>(scope);
-        final done = expectLater(source.stream, emitsDone);
+        final done = expectLater(
+          source.stream,
+          emitsInOrder([_Value(1), emitsDone]),
+        );
         await scope.dispose();
         await done;
         source.close();

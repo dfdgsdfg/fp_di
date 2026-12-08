@@ -5,7 +5,7 @@ import 'package:fp_di/fp_di.dart';
 final class ScopeKeyStateSource<T> implements StateSource<T?> {
   /// Creates a state source observing [key] (or `T`) within [scope].
   ScopeKeyStateSource(this.scope, {this.key}) {
-    _cell = StateCell<T?>(
+    _emitter = StateEmitter<T?>(
       initialState: scope.isDisposed ? null : scope.maybeGet<T>(key: key),
     );
     if (scope.isDisposed) {
@@ -20,7 +20,7 @@ final class ScopeKeyStateSource<T> implements StateSource<T?> {
 
   /// Optional binding key observed inside [scope].
   final DiKey<T>? key;
-  late final StateCell<T?> _cell;
+  late final StateEmitter<T?> _emitter;
   bool _closed = false;
 
   void _onTransition() {
@@ -30,27 +30,32 @@ final class ScopeKeyStateSource<T> implements StateSource<T?> {
       return;
     }
     final next = scope.maybeGet<T>(key: key);
-    if (!identical(next, _cell.valueOrNull) && next != _cell.valueOrNull) {
-      _cell.emit(next);
+    if (!identical(next, _emitter.valueOrNull) &&
+        next != _emitter.valueOrNull) {
+      _emitter.emit(next);
     }
   }
 
   @override
-  T? get value => _cell.value;
+  T? get value => _emitter.value;
   @override
-  T? get valueOrNull => _cell.valueOrNull;
+  T? get valueOrNull => _emitter.valueOrNull;
   @override
-  bool get hasValue => _cell.hasValue;
+  bool get hasValue => _emitter.hasValue;
   @override
-  Stream<T?> get stream => _cell.stream;
+  Signal<T?> get signal => _emitter.signal;
   @override
-  VoidCallback listen(void Function(T?) listener) => _cell.listen(listener);
+  Stream<T?> get stream => _emitter.stream;
+  @override
+  Signal<R> derived<R>(StateDerived<T?, R> token) => _emitter.derived(token);
+  @override
+  VoidCallback listen(void Function(T?) listener) => _emitter.listen(listener);
 
-  /// Detaches the scope listener and closes the underlying state cell.
+  /// Detaches the scope listener and closes the underlying state emitter.
   void close() {
     if (_closed) return;
     _closed = true;
     scope.removeListener(_onTransition);
-    _cell.close();
+    _emitter.close();
   }
 }

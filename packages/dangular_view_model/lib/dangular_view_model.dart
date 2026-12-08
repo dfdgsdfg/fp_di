@@ -1,7 +1,8 @@
-/// Pure-Dart view model contracts, command view model, and test fake.
+/// Flutter bindings for pure-Dart ViewModels over `fp_listenable`.
 library;
 
-export 'package:dangular_state_machine/dangular_state_machine.dart';
-export 'contract.dart';
-export 'src/view_model/command_view_model.dart';
-export 'src/view_model/fake_view_model.dart';
+export 'package:dangular_state_machine/view_model.dart';
+export 'package:fp_listenable/fp_listenable.dart';
+
+export 'src/bindings.dart';
+export 'src/widgets.dart';

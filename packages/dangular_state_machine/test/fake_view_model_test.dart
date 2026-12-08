@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_state_machine/view_model.dart';
 import 'package:test/test.dart';
 
 import 'view_model_test.dart' show RecordingObserver;
@@ -67,4 +67,22 @@ void main() {
     await vm.dispose();
     await sub.cancel();
   });
+
+  test(
+    'fake supports derived overrides and nullable state observers',
+    () async {
+      final observer = RecordingObserver();
+      final token = StateDerived<int?, String>((s) => s.map((v) => 'real:$v'));
+      final override = Signals.constant('fake');
+      final vm = FakeViewModel<int?, String, void>(
+        observers: [observer],
+        derivedOverrides: [token.overrideWith(override)],
+      );
+      expect(vm.state.derived(token).value, 'fake');
+      vm.emitState(null);
+      vm.emitState(7);
+      expect(observer.calls, ['create', (null, null), (null, 7)]);
+      await vm.dispose();
+    },
+  );
 }

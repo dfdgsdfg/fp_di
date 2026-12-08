@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:dangular_fp_di/dangular_fp_di.dart';
 import 'package:dangular_fp_di_flutter/dangular_fp_di_flutter.dart';
-import 'package:dangular_view_model_flutter/dangular_view_model_flutter.dart';
+import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
@@ -36,10 +36,16 @@ final class _Vm extends CommandViewModel<int, String, Object> {
 
 Widget _reader() => Builder(
   builder: (context) {
-    final vm = context.watchVm<_Vm>();
-    final selected = context.selectVm<_Vm, int>((vm) => vm.state.value);
+    final vm = context.vmOf<_Vm>();
     expect(context.readVm<_Vm>(), same(vm));
-    return Text('${vm.state.value}:$selected');
+    return ValueListenableBuilder<int?>(
+      valueListenable: vm.state.listenable,
+      builder: (_, value, _) => ValueListenableSelector<int?, int>(
+        valueListenable: vm.state.listenable,
+        selector: (s) => s ?? 0,
+        builder: (_, selected, _) => Text('$value:$selected'),
+      ),
+    );
   },
 );
 

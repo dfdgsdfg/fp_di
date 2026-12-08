@@ -62,20 +62,20 @@ class ExtendedPageOverlay extends PageOverlayStateMachine {
 class ExtendedScheduler extends PriorityOverlayScheduler {}
 
 class FakeOverlayNavigator implements OverlayNavigator {
-  final _cell = StateCell<OverlayNavigatorState>(
+  final _emitter = SeededStateEmitter<OverlayNavigatorState>(
     initialState: OverlayNavigatorState(),
   );
   @override
-  StateSource<OverlayNavigatorState> get state => _cell;
+  StateSource<OverlayNavigatorState> get state => _emitter;
   @override
-  OverlayNavigatorState get currentState => _cell.value;
+  OverlayNavigatorState get currentState => _emitter.value;
   @override
   bool get isDisposed => false;
   @override
   void add(OverlayNavigatorEvent event) {
     switch (event) {
       case PushOverlayEvent(:final route):
-        _cell.emit(
+        _emitter.emit(
           OverlayNavigatorState(
             stack: [...currentState.stack, route],
             currentPatternPath: currentState.currentPatternPath,
@@ -85,14 +85,14 @@ class FakeOverlayNavigator implements OverlayNavigator {
         for (final route in currentState.stack.where((r) => r.id == id)) {
           route.dismissDynamic(result);
         }
-        _cell.emit(
+        _emitter.emit(
           OverlayNavigatorState(
             stack: currentState.stack.where((r) => r.id != id).toList(),
             currentPatternPath: currentState.currentPatternPath,
           ),
         );
       case RouteChangedOverlayEvent(:final patternPath):
-        _cell.emit(
+        _emitter.emit(
           OverlayNavigatorState(
             stack: currentState.stack,
             currentPatternPath: patternPath,
@@ -128,11 +128,11 @@ class FakeOverlayNavigator implements OverlayNavigator {
   @override
   Future<void> setCurrentPatternPath(PatternPath? patternPath) =>
       addCompletable(RouteChangedOverlayEvent(patternPath));
-  void close() => _cell.close();
+  void close() => _emitter.close();
 }
 
 class CustomOverlayScheduler implements OverlayScheduler {
-  final _cell = StateCell<OverlaySchedulerState>(
+  final _emitter = SeededStateEmitter<OverlaySchedulerState>(
     initialState: const OverlaySchedulerState(),
   );
   int dismissals = 0;
@@ -140,23 +140,23 @@ class CustomOverlayScheduler implements OverlayScheduler {
   @override
   bool isDisposed = false;
   @override
-  StateSource<OverlaySchedulerState> get state => _cell;
+  StateSource<OverlaySchedulerState> get state => _emitter;
   @override
-  OverlaySchedulerState get currentState => _cell.value;
+  OverlaySchedulerState get currentState => _emitter.value;
   @override
   void enqueue(OverlaySchedulerRoute route) =>
-      _cell.emit(OverlaySchedulerState(active: route));
+      _emitter.emit(OverlaySchedulerState(active: route));
   @override
   void notifyActiveDismissed() {
     dismissals++;
-    _cell.emit(const OverlaySchedulerState());
+    _emitter.emit(const OverlaySchedulerState());
   }
 
   @override
   void clear() {
     clears++;
     final active = currentState.active;
-    _cell.emit(const OverlaySchedulerState());
+    _emitter.emit(const OverlaySchedulerState());
     active?.route.onDismiss(null);
   }
 
@@ -164,7 +164,7 @@ class CustomOverlayScheduler implements OverlayScheduler {
   void dispose() {
     clear();
     isDisposed = true;
-    _cell.close();
+    _emitter.close();
   }
 }
 

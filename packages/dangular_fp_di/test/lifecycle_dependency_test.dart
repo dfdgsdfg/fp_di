@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_fp_di/dangular_fp_di.dart';
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_state_machine/view_model.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 

@@ -1,25 +1,38 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:fp_signal/fp_signal.dart';
+
 import '../cancel/cancel_token_controller.dart';
 import '../cancel/contract.dart';
 import '../command/contract.dart';
 import '../state/contract.dart';
-import '../state/state_cell.dart';
+import '../state/state_emitter.dart';
 import 'contract.dart';
 
 /// Command-driven [StateMachine] base. Override [onInit] and [onDispose].
 abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Creates a [CommandStateMachine] with optional state, cancel token, and
-  /// cell.
+  /// emitter.
   CommandStateMachine({
     S? initialState,
     CancelToken? parentCancelToken,
     Iterable<StateMachineObserver> observers = const [],
-    MutableStateSource<S>? stateCell,
-  }) : _cell = stateCell ?? StateCell<S>(initialState: initialState),
-       _ownsCell = stateCell == null,
+    MutableStateSource<S>? stateEmitter,
+    List<StateDerivedOverride<S?, Object?>> derivedOverrides = const [],
+  }) : _emitter =
+           stateEmitter ??
+           StateEmitter<S>(
+             initialState: initialState,
+             overrides: derivedOverrides,
+           ),
+       _ownsEmitter = stateEmitter == null,
        _cancel = CancelTokenController(parent: parentCancelToken) {
+    if (stateEmitter != null) {
+      for (final entry in derivedOverrides) {
+        stateEmitter.overrideDerived(entry.token, entry.replacement);
+      }
+    }
     _observers.addAll(observers);
     _cancel.addListener(_cancelWork);
     for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -27,8 +40,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
   }
 
-  final MutableStateSource<S> _cell;
-  final bool _ownsCell;
+  final MutableStateSource<S> _emitter;
+  final bool _ownsEmitter;
   final CancelTokenController _cancel;
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
   final _disposers = <FutureOr<void> Function()>[];
@@ -47,7 +60,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Commands delegated to this state machine from collaborators.
   List<Command<S, dynamic>> get delegatedCommands => const [];
   @override
-  StateSource<S> get state => _cell;
+  StateSource<S> get state => _emitter;
   @override
   bool get isInitialized => _initialized;
   @override
@@ -88,6 +101,10 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Hook invoked when an unhandled [error] and [stackTrace] are reported.
   void onError(Object error, StackTrace stackTrace) {}
 
+  /// Registers a replacement [Signal] for [token] before its first lookup.
+  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) =>
+      _emitter.overrideDerived(token, replacement);
+
   /// Registers a [disposer] to run on [dispose], or now if already inactive.
   void registerDisposer(FutureOr<void> Function() disposer) {
     if (_inactive) {
@@ -127,7 +144,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     ];
     _disposers.clear();
     void finish() {
-      if (_ownsCell) _cell.close();
+      if (_ownsEmitter) _emitter.close();
       _cancel.dispose();
       _disposed = true;
       _disposing = false;
@@ -236,12 +253,10 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   void _emit(S next) {
     if (_inactive) return;
-    final previous = _cell.valueOrNull;
-    _cell.emit(next);
-    if (next != null) {
-      for (final observer in List<StateMachineObserver>.of(_observers)) {
-        _notify(() => observer.onChange(this, previous, next as Object));
-      }
+    final previous = _emitter.valueOrNull;
+    _emitter.emit(next);
+    for (final observer in List<StateMachineObserver>.of(_observers)) {
+      _notify(() => observer.onChange(this, previous, next));
     }
   }
 

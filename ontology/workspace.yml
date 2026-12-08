@@ -146,8 +146,9 @@ nodes:
   dangular_view_model:
     kind: component
     definition: >-
-      Pure-Dart UI ViewModel specialization over dangular_state_machine with transition status, one-shot
-      notifications, and FakeViewModel.
+      Provider-free Flutter bindings for dangular_state_machine/view_model.dart over fp_listenable with
+      ViewModelScope (vmOf/readVm), StateSource listenable/derived bridges, notification listener, and event
+      transform builder.
     domain: architecture
     bindings:
       - type: package
@@ -157,21 +158,6 @@ nodes:
     evidence:
       - pubspec.yaml
       - packages/dangular_view_model/pubspec.yaml
-      - specs/state_machine/view_model/spec.md
-  dangular_view_model_flutter:
-    kind: component
-    definition: >-
-      Provider-free Flutter bindings for dangular_view_model with ViewModelScope, watchVm/selectVm partial
-      rebuilds, notification listener, and event transform builder.
-    domain: architecture
-    bindings:
-      - type: package
-        path: packages/dangular_view_model_flutter
-      - type: spec
-        path: specs/state_machine/view_model/spec.md
-    evidence:
-      - pubspec.yaml
-      - packages/dangular_view_model_flutter/pubspec.yaml
       - specs/state_machine/view_model/spec.md
   dangular_router:
     kind: component
@@ -219,7 +205,7 @@ nodes:
   dangular_fp_di_flutter:
     kind: component
     definition: >-
-      Flutter integration bridging fp_di_flutter ScopeProvider with dangular_view_model_flutter and
+      Flutter integration bridging fp_di_flutter ScopeProvider with dangular_view_model and
       dangular_router.
     domain: architecture
     bindings:
@@ -235,7 +221,7 @@ nodes:
     kind: component
     definition: >-
       Pure-Dart fp_temporal observer and assert-only monitoring bindings for dangular_state_machine and
-      dangular_view_model.
+      its view_model sub-library.
     domain: architecture
     bindings:
       - type: package
@@ -250,7 +236,7 @@ nodes:
     kind: component
     definition: >-
       Flutter widget and router lifecycle bindings bridging fp_temporal_flutter with
-      dangular_view_model_flutter and dangular_router.
+      dangular_view_model and dangular_router.
     domain: architecture
     bindings:
       - type: package
@@ -349,6 +335,12 @@ relations:
       - packages/fp_path/pubspec.yaml
       - specs/path/core/spec.md
   - from: dangular_state_machine
+    type: depends_on
+    to: fp_signal
+    description: dangular_state_machine backs StateEmitter and StateDerived caching with fp_signal.
+    evidence:
+      - packages/dangular_state_machine/pubspec.yaml
+  - from: dangular_state_machine
     type: runs_on
     to: dart_sdk
     description: dangular_state_machine runs on the Dart VM without Flutter.
@@ -358,27 +350,21 @@ relations:
   - from: dangular_view_model
     type: depends_on
     to: dangular_state_machine
-    description: dangular_view_model builds UI state/transition/notification channels on dangular_state_machine.
+    description: dangular_view_model re-exports pure-Dart ViewModel contracts and implementations from dangular_state_machine.
     evidence:
       - packages/dangular_view_model/pubspec.yaml
   - from: dangular_view_model
-    type: runs_on
-    to: dart_sdk
-    description: dangular_view_model runs on the Dart VM without Flutter.
+    type: depends_on
+    to: fp_listenable
+    description: dangular_view_model exposes ValueListenable adapters and selectors through fp_listenable.
     evidence:
       - packages/dangular_view_model/pubspec.yaml
-  - from: dangular_view_model_flutter
-    type: depends_on
-    to: dangular_view_model
-    description: dangular_view_model_flutter binds dangular_view_model to Flutter widgets.
-    evidence:
-      - packages/dangular_view_model_flutter/pubspec.yaml
-  - from: dangular_view_model_flutter
+  - from: dangular_view_model
     type: depends_on
     to: flutter_sdk
-    description: dangular_view_model_flutter requires the Flutter SDK.
+    description: dangular_view_model requires the Flutter SDK.
     evidence:
-      - packages/dangular_view_model_flutter/pubspec.yaml
+      - packages/dangular_view_model/pubspec.yaml
   - from: dangular_router
     type: depends_on
     to: fp_path
@@ -424,13 +410,7 @@ relations:
   - from: dangular_fp_di
     type: depends_on
     to: dangular_state_machine
-    description: dangular_fp_di binds fp_di cancellation and lifecycle to dangular_state_machine.
-    evidence:
-      - packages/dangular_fp_di/pubspec.yaml
-  - from: dangular_fp_di
-    type: depends_on
-    to: dangular_view_model
-    description: dangular_fp_di wraps ViewModel components in fp_di.
+    description: dangular_fp_di binds fp_di cancellation and lifecycle to dangular_state_machine and its view_model_contract sub-library.
     evidence:
       - packages/dangular_fp_di/pubspec.yaml
   - from: dangular_fp_di
@@ -454,13 +434,7 @@ relations:
   - from: dangular_fp_di_flutter
     type: depends_on
     to: dangular_view_model
-    description: dangular_fp_di_flutter reads ViewModel types for DiViewModelScope.
-    evidence:
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_fp_di_flutter
-    type: depends_on
-    to: dangular_view_model_flutter
-    description: dangular_fp_di_flutter publishes ViewModels through ViewModelScope.
+    description: dangular_fp_di_flutter publishes ViewModels through ViewModelScope in dangular_view_model.
     evidence:
       - packages/dangular_fp_di_flutter/pubspec.yaml
   - from: dangular_fp_di_flutter
@@ -484,13 +458,7 @@ relations:
   - from: dangular_temporal
     type: depends_on
     to: dangular_state_machine
-    description: dangular_temporal observes StateMachine lifecycle transitions.
-    evidence:
-      - packages/dangular_temporal/pubspec.yaml
-  - from: dangular_temporal
-    type: depends_on
-    to: dangular_view_model
-    description: dangular_temporal observes ViewModel transitions and notifications.
+    description: dangular_temporal observes StateMachine and ViewModel lifecycle transitions via dangular_state_machine.
     evidence:
       - packages/dangular_temporal/pubspec.yaml
   - from: dangular_temporal
@@ -514,13 +482,7 @@ relations:
   - from: dangular_temporal_flutter
     type: depends_on
     to: dangular_view_model
-    description: dangular_temporal_flutter binds CommandViewModel types.
-    evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
-    type: depends_on
-    to: dangular_view_model_flutter
-    description: dangular_temporal_flutter integrates with ViewModelScope.
+    description: dangular_temporal_flutter integrates with ViewModelScope in dangular_view_model.
     evidence:
       - packages/dangular_temporal_flutter/pubspec.yaml
   - from: dangular_temporal_flutter

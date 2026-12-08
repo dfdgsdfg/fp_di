@@ -4,29 +4,30 @@
 //
 // Checks:
 // 1. Pure Dart packages (`fp_path`, `dangular_state_machine`,
-//    `dangular_view_model`, `dangular_fp_di`, `dangular_temporal`) have no
-//    Flutter, `dart:ui`, or `provider` dependencies or imports.
-// 2. Zero-dependency base packages (`fp_path`, `dangular_state_machine`)
-//    declare no runtime `dependencies:` in pubspec.yaml.
-// 3. Core six suite packages MUST NOT depend on or import `fp_di`,
+//    `dangular_fp_di`, `dangular_temporal`) have no Flutter, `dart:ui`, or
+//    `provider` dependencies or imports.
+// 2. Zero-dependency base packages (`fp_path`) declare no runtime
+//    `dependencies:` in pubspec.yaml; `dangular_state_machine` depends only on
+//    `fp_signal`.
+// 3. Core five suite packages MUST NOT depend on or import `fp_di`,
 //    `fp_di_flutter`, `fp_temporal`, or `fp_temporal_flutter`.
 // 4. Binding packages MUST stay mutually isolated (`fp_di` bindings MUST NOT
 //    depend on `fp_temporal`, and vice versa) and `provider`-free.
 // 5. No package imports another workspace or sibling package's `src/`
 //    internals.
 // 6. `dangular_router` MUST NOT depend on or import `dangular_overlay`.
-// 7. `dangular_view_model_flutter` MUST NOT depend on `provider`,
+// 7. `dangular_view_model` MUST NOT depend on `provider`,
 //    `dangular_router`, or `dangular_overlay`.
-// 8. Every `contract.dart` under `packages/dangular_*/lib/` imports/exports
-//    only SDK, allowed kernel/Flutter contracts, or other `contract.dart`
-//    files, and forms a cycle-free DAG.
+// 8. Every `contract.dart` and `view_model_contract.dart` under
+//    `packages/dangular_*/lib/` imports/exports only SDK, allowed
+//    kernel/Flutter/signal contracts, or other contract files, and forms a
+//    cycle-free DAG.
 import 'dart:io';
 
 const _workspacePackages = <String>[
   'fp_path',
   'dangular_state_machine',
   'dangular_view_model',
-  'dangular_view_model_flutter',
   'dangular_router',
   'dangular_overlay',
   'dangular_fp_di',
@@ -38,6 +39,8 @@ const _workspacePackages = <String>[
 const _siblingPublicPackages = <String>[
   'fp_di',
   'fp_di_flutter',
+  'fp_signal',
+  'fp_listenable',
   'fp_temporal',
   'fp_temporal_flutter',
 ];
@@ -46,7 +49,6 @@ const _coreSuitePackages = <String>{
   'fp_path',
   'dangular_state_machine',
   'dangular_view_model',
-  'dangular_view_model_flutter',
   'dangular_router',
   'dangular_overlay',
 };
@@ -54,12 +56,11 @@ const _coreSuitePackages = <String>{
 const _pureDartPackages = <String>{
   'fp_path',
   'dangular_state_machine',
-  'dangular_view_model',
   'dangular_fp_di',
   'dangular_temporal',
 };
 
-const _zeroDepPackages = <String>{'fp_path', 'dangular_state_machine'};
+const _zeroDepPackages = <String>{'fp_path'};
 
 const _fpDiBindingPackages = <String>{
   'dangular_fp_di',
@@ -167,17 +168,28 @@ void main() {
       }
     }
 
+    if (pkg == 'dangular_state_machine') {
+      final unexpected = runtimeDeps.difference({'fp_signal'});
+      if (unexpected.isNotEmpty || !runtimeDeps.contains('fp_signal')) {
+        errors.add(
+          'packages/$pkg/pubspec.yaml: expected exact runtime dependency '
+          'fp_signal, found ${runtimeDeps.join(', ')}',
+        );
+      }
+    }
+
     if (pkg == 'dangular_view_model') {
-      final unexpected = runtimeDeps.difference({'dangular_state_machine'});
+      final unexpected = runtimeDeps.difference({
+        'dangular_state_machine',
+        'fp_listenable',
+        'flutter',
+      });
       if (unexpected.isNotEmpty) {
         errors.add(
           'packages/$pkg/pubspec.yaml: unexpected runtime dependencies '
           '${unexpected.join(', ')}',
         );
       }
-    }
-
-    if (pkg == 'dangular_view_model_flutter') {
       for (final forbidden in const [
         'provider',
         'dangular_router',
@@ -275,7 +287,10 @@ int _checkContractDag(Directory root, List<String> errors) {
     if (!libDir.existsSync()) continue;
     for (final entity in libDir.listSync(recursive: true)) {
       if (entity is! File) continue;
-      if (!entity.path.endsWith('/contract.dart')) continue;
+      if (!entity.path.endsWith('/contract.dart') &&
+          !entity.path.endsWith('/view_model_contract.dart')) {
+        continue;
+      }
       final rel = entity.path.substring(rootPrefix.length);
       final deps = graph.putIfAbsent(rel, () => <String>{});
       final text = entity.readAsStringSync();
@@ -285,6 +300,8 @@ int _checkContractDag(Directory root, List<String> errors) {
         if (uri.startsWith('package:flutter/')) continue;
         if (uri == 'package:fp_path/fp_path.dart' ||
             uri == 'package:fp_di/fp_di.dart' ||
+            uri == 'package:fp_signal/fp_signal.dart' ||
+            uri == 'package:fp_listenable/fp_listenable.dart' ||
             uri == 'package:fp_temporal/fp_temporal.dart') {
           continue;
         }
@@ -293,8 +310,9 @@ int _checkContractDag(Directory root, List<String> errors) {
           final targetPkg = parts.first;
           final targetPath = parts.skip(1).join('/');
           if (targetPkg.startsWith('dangular_') &&
-              targetPath == 'contract.dart') {
-            deps.add('packages/$targetPkg/lib/contract.dart');
+              (targetPath == 'contract.dart' ||
+                  targetPath == 'view_model_contract.dart')) {
+            deps.add('packages/$targetPkg/lib/$targetPath');
             continue;
           }
           errors.add(
@@ -302,7 +320,9 @@ int _checkContractDag(Directory root, List<String> errors) {
           );
           continue;
         }
-        if (uri == 'contract.dart' || uri.endsWith('/contract.dart')) {
+        if (uri == 'contract.dart' ||
+            uri.endsWith('/contract.dart') ||
+            uri == 'view_model_contract.dart') {
           final resolved = entity.parent.uri.resolve(uri).toFilePath();
           if (!resolved.startsWith(rootPrefix)) {
             errors.add('$rel: contract URI escapes workspace: $uri');

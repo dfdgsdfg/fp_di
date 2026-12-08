@@ -1,0 +1,300 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:fp_signal/fp_signal.dart';
+
+import 'contract.dart';
+
+final class _StateBackingSignal<T> extends MutableSignal<T> {
+  _StateBackingSignal(
+    super.initialValue, {
+    required bool hasInitialValue,
+    super.equals,
+    super.debugLabel,
+  }) : _committedHasValue = hasInitialValue,
+       _committedRaw = initialValue;
+
+  late final void Function(T value) onCommitNotify;
+  late final bool Function() hasDirectObservers;
+
+  bool _committedHasValue;
+  T _committedRaw;
+  T? _stagedRaw;
+  bool _hasStagedEmit = false;
+  int _extraVersion = 0;
+
+  T? _pendingEmit;
+  bool _hasPendingEmit = false;
+  bool _pendingSignalNotify = false;
+
+  bool get effectiveHasValue =>
+      (SignalBatch.isBatching && _hasStagedEmit) || _committedHasValue;
+
+  T get effectiveValue => (SignalBatch.isBatching && _hasStagedEmit)
+      ? _stagedRaw as T
+      : _committedRaw;
+
+  bool get committedHasValue => _committedHasValue;
+  T get committedRaw => _committedRaw;
+
+  @override
+  int get version => super.version + _extraVersion;
+
+  void stageEmit(T next) {
+    if (isDisposed) return;
+    _stagedRaw = next;
+    _hasStagedEmit = true;
+    super.value = next;
+  }
+
+  @override
+  bool commitBatch() {
+    if (isDisposed || !_hasStagedEmit) return false;
+    final wasUnseeded = !_committedHasValue;
+    final next = _stagedRaw as T;
+    _stagedRaw = null;
+    _hasStagedEmit = false;
+    _committedHasValue = true;
+    _committedRaw = next;
+    final signalChanged = super.commitBatch();
+    if (wasUnseeded && !signalChanged) {
+      _extraVersion++;
+    }
+    _pendingEmit = next;
+    _hasPendingEmit = true;
+    _pendingSignalNotify = signalChanged || (wasUnseeded && hasListeners);
+    return _pendingSignalNotify || hasDirectObservers();
+  }
+
+  @override
+  void notifyBatchListeners() {
+    if (isDisposed) return;
+    final emitPending = _hasPendingEmit;
+    final pendingValue = _pendingEmit;
+    final notifySignal = _pendingSignalNotify;
+    _hasPendingEmit = false;
+    _pendingEmit = null;
+    _pendingSignalNotify = false;
+    if (emitPending) {
+      onCommitNotify(pendingValue as T);
+    }
+    if (notifySignal) {
+      super.notifyBatchListeners();
+    }
+  }
+
+  @override
+  void discardStaged() {
+    _hasStagedEmit = false;
+    _stagedRaw = null;
+    super.discardStaged();
+  }
+}
+
+/// Mutable [StateSource] backed by `fp_signal` with lazy async-replay
+/// streams, two-phase batching, and lazy [StateDerived] caching.
+final class StateEmitter<S> implements MutableStateSource<S> {
+  /// Creates a [StateEmitter] with optional [initialState] and derived
+  /// [overrides].
+  StateEmitter({
+    S? initialState,
+    SignalEquals<S?>? equals,
+    String? debugLabel,
+    List<StateDerivedOverride<S?, Object?>> overrides = const [],
+  }) {
+    final backing = _StateBackingSignal<S?>(
+      initialState,
+      hasInitialValue: initialState != null,
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+    _attachBacking(backing);
+    for (final entry in overrides) {
+      _applyOverride(entry.token, entry.replacement);
+    }
+  }
+
+  StateEmitter._seeded(
+    _StateBackingSignal<S> backing,
+    List<StateDerivedOverride<S, Object?>> overrides,
+  ) {
+    _attachBacking(backing);
+    for (final entry in overrides) {
+      _applyOverride(entry.token, entry.replacement);
+    }
+  }
+
+  void _attachBacking(_StateBackingSignal<dynamic> backing) {
+    _backing = backing;
+    backing.onCommitNotify = _deliverCommitted;
+    backing.hasDirectObservers = _hasDirectObservers;
+  }
+
+  late final _StateBackingSignal<dynamic> _backing;
+  final _listeners = LinkedHashSet<void Function(S)>.identity();
+  LinkedHashSet<MultiStreamController<S>>? _streamControllers;
+  Stream<S>? _stream;
+  Map<Object, Signal<Object?>>? _derivedCache;
+  Set<Object>? _resolvedDerived;
+  bool _closed = false;
+
+  bool _hasDirectObservers() =>
+      _listeners.isNotEmpty ||
+      (_streamControllers != null && _streamControllers!.isNotEmpty);
+
+  void _deliverCommitted(dynamic raw) {
+    if (_closed) return;
+    final next = raw as S;
+    final controllers = _streamControllers;
+    if (controllers != null && controllers.isNotEmpty) {
+      for (final controller in List<MultiStreamController<S>>.of(controllers)) {
+        if (!controller.isClosed) {
+          controller.add(next);
+        }
+      }
+    }
+    for (final listener in List<void Function(S)>.of(_listeners)) {
+      if (_closed) break;
+      if (_listeners.contains(listener)) listener(next);
+    }
+  }
+
+  @override
+  S? get valueOrNull =>
+      _backing.effectiveHasValue ? _backing.effectiveValue as S? : null;
+
+  @override
+  bool get hasValue => _backing.effectiveHasValue;
+
+  @override
+  S get value {
+    if (!hasValue) throw StateError('No state has been emitted.');
+    return _backing.effectiveValue as S;
+  }
+
+  @override
+  Signal<S?> get signal => _backing.readOnly as Signal<S?>;
+
+  @override
+  Stream<S> get stream => _stream ??= Stream<S>.multi((controller) {
+    if (_closed) {
+      controller.close();
+      return;
+    }
+    final controllers = _streamControllers ??=
+        LinkedHashSet<MultiStreamController<S>>.identity();
+    controllers.add(controller);
+    controller.onCancel = () => controllers.remove(controller);
+    if (_backing.committedHasValue) {
+      controller.add(_backing.committedRaw as S);
+    }
+  }, isBroadcast: true);
+
+  @override
+  VoidCallback listen(void Function(S state) listener) {
+    if (_closed) return () {};
+    void registered(S state) => listener(state);
+    _listeners.add(registered);
+    return () => _listeners.remove(registered);
+  }
+
+  @override
+  void emit(S nextState) {
+    if (_closed) return;
+    _backing.stageEmit(nextState);
+  }
+
+  Signal<R> _lookupDerived<TArg, R>(
+    StateDerived<TArg, R> token,
+    Signal<TArg> sourceSignal,
+  ) {
+    if (_closed) {
+      return token.build(sourceSignal);
+    }
+    final cache = _derivedCache ??= <Object, Signal<Object?>>{};
+    (_resolvedDerived ??= Set<Object>.identity()).add(token);
+    final existing = cache[token];
+    if (existing != null) {
+      return existing as Signal<R>;
+    }
+    final created = token.build(sourceSignal);
+    cache[token] = created;
+    return created;
+  }
+
+  void _applyOverride(Object token, Signal<Object?> replacement) {
+    if (_closed) return;
+    final alreadyResolved = _resolvedDerived?.contains(token) ?? false;
+    assert(
+      !alreadyResolved,
+      'Cannot override StateDerived after it has already been read.',
+    );
+    if (alreadyResolved) return;
+    (_derivedCache ??= <Object, Signal<Object?>>{})[token] = replacement;
+  }
+
+  @override
+  Signal<R> derived<R>(StateDerived<S?, R> token) =>
+      _lookupDerived<S?, R>(token, signal);
+
+  @override
+  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) =>
+      _applyOverride(token, replacement);
+
+  @override
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _listeners.clear();
+    final controllers = _streamControllers;
+    if (controllers != null) {
+      for (final controller in List<MultiStreamController<S>>.of(controllers)) {
+        if (!controller.isClosed) {
+          unawaited(controller.close());
+        }
+      }
+      controllers.clear();
+    }
+    _derivedCache?.clear();
+    _derivedCache = null;
+    _resolvedDerived?.clear();
+    _resolvedDerived = null;
+    _backing.dispose();
+  }
+}
+
+/// Seeded [StateEmitter] guaranteeing an initial state and non-null [signal].
+final class SeededStateEmitter<S> extends StateEmitter<S>
+    implements MutableSeededStateSource<S> {
+  /// Creates a [SeededStateEmitter] seeded with [initialState].
+  SeededStateEmitter({
+    required S initialState,
+    SignalEquals<S>? equals,
+    String? debugLabel,
+    List<StateDerivedOverride<S, Object?>> overrides = const [],
+  }) : super._seeded(
+         _StateBackingSignal<S>(
+           initialState,
+           hasInitialValue: true,
+           equals: equals,
+           debugLabel: debugLabel,
+         ),
+         overrides,
+       );
+
+  _StateBackingSignal<S> get _seededBacking =>
+      _backing as _StateBackingSignal<S>;
+
+  @override
+  Signal<S> get signal => _seededBacking.readOnly;
+
+  @override
+  Signal<R> derivedSeeded<R>(StateDerived<S, R> token) =>
+      _lookupDerived<S, R>(token, signal);
+
+  @override
+  void overrideDerivedSeeded<R>(
+    StateDerived<S, R> token,
+    Signal<R> replacement,
+  ) => _applyOverride(token, replacement);
+}

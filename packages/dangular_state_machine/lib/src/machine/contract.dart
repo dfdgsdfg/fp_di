@@ -50,7 +50,7 @@ abstract interface class StateMachineObserver {
   void onChange(
     StateMachine<dynamic, dynamic> sm,
     Object? previous,
-    Object next,
+    Object? next,
   ) {}
 
   /// Called when an [error] and [stackTrace] occur in [sm].

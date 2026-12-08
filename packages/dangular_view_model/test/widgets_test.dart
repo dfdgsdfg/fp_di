@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dangular_view_model_flutter/dangular_view_model_flutter.dart';
+import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,7 +11,6 @@ void main() {
     final first = FakeViewModel<int, String, String>(initialState: 0);
     final second = FakeViewModel<int, String, String>(initialState: 0);
     final received = <String>[];
-    first.emitNotification('past');
     Widget listener(FakeViewModel<int, String, String> vm) =>
         ViewModelNotificationListener<String>(
           viewModel: vm,

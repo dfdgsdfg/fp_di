@@ -1,5 +1,5 @@
 name: dangular_view_model
-description: Pure-Dart UI ViewModel specialization over dangular_state_machine with transition status, one-shot notifications, and FakeViewModel.
+description: Provider-free Flutter bindings for pure-Dart ViewModels over fp_listenable with ViewModelScope, StateSource listenable/derived bridges, notification listener, and event transform builder.
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_view_model
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
@@ -7,10 +7,15 @@ resolution: workspace
 
 environment:
   sdk: ^3.10.0
+  flutter: '>=3.38.1'
 
 dependencies:
   dangular_state_machine: ^0.1.0
+  flutter:
+    sdk: flutter
+  fp_listenable: ^0.1.0
 
 dev_dependencies:
-  test: ^1.25.0
+  flutter_test:
+    sdk: flutter
   lints: ^6.0.0

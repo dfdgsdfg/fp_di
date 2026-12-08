@@ -10,8 +10,8 @@ final class _Set extends Command<int, int> {
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
 
-base class _Machine extends CommandStateMachine<int, int> {
-  _Machine({super.stateCell});
+final class _Machine extends CommandStateMachine<int, int> {
+  _Machine({super.stateEmitter});
   final calls = <String>[];
   Completer<void>? initialization;
   Completer<void>? cleanup;
@@ -47,6 +47,13 @@ final class _CustomMutableSource<S> implements MutableStateSource<S> {
   @override
   bool get hasValue => true;
   @override
+  Signal<S?> get signal => _signal.readOnly;
+  late final MutableSignal<S?> _signal = MutableSignal<S?>(_value);
+  @override
+  Signal<R> derived<R>(StateDerived<S?, R> token) => token.build(signal);
+  @override
+  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) {}
+  @override
   Stream<S> get stream => const Stream.empty();
   @override
   VoidCallback listen(void Function(S state) listener) {
@@ -57,6 +64,7 @@ final class _CustomMutableSource<S> implements MutableStateSource<S> {
   @override
   void emit(S nextState) {
     _value = nextState;
+    _signal.value = nextState;
     for (final listener in List<void Function(S)>.of(_listeners)) {
       listener(nextState);
     }
@@ -66,6 +74,7 @@ final class _CustomMutableSource<S> implements MutableStateSource<S> {
   void close() {
     _closed = true;
     _listeners.clear();
+    _signal.dispose();
   }
 }
 
@@ -130,52 +139,52 @@ void main() {
   });
 
   test(
-    'StateCell supports reads, safe listener mutation and lazy stream',
+    'StateEmitter supports reads, safe listener mutation, and lazy stream',
     () async {
-      final cell = StateCell<int>();
-      expect(cell.valueOrNull, isNull);
-      expect(cell.hasValue, isFalse);
-      expect(() => cell.value, throwsStateError);
+      final emitter = StateEmitter<int>();
+      expect(emitter.valueOrNull, isNull);
+      expect(emitter.hasValue, isFalse);
+      expect(() => emitter.value, throwsStateError);
       final calls = <String>[];
       late VoidCallback removeSecond;
-      cell.listen((value) {
+      emitter.listen((value) {
         calls.add('first:$value');
         removeSecond();
-        cell.listen((value) => calls.add('late:$value'));
+        emitter.listen((value) => calls.add('late:$value'));
       });
-      removeSecond = cell.listen((value) => calls.add('second:$value'));
+      removeSecond = emitter.listen((value) => calls.add('second:$value'));
       final streamed = <int>[];
       final done = Completer<void>();
-      cell.stream.listen(streamed.add, onDone: done.complete);
-      cell.emit(1);
+      emitter.stream.listen(streamed.add, onDone: done.complete);
+      emitter.emit(1);
       expect(calls, ['first:1']);
-      cell.emit(2);
+      emitter.emit(2);
       expect(calls, ['first:1', 'first:2', 'late:2']);
-      expect(cell.value, 2);
-      cell.close();
-      cell.close();
-      cell.emit(3);
+      expect(emitter.value, 2);
+      emitter.close();
+      emitter.close();
+      emitter.emit(3);
       await done.future;
       expect(streamed, [1, 2]);
-      expect(cell.value, 2);
-      await StateCell<int>().stream.take(0).drain<void>();
-      final closed = StateCell<int>()..close();
+      expect(emitter.value, 2);
+      await StateEmitter<int>().stream.take(0).drain<void>();
+      final closed = StateEmitter<int>(initialState: 9)..close();
       expect(await closed.stream.toList(), isEmpty);
     },
   );
 
-  test('injected state cell stays open after machine disposal', () async {
-    final cell = StateCell<int>(initialState: 1);
-    final machine = _Machine(stateCell: cell);
+  test('injected state emitter stays open after machine disposal', () async {
+    final emitter = StateEmitter<int>(initialState: 1);
+    final machine = _Machine(stateEmitter: emitter);
     await machine.dispose();
-    cell.emit(2);
-    expect(cell.value, 2);
-    cell.close();
+    emitter.emit(2);
+    expect(emitter.value, 2);
+    emitter.close();
   });
 
   test('CommandStateMachine accepts custom MutableStateSource', () async {
     final source = _CustomMutableSource<int>(10);
-    final machine = _Machine(stateCell: source);
+    final machine = _Machine(stateEmitter: source);
     await machine.init();
     await machine.addCompletable(42);
     expect(source.value, 42);
@@ -211,7 +220,7 @@ final class _LateObserver implements StateMachineObserver {
   void onChange(
     StateMachine<dynamic, dynamic> sm,
     Object? previous,
-    Object next,
+    Object? next,
   ) {}
   @override
   void onError(

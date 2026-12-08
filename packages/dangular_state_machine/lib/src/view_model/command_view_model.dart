@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:fp_signal/fp_signal.dart';
 
+import '../machine/command_state_machine.dart';
+import '../machine/contract.dart';
+import '../state/contract.dart';
+import '../state/state_emitter.dart';
 import 'contract.dart';
 
 final class _ViewChannels<N> implements ViewChannels<N> {
@@ -12,7 +16,7 @@ final class _ViewChannels<N> implements ViewChannels<N> {
     this._emitNotification,
   );
   @override
-  final StateSource<TransitionStatus> transition;
+  final SeededStateSource<TransitionStatus> transition;
   final void Function(TransitionStatus) _emitTransition;
   final void Function(N) _emitNotification;
 
@@ -26,21 +30,33 @@ final class _ViewChannels<N> implements ViewChannels<N> {
 /// Command-driven implementation of [ViewModel] built on [CommandStateMachine].
 abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     implements ViewModel<S, N, E> {
-  /// Creates a [CommandViewModel] with optional state, cancellation, and
-  /// channels.
+  /// Creates a [CommandViewModel] with optional state, cancellation, channels,
+  /// and derived overrides.
   CommandViewModel({
     super.initialState,
     super.parentCancelToken,
-    super.stateCell,
+    super.stateEmitter,
+    super.derivedOverrides,
     Iterable<StateMachineObserver> observers = const [],
-    MutableStateSource<TransitionStatus>? transitionCell,
+    MutableSeededStateSource<TransitionStatus>? transitionEmitter,
+    List<StateDerivedOverride<TransitionStatus, Object?>>
+        transitionDerivedOverrides =
+        const [],
     Sink<N>? notificationSink,
   }) : _transition =
-           transitionCell ??
-           StateCell<TransitionStatus>(initialState: TransitionStatus.init),
-       _ownsTransition = transitionCell == null,
+           transitionEmitter ??
+           SeededStateEmitter<TransitionStatus>(
+             initialState: TransitionStatus.init,
+             overrides: transitionDerivedOverrides,
+           ),
+       _ownsTransition = transitionEmitter == null,
        _notificationSink = notificationSink,
        super(observers: observers) {
+    if (transitionEmitter != null) {
+      for (final entry in transitionDerivedOverrides) {
+        transitionEmitter.overrideDerivedSeeded(entry.token, entry.replacement);
+      }
+    }
     _viewObservers.addAll(observers.whereType<ViewModelObserver>());
     if (_ownsTransition) registerDisposer(_transition.close);
     registerDisposer(_notifications.close);
@@ -49,17 +65,41 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     );
   }
 
-  final MutableStateSource<TransitionStatus> _transition;
+  final MutableSeededStateSource<TransitionStatus> _transition;
   final bool _ownsTransition;
   final Sink<N>? _notificationSink;
   final _notifications = StreamController<N>.broadcast();
   final _viewObservers = LinkedHashSet<ViewModelObserver>.identity();
+
   @override
-  StateSource<TransitionStatus> get transition => _transition;
+  SeededStateSource<TransitionStatus> get transition => _transition;
   @override
   Stream<N> get notification => _notifications.stream;
   @override
   bool get isBusy => transition.value.isBusy;
+
+  /// Registers a replacement [Signal] for transition [token] before its first
+  /// lookup.
+  void overrideTransitionDerived<R>(
+    StateDerived<TransitionStatus, R> token,
+    Signal<R> replacement,
+  ) => _transition.overrideDerivedSeeded(token, replacement);
+
+  /// Creates a standalone [MutableSignal] whose lifecycle is tied to this
+  /// view model via `registerDisposer`.
+  MutableSignal<T> registerSignal<T>(
+    T initialValue, {
+    SignalEquals<T>? equals,
+    String? debugLabel,
+  }) {
+    final slot = MutableSignal<T>(
+      initialValue,
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+    registerDisposer(slot.dispose);
+    return slot;
+  }
 
   /// Emits a new transition [status] and notifies view observers.
   void emitTransition(TransitionStatus status) {

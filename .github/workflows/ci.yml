@@ -76,10 +76,7 @@ jobs:
         run: dart run agents/scripts/test_core.dart packages/dangular_state_machine/test
 
       - name: dangular_view_model tests
-        run: dart run agents/scripts/test_core.dart packages/dangular_view_model/test
-
-      - name: dangular_view_model_flutter tests
-        run: flutter test packages/dangular_view_model_flutter/test
+        run: flutter test packages/dangular_view_model/test
 
       - name: dangular_router tests
         run: flutter test packages/dangular_router/test

@@ -95,10 +95,11 @@ split, shared responsibilities, and paper adoption.
 - `packages/fp_path/` owns pure-Dart sealed `RouteablePath` ADT, typed codecs,
   and URI matching (`specs/path/`). It MUST NOT depend on Flutter or sibling
   packages.
-- `packages/dangular_state_machine/` and `packages/dangular_view_model/` own
-  pure-Dart OOP contract-first state machines and UI ViewModels;
-  `packages/dangular_view_model_flutter/` owns provider-free Flutter scope and
-  partial-rebuild bindings (`specs/state_machine/`).
+- `packages/dangular_state_machine/` owns the pure-Dart OOP contract-first
+  state machine engine over `fp_signal` and the pure-Dart ViewModel
+  sub-libraries (`lib/view_model.dart`, `lib/view_model_contract.dart`);
+  `packages/dangular_view_model/` owns provider-free Flutter scope and
+  `fp_listenable` bindings (`specs/state_machine/`).
 - `packages/dangular_router/` and `packages/dangular_overlay/` own event-queued
   navigation and declarative overlay orchestration (`specs/router/`).
 - `packages/dangular_fp_di/`, `packages/dangular_fp_di_flutter/`,
@@ -143,8 +144,8 @@ split, shared responsibilities, and paper adoption.
 - Temporal example: `examples/membership_episode_example/`
 - Path & Dangular APIs: `packages/fp_path/lib/fp_path.dart`,
   `packages/dangular_state_machine/lib/dangular_state_machine.dart`,
+  `packages/dangular_state_machine/lib/view_model.dart`,
   `packages/dangular_view_model/lib/dangular_view_model.dart`,
-  `packages/dangular_view_model_flutter/lib/dangular_view_model_flutter.dart`,
   `packages/dangular_router/lib/dangular_router.dart`,
   `packages/dangular_overlay/lib/dangular_overlay.dart`,
   `packages/dangular_fp_di/lib/dangular_fp_di.dart`,
@@ -205,8 +206,7 @@ dart run agents/scripts/test_core.dart examples/membership_episode_example/test
 dart run agents/scripts/check_boundaries.dart
 dart run agents/scripts/test_core.dart packages/fp_path/test
 dart run agents/scripts/test_core.dart packages/dangular_state_machine/test
-dart run agents/scripts/test_core.dart packages/dangular_view_model/test
-flutter test packages/dangular_view_model_flutter/test
+flutter test packages/dangular_view_model/test
 flutter test packages/dangular_router/test
 flutter test packages/dangular_overlay/test
 dart run agents/scripts/test_core.dart packages/dangular_fp_di/test

@@ -1,26 +1,40 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:fp_signal/fp_signal.dart';
 
+import '../command/contract.dart';
+import '../machine/contract.dart';
+import '../state/contract.dart';
+import '../state/state_emitter.dart';
 import 'contract.dart';
 
 /// An imperative view model without a command registry or dependency container.
 class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
-  /// Creates a [FakeViewModel] with an optional [initialState] and [observers].
+  /// Creates a [FakeViewModel] with optional [initialState], [observers], and
+  /// derived overrides.
   FakeViewModel({
     S? initialState,
     Iterable<StateMachineObserver> observers = const [],
-  }) : _state = StateCell<S>(initialState: initialState) {
+    List<StateDerivedOverride<S?, Object?>> derivedOverrides = const [],
+    List<StateDerivedOverride<TransitionStatus, Object?>>
+        transitionDerivedOverrides =
+        const [],
+  }) : _state = StateEmitter<S>(
+         initialState: initialState,
+         overrides: derivedOverrides,
+       ),
+       _transition = SeededStateEmitter<TransitionStatus>(
+         initialState: TransitionStatus.init,
+         overrides: transitionDerivedOverrides,
+       ) {
     for (final observer in observers) {
       registerObserver(observer);
     }
   }
 
-  final StateCell<S> _state;
-  final _transition = StateCell<TransitionStatus>(
-    initialState: TransitionStatus.init,
-  );
+  final StateEmitter<S> _state;
+  final SeededStateEmitter<TransitionStatus> _transition;
   final _notifications = StreamController<N>.broadcast();
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
 
@@ -30,10 +44,11 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
   bool _disposing = false;
   bool _disposed = false;
   Future<void>? _disposal;
+
   @override
   StateSource<S> get state => _state;
   @override
-  StateSource<TransitionStatus> get transition => _transition;
+  SeededStateSource<TransitionStatus> get transition => _transition;
   @override
   Stream<N> get notification => _notifications.stream;
   @override
@@ -45,6 +60,19 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
   @override
   bool get isDisposed => _disposed;
   bool get _inactive => _disposing || _disposed;
+
+  /// Registers a replacement [Signal] for state [token] before its first
+  /// lookup.
+  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) =>
+      _state.overrideDerived(token, replacement);
+
+  /// Registers a replacement [Signal] for transition [token] before its first
+  /// lookup.
+  void overrideTransitionDerived<R>(
+    StateDerived<TransitionStatus, R> token,
+    Signal<R> replacement,
+  ) => _transition.overrideDerivedSeeded(token, replacement);
+
   @override
   void init() {
     if (!_inactive) _initialized = true;
@@ -73,9 +101,7 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     if (_inactive) return;
     final previous = state.valueOrNull;
     _state.emit(value);
-    if (value != null) {
-      _notify((observer) => observer.onChange(this, previous, value as Object));
-    }
+    _notify((observer) => observer.onChange(this, previous, value));
   }
 
   /// Emits a new transition [status] and notifies registered view observers.

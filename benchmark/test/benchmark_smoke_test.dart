@@ -30,7 +30,7 @@ void main() {
       'fpPathThroughput': ['iterations', 'elapsedMs', 'opsPerSec', 'usPerOp'],
       'stateMachineDispatch': [
         'iterations',
-        'stateCellOpsPerSec',
+        'stateEmitterOpsPerSec',
         'inlineOpsPerSec',
         'sequentialOpsPerSec',
         'restartableOpsPerSec',

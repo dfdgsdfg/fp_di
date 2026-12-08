@@ -14,7 +14,7 @@ final class _Observer implements StateMachineObserver {
   void onChange(
     StateMachine<dynamic, dynamic> sm,
     Object? previous,
-    Object next,
+    Object? next,
   ) => calls.add('change:$previous:$next');
   @override
   void onError(
@@ -213,7 +213,13 @@ void main() {
       await machine.addCompletable(1);
       expect(machine.state.value, 1);
       await machine.dispose();
-      expect(observer.calls, ['create', 'event', 'change:null:1', 'dispose']);
+      expect(observer.calls, [
+        'create',
+        'change:0:null',
+        'event',
+        'change:null:1',
+        'dispose',
+      ]);
     },
   );
 }

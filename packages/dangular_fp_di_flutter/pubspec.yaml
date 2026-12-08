@@ -1,5 +1,5 @@
 name: dangular_fp_di_flutter
-description: Flutter integration bridging fp_di_flutter ScopeProvider with dangular_view_model_flutter and dangular_router.
+description: Flutter integration bridging fp_di_flutter ScopeProvider with dangular_view_model and dangular_router.
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_fp_di_flutter
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
@@ -13,7 +13,6 @@ dependencies:
   dangular_fp_di: ^0.1.0
   dangular_router: ^0.1.0
   dangular_view_model: ^0.1.0
-  dangular_view_model_flutter: ^0.1.0
   flutter:
     sdk: flutter
   fp_di: ^0.2.0

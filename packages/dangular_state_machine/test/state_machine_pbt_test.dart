@@ -67,7 +67,7 @@ class _Observer implements StateMachineObserver {
   void onChange(
     StateMachine<dynamic, dynamic> sm,
     Object? previous,
-    Object next,
+    Object? next,
   ) {}
 }
 

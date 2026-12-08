@@ -7,16 +7,16 @@ class PriorityOverlayScheduler implements OverlayScheduler {
   /// Creates a [PriorityOverlayScheduler].
   PriorityOverlayScheduler();
 
-  final _cell = StateCell<OverlaySchedulerState>(
+  final _emitter = SeededStateEmitter<OverlaySchedulerState>(
     initialState: const OverlaySchedulerState(),
   );
   final _pending = <OverlaySchedulerRoute>[];
   OverlaySchedulerRoute? _active;
   bool _disposed = false;
   @override
-  StateSource<OverlaySchedulerState> get state => _cell;
+  StateSource<OverlaySchedulerState> get state => _emitter;
   @override
-  OverlaySchedulerState get currentState => _cell.value;
+  OverlaySchedulerState get currentState => _emitter.value;
   @override
   bool get isDisposed => _disposed;
 
@@ -45,7 +45,7 @@ class PriorityOverlayScheduler implements OverlayScheduler {
       }
       _active = _pending.removeAt(best);
     }
-    _cell.emit(
+    _emitter.emit(
       OverlaySchedulerState(active: _active, pendingCount: _pending.length),
     );
   }
@@ -57,7 +57,7 @@ class PriorityOverlayScheduler implements OverlayScheduler {
     final dropped = [?_active, ..._pending];
     _pending.clear();
     _active = null;
-    _cell.emit(const OverlaySchedulerState());
+    _emitter.emit(const OverlaySchedulerState());
     for (final entry in dropped) {
       entry.route.onDismiss(null);
     }
@@ -68,6 +68,6 @@ class PriorityOverlayScheduler implements OverlayScheduler {
     if (_disposed) return;
     clear();
     _disposed = true;
-    _cell.close();
+    _emitter.close();
   }
 }

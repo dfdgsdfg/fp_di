@@ -16,7 +16,6 @@ workspace:
   - packages/fp_path
   - packages/dangular_state_machine
   - packages/dangular_view_model
-  - packages/dangular_view_model_flutter
   - packages/dangular_router
   - packages/dangular_overlay
   - packages/dangular_fp_di
@@ -30,7 +29,6 @@ dev_dependencies:
   dangular_fp_di: ^0.1.0
   dangular_state_machine: ^0.1.0
   dangular_temporal: ^0.1.0
-  dangular_view_model: ^0.1.0
   fp_di: ^0.2.0
   fp_path: ^0.1.0
   fp_temporal: ^0.1.0

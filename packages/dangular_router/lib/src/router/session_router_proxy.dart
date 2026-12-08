@@ -8,7 +8,7 @@ final class SessionRouterProxy implements AppRouter {
   /// Creates a [SessionRouterProxy] wrapping [_router].
   SessionRouterProxy(this._router);
   final AppRouter _router;
-  StateCell<RouterState>? _detachedState;
+  SeededStateEmitter<RouterState>? _detachedState;
 
   /// Whether [detach] has been called on this session handle.
   bool get isDetached => _detachedState != null;
@@ -16,7 +16,8 @@ final class SessionRouterProxy implements AppRouter {
   /// Freezes [state] at its current snapshot and rejects further dispatches.
   void detach() {
     if (isDetached) return;
-    _detachedState = StateCell(initialState: _router.currentState)..close();
+    _detachedState = SeededStateEmitter(initialState: _router.currentState)
+      ..close();
   }
 
   @override

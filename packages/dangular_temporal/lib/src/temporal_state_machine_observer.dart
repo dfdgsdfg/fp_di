@@ -93,10 +93,10 @@ class TemporalStateMachineObserver<S, E, ExtE, ExtN>
   void onChange(
     StateMachine<dynamic, dynamic> sm,
     Object? previous,
-    Object next,
+    Object? next,
   ) {
     assert(() {
-      if (next is S) record(sm, (m) => m.onStateChange(next as S));
+      if (next is S) record(sm, (m) => m.onStateChange(next));
       return true;
     }());
   }

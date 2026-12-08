@@ -1,5 +1,5 @@
 name: dangular_temporal
-description: Pure-Dart fp_temporal observer and assert-only monitoring bindings for dangular_state_machine and dangular_view_model.
+description: Pure-Dart fp_temporal observer and assert-only monitoring bindings for dangular_state_machine and its view_model sub-library.
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_temporal
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
@@ -10,7 +10,6 @@ environment:
 
 dependencies:
   dangular_state_machine: ^0.1.0
-  dangular_view_model: ^0.1.0
   fp_temporal: ^0.1.0
 
 dev_dependencies:

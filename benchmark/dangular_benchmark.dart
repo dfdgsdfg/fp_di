@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dangular_fp_di/dangular_fp_di.dart';
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_state_machine/view_model.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_path/fp_path.dart';
 
@@ -128,24 +128,24 @@ final class _Machine extends CommandStateMachine<int, int> {
 }
 
 Future<Map<String, Object?>> _dispatch(int n) async {
-  final cell = StateCell<int>(initialState: 0);
+  final emitter = StateEmitter<int>(initialState: 0);
   var observed = 0;
-  final detach = cell.listen((value) => observed = value);
+  final detach = emitter.listen((value) => observed = value);
   for (var i = 0; i < 200; i++) {
-    cell.emit(i);
+    emitter.emit(i);
   }
   final watch = Stopwatch()..start();
   for (var i = 1; i <= n; i++) {
-    cell.emit(i);
+    emitter.emit(i);
   }
   watch.stop();
-  if (observed != n) throw StateError('StateCell dropped emissions');
+  if (observed != n) throw StateError('StateEmitter dropped emissions');
   final result = <String, Object?>{
     'iterations': n,
-    'stateCellOpsPerSec': _rate(n, watch),
+    'stateEmitterOpsPerSec': _rate(n, watch),
   };
   detach();
-  cell.close();
+  emitter.close();
   for (final entry in <String, EventPolicy>{
     'inline': const EventPolicy.inline(),
     'sequential': const EventPolicy.sequential(),
@@ -288,7 +288,7 @@ Future<Map<String, Object?>> _lifecycle(int cycles) async {
 String _aotSource(bool temporal, int iterations) =>
     '''
 import 'dart:convert';
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_state_machine/view_model.dart';
 ${temporal ? "import 'package:fp_temporal/fp_temporal.dart';\nimport 'package:dangular_temporal/dangular_temporal.dart';" : ''}
 final class Step extends Command<int, int> {
   @override

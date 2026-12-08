@@ -1,13 +1,24 @@
 import 'dart:async';
 
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_state_machine/view_model.dart';
 import 'package:test/test.dart';
 
-class TestVm extends CommandViewModel<int, String, int> {
-  TestVm({super.observers, super.transitionCell, super.notificationSink})
-    : super(initialState: 0);
+class TestVm extends CommandViewModel<int, String, Object> {
+  TestVm({
+    super.observers,
+    super.transitionEmitter,
+    super.notificationSink,
+    super.derivedOverrides,
+    super.transitionDerivedOverrides,
+  }) : super(initialState: 0);
+
+  late final flag = registerSignal<bool>(false);
+
   @override
-  List<Command<int, dynamic>> get commands => [const Increment()];
+  List<Command<int, dynamic>> get commands => [
+    const Increment(),
+    const Batch(),
+  ];
 }
 
 class Increment extends ViewCommand<int, String, int> {
@@ -27,6 +38,21 @@ class Increment extends ViewCommand<int, String, int> {
   }
 }
 
+final class BatchStep {}
+
+class Batch extends ViewCommand<int, String, BatchStep> {
+  const Batch();
+  @override
+  Type get eventType => BatchStep;
+  @override
+  void executeView(ViewCommandContext<int, String, BatchStep> context) {
+    SignalBatch.run(() {
+      context.emit(context.currentState + 10);
+      context.emitTransition(TransitionStatus.busy);
+    });
+  }
+}
+
 class RecordingObserver implements ViewModelObserver {
   final calls = <Object?>[];
   @override
@@ -38,7 +64,7 @@ class RecordingObserver implements ViewModelObserver {
   void onChange(
     StateMachine<dynamic, dynamic> sm,
     Object? previous,
-    Object next,
+    Object? next,
   ) => calls.add((previous, next));
   @override
   void onTransition(
@@ -61,12 +87,12 @@ class RecordingObserver implements ViewModelObserver {
 }
 
 final class _CustomChannels implements ViewChannels<String> {
-  final _transition = StateCell<TransitionStatus>(
+  final _transition = SeededStateEmitter<TransitionStatus>(
     initialState: TransitionStatus.init,
   );
   final notices = <String>[];
   @override
-  StateSource<TransitionStatus> get transition => _transition;
+  SeededStateSource<TransitionStatus> get transition => _transition;
   @override
   void emitTransition(TransitionStatus status) => _transition.emit(status);
   @override
@@ -84,7 +110,7 @@ final class _ChannelHost extends CommandStateMachine<int, int> {
 }
 
 void main() {
-  test("plain class extends CommandViewModel", () async {
+  test('plain class extends CommandViewModel', () async {
     final vm = TestVm()..init();
     await vm.addCompletable(1);
     expect(vm.state.value, 1);
@@ -122,7 +148,7 @@ void main() {
     expect(vm.state.value, 3);
     expect(transitions, [TransitionStatus.busy, TransitionStatus.idle]);
     await Future<void>.delayed(Duration.zero);
-    expect(states, [3]);
+    expect(states, [0, 3]);
     expect(notices, ['done']);
     final lateNotices = <String>[];
     final lateSub = vm.notification.listen(lateNotices.add);
@@ -160,26 +186,53 @@ void main() {
     ]);
   });
 
+  test(
+    'registerSignal and SignalBatch commit atomically and dispose',
+    () async {
+      final vm = TestVm()..init();
+      final combined = (
+        vm.state.signal,
+        vm.transition.signal,
+        vm.flag.readOnly,
+      ).zip.mapN((s, t, f) => '$s:${t.name}:$f');
+      final log = <String>[];
+      void record() => log.add(combined.value);
+      combined.addListener(record);
+
+      SignalBatch.run(() {
+        vm.flag.value = true;
+        vm.add(BatchStep());
+      });
+      expect(log, ['10:busy:true']);
+
+      combined.removeListener(record);
+      await vm.dispose();
+      expect(vm.flag.isDisposed, isTrue);
+      final lateSlot = vm.registerSignal<int>(1);
+      expect(lateSlot.isDisposed, isTrue);
+    },
+  );
+
   test('shared channels survive child disposal and bubble', () async {
-    final cell = StateCell<TransitionStatus>(
+    final emitter = SeededStateEmitter<TransitionStatus>(
       initialState: TransitionStatus.init,
     );
     final sink = StreamController<String>.broadcast();
     final values = <String>[];
     final sub = sink.stream.listen(values.add);
-    final vm = TestVm(transitionCell: cell, notificationSink: sink.sink);
+    final vm = TestVm(transitionEmitter: emitter, notificationSink: sink.sink);
     vm.emitTransition(TransitionStatus.busy);
     vm.emitNotification('child');
     await Future<void>.delayed(Duration.zero);
-    expect(cell.value.isBusy, isTrue);
+    expect(emitter.value.isBusy, isTrue);
     expect(values, ['child']);
     await vm.dispose();
-    cell.emit(TransitionStatus.failure);
+    emitter.emit(TransitionStatus.failure);
     sink.add('parent');
     await Future<void>.delayed(Duration.zero);
-    expect(cell.value.isFailure, isTrue);
+    expect(emitter.value.isFailure, isTrue);
     expect(values, ['child', 'parent']);
-    cell.close();
+    emitter.close();
     await sink.close();
     await sub.cancel();
   });

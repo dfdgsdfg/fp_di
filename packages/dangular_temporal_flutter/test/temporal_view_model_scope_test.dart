@@ -1,6 +1,6 @@
 import 'package:dangular_temporal/dangular_temporal.dart';
 import 'package:dangular_temporal_flutter/dangular_temporal_flutter.dart';
-import 'package:dangular_view_model_flutter/dangular_view_model_flutter.dart';
+import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_temporal/fp_temporal.dart';
