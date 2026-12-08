@@ -29,9 +29,8 @@ C4 component view within a **Dart or Flutter application isolate**.
 ```mermaid
 flowchart LR
   subgraph core[Core dangular Suite - Zero fp_di deps]
-    sm[dangular_state_machine]
-    vm[dangular_view_model]
-    vmf[dangular_view_model_flutter]
+    sm[dangular_state_machine + view_model.dart]
+    vm[dangular_view_model - Flutter]
     rtr[dangular_router]
   end
   subgraph ext[Sibling fp_di Suite]
@@ -44,11 +43,10 @@ flowchart LR
   end
   bdfp --> fpdi
   bdfp --> sm
-  bdfp --> vm
   bdfpf --> bdfp
   bdfpf --> fpdi
   bdfpf --> fpdif
-  bdfpf --> vmf
+  bdfpf --> vm
   bdfpf --> rtr
 ```
 
@@ -80,15 +78,15 @@ flowchart LR
 - Reactive `Scope` key adapter (`lib/src/scope_state_source.dart`):
   - `final class ScopeKeyStateSource<T> implements StateSource<T?>`:
     - Constructor takes `Scope scope`, `{DiKey<T>? key}`.
-    - Backed by `StateCell<T?>(initialState: scope.isDisposed ? null : scope.maybeGet<T>(key: key))`.
+    - Backed by `StateEmitter<T?>(initialState: scope.isDisposed ? null : scope.maybeGet<T>(key: key))`.
     - Registers a listener via `scope.addListener(_onTransition)` while
       `!scope.isDisposed`.
     - On each scope transition: if `scope.isDisposed`, detaches listener and
       closes cleanly (never calls `scope.maybeGet` on a disposing scope);
       otherwise reads `next = scope.maybeGet<T>(key: key)` and emits only if
-      `!identical(next, _cell.valueOrNull)` and `next != _cell.valueOrNull`.
+      `!identical(next, _emitter.valueOrNull)` and `next != _emitter.valueOrNull`.
     - Exposes `void close()` (idempotent) to detach the scope listener and
-      close the `StateCell`.
+      close the `StateEmitter`.
 
 ### 2. Flutter Adapter `dangular_fp_di_flutter` (`packages/dangular_fp_di_flutter/lib/src/`)
 
@@ -193,7 +191,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Target:** `DiViewModelScope`, `DiViewModelScope.childScope`
 - **Files:** `packages/dangular_fp_di_flutter/test/di_view_model_scope_test.dart`
 - **Fakes / Fixtures:** `ScopeProvider`, tracking `CommandViewModel`, async-init module, failing module
-- **Pass:** descendants receive `VM` via `watchVm`/`selectVm`; ancestor-owned VMs are not disposed on widget unmount; child scopes initialize, render placeholder/error states, rebind cleanly, and dispose on unmount including mid-flight unmount.
+- **Pass:** descendants read `VM` via `vmOf`/`readVm` and rebuild via `fp_listenable` (`ValueListenableBuilder` / `ValueListenableSelector`); ancestor-owned VMs are not disposed on widget unmount; child scopes initialize, render placeholder/error states, rebind cleanly, and dispose on unmount including mid-flight unmount.
 - **Evidence:** present.
 
 #### <a id="v-t-bd-fpdi-005"></a>V-T-BD-FPDI-005 — `[test]` `FpDiSessionRouterController` teardown ordering

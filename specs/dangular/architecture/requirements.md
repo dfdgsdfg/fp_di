@@ -36,6 +36,8 @@ mandatory code generation, and loose interoperability with sibling repositories
   runtime dependencies across workspace packages.
 - Non-coupled interoperability boundaries with external `fp_di` and
   `fp_temporal` repositories.
+- Semantic public `abstract` naming and single-engine ISP contract composition
+  across workspace packages.
 
 ## Out of Scope
 
@@ -55,15 +57,15 @@ mandatory code generation, and loose interoperability with sibling repositories
   - Actor: maintainer or automated boundary check
   - Trigger: adding or editing package manifests or source imports
   - Preconditions: repository checkout
-  - Main flow: Functional algebraic packages (`fp_path`) **MUST** use the `fp_` prefix, and all other workspace packages **MUST** use the `dangular_` prefix. Pure-Dart packages (`fp_path`, `dangular_state_machine`, `dangular_view_model`) **MUST NOT** depend on or import `flutter`, `dart:ui`, or `provider`. Base packages (`fp_path`, `dangular_state_machine`) **MUST** declare zero runtime dependencies.
-  - Alternative flows: Flutter-facing packages **MAY** depend on `flutter` and only the public umbrella libraries of core workspace packages.
+  - Main flow: Functional algebraic packages (`fp_path`, `fp_signal`, `fp_listenable`) **MUST** use the `fp_` prefix, and architecture suite packages **MUST** use the `dangular_` prefix. Pure-Dart packages (`fp_path`, `fp_signal`, `dangular_state_machine` including its pure-Dart `view_model.dart` sub-library) **MUST NOT** depend on or import `flutter`, `dart:ui`, or `provider`. `fp_path` and `fp_signal` **MUST** declare zero runtime dependencies, and `dangular_state_machine` **MUST** depend only on pure-Dart `fp_signal`. Public `abstract` types **MUST** follow semantic naming: nouns for core role `abstract interface class` contracts (`StateMachine`, `ViewModel`, `StateSource`, `EventSink`, `AppRouter`), `-able` adjectives for cross-cutting capability or ISP facet `abstract interface class` contracts (`StateReadable`, `TransitionReadable`, `NotificationReadable`, `LifecycleManageable`, `ObservableStateMachine`, `PeriodicEventControllable`, `SystemBackHandleable`, `BatchSignalNotifiable`, `CompletableEvent`), and concrete-mechanism nouns for `extends`-based Template Method `abstract class` bases (`CommandStateMachine`, `CommandViewModel`, `Command`, `ViewCommand`).
+  - Alternative flows: Flutter-facing packages **MAY** depend on `flutter` and only the public umbrella or sub-library exports of core workspace packages.
   - Postcondition: Core package test suites execute on the Dart VM without a Flutter test engine.
 
 - <a id="r-uc-ar-dg-002"></a>**R-UC-AR-DG-002** — Preserve acyclic cross-package dependency direction
   - Actor: maintainer or automated boundary check
   - Trigger: adding an import or dependency between workspace packages
   - Preconditions: workspace manifest and source files
-  - Main flow: Package dependencies **MUST** form a directed acyclic graph. No package **MUST** import another workspace package's `src/` internals. `dangular_router` **MUST NOT** depend on or import `dangular_overlay`. `dangular_view_model_flutter` **MUST NOT** depend on `provider`, `dangular_router`, or `dangular_overlay`.
+  - Main flow: Package dependencies **MUST** form a directed acyclic graph. No package **MUST** import another workspace package's `src/` internals. `dangular_router` **MUST NOT** depend on or import `dangular_overlay` or `dangular_view_model`. `dangular_view_model` (Flutter) depends on `dangular_state_machine`, `fp_listenable`, and `flutter`, and **MUST NOT** depend on `provider`, `dangular_router`, or `dangular_overlay`.
   - Alternative flows: Cross-subsystem coordination between router and overlay lives in `dangular_overlay`'s mediator layer using generic router capability contracts.
   - Postcondition: Each layer compiles and tests independently of higher layers.
 
@@ -78,5 +80,5 @@ mandatory code generation, and loose interoperability with sibling repositories
 ## Verification
 
 - <a id="v-l-ar-dg-001"></a>**V-L-AR-DG-001** `[lint]` Given all workspace manifests and source files, when the automated boundary script executes, then zero-dependency, pure-Dart, `provider`-free, no-`src/`-import, and router-free-of-overlay rules all pass. Covers: R-US-AR-DG-001, R-US-AR-DG-002, R-UC-AR-DG-001, R-UC-AR-DG-002, R-UC-AR-DG-003.
-- <a id="v-t-ar-dg-001"></a>**V-T-AR-DG-001** `[test]` Given all pure-Dart core packages (`fp_path`, `dangular_state_machine`, `dangular_view_model`), when their test suites run on the Dart VM, then every suite passes without a Flutter test engine. Covers: R-US-AR-DG-001, R-UC-AR-DG-001.
+- <a id="v-t-ar-dg-001"></a>**V-T-AR-DG-001** `[test]` Given all pure-Dart core packages (`fp_path`, `dangular_state_machine` including its pure-Dart ViewModel tests), when their test suites run on the Dart VM, then every suite passes without a Flutter test engine. Covers: R-US-AR-DG-001, R-UC-AR-DG-001.
 - <a id="v-l-ar-dg-002"></a>**V-L-AR-DG-002** `[lint]` Given all canonical spec topics and workspace Dart code, when `validate_specs.dart --final` and `dart analyze` execute, then both report zero errors and zero warnings. Covers: R-US-AR-DG-002, R-UC-AR-DG-002.

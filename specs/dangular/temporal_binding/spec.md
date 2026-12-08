@@ -13,7 +13,7 @@ tags: [temporal, binding, verification, monitoring, flutter]
 
 `dangular_temporal` and `dangular_temporal_flutter` bind the sibling
 `fp_temporal` / `fp_temporal_flutter` packages to `dangular`'s observer,
-widget scope, and router contracts while keeping the six core `dangular`
+widget scope, and router contracts while keeping the five core `dangular`
 packages free of temporal dependencies. All monitor attachment, recording, and
 widget/router visibility instrumentation execute strictly inside Dart
 `assert(...)` blocks so release AOT builds strip them completely.
@@ -28,9 +28,8 @@ C4 component view within a **Dart or Flutter application isolate**.
 ```mermaid
 flowchart LR
   subgraph core[Core dangular Suite - Zero fp_temporal deps]
-    sm[dangular_state_machine]
-    vm[dangular_view_model]
-    vmf[dangular_view_model_flutter]
+    sm[dangular_state_machine + view_model.dart]
+    vm[dangular_view_model - Flutter]
     rtr[dangular_router]
   end
   subgraph ext[Sibling fp_temporal Suite]
@@ -43,11 +42,10 @@ flowchart LR
   end
   bdt --> dt
   bdt --> sm
-  bdt --> vm
   bdtf --> bdt
   bdtf --> dt
   bdtf --> dtf
-  bdtf --> vmf
+  bdtf --> vm
   bdtf --> rtr
 ```
 

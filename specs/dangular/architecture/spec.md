@@ -11,13 +11,15 @@ tags: [architecture, dart, flutter, boundaries]
 
 ## Overview
 
-`dangular` is a composable six-package Dart and Flutter architecture suite
-consisting of one functional-programming algebraic library (`fp_path`) and five
-OOP/Flutter architecture libraries (`dangular_state_machine`,
-`dangular_view_model`, `dangular_view_model_flutter`, `dangular_router`, and
-`dangular_overlay`). Core packages run purely on the Dart VM with zero external
-runtime dependencies, while Flutter packages layer UI bindings, routing, and
-overlay orchestration strictly on top of core public contracts.
+`dangular` is a composable five-package Dart and Flutter architecture suite
+consisting of one functional-programming algebraic library (`fp_path`) and four
+OOP/Flutter architecture libraries (`dangular_state_machine` with pure-Dart
+`view_model.dart`, `dangular_view_model` for Flutter over `fp_listenable`,
+`dangular_router`, and `dangular_overlay`). Core packages run purely on the Dart
+VM (`fp_path` with zero deps; `dangular_state_machine` depending only on
+pure-Dart `fp_signal`), while Flutter packages layer UI bindings (`fp_listenable`
++ `ViewModelScope`), routing, and overlay orchestration strictly on top of core
+public contracts.
 
 This specification answers [the workspace architecture requirements](requirements.md)
 and records durable structural choices in [the decision log](log.md).
@@ -36,21 +38,26 @@ flowchart LR
     app[Host Composition Root & Screens]
     fpdi[fp_di - optional sibling DI]
     temporal[fp_temporal - optional sibling verification]
+    subgraph signals[Signal / Listenable Core]
+      fpsig[fp_signal - Pure Dart]
+      fplis[fp_listenable - Flutter]
+      fplis --> fpsig
+    end
     subgraph suite[dangular Workspace Packages]
       path[fp_path - Pure Dart]
-      sm[dangular_state_machine - Pure Dart]
-      vm[dangular_view_model - Pure Dart]
-      vmf[dangular_view_model_flutter - Flutter]
+      sm[dangular_state_machine - Pure Dart + view_model.dart]
+      vm[dangular_view_model - Flutter]
       rtr[dangular_router - Flutter]
       ovl[dangular_overlay - Flutter]
     end
-    app --> vmf
+    app --> vm
     app --> rtr
     app --> ovl
     app -.optional wiring.-> fpdi
     app -.optional observer.-> temporal
+    sm --> fpsig
     vm --> sm
-    vmf --> vm
+    vm --> fplis
     rtr --> path
     rtr --> sm
     ovl --> path
@@ -64,25 +71,41 @@ flowchart LR
 | Package | Runtime Dependencies | Flutter | Owning Spec |
 | --- | --- | :---: | --- |
 | `fp_path` | None | No | [path/spec.md](../../path/core/spec.md) |
-| `dangular_state_machine` | None | No | [state_machine/spec.md](../../state_machine/core/spec.md) |
-| `dangular_view_model` | `dangular_state_machine` | No | [view_model/spec.md](../../state_machine/view_model/spec.md) |
-| `dangular_view_model_flutter` | `dangular_view_model`, `flutter` | Yes | [view_model/spec.md](../../state_machine/view_model/spec.md) |
+| `dangular_state_machine` | `fp_signal` | No | [state_machine/spec.md](../../state_machine/core/spec.md) |
+| `dangular_view_model` | `dangular_state_machine`, `fp_listenable`, `flutter` | Yes | [view_model/spec.md](../../state_machine/view_model/spec.md) |
 | `dangular_router` | `fp_path`, `dangular_state_machine`, `flutter` | Yes | [router/spec.md](../../router/core/spec.md) |
 | `dangular_overlay` | `fp_path`, `dangular_state_machine`, `dangular_router`, `flutter` | Yes | [overlay/spec.md](../../router/overlay/spec.md) |
-| `dangular_fp_di` (optional binding) | `dangular_state_machine`, `dangular_view_model`, `fp_di` | No | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
-| `dangular_fp_di_flutter` (optional binding) | `dangular_fp_di`, `dangular_view_model`, `dangular_view_model_flutter`, `dangular_router`, `fp_di`, `fp_di_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
-| `dangular_temporal` (optional binding) | `dangular_state_machine`, `dangular_view_model`, `fp_temporal` | No | [temporal_binding/spec.md](../temporal_binding/spec.md) |
-| `dangular_temporal_flutter` (optional binding) | `dangular_temporal`, `dangular_view_model`, `dangular_view_model_flutter`, `dangular_router`, `fp_path`, `fp_temporal`, `fp_temporal_flutter`, `flutter` | Yes | [temporal_binding/spec.md](../temporal_binding/spec.md) |
+| `dangular_fp_di` (optional binding) | `dangular_state_machine`, `fp_di` | No | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
+| `dangular_fp_di_flutter` (optional binding) | `dangular_fp_di`, `dangular_view_model`, `dangular_router`, `fp_di`, `fp_di_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
+| `dangular_temporal` (optional binding) | `dangular_state_machine`, `fp_temporal` | No | [temporal_binding/spec.md](../temporal_binding/spec.md) |
+| `dangular_temporal_flutter` (optional binding) | `dangular_temporal`, `dangular_view_model`, `dangular_router`, `fp_path`, `fp_temporal`, `fp_temporal_flutter`, `flutter` | Yes | [temporal_binding/spec.md](../temporal_binding/spec.md) |
 
-- Every cross-package import **MUST** target the package's root public library
-  (`package:<pkg>/<pkg>.dart`). Cross-package `src/` imports **MUST NOT** exist.
+- Every cross-package import **MUST** target a package's root public library
+  (`package:<pkg>/<pkg>.dart`) or declared public sub-library
+  (`package:dangular_state_machine/contract.dart`,
+  `package:dangular_state_machine/view_model.dart`,
+  `package:dangular_state_machine/view_model_contract.dart`). Cross-package `src/`
+  imports **MUST NOT** exist.
 - `dangular_router` **MUST NOT** depend on `dangular_overlay` or
   `dangular_view_model`; router state management runs directly on
   `dangular_state_machine`.
-- None of the six core packages **MUST** depend on `provider`, `rxdart`,
+- None of the five core packages **MUST** depend on `provider`, `rxdart`,
   `get_it`, `fp_di`, or `fp_temporal` at runtime.
 - Optional binding packages (`dangular_fp_di*`, `dangular_temporal*`) **MUST**
   remain mutually isolated and free of `provider`.
+
+### Abstract Type Naming & Contract Composition
+
+Workspace packages keep **one concrete engine per layer** (`CommandStateMachine`,
+`CommandViewModel`, `StateEmitter`) and compose narrow, zero-cost ISP
+blueprint interfaces via `implements` rather than duplicating parallel concrete
+hierarchies.
+
+| Declaration Role | Dart Construct | Naming Rule | Canonical Examples |
+| --- | --- | --- | --- |
+| Core entity / role contract (`implements`) | `abstract interface class` | Noun (no `-able`) | `StateMachine`, `ViewModel`, `StateSource`, `SeededStateSource`, `EventSink`, `CommandContext`, `CancelToken`, `StateMachineObserver`, `AppRouter`, `OverlayNavigator`, `ShadowStateAccess`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter` |
+| Cross-cutting capability / ISP facet (`implements`) | `abstract interface class` | `-able` adjective | `StateReadable`, `TransitionReadable`, `NotificationReadable`, `LifecycleManageable`, `ObservableStateMachine`, `PeriodicEventControllable`, `SystemBackHandleable`, `BatchSignalNotifiable`, `SignalValueListenable`, `BatchValueNotifiable`, `CompletableEvent`, `DelegateableEvent` |
+| Template Method base (`extends`) | `abstract class` | Mechanism prefix + noun | `CommandStateMachine`, `CommandViewModel`, `Command`, `ViewCommand`, `AppRoute`, `OverlayRoute` |
 
 ## Runtime Behavior
 
@@ -117,7 +140,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-l-ar-dg-001"></a>V-L-AR-DG-001 — `[lint]` Workspace dependency and import boundaries
 
 - **Layer:** static-analysis
-- **Target:** all six workspace `pubspec.yaml` manifests and `lib/`/`test/` imports
+- **Target:** all core and binding workspace `pubspec.yaml` manifests and `lib/`/`test/` imports
 - **Files:** `agents/scripts/check_boundaries.dart`
 - **Fakes / Fixtures:** none
 - **Pass:** `dart run agents/scripts/check_boundaries.dart` exits 0 with zero boundary violations.
@@ -126,8 +149,8 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-ar-dg-001"></a>V-T-AR-DG-001 — `[test]` Pure-Dart VM execution of core suites
 
 - **Layer:** unit (Dart VM)
-- **Target:** `fp_path`, `dangular_state_machine`, `dangular_view_model`
-- **Files:** `packages/fp_path/test/`, `packages/dangular_state_machine/test/`, `packages/dangular_view_model/test/`
+- **Target:** `fp_path`, `dangular_state_machine` (including its pure-Dart ViewModel tests)
+- **Files:** `packages/fp_path/test/`, `packages/dangular_state_machine/test/`
 - **Fakes / Fixtures:** pure-Dart test doubles
 - **Pass:** `dart run agents/scripts/test_core.dart` passes every test suite on the Dart VM without a Flutter test engine.
 - **Evidence:** present
@@ -143,9 +166,11 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 ## Risks & Trade-offs
 
-- **Six packages instead of one umbrella package:** Adds manifest and export
-  maintenance overhead, but guarantees that non-UI Dart consumers never pull
-  Flutter and that router/overlay decoupling stays compiler-enforced.
+- **Five core packages (`dangular_view_model` folded into two layers):**
+  Retaining pure-Dart `view_model.dart` inside `dangular_state_machine` over
+  `fp_signal` while making `dangular_view_model` the Flutter adapter over
+  `fp_listenable` retires the tiny `dangular_view_model_flutter` package and
+  eliminates duplicate reactive schedulers across the workspace.
 - **Zero `rxdart` and `provider` dependencies:** Requires owning a small set of
   async event transformers and an `InheritedWidget` scope, but eliminates
   third-party version conflicts and keeps the suite lightweight.

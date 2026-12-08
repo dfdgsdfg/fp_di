@@ -32,3 +32,16 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Sibling repositories (`fp_di` and `fp_temporal`) remain standalone, but applications combining them with `dangular` need reusable cancellation, lifecycle, widget-scope, and observer adapters.
 - Decision: Add four optional binding packages (`dangular_fp_di`, `dangular_fp_di_flutter`, `dangular_temporal`, `dangular_temporal_flutter`) strictly above the six core packages, with mutual isolation between `fp_di` and `fp_temporal` bindings and workspace `dependency_overrides` for local sibling resolution.
 - Consequences: The six core packages retain zero dependency on `fp_di` or `fp_temporal`, while consumers get tested first-class bindings without re-implementing integration glue.
+
+## [2026-12-07] decision | Integrate fp_signal/fp_listenable and consolidate ViewModel into dangular_state_machine and Flutter dangular_view_model
+
+- Context: Having `dangular_state_machine` maintain its own `StateCell` and `dangular_view_model_flutter` maintain `Expando` `watchVm`/`selectVm` bindings duplicated the reactive engine already built in `fp_signal` and `fp_listenable`. Meanwhile, pure-Dart `dangular_view_model` (3 files) and `dangular_view_model_flutter` (2 files) were overly fragmented.
+- Decision: Depend `dangular_state_machine` on pure-Dart `fp_signal` and host the pure-Dart ViewModel sub-library (`lib/view_model.dart`), promote `dangular_view_model` to the Flutter package depending on `dangular_state_machine` and `fp_listenable`, retire `dangular_view_model_flutter`, and simplify `dangular_fp_di*` and `dangular_temporal*` dependencies accordingly.
+- Consequences: Reactive semantics unify on `fp_signal` / `fp_listenable` across `StateMachine`, `ViewModel`, `Router`, and `Overlay`; pure-Dart VM tests continue running on the Dart VM via `dangular_state_machine/view_model.dart`; `dangular_view_model_flutter` package overhead is eliminated.
+- Supersedes: The six-package `dangular_view_model_flutter` split in `Keep fp_temporal in its own repository and focus dangular on the core architecture suite` (`2026-12-06`).
+
+## [2026-12-08] decision | Standardize semantic abstract naming and compose single concrete engines over ISP contract facets
+
+- Context: Collapsing parallel concrete ViewModel and state-machine implementations (`Inlineable`, `Transformable`, `Pullable`) risked losing the compile-time architectural blueprint encoded in narrow interfaces, while legacy `-able` suffixes clashed inconsistently with noun-named `abstract interface class` contracts across `fp_*` and `dangular_*`.
+- Decision: Standardize semantic `abstract` naming across the workspace (nouns for core role contracts, `-able` adjectives for cross-cutting capability and ISP facets, mechanism-prefixed nouns for `extends` Template Method bases), compose single concrete engines (`CommandStateMachine`, `CommandViewModel`, `StateEmitter`) over narrow ISP blueprint interfaces, and keep library generics unconstrained while allowing host applications to impose domain marker bounds in host subclasses.
+- Consequences: Implementation and test maintenance remain unified in one engine per layer, collaborators and fakes can depend on minimal capability facets at zero runtime cost, and naming stays unambiguous across pure-Dart and Flutter packages.

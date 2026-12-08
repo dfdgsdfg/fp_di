@@ -27,8 +27,8 @@ preserve core suite isolation.
 
 ## Scope
 
-- Pure-Dart `dangular_fp_di` package depending only on `fp_di`,
-  `dangular_state_machine`, and `dangular_view_model`:
+- Pure-Dart `dangular_fp_di` package depending only on `fp_di` and
+  `dangular_state_machine` (including its `view_model.dart` sub-library):
   - Cooperative cancellation bridge converting `fp_di.CancellationToken` into
     `dangular_state_machine.CancelToken`, plus a `Dependency<CancelToken>` helper.
   - Lifecycle-managed `Dependency` and `Component` helpers for `StateMachine`
@@ -37,8 +37,8 @@ preserve core suite isolation.
   - Reactive `StateSource` adapter exposing an `fp_di.Scope` key lookup as a
     `dangular_state_machine.StateSource` with clean listener detach.
 - Flutter `dangular_fp_di_flutter` package depending on `dangular_fp_di`,
-  `fp_di`, `fp_di_flutter`, `dangular_view_model`, `dangular_view_model_flutter`,
-  `dangular_router`, and `flutter`:
+  `fp_di`, `fp_di_flutter`, `dangular_view_model`, `dangular_router`, and
+  `flutter`:
   - `DiViewModelScope<VM>` widget bridging `ScopeProvider` to `ViewModelScope`
     for both ancestor-owned (`fp_di` scope) and widget-owned child `Scope`
     lifecycles, with loading/fallback handling while nodes are not active.
@@ -49,7 +49,7 @@ preserve core suite isolation.
 
 ## Out of Scope
 
-- Adding `fp_di` dependencies to any of the six core `dangular` packages.
+- Adding `fp_di` dependencies to any of the five core `dangular` packages.
 - Adding `fp_temporal` or `provider` dependencies to `dangular_fp_di` or
   `dangular_fp_di_flutter`.
 - Re-implementing `fp_di` scheduling, reconciliation, or `ScopeProvider`
@@ -58,7 +58,7 @@ preserve core suite isolation.
 ## User Stories
 
 - <a id="r-us-bd-fpdi-001"></a>**R-US-BD-FPDI-001** — As a Dart engineer using `fp_di`, I want `StateMachine` and `ViewModel` components to bind automatically to `fp_di` activation cancellation, `init()`, and reverse-order `dispose()`, so that in-flight commands cancel cooperatively and resources never leak on rollback or teardown.
-- <a id="r-us-bd-fpdi-002"></a>**R-US-BD-FPDI-002** — As a Flutter engineer using `fp_di_flutter`, I want `DiViewModelScope` to resolve a `ViewModel` from `ScopeProvider` (or a widget-local child `Scope`) and expose it to `watchVm`/`selectVm` without double-disposal, so that screens compose DI and partial rebuilds cleanly.
+- <a id="r-us-bd-fpdi-002"></a>**R-US-BD-FPDI-002** — As a Flutter engineer using `fp_di_flutter`, I want `DiViewModelScope` to resolve a `ViewModel` from `ScopeProvider` (or a widget-local child `Scope`) and expose it to descendants using `vmOf`/`readVm` and `fp_listenable` (`ValueListenableBuilder`/`ValueListenableSelector`) without double-disposal, so that screens compose DI and partial rebuilds cleanly.
 - <a id="r-us-bd-fpdi-003"></a>**R-US-BD-FPDI-003** — As an application architect, I want a session teardown helper that detaches `SessionRouterProxy` and switches `ScopeProvider`'s `ValueNotifier<Scope>` before calling `sessionScope.dispose()`, so that logout never triggers `DisposedScopeError` or stray post-logout navigation.
 
 ## Use Cases
@@ -91,9 +91,9 @@ preserve core suite isolation.
   - Actor: Flutter screen or feature subtree
   - Trigger: mounting `DiViewModelScope` or `DiViewModelScope.childScope`
   - Preconditions: `ScopeProvider` mounted above the widget
-  - Main flow: `DiViewModelScope<VM>` **MUST** watch the requested `DiKey<VM>` in `ScopeProvider`, render `placeholderBuilder` (or `SizedBox.shrink()`) while the node is inactive/pending, publish the active `VM` through `ViewModelScope.value` so descendants use `watchVm`/`selectVm`/`readVm` without `ViewModelScope` disposing the `fp_di`-owned `VM`, and rebind automatically if `fp_di` reactivates or replaces the `VM`. `DiViewModelScope.childScope` **MUST** create a child `Scope` from the ancestor scope, initialize it on mount, publish it via `ScopeProvider.fixed` and `ViewModelScope.value`, render `errorBuilder` on initialization failure, and dispose the child `Scope` on unmount.
+  - Main flow: `DiViewModelScope<VM>` **MUST** observe the requested `DiKey<VM>` in `ScopeProvider`, render `placeholderBuilder` (or `SizedBox.shrink()`) while the node is inactive/pending, publish the active `VM` through `ViewModelScope.value` so descendants read via `vmOf`/`readVm` and observe via `fp_listenable` (`ValueListenableBuilder` / `ValueListenableSelector`) without `ViewModelScope` disposing the `fp_di`-owned `VM`, and rebind automatically if `fp_di` reactivates or replaces the `VM`. `DiViewModelScope.childScope` **MUST** create a child `Scope` from the ancestor scope, initialize it on mount, publish it via `ScopeProvider.fixed` and `ViewModelScope.value`, render `errorBuilder` on initialization failure, and dispose the child `Scope` on unmount.
   - Alternative flows: If `DiViewModelScope.childScope` unmounts while child `Scope.initialize()` is still in flight, it **MUST** dispose the child `Scope` cleanly without throwing or calling `setState` after unmount.
-  - Postcondition: `fp_di` owns DI lifecycle while `dangular_view_model_flutter` owns fine-grained UI rebuilds.
+  - Postcondition: `fp_di` owns DI lifecycle while `dangular_view_model` and `fp_listenable` own fine-grained UI rebuilds.
 
 - <a id="r-uc-bd-fpdi-005"></a>**R-UC-BD-FPDI-005** — Swap and tear down session `Scope` and `SessionRouterProxy` in safe order
   - Actor: application session controller
@@ -108,6 +108,6 @@ preserve core suite isolation.
 - <a id="v-t-bd-fpdi-001"></a>**V-T-BD-FPDI-001** `[test]` Given `dangularCancelToken()` and `cancelTokenFromFpDi` on the Dart VM, when an `fp_di` `CancellationController` or `Scope.dispose()` cancels an activation, then the bridged `CancelToken` cancels immediately, notifies listeners once, and cancels active `StateMachine` commands cooperatively. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-001.
 - <a id="v-t-bd-fpdi-002"></a>**V-T-BD-FPDI-002** `[test]` Given `StateMachine` and `ViewModel` components built via `withStateMachineLifecycle` / `stateMachineComponent` in an `fp_di.Scope`, when the scope initializes, rolls back on `init()` failure, and disposes, then `init()` runs before publication, failed `init()` disposes the machine before rollback completes, and normal disposal runs in reverse dependency order. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-002.
 - <a id="v-t-bd-fpdi-003"></a>**V-T-BD-FPDI-003** `[test]` Given `ScopeKeyStateSource<T>` observing an `fp_di.Scope`, when a key activates, reactivates with a new value, withdraws, or the scope disposes, then subscribers receive exact transitions without throwing `DisposedScopeError` and listener cleanup works on `close()`. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-003.
-- <a id="v-t-bd-fpdi-004"></a>**V-T-BD-FPDI-004** `[test]` Given `DiViewModelScope` and `DiViewModelScope.childScope` in `testWidgets`, when an ancestor `fp_di` node activates, rebinds, or unmounts and when a child scope initializes, fails, or unmounts mid-flight, then `watchVm`/`selectVm` rebuild accurately, ancestor-owned VMs are never disposed by `ViewModelScope`, and child scopes dispose cleanly on unmount. Covers: R-US-BD-FPDI-002, R-UC-BD-FPDI-004.
+- <a id="v-t-bd-fpdi-004"></a>**V-T-BD-FPDI-004** `[test]` Given `DiViewModelScope` and `DiViewModelScope.childScope` in `testWidgets`, when an ancestor `fp_di` node activates, rebinds, or unmounts and when a child scope initializes, fails, or unmounts mid-flight, then `vmOf` + `fp_listenable` builders rebuild accurately, ancestor-owned VMs are never disposed by `ViewModelScope`, and child scopes dispose cleanly on unmount. Covers: R-US-BD-FPDI-002, R-UC-BD-FPDI-004.
 - <a id="v-t-bd-fpdi-005"></a>**V-T-BD-FPDI-005** `[test]` Given `FpDiSessionRouterController` wired to `ScopeProvider.listenable` and `RouterStateMachine`, when opening and closing a session scope, then `SessionRouterProxy` detaches and `scopeListenable.value` switches back to the app scope strictly before `sessionScope.dispose()` executes, preventing `DisposedScopeError` and post-logout route mutations. Covers: R-US-BD-FPDI-003, R-UC-BD-FPDI-005.
 - <a id="v-l-bd-fpdi-001"></a>**V-L-BD-FPDI-001** `[lint]` Given `packages/dangular_fp_di` and `packages/dangular_fp_di_flutter`, when boundary checks and `dart analyze` run, then `dangular_fp_di` has no Flutter dependency, neither package imports `provider`, `fp_temporal`, or cross-package `src/`, core packages remain free of `fp_di`, and analysis reports zero issues. Covers: R-US-BD-FPDI-001, R-US-BD-FPDI-002, R-US-BD-FPDI-003.

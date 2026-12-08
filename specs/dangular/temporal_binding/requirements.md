@@ -30,8 +30,8 @@ isolation.
 
 ## Scope
 
-- Pure-Dart `dangular_temporal` package depending only on `fp_temporal`,
-  `dangular_state_machine`, and `dangular_view_model`:
+- Pure-Dart `dangular_temporal` package depending only on `fp_temporal` and
+  `dangular_state_machine` (including its `view_model.dart` sub-library):
   - `TemporalStateMachineObserver<S, E, ExtE, ExtN>` bridging
     `StateMachineObserver` lifecycle, events, state changes, domain errors, and
     disposal into `TemporalRegistry` / `TemporalMonitor` inside `assert(...)`.
@@ -45,8 +45,8 @@ isolation.
     never recurse into `onFailure` and never disappear silently behind
     `CommandStateMachine` observer error isolation.
 - Flutter `dangular_temporal_flutter` package depending on `dangular_temporal`,
-  `fp_temporal`, `fp_temporal_flutter`, `dangular_view_model`,
-  `dangular_view_model_flutter`, `dangular_router`, `fp_path`, and `flutter`:
+  `fp_temporal`, `fp_temporal_flutter`, `dangular_view_model`, `dangular_router`,
+  `fp_path`, and `flutter`:
   - `TemporalViewModelScope` combining `ViewModelScope` (owned and `.value`),
     `TemporalViewModelObserver`, and `TemporalWidgetScope` inside `assert(...)`
     blocks (pass-through zero-cost in release builds).
@@ -56,8 +56,7 @@ isolation.
 
 ## Out of Scope
 
-- Adding `fp_temporal` dependencies to any of the six core `dangular`
-  packages.
+- Adding `fp_temporal` dependencies to any of the five core `dangular` packages.
 - Adding `fp_di` or `provider` dependencies to `dangular_temporal` or
   `dangular_temporal_flutter`.
 - Re-implementing temporal formulas, past-time evaluators, PBT shrinkers, or

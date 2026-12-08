@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "State Machine Core — Spec"
-description: "Pure-Dart OOP architecture of dangular_state_machine: contracts, StateCell, command policies, cooperative cancellation, scheduling, and mixins."
+description: "Pure-Dart OOP architecture of dangular_state_machine over fp_signal: contracts, fp_signal-backed StateEmitter with replay streams and StateDerived cache, command policies, cooperative cancellation, mixins, and view_model.dart."
 tags: [state-machine, command, concurrency, cancellation]
 ---
 
@@ -11,12 +11,14 @@ tags: [state-machine, command, concurrency, cancellation]
 
 ## Overview
 
-`dangular_state_machine` is a zero-dependency pure-Dart OOP state machine
-engine. It exposes minimal consumer contracts (`abstract interface class`) for
-faking and encapsulation, a single Template Method base implementation
+`dangular_state_machine` is a pure-Dart OOP state machine engine built on
+`fp_signal`. It exposes minimal consumer contracts (`abstract interface class`)
+for faking and encapsulation, a single Template Method base implementation
 (`abstract class CommandStateMachine<S, E>`) unifying synchronous and
-policy-driven commands over one `StateCell<S>`, hierarchical `CancelToken`
-propagation, machine-wide `scheduleEvent`, and composable `mixin` capabilities.
+policy-driven commands over an `fp_signal`-backed `StateEmitter<S>` (with batched
+commits, lazy async-replay streams, and `StateDerived<S, R>` caching),
+hierarchical `CancelToken` propagation, machine-wide `scheduleEvent`, composable
+`mixin` capabilities, and the pure-Dart `lib/view_model.dart` specialization.
 
 This design fulfills [the state machine requirements](requirements.md) and
 records durable decisions in [the decision log](log.md).
@@ -24,24 +26,28 @@ records durable decisions in [the decision log](log.md).
 ## Context & Boundaries
 
 C4 component view within a **Dart isolate** (`packages/dangular_state_machine/`).
-The core depends only on the Dart SDK (`dart:async`, `dart:collection`).
+The core depends only on the Dart SDK and pure-Dart `fp_signal`.
 
 ```mermaid
 flowchart LR
-  subgraph core[dangular_state_machine - Pure Dart, 0 Runtime Deps]
-    contracts[Public Contracts: StateSource, EventSink, StateMachine, Command, Observer]
-    cell[StateCell - Sync Read + Listener + Stream View]
+  fpsig[fp_signal - Pure Dart]
+  subgraph core[dangular_state_machine - Pure Dart]
+    contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObservableStateMachine, StateMachine, Mixin Contracts, Observer]
+    cell[StateEmitter / SeededStateEmitter - Signal + Derived Cache + Lazy Replay Stream]
     cancel[CancelToken & CancelTokenController]
     runner[CommandRunner & Pure-Dart EventPolicy Transformers]
     base[CommandStateMachine - Template Method Lifecycle & Disposers]
     mixins[Capability Mixins: ShadowState, ExternalChannel, PeriodicEvent]
+    vmSub[lib/view_model.dart - Pure-Dart ViewModel, TransitionStatus, FakeViewModel]
     contracts --> base
     cell --> base
     cancel --> runner
     runner --> base
     mixins --> base
+    base --> vmSub
   end
-  caller[ViewModel, Router, Overlay, or Pure Dart Domain] -->|extends or implements| core
+  cell --> fpsig
+  caller[Router, Overlay, or Flutter Adapter] -->|imports umbrella or sub-library| core
 ```
 
 ## Building Blocks
@@ -53,24 +59,32 @@ flowchart LR
   - `S? get valueOrNull;`
   - `S get value;` (throws `StateError` if `!hasValue`)
   - `bool get hasValue;`
-  - `Stream<S> get stream;` (broadcast stream emitting subsequent values)
+  - `Signal<S?> get signal;` (`fp_signal` non-throwing synchronous source)
+  - `Stream<S> get stream;` (lazy broadcast stream replaying current value when `hasValue == true`)
+  - `Signal<R> derived<R>(StateDerived<S?, R> token);`
   - `VoidCallback listen(void Function(S state) listener);` (returns unsubscribe handle)
+- `abstract interface class SeededStateSource<S> implements StateSource<S>`:
+  - `@override Signal<S> get signal;` (non-null synchronous source for seeded machines such as `TransitionStatus`, `RouterState`, and `OverlayNavigatorState`)
+  - `Signal<R> derivedSeeded<R>(StateDerived<S, R> token);`
+- `abstract interface class StateReadable<S>`:
+  - `StateSource<S> get state;`
 - `abstract interface class EventSink<E>`:
   - `void add(E event);`
   - `Future<void> addCompletable(E event);`
-- `abstract interface class StateMachine<S, E> implements EventSink<E>`:
-  - `StateSource<S> get state;`
+- `abstract interface class LifecycleManageable`:
   - `bool get isInitialized;`
   - `bool get isDisposing;`
   - `bool get isDisposed;`
   - `FutureOr<void> init();`
   - `FutureOr<void> dispose();`
+- `abstract interface class ObservableStateMachine`:
   - `void registerObserver(StateMachineObserver observer);`
   - `void unregisterObserver(StateMachineObserver observer);`
+- `abstract interface class StateMachine<S, E> implements StateReadable<S>, EventSink<E>, LifecycleManageable, ObservableStateMachine {}` (pure ISP facet composition with zero duplicated members and unconstrained `<S, E>` generics)
 - `abstract interface class StateMachineObserver`:
   - `void onCreate(StateMachine<dynamic, dynamic> sm) {}`
   - `void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}`
-  - `void onChange(StateMachine<dynamic, dynamic> sm, Object? previous, Object next) {}`
+  - `void onChange(StateMachine<dynamic, dynamic> sm, Object? previous, Object? next) {}`
   - `void onError(StateMachine<dynamic, dynamic> sm, Object error, StackTrace stackTrace) {}`
   - `void onDispose(StateMachine<dynamic, dynamic> sm) {}`
 
@@ -87,17 +101,51 @@ flowchart LR
     reentrant checks observe `isCancelled == true`, snapshots listener list).
   - `void dispose();`
 
-### 3. Unified State Storage (`lib/src/state/`)
+### 3. Unified State Storage over `fp_signal` (`lib/src/state/`)
 
-- `abstract interface class MutableStateSource<S> implements StateSource<S>`
-- `final class StateCell<S> implements MutableStateSource<S>`:
-  - Holds optional initial state, synchronous `value`/`valueOrNull`/`hasValue`,
-    O(1) listener registration/removal (safe against mutation during notify),
-    and a lazy broadcast `StreamController<S>` created only when `.stream` is
-    read.
-  - `void emit(S nextState)` — no-op after `close()`.
-  - Replaces the legacy split between `BehaviorSubject` (`Inlineable`/`Transformable`)
-    and `ValueNotifier` (`Pullable`) with a single zero-dependency primitive.
+- `abstract interface class MutableStateSource<S> implements StateSource<S>`:
+  - `void emit(S nextState);`
+  - `void close();`
+  - `void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement);`
+- `abstract interface class MutableSeededStateSource<S> implements MutableStateSource<S>, SeededStateSource<S>`:
+  - `void overrideDerivedSeeded<R>(StateDerived<S, R> token, Signal<R> replacement);`
+- `final class StateDerivedOverride<S, R>`: pairs a `StateDerived<S, R> token` with a `Signal<R> replacement`.
+- `final class StateDerived<S, R>`: pure, stateless derivation recipe keyed on
+  a source signal (`const StateDerived(this._build)`, `Signal<R> build(Signal<S> source)`,
+  `StateDerivedOverride<S, R> overrideWith(Signal<R> replacement)`). Tokens **MUST**
+  be `static` or top-level `final`/`const` declarations rather than per-build closures.
+- `final class StateEmitter<S> implements MutableStateSource<S>` (same library as `SeededStateEmitter<S>`):
+  - Composes a private `MutableSignal`-derived backing signal participating natively in `SignalBatch`
+    (`commitBatch`, `notifyBatchListeners`, `discardStaged`), and exposes `_backing.readOnly`
+    via `Signal<S?> get signal` so `StateSource<S>.value` (`throws StateError` when `!hasValue`)
+    never collides with non-throwing `Signal<S?>.value`.
+  - Exposes synchronous `value`/`valueOrNull`/`hasValue`, `Signal<S?> get signal`,
+    and callback `listen(void Function(S state) listener)` (wrapping committed
+    emission notifications for active state values).
+  - Exposes a lazy broadcast `Stream<S>` (`Stream<S>.multi`) allocated only on first `.stream` read:
+    when already closed, yields an empty done stream; when open and `hasValue == true`,
+    replays the latest committed state asynchronously once per subscriber before
+    subsequent committed emissions while honoring synchronous `pause`/`cancel`.
+  - Owns a nullable lazy `_derivedCache` (`null` until first `derived()` or
+    `overrideDerived()` call) and per-token read tracking (`_resolvedDerived`),
+    accepts `overrides` in the constructor, allows `overrideDerived(token, value)`
+    before that token's first `derived(token)` read (even if a constructor override
+    exists), asserts in debug mode (and no-ops in release mode) on late override,
+    refuses repopulating cache after `close()`, and clears caches on `close()`.
+  - `void emit(S nextState)` — stages `nextState` and schedules a flush via
+    `SignalBatch.schedule`; Phase 1a (`commitBatch`) commits `hasValue`/`value` and
+    notifies `signal` / derived nodes when the value changed or `hasValue`
+    transitioned `false -> true` (so unseeded `StateEmitter<int?>()` receiving its
+    first `emit(null)` still commits and notifies), while Phase 1b delivers
+    committed emits to `.stream` subscribers (zero equal-value drops) and
+    direct `listen` callbacks. If `SignalBatch.run` rejects an async callback and
+    invokes `discardStaged()`, staged writes roll back cleanly without leaking to
+    `.stream` or `hasValue`. No-op after `close()`.
+- `final class SeededStateEmitter<S> extends StateEmitter<S> implements MutableSeededStateSource<S>`:
+  - Requires non-null `initialState`, composes a non-null `MutableSignal<S>` backing,
+    guarantees non-null `Signal<S> get signal`, supports `derivedSeeded` /
+    `overrideDerivedSeeded`, and backs `TransitionStatus`, `RouterState`, and
+    `OverlayNavigatorState`.
 
 ### 4. Commands, Context & Pure-Dart Concurrency Policies (`lib/src/command/`)
 
@@ -126,44 +174,76 @@ flowchart LR
   - `T? capability<T extends Object>();` (typed lookup for host mixins such as
     shadow state or external channel without exploding command generics)
 - `abstract class Command<S, E>`:
-  - `Type get eventType;`
+  - `Type get eventType => E;` (defaults to reified `E`).
+  - `bool matches(Object? event) => event is E;` (enables subtype matching while preserving reified `E` inside heterogeneous `List<Command<dynamic, dynamic>>`).
   - `EventPolicy get policy => const EventPolicy.inline();`
-  - `FutureOr<void> execute(CommandContext<S, E> context);`
-  - Optional aspect hooks: `FutureOr<void> before(...)`, `after(...)`,
-    `afterSuccess(...)`, `afterFailure(...)`.
+  - `CommandContext<S, E> bindContext(CommandContext<dynamic, dynamic> context)`: adapts `event`, `currentState`, `currentStateOrNull`, and `CommandEmitter<S>` (forwarding emissions through the host emitter with runtime state type soundness); subclasses **MAY** override `bindContext` to construct a custom `CommandContext<S, E>` subtype (such as `ViewCommandContext` or host `AppCommandContext`) once per run.
+  - `FutureOr<void> execute(covariant CommandContext<S, E> context);`
+  - Optional aspect hooks taking `covariant CommandContext<S, E> context`: `FutureOr<void> before(...)`, `after(...)`, `afterSuccess(...)`, `afterFailure(...)`. All five hooks receive the exact context instance returned by `bindContext`.
+- `abstract interface class DelegateableEvent<E>`:
+  - `E get event;`
 - `abstract interface class CompletableEvent`:
   - `Completer<void> get completer;`
   - `mixin CompletableEventMixin implements CompletableEvent`
 
 ### 5. Template Method `CommandStateMachine<S, E>` (`lib/src/machine/`)
 
-- Constructor is pure (assigns fields, binds optional `parentCancelToken`,
-  attaches initial `observers`, optionally seeds `initialState`, notifies
-  `onCreate`; **never** runs `init()`).
-- `List<Command<S, dynamic>> get commands => const [];`
-- `List<Command<S, dynamic>> get delegatedCommands => const [];`
+- `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObservableStateMachine`) with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses (Option A).
+- Constructor is pure (assigns `initialState`, optional `parentCancelToken`,
+  optional `MutableStateSource<S>? stateEmitter`, optional
+  `List<StateDerivedOverride<S?, Object?>> derivedOverrides = const []`,
+  attaches initial `observers`, notifies `onCreate`; **never** runs `init()`).
+- Protected `void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement)`
+  forwards to the underlying `MutableStateSource<S>` for `onInit()` overrides.
+- `List<Command<S, dynamic>> get commands => const [];` (typed strictly to `S`)
+- `List<Command<dynamic, dynamic>> get delegatedCommands => const [];` (accepts supertype-state reusable commands `Command<SBase, EBase>`)
+- `@protected Object? unwrapEvent(E event)`: default unwraps `DelegateableEvent` (returning `event.event`); deterministic runner lookup resolves in three stages: (1) exact `scheduled.runtimeType` fast-path, (2) unwrapped `DelegateableEvent` exact `runtimeType`, and (3) registration-order `command.matches(candidate)` inheritance fallback (`commands` before `delegatedCommands`). `_Settlement` completes both outer and unwrapped `CompletableEvent` completers.
+- `T? capability<T extends Object>()`: checks exact key `_capabilities[T]` first (preserving explicit adapter overrides) and falls back to the first registered capability satisfying `value is T` (supporting covariant capabilities such as `ViewChannels<BaseN>` or base host capabilities).
 - `FutureOr<void> init()` is non-overridable lifecycle orchestration (registers
   commands once, checks duplicate `eventType`, invokes `@protected onInit()`).
 - `FutureOr<void> dispose()` is non-overridable lifecycle orchestration
   (guards idempotently via `isDisposing`/`isDisposed`, cancels machine
   `CancelTokenController`, invokes registered disposers in LIFO order, invokes
-  `@protected onDispose()`, closes `StateCell`, notifies `onDispose`).
+  `@protected onDispose()`, closes `StateEmitter`, notifies `onDispose`).
+- `registerObserver` ignores calls when `isDisposing || isDisposed`, and
+  `command.bindContext(source)` runs once before `before(...)` inside the
+  lifecycle error/cleanup boundary so synchronous exceptions cannot leave
+  `_active` stuck and all five hooks (`before`, `execute`, `afterSuccess`,
+  `afterFailure`, `after`) receive the identical bound context instance.
 - `@protected void registerDisposer(FutureOr<void> Function() disposer)` —
   guarantees mixin cleanup without requiring `super.dispose()`.
 - `@protected FutureOr<void> scheduleEvent(E event, FutureOr<void> Function(E scheduled) run, {required bool shouldComplete})` —
   default invokes `run(event)` directly; subclasses such as routers override
   this hook to enforce cross-event queues.
+- Pure-Dart ViewModel specialization lives in `lib/view_model.dart` and
+  `lib/view_model_contract.dart` (documented
+  in [the view model spec](../view_model/spec.md)) while keeping
+  `dangular_state_machine.dart` free of UI transition or notification channels.
 
-### 6. Capability Mixins (`lib/src/mixins/`)
+### 6. Capability Mixins & Contracts (`lib/src/mixins/`)
 
-- `mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E>`: holds
+- Public mixin contracts in `lib/src/mixins/contract.dart` (exported via `lib/contract.dart`):
+  - `abstract interface class ShadowStateAccess<U>`:
+    - `U get shadowState;`
+    - `set shadowState(U value);`
+  - `abstract interface class ExternalEventSink<EE>`:
+    - `void onExternalEvent(EE event);`
+  - `abstract interface class ExternalNotificationSource<EN>`:
+    - `Stream<EN> get externalNotifications;`
+  - `abstract interface class ExternalNotificationEmitter<EN>`:
+    - `void emitExternalNotification(EN notification);`
+  - `abstract interface class PeriodicEventControllable`:
+    - `Duration get periodicInterval;`
+    - `void startPeriodicEvent([Duration? interval]);`
+    - `void stopPeriodicEvent();`
+- `mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E> implements ShadowStateAccess<U>`: holds
   mutable shadow state `U` invisible to `state` listeners, exposed to commands
   via `context.capability<ShadowStateAccess<U>>()`.
-- `mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>`:
+- `mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E> implements ExternalEventSink<EE>, ExternalNotificationSource<EN>, ExternalNotificationEmitter<EN>`:
   provides `Stream<EN> get externalNotifications`,
   `void onExternalEvent(EE event)`, and `context.capability<ExternalNotificationEmitter<EN>>()`,
   auto-closing via `registerDisposer`.
-- `mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>`: drives
+- `mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E> implements PeriodicEventControllable`: drives
   `startPeriodicEvent()` / `stopPeriodicEvent()` using `Timer.periodic` and a
   fresh `E periodicEvent()` factory, short-circuiting on `isDisposing || isDisposed`
   and auto-cancelling via `registerDisposer`.
@@ -178,7 +258,7 @@ sequenceDiagram
   participant SM as CommandStateMachine
   participant Policy as EventPolicy Runner
   participant Cmd as Command
-  participant Cell as StateCell
+  participant Emitter as StateEmitter
 
   Caller->>SM: add(event) / addCompletable(event)
   SM->>SM: scheduleEvent(event, run)
@@ -189,10 +269,10 @@ sequenceDiagram
   Policy->>Cmd: execute(CommandContext(childCancelToken))
   alt parentCancelToken cancels or SM.dispose()
     SM->>Policy: machineCancel.cancel() -> childCancelToken.cancel()
-    Cmd->>Cell: emit(staleState) -> no-op (emit.isDone == true)
+    Cmd->>Emitter: emit(staleState) -> no-op (emit.isDone == true)
   else normal completion
-    Cmd->>Cell: emit(nextState)
-    Cell-->>Caller: notify listeners & observers
+    Cmd->>Emitter: emit(nextState)
+    Emitter-->>Caller: notify listeners & observers
   end
   Policy-->>Caller: settle CompletableEvent
 ```
@@ -204,19 +284,19 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-sm-core-001"></a>V-T-SM-CORE-001 — `[test]` Pure construction, idempotent lifecycle, and disposer registration
 
 - **Layer:** unit (Dart VM)
-- **Target:** `CommandStateMachine`, `MutableStateSource`, `StateCell`
+- **Target:** `CommandStateMachine`, `StateMachine`, `StateReadable`, `EventSink`, `LifecycleManageable`, `ObservableStateMachine`, `MutableStateSource`, `StateEmitter`
 - **Files:** `packages/dangular_state_machine/test/lifecycle_test.dart`
 - **Fakes / Fixtures:** pure-Dart test state machine subclasses
-- **Pass:** constructor never runs `onInit`; duplicate `init()`/`dispose()` are idempotent; duplicate `eventType` throws `StateError`; registered disposers run in LIFO order even when subclass omits `super`.
+- **Pass:** constructor never runs `onInit`; duplicate `init()`/`dispose()` are idempotent; duplicate `eventType` throws `StateError`; narrow facets (`StateReadable`, `EventSink`, `LifecycleManageable`, `ObservableStateMachine`) substitute seamlessly; registered disposers run in LIFO order even when subclass omits `super`.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-002"></a>V-T-SM-CORE-002 — `[test]` Event concurrency policies and stale-emit suppression
 
 - **Layer:** unit (Dart VM)
-- **Target:** `EventPolicy`, command runner, `CommandEmitter`
+- **Target:** `EventPolicy`, command runner, `CommandEmitter`, `DelegateableEvent`, `Command.matches`
 - **Files:** `packages/dangular_state_machine/test/event_policy_test.dart`
-- **Fakes / Fixtures:** controlled `Completer`-backed async commands
-- **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; cancelled commands report `emit.isDone == true` and drop late emissions.
+- **Fakes / Fixtures:** controlled `Completer`-backed async commands, base/subclass event pairs, and `DelegateableEvent` wrappers
+- **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; exact `runtimeType` takes priority over base `matches(event)`, `DelegateableEvent` unwraps and settles both outer/inner completers, and cancelled commands report `emit.isDone == true` and drop late emissions.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-003"></a>V-T-SM-CORE-003 — `[test]` Hierarchical cancellation and stream binding (`onEach`/`forEach`)
@@ -240,17 +320,26 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-sm-core-005"></a>V-T-SM-CORE-005 — `[test]` Capability mixins, delegated command aspects, and observers
 
 - **Layer:** unit (Dart VM)
-- **Target:** `ShadowStateMixin`, `ExternalChannelMixin`, `PeriodicEventMixin`, `Command` aspect hooks, `StateMachineObserver`
+- **Target:** `ShadowStateMixin`, `ShadowStateAccess`, `ExternalChannelMixin`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter`, `PeriodicEventMixin`, `PeriodicEventControllable`, `Command`, `delegatedCommands`, `CommandStateMachine.capability`, `StateMachineObserver`
 - **Files:** `packages/dangular_state_machine/test/mixins_and_observer_test.dart`
-- **Fakes / Fixtures:** recording observer and multi-mixin machine
-- **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; aspect hooks execute in order; observer captures all lifecycle callbacks.
+- **Fakes / Fixtures:** recording observer, multi-mixin machine, supertype-state `Command`, and custom `CommandContext` returned from `bindContext`
+- **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; mixins satisfy their ISP contracts; supertype `delegatedCommands` update concrete machine state; custom `bindContext` instance reaches `before`, `execute`, `afterSuccess`, `afterFailure`, and `after` intact; `capability<T>()` resolves subtype entries while exact registrations win; nullable state changes forward without cast failures and post-disposing observer registrations are ignored.
 - **Evidence:** present.
 
-#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart zero-dependency boundary
+#### <a id="v-t-sm-core-006"></a>V-T-SM-CORE-006 — `[test]` `fp_signal` backing, async replay `.stream`, and `StateDerived<S, R>` caching
+
+- **Layer:** unit (Dart VM)
+- **Target:** `StateEmitter`, `SeededStateEmitter`, `StateSource.signal`, `StateDerived<S, R>`
+- **Files:** `packages/dangular_state_machine/test/state_emitter_signal_test.dart`
+- **Fakes / Fixtures:** pure-Dart `StateEmitter`, `SeededStateEmitter`, and `SignalBatch.run` scenarios
+- **Pass:** `.stream` allocates lazily and replays latest state once asynchronously on subscribe when `hasValue == true`; `SignalBatch.run` commits all emitters in Phase 1a before derived signals flush once in Phase 2; `derived(token)` caches identically per emitter, honors pre-read overrides, asserts in debug mode on late overrides, allocates zero map overhead when unused, and clears on `close()`.
+- **Evidence:** present.
+
+#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_signal`-only dependency boundary
 
 - **Layer:** static-analysis
 - **Target:** `packages/dangular_state_machine/`
 - **Files:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/pubspec.yaml`
 - **Fakes / Fixtures:** none
-- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0.
+- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0 with only `fp_signal` in runtime dependencies.
 - **Evidence:** present.

@@ -43,7 +43,7 @@ more of these orders and keep each failure reproducible.
 - Seeded randomized meta-PBT law tests for `fp_temporal` internals (`packages/fp_temporal/test/meta_laws_test.dart`): `PastEvaluator` denotational equivalence, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness graph laws, and DDMin 1-minimality.
 - Reproducible `fp_temporal` performance and AOT zero-cost benchmark suite (`benchmark/temporal_benchmark.dart`) and smoke verification (`packages/fp_temporal/test/benchmark_smoke_test.dart`).
 - Deterministic seeded PBT suites across `fp_path`, `dangular_state_machine`, `dangular_router`, and `dangular_overlay` (`fp_path_pbt_test.dart`, `state_machine_pbt_test.dart`, `router_pbt_test.dart`, `overlay_pbt_test.dart`).
-- Reproducible `dangular` benchmark CLI (`benchmark/dangular_benchmark.dart`), smoke verification (`benchmark/test/benchmark_smoke_test.dart`), and Flutter `selectVm` partial-rebuild scaling verification (`select_vm_benchmark_test.dart`).
+- Reproducible `dangular` benchmark CLI (`benchmark/dangular_benchmark.dart`), smoke verification (`benchmark/test/benchmark_smoke_test.dart`), and Flutter `ValueListenableSelector` partial-rebuild scaling verification (`listenable_scaling_benchmark_test.dart`).
 
 ## Out of Scope
 
@@ -64,7 +64,7 @@ more of these orders and keep each failure reproducible.
 - <a id="r-us-vr-ql-001"></a>**R-US-VR-QL-001** — As an `fp_temporal` maintainer, I want randomized meta-PBT law tests proving our evaluator, algebra, model checker, and shrinker hold over hundreds of generated ASTs, specs, and graphs, so that corner-case regressions fail immediately.
 - <a id="r-us-vr-ql-002"></a>**R-US-VR-QL-002** — As a Flutter architect evaluating adoption in production apps, I want reproducible quantitative benchmarks for debug monitor overhead, release AOT binary delta, model-checker scaling, and PBT throughput, so that frame-budget and CI-time safety are verified.
 - <a id="r-us-vr-dql-001"></a>**R-US-VR-DQL-001** — As a library maintainer, I want seeded property-based tests exercising hundreds of randomized schemas and async interleavings across `fp_path`, `dangular_state_machine`, `dangular_router`, and `dangular_overlay`, so that algebraic and concurrency invariants hold beyond hand-picked examples.
-- <a id="r-us-vr-dql-002"></a>**R-US-VR-DQL-002** — As a performance-conscious engineer, I want a reproducible JSON-emitting benchmark runner and Flutter `selectVm` scaling check, so that dispatch overhead, AOT release stripping, and partial-rebuild isolation stay measurable over time.
+- <a id="r-us-vr-dql-002"></a>**R-US-VR-DQL-002** — As a performance-conscious engineer, I want a reproducible JSON-emitting benchmark runner and Flutter `ValueListenableSelector` scaling check, so that dispatch overhead, AOT release stripping, and partial-rebuild isolation stay measurable over time.
 
 ## Use Cases
 
@@ -198,7 +198,7 @@ more of these orders and keep each failure reproducible.
 - <a id="v-t-vr-dql-001"></a>**V-T-VR-DQL-001** `[test]` Given `packages/fp_path/test/fp_path_pbt_test.dart` with a fixed seed across >= 200 generated paths and values, when executed on the Dart VM, then round-trip encoding/parsing, alias canonicalization, static precedence, and equality/hashCode laws pass. Covers: R-US-VR-DQL-001, R-UC-VR-DQL-001.
 - <a id="v-t-vr-dql-002"></a>**V-T-VR-DQL-002** `[test]` Given `packages/dangular_state_machine/test/state_machine_pbt_test.dart` across >= 100 randomized async interleavings, when executed on the Dart VM, then zero stale emissions occur after cancellation or disposal and 100% of `addCompletable` calls settle. Covers: R-US-VR-DQL-001, R-UC-VR-DQL-002.
 - <a id="v-t-vr-dql-003"></a>**V-T-VR-DQL-003** `[test]` Given `packages/dangular_router/test/router_pbt_test.dart` and `packages/dangular_overlay/test/overlay_pbt_test.dart` across >= 100 randomized sequences each, when executed with `flutter test`, then router stack non-emptiness, detached proxy isolation, single-active scheduling, back-button precedence, and 100% `route.future` completion hold. Covers: R-US-VR-DQL-001, R-UC-VR-DQL-003.
-- <a id="v-t-vr-dql-004"></a>**V-T-VR-DQL-004** `[test]` Given `benchmark/dangular_benchmark.dart` (`--quick --json`), `benchmark/test/benchmark_smoke_test.dart`, and `packages/dangular_view_model_flutter/test/select_vm_benchmark_test.dart`, when executed, then the JSON benchmark schema validates with positive metrics, AOT release parity passes, and `selectVm` rebuild counts remain strictly O(changed selectors). Covers: R-US-VR-DQL-002, R-UC-VR-DQL-004.
+- <a id="v-t-vr-dql-004"></a>**V-T-VR-DQL-004** `[test]` Given `benchmark/dangular_benchmark.dart` (`--quick --json`), `benchmark/test/benchmark_smoke_test.dart`, and `packages/dangular_view_model/test/listenable_scaling_benchmark_test.dart`, when executed, then the JSON benchmark schema validates with positive metrics, AOT release parity passes, and `ValueListenableSelector` rebuild counts remain strictly O(changed selectors). Covers: R-US-VR-DQL-002, R-UC-VR-DQL-004.
 
 The exact runtime behavior represented by these tests remains owned by the
 [canonical lifecycle verification criteria](../../di/lifecycle/requirements.md).

@@ -67,7 +67,7 @@ or a formal refinement of the Dart implementation.
 | Temporal meta-PBT laws | seeded randomized laws for `PastEvaluator` vs offline denotational reference, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness laws, and DDMin 1-minimality | [`meta_laws_test.dart`](../../../packages/fp_temporal/test/meta_laws_test.dart) |
 | Temporal benchmark suite | standalone pure-Dart and AOT benchmark (`debugMonitor`, `releaseAot`, `modelCheckerScaling`, `pbtThroughput`) and smoke check | [`temporal_benchmark.dart`](../../../benchmark/temporal_benchmark.dart), [`benchmark_smoke_test.dart`](../../../packages/fp_temporal/test/benchmark_smoke_test.dart) |
 | `dangular` PBT suites | seeded randomized algebraic, concurrency, router, and overlay PBT suites | [`fp_path_pbt_test.dart`](../../../packages/fp_path/test/fp_path_pbt_test.dart), [`state_machine_pbt_test.dart`](../../../packages/dangular_state_machine/test/state_machine_pbt_test.dart), [`router_pbt_test.dart`](../../../packages/dangular_router/test/router_pbt_test.dart), [`overlay_pbt_test.dart`](../../../packages/dangular_overlay/test/overlay_pbt_test.dart) |
-| `dangular` benchmarks | standalone pure-Dart and AOT benchmark CLI, smoke test, and `selectVm` Flutter scaling test | [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`select_vm_benchmark_test.dart`](../../../packages/dangular_view_model_flutter/test/select_vm_benchmark_test.dart) |
+| `dangular` benchmarks | standalone pure-Dart and AOT benchmark CLI, smoke test, and `ValueListenableSelector` Flutter scaling test | [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`listenable_scaling_benchmark_test.dart`](../../../packages/dangular_view_model/test/listenable_scaling_benchmark_test.dart) |
 
 ## Runtime Behavior and Dynamic View
 
@@ -811,12 +811,12 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 - **Pass:** `flutter test packages/dangular_router/test packages/dangular_overlay/test` confirms stack non-emptiness, detached proxy isolation, single-active priority scheduling, back-button precedence, and 100% `route.future` completion.
 - **Evidence:** present
 
-### <a id="v-t-vr-dql-004"></a>V-T-VR-DQL-004 — `[test]` Reproducible benchmark suite and Flutter `selectVm` scaling verification
+### <a id="v-t-vr-dql-004"></a>V-T-VR-DQL-004 — `[test]` Reproducible benchmark suite and Flutter `ValueListenableSelector` scaling verification
 
 - **Layer:** integration (Dart VM + AOT compile + Flutter widget test)
-- **Target:** `benchmark/dangular_benchmark.dart`, `selectVm`
-- **Files:** [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`select_vm_benchmark_test.dart`](../../../packages/dangular_view_model_flutter/test/select_vm_benchmark_test.dart)
-- **Fixtures:** `--quick --json` CLI execution and 100-widget `selectVm` subscriber tree
+- **Target:** `benchmark/dangular_benchmark.dart`, `ValueListenableSelector`
+- **Files:** [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`listenable_scaling_benchmark_test.dart`](../../../packages/dangular_view_model/test/listenable_scaling_benchmark_test.dart)
+- **Fixtures:** `--quick --json` CLI execution and 100-widget `ValueListenableSelector` subscriber tree
 - **Pass:** smoke test validates all five JSON sections and release AOT sentinel stripping; Flutter scaling test confirms mutating one slice rebuilds only subscribed widgets for that slice.
 - **Evidence:** present
 

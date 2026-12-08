@@ -1,8 +1,8 @@
 ---
 type: spec
 title: "View Model and Flutter Binding — Spec"
-description: "Design of dangular_view_model (pure-Dart UI channels and FakeViewModel) and dangular_view_model_flutter (ViewModelScope, watchVm/selectVm, notification and transform widgets)."
-tags: [view-model, flutter, ui, reactive]
+description: "Design of the pure-Dart ViewModel sub-library (dangular_state_machine/view_model.dart) and the Flutter ViewModel package (dangular_view_model over fp_listenable)."
+tags: [view-model, flutter, ui, reactive, listenable]
 ---
 
 # View Model and Flutter Binding — Spec
@@ -11,13 +11,16 @@ tags: [view-model, flutter, ui, reactive]
 
 ## Overview
 
-`dangular_view_model` specializes `dangular_state_machine` for UI screens in
-pure Dart by adding a seeded `transition` status channel (`TransitionStatus`)
-and a one-shot `notification` broadcast stream, plus a built-in `FakeViewModel`.
-`dangular_view_model_flutter` binds that public contract to Flutter without
-`provider`, using an `InheritedWidget` (`ViewModelScope`), Element-scoped
-partial rebuilds (`watchVm` / `selectVm`), `ViewModelNotificationListener`, and
-`ViewEventTransformBuilder`.
+The pure-Dart ViewModel specialization (`package:dangular_state_machine/view_model.dart`)
+extends `dangular_state_machine` over `fp_signal` by adding a seeded
+`SeededStateSource<TransitionStatus>` channel, a one-shot `notification`
+broadcast stream, `registerSignal` standalone slots, `SignalBatch` atomic commits,
+and `FakeViewModel`. The Flutter package `dangular_view_model` (retiring
+`dangular_view_model_flutter`) re-exports `view_model.dart` and `fp_listenable`
+widget helpers while offering `provider`-free `ViewModelScope` (`readVm` /
+`maybeReadVm`), `.listenable` adapters, `ViewModelNotificationListener`, and
+`ViewEventTransformBuilder` (with `watchVm` / `selectVm` retired in favor of
+`fp_listenable`'s `ValueListenableBuilder` and `ValueListenableSelector`).
 
 This design fulfills [the view model requirements](requirements.md) and records
 durable choices in [the decision log](log.md).
@@ -28,34 +31,37 @@ C4 component view within a **Flutter or Dart host isolate**.
 
 ```mermaid
 flowchart LR
-  subgraph vmpkg[dangular_view_model - Pure Dart]
-    vmContract[ViewModel, TransitionStatus, ViewCommand, ViewModelObserver]
-    vmBase[CommandViewModel extends CommandStateMachine]
-    fakeVm[FakeViewModel]
-    vmContract --> vmBase
-    vmContract --> fakeVm
+  subgraph core[dangular_state_machine - Pure Dart]
+    sm[StateMachine, StateEmitter, StateDerived]
+    vmSub[lib/view_model.dart: ViewModel, CommandViewModel, TransitionStatus, ViewCommand, FakeViewModel]
+    sm --> vmSub
   end
-  subgraph fltpkg[dangular_view_model_flutter - Flutter, No provider]
-    scope[ViewModelScope InheritedWidget]
-    sub[Element Subscriber: watchVm / selectVm]
+  fpsig[fp_signal - Pure Dart]
+  fplis[fp_listenable - Flutter]
+  subgraph fltpkg[dangular_view_model - Flutter, No provider]
+    scope[ViewModelScope: readVm / maybeReadVm]
+    bridge[StateSource.listenable & fp_listenable re-exports]
     notif[ViewModelNotificationListener]
     xform[ViewEventTransformBuilder]
   end
-  sm[dangular_state_machine]
-  vmpkg -->|public API| sm
-  fltpkg -->|public API| vmpkg
+  sm --> fpsig
+  fplis --> fpsig
+  fltpkg -->|re-exports view_model.dart| vmSub
+  fltpkg -->|partial rebuilds| fplis
 ```
 
 ## Building Blocks
 
-### 1. Pure-Dart `dangular_view_model` (`packages/dangular_view_model/lib/src/view_model/`)
+### 1. Pure-Dart ViewModel Sub-Library (`packages/dangular_state_machine/lib/view_model.dart`)
 
 - `enum TransitionStatus { init, busy, idle, failure }` with convenience getters
   `isInit`, `isBusy`, `isIdle`, `isFailure`.
-- `abstract interface class ViewModel<S, N, E> implements StateMachine<S, E>`:
-  - `StateSource<TransitionStatus> get transition;`
-  - `Stream<N> get notification;`
+- `abstract interface class TransitionReadable`:
+  - `SeededStateSource<TransitionStatus> get transition;`
   - `bool get isBusy;`
+- `abstract interface class NotificationReadable<N>`:
+  - `Stream<N> get notification;`
+- `abstract interface class ViewModel<S, N, E> implements StateMachine<S, E>, TransitionReadable, NotificationReadable<N> {}` (pure ISP facet composition with unconstrained `<S, N, E>` generics)
 - `abstract interface class ViewModelObserver implements StateMachineObserver`:
   - `void onTransition(ViewModel<dynamic, dynamic, dynamic> vm, TransitionStatus status) {}`
   - `void onNotification(ViewModel<dynamic, dynamic, dynamic> vm, Object notification) {}`
@@ -66,130 +72,149 @@ flowchart LR
   - `void emitNotification(N notification);`
 - `abstract interface class ViewChannels<N>`: public capability interface for view transition and notification channels.
 - `abstract class ViewCommand<S, N, E> extends Command<S, E>`:
-  - Adapts `CommandContext<S, E>` via the host's `ViewChannels<N>` capability
-    so `executeView(ViewCommandContext<S, N, E> context)` is strongly typed
-    without forcing UI channels onto `dangular_state_machine` or `CommandViewModel`.
+  - Overrides `ViewCommandContext<S, N, E> bindContext(CommandContext<dynamic, dynamic> context)` once per run by adapting state/event via `super.bindContext(context)` and resolving `context.capability<ViewChannels<N>>()` (supporting both exact `N` and supertype `BaseN` through subtype-compatible capability lookup, throwing `StateError` inside the runner's cleanup boundary if absent).
+  - Overrides `before`, `execute`, `afterSuccess`, `afterFailure`, and `after` (all accepting `covariant ViewCommandContext<S, N, E> context`) to delegate to `beforeView`, `executeView`, `afterSuccessView`, `afterFailureView`, and `afterView` (each also declaring `covariant ViewCommandContext<S, N, E> context`).
+  - Host subclasses (such as `AppViewCommand` -> feature command) **MAY** override `bindContext` to wrap `super.bindContext(context)` into a richer context subtype and narrow parameters via `covariant` across all five view hooks without duplicating registers or adding `contextEnricher` callbacks.
 - `abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E> implements ViewModel<S, N, E>`:
-  - Owns a seeded `StateCell<TransitionStatus>(initialValue: TransitionStatus.init)`
-    and a broadcast `StreamController<N>.broadcast(sync: false)`.
-  - Registers both channels with `registerDisposer` for automatic disposal.
-  - Supports optional shared `transitionCell` / `notificationSink` injection for
+  - Single concrete ViewModel engine with unconstrained `<S, N, E>` generics; host applications **MAY** add domain marker bounds via a thin host base class (for example, `AppViewModel<S extends ViewState, N extends ViewNotification, E extends ViewEvent>`).
+  - Accepts `super.initialState`, `super.parentCancelToken`, `super.stateEmitter`, `super.derivedOverrides`, `super.observers`, `MutableSeededStateSource<TransitionStatus>? transitionEmitter`, `List<StateDerivedOverride<TransitionStatus, Object?>> transitionDerivedOverrides = const []`, and `Sink<N>? notificationSink`.
+  - Owns a `SeededStateEmitter<TransitionStatus>(initialState: TransitionStatus.init, overrides: transitionDerivedOverrides)`
+    over `fp_signal` and a broadcast `StreamController<N>.broadcast(sync: false)`.
+  - Exposes protected `overrideTransitionDerived<R>(StateDerived<TransitionStatus, R> token, Signal<R> replacement)`
+    alongside inherited `overrideDerived<R>` for `onInit()` overrides.
+  - Exposes protected `MutableSignal<T> registerSignal<T>(T initialValue, {SignalEquals<T>? equals, String? debugLabel})`
+    for standalone high-frequency UI flags registered via `registerDisposer` and
+    exposed read-only (`signal.readOnly`).
+  - Commands coordinate multi-channel updates atomically inside `SignalBatch.run`.
+  - Supports optional shared `transitionEmitter` / `notificationSink` injection for
     parent-child bubbling (e.g., list item VM bubbling notifications to screen VM).
 - `class FakeViewModel<S, N, E> implements ViewModel<S, N, E>`:
-  - Stores recorded `List<E> events`, exposes `emitState(S)`,
-    `emitTransition(TransitionStatus)`, `emitNotification(N)` for mid-weight
-    widget testing without real commands.
+  - Uses the same `fp_signal`-backed `StateEmitter` / `SeededStateEmitter`, accepts
+    `derivedOverrides` and `transitionDerivedOverrides`, exposes `overrideDerived`
+    and `overrideTransitionDerived`, stores recorded `List<E> events`, and exposes
+    `emitState(S)`, `emitTransition(TransitionStatus)`, and `emitNotification(N)`
+    for widget testing without real commands.
 
-### 2. Flutter Adapter `dangular_view_model_flutter` (`packages/dangular_view_model_flutter/lib/src/`)
+### 2. Flutter Package `dangular_view_model` (`packages/dangular_view_model/lib/`)
 
+- Umbrellas `package:dangular_state_machine/view_model.dart` plus `fp_listenable`'s
+  `ValueListenableSelector`, `ListenableBatch`, and algebraic `.map` / `.zip` /
+  `.mapN` helpers.
 - `ViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>`:
   - `ViewModelScope({required VM Function(BuildContext) create, bool autoInit = true, required Widget child})` —
     creates `VM` in `initState`, calls `init()` if `autoInit`, disposes `VM` on
     `dispose()`.
   - `ViewModelScope.value({required VM viewModel, required Widget child})` —
     publishes caller-owned `VM` without calling `dispose()`.
-  - Backed by a private `InheritedWidget` keyed by generic `VM`.
-  - Context lookup: `context.readVm<VM>()` (non-listening, throws `StateError`
-    if missing) and `context.maybeReadVm<VM>()`.
-- Element-scoped partial rebuilds (`lib/src/watch_select.dart`):
-  - `context.watchVm<VM>()` — subscribes the calling `Element` to `vm.state` and
-    `vm.transition` via an `Expando<_ElementSubscriptionBag>` tied to element
-    lifetime; checks `element.mounted` before `markNeedsBuild()`, deferring via
-    `SchedulerBinding.addPostFrameCallback` if called while scheduler phase is
-    `persistentCallbacks`.
-  - `context.selectVm<VM, R>(R Function(VM vm) selector, {bool Function(R prev, R next)? equals})` —
-    evaluates `selector(vm)` during build, caches result, and marks the element
-    dirty ONLY when the new selected value differs under `equals ?? ==`.
-  - Direct extensions on `StateSource<T>`: `source.watchIn(context)` and
-    `source.selectIn(context, selector, equals: ...)`.
-  - Automatic pruning: on each build pass, subscriptions not re-read in that
-    build (or when the element is unmounted) are unsubscribed cleanly.
+  - Backed strictly by a standard `InheritedWidget` (`updateShouldNotify` checks
+    `!identical(vm, oldWidget.vm)`) with zero per-element `Expando` listener bags:
+    - `ViewModelScope.of<VM>(context)` / `ViewModelScope.maybeOf<VM>(context)` and
+      `context.vmOf<VM>()` / `context.maybeVmOf<VM>()` register an `InheritedWidget`
+      dependency so descendants rebuild ONLY when the `VM` instance identity swaps
+      (never on state or transition updates).
+    - `context.readVm<VM>()` and `context.maybeReadVm<VM>()` perform non-listening
+      lookups for event callbacks.
+- `fp_listenable` bridges & retired context extensions:
+  - `StateSourceListenable<S>`: `StateSource<S>.listenable` returns
+    `ValueListenable<S?>` via `signal.asValueListenable()`, and
+    `derivedListenable<R>(StateDerived<S?, R> token)` returns
+    `derived(token).asValueListenable()`.
+  - `SeededStateSourceListenable<S>`: `SeededStateSource<S>.listenable` returns
+    non-null `ValueListenable<S>`, and `derivedSeededListenable<R>(StateDerived<S, R> token)`
+    returns `derivedSeeded(token).asValueListenable()`.
+  - `StateDerivedListenableOverride<S, R>`: `overrideWithListenable(ValueListenable<R> replacement)`
+    adapts a Flutter `ValueListenable<R>` into a `StateDerivedOverride<S, R>` via `replacement.asSignal()`.
+  - Partial rebuilds bind through widget-injected `ValueListenableBuilder`
+    (preserving `child`) and `ValueListenableSelector` with deterministic
+    `State.dispose()` cleanup. `watchVm`, `selectVm`, `watchIn`, and `selectIn`
+    are retired and removed.
 - `ViewModelNotificationListener<N>`:
-  - Subscribes to `Stream<N>` (or `vm.notification`), resubscribes on stream/VM
-    identity change in `didUpdateWidget`, cancels in `dispose()`.
+  - Accepts `NotificationReadable<N>` (implemented by every `ViewModel<S, N, E>`) or an explicit `Stream<N>`, resubscribing in `didUpdateWidget` only when `oldWidget._stream != widget._stream` (when explicit `stream` is supplied) or `!identical(oldWidget._source, widget._source)` (keeping `_source`/`_stream` fields aligned so the fresh `_ControllerStream` returned by `notification` is never compared for identity), and cancels in `dispose()`.
 - `ViewEventTransformBuilder<T>`:
   - Named constructors `.debounce(duration:)`, `.throttle(duration:)`,
     `.distinct(equals:)`, `.debounceDistinct(duration:, equals:)`; cancels
-    pending timers in `dispose()`.
+    pending timers in `dispose()` and resets timers/distinct history in
+    `didUpdateWidget` only when mode or `duration` changes (inline `equals`
+    closure changes take effect on the next event without cancelling timers).
 
 ## Runtime Behavior
 
-### Element-Scoped `selectVm` Rebuild & Cleanup Lifecycle
+### `fp_listenable` Partial Rebuild & `SignalBatch` Lifecycle
 
 ```mermaid
 sequenceDiagram
-  participant W as Descendant Widget (Element)
-  participant Bag as _ElementSubscriptionBag (Expando)
-  participant VM as CommandViewModel
-  participant Cell as StateCell
+  participant Cmd as ViewCommand
+  participant Batch as SignalBatch / ListenableBatch
+  participant Emitter as StateEmitter & TransitionEmitter (fp_signal)
+  participant Derived as Cached StateDerived (ValueListenable)
+  participant Widget as ValueListenableBuilder / ValueListenableSelector
 
-  W->>Bag: context.selectVm((vm) => vm.state.value.count)
-  Bag->>Cell: listen(onUpdate) (once per build-tracked source)
-  Bag-->>W: returns selected count = 1
-  VM->>Cell: emit(state.copyWith(title: 'new', count: 1))
-  Cell->>Bag: onUpdate()
-  Bag->>Bag: re-evaluate selector -> 1 == 1 (unchanged)
-  Note over Bag,W: No markNeedsBuild() scheduled
-  VM->>Cell: emit(state.copyWith(count: 2))
-  Cell->>Bag: onUpdate()
-  Bag->>Bag: re-evaluate selector -> 2 != 1 (changed)
-  Bag->>W: element.markNeedsBuild() (deferred if building)
-  Note over W,Bag: On unmount, Element check detaches all listeners
+  Cmd->>Batch: SignalBatch.run(...)
+  Cmd->>Emitter: emit(nextState) & emitTransition(idle)
+  Batch->>Emitter: Phase 1a commitBatch() [all emitters commit first]
+  Batch->>Emitter: Phase 1b notifyBatchListeners()
+  Emitter->>Derived: Phase 2 recompute dirty derived DAG (once)
+  alt selected output unchanged (== / equals)
+    Derived-->>Widget: suppress rebuild
+  else output changed
+    Derived->>Widget: notifyListeners() -> setState()
+  end
+  Note over Derived,Widget: Widget unmount detaches listener synchronously in State.dispose()
 ```
 
 ## Verification
 
 All criteria bind directly to [requirements.md](requirements.md#verification).
 
-#### <a id="v-t-vm-core-001"></a>V-T-VM-CORE-001 — `[test]` Pure-Dart `CommandViewModel` channels and observer
+#### <a id="v-t-vm-core-001"></a>V-T-VM-CORE-001 — `[test]` Pure-Dart `CommandViewModel` channels, `registerSignal`, and `SignalBatch`
 
 - **Layer:** unit (Dart VM)
-- **Target:** `CommandViewModel`, `ViewChannels`, `ViewCommand`, `ViewModelObserver`
-- **Files:** `packages/dangular_view_model/test/view_model_test.dart`
+- **Target:** `CommandViewModel`, `ViewChannels`, `ViewCommand`, `ViewModelObserver`, `registerSignal`
+- **Files:** pure-Dart ViewModel tests under `packages/dangular_state_machine/test/`
 - **Fakes / Fixtures:** pure-Dart test ViewModel and `ViewCommand`
-- **Pass:** `transition` starts at `init`, toggles `busy`/`idle`, one-shot notifications do not replay to late listeners, observer captures transition and notification events, disposal closes all channels cleanly.
+- **Pass:** `transition` uses `SeededStateSource` at `init`, toggles `busy`/`idle`, `SignalBatch.run` commits state and transition atomically in one flush, delegated supertype-state/notification `ViewCommand`s resolve `ViewChannels` cleanly, `beforeView`/`executeView`/`afterSuccessView`/`afterFailureView`/`afterView` all receive the bound `ViewCommandContext`, one-shot notifications do not replay to late listeners, observer captures transition and notification events, and disposal closes all channels and `registerSignal` slots cleanly.
 - **Evidence:** present
 
-#### <a id="v-t-vm-core-002"></a>V-T-VM-CORE-002 — `[test]` `FakeViewModel` test double
+#### <a id="v-t-vm-core-002"></a>V-T-VM-CORE-002 — `[test]` `FakeViewModel` test double over `fp_signal`
 
 - **Layer:** unit (Dart VM)
 - **Target:** `FakeViewModel`
-- **Files:** `packages/dangular_view_model/test/fake_view_model_test.dart`
+- **Files:** fake ViewModel tests under `packages/dangular_state_machine/test/`
 - **Fakes / Fixtures:** `FakeViewModel` instance
-- **Pass:** imperative `emitState`/`emitTransition`/`emitNotification` notify subscribers immediately and `events` records every dispatched event in order.
+- **Pass:** imperative `emitState`/`emitTransition`/`emitNotification` update `fp_signal` emitters and notify subscribers immediately, and `events` records every dispatched event in order.
 - **Evidence:** present
 
-#### <a id="v-t-vm-core-003"></a>V-T-VM-CORE-003 — `[test]` `ViewModelScope` owned and `.value` lifecycles
+#### <a id="v-t-vm-core-003"></a>V-T-VM-CORE-003 — `[test]` Pure `ViewModelScope` owned and `.value` lifecycles
 
 - **Layer:** widget (`flutter test`)
-- **Target:** `ViewModelScope`, `readVm`, `maybeReadVm`
-- **Files:** `packages/dangular_view_model_flutter/test/view_model_scope_test.dart`
+- **Target:** `ViewModelScope`, `vmOf`, `maybeVmOf`, `readVm`, `maybeReadVm`
+- **Files:** `ViewModelScope` tests under `packages/dangular_view_model/test/`
 - **Fakes / Fixtures:** `FakeViewModel` and tracking `CommandViewModel`
-- **Pass:** owned scope calls `init()` once and `dispose()` on unmount; `.value` scope preserves caller VM on unmount and updates descendants on swap; missing scope throws on `readVm` and returns `null` on `maybeReadVm`.
+- **Pass:** owned scope calls `init()` once and `dispose()` on unmount; `.value` scope preserves caller VM on unmount and rebuilds `vmOf` descendants on VM swap without rebuilding on state/transition updates; missing scope throws on `vmOf`/`readVm` and returns `null` on `maybeVmOf`/`maybeReadVm`; zero `Expando` listener bags exist.
 - **Evidence:** present
 
-#### <a id="v-t-vm-core-004"></a>V-T-VM-CORE-004 — `[test]` `watchVm` and `selectVm` partial rebuilds and unmount cleanup
+#### <a id="v-t-vm-core-004"></a>V-T-VM-CORE-004 — `[test]` `fp_listenable` partial rebuilds and unmount cleanup
 
 - **Layer:** widget (`flutter test`)
-- **Target:** `watchVm`, `selectVm`, `StateSource.watchIn`, `StateSource.selectIn`
-- **Files:** `packages/dangular_view_model_flutter/test/watch_select_test.dart`
+- **Target:** `StateSource.listenable`, `SeededStateSource.listenable`, `derivedListenable`, `derivedSeededListenable`, `overrideWithListenable`, `StateDerived`, `ValueListenableBuilder`, `ValueListenableSelector`
+- **Files:** partial-rebuild widget and scaling tests under `packages/dangular_view_model/test/`
 - **Fakes / Fixtures:** rebuild-counting test widgets with multi-field state
-- **Pass:** mutating unselected fields triggers 0 rebuilds; mutating selected fields or custom-comparator changes triggers 1 rebuild; unmounting removes listeners cleanly without throwing on later emissions.
+- **Pass:** mutating unselected fields triggers 0 rebuilds; mutating selected fields or custom-comparator changes triggers 1 rebuild; derived upstream listeners detach synchronously in `State.dispose()`; `watchVm`/`selectVm`/`watchIn`/`selectIn` remain absent.
 - **Evidence:** present
 
 #### <a id="v-t-vm-core-005"></a>V-T-VM-CORE-005 — `[test]` `ViewModelNotificationListener` and `ViewEventTransformBuilder`
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `ViewModelNotificationListener`, `ViewEventTransformBuilder`
-- **Files:** `packages/dangular_view_model_flutter/test/widgets_test.dart`
+- **Files:** widget tests under `packages/dangular_view_model/test/`
 - **Fakes / Fixtures:** `FakeViewModel` and `tester.pump` fake clock
-- **Pass:** notifications fire once across VM swaps without replay; `debounce`, `throttle`, and `distinct` filter rapid inputs accurately; disposal cancels subscriptions and pending timers.
+- **Pass:** notifications fire once across VM swaps without replay and without resubscribing during unrelated parent rebuilds; `debounce`, `throttle`, and `distinct` filter rapid inputs accurately while tolerating inline `equals` closure updates; disposal cancels subscriptions and pending timers.
 - **Evidence:** present
 
-#### <a id="v-l-vm-core-001"></a>V-L-VM-CORE-001 — `[lint]` Pure-Dart and `provider`-free boundaries
+#### <a id="v-l-vm-core-001"></a>V-L-VM-CORE-001 — `[lint]` Pure-Dart sub-library and `provider`-free `fp_listenable` boundaries
 
 - **Layer:** static-analysis
-- **Target:** `packages/dangular_view_model/`, `packages/dangular_view_model_flutter/`
+- **Target:** `packages/dangular_state_machine/lib/view_model.dart`, `packages/dangular_view_model/`
 - **Files:** `agents/scripts/check_boundaries.dart`
 - **Fakes / Fixtures:** none
 - **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` exit 0.
