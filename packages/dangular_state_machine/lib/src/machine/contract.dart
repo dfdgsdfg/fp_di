@@ -11,11 +11,14 @@ abstract interface class EventSink<E> {
   Future<void> addCompletable(E event);
 }
 
-/// Lifecycle-aware event-driven state machine.
-abstract interface class StateMachine<S, E> implements EventSink<E> {
+/// Read-only facet exposing an observable [StateSource].
+abstract interface class StateReadable<S> {
   /// Observable state source for this machine.
   StateSource<S> get state;
+}
 
+/// Lifecycle management facet for initializable and disposable components.
+abstract interface class LifecycleManageable {
   /// Whether [init] has been invoked and completed registration.
   bool get isInitialized;
 
@@ -25,18 +28,29 @@ abstract interface class StateMachine<S, E> implements EventSink<E> {
   /// Whether disposal has finished.
   bool get isDisposed;
 
-  /// Initializes the state machine and registers commands.
+  /// Initializes the component and prepares handlers.
   FutureOr<void> init();
 
-  /// Disposes the state machine and releases resources.
+  /// Disposes the component and releases resources.
   FutureOr<void> dispose();
+}
 
+/// Observer registration facet for lifecycle-aware state machines.
+abstract interface class ObserverManageable {
   /// Registers an [observer] to receive lifecycle callbacks.
   void registerObserver(StateMachineObserver observer);
 
   /// Unregisters a previously registered [observer].
   void unregisterObserver(StateMachineObserver observer);
 }
+
+/// Lifecycle-aware event-driven state machine composing ISP facets.
+abstract interface class StateMachine<S, E>
+    implements
+        StateReadable<S>,
+        EventSink<E>,
+        LifecycleManageable,
+        ObserverManageable {}
 
 /// Observer receiving lifecycle, event, state, and error callbacks.
 abstract interface class StateMachineObserver {

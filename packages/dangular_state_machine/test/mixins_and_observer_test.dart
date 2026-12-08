@@ -222,6 +222,194 @@ void main() {
       ]);
     },
   );
+
+  test('V-T-SM-CORE-005: ISP facets, supertype delegatedCommands, custom '
+      'bindContext, and capability fallback', () async {
+    final machine = _ExtendedMachine()..init();
+    final ShadowStateAccess<String> shadow = machine;
+    final ExternalEventSink<String> extSink = machine;
+    final ExternalNotificationSource<String> extSource = machine;
+    final ExternalNotificationEmitter<String> extEmitter = machine;
+    final PeriodicEventControllable periodic = machine;
+    expect(shadow, isNotNull);
+    expect(extSink, isNotNull);
+    expect(extSource, isNotNull);
+    expect(extEmitter, isNotNull);
+    expect(periodic.periodicInterval, const Duration(seconds: 1));
+
+    // Mixin capability fallback resolves base capability, never leaks `this`.
+    expect(machine.capability<Object>(), isNull);
+    expect(machine.capability<ShadowStateAccess<Object>>(), isNotNull);
+    expect(
+      machine.capability<ExternalNotificationEmitter<Object>>(),
+      isNotNull,
+    );
+    expect(machine.capability<StateMachine<dynamic, dynamic>>(), isNull);
+
+    // Subtype capability fallback vs exact override precedence.
+    expect(machine.capability<_BaseCapability>(), isA<_SubCapability>());
+    final exactAdapter = _ExactBaseCapability();
+    machine.registerCapability<_BaseCapability>(exactAdapter);
+    expect(machine.capability<_BaseCapability>(), same(exactAdapter));
+
+    // Supertype delegatedCommand succeeds with custom bindContext + forEach.
+    await machine.addCompletable(_BaseOpEvent(10));
+    expect(machine.state.value, const _ConcreteState(20));
+    expect(machine.recordedContexts, hasLength(3));
+    expect(
+      identical(machine.recordedContexts[0], machine.recordedContexts[1]),
+      isTrue,
+    );
+    expect(
+      identical(machine.recordedContexts[1], machine.recordedContexts[2]),
+      isTrue,
+    );
+
+    // Failure path passes identical custom context to afterFailure and after.
+    machine.recordedContexts.clear();
+    await machine.addCompletable(_BaseOpEvent(-1));
+    expect(machine.recordedContexts, hasLength(3));
+    expect(
+      identical(machine.recordedContexts[0], machine.recordedContexts[1]),
+      isTrue,
+    );
+    expect(
+      identical(machine.recordedContexts[1], machine.recordedContexts[2]),
+      isTrue,
+    );
+
+    // emit.forEach on supertype Command<BaseState, E> works without TypeError.
+    await machine.addCompletable(_StreamBaseEvent([1, 2]));
+    expect(machine.state.value, const _ConcreteState(102));
+
+    await machine.dispose();
+    expect(machine.capability<ShadowStateAccess<String>>(), isNull);
+    expect(machine.capability<ShadowStateAccess<Object>>(), isNull);
+    expect(machine.capability<ExternalNotificationEmitter<String>>(), isNull);
+    expect(machine.capability<ExternalNotificationEmitter<Object>>(), isNull);
+    expect(machine.capability<_BaseCapability>(), isNull);
+  });
+}
+
+sealed class _BaseState {
+  const _BaseState(this.value);
+  final int value;
+}
+
+final class _ConcreteState extends _BaseState {
+  const _ConcreteState(super.value);
+  @override
+  bool operator ==(Object other) =>
+      other is _ConcreteState && other.value == value;
+  @override
+  int get hashCode => value.hashCode;
+}
+
+final class _BaseOpEvent {
+  _BaseOpEvent(this.amount);
+  final int amount;
+}
+
+final class _StreamBaseEvent {
+  _StreamBaseEvent(this.items);
+  final List<int> items;
+}
+
+abstract interface class _BaseCapability {}
+
+final class _SubCapability implements _BaseCapability {}
+
+final class _ExactBaseCapability implements _BaseCapability {}
+
+final class _CustomAppContext
+    implements CommandContext<_BaseState, _BaseOpEvent> {
+  _CustomAppContext(this.inner);
+  final CommandContext<_BaseState, _BaseOpEvent> inner;
+  @override
+  _BaseOpEvent get event => inner.event;
+  @override
+  _BaseState get currentState => inner.currentState;
+  @override
+  _BaseState? get currentStateOrNull => inner.currentStateOrNull;
+  @override
+  bool get hasState => inner.hasState;
+  @override
+  CommandEmitter<_BaseState> get emit => inner.emit;
+  @override
+  CancelToken get cancelToken => inner.cancelToken;
+  @override
+  void reportError(Object error, [StackTrace? stackTrace]) =>
+      inner.reportError(error, stackTrace);
+  @override
+  T? capability<T extends Object>() => inner.capability<T>();
+}
+
+final class _DelegatedBaseCommand extends Command<_BaseState, _BaseOpEvent> {
+  _DelegatedBaseCommand(this.contexts);
+  final List<_CustomAppContext> contexts;
+
+  @override
+  _CustomAppContext bindContext(CommandContext<dynamic, dynamic> context) =>
+      _CustomAppContext(super.bindContext(context));
+
+  @override
+  void before(covariant _CustomAppContext context) => contexts.add(context);
+
+  @override
+  void execute(covariant _CustomAppContext context) {
+    if (context.event.amount < 0) throw StateError('negative');
+    context.emit(
+      _ConcreteState(context.currentState.value + context.event.amount),
+    );
+  }
+
+  @override
+  void afterSuccess(covariant _CustomAppContext context) =>
+      contexts.add(context);
+
+  @override
+  void afterFailure(
+    covariant _CustomAppContext context,
+    Object error,
+    StackTrace stackTrace,
+  ) => contexts.add(context);
+
+  @override
+  void after(covariant _CustomAppContext context) => contexts.add(context);
+}
+
+final class _DelegatedForEachCommand
+    extends Command<_BaseState, _StreamBaseEvent> {
+  @override
+  Future<void> execute(CommandContext<_BaseState, _StreamBaseEvent> context) =>
+      context.emit.forEach<int>(
+        Stream.fromIterable(context.event.items),
+        onData: (item) => _ConcreteState(100 + item),
+      );
+}
+
+final class _ExtendedMachine extends CommandStateMachine<_ConcreteState, Object>
+    with
+        ShadowStateMixin<String, _ConcreteState, Object>,
+        ExternalChannelMixin<String, String, _ConcreteState, Object>,
+        PeriodicEventMixin<_ConcreteState, Object> {
+  _ExtendedMachine() : super(initialState: const _ConcreteState(10)) {
+    registerCapability<_SubCapability>(_SubCapability());
+  }
+
+  final recordedContexts = <_CustomAppContext>[];
+
+  @override
+  List<Command<dynamic, dynamic>> get delegatedCommands => [
+    _DelegatedBaseCommand(recordedContexts),
+    _DelegatedForEachCommand(),
+  ];
+
+  @override
+  void onExternalEvent(String event) {}
+
+  @override
+  Object periodicEvent() => _BaseOpEvent(1);
 }
 
 final class _NullableSet extends Command<int?, int?> {

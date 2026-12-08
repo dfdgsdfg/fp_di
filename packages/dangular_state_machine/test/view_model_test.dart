@@ -276,6 +276,185 @@ void main() {
       expect(observer.calls, isEmpty);
     },
   );
+
+  test('V-T-VM-CORE-001: ViewModel facets, ViewCommand hooks, and supertype '
+      'delegated ViewCommands', () async {
+    final vm = _DelegatedScreenVm()..init();
+    final TransitionReadable transitionReadable = vm;
+    final NotificationReadable<String> notificationReadable = vm;
+    expect(transitionReadable.isBusy, isFalse);
+
+    final notices = <String>[];
+    final sub = notificationReadable.notification.listen(notices.add);
+
+    await vm.addCompletable(_ScreenLoadEvent(false));
+    await Future<void>.delayed(Duration.zero);
+    expect(vm.state.value, const _ScreenState(1));
+    expect(vm.hookLog, [
+      'beforeView',
+      'executeView',
+      'afterSuccessView',
+      'afterView',
+    ]);
+    expect(
+      vm.capturedViewContexts.every(
+        (c) => identical(c, vm.capturedViewContexts.first),
+      ),
+      isTrue,
+    );
+    expect(notices, ['loaded', 'after-done']);
+
+    vm.hookLog.clear();
+    vm.capturedViewContexts.clear();
+    await vm.addCompletable(_ScreenLoadEvent(true));
+    await Future<void>.delayed(Duration.zero);
+    expect(vm.hookLog, [
+      'beforeView',
+      'executeView',
+      'afterFailureView',
+      'afterView',
+    ]);
+    expect(
+      vm.capturedViewContexts.every(
+        (c) => identical(c, vm.capturedViewContexts.first),
+      ),
+      isTrue,
+    );
+    expect(vm.transition.value, TransitionStatus.failure);
+
+    await sub.cancel();
+    await vm.dispose();
+  });
+}
+
+sealed class _BaseViewState {
+  const _BaseViewState(this.count);
+  final int count;
+}
+
+final class _ScreenState extends _BaseViewState {
+  const _ScreenState(super.count);
+  @override
+  bool operator ==(Object other) =>
+      other is _ScreenState && other.count == count;
+  @override
+  int get hashCode => count.hashCode;
+}
+
+final class _ScreenLoadEvent {
+  _ScreenLoadEvent(this.fail);
+  final bool fail;
+}
+
+final class _AppViewContext
+    implements ViewCommandContext<_BaseViewState, Object, _ScreenLoadEvent> {
+  _AppViewContext(this.inner);
+  final ViewCommandContext<_BaseViewState, Object, _ScreenLoadEvent> inner;
+  @override
+  _ScreenLoadEvent get event => inner.event;
+  @override
+  _BaseViewState get currentState => inner.currentState;
+  @override
+  _BaseViewState? get currentStateOrNull => inner.currentStateOrNull;
+  @override
+  bool get hasState => inner.hasState;
+  @override
+  CommandEmitter<_BaseViewState> get emit => inner.emit;
+  @override
+  CancelToken get cancelToken => inner.cancelToken;
+  @override
+  T? capability<T extends Object>() => inner.capability<T>();
+  @override
+  void reportError(Object error, [StackTrace? stackTrace]) =>
+      inner.reportError(error, stackTrace);
+  @override
+  TransitionStatus get currentTransition => inner.currentTransition;
+  @override
+  bool get isBusy => inner.isBusy;
+  @override
+  void emitTransition(TransitionStatus status) => inner.emitTransition(status);
+  @override
+  void emitNotification(Object notification) =>
+      inner.emitNotification(notification);
+}
+
+final class _DelegatedViewCommand
+    extends ViewCommand<_BaseViewState, Object, _ScreenLoadEvent> {
+  _DelegatedViewCommand(this.log, this.contexts);
+  final List<String> log;
+  final List<_AppViewContext> contexts;
+
+  @override
+  _AppViewContext bindContext(CommandContext<dynamic, dynamic> context) =>
+      _AppViewContext(super.bindContext(context));
+
+  @override
+  void beforeView(covariant _AppViewContext context) {
+    log.add('beforeView');
+    contexts.add(context);
+    context.emitTransition(TransitionStatus.busy);
+  }
+
+  @override
+  void executeView(covariant _AppViewContext context) {
+    log.add('executeView');
+    contexts.add(context);
+    if (context.event.fail) throw StateError('boom');
+    context.emit(_ScreenState(context.currentState.count + 1));
+    context.emitNotification('loaded');
+  }
+
+  @override
+  void afterSuccessView(covariant _AppViewContext context) {
+    log.add('afterSuccessView');
+    contexts.add(context);
+    context.emitTransition(TransitionStatus.idle);
+  }
+
+  @override
+  void afterFailureView(
+    covariant _AppViewContext context,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    log.add('afterFailureView');
+    contexts.add(context);
+    context.emitTransition(TransitionStatus.failure);
+  }
+
+  @override
+  void afterView(covariant _AppViewContext context) {
+    log.add('afterView');
+    contexts.add(context);
+    if (!context.event.fail) context.emitNotification('after-done');
+  }
+}
+
+final class _TranslatingChannels implements ViewChannels<Object> {
+  _TranslatingChannels(this._host);
+  final CommandViewModel<_ScreenState, String, _ScreenLoadEvent> _host;
+  @override
+  SeededStateSource<TransitionStatus> get transition => _host.transition;
+  @override
+  void emitTransition(TransitionStatus status) => _host.emitTransition(status);
+  @override
+  void emitNotification(Object notification) =>
+      _host.emitNotification('$notification');
+}
+
+final class _DelegatedScreenVm
+    extends CommandViewModel<_ScreenState, String, _ScreenLoadEvent> {
+  _DelegatedScreenVm() : super(initialState: const _ScreenState(0)) {
+    registerCapability<ViewChannels<Object>>(_TranslatingChannels(this));
+  }
+
+  final hookLog = <String>[];
+  final capturedViewContexts = <_AppViewContext>[];
+
+  @override
+  List<Command<dynamic, dynamic>> get delegatedCommands => [
+    _DelegatedViewCommand(hookLog, capturedViewContexts),
+  ];
 }
 
 class _AsyncDisposeVm extends CommandViewModel<int, String, int> {

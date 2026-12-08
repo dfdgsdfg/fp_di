@@ -47,6 +47,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   final _disposers = <FutureOr<void> Function()>[];
   final _capabilities = <Type, Object>{};
   final _runners = <Type, _Runner<S, E>>{};
+  final _orderedRunners = <_Runner<S, E>>[];
   final _pending = <_Settlement>{};
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
@@ -57,8 +58,9 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Commands declared directly by this state machine.
   List<Command<S, dynamic>> get commands => const [];
 
-  /// Commands delegated to this state machine from collaborators.
-  List<Command<S, dynamic>> get delegatedCommands => const [];
+  /// Commands delegated to this state machine, including supertype-state
+  /// reusable commands.
+  List<Command<dynamic, dynamic>> get delegatedCommands => const [];
   @override
   StateSource<S> get state => _emitter;
   @override
@@ -77,13 +79,27 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     if (_initialized) return _initFuture;
     if (_inactive) return null;
     final registered = <Type, _Runner<S, E>>{};
-    for (final command in [...commands, ...delegatedCommands]) {
+    final ordered = <_Runner<S, E>>[];
+    for (final command in <Command<dynamic, dynamic>>[
+      ...commands,
+      ...delegatedCommands,
+    ]) {
+      assert(
+        command.eventType != dynamic &&
+            command.eventType != Object &&
+            command.eventType != _NullableObject,
+        'Command ${command.runtimeType} must declare a concrete event type '
+        '(not dynamic or Object) to avoid intercepting unrelated events.',
+      );
       if (registered.containsKey(command.eventType)) {
         throw StateError('Duplicate command for ${command.eventType}.');
       }
-      registered[command.eventType] = _Runner(this, command);
+      final runner = _Runner<S, E>(this, command);
+      registered[command.eventType] = runner;
+      ordered.add(runner);
     }
     _runners.addAll(registered);
+    _orderedRunners.addAll(ordered);
     _initialized = true;
     final result = onInit();
     if (result is Future<void>) {
@@ -119,8 +135,18 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     _capabilities[T] = capability;
   }
 
-  /// Returns the registered capability of type [T], or `null` if absent.
-  T? capability<T extends Object>() => _capabilities[T] as T?;
+  /// Returns the registered capability matching [T], preferring exact type
+  /// registration over subtype fallback.
+  T? capability<T extends Object>() {
+    if (_disposing || _disposed) return null;
+    final exact = _capabilities[T];
+    if (exact != null) return exact as T;
+    if (T == Object) return null;
+    for (final value in _capabilities.values) {
+      if (value is T) return value;
+    }
+    return null;
+  }
 
   @override
   FutureOr<void> dispose() {
@@ -200,13 +226,32 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       throw StateError('Initialize the state machine before adding events.');
     }
     _pending.add(settlement);
+    var unwrappedOriginal = false;
+    Object? cachedOriginalUnwrapped;
+    Object? unwrapOnce(E target) {
+      if (identical(target, event) && unwrappedOriginal) {
+        return cachedOriginalUnwrapped;
+      }
+      final unwrapped = _safeUnwrap(target);
+      settlement.track(unwrapped);
+      if (identical(target, event)) {
+        unwrappedOriginal = true;
+        cachedOriginalUnwrapped = unwrapped;
+      }
+      return unwrapped;
+    }
+
     void finish() {
+      if (!unwrappedOriginal && !_inactive) {
+        unwrapOnce(event);
+      }
       settlement.complete();
       _pending.remove(settlement);
     }
 
     var invoked = false;
     FutureOr<void> run(E scheduled) {
+      settlement.track(scheduled);
       if (invoked || _inactive || settlement.isComplete) {
         finish();
         return null;
@@ -217,8 +262,9 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
           _notify(() => observer.onEvent(this, scheduled as Object));
         }
       }
-      final runner = _runners[scheduled.runtimeType];
-      if (runner == null) {
+      final unwrapped = unwrapOnce(scheduled);
+      final resolved = _resolveRunner(scheduled, unwrapped);
+      if (resolved == null) {
         _reportError(
           StateError('No command for ${scheduled.runtimeType}.'),
           StackTrace.current,
@@ -226,7 +272,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         finish();
         return null;
       }
-      return _then(_consume(() => runner.add(scheduled)), finish);
+      final (runner, matchedEvent) = resolved;
+      return _then(_consume(() => runner.add(matchedEvent)), finish);
     }
 
     final result = _consume(
@@ -242,6 +289,39 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       finish();
     }
     return settlement.future;
+  }
+
+  /// Unwraps a [DelegatableEvent] for secondary dispatch resolution.
+  Object? unwrapEvent(E event) =>
+      event is DelegatableEvent ? event.event : null;
+
+  Object? _safeUnwrap(E event) {
+    try {
+      return unwrapEvent(event);
+    } catch (error, stack) {
+      _reportError(error, stack);
+      return null;
+    }
+  }
+
+  (_Runner<S, E>, Object?)? _resolveRunner(E scheduled, Object? unwrapped) {
+    final exact = _runners[scheduled.runtimeType];
+    if (exact != null) return (exact, scheduled);
+
+    if (unwrapped != null && !identical(unwrapped, scheduled)) {
+      final unwrappedRunner = _runners[unwrapped.runtimeType];
+      if (unwrappedRunner != null) return (unwrappedRunner, unwrapped);
+    }
+
+    for (final runner in _orderedRunners) {
+      if (runner.command.matches(scheduled)) return (runner, scheduled);
+    }
+    if (unwrapped != null && !identical(unwrapped, scheduled)) {
+      for (final runner in _orderedRunners) {
+        if (runner.command.matches(unwrapped)) return (runner, unwrapped);
+      }
+    }
+    return null;
   }
 
   /// Returns a future for a queued event's lifetime, or returns now to drop it.
@@ -312,24 +392,56 @@ FutureOr<void> _steps(List<FutureOr<void> Function()> steps) {
   }
 }
 
+typedef _NullableObject = Object?;
+
 final class _Settlement {
-  _Settlement(this.event);
+  _Settlement(this.event) {
+    track(event);
+  }
+
   final Object? event;
   final _completer = Completer<void>();
+  List<CompletableEvent>? _targets;
+
   Future<void> get future => _completer.future;
   bool get isComplete => _completer.isCompleted;
+
+  void track(Object? candidate) {
+    if (candidate is CompletableEvent) {
+      _trackCompletable(candidate);
+    }
+    if (candidate is DelegatableEvent) {
+      final inner = candidate.event;
+      if (inner is CompletableEvent) {
+        _trackCompletable(inner);
+      }
+    }
+  }
+
+  void _trackCompletable(CompletableEvent target) {
+    if (_completer.isCompleted) {
+      if (!target.completer.isCompleted) target.completer.complete();
+    } else {
+      (_targets ??= <CompletableEvent>[]).add(target);
+    }
+  }
+
   void complete() {
     if (!_completer.isCompleted) _completer.complete();
-    final value = event;
-    if (value is CompletableEvent && !value.completer.isCompleted) {
-      value.completer.complete();
+    final targets = _targets;
+    if (targets != null) {
+      for (final target in targets) {
+        if (!target.completer.isCompleted) {
+          target.completer.complete();
+        }
+      }
     }
   }
 }
 
-final class _Job<E> {
+final class _Job {
   _Job(this.event);
-  final E event;
+  final Object? event;
   final done = Completer<void>();
   CancelTokenController? cancel;
   void settle() {
@@ -340,13 +452,13 @@ final class _Job<E> {
 final class _Runner<S, E> {
   _Runner(this.machine, this.command);
   final CommandStateMachine<S, E> machine;
-  final Command<S, dynamic> command;
-  final _queue = Queue<_Job<E>>();
-  final _active = <_Job<E>>{};
-  _Job<E>? _debounced;
+  final Command<dynamic, dynamic> command;
+  final _queue = Queue<_Job>();
+  final _active = <_Job>{};
+  _Job? _debounced;
   Timer? _timer;
 
-  FutureOr<void> add(E event) {
+  FutureOr<void> add(Object? event) {
     final job = _Job(event);
     final duration = command.policy.debounce;
     if (duration != null) {
@@ -364,7 +476,7 @@ final class _Runner<S, E> {
     return job.done.isCompleted ? null : job.done.future;
   }
 
-  void _accept(_Job<E> job) {
+  void _accept(_Job job) {
     if (machine._inactive) {
       job.settle();
       return;
@@ -376,7 +488,7 @@ final class _Runner<S, E> {
           return;
         }
       case EventPolicyKind.restartable:
-        for (final active in List<_Job<E>>.of(_active)) {
+        for (final active in List<_Job>.of(_active)) {
           try {
             active.cancel?.cancel();
           } catch (error, stack) {
@@ -397,7 +509,7 @@ final class _Runner<S, E> {
     _start(job);
   }
 
-  void _start(_Job<E> job) {
+  void _start(_Job job) {
     final controller = job.cancel = CancelTokenController(
       parent: machine.cancelToken,
     );
@@ -411,7 +523,7 @@ final class _Runner<S, E> {
       if (_queue.isNotEmpty && !machine._inactive) _start(_queue.removeFirst());
     }
 
-    final CommandContext<S, dynamic> context;
+    final CommandContext<dynamic, dynamic> context;
     try {
       context = command.bindContext(source);
     } catch (error, stack) {
@@ -474,7 +586,7 @@ final class _Runner<S, E> {
       job.settle();
     }
     _queue.clear();
-    for (final job in List<_Job<E>>.of(_active)) {
+    for (final job in List<_Job>.of(_active)) {
       try {
         job.cancel?.cancel();
       } catch (error, stack) {
@@ -486,14 +598,14 @@ final class _Runner<S, E> {
   }
 }
 
-final class _Context<S, E> implements CommandContext<S, E> {
+final class _Context<S, E> implements CommandContext<S, Object?> {
   _Context(this.machine, this.event, this.cancelToken) {
     emitter = _Emitter(cancelToken, machine._emit);
   }
   final CommandStateMachine<S, E> machine;
   late final _Emitter<S> emitter;
   @override
-  final E event;
+  final Object? event;
   @override
   final CancelToken cancelToken;
   @override

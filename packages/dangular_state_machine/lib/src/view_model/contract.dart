@@ -32,18 +32,28 @@ enum TransitionStatus {
   bool get isFailure => this == failure;
 }
 
-/// State machine extended with seeded transition status and notification
-/// channels.
-abstract interface class ViewModel<S, N, E> implements StateMachine<S, E> {
+/// Read-only facet exposing a seeded [TransitionStatus] source.
+abstract interface class TransitionReadable {
   /// Seeded observable transition status source.
   SeededStateSource<TransitionStatus> get transition;
-
-  /// Broadcast stream of view notifications.
-  Stream<N> get notification;
 
   /// Whether [transition] is currently [TransitionStatus.busy].
   bool get isBusy;
 }
+
+/// Read-only facet exposing a broadcast stream of view notifications.
+abstract interface class NotificationReadable<N> {
+  /// Broadcast stream of view notifications.
+  Stream<N> get notification;
+}
+
+/// State machine extended with seeded transition status and notification
+/// channels via ISP facet composition.
+abstract interface class ViewModel<S, N, E>
+    implements
+        StateMachine<S, E>,
+        TransitionReadable,
+        NotificationReadable<N> {}
 
 /// Observer receiving transition and notification callbacks from a [ViewModel].
 abstract interface class ViewModelObserver implements StateMachineObserver {
@@ -94,18 +104,62 @@ abstract class ViewCommand<S, N, E> extends Command<S, E> {
   const ViewCommand();
 
   @override
-  FutureOr<void> execute(CommandContext<S, E> context) {
-    final channels = context.capability<ViewChannels<N>>();
+  ViewCommandContext<S, N, E> bindContext(
+    CommandContext<dynamic, dynamic> context,
+  ) {
+    final bound = super.bindContext(context);
+    final channels = bound.capability<ViewChannels<N>>();
     if (channels == null) {
       throw StateError(
         'ViewCommand requires a ViewChannels<$N> capability from the host.',
       );
     }
-    return executeView(_ViewContext(context, channels));
+    return _ViewContext<S, N, E>(bound, channels);
   }
 
+  @override
+  FutureOr<void> execute(covariant ViewCommandContext<S, N, E> context) =>
+      executeView(context);
+
+  @override
+  FutureOr<void> before(covariant ViewCommandContext<S, N, E> context) =>
+      beforeView(context);
+
+  @override
+  FutureOr<void> after(covariant ViewCommandContext<S, N, E> context) =>
+      afterView(context);
+
+  @override
+  FutureOr<void> afterSuccess(covariant ViewCommandContext<S, N, E> context) =>
+      afterSuccessView(context);
+
+  @override
+  FutureOr<void> afterFailure(
+    covariant ViewCommandContext<S, N, E> context,
+    Object error,
+    StackTrace stackTrace,
+  ) => afterFailureView(context, error, stackTrace);
+
   /// Executes this command using the view-aware [context].
-  FutureOr<void> executeView(ViewCommandContext<S, N, E> context);
+  FutureOr<void> executeView(covariant ViewCommandContext<S, N, E> context);
+
+  /// View-aware hook invoked before [executeView].
+  FutureOr<void> beforeView(covariant ViewCommandContext<S, N, E> context) {}
+
+  /// View-aware hook invoked after execution finishes.
+  FutureOr<void> afterView(covariant ViewCommandContext<S, N, E> context) {}
+
+  /// View-aware hook invoked after [executeView] succeeds.
+  FutureOr<void> afterSuccessView(
+    covariant ViewCommandContext<S, N, E> context,
+  ) {}
+
+  /// View-aware hook invoked after [executeView] or [beforeView] fails.
+  FutureOr<void> afterFailureView(
+    covariant ViewCommandContext<S, N, E> context,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
 }
 
 final class _ViewContext<S, N, E> implements ViewCommandContext<S, N, E> {

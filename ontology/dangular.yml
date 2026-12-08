@@ -32,7 +32,7 @@ nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, derived, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers]
+    identifiers: [machine, mutable, seeded, derived, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateDerived`, `MutableStateSource`) over `fp_signal`, executing isolated

@@ -193,6 +193,23 @@ void main() {
     expect(source._closed, isFalse);
   });
 
+  test('V-T-SM-CORE-001: narrow ISP facets substitute cleanly', () async {
+    final machine = _Machine();
+    final StateReadable<int> readable = machine;
+    final EventSink<int> sink = machine;
+    final LifecycleManageable lifecycle = machine;
+    final ObserverManageable observable = machine;
+    final observer = _LateObserver();
+    observable.registerObserver(observer);
+    await lifecycle.init();
+    expect(lifecycle.isInitialized, isTrue);
+    await sink.addCompletable(11);
+    expect(readable.state.value, 11);
+    observable.unregisterObserver(observer);
+    await lifecycle.dispose();
+    expect(lifecycle.isDisposed, isTrue);
+  });
+
   test(
     'registerObserver ignores late registration during async dispose',
     () async {

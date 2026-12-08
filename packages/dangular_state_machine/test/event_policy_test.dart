@@ -227,6 +227,128 @@ void main() {
       await machine.dispose();
     }
   });
+
+  test(
+    'V-T-SM-CORE-002: three-stage event matching and DelegatableEvent',
+    () async {
+      final observedEvents = <Object>[];
+      final machine = _ThreeStageMachine(observedEvents)..init();
+      // Default Command.eventType => E matches exact _ExactSubEvent (Stage 1)
+      // even though _BaseEventCommand also matches _BaseEvent.
+      await machine.addCompletable(_ExactSubEvent(5));
+      expect(machine.state.value, 105);
+
+      // Stage 3 subtype fallback: _FallbackSubEvent -> _BaseEventCommand,
+      // sharing its sequential runner.
+      final subA = _FallbackSubEvent(10, gate: Completer<void>());
+      final subB = _FallbackSubEvent(20);
+      final first = machine.addCompletable(subA);
+      final second = machine.addCompletable(subB);
+      await Future<void>.delayed(Duration.zero);
+      expect(machine.baseStarted, [10]);
+      subA.gate!.complete();
+      await Future.wait([first, second]);
+      expect(machine.baseStarted, [10, 20]);
+      expect(machine.state.value, 20);
+
+      // Stage 2 DelegatableEvent unwrap passes inner event to context.event,
+      // outer event to onEvent, and settles both outer and inner completers.
+      final innerExact = _InnerExactCompletable(7);
+      final wrappedExact = _OuterWrapper(innerExact);
+      await machine.addCompletable(wrappedExact);
+      expect(wrappedExact.completer.isCompleted, isTrue);
+      expect(innerExact.completer.isCompleted, isTrue);
+      expect(machine.state.value, 70);
+      expect(observedEvents.last, same(wrappedExact));
+
+      // Stage 3 unwrapped subtype fallback: wrapper around _FallbackSubEvent.
+      final innerSub = _FallbackSubEvent(33);
+      final wrappedSub = _OuterWrapper(innerSub);
+      await machine.addCompletable(wrappedSub);
+      expect(wrappedSub.completer.isCompleted, isTrue);
+      expect(innerSub.completer.isCompleted, isTrue);
+      expect(machine.state.value, 33);
+
+      // Unwrapped CompletableEvent settles cleanly even when disposed inactive.
+      await machine.dispose();
+      final droppedInner = _FallbackSubEvent(1);
+      final droppedOuter = _OuterWrapper(droppedInner);
+      await machine.addCompletable(droppedOuter);
+      expect(droppedOuter.completer.isCompleted, isTrue);
+      expect(droppedInner.completer.isCompleted, isTrue);
+    },
+  );
+
+  test(
+    'unwrapEvent respects init/inactive guards, runs once, and reports errors',
+    () async {
+      final errors = <Object>[];
+      final machine = _UnwrapTestMachine(errors);
+      final innerBeforeInit = _InnerExactCompletable(1);
+      final outerBeforeInit = _OuterWrapper(innerBeforeInit);
+
+      expect(() => machine.addCompletable(outerBeforeInit), throwsStateError);
+      expect(machine.unwrapCalls, 0);
+
+      machine.init();
+      final innerNormal = _InnerExactCompletable(2);
+      final outerNormal = _OuterWrapper(innerNormal);
+      await machine.addCompletable(outerNormal);
+      expect(machine.unwrapCalls, 1);
+      expect(machine.state.value, 20);
+      expect(outerNormal.completer.isCompleted, isTrue);
+      expect(innerNormal.completer.isCompleted, isTrue);
+
+      machine.throwOnUnwrap = true;
+      final innerThrow = _InnerExactCompletable(3);
+      final outerThrow = _OuterWrapper(innerThrow);
+      await machine.addCompletable(outerThrow);
+      expect(errors.map((e) => e.toString()), [
+        contains('unwrap failed'),
+        contains('No command for _OuterWrapper'),
+      ]);
+      expect(outerThrow.completer.isCompleted, isTrue);
+      expect(innerThrow.completer.isCompleted, isTrue);
+
+      machine.throwOnUnwrap = false;
+      final callsBeforeDispose = machine.unwrapCalls;
+      await machine.dispose();
+      final innerAfterDispose = _InnerExactCompletable(4);
+      final outerAfterDispose = _OuterWrapper(innerAfterDispose);
+      await machine.addCompletable(outerAfterDispose);
+      expect(machine.unwrapCalls, callsBeforeDispose);
+      expect(outerAfterDispose.completer.isCompleted, isTrue);
+      expect(innerAfterDispose.completer.isCompleted, isTrue);
+    },
+  );
+
+  test('scheduleEvent transformed wrapper settles original and transformed '
+      'inner completers', () async {
+    final machine = _TransformingScheduleMachine()..init();
+    final originalInner = _InnerExactCompletable(1);
+    final originalOuter = _OuterWrapper(originalInner);
+    await machine.addCompletable(originalOuter);
+    expect(originalOuter.completer.isCompleted, isTrue);
+    expect(machine.transformedInner!.completer.isCompleted, isTrue);
+    expect(machine.state.value, 90);
+    await machine.dispose();
+  });
+
+  test('init asserts when command declares dynamic, Object, or nullable Object '
+      'eventType', () {
+    expect(
+      () => _WildcardCommandMachine(_DynamicCommand()).init(),
+      throwsA(isA<AssertionError>()),
+    );
+    expect(
+      () => _WildcardCommandMachine(_ObjectCommand()).init(),
+      throwsA(isA<AssertionError>()),
+    );
+    expect(
+      () => _WildcardCommandMachine(_NullableObjectCommand()).init(),
+      throwsA(isA<AssertionError>()),
+    );
+  });
 }
 
 final class _BindFailCommand extends Command<int, int> {
@@ -236,13 +358,106 @@ final class _BindFailCommand extends Command<int, int> {
   @override
   Type get eventType => int;
   @override
-  CommandContext<int, int> bindContext(CommandContext<int, dynamic> context) {
+  CommandContext<int, int> bindContext(
+    CommandContext<dynamic, dynamic> context,
+  ) {
     if (context.event == -1) throw StateError('bind failed');
     return super.bindContext(context);
   }
 
   @override
   void execute(CommandContext<int, int> context) => context.emit(context.event);
+}
+
+sealed class _BaseEvent {
+  _BaseEvent(this.value);
+  final int value;
+}
+
+final class _ExactSubEvent extends _BaseEvent {
+  _ExactSubEvent(super.value);
+}
+
+final class _FallbackSubEvent extends _BaseEvent with CompletableEventMixin {
+  _FallbackSubEvent(super.value, {this.gate});
+  final Completer<void>? gate;
+}
+
+final class _InnerExactCompletable with CompletableEventMixin {
+  _InnerExactCompletable(this.value);
+  final int value;
+}
+
+final class _OuterWrapper
+    with CompletableEventMixin
+    implements DelegatableEvent<Object> {
+  _OuterWrapper(this.event);
+  @override
+  final Object event;
+}
+
+final class _BaseEventCommand extends Command<int, _BaseEvent> {
+  _BaseEventCommand(this.started);
+  final List<int> started;
+  @override
+  EventPolicy get policy => const EventPolicy.sequential();
+  @override
+  Future<void> execute(CommandContext<int, _BaseEvent> context) async {
+    started.add(context.event.value);
+    final ev = context.event;
+    if (ev is _FallbackSubEvent && ev.gate != null) {
+      await ev.gate!.future;
+    }
+    context.emit(context.event.value);
+  }
+}
+
+final class _ExactSubCommand extends Command<int, _ExactSubEvent> {
+  @override
+  void execute(CommandContext<int, _ExactSubEvent> context) =>
+      context.emit(context.event.value + 100);
+}
+
+final class _InnerExactCommand extends Command<int, _InnerExactCompletable> {
+  @override
+  void execute(CommandContext<int, _InnerExactCompletable> context) =>
+      context.emit(context.event.value * 10);
+}
+
+final class _ThreeStageObserver implements StateMachineObserver {
+  _ThreeStageObserver(this.events);
+  final List<Object> events;
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) =>
+      events.add(event);
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+}
+
+final class _ThreeStageMachine extends CommandStateMachine<int, Object> {
+  _ThreeStageMachine(List<Object> observedEvents)
+    : super(initialState: 0, observers: [_ThreeStageObserver(observedEvents)]);
+  final baseStarted = <int>[];
+  @override
+  List<Command<int, dynamic>> get commands => [
+    _ExactSubCommand(),
+    _BaseEventCommand(baseStarted),
+    _InnerExactCommand(),
+  ];
 }
 
 final class _BindFailMachine extends CommandStateMachine<int, int> {
@@ -253,4 +468,68 @@ final class _BindFailMachine extends CommandStateMachine<int, int> {
   List<Command<int, dynamic>> get commands => [_BindFailCommand(policy)];
   @override
   void onError(Object error, StackTrace stackTrace) => errors.add(error);
+}
+
+final class _UnwrapTestMachine extends CommandStateMachine<int, Object> {
+  _UnwrapTestMachine(this.errors) : super(initialState: 0);
+  final List<Object> errors;
+  int unwrapCalls = 0;
+  bool throwOnUnwrap = false;
+
+  @override
+  List<Command<int, dynamic>> get commands => [_InnerExactCommand()];
+
+  @override
+  Object? unwrapEvent(Object event) {
+    unwrapCalls++;
+    if (throwOnUnwrap) {
+      throw StateError('unwrap failed');
+    }
+    return super.unwrapEvent(event);
+  }
+
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
+}
+
+final class _TransformingScheduleMachine
+    extends CommandStateMachine<int, Object> {
+  _TransformingScheduleMachine() : super(initialState: 0);
+  _InnerExactCompletable? transformedInner;
+
+  @override
+  List<Command<int, dynamic>> get commands => [_InnerExactCommand()];
+
+  @override
+  FutureOr<void> scheduleEvent(
+    Object event,
+    FutureOr<void> Function(Object scheduled) run, {
+    required bool shouldComplete,
+  }) {
+    final inner = _InnerExactCompletable(9);
+    transformedInner = inner;
+    return run(_OuterWrapper(inner));
+  }
+}
+
+final class _DynamicCommand extends Command<int, dynamic> {
+  @override
+  void execute(CommandContext<int, dynamic> context) {}
+}
+
+final class _ObjectCommand extends Command<int, Object> {
+  @override
+  void execute(CommandContext<int, Object> context) {}
+}
+
+final class _NullableObjectCommand extends Command<int, Object?> {
+  @override
+  void execute(CommandContext<int, Object?> context) {}
+}
+
+final class _WildcardCommandMachine extends CommandStateMachine<int, Object?> {
+  _WildcardCommandMachine(this.command) : super(initialState: 0);
+  final Command<int, dynamic> command;
+  @override
+  List<Command<int, dynamic>> get commands => [command];
 }

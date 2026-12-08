@@ -166,36 +166,39 @@ abstract interface class CommandContext<S, E> {
   T? capability<T extends Object>();
 }
 
-/// Unit of work handling events of [eventType] on a state machine.
+/// Unit of work handling events matching [eventType] or [matches].
 abstract class Command<S, E> {
   /// Creates a [Command].
   const Command();
 
   /// Runtime [Type] of events handled by this command.
-  Type get eventType;
+  Type get eventType => E;
+
+  /// Whether this command handles [event] in inheritance fallback resolution.
+  bool matches(Object? event) => event is E;
 
   /// Concurrency and debounce policy applied to incoming events.
   EventPolicy get policy => const EventPolicy.inline();
 
-  /// Reifies this command's event type when the host widens the event type.
-  CommandContext<S, E> bindContext(CommandContext<S, dynamic> context) =>
+  /// Adapts host [context] into a typed [CommandContext<S, E>] once per run.
+  CommandContext<S, E> bindContext(CommandContext<dynamic, dynamic> context) =>
       _TypedContext<S, E>(context);
 
   /// Runs the primary command logic for [context].
-  FutureOr<void> execute(CommandContext<S, E> context);
+  FutureOr<void> execute(covariant CommandContext<S, E> context);
 
   /// Hook invoked before [execute].
-  FutureOr<void> before(CommandContext<S, E> context) {}
+  FutureOr<void> before(covariant CommandContext<S, E> context) {}
 
   /// Hook invoked after execution finishes, whether it succeeded or failed.
-  FutureOr<void> after(CommandContext<S, E> context) {}
+  FutureOr<void> after(covariant CommandContext<S, E> context) {}
 
   /// Hook invoked after [execute] finishes without throwing.
-  FutureOr<void> afterSuccess(CommandContext<S, E> context) {}
+  FutureOr<void> afterSuccess(covariant CommandContext<S, E> context) {}
 
   /// Hook invoked after [execute] or [before] fails with [error].
   FutureOr<void> afterFailure(
-    CommandContext<S, E> context,
+    covariant CommandContext<S, E> context,
     Object error,
     StackTrace stackTrace,
   ) {}
@@ -203,17 +206,17 @@ abstract class Command<S, E> {
 
 final class _TypedContext<S, E> implements CommandContext<S, E> {
   _TypedContext(this.source);
-  final CommandContext<S, dynamic> source;
+  final CommandContext<dynamic, dynamic> source;
+  @override
+  late final CommandEmitter<S> emit = _AdaptedCommandEmitter<S>(source.emit);
   @override
   E get event => source.event as E;
   @override
-  S get currentState => source.currentState;
+  S get currentState => source.currentState as S;
   @override
-  S? get currentStateOrNull => source.currentStateOrNull;
+  S? get currentStateOrNull => source.currentStateOrNull as S?;
   @override
   bool get hasState => source.hasState;
-  @override
-  CommandEmitter<S> get emit => source.emit;
   @override
   CancelToken get cancelToken => source.cancelToken;
   @override
@@ -221,6 +224,43 @@ final class _TypedContext<S, E> implements CommandContext<S, E> {
       source.reportError(error, stackTrace);
   @override
   T? capability<T extends Object>() => source.capability<T>();
+}
+
+final class _AdaptedCommandEmitter<S> implements CommandEmitter<S> {
+  _AdaptedCommandEmitter(this._source);
+  final CommandEmitter<dynamic> _source;
+
+  @override
+  bool get isDone => _source.isDone;
+
+  @override
+  void call(S nextState) => _source.call(nextState);
+
+  @override
+  Future<void> onEach<T>(
+    Stream<T> stream, {
+    required void Function(T data) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) => _source.onEach<T>(stream, onData: onData, onError: onError);
+
+  @override
+  Future<void> forEach<T>(
+    Stream<T> stream, {
+    required S Function(T data) onData,
+    S Function(Object error, StackTrace stackTrace)? onError,
+  }) => _source.onEach<T>(
+    stream,
+    onData: (data) => call(onData(data)),
+    onError: onError == null
+        ? null
+        : (error, stackTrace) => call(onError(error, stackTrace)),
+  );
+}
+
+/// Wrapper event delegating execution to an inner event of type [E].
+abstract interface class DelegatableEvent<E> {
+  /// Inner event delegated to the matching command.
+  E get event;
 }
 
 /// Event carrying a [Completer] settled when handling completes.

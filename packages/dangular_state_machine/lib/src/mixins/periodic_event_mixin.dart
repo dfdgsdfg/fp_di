@@ -1,19 +1,21 @@
 import 'dart:async';
 
 import '../machine/command_state_machine.dart';
+import 'contract.dart';
 
 /// Mixin that periodically dispatches an event until stopped or disposed.
-mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E> {
+mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>
+    implements PeriodicEventControllable {
   Timer? _periodicTimer;
   bool _periodicDisposerRegistered = false;
 
-  /// Default interval used when [startPeriodicEvent] omits a duration.
+  @override
   Duration get periodicInterval => const Duration(seconds: 1);
 
   /// Produces the event dispatched on each periodic tick.
   E periodicEvent();
 
-  /// Starts dispatching [periodicEvent] every [interval] or [periodicInterval].
+  @override
   void startPeriodicEvent([Duration? interval]) {
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
     stopPeriodicEvent();
@@ -30,7 +32,7 @@ mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E> {
     });
   }
 
-  /// Cancels any active periodic event timer.
+  @override
   void stopPeriodicEvent() {
     _periodicTimer?.cancel();
     _periodicTimer = null;

@@ -322,4 +322,36 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'ViewModelNotificationListener binds to standalone NotificationReadable',
+    (tester) async {
+      final source = _StandaloneNotificationSource<String>();
+      final received = <String>[];
+      await tester.pumpWidget(
+        ViewModelNotificationListener<String>(
+          viewModel: source,
+          onNotification: (_, value) => received.add(value),
+          child: const SizedBox(),
+        ),
+      );
+      source.emit('notice');
+      await tester.pump();
+      expect(received, ['notice']);
+      await tester.pumpWidget(const SizedBox());
+      await source.close();
+    },
+  );
+}
+
+final class _StandaloneNotificationSource<N>
+    implements NotificationReadable<N> {
+  final _controller = StreamController<N>.broadcast();
+
+  @override
+  Stream<N> get notification => _controller.stream;
+
+  void emit(N value) => _controller.add(value);
+
+  Future<void> close() => _controller.close();
 }

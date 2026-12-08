@@ -3,20 +3,20 @@ import 'dart:async';
 import 'package:dangular_state_machine/view_model_contract.dart';
 import 'package:flutter/widgets.dart';
 
-/// Listens to notifications from a [ViewModel] or [Stream] and invokes
-/// [onNotification].
+/// Listens to notifications from a [NotificationReadable] (such as a
+/// [ViewModel]) or [Stream] and invokes [onNotification].
 class ViewModelNotificationListener<N> extends StatefulWidget {
   /// Creates a [ViewModelNotificationListener] from [viewModel] or [stream].
   const ViewModelNotificationListener({
     super.key,
-    ViewModel<dynamic, N, dynamic>? viewModel,
+    NotificationReadable<N>? viewModel,
     Stream<N>? stream,
     required this.onNotification,
     required this.child,
   }) : assert(viewModel != null || stream != null),
        _viewModel = viewModel,
        _stream = stream;
-  final ViewModel<dynamic, N, dynamic>? _viewModel;
+  final NotificationReadable<N>? _viewModel;
   final Stream<N>? _stream;
 
   /// Callback invoked with the current [BuildContext] and each notification.

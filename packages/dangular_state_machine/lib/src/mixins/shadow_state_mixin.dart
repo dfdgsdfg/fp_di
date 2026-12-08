@@ -6,6 +6,9 @@ mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E>
     implements ShadowStateAccess<U> {
   U? _shadowState;
   bool _hasShadowState = false;
+  late final _ShadowStateAdapter<U> _shadowAdapter = _ShadowStateAdapter<U>(
+    this,
+  );
 
   @override
   U get shadowState {
@@ -20,12 +23,27 @@ mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E>
     if (isDisposing || isDisposed) return;
     _shadowState = value;
     _hasShadowState = true;
-    registerCapability<ShadowStateAccess<U>>(this);
   }
 
   @override
   T? capability<T extends Object>() {
-    if (T == ShadowStateAccess<U>) return this as T;
-    return super.capability<T>();
+    if (isDisposing || isDisposed) return null;
+    final registered = super.capability<T>();
+    if (registered != null) return registered;
+    if (T != Object && _shadowAdapter is T) {
+      return _shadowAdapter as T;
+    }
+    return null;
   }
+}
+
+final class _ShadowStateAdapter<U> implements ShadowStateAccess<U> {
+  _ShadowStateAdapter(this._host);
+  final ShadowStateAccess<U> _host;
+
+  @override
+  U get shadowState => _host.shadowState;
+
+  @override
+  set shadowState(U value) => _host.shadowState = value;
 }
