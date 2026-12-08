@@ -17,8 +17,8 @@ extends `dangular_state_machine` over `fp_signal` by adding a seeded
 broadcast stream, `registerSignal` standalone slots, `SignalBatch` atomic commits,
 and `FakeViewModel`. The Flutter package `dangular_view_model` (retiring
 `dangular_view_model_flutter`) re-exports `view_model.dart` and `fp_listenable`
-widget helpers while offering `provider`-free `ViewModelScope` (`readVm` /
-`maybeReadVm`), `.listenable` adapters, `ViewModelNotificationListener`, and
+widget helpers while offering `provider`-free `ViewModelScope` (`vmOf` /
+`maybeVmOf` / `readVm` / `maybeReadVm`), `.listenable` adapters, `ViewModelNotificationListener`, and
 `ViewEventTransformBuilder` (with `watchVm` / `selectVm` retired in favor of
 `fp_listenable`'s `ValueListenableBuilder` and `ValueListenableSelector`).
 
@@ -39,7 +39,7 @@ flowchart LR
   fpsig[fp_signal - Pure Dart]
   fplis[fp_listenable - Flutter]
   subgraph fltpkg[dangular_view_model - Flutter, No provider]
-    scope[ViewModelScope: readVm / maybeReadVm]
+    scope[ViewModelScope: vmOf / readVm]
     bridge[StateSource.listenable & fp_listenable re-exports]
     notif[ViewModelNotificationListener]
     xform[ViewEventTransformBuilder]
@@ -72,9 +72,9 @@ flowchart LR
   - `void emitNotification(N notification);`
 - `abstract interface class ViewChannels<N>`: public capability interface for view transition and notification channels.
 - `abstract class ViewCommand<S, N, E> extends Command<S, E>`:
-  - Overrides `ViewCommandContext<S, N, E> bindContext(CommandContext<dynamic, dynamic> context)` once per run by adapting state/event via `super.bindContext(context)` and resolving `context.capability<ViewChannels<N>>()` (supporting both exact `N` and supertype `BaseN` through subtype-compatible capability lookup, throwing `StateError` inside the runner's cleanup boundary if absent).
-  - Overrides `before`, `execute`, `afterSuccess`, `afterFailure`, and `after` (all accepting `covariant ViewCommandContext<S, N, E> context`) to delegate to `beforeView`, `executeView`, `afterSuccessView`, `afterFailureView`, and `afterView` (each also declaring `covariant ViewCommandContext<S, N, E> context`).
-  - Host subclasses (such as `AppViewCommand` -> feature command) **MAY** override `bindContext` to wrap `super.bindContext(context)` into a richer context subtype and narrow parameters via `covariant` across all five view hooks without duplicating registers or adding `contextEnricher` callbacks.
+  - Overrides `ViewCommandContext<S, N, E> bindContext(CommandContext<dynamic, dynamic> context)` once per run by adapting state/event via `super.bindContext(context)` and resolving `context.capability<ViewChannels<N>>()` (supporting both exact `N` and supertype `BaseN` via subtype-compatible fallback when emitted values are runtime-compatible, or an explicit `registerCapability<ViewChannels<BaseN>>` adapter otherwise, throwing `StateError` inside the runner's cleanup boundary if absent).
+  - Overrides `before`, `execute`, `onError`, and `after` (all accepting `covariant ViewCommandContext<S, N, E> context`; direct calls to `execute` outside the runner therefore require a `ViewCommandContext` produced by `bindContext`) to delegate to `beforeView`, `executeView`, `onErrorView`, and `afterView` (each also declaring `covariant ViewCommandContext<S, N, E> context`, with `executeView` abstract and `beforeView`, `onErrorView`, and `afterView` defaulting to no-op).
+  - Host subclasses (such as `AppViewCommand` -> feature command) **MAY** override `bindContext` to wrap `super.bindContext(context)` into a richer context subtype and narrow parameters via `covariant` across all four view hooks without duplicating registers or adding `contextEnricher` callbacks. Host applications using value-based error types (`Either<Failure, R>`) **MAY** keep one unified `AppViewCommand<S, N, E>` subclass rather than splitting command hierarchies.
 - `abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E> implements ViewModel<S, N, E>`:
   - Single concrete ViewModel engine with unconstrained `<S, N, E>` generics; host applications **MAY** add domain marker bounds via a thin host base class (for example, `AppViewModel<S extends ViewState, N extends ViewNotification, E extends ViewEvent>`).
   - Accepts `super.initialState`, `super.parentCancelToken`, `super.stateEmitter`, `super.derivedOverrides`, `super.observers`, `MutableSeededStateSource<TransitionStatus>? transitionEmitter`, `List<StateDerivedOverride<TransitionStatus, Object?>> transitionDerivedOverrides = const []`, and `Sink<N>? notificationSink`.
@@ -129,7 +129,7 @@ flowchart LR
     `State.dispose()` cleanup. `watchVm`, `selectVm`, `watchIn`, and `selectIn`
     are retired and removed.
 - `ViewModelNotificationListener<N>`:
-  - Accepts `NotificationReadable<N>` (implemented by every `ViewModel<S, N, E>`) or an explicit `Stream<N>`, resubscribing in `didUpdateWidget` only when `oldWidget._stream != widget._stream` (when explicit `stream` is supplied) or `!identical(oldWidget._source, widget._source)` (keeping `_source`/`_stream` fields aligned so the fresh `_ControllerStream` returned by `notification` is never compared for identity), and cancels in `dispose()`.
+  - Accepts `NotificationReadable<N>? viewModel` (implemented by every `ViewModel<S, N, E>`, keeping the existing named parameter `viewModel` for source compatibility) or an explicit `Stream<N>? stream`, resubscribing in `didUpdateWidget` only when `oldWidget._stream != widget._stream` (when explicit `stream` is supplied) or `!identical(oldWidget._viewModel, widget._viewModel)` (never comparing the fresh `_ControllerStream` returned by `notification`), and cancels in `dispose()`.
 - `ViewEventTransformBuilder<T>`:
   - Named constructors `.debounce(duration:)`, `.throttle(duration:)`,
     `.distinct(equals:)`, `.debounceDistinct(duration:, equals:)`; cancels
@@ -172,7 +172,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Target:** `CommandViewModel`, `ViewChannels`, `ViewCommand`, `ViewModelObserver`, `registerSignal`
 - **Files:** pure-Dart ViewModel tests under `packages/dangular_state_machine/test/`
 - **Fakes / Fixtures:** pure-Dart test ViewModel and `ViewCommand`
-- **Pass:** `transition` uses `SeededStateSource` at `init`, toggles `busy`/`idle`, `SignalBatch.run` commits state and transition atomically in one flush, delegated supertype-state/notification `ViewCommand`s resolve `ViewChannels` cleanly, `beforeView`/`executeView`/`afterSuccessView`/`afterFailureView`/`afterView` all receive the bound `ViewCommandContext`, one-shot notifications do not replay to late listeners, observer captures transition and notification events, and disposal closes all channels and `registerSignal` slots cleanly.
+- **Pass:** `transition` uses `SeededStateSource` at `init`, toggles `busy`/`idle`, `SignalBatch.run` commits state and transition atomically in one flush, delegated supertype-state/notification `ViewCommand`s resolve `ViewChannels` cleanly, `beforeView`/`executeView`/`onErrorView`/`afterView` all receive the bound `ViewCommandContext` (`onErrorView` only on uncaught exceptions), one-shot notifications do not replay to late listeners, observer captures transition and notification events, and disposal closes all channels and `registerSignal` slots cleanly.
 - **Evidence:** present
 
 #### <a id="v-t-vm-core-002"></a>V-T-VM-CORE-002 — `[test]` `FakeViewModel` test double over `fp_signal`

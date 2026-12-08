@@ -32,7 +32,7 @@ The core depends only on the Dart SDK and pure-Dart `fp_signal`.
 flowchart LR
   fpsig[fp_signal - Pure Dart]
   subgraph core[dangular_state_machine - Pure Dart]
-    contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObservableStateMachine, StateMachine, Mixin Contracts, Observer]
+    contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObserverManageable, StateMachine, CommandObserver]
     cell[StateEmitter / SeededStateEmitter - Signal + Derived Cache + Lazy Replay Stream]
     cancel[CancelToken & CancelTokenController]
     runner[CommandRunner & Pure-Dart EventPolicy Transformers]
@@ -77,16 +77,22 @@ flowchart LR
   - `bool get isDisposed;`
   - `FutureOr<void> init();`
   - `FutureOr<void> dispose();`
-- `abstract interface class ObservableStateMachine`:
+- `abstract interface class ObserverManageable`:
   - `void registerObserver(StateMachineObserver observer);`
   - `void unregisterObserver(StateMachineObserver observer);`
-- `abstract interface class StateMachine<S, E> implements StateReadable<S>, EventSink<E>, LifecycleManageable, ObservableStateMachine {}` (pure ISP facet composition with zero duplicated members and unconstrained `<S, E>` generics)
+- `abstract interface class StateMachine<S, E> implements StateReadable<S>, EventSink<E>, LifecycleManageable, ObserverManageable {}` (pure ISP facet composition with zero duplicated members and unconstrained `<S, E>` generics)
 - `abstract interface class StateMachineObserver`:
   - `void onCreate(StateMachine<dynamic, dynamic> sm) {}`
   - `void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}`
   - `void onChange(StateMachine<dynamic, dynamic> sm, Object? previous, Object? next) {}`
   - `void onError(StateMachine<dynamic, dynamic> sm, Object error, StackTrace stackTrace) {}`
   - `void onDispose(StateMachine<dynamic, dynamic> sm) {}`
+- `abstract interface class CommandObserver implements StateMachineObserver`:
+  - `void onCommandStart(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
+  - `void onCommandComplete(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
+  - `void onCommandError(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, Object error, StackTrace stackTrace);`
+  - `void onCommandCancel(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
+  - Registers seamlessly through `registerObserver` / constructor `observers` with zero extra registration API, remains strictly read-only, isolates thrown observer exceptions from command execution and cleanup, and **MAY** be sub-interfaced by host applications via `implements` (for example, `abstract interface class AppCommandObserver implements CommandObserver`); concrete observers use `implements` and declare all interface methods.
 
 ### 2. Cooperative Cancellation (`lib/src/cancel/`)
 
@@ -177,10 +183,14 @@ flowchart LR
   - `Type get eventType => E;` (defaults to reified `E`).
   - `bool matches(Object? event) => event is E;` (enables subtype matching while preserving reified `E` inside heterogeneous `List<Command<dynamic, dynamic>>`).
   - `EventPolicy get policy => const EventPolicy.inline();`
-  - `CommandContext<S, E> bindContext(CommandContext<dynamic, dynamic> context)`: adapts `event`, `currentState`, `currentStateOrNull`, and `CommandEmitter<S>` (forwarding emissions through the host emitter with runtime state type soundness); subclasses **MAY** override `bindContext` to construct a custom `CommandContext<S, E>` subtype (such as `ViewCommandContext` or host `AppCommandContext`) once per run.
+  - `CommandContext<S, E> bindContext(CommandContext<dynamic, dynamic> context)`: adapts `event`, `currentState`, `currentStateOrNull`, and `CommandEmitter<S>` (wrapping `source.emit` in an adapted emitter whose `forEach` delegates per-element through `source.emit.onEach` + `call(...)` so supertype `delegatedCommands` never hit Dart covariant function-parameter `TypeError`s); subclasses **MAY** override `bindContext` to construct a custom `CommandContext<S, E>` subtype (such as `ViewCommandContext` or host `AppCommandContext`) once per run.
   - `FutureOr<void> execute(covariant CommandContext<S, E> context);`
-  - Optional aspect hooks taking `covariant CommandContext<S, E> context`: `FutureOr<void> before(...)`, `after(...)`, `afterSuccess(...)`, `afterFailure(...)`. All five hooks receive the exact context instance returned by `bindContext`.
-- `abstract interface class DelegateableEvent<E>`:
+  - Optional execution hooks taking `covariant CommandContext<S, E> context`:
+    - `FutureOr<void> before(covariant CommandContext<S, E> context) {}`
+    - `FutureOr<void> onError(covariant CommandContext<S, E> context, Object error, StackTrace stackTrace) {}` (runs only on uncaught exceptions from `before` or `execute`, **after** observer and machine error reporting so telemetry is never swallowed, and is **skipped when `context.cancelToken.isCancelled == true`**; if `command.onError` itself throws, it does not recurse, the error is reported, and execution proceeds to `after`)
+    - `FutureOr<void> after(covariant CommandContext<S, E> context) {}` (unconditional post-run cleanup hook after `execute` or `onError`)
+  - All four hooks (`before`, `execute`, `onError`, `after`) receive the exact context instance returned by `bindContext`. Exception-based `afterSuccess` / `afterFailure` hooks are intentionally omitted so core does not conflate non-throwing returns with domain business success (for example, `Either<Failure, R>`), leaving domain result branching in host command subclasses.
+- `abstract interface class DelegatableEvent<E>`:
   - `E get event;`
 - `abstract interface class CompletableEvent`:
   - `Completer<void> get completer;`
@@ -188,7 +198,7 @@ flowchart LR
 
 ### 5. Template Method `CommandStateMachine<S, E>` (`lib/src/machine/`)
 
-- `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObservableStateMachine`) with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses (Option A).
+- `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObserverManageable`) with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses.
 - Constructor is pure (assigns `initialState`, optional `parentCancelToken`,
   optional `MutableStateSource<S>? stateEmitter`, optional
   `List<StateDerivedOverride<S?, Object?>> derivedOverrides = const []`,
@@ -197,10 +207,17 @@ flowchart LR
   forwards to the underlying `MutableStateSource<S>` for `onInit()` overrides.
 - `List<Command<S, dynamic>> get commands => const [];` (typed strictly to `S`)
 - `List<Command<dynamic, dynamic>> get delegatedCommands => const [];` (accepts supertype-state reusable commands `Command<SBase, EBase>`)
-- `@protected Object? unwrapEvent(E event)`: default unwraps `DelegateableEvent` (returning `event.event`); deterministic runner lookup resolves in three stages: (1) exact `scheduled.runtimeType` fast-path, (2) unwrapped `DelegateableEvent` exact `runtimeType`, and (3) registration-order `command.matches(candidate)` inheritance fallback (`commands` before `delegatedCommands`). `_Settlement` completes both outer and unwrapped `CompletableEvent` completers.
-- `T? capability<T extends Object>()`: checks exact key `_capabilities[T]` first (preserving explicit adapter overrides) and falls back to the first registered capability satisfying `value is T` (supporting covariant capabilities such as `ViewChannels<BaseN>` or base host capabilities).
+- `@protected Object? unwrapEvent(E event)`: single-step default unwraps `DelegatableEvent` (`event is DelegatableEvent ? event.event : null`). `unwrapEvent` executes only after `_inactive` and `!_initialized` guards, at most once per scheduled event inside `_reportError` isolation. `StateMachineObserver.onEvent` always receives the originally dispatched `scheduled` event. Deterministic runner lookup resolves in three stages:
+  1. Stage 1: O(1) exact `scheduled.runtimeType` in `_runners` -> `(runner, scheduled)`.
+  2. Stage 2: when `unwrapped != null && !identical(unwrapped, scheduled)` and `_runners[unwrapped.runtimeType]` exists -> `(runner, unwrapped)`.
+  3. Stage 3: registration-order fallback (`commands` before `delegatedCommands`): first `runner.command.matches(scheduled)` -> `(runner, scheduled)`; else if `unwrapped != null && !identical(unwrapped, scheduled)`, first `runner.command.matches(unwrapped)` -> `(runner, unwrapped)`.
+  Matches via Stage 2 or unwrapped Stage 3 pass the unwrapped event into `CommandContext.event`. Subtype events matching one base command share that command's `_Runner` concurrency policy, and `_Settlement` tracks and settles `CompletableEvent` completers for the original event, its unwrapped event, and any transformed event (including its unwrapped inner event) passed by `scheduleEvent` into `run(scheduled)` (including when dropped or disposed before execution).
+- `T? capability<T extends Object>()`: returns `null` immediately when `isDisposing || isDisposed` (on both `CommandStateMachine` and capability mixins `ShadowStateMixin` / `ExternalChannelMixin`), checks exact key `_capabilities[T]` first (preserving explicit adapter overrides), and excludes `T == Object` from subtype fallback (returning `null` unless `Object` was explicitly registered); otherwise falls back to the first registered capability satisfying `value is T` (supporting covariant capabilities; for sink/input interfaces such as `ViewChannels<N>`, subtype fallback requires emitted values to be runtime-compatible with the host's concrete type or else an explicit adapter registered via `registerCapability<ViewChannels<BaseN>>`).
 - `FutureOr<void> init()` is non-overridable lifecycle orchestration (registers
-  commands once, checks duplicate `eventType`, invokes `@protected onInit()`).
+  commands once, checks duplicate `eventType`, asserts in debug mode that every
+  registered command declares a concrete `eventType` — rejecting `dynamic`,
+  `Object`, and `Object?` so wildcard commands cannot hijack Stage 3 matching —
+  and invokes `@protected onInit()`).
 - `FutureOr<void> dispose()` is non-overridable lifecycle orchestration
   (guards idempotently via `isDisposing`/`isDisposed`, cancels machine
   `CancelTokenController`, invokes registered disposers in LIFO order, invokes
@@ -208,8 +225,13 @@ flowchart LR
 - `registerObserver` ignores calls when `isDisposing || isDisposed`, and
   `command.bindContext(source)` runs once before `before(...)` inside the
   lifecycle error/cleanup boundary so synchronous exceptions cannot leave
-  `_active` stuck and all five hooks (`before`, `execute`, `afterSuccess`,
-  `afterFailure`, `after`) receive the identical bound context instance.
+  `_active` stuck and all four hooks (`before`, `execute`, `onError`, `after`)
+  receive the identical bound context instance.
+- `CommandObserver` dispatch contract per started run (all `CommandObserver` callbacks receive `matchedEvent`, i.e. `_Job.event`, matching `CommandContext.event`, while `StateMachineObserver.onEvent` keeps receiving outer `scheduled`):
+  1. **Start**: `onCommandStart(this, command, matchedEvent)` fires once at the start of `_Runner._start` **before** `command.bindContext(source)` so every started run — including `bindContext` failures — has a paired start notification (throwing `onCommandStart` observers are isolated).
+  2. **Cancel**: `onCommandCancel(this, command, matchedEvent)` fires **synchronously** when the command's `CancelToken` cancels (`restartable` supersession, `parentCancelToken`, or `dispose()`), at most once per started run and before `dispose()` clears `_observers`. `onCommandCancel` suppresses `onCommandComplete` and **MAY coexist** with `onCommandError` if an uncaught exception also occurs before or after cancellation.
+  3. **Error (deduplicated)**: For each uncaught exception thrown by `bindContext`, `before`, `execute`, `command.onError`, or `after` (invoked once per uncaught throw across chained failures), `CommandObserver.onCommandError(this, command, matchedEvent, error, stackTrace)` fires for registered `CommandObserver` instances, `StateMachineObserver.onError(this, error, stackTrace)` fires **only for observers that do not implement `CommandObserver`** (preventing duplicate error reporting on a single `CommandObserver` instance), and `machine.onError(error, stackTrace)` runs once. Non-command machine errors (`onInit`, `onDispose`, disposers, unregistered events, `scheduleEvent`, `unwrapEvent`, and `context.reportError`) continue dispatching `StateMachineObserver.onError` to all registered observers including `CommandObserver` instances.
+  4. **Complete**: `onCommandComplete(this, command, matchedEvent)` fires once **only after `command.after(context)` finishes cleanly** with zero uncaught errors across the entire run (`bindContext`, `before`, `execute`, `command.onError`, `after`) and zero cancellation.
 - `@protected void registerDisposer(FutureOr<void> Function() disposer)` —
   guarantees mixin cleanup without requiring `super.dispose()`.
 - `@protected FutureOr<void> scheduleEvent(E event, FutureOr<void> Function(E scheduled) run, {required bool shouldComplete})` —
@@ -284,19 +306,19 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-sm-core-001"></a>V-T-SM-CORE-001 — `[test]` Pure construction, idempotent lifecycle, and disposer registration
 
 - **Layer:** unit (Dart VM)
-- **Target:** `CommandStateMachine`, `StateMachine`, `StateReadable`, `EventSink`, `LifecycleManageable`, `ObservableStateMachine`, `MutableStateSource`, `StateEmitter`
+- **Target:** `CommandStateMachine`, `StateMachine`, `StateReadable`, `EventSink`, `LifecycleManageable`, `ObserverManageable`, `MutableStateSource`, `StateEmitter`
 - **Files:** `packages/dangular_state_machine/test/lifecycle_test.dart`
 - **Fakes / Fixtures:** pure-Dart test state machine subclasses
-- **Pass:** constructor never runs `onInit`; duplicate `init()`/`dispose()` are idempotent; duplicate `eventType` throws `StateError`; narrow facets (`StateReadable`, `EventSink`, `LifecycleManageable`, `ObservableStateMachine`) substitute seamlessly; registered disposers run in LIFO order even when subclass omits `super`.
+- **Pass:** constructor never runs `onInit`; duplicate `init()`/`dispose()` are idempotent; duplicate `eventType` throws `StateError`; narrow facets (`StateReadable`, `EventSink`, `LifecycleManageable`, `ObserverManageable`) substitute seamlessly; registered disposers run in LIFO order even when subclass omits `super`.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-002"></a>V-T-SM-CORE-002 — `[test]` Event concurrency policies and stale-emit suppression
 
 - **Layer:** unit (Dart VM)
-- **Target:** `EventPolicy`, command runner, `CommandEmitter`, `DelegateableEvent`, `Command.matches`
+- **Target:** `EventPolicy`, command runner, `CommandEmitter`, `DelegatableEvent`, `Command.matches`
 - **Files:** `packages/dangular_state_machine/test/event_policy_test.dart`
-- **Fakes / Fixtures:** controlled `Completer`-backed async commands, base/subclass event pairs, and `DelegateableEvent` wrappers
-- **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; exact `runtimeType` takes priority over base `matches(event)`, `DelegateableEvent` unwraps and settles both outer/inner completers, and cancelled commands report `emit.isDone == true` and drop late emissions.
+- **Fakes / Fixtures:** controlled `Completer`-backed async commands, base/subclass event pairs, and `DelegatableEvent` wrappers
+- **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; exact `runtimeType` takes priority over base `matches(event)`, guarded single-call `unwrapEvent` isolates exceptions and settles outer, unwrapped, and `scheduleEvent`-transformed `CompletableEvent` completers while passing `matchedEvent` to `CommandContext.event` and outer `scheduled` to `StateMachineObserver.onEvent`, and cancelled commands report `emit.isDone == true` and drop late emissions.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-003"></a>V-T-SM-CORE-003 — `[test]` Hierarchical cancellation and stream binding (`onEach`/`forEach`)
@@ -320,10 +342,10 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-sm-core-005"></a>V-T-SM-CORE-005 — `[test]` Capability mixins, delegated command aspects, and observers
 
 - **Layer:** unit (Dart VM)
-- **Target:** `ShadowStateMixin`, `ShadowStateAccess`, `ExternalChannelMixin`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter`, `PeriodicEventMixin`, `PeriodicEventControllable`, `Command`, `delegatedCommands`, `CommandStateMachine.capability`, `StateMachineObserver`
+- **Target:** `ShadowStateMixin`, `ShadowStateAccess`, `ExternalChannelMixin`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter`, `PeriodicEventMixin`, `PeriodicEventControllable`, `Command`, `delegatedCommands`, `CommandStateMachine.capability`, `StateMachineObserver`, `CommandObserver`
 - **Files:** `packages/dangular_state_machine/test/mixins_and_observer_test.dart`
-- **Fakes / Fixtures:** recording observer, multi-mixin machine, supertype-state `Command`, and custom `CommandContext` returned from `bindContext`
-- **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; mixins satisfy their ISP contracts; supertype `delegatedCommands` update concrete machine state; custom `bindContext` instance reaches `before`, `execute`, `afterSuccess`, `afterFailure`, and `after` intact; `capability<T>()` resolves subtype entries while exact registrations win; nullable state changes forward without cast failures and post-disposing observer registrations are ignored.
+- **Fakes / Fixtures:** recording `StateMachineObserver`, recording and throwing `CommandObserver`, multi-mixin machine, supertype-state `Command`, and custom `CommandContext` returned from `bindContext`
+- **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; mixins satisfy their ISP contracts; supertype `delegatedCommands` update concrete machine state; custom `bindContext` instance reaches `before`, `execute`, `onError`, and `after` intact (`command.onError` runs after error reporting only on uncaught `before`/`execute` errors and skips when `cancelToken.isCancelled == true`); `CommandObserver` receives `matchedEvent`, fires `onCommandStart` before `bindContext`, fires synchronous single-shot `onCommandCancel` (suppressing `onCommandComplete` and coexisting with `onCommandError`), fires `onCommandComplete` only after clean `after`, and deduplicates `onCommandError` vs `StateMachineObserver.onError` per throw while non-command errors still hit all observers and observer exceptions isolate cleanly; `capability<T>()` returns `null` for `Object` fallback and when disposing/disposed (machine and mixins) while resolving subtype entries and exact overrides cleanly; debug `init()` asserts concrete `eventType` (rejecting `dynamic`, `Object`, `Object?`); nullable state changes forward without cast failures and post-disposing observer registrations are ignored.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-006"></a>V-T-SM-CORE-006 — `[test]` `fp_signal` backing, async replay `.stream`, and `StateDerived<S, R>` caching

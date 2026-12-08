@@ -39,3 +39,10 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Wrapping `ViewChannels<N>` only inside `ViewCommand.execute` prevented `before`, `afterSuccess`, `afterFailure`, and `after` overrides (such as emitting screen-specific notifications in `after`) from accessing `ViewCommandContext<S, N, E>` or custom app context subclasses, while invariant `ViewChannels<N>` lookups rejected delegated supertype-notification commands.
 - Decision: Construct `ViewCommandContext<S, N, E>` once in `ViewCommand.bindContext` using subtype-compatible `capability<ViewChannels<N>>()` resolution, and forward the bound context across `beforeView`, `executeView`, `afterSuccessView`, `afterFailureView`, and `afterView` with `covariant` overrides.
 - Consequences: Feature and delegated view commands share one consistent context lifecycle across every hook, and host command hierarchies wrap `super.bindContext(context)` directly instead of wiring `contextEnricher` hooks.
+
+## [2026-12-08] decision | Align ViewCommand hooks to beforeView/executeView/onErrorView/afterView
+
+- Context: Core `Command` removed exception-based `afterSuccess` and `afterFailure` in favor of `before`, `execute`, `onError`, and `after` because exception returns cannot distinguish domain value failures (`Either.Left`). Keeping `afterSuccessView` and `afterFailureView` on `ViewCommand` would perpetuate the same false contract.
+- Decision: Align `ViewCommand<S, N, E>` hook delegation strictly to `beforeView`, `executeView`, `onErrorView`, and `afterView` (receiving `covariant ViewCommandContext<S, N, E>`), leaving `Either` or domain result branching inside a single host subclass (such as `AppViewCommand<S, N, E>`).
+- Consequences: `ViewCommand` mirrors `Command` symmetry across all four hooks, uncaught exceptions trigger `onErrorView` recovery before `afterView`, and applications adopt one unified command base without separate async task subclasses.
+- Supersedes: Exception-based `afterSuccessView` and `afterFailureView` delegation in `Construct ViewCommandContext in ViewCommand.bindContext and propagate it across all aspect hooks` (`2026-12-08`).

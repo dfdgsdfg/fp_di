@@ -103,8 +103,8 @@ hierarchies.
 
 | Declaration Role | Dart Construct | Naming Rule | Canonical Examples |
 | --- | --- | --- | --- |
-| Core entity / role contract (`implements`) | `abstract interface class` | Noun (no `-able`) | `StateMachine`, `ViewModel`, `StateSource`, `SeededStateSource`, `EventSink`, `CommandContext`, `CancelToken`, `StateMachineObserver`, `AppRouter`, `OverlayNavigator`, `ShadowStateAccess`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter` |
-| Cross-cutting capability / ISP facet (`implements`) | `abstract interface class` | `-able` adjective | `StateReadable`, `TransitionReadable`, `NotificationReadable`, `LifecycleManageable`, `ObservableStateMachine`, `PeriodicEventControllable`, `SystemBackHandleable`, `BatchSignalNotifiable`, `SignalValueListenable`, `BatchValueNotifiable`, `CompletableEvent`, `DelegateableEvent` |
+| Core entity / role contract (`implements`) | `abstract interface class` | Noun (no `-able`) | `StateMachine`, `ViewModel`, `StateSource`, `SeededStateSource`, `EventSink`, `CommandContext`, `CancelToken`, `StateMachineObserver`, `CommandObserver`, `AppRouter`, `OverlayNavigator`, `ShadowStateAccess`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter` |
+| Cross-cutting capability / ISP facet (`implements`) | `abstract interface class` | `-able` adjective (or `-able`-qualified event marker) | `StateReadable`, `TransitionReadable`, `NotificationReadable`, `LifecycleManageable`, `ObserverManageable`, `PeriodicEventControllable`, `SystemBackHandleable`, `BatchSignalNotifiable`, `SignalValueListenable`, `BatchValueNotifiable`, `CompletableEvent`, `DelegatableEvent` |
 | Template Method base (`extends`) | `abstract class` | Mechanism prefix + noun | `CommandStateMachine`, `CommandViewModel`, `Command`, `ViewCommand`, `AppRoute`, `OverlayRoute` |
 
 ## Runtime Behavior
