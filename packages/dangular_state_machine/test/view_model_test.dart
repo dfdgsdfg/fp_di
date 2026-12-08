@@ -290,12 +290,8 @@ void main() {
     await vm.addCompletable(_ScreenLoadEvent(false));
     await Future<void>.delayed(Duration.zero);
     expect(vm.state.value, const _ScreenState(1));
-    expect(vm.hookLog, [
-      'beforeView',
-      'executeView',
-      'afterSuccessView',
-      'afterView',
-    ]);
+    expect(vm.hookLog, ['beforeView', 'executeView', 'afterView']);
+    expect(vm.transition.value, TransitionStatus.idle);
     expect(
       vm.capturedViewContexts.every(
         (c) => identical(c, vm.capturedViewContexts.first),
@@ -311,7 +307,7 @@ void main() {
     expect(vm.hookLog, [
       'beforeView',
       'executeView',
-      'afterFailureView',
+      'onErrorView',
       'afterView',
     ]);
     expect(
@@ -401,23 +397,17 @@ final class _DelegatedViewCommand
     contexts.add(context);
     if (context.event.fail) throw StateError('boom');
     context.emit(_ScreenState(context.currentState.count + 1));
+    context.emitTransition(TransitionStatus.idle);
     context.emitNotification('loaded');
   }
 
   @override
-  void afterSuccessView(covariant _AppViewContext context) {
-    log.add('afterSuccessView');
-    contexts.add(context);
-    context.emitTransition(TransitionStatus.idle);
-  }
-
-  @override
-  void afterFailureView(
+  void onErrorView(
     covariant _AppViewContext context,
     Object error,
     StackTrace stackTrace,
   ) {
-    log.add('afterFailureView');
+    log.add('onErrorView');
     contexts.add(context);
     context.emitTransition(TransitionStatus.failure);
   }

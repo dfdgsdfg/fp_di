@@ -348,6 +348,58 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
   }
 
+  void _notifyCommandStart(Command<dynamic, dynamic> command, Object? event) {
+    for (final observer in List<StateMachineObserver>.of(_observers)) {
+      if (observer is CommandObserver) {
+        _notify(() => observer.onCommandStart(this, command, event));
+      }
+    }
+  }
+
+  void _notifyCommandCancel(Command<dynamic, dynamic> command, Object? event) {
+    for (final observer in List<StateMachineObserver>.of(_observers)) {
+      if (observer is CommandObserver) {
+        _notify(() => observer.onCommandCancel(this, command, event));
+      }
+    }
+  }
+
+  void _notifyCommandComplete(
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {
+    for (final observer in List<StateMachineObserver>.of(_observers)) {
+      if (observer is CommandObserver) {
+        _notify(() => observer.onCommandComplete(this, command, event));
+      }
+    }
+  }
+
+  void _reportCommandError(
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stack,
+  ) {
+    // Error reporting must not interrupt cleanup or settlement.
+    for (final observer in List<StateMachineObserver>.of(_observers)) {
+      try {
+        if (observer is CommandObserver) {
+          observer.onCommandError(this, command, event, error, stack);
+        } else {
+          observer.onError(this, error, stack);
+        }
+      } catch (_) {
+        /* Isolate observers. */
+      }
+    }
+    try {
+      onError(error, stack);
+    } catch (_) {
+      /* Isolate error callbacks. */
+    }
+  }
+
   void _reportError(Object error, StackTrace stack) {
     // Error reporting must not interrupt cleanup or settlement.
     for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -361,6 +413,26 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       onError(error, stack);
     } catch (_) {
       /* Isolate error callbacks. */
+    }
+  }
+
+  FutureOr<void> _consumeCommand(
+    Command<dynamic, dynamic> command,
+    Object? event,
+    FutureOr<void> Function() callback, {
+    required void Function() onThrown,
+  }) {
+    try {
+      final result = callback();
+      if (result is Future<void>) {
+        return result.catchError((Object error, StackTrace stack) {
+          onThrown();
+          _reportCommandError(command, event, error, stack);
+        });
+      }
+    } catch (error, stack) {
+      onThrown();
+      _reportCommandError(command, event, error, stack);
     }
   }
 
@@ -515,10 +587,25 @@ final class _Runner<S, E> {
     );
     _active.add(job);
     final source = _Context<S, E>(machine, job.event, controller.token);
+    var cancelled = false;
+    var hasError = false;
+    void notifyCancel() {
+      if (cancelled) return;
+      cancelled = true;
+      machine._notifyCommandCancel(command, job.event);
+    }
+
+    final removeCancelListener = controller.token.addListener(notifyCancel);
+    machine._notifyCommandStart(command, job.event);
+
     void finish() {
+      removeCancelListener();
       source.emitter.finish();
       controller.dispose();
       _active.remove(job);
+      if (!hasError && !cancelled) {
+        machine._notifyCommandComplete(command, job.event);
+      }
       job.settle();
       if (_queue.isNotEmpty && !machine._inactive) _start(_queue.removeFirst());
     }
@@ -527,15 +614,21 @@ final class _Runner<S, E> {
     try {
       context = command.bindContext(source);
     } catch (error, stack) {
-      machine._reportError(error, stack);
+      hasError = true;
+      machine._reportCommandError(command, job.event, error, stack);
       finish();
       return;
     }
 
     FutureOr<void> failure(Object error, StackTrace stack) {
-      machine._reportError(error, stack);
-      return machine._consume(
-        () => command.afterFailure(context, error, stack),
+      hasError = true;
+      machine._reportCommandError(command, job.event, error, stack);
+      if (context.cancelToken.isCancelled) return null;
+      return machine._consumeCommand(
+        command,
+        job.event,
+        () => command.onError(context, error, stack),
+        onThrown: () => hasError = true,
       );
     }
 
@@ -543,11 +636,6 @@ final class _Runner<S, E> {
       () => command.before(context),
       () {
         if (!context.cancelToken.isCancelled) return command.execute(context);
-      },
-      () {
-        if (!context.cancelToken.isCancelled) {
-          return command.afterSuccess(context);
-        }
       },
     ]);
 
@@ -564,10 +652,13 @@ final class _Runner<S, E> {
       }
     }
 
-    final result = machine._consume(
-      () => _then(
-        guarded(),
-        () => machine._consume(() => command.after(context)),
+    final result = _then(
+      guarded(),
+      () => machine._consumeCommand(
+        command,
+        job.event,
+        () => command.after(context),
+        onThrown: () => hasError = true,
       ),
     );
     if (result is Future<void>) {

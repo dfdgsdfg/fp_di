@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../command/contract.dart';
 import '../state/contract.dart';
 
 /// Sink accepting events for processing.
@@ -76,4 +77,40 @@ abstract interface class StateMachineObserver {
 
   /// Called when [sm] completes disposal.
   void onDispose(StateMachine<dynamic, dynamic> sm) {}
+}
+
+/// Read-only observer receiving command execution lifecycle callbacks.
+abstract interface class CommandObserver implements StateMachineObserver {
+  /// Called when [command] starts handling [event] on [sm], before context
+  /// binding.
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  );
+
+  /// Called after [command] finishes `after` cleanly without error or
+  /// cancellation.
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  );
+
+  /// Called for each uncaught [error] thrown during [command] execution or
+  /// cleanup.
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  );
+
+  /// Called synchronously at most once when an active [command] run cancels.
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  );
 }

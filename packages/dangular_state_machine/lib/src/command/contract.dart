@@ -190,18 +190,16 @@ abstract class Command<S, E> {
   /// Hook invoked before [execute].
   FutureOr<void> before(covariant CommandContext<S, E> context) {}
 
-  /// Hook invoked after execution finishes, whether it succeeded or failed.
-  FutureOr<void> after(covariant CommandContext<S, E> context) {}
-
-  /// Hook invoked after [execute] finishes without throwing.
-  FutureOr<void> afterSuccess(covariant CommandContext<S, E> context) {}
-
-  /// Hook invoked after [execute] or [before] fails with [error].
-  FutureOr<void> afterFailure(
+  /// Hook invoked after [before] or [execute] throws an uncaught [error]
+  /// while the run is not cancelled.
+  FutureOr<void> onError(
     covariant CommandContext<S, E> context,
     Object error,
     StackTrace stackTrace,
   ) {}
+
+  /// Hook invoked after execution or recovery finishes unconditionally.
+  FutureOr<void> after(covariant CommandContext<S, E> context) {}
 }
 
 final class _TypedContext<S, E> implements CommandContext<S, E> {

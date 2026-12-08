@@ -59,14 +59,11 @@ final class _Delegate extends Command<int, String> {
   }
 
   @override
-  void afterSuccess(CommandContext<int, String> context) =>
-      aspects.add('success');
-  @override
-  void afterFailure(
+  void onError(
     CommandContext<int, String> context,
     Object error,
     StackTrace stackTrace,
-  ) => aspects.add('failure');
+  ) => aspects.add('onError');
   @override
   void after(CommandContext<int, String> context) => aspects.add('after');
 }
@@ -131,12 +128,12 @@ void main() {
       expect(machine.shadowState, 'inbound');
       expect(external, ['inbound']);
       expect(notifications, 0);
-      expect(machine.aspects, ['before', 'execute', 'success', 'after']);
+      expect(machine.aspects, ['before', 'execute', 'after']);
       machine.add('fail');
-      expect(machine.aspects.sublist(4), [
+      expect(machine.aspects.sublist(3), [
         'before',
         'execute',
-        'failure',
+        'onError',
         'after',
       ]);
       await machine.dispose();
@@ -255,17 +252,13 @@ void main() {
     // Supertype delegatedCommand succeeds with custom bindContext + forEach.
     await machine.addCompletable(_BaseOpEvent(10));
     expect(machine.state.value, const _ConcreteState(20));
-    expect(machine.recordedContexts, hasLength(3));
+    expect(machine.recordedContexts, hasLength(2));
     expect(
       identical(machine.recordedContexts[0], machine.recordedContexts[1]),
       isTrue,
     );
-    expect(
-      identical(machine.recordedContexts[1], machine.recordedContexts[2]),
-      isTrue,
-    );
 
-    // Failure path passes identical custom context to afterFailure and after.
+    // Failure path passes identical custom context to onError and after.
     machine.recordedContexts.clear();
     await machine.addCompletable(_BaseOpEvent(-1));
     expect(machine.recordedContexts, hasLength(3));
@@ -288,6 +281,169 @@ void main() {
     expect(machine.capability<ExternalNotificationEmitter<String>>(), isNull);
     expect(machine.capability<ExternalNotificationEmitter<Object>>(), isNull);
     expect(machine.capability<_BaseCapability>(), isNull);
+  });
+
+  test('V-T-SM-CORE-005: CommandObserver boundaries, error deduplication, '
+      'cancellation, and isolation', () async {
+    final cmdObs = _RecordingCommandObserver();
+    final smObs = _Observer();
+    final trace = <String>[];
+    final machine = _CommandObsMachine(trace: trace, observers: [cmdObs, smObs])
+      ..init();
+
+    // 1. Clean DelegatableEvent unwrap: StateMachineObserver.onEvent gets
+    // outer wrapper; CommandObserver gets unwrapped matchedEvent;
+    // onCommandComplete fires only after async after completes.
+    final inner = _InnerRun(value: 7);
+    final wrapper = _OuterCmdWrapper(inner);
+    await machine.addCompletable(wrapper);
+    expect(cmdObs.events, [
+      'smOnEvent:$_OuterCmdWrapper',
+      'start:$_InnerRun',
+      'complete:$_InnerRun',
+    ]);
+    expect(trace, ['before', 'execute', 'after-start', 'after-end']);
+
+    // 2. bindContext failure fires onCommandStart before bindContext and
+    // deduplicated onCommandError (no duplicate StateMachineObserver.onError
+    // on cmdObs), while plain smObs receives onError and machine.onError
+    // runs once.
+    cmdObs.events.clear();
+    smObs.calls.clear();
+    machine.machineErrors.clear();
+    await machine.addCompletable(_BindFailEvent());
+    expect(cmdObs.events, [
+      'smOnEvent:$_BindFailEvent',
+      'start',
+      'cmdError:bind-boom',
+    ]);
+    expect(smObs.calls.where((c) => c == 'error'), hasLength(1));
+    expect(machine.machineErrors, hasLength(1));
+    // Sequential runner remains unblocked after bindContext throw.
+    await machine.addCompletable(_BindOkEvent());
+    expect(machine.state.value, 99);
+
+    // 3. Chained throws (execute -> command.onError -> command.after):
+    // reporting precedes command.onError, no recursion, deduplicated per
+    // throw.
+    cmdObs.events.clear();
+    smObs.calls.clear();
+    machine.machineErrors.clear();
+    trace.clear();
+    await machine.addCompletable(
+      _ChainFailEvent(throwOnError: true, throwAfter: true),
+    );
+    expect(trace, ['before', 'execute', 'command.onError', 'after']);
+    expect(cmdObs.events, [
+      'smOnEvent:$_ChainFailEvent',
+      'start',
+      'cmdError:exec-fail',
+      'cmdError:recovery-fail',
+      'cmdError:after-fail',
+    ]);
+    expect(smObs.calls.where((c) => c == 'error'), hasLength(3));
+    expect(machine.machineErrors, hasLength(3));
+    expect(
+      machine.orderLog,
+      containsAllInOrder(['machine.onError:exec-fail', 'hook:command.onError']),
+    );
+
+    // 4. after throws on otherwise clean run -> fires onCommandError, no
+    // complete.
+    cmdObs.events.clear();
+    trace.clear();
+    await machine.addCompletable(_AfterFailEvent());
+    expect(cmdObs.events, [
+      'smOnEvent:$_AfterFailEvent',
+      'start',
+      'cmdError:after-only-fail',
+    ]);
+
+    // 5. restartable supersession: synchronous single-shot onCommandCancel,
+    // skips command.onError when cancelled run throws, coexists with
+    // onCommandError, suppresses onCommandComplete.
+    cmdObs.events.clear();
+    trace.clear();
+    final gate1 = Completer<void>();
+    final gate2 = Completer<void>();
+    final r1 = machine.addCompletable(
+      _RestartEvent(gate: gate1, throwAfterCancel: true),
+    );
+    await Future<void>.delayed(Duration.zero);
+    final r2 = machine.addCompletable(_RestartEvent(gate: gate2));
+    gate1.complete();
+    await r1;
+    gate2.complete();
+    await r2;
+    expect(
+      cmdObs.events.where((e) => e == 'cancel:$_RestartEvent'),
+      hasLength(1),
+    );
+    expect(
+      cmdObs.events.where((e) => e == 'complete:$_RestartEvent'),
+      hasLength(1),
+    );
+    expect(
+      cmdObs.events.where((e) => e.startsWith('cmdError:cancelled-throw')),
+      hasLength(1),
+    );
+    expect(trace, isNot(contains('cancelled-command-onError')));
+
+    // 6. Non-command error still invokes StateMachineObserver.onError on
+    // CommandObserver instances.
+    cmdObs.events.clear();
+    machine.add('unregistered-string-event');
+    expect(
+      cmdObs.events,
+      contains('smOnError:Bad state: No command for String.'),
+    );
+
+    // 7. dispose() fires onCommandCancel synchronously BEFORE clearing
+    // observers, even when async after is pending.
+    cmdObs.events.clear();
+    final asyncAfterGate = Completer<void>();
+    unawaited(machine.addCompletable(_DisposeCancelEvent(asyncAfterGate)));
+    await Future<void>.delayed(Duration.zero);
+    final disposeFuture = machine.dispose();
+    expect(cmdObs.events, contains('cancel:$_DisposeCancelEvent'));
+    asyncAfterGate.complete();
+    await disposeFuture;
+
+    // 8. Throwing CommandObserver hooks stay isolated without breaking
+    // execution, cleanup, or sibling CommandObservers.
+    final healthyObs = _RecordingCommandObserver();
+    final isolatedTrace = <String>[];
+    final isolatedMachine = _CommandObsMachine(
+      trace: isolatedTrace,
+      observers: [_ThrowingCommandObserver(), healthyObs],
+    )..init();
+    await isolatedMachine.addCompletable(_OuterCmdWrapper(_InnerRun(value: 3)));
+    await isolatedMachine.addCompletable(_ChainFailEvent());
+    final isoAfterGate = Completer<void>();
+    unawaited(
+      isolatedMachine.addCompletable(_DisposeCancelEvent(isoAfterGate)),
+    );
+    await Future<void>.delayed(Duration.zero);
+    final isoDispose = isolatedMachine.dispose();
+    isoAfterGate.complete();
+    await isoDispose;
+    expect(healthyObs.events, [
+      'smOnEvent:$_OuterCmdWrapper',
+      'smOnError:Bad state: obs-start-boom',
+      'start:$_InnerRun',
+      'smOnError:Bad state: obs-complete-boom',
+      'complete:$_InnerRun',
+      'smOnEvent:$_ChainFailEvent',
+      'smOnError:Bad state: obs-start-boom',
+      'start',
+      'cmdError:exec-fail',
+      'smOnEvent:$_DisposeCancelEvent',
+      'smOnError:Bad state: obs-start-boom',
+      'start',
+      'smOnError:Bad state: obs-cancel-boom',
+      'cancel:$_DisposeCancelEvent',
+    ]);
+    expect(isolatedMachine.state.value, 3);
   });
 }
 
@@ -364,11 +520,7 @@ final class _DelegatedBaseCommand extends Command<_BaseState, _BaseOpEvent> {
   }
 
   @override
-  void afterSuccess(covariant _CustomAppContext context) =>
-      contexts.add(context);
-
-  @override
-  void afterFailure(
+  void onError(
     covariant _CustomAppContext context,
     Object error,
     StackTrace stackTrace,
@@ -431,4 +583,277 @@ final class _NullableMachine extends CommandStateMachine<int?, int?> {
   _NullableMachine({super.observers}) : super(initialState: 0);
   @override
   List<Command<int?, dynamic>> get commands => [_NullableSet(), _NonNullSet()];
+}
+
+final class _InnerRun {
+  _InnerRun({required this.value});
+  final int value;
+}
+
+final class _OuterCmdWrapper
+    with CompletableEventMixin
+    implements DelegatableEvent<_InnerRun> {
+  _OuterCmdWrapper(this.event);
+  @override
+  final _InnerRun event;
+}
+
+final class _InnerRunCommand extends Command<int, _InnerRun> {
+  _InnerRunCommand(this.trace);
+  final List<String> trace;
+  @override
+  void before(CommandContext<int, _InnerRun> context) => trace.add('before');
+  @override
+  void execute(CommandContext<int, _InnerRun> context) {
+    trace.add('execute');
+    context.emit(context.event.value);
+  }
+
+  @override
+  Future<void> after(CommandContext<int, _InnerRun> context) async {
+    trace.add('after-start');
+    await Future<void>.delayed(Duration.zero);
+    trace.add('after-end');
+  }
+}
+
+sealed class _BindEvent {}
+
+final class _BindFailEvent extends _BindEvent {}
+
+final class _BindOkEvent extends _BindEvent {}
+
+final class _BindSequenceCommand extends Command<int, _BindEvent> {
+  @override
+  EventPolicy get policy => const EventPolicy.sequential();
+  @override
+  CommandContext<int, _BindEvent> bindContext(
+    CommandContext<dynamic, dynamic> context,
+  ) {
+    if (context.event is _BindFailEvent) throw StateError('bind-boom');
+    return super.bindContext(context);
+  }
+
+  @override
+  void execute(CommandContext<int, _BindEvent> context) {
+    if (context.event is _BindOkEvent) context.emit(99);
+  }
+}
+
+final class _ChainFailEvent {
+  _ChainFailEvent({this.throwOnError = false, this.throwAfter = false});
+  final bool throwOnError;
+  final bool throwAfter;
+}
+
+final class _ChainFailCommand extends Command<int, _ChainFailEvent> {
+  _ChainFailCommand(this.trace, this.orderLog);
+  final List<String> trace;
+  final List<String> orderLog;
+
+  @override
+  void before(CommandContext<int, _ChainFailEvent> context) =>
+      trace.add('before');
+
+  @override
+  void execute(CommandContext<int, _ChainFailEvent> context) {
+    trace.add('execute');
+    throw StateError('exec-fail');
+  }
+
+  @override
+  void onError(
+    CommandContext<int, _ChainFailEvent> context,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    trace.add('command.onError');
+    orderLog.add('hook:command.onError');
+    if (context.event.throwOnError) throw StateError('recovery-fail');
+  }
+
+  @override
+  void after(CommandContext<int, _ChainFailEvent> context) {
+    trace.add('after');
+    if (context.event.throwAfter) throw StateError('after-fail');
+  }
+}
+
+final class _AfterFailEvent {}
+
+final class _AfterFailCommand extends Command<int, _AfterFailEvent> {
+  @override
+  void execute(CommandContext<int, _AfterFailEvent> context) {}
+  @override
+  void after(CommandContext<int, _AfterFailEvent> context) =>
+      throw StateError('after-only-fail');
+}
+
+final class _RestartEvent {
+  _RestartEvent({required this.gate, this.throwAfterCancel = false});
+  final Completer<void> gate;
+  final bool throwAfterCancel;
+}
+
+final class _RestartCmd extends Command<int, _RestartEvent> {
+  _RestartCmd(this.trace);
+  final List<String> trace;
+  @override
+  EventPolicy get policy => const EventPolicy.restartable();
+  @override
+  Future<void> execute(CommandContext<int, _RestartEvent> context) async {
+    await context.event.gate.future;
+    if (context.event.throwAfterCancel) throw StateError('cancelled-throw');
+  }
+
+  @override
+  void onError(
+    CommandContext<int, _RestartEvent> context,
+    Object error,
+    StackTrace stackTrace,
+  ) => trace.add('cancelled-command-onError');
+}
+
+final class _DisposeCancelEvent {
+  _DisposeCancelEvent(this.afterGate);
+  final Completer<void> afterGate;
+}
+
+final class _DisposeCancelCommand extends Command<int, _DisposeCancelEvent> {
+  @override
+  Future<void> execute(CommandContext<int, _DisposeCancelEvent> context) async {
+    await Completer<void>().future;
+  }
+
+  @override
+  Future<void> after(CommandContext<int, _DisposeCancelEvent> context) =>
+      context.event.afterGate.future;
+}
+
+final class _CommandObsMachine extends CommandStateMachine<int, Object> {
+  _CommandObsMachine({required this.trace, super.observers})
+    : super(initialState: 0);
+  final List<String> trace;
+  final List<Object> machineErrors = [];
+  final List<String> orderLog = [];
+
+  @override
+  List<Command<int, dynamic>> get commands => [
+    _InnerRunCommand(trace),
+    _BindSequenceCommand(),
+    _ChainFailCommand(trace, orderLog),
+    _AfterFailCommand(),
+    _RestartCmd(trace),
+    _DisposeCancelCommand(),
+  ];
+
+  @override
+  void onError(Object error, StackTrace stackTrace) {
+    machineErrors.add(error);
+    if (error is StateError) orderLog.add('machine.onError:${error.message}');
+  }
+}
+
+final class _RecordingCommandObserver implements CommandObserver {
+  final List<String> events = [];
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) =>
+      events.add('smOnEvent:${event.runtimeType}');
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) => events.add('smOnError:$error');
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {
+    final label = event is _InnerRun || event is _RestartEvent
+        ? ':${event.runtimeType}'
+        : '';
+    events.add('start$label');
+  }
+
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => events.add('complete:${event.runtimeType}');
+
+  @override
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  ) => events.add('cmdError:${error is StateError ? error.message : error}');
+
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => events.add('cancel:${event.runtimeType}');
+}
+
+final class _ThrowingCommandObserver implements CommandObserver {
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => throw StateError('obs-start-boom');
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => throw StateError('obs-complete-boom');
+  @override
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  ) => throw StateError('obs-error-boom');
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => throw StateError('obs-cancel-boom');
 }
