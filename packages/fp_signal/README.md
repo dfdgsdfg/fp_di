@@ -1,57 +1,185 @@
-# fp_signal
+# fp_signal - Synchronous reactive signals for Dart
 
-Pure-Dart synchronous time-axis composition (`Signal<T>`): algebraic combinators,
-version-stamped memoization, automatic ref-counted lifecycle management, and
-glitch-free coalescing batches with zero Flutter dependencies.
+**Pure compositions. Automatic lifecycle. Glitch-free coalescing batches.**
 
-## Features
+Each `Signal<T>` exposes a synchronous current value (`.value`) and synchronous
+invalidation listeners (`addListener` / `removeListener`). Derived expressions
+allocate zero upstream listeners at construction, attach upward on the first
+listener (`0 -> 1`), detach upward when the last listener leaves (`1 -> 0`),
+and flush in ascending topological rank order so downstream diamonds never see
+torn state.
 
-- **Pure-Dart `Signal<T>` time axis**: synchronous `.value` lookup plus
-  synchronous `addListener` / `removeListener` notifications compatible with
-  platform adapters (`fp_listenable` extends these `base` classes directly to
-  implement `ValueListenable<T>`).
-- **Pure derived expressions**: `ConstantSignal`, `MapSignal`, `DistinctSignal`,
-  `CombiningSignal2` through `CombiningSignal8`, and `.map`, `.distinct`,
-  `.zip`, `.mapN` combinators.
-- **Automatic lifecycle**: upstream subscriptions attach on the first listener
-  (`0 -> 1`) and detach when the last listener is removed (`1 -> 0`).
-- **Coalescing batches and diamond glitch-freedom**: `SignalBatch.run` is a
-  synchronous deferred coalescing batch. It flushes staged writes once when the
-  callback returns or throws, without rollback, and rejects a callback that
-  returns a `Future`. The flush commits every scheduled rank-0 source
-  (`MutableSignal` or custom `BatchSignalNotifiable`) before any Phase-1
-  notification, then evaluates derived nodes once in topological rank order.
-- **Deep graphs**: attach, detach, detached reads, and `SignalShapeGraph.of`
-  use explicit stacks, so a chain of 10,000 hops does not overflow the stack.
-- **Static DAG tooling**: `package:fp_signal/tooling.dart` exposes
-  `SignalShapeGraph` and `SignalShapeNode` without attaching listeners or
-  evaluating transforms.
+```dart
+import 'package:fp_signal/fp_signal.dart';
+
+void main() {
+  final price = MutableSignal<int>(100, debugLabel: 'price');
+  final quantity = MutableSignal<int>(2, debugLabel: 'quantity');
+
+  // Derived expressions allocate zero upstream listeners until watched.
+  final subtotal = (price.readOnly, quantity.readOnly).zip.mapN(
+    (int p, int q) => p * q,
+    debugLabel: 'subtotal',
+  );
+  final label = subtotal.map((int s) => 'Total: $s', debugLabel: 'label');
+
+  // Detached reads compute lazily and memoize without retaining listeners.
+  print(label.value); // Total: 200
+  print(price.hasListeners); // false
+
+  // First listener attaches upward (0 -> 1).
+  void onChanged() => print(label.value);
+  label.addListener(onChanged); // price.hasListeners == true
+
+  price.value = 150; // prints: Total: 300
+
+  // Last listener detaches upward (1 -> 0).
+  label.removeListener(onChanged); // price.hasListeners == false
+
+  price.dispose();
+  quantity.dispose();
+}
+```
+
+The core package has zero dependencies and does not import Flutter.
+[`fp_listenable`](https://pub.dev/packages/fp_listenable) adapts `Signal<T>` to
+Flutter `ValueListenable<T>` and `ValueListenableSelector`.
+
+## Why fp_signal
+
+- **Declarative and zero-cost until used.** Constructing `.map`, `.distinct`,
+  or `.zip.mapN` expressions attaches zero upstream listeners and evaluates
+  nothing until read or listened to.
+- **Automatic ref-counted lifecycle.** Subscriptions cascade up on `0 -> 1` and
+  tear down on `1 -> 0`, with rollback if an initial attach throws.
+- **Diamond glitch-freedom.** `SignalBatch.run` commits every scheduled source
+  before Phase-1 notifications and evaluates derived nodes once in topological
+  rank order.
+- **Version-stamped memoization.** Repeated reads skip recomputation while
+  inputs hold the same version, and `equals` filters redundant downstream
+  notifications.
+- **Safe at arbitrary depth.** Attach, detach, detached reads, and static shape
+  inspection use explicit stacks, handling 10,000-hop chains without stack
+  overflow.
+
+## Sources and derived signals
+
+| Construct | Role |
+|---|---|
+| `MutableSignal<T>` | Writable rank-0 batch source with a cached non-writable `.readOnly` view (`ReadOnlySignal<T>`) |
+| `ConstantSignal<T>` / `Signals.constant` | Immutable algebraic identity unit that retains zero listeners |
+| `MapSignal<TIn, TOut>` / `.map` | Projects one upstream signal with optional `equals` filtering and `debugLabel` |
+| `DistinctSignal<T>` / `.distinct` | Suppresses consecutive equal values per `equals` |
+| `CombiningSignal2`..`CombiningSignal8` / `.zip` + `.mapN` | Fuses 2 to 8 signals with synchronous combine semantics |
+| `BatchSignalNotifiable<T>` | Coordinator interface for custom rank-0 batch sources |
+| `SignalBridge<T>` | Interface for adapters wrapping an external observable source while sharing one `sourceIdentity` |
+
+## Automatic lifecycle and memoization
+
+- **Attach and detach cascades.** Calling `addListener` on a derived node moves
+  the node and its derived ancestors from detached (`0`) to attached (`1`) and
+  stamps upstream versions. Calling `removeListener` back to `0` unsubscribes
+  every upstream edge that is no longer needed.
+- **Detached reads.** Reading `.value` outside listeners validates ancestors once
+  per read epoch, memoizes outputs without retaining subscriptions, and computes
+  without poisoning caches when called inside a batch.
+- **Unobserved equality skipping.** Writing to an unobserved `MutableSignal`
+  updates the stored value and skips custom `equals` checks until a listener
+  attaches.
+- **Disposal.** Calling `dispose()` on a `MutableSignal` freezes its committed
+  value, discards any staged write, removes it from batch queues, and drops
+  direct listeners while keeping later `removeListener` calls safe no-ops.
+
+## Coalescing batches and diamond glitch-freedom
+
+`SignalBatch.run` delimits a synchronous deferred coalescing batch:
+
+```dart
+final a = MutableSignal<int>(10);
+final b = a.map((x) => x * 2);
+final c = a.map((x) => x + 1);
+final d = (b, c).zip.mapN((x, y) => x + y);
+
+SignalBatch.run(() {
+  a.value = 20;
+  // Direct source reads see staged writes immediately: a.value == 20.
+  a.value = 30;
+}); // `b`, `c`, and `d` flush once in rank order on exit.
+```
+
+Batch rules:
+
+- **Synchronous callbacks only.** Passing an `async` callback or one returning a
+  `Future` throws `ArgumentError` and discards pending staged writes from the
+  outermost batch.
+- **Coalescing, not transactional rollback.** Throwing inside a batch propagates
+  the exception without rolling back staged writes; the flush runs in cleanup and
+  keeps the callback's exception if a listener also throws.
+- **Two-phase rank flush.** Phase 1a commits all scheduled rank-0 sources,
+  Phase 1b dispatches direct source listeners, and Phase 2 evaluates dirty
+  derived nodes in ascending topological rank order.
+
+## Static shape inspection
+
+Import `package:fp_signal/tooling.dart` to inspect the static DAG of any
+composed signal without attaching listeners or running transforms:
+
+```dart
+import 'package:fp_signal/tooling.dart';
+
+final shape = SignalShapeGraph.of(label);
+print('depth=${shape.depth}, nodes=${shape.nodeCount}, diamond=${shape.hasDiamond}');
+print(shape.toMermaid());
+print(shape.toJson());
+```
+
+`SignalShapeGraph` exposes immutable `nodes`, `sources`, `depth`, `nodeCount`,
+and `hasDiamond` fields plus deterministic `toMermaid()`, `toJsonObject()`, and
+`toJson()` exports.
 
 ## Examples
 
-Each script in [`example/`](example/) runs directly on the Dart VM with zero
-Flutter dependencies:
+Each script in [`example/`](https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_signal/example)
+runs directly on the Dart VM with zero Flutter dependencies:
 
 | Example | Shows |
 |---|---|
-| [`basic.dart`](example/basic.dart) | `MutableSignal`, `.readOnly`, `.map`, `.zip.mapN`, detached reads, and `0 -> 1` / `1 -> 0` attach/detach |
-| [`diamond_batch.dart`](example/diamond_batch.dart) | Diamond glitch-freedom, `SignalBatch.run` staged reads, and `A -> B -> A` coalescing |
-| [`custom_batch_source.dart`](example/custom_batch_source.dart) | Custom `BatchSignalNotifiable` source sharing `SignalBatch.run` with `MutableSignal` and external `Signal`s |
-| [`memoization_and_distinct.dart`](example/memoization_and_distinct.dart) | Multi-hop detached memoization, `.distinct(equals: ...)`, and unobserved equality skipping |
-| [`shape_export.dart`](example/shape_export.dart) | Static `SignalShapeGraph.of` inspection plus Mermaid and JSON export |
+| [`basic.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/basic.dart) | `MutableSignal`, `.readOnly`, `.map`, `.zip.mapN`, detached reads, and `0 -> 1` / `1 -> 0` attach/detach |
+| [`diamond_batch.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/diamond_batch.dart) | Diamond glitch-freedom, `SignalBatch.run` staged reads, and `A -> B -> A` coalescing |
+| [`custom_batch_source.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/custom_batch_source.dart) | Custom `BatchSignalNotifiable` source sharing `SignalBatch.run` with `MutableSignal` and external `Signal`s |
+| [`memoization_and_distinct.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/memoization_and_distinct.dart) | Multi-hop detached memoization, `.distinct(equals: ...)`, and unobserved equality skipping |
+| [`shape_export.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/shape_export.dart) | Static `SignalShapeGraph.of` inspection plus Mermaid and JSON export |
 
 ```sh
-dart run packages/fp_signal/example/basic.dart
-dart run packages/fp_signal/example/diamond_batch.dart
+dart run example/basic.dart
+dart run example/diamond_batch.dart
 ```
 
 ## Performance
 
-Cost-bound regression tests matching `fp_di`'s `cost` suite live in
-[`test/cost_test.dart`](test/cost_test.dart):
+Cost-bound regression tests live in
+[`test/cost_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/test/cost_test.dart):
 
 ```sh
-dart run agents/scripts/test_core.dart packages/fp_signal/test/cost_test.dart --concurrency=1 --reporter=expanded
+dart test test/cost_test.dart --concurrency=1 --reporter=expanded
 ```
 
-Curated environment snapshots are documented in [`doc/performance.md`](doc/performance.md).
+Recorded measurements are kept in
+[`doc/performance.md`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/doc/performance.md).
+
+## Learn more
+
+- The [core specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/core/spec.md)
+  states the laws, batch phase contract, and memory/cost bounds.
+
+## Installation
+
+```sh
+dart pub add fp_signal
+```
+
+For Flutter, add [`fp_listenable`](https://pub.dev/packages/fp_listenable):
+
+```sh
+flutter pub add fp_listenable
+```

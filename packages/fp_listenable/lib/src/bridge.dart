@@ -110,7 +110,8 @@ extension ValueListenableSignalBridge<T> on ValueListenable<T> {
   /// Exposes this [ValueListenable] as a pure-Dart [Signal].
   ///
   /// Returns `this` directly when already a [Signal], unwraps an
-  /// [asValueListenable] wrapper cleanly without adding an extra listener hop,
+  /// [SignalValueListenableBridge.asValueListenable] wrapper cleanly without
+  /// adding an extra listener hop,
   /// or returns a cached identity-stable [Signal] adapter for plain external
   /// Flutter listenables. A call at a supertype argument reuses a cached
   /// adapter of a subtype argument, and a new adapter never replaces the

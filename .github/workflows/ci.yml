@@ -115,6 +115,14 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Path examples
+        run: |
+          for example in packages/fp_path/example/*.dart; do
+            echo "::group::$example"
+            dart run --enable-asserts "$example"
+            echo "::endgroup::"
+          done
+
       - name: Specs
         run: dart run agents/scripts/validate_specs.dart --final
 
@@ -129,7 +137,11 @@ jobs:
         working-directory: packages/fp_di_flutter
         run: flutter pub publish --dry-run
 
-      # fp_listenable has no dry run: it requires fp_signal from pub.dev.
+      # fp_listenable has no dry run until fp_signal is published on pub.dev.
+      - name: Publication dry run of fp_path
+        working-directory: packages/fp_path
+        run: dart pub publish --dry-run
+
       - name: Publication dry run of fp_signal
         working-directory: packages/fp_signal
         run: dart pub publish --dry-run
@@ -168,15 +180,16 @@ jobs:
           channel: stable
           cache: true
 
-      # The workspace root needs a newer SDK for its tools, so the two
-      # published packages run outside it, as a user resolves them.
+      # The workspace root needs a newer SDK for its tools, so the published
+      # packages run outside it, as a user resolves them.
       - name: Copy the packages out of the workspace
         run: |
           mkdir -p "$RUNNER_TEMP/minimum"
-          cp -R packages/fp_di packages/fp_di_flutter "$RUNNER_TEMP/minimum/"
+          cp -R packages/fp_di packages/fp_di_flutter packages/fp_path packages/fp_signal packages/fp_listenable "$RUNNER_TEMP/minimum/"
           cd "$RUNNER_TEMP/minimum"
-          sed -i '/^resolution: workspace/d' fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml
+          sed -i '/^resolution: workspace/d' fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_di:\n    path: ../fp_di\n' >> fp_di_flutter/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_signal:\n    path: ../fp_signal\n' >> fp_listenable/pubspec.yaml
 
       - name: fp_di tests
         working-directory: ${{ runner.temp }}/minimum/fp_di
@@ -186,6 +199,24 @@ jobs:
 
       - name: fp_di_flutter tests
         working-directory: ${{ runner.temp }}/minimum/fp_di_flutter
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: fp_path tests
+        working-directory: ${{ runner.temp }}/minimum/fp_path
+        run: |
+          dart pub get
+          dart test
+
+      - name: fp_signal tests
+        working-directory: ${{ runner.temp }}/minimum/fp_signal
+        run: |
+          dart pub get
+          dart test
+
+      - name: fp_listenable tests
+        working-directory: ${{ runner.temp }}/minimum/fp_listenable
         run: |
           flutter pub get
           flutter test

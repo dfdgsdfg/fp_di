@@ -1,59 +1,166 @@
-# fp_listenable
+# fp_listenable - Algebraic ValueListenable composition for Flutter
 
-Flutter `ValueListenable<T>` adapter over pure-Dart `fp_signal`: pure algebraic
-composition, version-stamped memoization, automatic ref-counted lifecycle
-management, glitch-free batched propagation, and bidirectional `Signal<T>`
-bridges.
+**Flutter ValueListenables. Pure Signal algebra. Bidirectional zero-duplication bridges.**
 
-## Features
+`fp_listenable` extends [`fp_signal`](https://pub.dev/packages/fp_signal) `base`
+classes directly onto Flutter `ValueListenable<T>` and `ValueNotifier<T>`. You
+get `BatchValueNotifier`, `.readOnly` encapsulation, `.map` / `.distinct` /
+`.zip` / `.mapN` combinators, coalescing `ListenableBatch.run` flushes, inline
+`ValueListenableSelector` widgets, and bidirectional `.asValueListenable()` /
+`.asSignal()` bridges sharing one scheduler.
 
-- **Built on `fp_signal`**: `*ValueListenable` combinators extend `fp_signal`
-  `base` classes, `BatchValueNotifier` extends `MutableSignal`, and
-  `ListenableBatch` delegates to `SignalBatch` with zero duplicated engine logic.
-- **Bidirectional bridges**: `.asValueListenable()` and `.asSignal()` expose
-  pure-Dart `Signal<T>` and Flutter `ValueListenable<T>` interchangeably while
-  preserving identity, `readOnly` encapsulation, and diamond deduplication.
+```dart
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:fp_listenable/fp_listenable.dart';
 
-- **Pure derived expressions**: `ConstantValueListenable`, `MapValueListenable`,
-  `DistinctValueListenable`, `CombiningValueListenable2` through
-  `CombiningValueListenable8`, and `.map`, `.distinct`, `.zip`, `.mapN`
-  combinators.
-- **Automatic lifecycle**: upstream subscriptions attach on the first listener
-  (`0 -> 1`) and detach when the last listener is removed (`1 -> 0`).
-- **Coalescing batches and diamond glitch-freedom**: `ListenableBatch.run`
-  delegates to `SignalBatch.run`, a synchronous deferred coalescing batch that
-  flushes staged writes on return or throw without rollback. `BatchValueNotifier`
-  and custom `BatchValueNotifiable` sources all commit before any rank-0
-  notification, and derived nodes flush in topological rank order.
-- **Static DAG tooling**: `package:fp_listenable/tooling.dart` exposes
-  `ValueShapeGraph` and `ValueShapeNode` without attaching listeners or running
-  transforms.
-- **Widget selector**: `ValueListenableSelector` projects slices inline with
-  custom equality filtering and static `child` reuse.
+final price = BatchValueNotifier<int>(100, debugLabel: 'price');
+final quantity = BatchValueNotifier<int>(2, debugLabel: 'quantity');
+
+final ValueListenable<String> summary = (price.readOnly, quantity.readOnly)
+    .zip
+    .mapN((int p, int q) => 'qty=$q total=${p * q}', debugLabel: 'summary');
+
+// Update both notifiers in one coalesced batch flush.
+void upgradeCart() {
+  ListenableBatch.run(() {
+    price.value += 50;
+    quantity.value += 1;
+  });
+}
+```
+
+## Why fp_listenable
+
+- **Zero duplicated engine logic.** Every `*ValueListenable` extends its
+  `fp_signal` `base` class, and `ListenableBatch` delegates directly to
+  `SignalBatch`.
+- **Same automatic lifecycle and diamond safety.** Derived listenables attach
+  upward on `0 -> 1`, detach cleanly on `1 -> 0` when widgets unmount, and
+  flush once per batch wave in topological rank order.
+- **Bidirectional Signal ↔ ValueListenable bridges.** Pure-Dart `fp_signal`
+  domain stores compose directly with `TextEditingController` or any Flutter
+  `ValueListenable<T>` inside a single batch.
+- **Inline slice selector.** `ValueListenableSelector` projects a focused value
+  with custom `equals` and static `child` reuse.
+- **Static DAG tooling.** `package:fp_listenable/tooling.dart` exposes
+  `ValueShapeGraph` without attaching listeners or evaluating transforms.
+
+## Derived listenables and batches
+
+| Construct | Role |
+|---|---|
+| `BatchValueNotifier<T>` | `ValueNotifier<T>` extending `MutableSignal<T>` with a cached non-writable `.readOnly` `SignalValueListenable<T>` view |
+| `ConstantValueListenable<T>` / `ValueListenables.constant` | Constant `SignalValueListenable<T>` with zero listeners |
+| `MapValueListenable<TIn, TOut>` / `.map` | Transforms one `ValueListenable<TIn>` with optional `equals` and `debugLabel` |
+| `DistinctValueListenable<T>` / `.distinct` | Suppresses consecutive equal updates |
+| `CombiningValueListenable2`..`CombiningValueListenable8` / `.zip` + `.mapN` | Fuses 2 to 8 `ValueListenable` sources in rank order |
+| `BatchValueNotifiable<T>` | Coordinator contract for custom `ValueListenable` batch participants |
+| `ListenableBatch` | Delegates `isBatching`, `run`, and `schedule` to `SignalBatch` |
+
+All derived `ValueListenable` combinators return `SignalValueListenable<T>` and
+never expose mutable `.value=` setters.
+
+## Bridging Signal and ValueListenable
+
+Use `.asValueListenable()` on a `Signal<T>` and `.asSignal()` on any
+`ValueListenable<T>`:
+
+```dart
+final banner = CombiningValueListenable3<int, int, TextEditingValue, String>(
+  source1: domainStore.count.asValueListenable(),
+  source2: domainStore.doubled.asValueListenable(),
+  source3: textController,
+  combiner: (int c, int d, TextEditingValue label) => '${label.text}: $c -> $d',
+);
+```
+
+Bridge invariants:
+
+- **Identity and unwrap preservation.** Bridging a `Signal` that already
+  implements `ValueListenable` returns it directly; bridging an adapter back to
+  its original interface unwraps it without adding extra hops.
+- **`readOnly` encapsulation.** Calling `.asValueListenable()` on a
+  non-writable signal never yields a `ValueNotifier` or writable interface.
+- **Diamond deduplication via `SignalBridge`.** Covariant `.asSignal()` views of
+  one external `ValueNotifier` (for example `Signal<int>` and
+  `Signal<Object?>`) share one `sourceIdentity` and attach a single upstream
+  listener.
+
+## ValueListenableSelector
+
+`ValueListenableSelector<T, R>` derives a slice inline inside `build`, filters
+rebuilds with custom `equals`, and keeps `child` static:
+
+```dart
+ValueListenableSelector<CartState, int>(
+  valueListenable: cartListenable,
+  selector: (CartState s) => s.itemCount,
+  equals: (int a, int b) => a == b,
+  child: const Icon(Icons.shopping_cart),
+  builder: (BuildContext context, int count, Widget? child) {
+    return Row(children: <Widget>[child!, Text('$count')]);
+  },
+)
+```
+
+## Static shape inspection
+
+Import `package:fp_listenable/tooling.dart` to inspect any `ValueListenable` DAG
+without attaching listeners or evaluating transforms:
+
+```dart
+import 'package:fp_listenable/tooling.dart';
+
+final shape = ValueShapeGraph.of(summary);
+print('depth=${shape.depth}, nodes=${shape.nodeCount}, diamond=${shape.hasDiamond}');
+print(shape.toMermaid());
+print(shape.toJson());
+```
+
+Unlabelled `.readOnly` views preserve their encapsulated type label
+(`BatchValueNotifier<int>.readOnly`), and external Flutter listenables use their
+runtime type rather than internal bridge wrapper names.
 
 ## Examples
 
-Each file in [`example/`](example/) is a standalone Flutter app verified by a
-widget test in [`test/example_test.dart`](test/example_test.dart):
+Each file in [`example/`](https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_listenable/example)
+is a standalone Flutter app verified by a widget test in
+[`test/example_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/test/example_test.dart):
 
 | Example | Shows |
 |---|---|
-| [`main.dart`](example/main.dart) | Diamond DAG with `BatchValueNotifier.readOnly`, `ListenableBatch.run`, and `ValueListenableBuilder` |
-| [`selector_list.dart`](example/selector_list.dart) | Per-row filtering with `ValueListenableSelector`, custom `equals`, and static `child` reuse |
-| [`signal_bridge.dart`](example/signal_bridge.dart) | Pure-Dart `fp_signal` store combined with a `TextEditingController` via `.asValueListenable()` and `SignalBatch.run` |
+| [`main.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/example/main.dart) | Diamond DAG with `BatchValueNotifier.readOnly`, `ListenableBatch.run`, and `ValueListenableBuilder` |
+| [`selector_list.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/example/selector_list.dart) | Per-row filtering with `ValueListenableSelector`, custom `equals`, and static `child` reuse |
+| [`signal_bridge.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/example/signal_bridge.dart) | Pure-Dart `fp_signal` store combined with a `TextEditingController` via `.asValueListenable()` and `SignalBatch.run` |
+
+This package has no platform folders, so `flutter run` cannot launch an example
+directly. Copy a file into `lib/main.dart` of a Flutter app, or run the test
+suite:
 
 ```sh
-flutter test packages/fp_listenable/test/example_test.dart
+flutter test test/example_test.dart
 ```
 
 ## Performance
 
 Adapter overhead and `ValueListenableSelector` rebuild cost tests live in
-[`test/cost_test.dart`](test/cost_test.dart):
+[`test/cost_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/test/cost_test.dart):
 
 ```sh
-flutter test packages/fp_listenable/test/cost_test.dart --concurrency=1 --reporter=expanded
+flutter test test/cost_test.dart --concurrency=1 --reporter=expanded
 ```
 
-Curated numbers are recorded alongside the pure-Dart cost suite in
-[`fp_signal/doc/performance.md`](../fp_signal/doc/performance.md).
+Recorded measurements are stored alongside the `fp_signal` cost suite in
+[`fp_signal/doc/performance.md`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/doc/performance.md).
+
+## Learn more
+
+- The [listenable specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/listenable/spec.md)
+  states the adapter hierarchy, bridge caching, and selector contracts.
+
+## Installation
+
+```sh
+flutter pub add fp_listenable
+```
