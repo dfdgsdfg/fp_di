@@ -65,6 +65,14 @@ reliably.
 
 Language choice and document-specific style: [documentation rules](agents/rules/documentation.rules.md).
 
+### Code comments
+
+Write inline comments (`//`) only for non-obvious reasons: invariants, external
+constraints, recurring pitfalls, or rule exceptions. Do not narrate what clear
+code or names already show. Public API doc comments (`///`) follow
+`public_member_api_docs`. Language choice follows
+[documentation rules](agents/rules/documentation.rules.md#language-policy).
+
 ## Scope and ownership
 
 The [project architecture](specs/di/architecture/spec.md) explains the package

@@ -130,6 +130,7 @@ Use plain-text labels with `<br/>` for line breaks (works in GitHub-rendered Mar
 | Vague rule ("be careful with lifecycle") | Specific pitfall ("a reentrant mutation from cleanup raises `ReentrantMutationError` instead of waiting") |
 | Duplicating existing rule | Link to the existing applicable rule instead |
 | Domain-specific names in examples | Generic names unless the pitfall IS domain-specific |
+| Overlapping sibling rules or competing rules without a boundary | Give each item one axis and state precedence (→ see [documentation.rules.md](documentation.rules.md#structure-patterns)) |
 
 ## Related
 

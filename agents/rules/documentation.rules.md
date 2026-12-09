@@ -23,7 +23,8 @@ All `@agents/` documentation should balance token efficiency with human readabil
 | `specs/{topic}/*.md` (`requirements.md`, `spec.md`, `log.md`, `researches/*.researches.md`, `plan.md`) | **English by default.** Long-lived, cross-team artifact — stay in English even when the team works in Korean. |
 | `**/views/**/PRESENTATION.md` | **English by default.** Keep headings and mappings stable; use Korean only for exact UI copy or product nuance. |
 | `**/AGENTS.md` (folder-level) | **English by default. Korean MAY be used as a supplementary aid** when a domain term, copy snippet, UI label, or product nuance is clearer in Korean. Keep the structural skeleton (headings, tables, code) in English so other agents and tools can parse it. |
-| Commit messages, PR titles, code comments | Follow the repository's current Git and code-style conventions. |
+| Commit messages, PR titles | Follow the repository's current Git conventions. |
+| Code comments | **English by default.** Use Korean only for quoted UI copy or lossy product nuance. See [Code comments](../../AGENTS.md#code-comments). |
 
 **Rules of thumb:**
 
@@ -77,6 +78,10 @@ in root `AGENTS.md`. This file adds language and token-efficiency guidance for a
 - **When/Then**: For conditional guidance without verbose explanations
 - **Do/Don't**: Clear binary choices without justification paragraphs
 - **Checklist Format**: For step-by-step processes
+- **MECE Sections**: Assign one distinct axis to each sibling section or bullet
+  so constraints do not overlap. When two rules pull in opposite directions,
+  state their precedence or decision boundary instead of listing both in
+  isolation. Cover real gaps only; do not invent filler categories for symmetry.
 
 ## Markdown Optimization
 
