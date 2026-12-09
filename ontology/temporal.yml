@@ -7,10 +7,11 @@ nodes:
   temporal_spec:
     kind: concept
     term: Temporal spec
-    identifiers: [temporal, spec, overridden, where]
+    identifiers: [temporal, spec, overridden, where, contramap, prefixed]
     definition: >-
-      An immutable algebraic value (`TemporalSpec`) declaring safety, transition, and liveness properties
-      with monoid composition (`+`, `empty`, `without`, `overriddenBy`, `where`).
+      An immutable algebraic value (`TemporalSpec`) with atomic property constructors and monoid,
+      contravariant, and scoping composition (`+`, `empty`, `prefixed`, `when`, `contramap`, `without`,
+      `overriddenBy`, `where`).
     domain: temporal
     bindings:
       - type: spec
@@ -41,7 +42,7 @@ nodes:
   temporal_property:
     kind: concept
     term: Temporal property
-    identifiers: [always, transition, transitions, leads, eventually, property, properties, prop, within, allow, trigger, triggered, triggers, untriggered, formula, liveness]
+    identifiers: [always, transition, transitions, leads, eventually, property, properties, prop, within, allow, trigger, triggered, triggers, untriggered, formula, liveness, guarded, renamed]
     definition: >-
       A temporal contract entry (`AlwaysProperty`, `TransitionProperty`, `LeadsToProperty`,
       `EventuallyProperty`) evaluated against trace snapshots.

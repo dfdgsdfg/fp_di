@@ -744,13 +744,11 @@ void main() {
     test(
       'Fable H1: lifted propositional Always checks transient event/notification channels',
       () {
-        final spec = TemporalSpec<int, void, String, void, String>.build((s) {
-          s.invariant(
-            'noPlay',
-            when: (snap) => snap.externalNotification == 'PLAY',
-            holds: (_) => false,
-          );
-        });
+        final spec = TemporalSpec<int, void, String, void, String>.invariant(
+          'noPlay',
+          when: (snap) => snap.externalNotification == 'PLAY',
+          holds: (_) => false,
+        );
         final base = TemporalModel<int>(
           name: 'emit-model',
           initialStates: const [0],

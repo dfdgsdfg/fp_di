@@ -129,11 +129,23 @@ sequenceDiagram
 
 ### Algebraic Composition Rules
 
-`TemporalSpec<S, N, E, ExtE, ExtN>` behaves as a keyed immutable collection of
-`SnapshotProperty` items:
+`TemporalSpec<S, N, E, ExtE, ExtN>` behaves as a keyed immutable algebraic
+module and contravariant functor over `SnapshotProperty` items:
 
+- Atomic factories (`TemporalSpec.invariant`, `never`, `transition`, `always`,
+  `leadsTo`, `eventually`, `property`) construct single-property values directly
+  for value composition.
 - `specA + specB` and `TemporalSpec.all([...])` preserve insertion order and
   throw `ArgumentError` if two specs define the same property name.
+- `spec.prefixed(prefix)` namespaces every property name and distributes over
+  `+` so reusable sub-specs compose multiple times without name collisions.
+- `spec.when(guard)` and `spec.whenExpr(guard)` scope every property in `spec`
+  by conjoining `guard` onto safety `when` clauses, guarding transitions,
+  restricting `leadsTo` triggers, and lifting `eventually` into `leadsTo`.
+- `spec.contramapSnapshot`, `contramap`, `contramapState`, `contramapEvent`,
+  and `contramapNotification` lift reusable sub-specs contravariantly onto
+  parent channel types while preserving omitted channels and skipping transition
+  checks when a mapped optional sub-state is absent (`null`).
 - `spec.without(names)` and `spec.where(predicate)` return new immutable specs
   without mutating the receiver.
 - `spec.overriddenBy(overrides)` replaces properties in place and throws
@@ -182,10 +194,10 @@ sequenceDiagram
 ### <a id="v-t-ar-tp-002"></a>V-T-AR-TP-002 — `[test]` Algebraic laws of `TemporalSpec`
 
 - **Layer:** unit
-- **Target:** `TemporalSpec` (`+`, `empty`, `without`, `overriddenBy`)
+- **Target:** `TemporalSpec` (atomic constructors, `+`, `empty`, `prefixed`, `when`, `whenExpr`, `contramap*`, `without`, `overriddenBy`)
 - **Files:** [`packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart`](../../../packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart)
-- **Fixtures:** pure `TemporalSpec<int, String, String, void, void>` values
-- **Pass:** Identity, associativity, duplicate-name rejection, order-preserving `without`, and in-place `overriddenBy` with unknown-name rejection all pass.
+- **Fixtures:** pure `TemporalSpec<int, String, String, void, void>` and composite product-state fixtures
+- **Pass:** Monoid identity/associativity, duplicate-name rejection, `prefixed` composition/distributivity, `when`/`whenExpr` guard semantics, contravariant functor identity/composition/nullable-substate safety, `without`, and `overriddenBy` all pass.
 - **Evidence:** present
 
 ### <a id="v-t-ar-tp-003"></a>V-T-AR-TP-003 — `[test]` Release AOT binary zero-cost tree-shaking

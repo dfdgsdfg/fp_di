@@ -131,47 +131,46 @@ double _perSec(int count, int elapsedUs) =>
 
 const _ringSize = 1000;
 
-TemporalSpec<int, void, String, void, void> _debugSpec() =>
-    TemporalSpec.build((spec) {
-      spec.invariant(
-        'stateInRange',
-        holds: (s) => !s.hasState || (s.state! >= 0 && s.state! < _ringSize),
-        label: '0 <= state < $_ringSize',
-      );
-      spec.transition(
-        'stepByOne',
-        (prev, next, _) => next == (prev + 1) % _ringSize,
-        label: "state' == (state + 1) % $_ringSize",
-      );
-      spec.always(
-        'progressAfterTick',
-        (t) => t
-            .prop((s) => s.hasState && s.state! > 0, label: 'state > 0')
-            .implies(t.once((s) => s.event == 'tick', label: 'event == tick')),
-      );
-      spec.always(
-        'changeWhileBusySinceTick',
-        (t) => t
-            .prop((s) => s.isStateTransition, label: 'stateTransition')
-            .implies(
-              t.since(
-                t.prop((s) => s.status.isBusy, label: 'busy'),
-                t.prop(
-                  (s) => s.kind == TemporalStepKind.event && s.event == 'tick',
-                  label: 'tickEvent',
-                ),
-              ),
+TemporalSpec<int, void, String, void, void> _debugSpec() => TemporalSpec.all([
+  TemporalSpec.invariant(
+    'stateInRange',
+    holds: (s) => !s.hasState || (s.state! >= 0 && s.state! < _ringSize),
+    label: '0 <= state < $_ringSize',
+  ),
+  TemporalSpec.transition(
+    'stepByOne',
+    (prev, next, _) => next == (prev + 1) % _ringSize,
+    label: "state' == (state + 1) % $_ringSize",
+  ),
+  TemporalSpec.always(
+    'progressAfterTick',
+    (t) => t
+        .prop((s) => s.hasState && s.state! > 0, label: 'state > 0')
+        .implies(t.once((s) => s.event == 'tick', label: 'event == tick')),
+  ),
+  TemporalSpec.always(
+    'changeWhileBusySinceTick',
+    (t) => t
+        .prop((s) => s.isStateTransition, label: 'stateTransition')
+        .implies(
+          t.since(
+            t.prop((s) => s.status.isBusy, label: 'busy'),
+            t.prop(
+              (s) => s.kind == TemporalStepKind.event && s.event == 'tick',
+              label: 'tickEvent',
             ),
-      );
-      spec.leadsTo(
-        'busyResolves',
-        trigger: (s) => s.status.isBusy,
-        target: (s) => s.status.isIdle,
-        triggerLabel: 'busy',
-        targetLabel: 'idle',
-        withinSteps: 4,
-      );
-    }, debugLabel: 'BenchmarkDebugSpec');
+          ),
+        ),
+  ),
+  TemporalSpec.leadsTo(
+    'busyResolves',
+    trigger: (s) => s.status.isBusy,
+    target: (s) => s.status.isIdle,
+    triggerLabel: 'busy',
+    targetLabel: 'idle',
+    withinSteps: 4,
+  ),
+], debugLabel: 'BenchmarkDebugSpec');
 
 final class _BenchHost {
   int state = 0;
@@ -299,31 +298,31 @@ String _aotSource({required bool temporal, required int transitions}) {
       ? '''
   @override
   TemporalSpec<int, void, String, void, void> get temporalSpec =>
-      TemporalSpec.build(
-        (spec) {
-          spec.invariant(
+      TemporalSpec.all(
+        [
+          TemporalSpec.invariant(
             '${_sentinel}_range',
             holds: (s) => !s.hasState || s.state! >= 0,
             label: '${_sentinel}_range',
-          );
-          spec.transition(
+          ),
+          TemporalSpec.transition(
             '${_sentinel}_step',
             (prev, next, _) => next == prev + 1 || next == 0,
             label: '${_sentinel}_step',
-          );
-          spec.always(
+          ),
+          TemporalSpec.always(
             '${_sentinel}_once',
             (t) => t
                 .prop((s) => s.hasState && s.state! > 0, label: '${_sentinel}_pos')
                 .implies(t.once((s) => s.event == 'inc', label: '${_sentinel}_inc')),
-          );
-          spec.leadsTo(
+          ),
+          TemporalSpec.leadsTo(
             '${_sentinel}_busy',
             trigger: (s) => s.status.isBusy,
             target: (s) => s.status.isIdle,
             withinSteps: 4,
-          );
-        },
+          ),
+        ],
         debugLabel: '$_sentinel',
       );
 
@@ -563,18 +562,18 @@ final class _PbtVM with TemporalHostMixin<int, void, String, void, void> {
 
   @override
   TemporalSpec<int, void, String, void, void> get temporalSpec =>
-      TemporalSpec.build((spec) {
-        spec.invariant(
+      TemporalSpec.all([
+        TemporalSpec.invariant(
           'nonNegative',
           holds: (s) => !s.hasState || s.state! >= 0,
           label: 'state >= 0',
-        );
-        spec.transition(
+        ),
+        TemporalSpec.transition(
           'monotonic',
           (prev, next, _) => next >= prev,
           label: "state' >= state",
-        );
-        spec.always(
+        ),
+        TemporalSpec.always(
           'changeAfterEvent',
           (t) => t
               .prop((s) => s.isStateTransition, label: 'stateTransition')
@@ -586,15 +585,15 @@ final class _PbtVM with TemporalHostMixin<int, void, String, void, void> {
                   ),
                 ),
               ),
-        );
-        spec.leadsTo(
+        ),
+        TemporalSpec.leadsTo(
           'busyResolves',
           trigger: (s) => s.status.isBusy,
           target: (s) => s.status.isIdle || s.status.isFailure,
           triggerLabel: 'busy',
           targetLabel: 'idle || failure',
-        );
-      }, debugLabel: 'PbtBenchVM');
+        ),
+      ], debugLabel: 'PbtBenchVM');
 
   void noop() => recordTemporal((m) => m.onEvent('noop'));
 

@@ -1044,23 +1044,23 @@ final class DiFpdartObs {
 
 final TemporalSpec<DiFpdartObs, void, String, void, void>
 fpDiFpdartLifecycleSpec =
-    TemporalSpec<DiFpdartObs, void, String, void, void>.build((spec) {
-      spec.invariant(
+    TemporalSpec<DiFpdartObs, void, String, void, void>.all([
+      TemporalSpec.invariant(
         'NoDisposalWhileHeld',
         when: (s) => s.hasState && s.state!.openHoldCount > 0,
         holds: (s) => !s.state!.hasViolation,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'TerminalSettlesDisposed',
         when: (s) => s.event == 'Terminal',
         holds: (s) =>
             s.state!.openHoldCount == 0 && s.state!.disposedScopeCount >= 1,
-      );
-      spec.transition(
+      ),
+      TemporalSpec.transition(
         'DisposedCountMonotonic',
         (prev, next, _) => next.disposedScopeCount >= prev.disposedScopeCount,
-      );
-      spec.always(
+      ),
+      TemporalSpec.always(
         'DisposeAgainOnlyAfterRequest',
         (f) => f
             .prop((s) => s.event != null && s.event!.startsWith('DisposeAgain'))
@@ -1069,8 +1069,8 @@ fpDiFpdartLifecycleSpec =
                 (s) => s.event != null && (s.event!.startsWith('StartDispose')),
               ),
             ),
-      );
-    }, debugLabel: 'FpDiFpdartLifecycle');
+      ),
+    ], debugLabel: 'FpDiFpdartLifecycle');
 
 typedef FuzzVm = ({
   FuzzModel model,

@@ -365,6 +365,53 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
       prevState != null &&
       state != null;
 
+  /// Projects typed channels onto new channel types while preserving timeline
+  /// metadata, [status], [failure], [disposed], [widget], and [asyncEnv].
+  ///
+  /// Omitted channel mappers produce `null` for that channel (and
+  /// `hasState: false` when [state] is omitted or returns `null`).
+  TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>
+  mapChannels<S2, N2, E2, ExtE2, ExtN2>({
+    S2? Function(S state)? state,
+    N2? Function(N notification)? notification,
+    E2? Function(E event)? event,
+    ExtE2? Function(ExtE externalEvent)? externalEvent,
+    ExtN2? Function(ExtN externalNotification)? externalNotification,
+  }) {
+    final mappedPrev = prevState == null || state == null
+        ? null
+        : state(prevState as S);
+    final mappedState = this.state == null || state == null
+        ? null
+        : state(this.state as S);
+    return TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>(
+      stepIndex: stepIndex,
+      kind: kind,
+      label: label,
+      prevState: mappedPrev,
+      state: mappedState,
+      hasState: hasState && state != null && mappedState != null,
+      event: this.event == null || event == null
+          ? null
+          : event(this.event as E),
+      notification: this.notification == null || notification == null
+          ? null
+          : notification(this.notification as N),
+      status: status,
+      externalEvent: this.externalEvent == null || externalEvent == null
+          ? null
+          : externalEvent(this.externalEvent as ExtE),
+      externalNotification:
+          this.externalNotification == null || externalNotification == null
+          ? null
+          : externalNotification(this.externalNotification as ExtN),
+      failure: failure,
+      disposed: disposed,
+      widget: widget,
+      asyncEnv: asyncEnv,
+    );
+  }
+
   /// Formats a concise one-line TLA+/Quint-style trace entry.
   String formatStep() {
     final parts = <String>[

@@ -430,3 +430,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Bind model verification control and scenario terms (`canonicalize`, `constrained`, `expect`, `expectation`, `negative`, `outcomes`, `reaches`, `safety`, `scenario`, `suite`, `terminal`, `violates`, `witness`, `witnesses`) under `model_scenarios` in `ontology/temporal.yml` and add `summaries` to `dart_words` in `ontology/vocabulary.yml`.
 - Consequences: Public API vocabulary checks cover all `TP-SCN` exports cleanly.
 - References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [model scenarios spec](../specs/temporal/scenarios/spec.md).
+
+## [2026-12-09] decision | Add algebraic TemporalSpec combinator vocabulary bindings
+
+- Context: Adding atomic `TemporalSpec` constructors and contravariant/scoping combinators (`contramap`, `contramapState`, `contramapEvent`, `contramapNotification`, `contramapSnapshot`, `prefixed`, `when`, `whenExpr`, `guardedBy`, `renamed`) introduced new public identifiers checked by `agents/scripts/check_vocabulary.dart`.
+- Decision: Record `contramap` and `prefixed` under `temporal_spec` and `guarded` and `renamed` under `temporal_property` in [temporal.yml](temporal.yml).
+- Consequences: Public API vocabulary checks cover all algebraic `TemporalSpec`, `TemporalProperty`, and `TemporalExpr` combinators with zero unknown temporal_prop words.
+- References: [temporal.yml](temporal.yml), [temporal architecture](../specs/temporal/architecture/spec.md).

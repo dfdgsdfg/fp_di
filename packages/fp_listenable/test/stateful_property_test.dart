@@ -884,12 +884,12 @@ final class _ListenableObs {
 
 final TemporalSpec<_ListenableObs, void, String, void, void>
 _listenableStatefulSpec =
-    TemporalSpec<_ListenableObs, void, String, void, void>.build((spec) {
-      spec.invariant(
+    TemporalSpec<_ListenableObs, void, String, void, void>.all([
+      TemporalSpec.invariant(
         'ValuesMatchModel',
         holds: (s) => s.state!.valuesMatchModel,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'AtMostOncePerWave',
         when: (s) =>
             s.event == 'WriteSource' ||
@@ -897,40 +897,40 @@ _listenableStatefulSpec =
             s.event == 'MidFlushPullRead' ||
             s.event == 'ReentrantWrite',
         holds: (s) => s.state!.noGlitch,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'NoDetachedSubscriptions',
         when: (s) => s.hasState && !s.state!.hasAttachedDerived,
         holds: (s) => s.state!.detachedSubsClean,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'SchedulerCleanWhenIdle',
         holds: (s) => s.state!.schedulerIdle,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'DetachedReadFresh',
         when: (s) => s.event == 'ReadValue' && !s.state!.hasAttachedDerived,
         holds: (s) => s.state!.lastDetachedReadFresh,
-      );
-      spec.transition(
+      ),
+      TemporalSpec.transition(
         'MonotonicWriteCount',
         (prev, next, _) => next.totalWrites >= prev.totalWrites,
-      );
-      spec.always(
+      ),
+      TemporalSpec.always(
         'ReentrantOnlyWhenAttached',
         (f) => f
             .prop((s) => s.event == 'ReentrantWrite')
             .implies(f.once((s) => s.state?.hasAttachedDerived ?? false)),
-      );
-      spec.leadsTo(
+      ),
+      TemporalSpec.leadsTo(
         'AttachedWriteSettlesClean',
         trigger: (s) =>
             (s.state?.hasAttachedDerived ?? false) && s.event == 'WriteSource',
         target: (s) =>
             (s.state?.schedulerIdle ?? false) &&
             (s.state?.valuesMatchModel ?? false),
-      );
-    }, debugLabel: 'FpListenableStateful');
+      ),
+    ], debugLabel: 'FpListenableStateful');
 
 typedef _ListenableVm = ({
   _Model model,

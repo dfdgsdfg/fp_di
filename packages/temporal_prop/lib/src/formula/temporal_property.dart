@@ -75,6 +75,155 @@ sealed class TemporalProperty<Ctx> {
     within: within,
     allowDispose: allowDispose,
   );
+
+  /// Returns a copy of this property with [newName], preserving all formulas
+  /// and bounds.
+  TemporalProperty<Ctx> renamed(String newName) => switch (this) {
+    AlwaysProperty<Ctx>(:final expr, when: final guard) => AlwaysProperty<Ctx>(
+      newName,
+      expr,
+      when: guard,
+    ),
+    TransitionProperty<Ctx>(:final expr) => TransitionProperty<Ctx>(
+      newName,
+      expr,
+    ),
+    LeadsToProperty<Ctx>(
+      :final trigger,
+      :final target,
+      :final withinSteps,
+      :final within,
+      :final allowDispose,
+    ) =>
+      LeadsToProperty<Ctx>(
+        newName,
+        trigger: trigger,
+        target: target,
+        withinSteps: withinSteps,
+        within: within,
+        allowDispose: allowDispose,
+      ),
+    EventuallyProperty<Ctx>(
+      :final target,
+      :final withinSteps,
+      :final within,
+      :final allowDispose,
+    ) =>
+      EventuallyProperty<Ctx>(
+        newName,
+        target: target,
+        withinSteps: withinSteps,
+        within: within,
+        allowDispose: allowDispose,
+      ),
+  };
+
+  /// Returns a copy of this property whose name is prefixed by [prefix].
+  ///
+  /// Returns `this` unchanged when [prefix] is empty.
+  TemporalProperty<Ctx> prefixed(String prefix) =>
+      prefix.isEmpty ? this : renamed('$prefix$name');
+
+  /// Contravariantly projects this property onto context [Ctx2] by
+  /// projecting every constituent [TemporalExpr] with [project].
+  TemporalProperty<Ctx2> contramap<Ctx2>(Ctx Function(Ctx2 ctx) project) =>
+      switch (this) {
+        AlwaysProperty<Ctx>(:final name, :final expr, when: final guard) =>
+          AlwaysProperty<Ctx2>(
+            name,
+            expr.contramap(project),
+            when: guard?.contramap(project),
+          ),
+        TransitionProperty<Ctx>(:final name, :final expr) =>
+          TransitionProperty<Ctx2>(name, expr.contramap(project)),
+        LeadsToProperty<Ctx>(
+          :final name,
+          :final trigger,
+          :final target,
+          :final withinSteps,
+          :final within,
+          :final allowDispose,
+        ) =>
+          LeadsToProperty<Ctx2>(
+            name,
+            trigger: trigger.contramap(project),
+            target: target.contramap(project),
+            withinSteps: withinSteps,
+            within: within,
+            allowDispose: allowDispose,
+          ),
+        EventuallyProperty<Ctx>(
+          :final name,
+          :final target,
+          :final withinSteps,
+          :final within,
+          :final allowDispose,
+        ) =>
+          EventuallyProperty<Ctx2>(
+            name,
+            target: target.contramap(project),
+            withinSteps: withinSteps,
+            within: within,
+            allowDispose: allowDispose,
+          ),
+      };
+
+  /// Scopes this property by requiring [guard] to hold.
+  ///
+  /// - [AlwaysProperty] conjoins [guard] onto `when` (`guard && when`).
+  /// - [TransitionProperty] weakens to `guard => expr` (or combines
+  ///   `(guard && antecedent) => consequent` when already an implication).
+  /// - [LeadsToProperty] restricts `trigger` to `guard && trigger`.
+  /// - [EventuallyProperty] lifts into a [LeadsToProperty] (`guard ~> target`,
+  ///   or `□(guard => ◇target)`), preserving double-guard composition:
+  ///   `p.guardedBy(g1).guardedBy(g2) ≡ p.guardedBy(g2 & g1)`.
+  TemporalProperty<Ctx> guardedBy(TemporalExpr<Ctx> guard) => switch (this) {
+    AlwaysProperty<Ctx>(:final name, :final expr, when: final existingGuard) =>
+      AlwaysProperty<Ctx>(
+        name,
+        expr,
+        when: existingGuard == null ? guard : guard.and(existingGuard),
+      ),
+    TransitionProperty<Ctx>(:final name, :final expr) => switch (expr) {
+      ImpliesExpr<Ctx>(:final antecedent, :final consequent) =>
+        TransitionProperty<Ctx>(
+          name,
+          guard.and(antecedent).implies(consequent),
+        ),
+      _ => TransitionProperty<Ctx>(name, guard.implies(expr)),
+    },
+    LeadsToProperty<Ctx>(
+      :final name,
+      :final trigger,
+      :final target,
+      :final withinSteps,
+      :final within,
+      :final allowDispose,
+    ) =>
+      LeadsToProperty<Ctx>(
+        name,
+        trigger: guard.and(trigger),
+        target: target,
+        withinSteps: withinSteps,
+        within: within,
+        allowDispose: allowDispose,
+      ),
+    EventuallyProperty<Ctx>(
+      :final name,
+      :final target,
+      :final withinSteps,
+      :final within,
+      :final allowDispose,
+    ) =>
+      LeadsToProperty<Ctx>(
+        name,
+        trigger: guard,
+        target: target,
+        withinSteps: withinSteps,
+        within: within,
+        allowDispose: allowDispose,
+      ),
+  };
 }
 
 /// Safety property `always(expr)`.

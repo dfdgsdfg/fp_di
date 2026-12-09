@@ -173,31 +173,7 @@ abstract final class TemporalSpecBridge {
   static TemporalExpr<B> mapExpr<A, B>(
     TemporalExpr<A> expr,
     A Function(B ctx) view,
-  ) {
-    TemporalExpr<B> go(TemporalExpr<A> e) => switch (e) {
-      ConstExpr<A>(:final value) => ConstExpr<B>(value),
-      AtomExpr<A>(:final predicate, :final label) => AtomExpr<B>(
-        (b) => predicate(view(b)),
-        label: label,
-      ),
-      NotExpr<A>(:final inner) => NotExpr<B>(go(inner)),
-      AndExpr<A>(:final left, :final right) => AndExpr<B>(go(left), go(right)),
-      OrExpr<A>(:final left, :final right) => OrExpr<B>(go(left), go(right)),
-      ImpliesExpr<A>(:final antecedent, :final consequent) => ImpliesExpr<B>(
-        go(antecedent),
-        go(consequent),
-      ),
-      IffExpr<A>(:final left, :final right) => IffExpr<B>(go(left), go(right)),
-      OnceExpr<A>(:final inner) => OnceExpr<B>(go(inner)),
-      HistoricallyExpr<A>(:final inner) => HistoricallyExpr<B>(go(inner)),
-      PreviouslyExpr<A>(:final inner) => PreviouslyExpr<B>(go(inner)),
-      SinceExpr<A>(:final ongoing, :final trigger) => SinceExpr<B>(
-        go(ongoing),
-        go(trigger),
-      ),
-    };
-    return go(expr);
-  }
+  ) => expr.contramap(view);
 
   static void _rejectPast<Ctx>(
     String name,

@@ -219,36 +219,34 @@ typedef EpisodeTemporalSpec =
 // ---------------------------------------------------------------------------
 
 /// Shared contract reusable across any busy/idle ViewModel.
-final EpisodeTemporalSpec busyLifecycleSpec = EpisodeTemporalSpec.build((spec) {
-  spec.leadsTo(
+final EpisodeTemporalSpec busyLifecycleSpec = EpisodeTemporalSpec.all([
+  EpisodeTemporalSpec.leadsTo(
     'busyResolves',
     trigger: (s) => s.status.isBusy,
     target: (s) => s.status.isIdle || s.status.isFailure,
     triggerLabel: 'status.isBusy',
     targetLabel: 'status.isIdle || status.isFailure',
     allowDispose: true,
-  );
-  spec.invariant(
+  ),
+  EpisodeTemporalSpec.invariant(
     'noExternalNotificationAfterDispose',
     when: (s) => s.disposed,
     holds: (s) => s.externalNotification == null,
     whenLabel: 'disposed',
     label: 'extNotif == null',
-  );
-}, debugLabel: 'BusyLifecycle');
+  ),
+], debugLabel: 'BusyLifecycle');
 
 /// Shared contract reusable across any MediaPlayable-mediated screen VM.
-final EpisodeTemporalSpec mediaMediationSpec = EpisodeTemporalSpec.build((
-  spec,
-) {
-  spec.invariant(
+final EpisodeTemporalSpec mediaMediationSpec = EpisodeTemporalSpec.all([
+  EpisodeTemporalSpec.invariant(
     'playRequiresAccessAndPlayable',
     when: (s) => s.externalNotification is PlayMediaExtNotif,
     holds: (s) => s.hasState && s.state!.canAccess && s.state!.isPlayable,
     whenLabel: 'extNotif is PlayMedia',
     label: 'state.canAccess && state.isPlayable',
-  );
-  spec.invariant(
+  ),
+  EpisodeTemporalSpec.invariant(
     'paidContentUsesAuthenticatedPolicy',
     when: (s) =>
         s.externalNotification is PlayMediaExtNotif &&
@@ -258,8 +256,8 @@ final EpisodeTemporalSpec mediaMediationSpec = EpisodeTemporalSpec.build((
         (s.externalNotification! as PlayMediaExtNotif).accessPolicy ==
         MediaAccessPolicy.authenticated,
     label: 'policy == authenticated',
-  );
-  spec.invariant(
+  ),
+  EpisodeTemporalSpec.invariant(
     'playMatchesCurrentEpisode',
     when: (s) => s.externalNotification is PlayMediaExtNotif,
     holds: (s) =>
@@ -267,8 +265,8 @@ final EpisodeTemporalSpec mediaMediationSpec = EpisodeTemporalSpec.build((
         (s.externalNotification! as PlayMediaExtNotif).contentId ==
             s.state!.contentId,
     label: 'play.contentId == state.contentId',
-  );
-  spec.always(
+  ),
+  EpisodeTemporalSpec.always(
     'readyPlayerRequiresActivation',
     (t) => t
         .prop(
@@ -281,26 +279,26 @@ final EpisodeTemporalSpec mediaMediationSpec = EpisodeTemporalSpec.build((
             label: 'extEvent is MediaActivated',
           ),
         ),
-  );
-}, debugLabel: 'MediaMediation');
+  ),
+], debugLabel: 'MediaMediation');
 
 /// Screen-specific contract for MembershipEpisode.
-final EpisodeTemporalSpec episodeScreenSpec = EpisodeTemporalSpec.build((spec) {
-  spec.invariant(
+final EpisodeTemporalSpec episodeScreenSpec = EpisodeTemporalSpec.all([
+  EpisodeTemporalSpec.invariant(
     'scriptSheetRequiresScript',
     when: (s) => s.hasState && s.state!.isScriptSheetOpen,
     holds: (s) => s.state!.hasScript,
     label: 'isScriptSheetOpen => hasScript',
-  );
-  spec.transition(
+  ),
+  EpisodeTemporalSpec.transition(
     'readingLoadedMonotonic',
     (prev, next, _) =>
         prev.contentId != next.contentId ||
         !prev.isSavedReadingLoaded ||
         next.isSavedReadingLoaded,
     label: 'sameContent && prev.readingLoaded => next.readingLoaded',
-  );
-}, debugLabel: 'EpisodeScreen');
+  ),
+], debugLabel: 'EpisodeScreen');
 
 /// Composed contract value (`+` algebraic composition, zero `build_runner`).
 final EpisodeTemporalSpec membershipEpisodeSpec =

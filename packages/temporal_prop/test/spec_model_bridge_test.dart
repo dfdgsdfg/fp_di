@@ -67,40 +67,40 @@ DeviceSnap projectDevice(
   event: actionName,
 );
 
-final DeviceSpec deviceSpec = DeviceSpec.build((spec) {
-  spec.invariant(
+final DeviceSpec deviceSpec = DeviceSpec.all([
+  DeviceSpec.invariant(
     'alarmImpliesArmed',
     when: (s) => s.state!.alarm,
     holds: (s) => s.state!.armed,
     whenLabel: 'alarm',
     label: 'armed',
-  );
-  spec.transition(
+  ),
+  DeviceSpec.transition(
     'disarmClearsAlarm',
     (prev, next, s) => s.event != 'disarm' || !next.alarm,
     label: "event == 'disarm' => !alarm'",
-  );
-  spec.always(
+  ),
+  DeviceSpec.always(
     'armedRequiresPowerOnce',
     (t) => t
         .prop((s) => s.state!.armed, label: 'armed')
         .implies(t.once((s) => s.event == 'powerOn', label: 'event=powerOn')),
-  );
-  spec.always(
+  ),
+  DeviceSpec.always(
     'historicallyArmedImpliesPowered',
     (t) => t.historicallyExpr(
       t
           .prop((s) => s.state!.armed, label: 'armed')
           .implies(t.prop((s) => s.state!.powered, label: 'powered')),
     ),
-  );
-  spec.always(
+  ),
+  DeviceSpec.always(
     'alarmPreviouslyArmed',
     (t) => t
         .prop((s) => s.state!.alarm, label: 'alarm')
         .implies(t.previously((s) => s.state!.armed, label: 'armed')),
-  );
-  spec.always(
+  ),
+  DeviceSpec.always(
     'alarmSinceTrip',
     (t) => t
         .prop((s) => s.state!.alarm, label: 'alarm')
@@ -110,15 +110,15 @@ final DeviceSpec deviceSpec = DeviceSpec.build((spec) {
             t.prop((s) => s.event == 'trip', label: 'event=trip'),
           ),
         ),
-  );
-  spec.leadsTo(
+  ),
+  DeviceSpec.leadsTo(
     'alarmEventuallyCleared',
     trigger: (s) => s.state!.alarm,
     target: (s) => !s.state!.alarm,
     triggerLabel: 'alarm',
     targetLabel: '!alarm',
-  );
-}, debugLabel: 'DeviceSpec');
+  ),
+], debugLabel: 'DeviceSpec');
 
 DeviceSpec only(String name) => deviceSpec.where((p) => p.name == name);
 
@@ -376,15 +376,13 @@ final class VaultObs {
 
 typedef VaultSpec = TemporalSpec<VaultObs, Never, String, Never, Never>;
 
-final VaultSpec vaultSpec = VaultSpec.build((spec) {
-  spec.invariant(
-    'withdrawKeepsBalanceNonNegative',
-    when: (s) => s.event == 'withdraw',
-    holds: (s) => s.state!.balance >= 0,
-    whenLabel: 'event=withdraw',
-    label: 'balance >= 0',
-  );
-});
+final VaultSpec vaultSpec = VaultSpec.invariant(
+  'withdrawKeepsBalanceNonNegative',
+  when: (s) => s.event == 'withdraw',
+  holds: (s) => s.state!.balance >= 0,
+  whenLabel: 'event=withdraw',
+  label: 'balance >= 0',
+);
 
 final TemporalModel<VaultState> vaultModel = TemporalModel<VaultState>(
   name: 'Vault',
@@ -1243,9 +1241,10 @@ void main() {
     );
 
     test('stuttering lasso with an empty cycle checks quiescence', () async {
-      final eventuallySpec = DeviceSpec.build((spec) {
-        spec.eventually('eventuallyPowered', (s) => s.state!.powered);
-      });
+      final eventuallySpec = DeviceSpec.eventually(
+        'eventuallyPowered',
+        (s) => s.state!.powered,
+      );
       final cx = checker.verify(
         deviceModel(
           fairness: const [],

@@ -35,55 +35,53 @@ final class FpDiHuntObs {
 
 /// First-class temporal contract governing real [Scope] + [DisposeHold] runs.
 final TemporalSpec<FpDiHuntObs, void, String, void, void>
-fpDiHuntSpec = TemporalSpec<FpDiHuntObs, void, String, void, void>.build((
-  spec,
-) {
-  spec.invariant(
+fpDiHuntSpec = TemporalSpec<FpDiHuntObs, void, String, void, void>.all([
+  TemporalSpec.invariant(
     'NoDisposalWhileHeld',
     when: (s) => s.hasState && s.state!.openHolds > 0,
     holds: (s) => !s.state!.disposingWhileHeldWithoutIgnore,
-  );
-  spec.invariant(
+  ),
+  TemporalSpec.invariant(
     'ValueVisibleOnlyWhenActive',
     holds: (s) =>
         !s.state!.valueVisible || s.state!.rootPhase == ScopePhase.initialized,
-  );
-  spec.invariant(
+  ),
+  TemporalSpec.invariant(
     'ChildScopeActiveRequiresRoot',
     when: (s) => s.hasState && s.state!.childPhase == ScopePhase.initialized,
     holds: (s) => s.state!.rootPhase == ScopePhase.initialized,
-  );
-  spec.invariant(
+  ),
+  TemporalSpec.invariant(
     'LazyReadConsistent',
     when: (s) => s.event == 'ReadLazy',
     holds: (s) => s.state!.lazyMatches,
-  );
-  spec.invariant(
+  ),
+  TemporalSpec.invariant(
     'DependentReleasedBeforePublisher',
     holds: (s) => !s.state!.dependentOrderViolated,
-  );
-  spec.transition(
+  ),
+  TemporalSpec.transition(
     'DisposedIsAbsorbing',
     (prev, next, _) =>
         prev.rootPhase != ScopePhase.disposed ||
         next.rootPhase == ScopePhase.disposed,
-  );
-  spec.always(
+  ),
+  TemporalSpec.always(
     'CloseHoldImpliesOpened',
     (f) => f
         .prop((s) => s.event == 'CloseHold')
         .implies(
           f.once((s) => (s.state?.openHolds ?? 0) > 0 || s.event == 'OpenHold'),
         ),
-  );
-  spec.leadsTo(
+  ),
+  TemporalSpec.leadsTo(
     'DisposeCompletesAfterHoldsClose',
     trigger: (s) =>
         (s.state?.disposeRequested ?? false) && (s.state?.openHolds ?? 0) == 0,
     target: (s) => s.state?.rootPhase == ScopePhase.disposed,
     allowDispose: true,
-  );
-}, debugLabel: 'FpDiHunt');
+  ),
+], debugLabel: 'FpDiHunt');
 
 final DiKey<int> _baseKey = DiKey<int>(name: 'base');
 final DiKey<int> _derivedKey = DiKey<int>(name: 'derived');

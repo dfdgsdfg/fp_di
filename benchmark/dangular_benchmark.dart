@@ -307,9 +307,11 @@ Future<void> main() async {
   final vm = Vm();
   ${temporal ? """
   final observer = TemporalViewModelObserver<int, int, int, void, void>(
-    spec: () => TemporalSpec<int, int, int, void, void>.build((spec) {
-      spec.invariant('$_sentinel', holds: (s) => !s.hasState || s.state! >= 0);
-    }, debugLabel: '$_sentinel'),
+    spec: () => TemporalSpec<int, int, int, void, void>.invariant(
+      '$_sentinel',
+      holds: (s) => !s.hasState || s.state! >= 0,
+      debugLabel: '$_sentinel',
+    ),
   );
   observer.attachTo(vm);
   """ : ''}

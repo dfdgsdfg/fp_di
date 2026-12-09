@@ -3819,25 +3819,25 @@ final class DiFuzzObs {
 }
 
 final TemporalSpec<DiFuzzObs, void, String, void, void> fpDiLifecycleSpec =
-    TemporalSpec<DiFuzzObs, void, String, void, void>.build((spec) {
-      spec.invariant(
+    TemporalSpec<DiFuzzObs, void, String, void, void>.all([
+      TemporalSpec.invariant(
         'NoDisposalWhileHeld',
         when: (s) => s.hasState && s.state!.openHoldCount > 0,
         holds: (s) => !s.state!.holdSafetyViolated,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'NoSetupAfterRequest',
         when: (s) =>
             s.hasState &&
             (s.state!.disposingScopeCount > 0 ||
                 s.state!.disposedScopeCount > 0),
         holds: (s) => !s.state!.setupAfterRequestViolated,
-      );
-      spec.transition(
+      ),
+      TemporalSpec.transition(
         'DisposedCountMonotonic',
         (prev, next, _) => next.disposedScopeCount >= prev.disposedScopeCount,
-      );
-      spec.always(
+      ),
+      TemporalSpec.always(
         'DisposeAgainOnlyAfterRequest',
         (f) => f
             .prop((s) => s.event != null && s.event!.startsWith('DisposeAgain'))
@@ -3849,8 +3849,8 @@ final TemporalSpec<DiFuzzObs, void, String, void, void> fpDiLifecycleSpec =
                         s.event == 'DisposeIgnoringHolds'),
               ),
             ),
-      );
-      spec.leadsTo(
+      ),
+      TemporalSpec.leadsTo(
         'DisposeRequestReachesTerminal',
         trigger: (s) =>
             (s.state?.disposingScopeCount ?? 0) > 0 ||
@@ -3860,8 +3860,8 @@ final TemporalSpec<DiFuzzObs, void, String, void, void> fpDiLifecycleSpec =
         target: (s) =>
             (s.state?.terminalSettled ?? false) ||
             (s.state?.disposedScopeCount ?? 0) > 0,
-      );
-    }, debugLabel: 'FpDiLifecycle');
+      ),
+    ], debugLabel: 'FpDiLifecycle');
 
 typedef FuzzVm = ({
   FuzzModel model,

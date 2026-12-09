@@ -173,17 +173,17 @@ void main() {
         await tester.pumpWidget(
           Scope(
             create: (_) => vm,
-            spec: () => TemporalSpec.build((b) {
-              b.invariant(
+            spec: () => TemporalSpec.all([
+              TemporalSpec.invariant(
                 'widget-state',
                 holds: (s) => !(s.widget?.isMounted == true && s.state == 1),
-              );
-              b.leadsTo(
+              ),
+              TemporalSpec.leadsTo(
                 'notification-response',
                 trigger: (s) => s.notification == 'pending',
                 target: (s) => s.notification == 'finished',
-              );
-            }),
+              ),
+            ]),
             child: const SizedBox(),
           ),
         );

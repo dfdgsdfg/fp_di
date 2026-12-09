@@ -1051,21 +1051,21 @@ final class _LiveScopeVM
 
   @override
   TemporalSpec<_ScopePhase, String, String, void, void> get temporalSpec =>
-      TemporalSpec.build((spec) {
-        spec.invariant(
+      TemporalSpec.all([
+        TemporalSpec.invariant(
           'noDisposeWhileHoldOpen',
           holds: (s) => !hasHold || s.state != _ScopePhase.disposed,
-        );
-        spec.invariant(
+        ),
+        TemporalSpec.invariant(
           'dependentsReleasedFirst',
           holds: (s) => s.notification != 'violation:order',
-        );
-        spec.leadsTo(
+        ),
+        TemporalSpec.leadsTo(
           'disposeFinishesWhenReleased',
           trigger: (s) => s.state == _ScopePhase.releasingAfterHold,
           target: (s) => s.state == _ScopePhase.disposed,
-        );
-      });
+        ),
+      ]);
 
   Future<void> initWithBase(int baseVal) async {
     if (_scope != null || _busy) return;

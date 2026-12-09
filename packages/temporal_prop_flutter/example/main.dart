@@ -4,15 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
-final TemporalSpec<int, void, String, void, void> _counterSpec =
-    TemporalSpec<int, void, String, void, void>.build((spec) {
-      spec.invariant('NonNegativeCount', holds: (s) => (s.state ?? 0) >= 0);
-      spec.invariant(
-        'NoPendingTimerOnDispose',
-        when: (s) => s.kind == TemporalStepKind.dispose,
-        holds: (s) => (s.asyncEnv?.activeTimers ?? 0) == 0,
-      );
-    }, debugLabel: 'CounterHostSpec');
+typedef _CounterSpec = TemporalSpec<int, void, String, void, void>;
+
+final _CounterSpec _counterSpec = _CounterSpec.all([
+  _CounterSpec.invariant('NonNegativeCount', holds: (s) => (s.state ?? 0) >= 0),
+  _CounterSpec.invariant(
+    'NoPendingTimerOnDispose',
+    when: (s) => s.kind == TemporalStepKind.dispose,
+    holds: (s) => (s.asyncEnv?.activeTimers ?? 0) == 0,
+  ),
+], debugLabel: 'CounterHostSpec');
 
 final class _CounterHost {
   int count = 0;

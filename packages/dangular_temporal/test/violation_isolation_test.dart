@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 import 'temporal_observer_test.dart' show Vm;
 
 TemporalSpec<int, String, String, int, bool> spec() =>
-    TemporalSpec.build((b) => b.invariant('zero', holds: (s) => s.state == 0));
+    TemporalSpec.invariant('zero', holds: (s) => s.state == 0);
 
 void main() {
   test(
@@ -63,13 +63,11 @@ void main() {
         final surfaced = <TemporalViolation>[];
         final observer =
             TemporalViewModelObserver<int, String, String, int, bool>(
-              spec: () => TemporalSpec.build(
-                (b) => b.invariant(
-                  'channel',
-                  holds: (s) =>
-                      s.notification != 'bad' &&
-                      s.status != TemporalTransitionStatus.failure,
-                ),
+              spec: () => TemporalSpec.invariant(
+                'channel',
+                holds: (s) =>
+                    s.notification != 'bad' &&
+                    s.status != TemporalTransitionStatus.failure,
               ),
               onViolation: surfaced.add,
             );

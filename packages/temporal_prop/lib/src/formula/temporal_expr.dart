@@ -33,6 +33,48 @@ sealed class TemporalExpr<Ctx> {
   TemporalExpr<Ctx> since(TemporalExpr<Ctx> other) =>
       SinceExpr<Ctx>(this, other);
 
+  /// Contravariantly projects this expression onto context [Ctx2] by
+  /// evaluating every atomic predicate against `project(ctx2)`.
+  ///
+  /// Preserves AST structure, labels, [describe], and [hasPastOperators].
+  TemporalExpr<Ctx2> contramap<Ctx2>(Ctx Function(Ctx2 ctx) project) =>
+      switch (this) {
+        ConstExpr<Ctx>(:final value) => ConstExpr<Ctx2>(value),
+        AtomExpr<Ctx>(:final predicate, :final label) => AtomExpr<Ctx2>(
+          (ctx2) => predicate(project(ctx2)),
+          label: label,
+        ),
+        NotExpr<Ctx>(:final inner) => NotExpr<Ctx2>(inner.contramap(project)),
+        AndExpr<Ctx>(:final left, :final right) => AndExpr<Ctx2>(
+          left.contramap(project),
+          right.contramap(project),
+        ),
+        OrExpr<Ctx>(:final left, :final right) => OrExpr<Ctx2>(
+          left.contramap(project),
+          right.contramap(project),
+        ),
+        ImpliesExpr<Ctx>(:final antecedent, :final consequent) =>
+          ImpliesExpr<Ctx2>(
+            antecedent.contramap(project),
+            consequent.contramap(project),
+          ),
+        IffExpr<Ctx>(:final left, :final right) => IffExpr<Ctx2>(
+          left.contramap(project),
+          right.contramap(project),
+        ),
+        OnceExpr<Ctx>(:final inner) => OnceExpr<Ctx2>(inner.contramap(project)),
+        HistoricallyExpr<Ctx>(:final inner) => HistoricallyExpr<Ctx2>(
+          inner.contramap(project),
+        ),
+        PreviouslyExpr<Ctx>(:final inner) => PreviouslyExpr<Ctx2>(
+          inner.contramap(project),
+        ),
+        SinceExpr<Ctx>(:final ongoing, :final trigger) => SinceExpr<Ctx2>(
+          ongoing.contramap(project),
+          trigger.contramap(project),
+        ),
+      };
+
   /// Logical conjunction operator (`this && other`).
   TemporalExpr<Ctx> operator &(TemporalExpr<Ctx> other) => and(other);
 

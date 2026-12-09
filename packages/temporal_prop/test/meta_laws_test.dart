@@ -332,9 +332,10 @@ final class _ComboVM with TemporalHostMixin<int, void, String, void, void> {
   }
 
   @override
-  _VmSpec get temporalSpec => _VmSpec.build((s) {
-    s.invariant('nonNegative', holds: (x) => !x.hasState || x.state! >= 0);
-  });
+  _VmSpec get temporalSpec => _VmSpec.invariant(
+    'nonNegative',
+    holds: (x) => !x.hasState || x.state! >= 0,
+  );
 
   void _emit(String event) {
     _value++;
@@ -382,9 +383,8 @@ final class _CounterVM with TemporalHostMixin<int, void, String, void, void> {
   }
 
   @override
-  _VmSpec get temporalSpec => _VmSpec.build((s) {
-    s.transition('monotonic', (prev, next, _) => next >= prev);
-  });
+  _VmSpec get temporalSpec =>
+      _VmSpec.transition('monotonic', (prev, next, _) => next >= prev);
 
   void inc() {
     _value++;
@@ -416,13 +416,11 @@ final class _JobVM with TemporalHostMixin<int, void, String, void, void> {
   }
 
   @override
-  _VmSpec get temporalSpec => _VmSpec.build((s) {
-    s.leadsTo(
-      'jobResolves',
-      trigger: (x) => x.status.isBusy,
-      target: (x) => x.status.isIdle,
-    );
-  });
+  _VmSpec get temporalSpec => _VmSpec.leadsTo(
+    'jobResolves',
+    trigger: (x) => x.status.isBusy,
+    target: (x) => x.status.isIdle,
+  );
 
   void setA() {
     _a = true;

@@ -7,10 +7,11 @@ AOT builds remove monitor overhead.
 
 ## Features
 
-- **Algebraic `TemporalSpec` and runtime monitor.** Declare safety invariants,
-  transition checks, past-time LTL rules (`once`, `historically`, `previously`,
-  `since`), and liveness bounds (`leadsTo`, `eventually`). Compose specs with
-  `+`, `without`, `where`, and `overriddenBy`.
+- **Algebraic `TemporalSpec` and runtime monitor.** Build atomic rules with
+  `TemporalSpec.invariant`, `never`, `transition`, `always`, `leadsTo`, and
+  `eventually`, then compose them with `+`, `TemporalSpec.all`,
+  `contramapState` / `contramap`, `prefixed`, `when`, `without`, `where`, and
+  `overriddenBy`.
 - **Stateless and stateful PBT with shrinking.** Sample values through Rose-tree
   `Gen<T>` combinators and `forAll`. Drive state machines through
   `TemporalGenerator`, `temporalPropertyTest`, DDMin step reduction, and JSON
@@ -28,26 +29,35 @@ AOT builds remove monitor overhead.
 
 ## Quickstart
 
-### 1. Define one `TemporalSpec` for runtime monitors and model checking
+### 1. Define and compose `TemporalSpec` values for runtime monitors and model checking
 
 ```dart
 import 'package:temporal_prop/temporal_prop.dart';
 
-final jobSpec = TemporalSpec<({bool busy, int completed}), void, String, void, void>.build(
-  (spec) {
-    spec.invariant('CompletedNonNegative', holds: (s) => s.state!.completed >= 0);
-    spec.transition(
-      'MonotonicCompleted',
-      (prev, next, _) => next.completed >= prev.completed,
-    );
-    spec.leadsTo(
-      'BusyAlwaysSettles',
-      trigger: (s) => s.state?.busy ?? false,
-      target: (s) => !(s.state?.busy ?? true),
-    );
-  },
-  debugLabel: 'JobSpec',
-);
+typedef JobState = ({bool busy, int completed});
+typedef JobSpec = TemporalSpec<JobState, void, String, void, void>;
+
+final jobSpec = TemporalSpec.all([
+  JobSpec.invariant(
+    'CompletedNonNegative',
+    holds: (s) => s.state!.completed >= 0,
+  ),
+  JobSpec.transition(
+    'MonotonicCompleted',
+    (prev, next, _) => next.completed >= prev.completed,
+  ),
+  JobSpec.leadsTo(
+    'BusyAlwaysSettles',
+    trigger: (s) => s.state?.busy ?? false,
+    target: (s) => !(s.state?.busy ?? true),
+  ),
+], debugLabel: 'JobSpec');
+
+// Lift sub-specs onto parent states with contravariant projection, prefixes, and guards.
+final appJobSpec = jobSpec
+    .contramapState<({bool mounted, JobState job})>((app) => app.job)
+    .prefixed('job.')
+    .when((s) => s.state?.mounted ?? false, label: 'mounted');
 ```
 
 ### 2. Run stateless and stateful property tests

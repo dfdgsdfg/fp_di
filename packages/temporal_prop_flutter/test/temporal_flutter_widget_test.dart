@@ -17,30 +17,30 @@ final class _CounterWidgetVM
 
   @override
   TemporalSpec<int, String, String, void, void> get temporalSpec =>
-      TemporalSpec.build((spec) {
-        spec.invariant(
+      TemporalSpec.all([
+        TemporalSpec.invariant(
           'noSyncNotifDuringBuild',
           when: (s) => s.widget?.isBuilding == true,
           holds: (s) => s.notification == null,
-        );
-        spec.invariant(
+        ),
+        TemporalSpec.invariant(
           'noLeakedTimersOnDispose',
           when: (s) => s.widget?.isDisposed == true && s.asyncEnv != null,
           holds: (s) => s.asyncEnv!.activeTimers == 0,
-        );
-        spec.invariant(
+        ),
+        TemporalSpec.invariant(
           'noPendingMicrotasksOnDispose',
           when: (s) => s.widget?.isDisposed == true && s.asyncEnv != null,
           holds: (s) => s.asyncEnv!.pendingMicrotasks == 0,
-        );
-        spec.leadsTo(
+        ),
+        TemporalSpec.leadsTo(
           'busyResolves',
           trigger: (s) => s.status.isBusy,
           target: (s) => s.status.isIdle,
           within: busyTimeout,
           allowDispose: !strongLiveness,
-        );
-      }, debugLabel: 'CounterWidgetVM');
+        ),
+      ], debugLabel: 'CounterWidgetVM');
 
   void emitNotification(String msg) {
     recordTemporal((m) => m.onNotification(msg));
@@ -66,27 +66,27 @@ final class _OrderProbeVM
 
   @override
   TemporalSpec<int, String, String, void, void> get temporalSpec =>
-      TemporalSpec.build((spec) {
-        spec.leadsTo(
+      TemporalSpec.all([
+        TemporalSpec.leadsTo(
           'busyResolves',
           trigger: (s) => s.status.isBusy,
           target: (s) => s.status.isIdle,
           within: const Duration(seconds: 5),
           allowDispose: true,
-        );
-        spec.invariant(
+        ),
+        TemporalSpec.invariant(
           'orderObserver',
           holds: (s) {
             observedSteps.add(s.stepIndex);
             return true;
           },
-        );
-        spec.invariant(
+        ),
+        TemporalSpec.invariant(
           'noLeakedTimersOnDispose',
           when: (s) => s.widget?.isDisposed == true && s.asyncEnv != null,
           holds: (s) => s.asyncEnv!.activeTimers == 0,
-        );
-      });
+        ),
+      ]);
 
   void startBusy() => recordTemporal(
     (m) => m.onTransitionStatus(TemporalTransitionStatus.busy),
@@ -106,18 +106,18 @@ final class _ThrowingAsyncVM
 
   @override
   TemporalSpec<int, String, String, void, void> get temporalSpec =>
-      TemporalSpec.build((spec) {
-        spec.invariant(
+      TemporalSpec.all([
+        TemporalSpec.invariant(
           'noCreateWhileForbidden',
           when: (s) => forbidCreate && (s.label?.contains('create') ?? false),
           holds: (_) => false,
-        );
-        spec.invariant(
+        ),
+        TemporalSpec.invariant(
           'noCancelWhileForbidden',
           when: (s) => forbidCancel && (s.label?.contains('cancel') ?? false),
           holds: (_) => false,
-        );
-      });
+        ),
+      ]);
 
   void dispose() => disposeTemporalMonitor();
 }
@@ -130,13 +130,11 @@ final class _InitThrowVM
 
   @override
   TemporalSpec<int, String, String, void, void> get temporalSpec =>
-      TemporalSpec.build((spec) {
-        spec.invariant(
-          'forbidInitState',
-          when: (s) => s.label == 'widget.initState',
-          holds: (_) => false,
-        );
-      });
+      TemporalSpec.invariant(
+        'forbidInitState',
+        when: (s) => s.label == 'widget.initState',
+        holds: (_) => false,
+      );
 
   void dispose() => disposeTemporalMonitor();
 }

@@ -38,14 +38,10 @@ final class ProbeVM with TemporalHostMixin<int, void, String, void, void> {
 
   @override
   TemporalSpec<int, void, String, void, void> get temporalSpec =>
-      TemporalSpec.build(
-        (spec) {
-          spec.invariant(
-            '$sentinel',
-            holds: (s) => !s.hasState || s.state! > 0,
-            label: '$sentinel',
-          );
-        },
+      TemporalSpec.invariant(
+        '$sentinel',
+        holds: (s) => !s.hasState || s.state! > 0,
+        label: '$sentinel',
         debugLabel: '$sentinel',
       );
 

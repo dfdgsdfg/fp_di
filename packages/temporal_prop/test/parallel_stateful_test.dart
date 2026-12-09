@@ -12,12 +12,10 @@ final class _StatefulParallelVM
 
   @override
   TemporalSpec<int, void, String, void, void> get temporalSpec =>
-      TemporalSpec.build((spec) {
-        spec.invariant(
-          'belowThresholdWhenArmed',
-          holds: (s) => !s.hasState || !bugEnabled || s.state! < 7,
-        );
-      });
+      TemporalSpec.invariant(
+        'belowThresholdWhenArmed',
+        holds: (s) => !s.hasState || !bugEnabled || s.state! < 7,
+      );
 
   void arm() => _armed = true;
 

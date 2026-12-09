@@ -32,3 +32,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `fp_temporal` and `fp_temporal_flutter` combine temporal logic monitoring, explicit-state model checking, and stateful property-based testing without depending on `fp_di` or `fp_signal`, while the `fp_` prefix implied functional-programming library coupling and `temporal` alone sounded like a date-time API.
 - Decision: Rename `fp_temporal` to `temporal_prop` and `fp_temporal_flutter` to `temporal_prop_flutter` across package directories, entry libraries, workspace manifests, CI, TLA+ bindings, ontology nodes, and active specifications.
 - Consequences: Package names communicate property-based testing and temporal property verification directly and remove `fp_` coupling, while historical `log.md` entries keep their original names as immutable records.
+
+## [2026-12-09] decision | Promote atomic constructors and contravariant combinators as first-class TemporalSpec algebra
+
+- Context: Authoring specs solely inside `TemporalSpec.build` callbacks tied reusable sub-specs to fixed 5-channel type signatures and required boilerplate callbacks for single-rule values.
+- Decision: Add first-class atomic factories (`TemporalSpec.invariant`, `never`, `transition`, `always`, `leadsTo`, `eventually`, `property`) alongside contravariant functor combinators (`contramap`, `contramapState`, `contramapEvent`, `contramapNotification`, `contramapSnapshot`), `prefixed`, and `when`/`whenExpr` across `TemporalExpr`, `TemporalProperty`, `TemporalSnapshot`, and `TemporalSpec`, and remove `TemporalSpec.build` and `TemporalSpecBuilder` in favor of atomic factories and `TemporalSpec.all` / `+`.
+- Consequences: Leaf rules compose directly as immutable Dart values via `+` and lift safely across parent state hierarchies, with `TemporalSpecBridge.mapExpr` delegating directly to `TemporalExpr.contramap`.

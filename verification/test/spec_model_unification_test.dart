@@ -67,43 +67,41 @@ final class _DiModelState {
 }
 
 final TemporalSpec<_DiModelState, void, String, void, void>
-_diUnifiedSpec = TemporalSpec<_DiModelState, void, String, void, void>.build((
-  spec,
-) {
-  spec.invariant(
+_diUnifiedSpec = TemporalSpec<_DiModelState, void, String, void, void>.all([
+  TemporalSpec.invariant(
     'NoDisposalWhileHeld',
     when: (s) => s.hasState && s.state!.openHolds > 0,
     holds: (s) => !s.state!.disposingWhileHeldWithoutIgnore,
-  );
-  spec.invariant(
+  ),
+  TemporalSpec.invariant(
     'NoSetupAfterRequest',
     when: (s) => s.hasState && s.state!.disposeRequested,
     holds: (s) => !s.state!.setupAfterRequest,
-  );
-  spec.invariant(
+  ),
+  TemporalSpec.invariant(
     'DependentBeforePublisher',
     holds: (s) => !s.state!.dependentOrderViolated,
-  );
-  spec.transition(
+  ),
+  TemporalSpec.transition(
     'DisposedIsAbsorbing',
     (prev, next, _) =>
         prev.phase != ScopePhase.disposed || next.phase == ScopePhase.disposed,
-  );
-  spec.always(
+  ),
+  TemporalSpec.always(
     'CloseHoldImpliesOpened',
     (f) => f
         .prop((s) => s.event == 'CloseHold')
         .implies(
           f.once((s) => (s.state?.openHolds ?? 0) > 0 || s.event == 'OpenHold'),
         ),
-  );
-  spec.leadsTo(
+  ),
+  TemporalSpec.leadsTo(
     'DisposeCompletesWhenUnheld',
     trigger: (s) =>
         (s.state?.disposeRequested ?? false) && (s.state?.openHolds ?? 0) == 0,
     target: (s) => s.state?.phase == ScopePhase.disposed,
-  );
-}, debugLabel: 'DiUnified');
+  ),
+], debugLabel: 'DiUnified');
 
 TemporalSnapshot<_DiModelState, void, String, void, void> _projectDiSnapshot(
   _DiModelState state, {
@@ -497,28 +495,28 @@ final class _SignalModelState {
 
 final TemporalSpec<_SignalModelState, void, String, void, void>
 _signalUnifiedSpec =
-    TemporalSpec<_SignalModelState, void, String, void, void>.build((spec) {
-      spec.invariant('NoGlitch', holds: (s) => !s.state!.glitched);
-      spec.invariant(
+    TemporalSpec<_SignalModelState, void, String, void, void>.all([
+      TemporalSpec.invariant('NoGlitch', holds: (s) => !s.state!.glitched),
+      TemporalSpec.invariant(
         'NoDetachedSubscriptions',
         when: (s) => s.hasState && !s.state!.attached,
         holds: (s) => s.state!.upstreamSubs == 0,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'DetachedReadFresh',
         when: (s) => s.event == 'ReadDetached',
         holds: (s) => s.state!.lastReadFresh,
-      );
-      spec.transition(
+      ),
+      TemporalSpec.transition(
         'WriteCountMonotonic',
         (prev, next, _) => next.writes >= prev.writes,
-      );
-      spec.leadsTo(
+      ),
+      TemporalSpec.leadsTo(
         'WriteSettlesGlitchFree',
         trigger: (s) => s.event == 'ToggleS0' || s.event == 'BatchFlipBoth',
         target: (s) => !(s.state?.glitched ?? true),
-      );
-    }, debugLabel: 'SignalUnified');
+      ),
+    ], debugLabel: 'SignalUnified');
 
 TemporalSnapshot<_SignalModelState, void, String, void, void>
 _projectSignalSnapshot(

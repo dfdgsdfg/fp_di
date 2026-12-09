@@ -24,12 +24,12 @@ final class FpSignalHuntObs {
 
 /// First-class temporal contract governing a diamond [fp_signal] DAG.
 final TemporalSpec<FpSignalHuntObs, void, String, void, void> fpSignalHuntSpec =
-    TemporalSpec<FpSignalHuntObs, void, String, void, void>.build((spec) {
-      spec.invariant(
+    TemporalSpec<FpSignalHuntObs, void, String, void, void>.all([
+      TemporalSpec.invariant(
         'ValuesMatchModel',
         holds: (s) => s.state!.valuesMatchModel,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'AtMostOncePerWave',
         when: (s) =>
             s.event == 'WriteA' ||
@@ -37,39 +37,39 @@ final TemporalSpec<FpSignalHuntObs, void, String, void, void> fpSignalHuntSpec =
             s.event == 'BatchCoalesce' ||
             s.event == 'ReentrantWrite',
         holds: (s) => s.state!.noGlitch,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'NoDetachedSubscriptions',
         when: (s) => s.hasState && !s.state!.hasAttached,
         holds: (s) => s.state!.detachedSubsClean,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'DetachedReadFresh',
         when: (s) => s.event == 'ReadDetached' && !s.state!.hasAttached,
         holds: (s) => s.state!.lastDetachedFresh,
-      );
-      spec.invariant(
+      ),
+      TemporalSpec.invariant(
         'SchedulerCleanWhenIdle',
         holds: (s) => s.state!.schedulerIdle,
-      );
-      spec.transition(
+      ),
+      TemporalSpec.transition(
         'MonotonicWriteCount',
         (prev, next, _) => next.totalWrites >= prev.totalWrites,
-      );
-      spec.always(
+      ),
+      TemporalSpec.always(
         'ReentrantOnlyWhenAttached',
         (f) => f
             .prop((s) => s.event == 'ReentrantWrite')
             .implies(f.once((s) => s.state?.hasAttached ?? false)),
-      );
-      spec.leadsTo(
+      ),
+      TemporalSpec.leadsTo(
         'AttachedWriteSettlesClean',
         trigger: (s) => (s.state?.hasAttached ?? false) && s.event == 'WriteA',
         target: (s) =>
             (s.state?.schedulerIdle ?? false) &&
             (s.state?.valuesMatchModel ?? false),
-      );
-    }, debugLabel: 'FpSignalHunt');
+      ),
+    ], debugLabel: 'FpSignalHunt');
 
 /// Live diamond [fp_signal] host driven by shallow vs. guided generators.
 final class FpSignalHuntHost {

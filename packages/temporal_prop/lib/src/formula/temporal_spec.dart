@@ -3,7 +3,7 @@ import '../trace/temporal_snapshot.dart';
 import 'temporal_expr.dart';
 import 'temporal_property.dart';
 
-/// Scoped Quint-style formula helpers passed to [TemporalSpecBuilder.always].
+/// Scoped Quint-style formula helpers passed to [TemporalSpec.always].
 final class TemporalFormulaScope<Ctx> {
   /// Creates a scoped helper instance for formula construction.
   const TemporalFormulaScope();
@@ -59,180 +59,121 @@ final class TemporalFormulaScope<Ctx> {
   TemporalExpr<Ctx> any(Iterable<TemporalExpr<Ctx>> exprs) => anyHolds(exprs);
 }
 
-/// Fluent builder for declaring a [TemporalSpec] without `build_runner` or
-/// string DSLs. Everything is statically typed Dart.
-final class TemporalSpecBuilder<S, N, E, ExtE, ExtN> {
-  final List<SnapshotProperty<S, N, E, ExtE, ExtN>> _properties = [];
-  final Set<String> _names = {};
-
-  void _add(SnapshotProperty<S, N, E, ExtE, ExtN> prop) {
-    if (!_names.add(prop.name)) {
-      throw ArgumentError.value(
-        prop.name,
-        'name',
-        'Duplicate temporal property name "${prop.name}" in TemporalSpec',
-      );
-    }
-    _properties.add(prop);
-  }
-
-  /// Adds an arbitrary [TemporalProperty].
-  void property(SnapshotProperty<S, N, E, ExtE, ExtN> prop) => _add(prop);
-
-  /// Includes all properties from another [TemporalSpec].
-  void include(TemporalSpec<S, N, E, ExtE, ExtN> other) {
-    for (final p in other.properties) {
-      _add(p);
-    }
-  }
-
-  /// Safety invariant (`always(when => holds)` / `□P`).
-  void invariant(
-    String name, {
-    bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s)? when,
-    required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) holds,
-    String? whenLabel,
-    String? label,
-  }) {
-    final holdsExpr = prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-      holds,
-      label: label ?? name,
-    );
-    final whenExpr = when == null
-        ? null
-        : prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-            when,
-            label: whenLabel ?? 'when($name)',
-          );
-    _add(
-      TemporalProperty.always<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-        name,
-        holdsExpr,
-        when: whenExpr,
-      ),
-    );
-  }
-
-  /// Safety property asserting [forbidden] never holds (`always(!forbidden)`).
-  void never(
-    String name,
-    bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) forbidden, {
-    String? label,
-  }) {
-    _add(
-      TemporalProperty.never<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-        name,
-        prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-          forbidden,
-          label: label ?? name,
-        ),
-      ),
-    );
-  }
-
-  /// Action / transition property over non-null `(prev, next)` state pairs
-  /// (TLA+ prime notation `x'`).
-  void transition(
-    String name,
-    bool Function(
-      S prev,
-      S next,
-      TemporalSnapshot<S, N, E, ExtE, ExtN> snapshot,
-    )
-    holds, {
-    String? label,
-  }) {
-    _add(
-      TemporalProperty.transition<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-        name,
-        prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-          (s) => holds(s.prevState as S, s.state as S, s),
-          label: label ?? name,
-        ),
-      ),
-    );
-  }
-
-  /// Quint-style general `always(expr)` with past-time combinators
-  /// (`once`, `historically`, `previously`, `since`, `.implies`).
-  void always(
-    String name,
-    TemporalExpr<TemporalSnapshot<S, N, E, ExtE, ExtN>> Function(
-      TemporalFormulaScope<TemporalSnapshot<S, N, E, ExtE, ExtN>> t,
-    )
-    build,
-  ) {
-    final scope = TemporalFormulaScope<TemporalSnapshot<S, N, E, ExtE, ExtN>>();
-    _add(
-      TemporalProperty.always<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-        name,
-        build(scope),
-      ),
-    );
-  }
-
-  /// Liveness response property (`trigger ~> target`).
-  void leadsTo(
-    String name, {
-    required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) trigger,
-    required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) target,
-    String? triggerLabel,
-    String? targetLabel,
-    int? withinSteps,
-    Duration? within,
-    bool allowDispose = false,
-  }) {
-    _add(
-      TemporalProperty.leadsTo<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-        name,
-        prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-          trigger,
-          label: triggerLabel ?? 'trigger($name)',
-        ),
-        prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-          target,
-          label: targetLabel ?? 'target($name)',
-        ),
-        withinSteps: withinSteps,
-        within: within,
-        allowDispose: allowDispose,
-      ),
-    );
-  }
-
-  /// Eventuality property (`eventually(target)`).
-  void eventually(
-    String name,
-    bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) target, {
-    String? label,
-    int? withinSteps,
-    Duration? within,
-    bool allowDispose = false,
-  }) {
-    _add(
-      TemporalProperty.eventually<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-        name,
-        prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
-          target,
-          label: label ?? name,
-        ),
-        withinSteps: withinSteps,
-        within: within,
-        allowDispose: allowDispose,
-      ),
-    );
-  }
-
-  List<SnapshotProperty<S, N, E, ExtE, ExtN>> _build() =>
-      List<SnapshotProperty<S, N, E, ExtE, ExtN>>.unmodifiable(_properties);
+SnapshotProperty<S, N, E, ExtE, ExtN>
+_buildInvariantProperty<S, N, E, ExtE, ExtN>(
+  String name, {
+  bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s)? when,
+  required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) holds,
+  String? whenLabel,
+  String? label,
+}) {
+  final holdsExpr = prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+    holds,
+    label: label ?? name,
+  );
+  final whenExpr = when == null
+      ? null
+      : prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+          when,
+          label: whenLabel ?? 'when($name)',
+        );
+  return TemporalProperty.always<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+    name,
+    holdsExpr,
+    when: whenExpr,
+  );
 }
+
+SnapshotProperty<S, N, E, ExtE, ExtN> _buildNeverProperty<S, N, E, ExtE, ExtN>(
+  String name,
+  bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) forbidden, {
+  String? label,
+}) => TemporalProperty.never<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+  name,
+  prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(forbidden, label: label ?? name),
+);
+
+SnapshotProperty<S, N, E, ExtE, ExtN>
+_buildTransitionProperty<S, N, E, ExtE, ExtN>(
+  String name,
+  bool Function(S prev, S next, TemporalSnapshot<S, N, E, ExtE, ExtN> snapshot)
+  holds, {
+  String? label,
+}) => TemporalProperty.transition<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+  name,
+  prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+    (s) => !s.isStateTransition || holds(s.prevState as S, s.state as S, s),
+    label: label ?? name,
+  ),
+);
+
+SnapshotProperty<S, N, E, ExtE, ExtN> _buildAlwaysProperty<S, N, E, ExtE, ExtN>(
+  String name,
+  TemporalExpr<TemporalSnapshot<S, N, E, ExtE, ExtN>> Function(
+    TemporalFormulaScope<TemporalSnapshot<S, N, E, ExtE, ExtN>> t,
+  )
+  build,
+) {
+  final scope = TemporalFormulaScope<TemporalSnapshot<S, N, E, ExtE, ExtN>>();
+  return TemporalProperty.always<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+    name,
+    build(scope),
+  );
+}
+
+SnapshotProperty<S, N, E, ExtE, ExtN>
+_buildLeadsToProperty<S, N, E, ExtE, ExtN>(
+  String name, {
+  required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) trigger,
+  required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) target,
+  String? triggerLabel,
+  String? targetLabel,
+  int? withinSteps,
+  Duration? within,
+  bool allowDispose = false,
+}) => TemporalProperty.leadsTo<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+  name,
+  prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+    trigger,
+    label: triggerLabel ?? 'trigger($name)',
+  ),
+  prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+    target,
+    label: targetLabel ?? 'target($name)',
+  ),
+  withinSteps: withinSteps,
+  within: within,
+  allowDispose: allowDispose,
+);
+
+SnapshotProperty<S, N, E, ExtE, ExtN>
+_buildEventuallyProperty<S, N, E, ExtE, ExtN>(
+  String name,
+  bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) target, {
+  String? label,
+  int? withinSteps,
+  Duration? within,
+  bool allowDispose = false,
+}) => TemporalProperty.eventually<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+  name,
+  prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(target, label: label ?? name),
+  withinSteps: withinSteps,
+  within: within,
+  allowDispose: allowDispose,
+);
 
 /// First-class immutable algebraic temporal specification value (inspired by
 /// `fp_di`'s `Module`).
 ///
-/// Specs compose with `+` / [TemporalSpec.all], edit with [without] /
-/// [overriddenBy] / [where], and can be inspected via
-/// `package:temporal_prop/tooling.dart` without running a VM.
+/// Atomic specifications can be built directly via [TemporalSpec.invariant],
+/// [TemporalSpec.never], [TemporalSpec.transition], [TemporalSpec.always],
+/// [TemporalSpec.leadsTo], [TemporalSpec.eventually], or
+/// [TemporalSpec.property]. Specs compose with `+` / [TemporalSpec.all], project contravariantly across
+/// channels via [contramap], [contramapState], [contramapEvent],
+/// [contramapNotification], and [contramapSnapshot], namespace via [prefixed],
+/// scope via [when] / [whenExpr], edit with [without] / [overriddenBy] /
+/// [where], and inspect via `package:temporal_prop/tooling.dart` without
+/// running a VM.
 final class TemporalSpec<S, N, E, ExtE, ExtN> {
   /// Optional label used for monitor naming and diagnostics.
   final String? debugLabel;
@@ -267,20 +208,136 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
       _hasExplicitHistory = maxTraceHistory != null,
       properties = const [];
 
-  /// Builds a [TemporalSpec] using a [TemporalSpecBuilder] callback.
-  factory TemporalSpec.build(
-    void Function(TemporalSpecBuilder<S, N, E, ExtE, ExtN> spec) build, {
+  /// Builds a single-property [TemporalSpec] wrapping [prop].
+  factory TemporalSpec.property(
+    SnapshotProperty<S, N, E, ExtE, ExtN> prop, {
     String? debugLabel,
     int? maxTraceHistory,
-  }) {
-    final builder = TemporalSpecBuilder<S, N, E, ExtE, ExtN>();
-    build(builder);
-    return TemporalSpec<S, N, E, ExtE, ExtN>(
-      properties: builder._build(),
-      debugLabel: debugLabel,
-      maxTraceHistory: maxTraceHistory,
-    );
-  }
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>(
+    properties: [prop],
+    debugLabel: debugLabel,
+    maxTraceHistory: maxTraceHistory,
+  );
+
+  /// Builds an atomic safety-invariant [TemporalSpec]
+  /// (`always(when => holds)`).
+  factory TemporalSpec.invariant(
+    String name, {
+    bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s)? when,
+    required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) holds,
+    String? whenLabel,
+    String? label,
+    String? debugLabel,
+    int? maxTraceHistory,
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>.property(
+    _buildInvariantProperty<S, N, E, ExtE, ExtN>(
+      name,
+      when: when,
+      holds: holds,
+      whenLabel: whenLabel,
+      label: label,
+    ),
+    debugLabel: debugLabel,
+    maxTraceHistory: maxTraceHistory,
+  );
+
+  /// Builds an atomic safety [TemporalSpec] asserting [forbidden] never holds.
+  factory TemporalSpec.never(
+    String name,
+    bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) forbidden, {
+    String? label,
+    String? debugLabel,
+    int? maxTraceHistory,
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>.property(
+    _buildNeverProperty<S, N, E, ExtE, ExtN>(name, forbidden, label: label),
+    debugLabel: debugLabel,
+    maxTraceHistory: maxTraceHistory,
+  );
+
+  /// Builds an atomic transition [TemporalSpec] over non-null `(prev, next)`
+  /// state pairs.
+  factory TemporalSpec.transition(
+    String name,
+    bool Function(
+      S prev,
+      S next,
+      TemporalSnapshot<S, N, E, ExtE, ExtN> snapshot,
+    )
+    holds, {
+    String? label,
+    String? debugLabel,
+    int? maxTraceHistory,
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>.property(
+    _buildTransitionProperty<S, N, E, ExtE, ExtN>(name, holds, label: label),
+    debugLabel: debugLabel,
+    maxTraceHistory: maxTraceHistory,
+  );
+
+  /// Builds an atomic Quint-style `always(expr)` [TemporalSpec] with past-time
+  /// combinators.
+  factory TemporalSpec.always(
+    String name,
+    TemporalExpr<TemporalSnapshot<S, N, E, ExtE, ExtN>> Function(
+      TemporalFormulaScope<TemporalSnapshot<S, N, E, ExtE, ExtN>> t,
+    )
+    build, {
+    String? debugLabel,
+    int? maxTraceHistory,
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>.property(
+    _buildAlwaysProperty<S, N, E, ExtE, ExtN>(name, build),
+    debugLabel: debugLabel,
+    maxTraceHistory: maxTraceHistory,
+  );
+
+  /// Builds an atomic liveness-response [TemporalSpec] (`trigger ~> target`).
+  factory TemporalSpec.leadsTo(
+    String name, {
+    required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) trigger,
+    required bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) target,
+    String? triggerLabel,
+    String? targetLabel,
+    int? withinSteps,
+    Duration? within,
+    bool allowDispose = false,
+    String? debugLabel,
+    int? maxTraceHistory,
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>.property(
+    _buildLeadsToProperty<S, N, E, ExtE, ExtN>(
+      name,
+      trigger: trigger,
+      target: target,
+      triggerLabel: triggerLabel,
+      targetLabel: targetLabel,
+      withinSteps: withinSteps,
+      within: within,
+      allowDispose: allowDispose,
+    ),
+    debugLabel: debugLabel,
+    maxTraceHistory: maxTraceHistory,
+  );
+
+  /// Builds an atomic eventuality [TemporalSpec] (`eventually(target)`).
+  factory TemporalSpec.eventually(
+    String name,
+    bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) target, {
+    String? label,
+    int? withinSteps,
+    Duration? within,
+    bool allowDispose = false,
+    String? debugLabel,
+    int? maxTraceHistory,
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>.property(
+    _buildEventuallyProperty<S, N, E, ExtE, ExtN>(
+      name,
+      target,
+      label: label,
+      withinSteps: withinSteps,
+      within: within,
+      allowDispose: allowDispose,
+    ),
+    debugLabel: debugLabel,
+    maxTraceHistory: maxTraceHistory,
+  );
 
   /// Combines multiple specs in order. Throws [ArgumentError] on duplicate
   /// property names so accidental shadowing fails early.
@@ -317,6 +374,9 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
   Set<String> get propertyNames =>
       Set<String>.unmodifiable({for (final p in properties) p.name});
 
+  int? get _preservedHistory =>
+      _hasExplicitHistory || properties.isNotEmpty ? maxTraceHistory : null;
+
   /// Algebraic composition: combines [this] and [other], rejecting duplicate
   /// property names.
   TemporalSpec<S, N, E, ExtE, ExtN> operator +(
@@ -325,6 +385,139 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
     this,
     other,
   ], debugLabel: debugLabel ?? other.debugLabel);
+
+  /// Returns a new spec with every property name prefixed by [prefix].
+  ///
+  /// When [debugLabel] is omitted and `this.debugLabel` is non-null, prefixes
+  /// `this.debugLabel` as well. Returns `this` unchanged when [prefix] is empty
+  /// and [debugLabel] is omitted.
+  TemporalSpec<S, N, E, ExtE, ExtN> prefixed(
+    String prefix, {
+    String? debugLabel,
+  }) {
+    if (prefix.isEmpty && debugLabel == null) return this;
+    final nextLabel =
+        debugLabel ??
+        (this.debugLabel == null
+            ? null
+            : (prefix.isEmpty ? this.debugLabel : '$prefix${this.debugLabel}'));
+    return TemporalSpec<S, N, E, ExtE, ExtN>(
+      properties: [for (final p in properties) p.prefixed(prefix)],
+      debugLabel: nextLabel,
+      maxTraceHistory: _preservedHistory,
+    );
+  }
+
+  /// Scopes every property in this spec under a snapshot predicate [guard].
+  ///
+  /// See [TemporalProperty.guardedBy] for how each property kind composes with
+  /// [guard].
+  TemporalSpec<S, N, E, ExtE, ExtN> when(
+    bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> s) guard, {
+    String label = 'guard',
+    String? debugLabel,
+  }) => whenExpr(
+    prop<TemporalSnapshot<S, N, E, ExtE, ExtN>>(guard, label: label),
+    debugLabel: debugLabel,
+  );
+
+  /// Scopes every property in this spec under a [TemporalExpr] [guard].
+  TemporalSpec<S, N, E, ExtE, ExtN> whenExpr(
+    TemporalExpr<TemporalSnapshot<S, N, E, ExtE, ExtN>> guard, {
+    String? debugLabel,
+  }) => TemporalSpec<S, N, E, ExtE, ExtN>(
+    properties: [for (final p in properties) p.guardedBy(guard)],
+    debugLabel: debugLabel ?? this.debugLabel,
+    maxTraceHistory: _preservedHistory,
+  );
+
+  /// Contravariantly projects this spec onto larger/different channel types by
+  /// mapping each outer snapshot via [project].
+  TemporalSpec<S2, N2, E2, ExtE2, ExtN2>
+  contramapSnapshot<S2, N2, E2, ExtE2, ExtN2>(
+    TemporalSnapshot<S, N, E, ExtE, ExtN> Function(
+      TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2> snapshot,
+    )
+    project, {
+    String? debugLabel,
+  }) => TemporalSpec<S2, N2, E2, ExtE2, ExtN2>(
+    properties: [for (final p in properties) p.contramap(project)],
+    debugLabel: debugLabel ?? this.debugLabel,
+    maxTraceHistory: _preservedHistory,
+  );
+
+  /// Contravariantly projects one or more typed channels onto parent/host
+  /// channel types while preserving timeline metadata, `status`, `failure`,
+  /// `disposed`, `widget`, and `asyncEnv`.
+  ///
+  /// Omitted channel mappers default to ignoring that channel (`null`). Use
+  /// [contramapState], [contramapEvent], or [contramapNotification] when
+  /// lifting only a single channel.
+  TemporalSpec<S2, N2, E2, ExtE2, ExtN2> contramap<S2, N2, E2, ExtE2, ExtN2>({
+    S? Function(S2 state)? state,
+    N? Function(N2 notification)? notification,
+    E? Function(E2 event)? event,
+    ExtE? Function(ExtE2 externalEvent)? externalEvent,
+    ExtN? Function(ExtN2 externalNotification)? externalNotification,
+    String? debugLabel,
+  }) => contramapSnapshot<S2, N2, E2, ExtE2, ExtN2>(
+    (s) => s.mapChannels<S, N, E, ExtE, ExtN>(
+      state: state,
+      notification: notification,
+      event: event,
+      externalEvent: externalEvent,
+      externalNotification: externalNotification,
+    ),
+    debugLabel: debugLabel,
+  );
+
+  /// Contravariantly projects only the state channel (`S` <- `S2`), preserving
+  /// all other channels (`N`, `E`, `ExtE`, `ExtN`, `widget`, `asyncEnv`).
+  TemporalSpec<S2, N, E, ExtE, ExtN> contramapState<S2>(
+    S? Function(S2 state) project, {
+    String? debugLabel,
+  }) => contramapSnapshot<S2, N, E, ExtE, ExtN>(
+    (s) => s.mapChannels<S, N, E, ExtE, ExtN>(
+      state: project,
+      notification: (n) => n,
+      event: (e) => e,
+      externalEvent: (e) => e,
+      externalNotification: (n) => n,
+    ),
+    debugLabel: debugLabel,
+  );
+
+  /// Contravariantly projects only the internal event channel (`E` <- `E2`),
+  /// preserving all other channels.
+  TemporalSpec<S, N, E2, ExtE, ExtN> contramapEvent<E2>(
+    E? Function(E2 event) project, {
+    String? debugLabel,
+  }) => contramapSnapshot<S, N, E2, ExtE, ExtN>(
+    (s) => s.mapChannels<S, N, E, ExtE, ExtN>(
+      state: (x) => x,
+      notification: (n) => n,
+      event: project,
+      externalEvent: (e) => e,
+      externalNotification: (n) => n,
+    ),
+    debugLabel: debugLabel,
+  );
+
+  /// Contravariantly projects only the internal notification channel
+  /// (`N` <- `N2`), preserving all other channels.
+  TemporalSpec<S, N2, E, ExtE, ExtN> contramapNotification<N2>(
+    N? Function(N2 notification) project, {
+    String? debugLabel,
+  }) => contramapSnapshot<S, N2, E, ExtE, ExtN>(
+    (s) => s.mapChannels<S, N, E, ExtE, ExtN>(
+      state: (x) => x,
+      notification: project,
+      event: (e) => e,
+      externalEvent: (e) => e,
+      externalNotification: (n) => n,
+    ),
+    debugLabel: debugLabel,
+  );
 
   /// Returns a new spec with properties named in [names] removed, preserving
   /// the order of remaining properties.
@@ -335,9 +528,7 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
             if (!names.contains(p.name)) p,
         ],
         debugLabel: debugLabel,
-        maxTraceHistory: _hasExplicitHistory || properties.isNotEmpty
-            ? maxTraceHistory
-            : null,
+        maxTraceHistory: _preservedHistory,
       );
 
   /// Returns a new spec keeping only properties matching [predicate].
@@ -349,9 +540,7 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
         if (predicate(p)) p,
     ],
     debugLabel: debugLabel,
-    maxTraceHistory: _hasExplicitHistory || properties.isNotEmpty
-        ? maxTraceHistory
-        : null,
+    maxTraceHistory: _preservedHistory,
   );
 
   /// Replaces existing properties whose names appear in [overrides] in-place.
@@ -379,9 +568,7 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
     return TemporalSpec<S, N, E, ExtE, ExtN>(
       properties: [for (final p in properties) overrideMap[p.name] ?? p],
       debugLabel: debugLabel,
-      maxTraceHistory: _hasExplicitHistory || properties.isNotEmpty
-          ? maxTraceHistory
-          : null,
+      maxTraceHistory: _preservedHistory,
     );
   }
 

@@ -135,12 +135,10 @@ void main() {
     final violations = await TemporalTestZone.capture(() async {
       final observer =
           TemporalViewModelObserver<int, String, String, int, bool>(
-            spec: () => TemporalSpec.build(
-              (b) => b.leadsTo(
-                'response',
-                trigger: (s) => s.event == 'increment',
-                target: (s) => s.notification == 'done',
-              ),
+            spec: () => TemporalSpec.leadsTo(
+              'response',
+              trigger: (s) => s.event == 'increment',
+              target: (s) => s.notification == 'done',
             ),
           );
       final vm = Vm();
@@ -171,12 +169,10 @@ void main() {
         final violations = await TemporalTestZone.capture(() async {
           final observer =
               TemporalStateMachineObserver<int, String, String, String>(
-                spec: () => TemporalSpec.build(
-                  (b) => b.leadsTo(
-                    'finish',
-                    trigger: (s) => s.event == 'increment',
-                    target: (s) => s.state == 99,
-                  ),
+                spec: () => TemporalSpec.leadsTo(
+                  'finish',
+                  trigger: (s) => s.event == 'increment',
+                  target: (s) => s.state == 99,
                 ),
               );
           final machine = Machine();
