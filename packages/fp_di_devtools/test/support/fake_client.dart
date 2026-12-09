@@ -152,9 +152,9 @@ final class FakeInspectorClient implements InspectorClient {
           'version': protocolVersion,
           'shape': {
             'format': 'fp_di.shape',
-            'version': 1,
+            'version': 2,
             'label': 'scope ${args['scope']}',
-            'members': <Object?>[],
+            'nodes': <Object?>[],
             'edges': <Object?>[],
             'undeclared': <Object?>[],
             'duplicates': <Object?>[],

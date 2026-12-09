@@ -13,7 +13,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final controller = cart_example.CartController();
-    final shape = ValueGraphShape.of(controller.totalSummary);
+    final shape = ValueShapeGraph.of(controller.totalSummary);
     expect(shape.hasDiamond, isTrue);
     expect(shape.sources.length, 2);
 

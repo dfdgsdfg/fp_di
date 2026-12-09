@@ -9,13 +9,13 @@ mutation and changes no state.
   node and of a scope.
 - A `SlowMutationListener` receives a `SlowMutation` when a mutation runs
   longer than the `slowMutationThreshold` of the root scope.
-- `ShapeGraph`, from `package:fp_di/tooling.dart`, reads the shape of a
+- `DiShapeGraph`, from `package:fp_di/tooling.dart`, reads the shape of a
   module without a runtime: the waits between members, the cycles, and the
   keys that `initialize` would reject.
 
 ## The graph of a module
 
-`ShapeGraph` turns the shapes of a module into a graph without running
+`DiShapeGraph` turns the shapes of a module into a graph without running
 anything. Its edges are one relation: write `a ⇢ b` when member `b` reads a key
 that member `a` provides, that is, the key that `a` publishes, the set key
 that `a` contributes to, or the map key of an entry that `a` publishes.
@@ -217,7 +217,7 @@ happened. `Scope.revision` counts every transition.
 ## Exporting the shape
 
 A module is a value, so its shape can leave the program as data.
-`package:fp_di/tooling.dart` provides `ShapeGraph`. It reads the derived shape
+`package:fp_di/tooling.dart` provides `DiShapeGraph`. It reads the derived shape
 of a module and creates nothing. `fp_di.dart` does not export it, so an
 application loads it only in a tool script or a test. There is no code
 generation: the script builds each variant with the same Dart code as the
@@ -231,7 +231,7 @@ import 'package:my_app/locators/modules.dart';
 
 void main() {
   for (final flavor in Flavor.values) {
-    final graph = ShapeGraph.of(
+    final graph = DiShapeGraph.of(
       appModule(flavor),
       ancestorModules: [bootModule],
     );
@@ -240,10 +240,10 @@ void main() {
 }
 ```
 
-The JSON (`format` `fp_di.shape`, `version` 1) lists:
+The JSON (`format` `fp_di.shape`, `version` 2) lists:
 
-- each member with its label, its `origin`, its published key or set key, and
-  its reads;
+- `nodes`: each member with its `id`, its label, its `origin`, its published
+  key or set key, and its reads;
 - `edges`: member `from` waits for member `to` in `initialize`, with the key
   and the kind (`require`, `optional`, `collection`, `optionalCollection`);
 - `depth` of each member and one `longestChain`: members of one depth can

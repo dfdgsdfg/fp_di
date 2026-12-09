@@ -9,4 +9,4 @@ part 'batch_value_notifier.dart';
 part 'bridge.dart';
 part 'combinators.dart';
 part 'extensions.dart';
-part 'value_graph_shape.dart';
+part 'value_shape_graph.dart';

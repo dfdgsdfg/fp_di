@@ -186,7 +186,7 @@ undeclared(m) = requires(m) \ ⋃ publishes(ancestors)
 initialize throws UndeclaredKeyError   unless undeclared(m) = ∅
 ```
 
-`ShapeGraph.of(module).undeclared` computes the same set in a test, for every
+`DiShapeGraph.of(module).undeclared` computes the same set in a test, for every
 variant of the app, without starting a service.
 
 ### A failure halfway through startup
@@ -451,7 +451,7 @@ explains the rules for routes and dialogs.
 4. **Compose and check.** Combine the modules with `Module.all` or `+`. Run
    `initialize` in a test: it reports every key that no member publishes and
    every key that two members publish, before anything is created.
-   `ShapeGraph` from `package:fp_di/tooling.dart` reports the same without a
+   `DiShapeGraph` from `package:fp_di/tooling.dart` reports the same without a
    scope.
 5. **Replace the lookups.** Keep one place that holds the root scope, and
    replace `getIt<T>()` with `scope.get<T>()` there, or with `context.di<T>()`

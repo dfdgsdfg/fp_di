@@ -11,7 +11,7 @@
 // The JSON has the schema of `fp_di`, so a tool that reads the export of
 // `fp_di` reads this one.
 //
-// A list of components has no label. `ShapeGraph.of` takes the label of the
+// A list of components has no label. `DiShapeGraph.of` takes the label of the
 // scope, and an optional origin for each component, as named arguments.
 //
 //   dart run packages/fp_di_fpdart/example/shape_export.dart             # summary
@@ -89,7 +89,7 @@ void main(List<String> args) {
     for (final platform in Platform.values) {
       final components = appComponents(flavor, platform);
       final name = '${flavor.name}.${platform.name}';
-      final graph = ShapeGraph.of(
+      final graph = DiShapeGraph.of(
         components,
         label: name,
         ancestors: [(label: 'boot', components: bootComponents, origins: null)],

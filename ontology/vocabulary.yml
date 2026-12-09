@@ -269,7 +269,7 @@ nodes:
       - packages/fp_di/lib/src/model/change.dart
       - packages/fp_di/lib/src/model/shape_graph.dart
       - packages/fp_di/lib/src/runtime/scope.dart
-      - packages/fp_signal/lib/src/signal_graph_shape.dart
+      - packages/fp_signal/lib/src/signal_shape_graph.dart
       - packages/fp_signal/lib/src/mutable_signal.dart
   naming_prefixes:
     kind: vocabulary

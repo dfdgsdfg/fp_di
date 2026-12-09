@@ -13,5 +13,5 @@ export 'package:fp_signal/fp_signal.dart'
         SignalEquals,
         SignalListener;
 
-export 'src/adapter.dart' hide ValueGraphNode, ValueGraphShape;
+export 'src/adapter.dart' hide ValueShapeNode, ValueShapeGraph;
 export 'src/selector.dart';

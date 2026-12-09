@@ -606,19 +606,19 @@ script or a test. An application does not import it.
 ```dart
 import 'package:fp_di_fpdart/tooling.dart';
 
-final graph = ShapeGraph.of(appComponents(), label: 'app');
+final graph = DiShapeGraph.of(appComponents(), label: 'app');
 print(graph.toJson());
 print(graph.toMermaid());
 ```
 
-`ShapeGraph` lists each component with its reads, each wait of one component
+`DiShapeGraph` lists each component with its reads, each wait of one component
 for another (`edges`, with the kind of the read), the `depths`, the `cycles`,
 one `longestChain`, the `undeclared` keys, and the `duplicates`. Nothing is
 created and no `create` runs. `toJson` and `toMermaid` have the schema and the
-text of `ShapeGraph` of `fp_di`: `format` is `fp_di.shape` and `version` is 1.
+text of `DiShapeGraph` of `fp_di`: `format` is `fp_di.shape` and `version` is 2.
 `toMermaid(collapsed: true)` draws one node for each origin.
 
-A list of components has no label and no origin, so `ShapeGraph.of` takes them
+A list of components has no label and no origin, so `DiShapeGraph.of` takes them
 as named arguments: `label` for the scope, `origins` with one origin for each
 component, and `ancestors`, a list of records `(label:, components:, origins:)`
 for the ancestor scopes, root first. The ancestors decide which required keys
@@ -807,7 +807,7 @@ The package does not reproduce these behaviors of `fp_di`.
 - The inspector gives the failure of a node by the error that a step threw,
   and the type of a reported cause by the first failure (see the table in
   [DevTools inspector](#devtools-inspector)).
-- `ShapeGraph` takes a list of components with the named arguments `label`,
+- `DiShapeGraph` takes a list of components with the named arguments `label`,
   `origins`, and `ancestors`, where `fp_di` takes a `Module`. A component
   without a debug label and without a key has the label `effect<T>#id` in a
   scope and `effect<T>` in a shape, where `fp_di` says `Component<T>`.

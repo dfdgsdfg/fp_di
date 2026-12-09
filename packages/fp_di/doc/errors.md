@@ -18,7 +18,7 @@ UndeclaredKeyError   when  requires(m) \ ⋃ publishes(ancestors) ≠ ∅
 DuplicateKeyError    when  two members of m publish one key
 ```
 
-`ShapeGraph` reports the same two sets, `undeclared` and `duplicates`, without
+`DiShapeGraph` reports the same two sets, `undeclared` and `duplicates`, without
 a scope.
 
 - `initialize` throws `UndeclaredKeyError`, `DuplicateKeyError`, and

@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Breaking: `ShapeGraph`, `ShapeEdge`, and `ShapeEdgeKind` in
+  `package:fp_di/tooling.dart` are renamed to `DiShapeGraph`, `DiShapeEdge`,
+  and `DiShapeEdgeKind`.
+- Breaking: `fp_di.shape` JSON schema is bumped to `version` 2: top-level
+  `members` is renamed to `nodes` and per-node `index` is renamed to `id`.
 - Breaking (debug builds only): the DevTools inspector is off by default. Set
   `Scope.debugInspector = true` before the first root scope to serve it. A
   release build never serves the inspector.

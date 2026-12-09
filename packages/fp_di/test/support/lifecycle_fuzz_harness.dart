@@ -165,11 +165,12 @@ final class ReadDesc {
   };
 
   /// The kind of the shape edge of this read.
-  ShapeEdgeKind get edgeKind => switch (kind) {
-    ReadKind.plain => ShapeEdgeKind.require,
-    ReadKind.optional => ShapeEdgeKind.optional,
-    ReadKind.requireSet || ReadKind.requireMap => ShapeEdgeKind.collection,
-    ReadKind.maybeSet || ReadKind.maybeMap => ShapeEdgeKind.optionalCollection,
+  DiShapeEdgeKind get edgeKind => switch (kind) {
+    ReadKind.plain => DiShapeEdgeKind.require,
+    ReadKind.optional => DiShapeEdgeKind.optional,
+    ReadKind.requireSet || ReadKind.requireMap => DiShapeEdgeKind.collection,
+    ReadKind.maybeSet ||
+    ReadKind.maybeMap => DiShapeEdgeKind.optionalCollection,
   };
 
   String describe() => switch (kind) {
@@ -1178,7 +1179,7 @@ String shapeReport(GraphDesc graph) {
   final modules = buildModules(graph, (_, _, _) => 0, (_, _, _) {});
   final out = StringBuffer();
   for (var s = 0; s < modules.length; s++) {
-    final json = ShapeGraph.of(
+    final json = DiShapeGraph.of(
       modules[s],
       ancestorModules: [for (final a in graph.ancestors(s)) modules[a]],
     ).toJson();
@@ -1830,7 +1831,7 @@ final class Harness {
               if (j != i && r.readsPub(nodes[j].pub))
                 '$i>$j:${r.edgeKind.name}',
       ]..sort();
-      final shape = ShapeGraph.of(
+      final shape = DiShapeGraph.of(
         modules[s],
         ancestorModules: [for (final a in graph.ancestors(s)) modules[a]],
       );

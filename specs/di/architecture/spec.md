@@ -87,7 +87,7 @@ The core keeps its implementation in three folders under
 
 | Folder | Holds | Rule |
 |---|---|---|
-| `model/` | The declarations and values: keys, `Dependency`, `Component`, `Module`, `DiContext`, changes, errors, exceptions, cancellation, and `ShapeGraph` | A file MUST NOT import a file of `core/` or `runtime/` |
+| `model/` | The declarations and values: keys, `Dependency`, `Component`, `Module`, `DiContext`, changes, errors, exceptions, cancellation, and `DiShapeGraph` | A file MUST NOT import a file of `core/` or `runtime/` |
 | `core/` | The pure rules of the runtime: queries over read-only views of scopes, nodes, and publishers, the failure values with their projections, the outcomes of an activation, and the table of scope transitions | A file has a name that starts with `core`. A file MUST NOT import a file of `runtime/` or `dart:async`, and MUST NOT name `Future`, `Completer`, `Stream`, `Timer`, `Zone`, `async`, or `await` |
 | `runtime/` | The scope library `scope.dart`, its part files, and the libraries that only the runtime and its tests import. The runtime holds the objects of the state, changes them, and runs the effects | A file other than `scope.dart` has a name that starts with `runtime` |
 
@@ -165,7 +165,8 @@ one of these three names. A new public type MUST follow the rule of its row.
 |---|---|
 | A general word that stands alone takes the prefix `Di` | `DiKey`, `DiError`, `DiException`, `DiFailure` |
 | A name that adds a word to a `Di` name keeps the prefix | `DiCollectionKey`, `DiSetKey`, `DiMapKey`, `DiMapEntryKey`, `DiListenerException` |
-| A name that starts with a word of the library has no prefix | `Scope`, `ScopeProvider`, `ScopeState`, `ScopePhase`, `NodeState`, `NodePhase`, `Component`, `ComponentNode`, `Dependency`, `Module`, `Lazy`, `ShapeGraph`, `SlowMutation`, `SlowMutationListener`, `CancellationToken` |
+| A tooling shape-graph type takes the domain prefix | `DiShapeGraph`, `DiShapeEdge`, `DiShapeEdgeKind` |
+| A name that starts with a word of the library has no prefix | `Scope`, `ScopeProvider`, `ScopeState`, `ScopePhase`, `NodeState`, `NodePhase`, `Component`, `ComponentNode`, `Dependency`, `Module`, `Lazy`, `SlowMutation`, `SlowMutationListener`, `CancellationToken` |
 | A concrete error, exception, or failure names its condition and has no prefix | `DuplicateKeyError`, `ReentrantMutationError`, `OutsideActivationError`, `ActivationException`, `ScopeFailure` |
 | An extension names the type that it extends and the library that it adds | `DiBuildContext`, `ScopeFpdart`, `DependencyFpdart` |
 | A supertype without a type argument adds the suffix `Base` to the name of its main type | `ComponentBase`, `DiKeyBase` |
@@ -197,7 +198,7 @@ The public API has four layers. Each layer follows one style, and the
 | Dependency | `Dependency`, `Dependency1` to `Dependency8` | Immutable values: `Dependency(create:, dispose:)` and a `DependencyN` class for the common read-and-create case, and combinators (`map`, `mapN`, `lazy`, `zip`) | The expressions that compute values |
 | Declaration | `Component<T>`, `Module`, `Scope` | Flutter declaration: the type argument first, named arguments, `initialize` and `dispose` | A widget and its constructor arguments |
 | Instance | `ComponentNode`, the node tree of a scope | Lifecycle objects that the runtime creates | An element and its state |
-| Observation | `ScopeState`, `NodeState`, `ScopePhase`, `NodePhase`, `SlowMutation`, `ShapeGraph`; the members `describe`, `missing`, `state`, `activationException`, `findNode`, `isDisposed`, and `addListener` | Read-only values and listeners; a read starts no mutation | A `Listenable`, and diagnostic output such as `toStringDeep` |
+| Observation | `ScopeState`, `NodeState`, `ScopePhase`, `NodePhase`, `SlowMutation`, `DiShapeGraph`; the members `describe`, `missing`, `state`, `activationException`, `findNode`, `isDisposed`, and `addListener` | Read-only values and listeners; a read starts no mutation | A `Listenable`, and diagnostic output such as `toStringDeep` |
 
 The dependency layer MUST stay immutable. A `Dependency` describes relations in
 the dependency graph: the keys it reads and the steps from them to a value.
@@ -214,7 +215,7 @@ chain adds steps, optional reads, and lazy values. The declaration layer MUST
 follow Flutter conventions, and the instance layer is read-only for callers.
 A `Scope` belongs to two layers. Its constructors declare its contents, and
 after `initialize` it owns the nodes of the instance layer. The observation
-layer reads the other layers and changes none of them. `ShapeGraph` reads
+layer reads the other layers and changes none of them. `DiShapeGraph` reads
 declarations, and the other members read the runtime. The lifecycle spec
 states their contract under [Observation](../lifecycle/spec.md#observation).
 
@@ -245,7 +246,7 @@ of a map, as `map[id]` does.
 | Form | Members | Reason |
 |---|---|---|
 | Algebraic chain | `Dependency.map`, `mapN`, `lazy`, `zip` | Each step builds a new value of the algebra |
-| Named argument | Every constructor and configuration argument: `dependency`, `key`, and `debugLabel` of `Component`, `value` of `Component.value`, `components` and `debugLabel` of `Module`, `modules` and `debugLabel` of `Module.all`, `collapsed` of `ShapeGraph.toMermaid`, `key` and `component` of `replacing` and `without`, `module` of `Scope` and `child`, `name` of `DiKey`, `DiSetKey`, and `DiMapKey`, `key` of `Component.into` and of the collection reads `requireSet`, `maybeSet`, `requireMap`, and `maybeMap`, `key1` to `key8` of `Dependency.require2` to `require8` and of `Dependency1` to `Dependency8` | Dart and Flutter name configuration arguments; the explicit type argument of a constructor constrains each key |
+| Named argument | Every constructor and configuration argument: `dependency`, `key`, and `debugLabel` of `Component`, `value` of `Component.value`, `components` and `debugLabel` of `Module`, `modules` and `debugLabel` of `Module.all`, `collapsed` of `DiShapeGraph.toMermaid`, `key` and `component` of `replacing` and `without`, `module` of `Scope` and `child`, `name` of `DiKey`, `DiSetKey`, and `DiMapKey`, `key` of `Component.into` and of the collection reads `requireSet`, `maybeSet`, `requireMap`, and `maybeMap`, `key1` to `key8` of `Dependency.require2` to `require8` and of `Dependency1` to `Dependency8` | Dart and Flutter name configuration arguments; the explicit type argument of a constructor constrains each key |
 
 Dart infers one type argument from all the arguments of a call. A call that
 takes a value and a key can therefore widen the type to a common supertype,

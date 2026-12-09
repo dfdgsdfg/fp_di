@@ -158,14 +158,14 @@ application chooses members with plain Dart conditionals: `fp_di` has no
 profile concept.
 
 `package:fp_di/tooling.dart` exports the shape of a module without running it.
-`ShapeGraph` lists the waits between members, the depth of each member, the
+`DiShapeGraph` lists the waits between members, the depth of each member, the
 longest chain of activations, the cycles, and the keys that `initialize` would
 reject:
 
 ```dart
 import 'package:fp_di/tooling.dart';
 
-final graph = ShapeGraph.of(features, ancestorModules: [infrastructure]);
+final graph = DiShapeGraph.of(features, ancestorModules: [infrastructure]);
 graph.undeclared;    // keys that initialize would reject
 graph.toJson();      // for a test or a build step
 graph.toMermaid();   // a flowchart that GitHub draws
@@ -357,7 +357,7 @@ rollback:    when the steps e₁ … e_k of an activation completed, the release
 
 The runtime computes `⇢` from the shapes before it creates anything.
 `initialize` therefore rejects a module when no ancestor declares a key of
-`requires(m)`, and `ShapeGraph` exports `⇢` as the edges of a graph.
+`requires(m)`, and `DiShapeGraph` exports `⇢` as the edges of a graph.
 
 ### Laws
 

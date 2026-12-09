@@ -1,9 +1,9 @@
 part of 'engine.dart';
 
 /// Immutable static descriptor of one node in a composed [Signal] DAG.
-final class SignalGraphNode {
+final class SignalShapeNode {
   /// Creates a static node descriptor.
-  const SignalGraphNode({
+  const SignalShapeNode({
     required this.label,
     required this.rank,
     required this.inputs,
@@ -16,21 +16,21 @@ final class SignalGraphNode {
   final int rank;
 
   /// Direct upstream input descriptors in declaration order.
-  final List<SignalGraphNode> inputs;
+  final List<SignalShapeNode> inputs;
 }
 
 /// Static dependency-graph analysis for an algebraic [Signal] root.
 ///
 /// Inspects structure only: zero listeners attach and zero transforms execute.
-final class SignalGraphShape {
-  SignalGraphShape._({
+final class SignalShapeGraph {
+  SignalShapeGraph._({
     required this.root,
     required this.sources,
     required this.depth,
     required this.nodeCount,
     required this.hasDiamond,
-    required List<SignalGraphNode> orderedNodes,
-  }) : _orderedNodes = orderedNodes;
+    required List<SignalShapeNode> orderedNodes,
+  }) : nodes = orderedNodes;
 
   /// Format identifier for [toJsonObject].
   static const String format = 'fp_signal.shape';
@@ -40,9 +40,9 @@ final class SignalGraphShape {
 
   /// Analyzes the static DAG reachable from [root] without attaching listeners
   /// or invoking transforms.
-  factory SignalGraphShape.of(Signal<Object?> root) {
-    final visited = LinkedHashMap<Object, SignalGraphNode>.identity();
-    final ordered = <SignalGraphNode>[];
+  factory SignalShapeGraph.of(Signal<Object?> root) {
+    final visited = LinkedHashMap<Object, SignalShapeNode>.identity();
+    final ordered = <SignalShapeNode>[];
     final leaves = LinkedHashSet<Signal<Object?>>.identity();
     final rawInputsByBacking =
         LinkedHashMap<Object, List<Signal<Object?>>>.identity();
@@ -53,7 +53,7 @@ final class SignalGraphShape {
     // order (and the JSON and Mermaid ids) match a recursive walk.
     final frames = <_ShapeFrame>[];
 
-    SignalGraphNode? enter(Signal<Object?> current) {
+    SignalShapeNode? enter(Signal<Object?> current) {
       final backing = _backingIdentity(current);
       final cached = visited[backing];
       if (cached != null) return cached;
@@ -71,7 +71,7 @@ final class SignalGraphShape {
       return null;
     }
 
-    SignalGraphNode? rootNode = enter(root);
+    SignalShapeNode? rootNode = enter(root);
     while (frames.isNotEmpty) {
       final frame = frames.last;
       if (frame.cursor < frame.inputs.length) {
@@ -83,10 +83,10 @@ final class SignalGraphShape {
         continue;
       }
       frames.removeLast();
-      final graphNode = SignalGraphNode(
+      final graphNode = SignalShapeNode(
         label: _labelOf(frame.signal),
         rank: _staticRankOf(frame.signal),
-        inputs: List<SignalGraphNode>.unmodifiable(frame.children),
+        inputs: List<SignalShapeNode>.unmodifiable(frame.children),
       );
       visited[frame.backing] = graphNode;
       ordered.add(graphNode);
@@ -123,18 +123,18 @@ final class SignalGraphShape {
       }
     }
 
-    return SignalGraphShape._(
+    return SignalShapeGraph._(
       root: rootGraphNode,
       sources: Set<Signal<Object?>>.unmodifiable(leaves),
       depth: rootGraphNode.rank,
       nodeCount: ordered.length,
       hasDiamond: diamond,
-      orderedNodes: List<SignalGraphNode>.unmodifiable(ordered),
+      orderedNodes: List<SignalShapeNode>.unmodifiable(ordered),
     );
   }
 
   /// Root descriptor corresponding to the analyzed [Signal].
-  final SignalGraphNode root;
+  final SignalShapeNode root;
 
   /// Leaf source nodes (`ConstantSignal`, `MutableSignal`,
   /// `MutableSignal.readOnly`, `BatchSignalNotifiable`, [SignalBridge], or
@@ -155,7 +155,9 @@ final class SignalGraphShape {
   /// `readOnly` view) reaches [root] through two or more distinct paths.
   final bool hasDiamond;
 
-  final List<SignalGraphNode> _orderedNodes;
+  /// Distinct reachable nodes in deterministic post-order (inputs before
+  /// dependents), matching the order and IDs of [toJsonObject].
+  final List<SignalShapeNode> nodes;
 
   static String _labelOf(Signal<Object?> node) => switch (node) {
     // Label the type only: the value may hold private data, be large, or
@@ -174,17 +176,20 @@ final class SignalGraphShape {
   };
 
   /// Exports the DAG as a Mermaid `flowchart TD` graph.
+  ///
+  /// The text is a view for human readers, not a versioned format. A tool
+  /// reads [toJson] or [toJsonObject].
   String toMermaid() {
-    final ids = LinkedHashMap<SignalGraphNode, String>.identity();
-    for (var i = 0; i < _orderedNodes.length; i++) {
-      ids[_orderedNodes[i]] = 'n$i';
+    final ids = LinkedHashMap<SignalShapeNode, String>.identity();
+    for (var i = 0; i < nodes.length; i++) {
+      ids[nodes[i]] = 'n$i';
     }
     final lines = <String>['flowchart TD'];
-    for (final node in _orderedNodes) {
+    for (final node in nodes) {
       final id = ids[node]!;
       lines.add('  $id["${_escapeMermaid(node.label)}"]');
     }
-    for (final node in _orderedNodes) {
+    for (final node in nodes) {
       final toId = ids[node]!;
       for (final input in node.inputs) {
         final fromId = ids[input]!;
@@ -196,9 +201,9 @@ final class SignalGraphShape {
 
   /// Exports a deterministic JSON object for tests and diagnostics.
   Map<String, Object?> toJsonObject() {
-    final ids = LinkedHashMap<SignalGraphNode, int>.identity();
-    for (var i = 0; i < _orderedNodes.length; i++) {
-      ids[_orderedNodes[i]] = i;
+    final ids = LinkedHashMap<SignalShapeNode, int>.identity();
+    for (var i = 0; i < nodes.length; i++) {
+      ids[nodes[i]] = i;
     }
     return <String, Object?>{
       'format': format,
@@ -207,19 +212,17 @@ final class SignalGraphShape {
       'nodeCount': nodeCount,
       'hasDiamond': hasDiamond,
       'nodes': <Map<String, Object?>>[
-        for (var i = 0; i < _orderedNodes.length; i++)
+        for (var i = 0; i < nodes.length; i++)
           <String, Object?>{
             'id': i,
-            'label': _orderedNodes[i].label,
-            'rank': _orderedNodes[i].rank,
-            'inputs': <int>[
-              for (final input in _orderedNodes[i].inputs) ids[input]!,
-            ],
+            'label': nodes[i].label,
+            'rank': nodes[i].rank,
+            'inputs': <int>[for (final input in nodes[i].inputs) ids[input]!],
           },
       ],
       'edges': <Map<String, Object?>>[
-        for (var i = 0; i < _orderedNodes.length; i++)
-          for (final input in _orderedNodes[i].inputs)
+        for (var i = 0; i < nodes.length; i++)
+          for (final input in nodes[i].inputs)
             <String, Object?>{'from': ids[input]!, 'to': i},
       ],
     };
@@ -235,7 +238,7 @@ final class _ShapeFrame {
   final Signal<Object?> signal;
   final Object backing;
   final List<Signal<Object?>> inputs;
-  final List<SignalGraphNode> children = <SignalGraphNode>[];
+  final List<SignalShapeNode> children = <SignalShapeNode>[];
   int cursor = 0;
 }
 

@@ -25,7 +25,7 @@ abstract interface class Signal<T> {
 /// Several covariant adapters of one external source return the same
 /// [sourceIdentity]. An example is the `Signal<int>` and `Signal<Object?>`
 /// views of one Flutter `ValueNotifier<int>`. The scheduler and
-/// [SignalGraphShape] treat them as one rank-0 source: a diamond over two such
+/// [SignalShapeGraph] treat them as one rank-0 source: a diamond over two such
 /// adapters attaches one upstream listener and notifies once for each change.
 abstract interface class SignalBridge<T> implements Signal<T> {
   /// Opaque identity object that all covariant adapters of one external

@@ -26,7 +26,7 @@ bridges.
   and custom `BatchValueNotifiable` sources all commit before any rank-0
   notification, and derived nodes flush in topological rank order.
 - **Static DAG tooling**: `package:fp_listenable/tooling.dart` exposes
-  `ValueGraphShape` and `ValueGraphNode` without attaching listeners or running
+  `ValueShapeGraph` and `ValueShapeNode` without attaching listeners or running
   transforms.
 - **Widget selector**: `ValueListenableSelector` projects slices inline with
   custom equality filtering and static `child` reuse.

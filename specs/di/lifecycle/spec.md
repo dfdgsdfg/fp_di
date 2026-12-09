@@ -98,7 +98,7 @@ flowchart LR
 | Scope API, interpreter, staging, graph | [Scope](../../../packages/fp_di/lib/src/runtime/scope.dart), [runtime](../../../packages/fp_di/lib/src/runtime/runtime.dart), [runtime mutation queue](../../../packages/fp_di/lib/src/runtime/runtime_mutation_queue.dart), [runtime change broadcaster](../../../packages/fp_di/lib/src/runtime/runtime_change_broadcaster.dart), [runtime state](../../../packages/fp_di/lib/src/runtime/runtime_state.dart), [runtime activation](../../../packages/fp_di/lib/src/runtime/runtime_activation.dart), [runtime journal](../../../packages/fp_di/lib/src/runtime/runtime_journal.dart), [state values](../../../packages/fp_di/lib/src/model/state.dart), [slow-mutation report](../../../packages/fp_di/lib/src/model/change.dart) |
 | Module value, edits, and shape | [Module](../../../packages/fp_di/lib/src/model/module.dart) |
 | Order exploration for tests (designed, not implemented; G-RT-LC-014) | `package:fp_di/testing.dart` |
-| Shape export for tool scripts | [ShapeGraph](../../../packages/fp_di/lib/src/model/shape_graph.dart), through [tooling.dart](../../../packages/fp_di/lib/tooling.dart) |
+| Shape export for tool scripts | [DiShapeGraph](../../../packages/fp_di/lib/src/model/shape_graph.dart), through [tooling.dart](../../../packages/fp_di/lib/tooling.dart) |
 | Acquisition, composition of dispose functions, and memoization (internal leases, `Lazy`) | [lease.dart](../../../packages/fp_di/lib/src/model/lease.dart) |
 | Lifecycle errors | [Errors](../../../packages/fp_di/lib/src/model/error.dart) and [exceptions](../../../packages/fp_di/lib/src/model/exception.dart) |
 | Caller-owned scope publication | [ScopeProvider](../../../packages/fp_di_flutter/lib/src/scope_provider.dart) |
@@ -1352,7 +1352,7 @@ Public lookup reads plain keys only; a component reads a collection.
 
 ### Shape export
 
-`ShapeGraph.of(module, ancestorModules:)` reads module values and creates nothing,
+`DiShapeGraph.of(module, ancestorModules:)` reads module values and creates nothing,
 as [R-UC-RT-LC-020](requirements.md#r-uc-rt-lc-020) requires. It lives in
 `package:fp_di/tooling.dart`, which `fp_di.dart` does not export, so an
 application loads it only in a tool script or a test. The package does not
@@ -1378,8 +1378,9 @@ of activations that run one after another. The export states no durations.
 `undeclared` lists the keys of `Module.requires` that no ancestor publishes,
 and `duplicates` the keys that two members publish, so a check script reports
 every problem of a variant before `initialize` throws for the first. The JSON
-names its `format` and `version`. A new field keeps the version; a changed or
-removed field changes it. Keys appear as their `toString`.
+names its `format` (`fp_di.shape`) and `version` (2), and lists each member in
+`nodes` with its `id`. A new field keeps the version; a changed or removed field
+changes it. Keys appear as their `toString`.
 
 `toMermaid()` returns the members and the edges as the text of a Mermaid
 `flowchart`, for a reader. Each member is one node. The
@@ -1807,7 +1808,7 @@ transition changed, which the kept objects of the other scopes allow.
 transition changes it. The state therefore copies no shape. Each `ScopeState`
 refers to the module of its scope with `module`, and `nodeStates[i]` is the
 state of the node of `module.components[i]`. A tool that holds only the root reads `childStates` and
-joins the state of each scope with the `ShapeGraph` of its module by position.
+joins the state of each scope with the `DiShapeGraph` of its module by position.
 The reference does not change, so no transition replaces a value for its
 module. The value does not hold the module yet
 ([G-RT-LC-011](gap.md#g-rt-lc-011)). A `NodeState` holds the two facts that
@@ -2392,10 +2393,10 @@ conforms.
 ### <a id="v-t-rt-lc-022"></a>V-T-RT-LC-022 — `[test]` Shape export
 
 - **Layer:** Unit
-- **Target:** `ShapeGraph.of`, `ShapeGraph.toJsonObject`, `ShapeGraph.toJson`, `ShapeGraph.toMermaid`
+- **Target:** `DiShapeGraph.of`, `DiShapeGraph.toJsonObject`, `DiShapeGraph.toJson`, `DiShapeGraph.toMermaid`
 - **Files:** `packages/fp_di/test/shape_graph_test.dart`
 - **Fixtures:** one module of sixteen members with a creation log: a chain `a → b → c`, an independent member and its optional reader, two set contributors and a strict set reader, a map entry and an optional map reader, a member that requires a key of a `boot` ancestor module, two members of one key, a member of an undeclared key, and two members that read each other optionally; an empty module; a module of one member whose label has a quote, angle brackets, `#`, `&`, backticks, and a line break; a child module below a root, an ancestor that it does not read, and a parent, where the parent shadows a root key, the child shadows a root key, all three contribute to one set key, and the root and the parent publish entries of one map key; a root and a child that `Module.all` composes from labeled and unlabeled modules, with one label on two modules and one label with angle brackets; a labeled composition of four labeled modules, one with the label of the composition, with required and optional reads between them.
-- **Pass:** the log stays empty; members, reads, and `contributes` match; the edge set equals the expected eight edges with keys and kinds, and the ancestor reader has none; depths are `[1, 2, 3, 1, 2, 1, 1, 2, 1, 2]` for the first ten members and the chain is `[0, 1, 2]`; `undeclared` is the undeclared key with the ancestor and both keys without it; `duplicates` names the shared key; `cycles` is `[[14, 15]]` with one depth; the JSON text decodes to the object with `format` `fp_di.shape` and `version` 1; without an ancestor, the Mermaid text equals `flowchart BT`, sixteen node lines in declaration order, and eight edge lines with the line of each kind, and the log stays empty; with the `boot` ancestor, the text has the subgraphs `s0` and `s1` and the line `m10 --> s0m0`; the child module has three subgraphs and none for the unread ancestor, the shadowed key goes to the parent, the set read goes to both ancestors, the `home` entry goes to the parent and the `about` entry to the root, and `edges` keeps two edges; the JSON origins of the composed child are `auth`, null, `feed`, `auth`, its chart has the member without an origin first and then the subgraphs `g0` and `g1`, the chart with the root nests `s0g0` and `s0g1` in `s0`, and a member with the label of its own module is in no subgraph; the collapsed chart of the child has the nodes `r`, `g0`, and `g1`, and with the root the node `s0r` counts two members; the collapsed chart of the labeled composition has two optional reads on a dotted line, a required and an optional read on a solid line with the number 2, no line for the read inside `core`, and the part with the label of the composition in the node `r`; a module without origins collapses to one node and an empty module to none; the label with markup characters is one quoted label of character references; the empty module has no member, edge, or chain, and its Mermaid text is the header alone.
+- **Pass:** the log stays empty; members, reads, and `contributes` match; the edge set equals the expected eight edges with keys and kinds, and the ancestor reader has none; depths are `[1, 2, 3, 1, 2, 1, 1, 2, 1, 2]` for the first ten members and the chain is `[0, 1, 2]`; `undeclared` is the undeclared key with the ancestor and both keys without it; `duplicates` names the shared key; `cycles` is `[[14, 15]]` with one depth; the JSON text decodes to the object with `format` `fp_di.shape`, `version` 2, and `nodes` entries carrying `id` in declaration order; without an ancestor, the Mermaid text equals `flowchart BT`, sixteen node lines in declaration order, and eight edge lines with the line of each kind, and the log stays empty; with the `boot` ancestor, the text has the subgraphs `s0` and `s1` and the line `m10 --> s0m0`; the child module has three subgraphs and none for the unread ancestor, the shadowed key goes to the parent, the set read goes to both ancestors, the `home` entry goes to the parent and the `about` entry to the root, and `edges` keeps two edges; the JSON origins of the composed child are `auth`, null, `feed`, `auth`, its chart has the member without an origin first and then the subgraphs `g0` and `g1`, the chart with the root nests `s0g0` and `s0g1` in `s0`, and a member with the label of its own module is in no subgraph; the collapsed chart of the child has the nodes `r`, `g0`, and `g1`, and with the root the node `s0r` counts two members; the collapsed chart of the labeled composition has two optional reads on a dotted line, a required and an optional read on a solid line with the number 2, no line for the read inside `core`, and the part with the label of the composition in the node `r`; a module without origins collapses to one node and an empty module to none; the label with markup characters is one quoted label of character references; the empty module has no member, edge, or chain, and its Mermaid text is the header alone.
 - **Evidence:** present
 
 ### <a id="v-t-rt-lc-023"></a>V-T-RT-LC-023 — `[test]` Concurrent teardown

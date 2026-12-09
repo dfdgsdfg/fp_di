@@ -4,4 +4,4 @@
 /// structure without attaching listeners or evaluating transforms.
 library;
 
-export 'src/engine.dart' show SignalGraphNode, SignalGraphShape;
+export 'src/engine.dart' show SignalShapeNode, SignalShapeGraph;

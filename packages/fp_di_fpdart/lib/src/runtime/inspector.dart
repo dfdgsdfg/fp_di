@@ -377,7 +377,7 @@ final class Inspector {
           chain.add(at);
         }
         final components = scopeRecord(s, scope).components;
-        final graph = ShapeGraph.of(
+        final graph = DiShapeGraph.of(
           components,
           label: runtime.scopeLabel(scope),
           ancestors: [

@@ -1,19 +1,20 @@
 part of 'adapter.dart';
 
 /// Immutable static descriptor of one node in a composed [ValueListenable] DAG.
-typedef ValueGraphNode = SignalGraphNode;
+typedef ValueShapeNode = SignalShapeNode;
 
 /// Static dependency-graph analysis for an algebraic [ValueListenable] root,
-/// delegating DAG traversal to [SignalGraphShape] without attaching listeners
-/// invoking transforms.
-final class ValueGraphShape {
-  ValueGraphShape._({
+/// delegating DAG traversal to [SignalShapeGraph] without attaching listeners
+/// or invoking transforms.
+final class ValueShapeGraph {
+  ValueShapeGraph._({
     required this.root,
     required this.sources,
     required this.depth,
     required this.nodeCount,
     required this.hasDiamond,
-    SignalGraphShape? signalShape,
+    required this.nodes,
+    SignalShapeGraph? signalShape,
   }) : _signalShape = signalShape;
 
   /// Format identifier for [toJsonObject].
@@ -24,44 +25,46 @@ final class ValueGraphShape {
 
   /// Analyzes the static DAG reachable from [root] without attaching listeners
   /// or invoking transforms.
-  factory ValueGraphShape.of(ValueListenable<Object?> root) {
-    // Plain external leaves stay un-adapted in ValueGraphShape.of so
+  factory ValueShapeGraph.of(ValueListenable<Object?> root) {
+    // Plain external leaves stay un-adapted in ValueShapeGraph.of so
     // non-Signal roots do not allocate an adapter just for metadata.
     if (root is! Signal<Object?> &&
         root is! _SignalAsValueListenable<Object?>) {
-      final leaf = ValueGraphNode(
+      final leaf = ValueShapeNode(
         label: '${root.runtimeType}',
         rank: 0,
-        inputs: const <ValueGraphNode>[],
+        inputs: const <ValueShapeNode>[],
       );
       final leaves = LinkedHashSet<ValueListenable<Object?>>.identity()
         ..add(root);
-      return ValueGraphShape._(
+      return ValueShapeGraph._(
         root: leaf,
         sources: Set<ValueListenable<Object?>>.unmodifiable(leaves),
         depth: 0,
         nodeCount: 1,
         hasDiamond: false,
+        nodes: List<ValueShapeNode>.unmodifiable(<ValueShapeNode>[leaf]),
       );
     }
 
-    final signalShape = SignalGraphShape.of(root.asSignal());
+    final signalShape = SignalShapeGraph.of(root.asSignal());
     final mappedSources = LinkedHashSet<ValueListenable<Object?>>.identity();
     for (final src in signalShape.sources) {
       mappedSources.add(src.asValueListenable());
     }
-    return ValueGraphShape._(
+    return ValueShapeGraph._(
       root: signalShape.root,
       sources: Set<ValueListenable<Object?>>.unmodifiable(mappedSources),
       depth: signalShape.depth,
       nodeCount: signalShape.nodeCount,
       hasDiamond: signalShape.hasDiamond,
+      nodes: signalShape.nodes,
       signalShape: signalShape,
     );
   }
 
   /// Root descriptor corresponding to the analyzed [ValueListenable].
-  final ValueGraphNode root;
+  final ValueShapeNode root;
 
   /// Leaf source nodes (`ConstantValueListenable`, `BatchValueNotifier`,
   /// `BatchValueNotifier.readOnly`, `BatchValueNotifiable`, bridged `Signal`,
@@ -81,9 +84,16 @@ final class ValueGraphShape {
   /// `readOnly` view) reaches [root] through two or more distinct paths.
   final bool hasDiamond;
 
-  final SignalGraphShape? _signalShape;
+  /// Distinct reachable nodes in deterministic post-order (inputs before
+  /// dependents), matching the order and IDs of [toJsonObject].
+  final List<ValueShapeNode> nodes;
+
+  final SignalShapeGraph? _signalShape;
 
   /// Exports the DAG as a Mermaid `flowchart TD` graph.
+  ///
+  /// The text is a view for human readers, not a versioned format. A tool
+  /// reads [toJson] or [toJsonObject].
   String toMermaid() {
     final delegate = _signalShape;
     if (delegate != null) {

@@ -4,7 +4,7 @@ import 'component.dart';
 import 'key.dart';
 
 /// The kind of a read that makes one component wait for another in `run`.
-enum ShapeEdgeKind {
+enum DiShapeEdgeKind {
   /// `Dependency.require` of a key that the target publishes.
   require,
 
@@ -20,9 +20,9 @@ enum ShapeEdgeKind {
 }
 
 /// One component that waits for another component of the same scope.
-final class ShapeEdge {
+final class DiShapeEdge {
   /// Creates the edge from the member [from] to the member [to].
-  const ShapeEdge({
+  const DiShapeEdge({
     required this.from,
     required this.to,
     required this.key,
@@ -39,7 +39,7 @@ final class ShapeEdge {
   final DiKeyBase key;
 
   /// The kind of the read that creates the edge.
-  final ShapeEdgeKind kind;
+  final DiShapeEdgeKind kind;
 }
 
 /// The components of one scope with the names that a tool shows: the label of
@@ -70,8 +70,8 @@ final class _Group {
 
 /// The shape of a scope as data, for review and analysis tools.
 ///
-/// Build it with [ShapeGraph.of]. Nothing is created and no `create` runs. The
-/// graph states the structure of `run`: which component waits for which, how
+/// Build it with [DiShapeGraph.of]. Nothing is created and no `create` runs.
+/// The graph states the structure of `run`: which component waits for which,
 /// deep each component sits, and one longest chain of components that must
 /// activate one after another. It states no durations.
 ///
@@ -82,13 +82,13 @@ final class _Group {
 /// import 'dart:io';
 /// import 'package:fp_di_fpdart/tooling.dart';
 ///
-/// void main() => stdout.writeln(ShapeGraph.of(appComponents()).toJson());
+/// void main() => stdout.writeln(DiShapeGraph.of(appComponents()).toJson());
 /// ```
 ///
 /// The time of the build and of each export is linear in the components and
 /// their reads. The graph builds an index of the publishers first.
-final class ShapeGraph {
-  ShapeGraph._({
+final class DiShapeGraph {
+  DiShapeGraph._({
     required _Group module,
     required List<_Group> ancestors,
     required this.edges,
@@ -118,7 +118,7 @@ final class ShapeGraph {
   /// The ancestors only decide which required keys are [undeclared]. The
   /// export lists no edge to an ancestor component, because `run` of the scope
   /// does not wait for it.
-  factory ShapeGraph.of(
+  factory DiShapeGraph.of(
     List<Component<Object?>> components, {
     String? label,
     List<String?>? origins,
@@ -144,8 +144,8 @@ final class ShapeGraph {
     final publishers = index.publishers;
     final contributors = index.contributors;
 
-    final edges = <ShapeEdge>[];
-    void connect(int from, DiKeyBase key, ShapeEdgeKind kind) {
+    final edges = <DiShapeEdge>[];
+    void connect(int from, DiKeyBase key, DiShapeEdgeKind kind) {
       final targets = switch (key) {
         final DiSetKey<Object?> set => contributors[set],
         final DiMapKey<Object?> map => index.entries[map],
@@ -153,7 +153,7 @@ final class ShapeGraph {
       };
       for (final to in targets ?? const <int>[]) {
         if (to != from) {
-          edges.add(ShapeEdge(from: from, to: to, key: key, kind: kind));
+          edges.add(DiShapeEdge(from: from, to: to, key: key, kind: kind));
         }
       }
     }
@@ -161,16 +161,16 @@ final class ShapeGraph {
     for (var i = 0; i < count; i++) {
       final member = members[i];
       for (final key in member.requires) {
-        connect(i, key, ShapeEdgeKind.require);
+        connect(i, key, DiShapeEdgeKind.require);
       }
       for (final key in member.optional) {
-        connect(i, key, ShapeEdgeKind.optional);
+        connect(i, key, DiShapeEdgeKind.optional);
       }
       for (final key in member.collectionKeys) {
-        connect(i, key, ShapeEdgeKind.collection);
+        connect(i, key, DiShapeEdgeKind.collection);
       }
       for (final key in member.optionalCollectionKeys) {
-        connect(i, key, ShapeEdgeKind.optionalCollection);
+        connect(i, key, DiShapeEdgeKind.optionalCollection);
       }
     }
 
@@ -239,10 +239,10 @@ final class ShapeGraph {
     final declared = <DiKeyBase>{
       for (final ancestor in above) ..._publishesOf(ancestor.components),
     };
-    return ShapeGraph._(
+    return DiShapeGraph._(
       module: module,
       ancestors: List<_Group>.unmodifiable(above),
-      edges: List<ShapeEdge>.unmodifiable(edges),
+      edges: List<DiShapeEdge>.unmodifiable(edges),
       depths: List<int>.unmodifiable([
         for (var i = 0; i < count; i++) componentDepth[componentOf[i]],
       ]),
@@ -278,7 +278,7 @@ final class ShapeGraph {
 
   /// Each wait of a component for another component, in declaration order of
   /// the waiting component.
-  final List<ShapeEdge> edges;
+  final List<DiShapeEdge> edges;
 
   /// The depth of each component, by index: 1 for a component that waits for
   /// no component of the scope, otherwise one more than the deepest component
@@ -321,7 +321,7 @@ final class ShapeGraph {
 
   /// The version of [toJsonObject]. A new field keeps it; a changed or
   /// removed field changes it.
-  static const version = 1;
+  static const version = 2;
 
   /// The shape as a JSON value. Keys appear as their text.
   ///
@@ -336,10 +336,10 @@ final class ShapeGraph {
       'format': format,
       'version': version,
       'label': _module.label,
-      'members': [
+      'nodes': [
         for (var i = 0; i < members.length; i++)
           <String, Object?>{
-            'index': i,
+            'id': i,
             'label': members[i].label,
             'origin': _module.origins[i],
             'publishes': members[i].hasKey ? '${members[i].key}' : null,
@@ -429,10 +429,12 @@ final class ShapeGraph {
     // The reads that an ancestor answers, and the components that answer them.
     final answering = [for (final _ in _ancestors) <int>{}];
     final crossing =
-        <({int from, int scope, int to, DiKeyBase key, ShapeEdgeKind kind})>[];
+        <
+          ({int from, int scope, int to, DiKeyBase key, DiShapeEdgeKind kind})
+        >[];
     final indexes = [for (final ancestor in _ancestors) _Index(ancestor)];
     for (var i = 0; i < members.length; i++) {
-      void connect(DiKeyBase key, ShapeEdgeKind kind) {
+      void connect(DiKeyBase key, DiShapeEdgeKind kind) {
         for (final (scope, to) in _ancestorTargets(indexes, key)) {
           answering[scope].add(to);
           crossing.add((from: i, scope: scope, to: to, key: key, kind: kind));
@@ -441,16 +443,16 @@ final class ShapeGraph {
 
       final member = members[i];
       for (final key in member.requires) {
-        connect(key, ShapeEdgeKind.require);
+        connect(key, DiShapeEdgeKind.require);
       }
       for (final key in member.optional) {
-        connect(key, ShapeEdgeKind.optional);
+        connect(key, DiShapeEdgeKind.optional);
       }
       for (final key in member.collectionKeys) {
-        connect(key, ShapeEdgeKind.collection);
+        connect(key, DiShapeEdgeKind.collection);
       }
       for (final key in member.optionalCollectionKeys) {
-        connect(key, ShapeEdgeKind.optionalCollection);
+        connect(key, DiShapeEdgeKind.optionalCollection);
       }
     }
     final drawn = [for (final members in answering) members.toList()..sort()];
@@ -475,10 +477,11 @@ final class ShapeGraph {
       // The reads between two nodes, in the order of the first read.
       final reads = <(String, String), int>{};
       final strict = <(String, String)>{};
-      void count(String from, String to, ShapeEdgeKind kind) {
+      void count(String from, String to, DiShapeEdgeKind kind) {
         if (from == to) return;
         reads[(from, to)] = (reads[(from, to)] ?? 0) + 1;
-        if (kind == ShapeEdgeKind.require || kind == ShapeEdgeKind.collection) {
+        if (kind == DiShapeEdgeKind.require ||
+            kind == DiShapeEdgeKind.collection) {
           strict.add((from, to));
         }
       }
@@ -507,15 +510,19 @@ final class ShapeGraph {
               indent: indent,
             )
           : _mermaidNodes(_module, own, prefix: '', indent: indent);
-      String line(String from, ShapeEdgeKind kind, DiKeyBase key, String to) =>
-          switch (kind) {
-            ShapeEdgeKind.require => '  $from --> $to',
-            ShapeEdgeKind.optional => '  $from -.-> $to',
-            ShapeEdgeKind.collection =>
-              '  $from ==>|"${_mermaidText('$key')}"| $to',
-            ShapeEdgeKind.optionalCollection =>
-              '  $from -.->|"${_mermaidText('$key')}"| $to',
-          };
+      String line(
+        String from,
+        DiShapeEdgeKind kind,
+        DiKeyBase key,
+        String to,
+      ) => switch (kind) {
+        DiShapeEdgeKind.require => '  $from --> $to',
+        DiShapeEdgeKind.optional => '  $from -.-> $to',
+        DiShapeEdgeKind.collection =>
+          '  $from ==>|"${_mermaidText('$key')}"| $to',
+        DiShapeEdgeKind.optionalCollection =>
+          '  $from -.->|"${_mermaidText('$key')}"| $to',
+      };
       lines = [
         for (final edge in edges)
           line('m${edge.from}', edge.kind, edge.key, 'm${edge.to}'),

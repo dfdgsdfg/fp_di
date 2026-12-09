@@ -784,3 +784,10 @@ tags: [runtime, lifecycle, decisions]
 - Consequences: The public API, the shape, and the order of suspensions do not change. A new reading of the program, such as a static check or an export, can add an interpreter without a new closure. The user functions of `create`, `dispose`, and `map` stay functions.
 - References: [named concepts](spec.md#named-concepts-inside-the-runtime), [dependency.dart](../../../packages/fp_di/lib/src/model/dependency.dart), `fp_di_fpdart` `DependencyNode`.
 
+## [2026-12-09] decision | Rename ShapeGraph to DiShapeGraph and bump fp_di.shape to version 2
+
+- Context: `fp_signal` and `fp_listenable` adopt `*ShapeGraph` tooling types and export a JSON object with `nodes` and `id`. `fp_di` used `ShapeGraph`, `ShapeEdge`, `ShapeEdgeKind`, `members`, and `index` at `version` 1.
+- Decision: Rename `ShapeGraph` to `DiShapeGraph`, `ShapeEdge` to `DiShapeEdge`, and `ShapeEdgeKind` to `DiShapeEdgeKind`. Bump `fp_di.shape` to `version` 2, renaming top-level `members` to `nodes` and per-member `index` to `id`.
+- Consequences: All workspace shape tooling packages share the `*ShapeGraph` naming and `{format, version, nodes: [{id, label, ...}], edges: [{from, to, ...}]}` JSON envelope. `fp_di_fpdart` and `fp_di_devtools` update in lockstep.
+- References: [Shape export](spec.md#shape-export), [shape_graph.dart](../../../packages/fp_di/lib/src/model/shape_graph.dart).
+

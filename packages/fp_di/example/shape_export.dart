@@ -87,7 +87,7 @@ void main(List<String> args) {
   for (final flavor in Flavor.values) {
     for (final platform in Platform.values) {
       final module = appModule(flavor, platform);
-      final graph = ShapeGraph.of(module, ancestorModules: [bootModule]);
+      final graph = DiShapeGraph.of(module, ancestorModules: [bootModule]);
       final name = module.debugLabel!;
       if (out != null) {
         File('${out.path}/$name.json').writeAsStringSync('${graph.toJson()}\n');

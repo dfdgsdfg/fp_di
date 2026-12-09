@@ -18,7 +18,7 @@ scopes and nodes exist now, why a value is missing or failed, and what
 changed. The runtime already answers them in code. `Scope.state` returns the
 state of each scope and node as an immutable value, `NodeState.missing` lists
 the keys that a node waits for, the error of `get` names the failures behind a
-key, and `ShapeGraph` draws the graph of a module. An author must still write
+key, and `DiShapeGraph` draws the graph of a module. An author must still write
 code to read those values, and must stop the app to read them again.
 
 Dart DevTools lets a package add a tab that reads a running app through the
@@ -65,7 +65,7 @@ it must not make the core package depend on Flutter.
   - Actor: DevTools extension
   - Trigger: a call of `ext.fp_di.roots`, `ext.fp_di.state`, `ext.fp_di.node`, or `ext.fp_di.shape`
   - Preconditions: the inspector is served
-  - Main flow: each answer MUST be a JSON object with `format` set to `fp_di.devtools` and the protocol `version`. `roots` MUST list each live root with its id, its label, and its `revision`. `state` MUST return the tree of scopes of one root: for each scope its id, its phase, the label of its module, its children, and the labels of its open holds ([R-UC-RT-LC-034](../lifecycle/requirements.md#r-uc-rt-lc-034)); for each node its id, its label, its key, its phase, its missing keys, a summary of its last activation failure, its number of commits, and the origin of its component. `node` MUST return the details of one node: each key that it reads with the kind of the read, whether the key resolves, and the id of the node that publishes it; the ids of the nodes that read it; the cause and the stack trace of its last activation failure; and, when its key has no value, the search of [R-UC-RT-LC-030](../lifecycle/requirements.md#r-uc-rt-lc-030) as a list of steps. `shape` MUST return the `ShapeGraph` JSON of one scope with the modules of its ancestors.
+  - Main flow: each answer MUST be a JSON object with `format` set to `fp_di.devtools` and the protocol `version`. `roots` MUST list each live root with its id, its label, and its `revision`. `state` MUST return the tree of scopes of one root: for each scope its id, its phase, the label of its module, its children, and the labels of its open holds ([R-UC-RT-LC-034](../lifecycle/requirements.md#r-uc-rt-lc-034)); for each node its id, its label, its key, its phase, its missing keys, a summary of its last activation failure, its number of commits, and the origin of its component. `node` MUST return the details of one node: each key that it reads with the kind of the read, whether the key resolves, and the id of the node that publishes it; the ids of the nodes that read it; the cause and the stack trace of its last activation failure; and, when its key has no value, the search of [R-UC-RT-LC-030](../lifecycle/requirements.md#r-uc-rt-lc-030) as a list of steps. `shape` MUST return the `DiShapeGraph` JSON of one scope with the modules of its ancestors.
   - Alternative flows: an unknown id MUST give an error answer that names the id, and MUST NOT throw in the app. A disposed root MUST answer as unknown.
   - Postcondition: a query starts no mutation and changes no state, as the reads of the observation layer do.
 

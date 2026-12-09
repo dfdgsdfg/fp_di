@@ -381,3 +381,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add domains `path`, `state_machine`, `router`, and `dangular` (`ontology/domains.yml`), register all ten packages and their dependency edges (`ontology/workspace.yml`), define their domain concepts in `ontology/dangular.yml`, add ordinary Dart/Flutter/observation vocabulary and package prefixes (`fp`, `dangular`) in `ontology/vocabulary.yml`, and include all ten public libraries in `agents/scripts/check_vocabulary.dart`.
 - Consequences: All workspace packages share one checked ontology and vocabulary gate across public APIs and spec prose.
 - References: [domains.yml](domains.yml), [workspace.yml](workspace.yml), [dangular.yml](dangular.yml), [vocabulary.yml](vocabulary.yml), [dangular architecture](../specs/dangular/architecture/spec.md).
+
+## [2026-12-09] decision | Unify tooling graph symbol names on the *ShapeGraph family
+
+- Context: `fp_di/tooling.dart` exported `ShapeGraph`, `ShapeEdge`, and `ShapeEdgeKind`, while `fp_signal/tooling.dart` and `fp_listenable/tooling.dart` exported `SignalGraphShape` / `SignalGraphNode` and `ValueGraphShape` / `ValueGraphNode`.
+- Decision: Rename the public tooling types to `DiShapeGraph`, `DiShapeEdge`, `DiShapeEdgeKind`, `SignalShapeGraph`, `SignalShapeNode`, `ValueShapeGraph`, and `ValueShapeNode`, keeping node ID `signal_graph_shape` in `ontology/signal.yml` stable and updating its term to `Signal shape graph` and its file bindings to `signal_shape_graph.dart` and `value_shape_graph.dart`.
+- Consequences: Tooling libraries share one naming convention (`*ShapeGraph`, `*ShapeNode`, `*ShapeEdge`) without name collisions when imported together.
+- References: [lifecycle.yml](lifecycle.yml), [signal.yml](signal.yml), [vocabulary.yml](vocabulary.yml).

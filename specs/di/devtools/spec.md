@@ -109,7 +109,7 @@ so a node query names the root and the node.
 | `ext.fp_di.roots` | none | `roots`: for each live root, `id`, `label`, `revision` |
 | `ext.fp_di.state` | `root`, optional `values` | `scope`: a tree; each scope has `id`, `phase`, `module`, `children`, `holds` (the labels of its open holds of a disposal), and `nodes`; each node has `id`, `label`, `key`, `phase`, `missing`, `failure`, `commits`, the `origin` of its component, and `value` when `values` is true |
 | `ext.fp_di.node` | `root`, `node`, optional `values` | `reads`: for each key, `kind`, `resolves`, and the `publisher` id; `readers`: the ids of the nodes that read this node; `failure`: `cause`, `stackTrace`; `cause`: the steps of the search for an unavailable key |
-| `ext.fp_di.shape` | `scope` | `shape`: the `ShapeGraph` JSON of the scope, with the modules of its ancestors |
+| `ext.fp_di.shape` | `scope` | `shape`: the `DiShapeGraph` JSON of the scope, with the modules of its ancestors |
 | `ext.fp_di.listen` | `enabled`, optional `values` | `listening`: the new setting |
 
 Each answer is a JSON object with `format: "fp_di.devtools"` and

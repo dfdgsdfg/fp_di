@@ -21,10 +21,10 @@ glitch-free coalescing batches with zero Flutter dependencies.
   returns a `Future`. The flush commits every scheduled rank-0 source
   (`MutableSignal` or custom `BatchSignalNotifiable`) before any Phase-1
   notification, then evaluates derived nodes once in topological rank order.
-- **Deep graphs**: attach, detach, detached reads, and `SignalGraphShape.of`
+- **Deep graphs**: attach, detach, detached reads, and `SignalShapeGraph.of`
   use explicit stacks, so a chain of 10,000 hops does not overflow the stack.
 - **Static DAG tooling**: `package:fp_signal/tooling.dart` exposes
-  `SignalGraphShape` and `SignalGraphNode` without attaching listeners or
+  `SignalShapeGraph` and `SignalShapeNode` without attaching listeners or
   evaluating transforms.
 
 ## Examples
@@ -38,7 +38,7 @@ Flutter dependencies:
 | [`diamond_batch.dart`](example/diamond_batch.dart) | Diamond glitch-freedom, `SignalBatch.run` staged reads, and `A -> B -> A` coalescing |
 | [`custom_batch_source.dart`](example/custom_batch_source.dart) | Custom `BatchSignalNotifiable` source sharing `SignalBatch.run` with `MutableSignal` and external `Signal`s |
 | [`memoization_and_distinct.dart`](example/memoization_and_distinct.dart) | Multi-hop detached memoization, `.distinct(equals: ...)`, and unobserved equality skipping |
-| [`shape_export.dart`](example/shape_export.dart) | Static `SignalGraphShape.of` inspection plus Mermaid and JSON export |
+| [`shape_export.dart`](example/shape_export.dart) | Static `SignalShapeGraph.of` inspection plus Mermaid and JSON export |
 
 ```sh
 dart run packages/fp_signal/example/basic.dart

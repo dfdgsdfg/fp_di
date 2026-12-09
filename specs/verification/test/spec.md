@@ -157,8 +157,8 @@ one or two keys that the module or an ancestor publishes as `keys`, and zero
 or one published key as `ancestorKeys`.
 
 **Shape check.** At the start of each case, the harness compares the shape of
-each module with the descriptor. For the root, `ShapeGraph.of(rootModule)`
-is used; for another scope, `ShapeGraph.of(module, ancestorModules:)` with
+each module with the descriptor. For the root, `DiShapeGraph.of(rootModule)`
+is used; for another scope, `DiShapeGraph.of(module, ancestorModules:)` with
 the modules of its ancestors, root first. The edges of each shape MUST equal
 the reads of the descriptor between members of that module, with the kind
 that the read table gives (`require`, `optional`, `collection`, or
@@ -705,7 +705,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 - **Files:** `packages/fp_di/test/lifecycle_fuzz_test.dart` and the harness library `packages/fp_di/test/support/lifecycle_fuzz_harness.dart`; `kiri_check: ^1.4.0` as a dev dependency of `packages/fp_di`.
 - **Fixtures:** the seeded graph, callback modes, call sites, commands, and terminal phase of [Random lifecycle histories](#random-lifecycle-histories); a trace of start, end, and failure events; the values that each `create` received; held futures with completion flags; a listener on each scope, one of which throws; a subscription to `Scope.errors`.
 - **Commands:** `dart run agents/scripts/test_core.dart packages/fp_di/test/lifecycle_fuzz_test.dart`. The default run uses a fixed seed and a small `maxCycles`. The environment variables `FP_DI_FUZZ_SEED`, `FP_DI_FUZZ_CYCLES`, `FP_DI_FUZZ_GRAPHS`, and `FP_DI_FUZZ_STEPS` select another seed, cycle count, graph count, and step count.
-- **Pass:** the shape check and every invariant in the invariant table hold for every cycle, and the run reaches every coverage floor of [Run settings and coverage](#random-lifecycle-histories). The harness prints its seed and the coverage counts. A failure prints the graph index, the reduced command sequence, and the `ShapeGraph` JSON of the module of each scope of the tree.
+- **Pass:** the shape check and every invariant in the invariant table hold for every cycle, and the run reaches every coverage floor of [Run settings and coverage](#random-lifecycle-histories). The harness prints its seed and the coverage counts. A failure prints the graph index, the reduced command sequence, and the `DiShapeGraph` JSON of the module of each scope of the tree.
 - **Evidence:** present
 
 ### <a id="v-t-vr-test-006"></a>V-T-VR-TEST-006 — `[test]` Detection controls

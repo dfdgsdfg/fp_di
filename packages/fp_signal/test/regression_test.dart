@@ -576,7 +576,7 @@ void main() {
       root.value = 6;
       expect(tip.value, 10006);
 
-      final shape = SignalGraphShape.of(tip);
+      final shape = SignalShapeGraph.of(tip);
       expect(shape.nodeCount, 10001);
       expect(shape.depth, 10000);
       expect(shape.hasDiamond, isFalse);
@@ -592,20 +592,20 @@ void main() {
   group('V-T-RT-SG-005 shape labels', () {
     test('a constant without debugLabel labels its type, not its value', () {
       final secret = Signals.constant(_Secret());
-      final shape = SignalGraphShape.of(secret);
+      final shape = SignalShapeGraph.of(secret);
       expect(shape.root.label, 'constant<_Secret>');
 
       final labelled = Signals.constant(_Secret(), debugLabel: 'secret');
-      expect(SignalGraphShape.of(labelled).root.label, 'secret');
+      expect(SignalShapeGraph.of(labelled).root.label, 'secret');
     });
 
     test('an unlabelled readOnly view labels the type of its signal', () {
       final s = MutableSignal<int>(1);
-      final shape = SignalGraphShape.of(s.readOnly.map((int x) => x + 1));
+      final shape = SignalShapeGraph.of(s.readOnly.map((int x) => x + 1));
       expect(shape.root.inputs.single.label, 'MutableSignal<int>.readOnly');
 
       final labelled = MutableSignal<int>(1, debugLabel: 'counter');
-      final labelledShape = SignalGraphShape.of(labelled.readOnly);
+      final labelledShape = SignalShapeGraph.of(labelled.readOnly);
       expect(labelledShape.root.label, 'counter');
       s.dispose();
       labelled.dispose();
@@ -615,9 +615,9 @@ void main() {
       final observable = _CountingObservable(1);
       final identity = Object();
       final labelled = _Bridge<int>(observable, identity, debugLabel: 'ext');
-      expect(SignalGraphShape.of(labelled).root.label, 'ext');
+      expect(SignalShapeGraph.of(labelled).root.label, 'ext');
       final unlabelled = _Bridge<int>(observable, identity);
-      expect(SignalGraphShape.of(unlabelled).root.label, '_Bridge<int>');
+      expect(SignalShapeGraph.of(unlabelled).root.label, '_Bridge<int>');
     });
   });
 
@@ -632,7 +632,7 @@ void main() {
       final right = asInt.map((int x) => x * 10);
       final diamond = (left, right).zip.mapN((int a, int b) => a + b);
 
-      final shape = SignalGraphShape.of(diamond);
+      final shape = SignalShapeGraph.of(diamond);
       expect(shape.hasDiamond, isTrue);
       expect(shape.sources, hasLength(1));
       expect(identical(shape.sources.single, asObj), isTrue);
@@ -658,7 +658,7 @@ void main() {
       final a = _Bridge<int>(observable, Object());
       final b = _Bridge<int>(observable, Object());
       final sum = (a, b).zip.mapN((int x, int y) => x + y);
-      final shape = SignalGraphShape.of(sum);
+      final shape = SignalShapeGraph.of(sum);
       expect(shape.hasDiamond, isFalse);
       expect(shape.sources, hasLength(2));
     });

@@ -1,4 +1,4 @@
-// Static DAG inspection and JSON/Mermaid export with SignalGraphShape.
+// Static DAG inspection and JSON/Mermaid export with SignalShapeGraph.
 //
 //   dart run packages/fp_signal/example/shape_export.dart
 //   dart run packages/fp_signal/example/shape_export.dart tmp/signal_shape
@@ -31,7 +31,7 @@ void main(List<String> args) {
   );
 
   // Inspect DAG statically: zero listeners attach and zero transforms run.
-  final shape = SignalGraphShape.of(finalBill);
+  final shape = SignalShapeGraph.of(finalBill);
   print(
     'depth=${shape.depth}, nodeCount=${shape.nodeCount}, '
     'sources=${shape.sources.length}, hasDiamond=${shape.hasDiamond}, '

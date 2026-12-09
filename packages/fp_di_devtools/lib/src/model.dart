@@ -302,7 +302,7 @@ final class ShapeMember {
   });
 
   factory ShapeMember.fromJson(Map<String, Object?> json) => ShapeMember(
-    index: json['index']! as int,
+    index: json['id']! as int,
     label: '${json['label']}',
     origin: json['origin'] as String?,
     publishes: json['publishes'] as String?,
@@ -341,7 +341,7 @@ final class ShapeInfo {
   factory ShapeInfo.fromJson(Map<String, Object?> json) => ShapeInfo(
     label: json['label'] as String?,
     members: [
-      for (final member in _list(json['members']))
+      for (final member in _list(json['nodes']))
         ShapeMember.fromJson(_map(member)),
     ],
     undeclared: _strings(json['undeclared']),

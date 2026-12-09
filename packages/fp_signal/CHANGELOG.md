@@ -16,13 +16,16 @@
   retry works.
 - Detached reads inside a batch compute each node once per read, and all graph
   traversals are iterative (no stack overflow on 10,000-hop chains).
-- `SignalGraphShape` labels an unlabelled constant `constant<Type>` instead of
+- Breaking: `SignalGraphShape` and `SignalGraphNode` in
+  `package:fp_signal/tooling.dart` are renamed to `SignalShapeGraph` and
+  `SignalShapeNode`. Added `SignalShapeGraph.nodes`.
+- `SignalShapeGraph` labels an unlabelled constant `constant<Type>` instead of
   interpolating its value.
 - New `SignalBridge<T>` interface for adapters of an external source. Bridge
   views with one `sourceIdentity` share one rank-0 node: a diamond over them
   attaches one upstream listener and notifies once for each change.
-  `SignalGraphShape` labels a bridge with its `debugLabel` or its type.
-- `SignalGraphShape` labels an unlabelled `readOnly` view `<Type>.readOnly`
+  `SignalShapeGraph` labels a bridge with its `debugLabel` or its type.
+- `SignalShapeGraph` labels an unlabelled `readOnly` view `<Type>.readOnly`
   (for example `MutableSignal<int>.readOnly`) instead of `ReadOnlySignal`.
 
 ## 0.1.0

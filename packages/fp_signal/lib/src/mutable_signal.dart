@@ -23,7 +23,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   ///
   /// Returns the same cached wrapper instance on repeated reads. Cannot be cast
   /// back to [MutableSignal] or [BatchSignalNotifiable], while participating
-  /// natively in [SignalBatch.run], version checks, and [SignalGraphShape].
+  /// natively in [SignalBatch.run], version checks, and [SignalShapeGraph].
   Signal<T> get readOnly => _readOnly;
 
   late final Signal<T> _readOnly = ReadOnlySignal<T>(this);

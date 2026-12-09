@@ -23,7 +23,7 @@ final class _CountingSource implements Signal<int> {
 }
 
 void main() {
-  group('V-T-RT-SG-005 SignalGraphShape static inspection', () {
+  group('V-T-RT-SG-005 SignalShapeGraph static inspection', () {
     test('inspects topology with zero listeners and zero transform calls', () {
       final a = _CountingSource(1);
       final b = MutableSignal<int>(2, debugLabel: 'b');
@@ -49,7 +49,7 @@ void main() {
         debugLabel: 'root',
       );
 
-      final shape = SignalGraphShape.of(root);
+      final shape = SignalShapeGraph.of(root);
       expect(a.listenerAdds, 0);
       expect(b.hasListeners, isFalse);
       expect(mapCalls, 0);
@@ -75,12 +75,22 @@ void main() {
       expect(mermaid, contains('-->'));
 
       final jsonObject = shape.toJsonObject();
-      expect(jsonObject['format'], SignalGraphShape.format);
-      expect(jsonObject['version'], SignalGraphShape.version);
+      expect(jsonObject['format'], SignalShapeGraph.format);
+      expect(jsonObject['version'], SignalShapeGraph.version);
       expect(jsonObject['depth'], 2);
       expect(jsonObject['nodeCount'], 5);
       expect(jsonObject['hasDiamond'], isTrue);
       expect(jsonDecode(shape.toJson()), jsonObject);
+
+      final jsonNodes = (jsonObject['nodes']! as List)
+          .cast<Map<String, Object?>>();
+      expect(shape.nodes, hasLength(shape.nodeCount));
+      expect(shape.nodes.last, same(shape.root));
+      expect(
+        [for (final n in shape.nodes) (n.label, n.rank)],
+        [for (final n in jsonNodes) (n['label'], n['rank'])],
+      );
+      expect(() => shape.nodes.add(shape.root), throwsUnsupportedError);
 
       b.dispose();
     });
@@ -93,7 +103,7 @@ void main() {
         combiner: (int x, int y) => x + y,
       );
 
-      final shape = SignalGraphShape.of(joined);
+      final shape = SignalShapeGraph.of(joined);
       expect(shape.hasDiamond, isTrue);
       expect(shape.sources.length, 1);
       expect(shape.nodeCount, 4);
@@ -106,7 +116,7 @@ void main() {
         source2: b.map((int x) => x + 2),
         combiner: (int x, int y) => x + y,
       );
-      final roShape = SignalGraphShape.of(readOnlyFirst);
+      final roShape = SignalShapeGraph.of(readOnlyFirst);
       expect(roShape.hasDiamond, isTrue);
       expect(roShape.sources.length, 1);
       expect(roShape.nodeCount, 4);
@@ -126,11 +136,11 @@ void main() {
         combiner: (int x, int y) => x + y,
       );
 
-      expect(SignalGraphShape.of(chained).depth, 2);
-      expect(SignalGraphShape.of(chained).hasDiamond, isFalse);
-      expect(SignalGraphShape.of(fused).depth, 1);
-      expect(SignalGraphShape.of(a).depth, 0);
-      expect(SignalGraphShape.of(const ConstantSignal<int>(1)).depth, 0);
+      expect(SignalShapeGraph.of(chained).depth, 2);
+      expect(SignalShapeGraph.of(chained).hasDiamond, isFalse);
+      expect(SignalShapeGraph.of(fused).depth, 1);
+      expect(SignalShapeGraph.of(a).depth, 0);
+      expect(SignalShapeGraph.of(const ConstantSignal<int>(1)).depth, 0);
 
       a.dispose();
       b.dispose();
@@ -149,7 +159,7 @@ void main() {
         );
       }
 
-      final shape = SignalGraphShape.of(current);
+      final shape = SignalShapeGraph.of(current);
       expect(shape.depth, 140);
       expect(shape.nodeCount, 211);
       expect(shape.hasDiamond, isTrue);

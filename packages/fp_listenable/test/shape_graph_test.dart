@@ -18,7 +18,7 @@ final class _CountingSource extends ValueNotifier<int> {
 }
 
 void main() {
-  group('V-T-RT-VL-005 ValueGraphShape static inspection', () {
+  group('V-T-RT-VL-005 ValueShapeGraph static inspection', () {
     test('inspects topology with zero listeners and zero transform calls', () {
       final a = _CountingSource(1);
       final b = BatchValueNotifier<int>(2, debugLabel: 'b');
@@ -44,7 +44,7 @@ void main() {
         debugLabel: 'root',
       );
 
-      final shape = ValueGraphShape.of(root);
+      final shape = ValueShapeGraph.of(root);
       expect(a.listenerAdds, 0);
       expect(b.hasListeners, isFalse);
       expect(mapCalls, 0);
@@ -70,12 +70,32 @@ void main() {
       expect(mermaid, contains('-->'));
 
       final jsonObject = shape.toJsonObject();
-      expect(jsonObject['format'], ValueGraphShape.format);
-      expect(jsonObject['version'], ValueGraphShape.version);
+      expect(jsonObject['format'], ValueShapeGraph.format);
+      expect(jsonObject['version'], ValueShapeGraph.version);
       expect(jsonObject['depth'], 2);
       expect(jsonObject['nodeCount'], 5);
       expect(jsonObject['hasDiamond'], isTrue);
       expect(jsonDecode(shape.toJson()), jsonObject);
+
+      final jsonNodes = (jsonObject['nodes']! as List)
+          .cast<Map<String, Object?>>();
+      expect(shape.nodes, hasLength(shape.nodeCount));
+      expect(shape.nodes.last, same(shape.root));
+      expect(
+        [for (final n in shape.nodes) (n.label, n.rank)],
+        [for (final n in jsonNodes) (n['label'], n['rank'])],
+      );
+      expect(() => shape.nodes.add(shape.root), throwsUnsupportedError);
+
+      final plain = ValueNotifier<int>(0);
+      final plainShape = ValueShapeGraph.of(plain);
+      expect(plainShape.nodes, hasLength(1));
+      expect(plainShape.nodes.single, same(plainShape.root));
+      expect(
+        () => plainShape.nodes.add(plainShape.root),
+        throwsUnsupportedError,
+      );
+      plain.dispose();
 
       a.dispose();
       b.dispose();
@@ -89,7 +109,7 @@ void main() {
         combiner: (int x, int y) => x + y,
       );
 
-      final shape = ValueGraphShape.of(joined);
+      final shape = ValueShapeGraph.of(joined);
       expect(shape.hasDiamond, isTrue);
       expect(shape.sources.length, 1);
       expect(shape.nodeCount, 4);
@@ -102,7 +122,7 @@ void main() {
         source2: b.map((int x) => x + 2),
         combiner: (int x, int y) => x + y,
       );
-      final roShape = ValueGraphShape.of(readOnlyFirst);
+      final roShape = ValueShapeGraph.of(readOnlyFirst);
       expect(roShape.hasDiamond, isTrue);
       expect(roShape.sources.length, 1);
       expect(roShape.nodeCount, 4);
@@ -124,12 +144,12 @@ void main() {
           combiner: (int x, int y) => x + y,
         );
 
-        expect(ValueGraphShape.of(chained).depth, 2);
-        expect(ValueGraphShape.of(chained).hasDiamond, isFalse);
-        expect(ValueGraphShape.of(fused).depth, 1);
-        expect(ValueGraphShape.of(a).depth, 0);
+        expect(ValueShapeGraph.of(chained).depth, 2);
+        expect(ValueShapeGraph.of(chained).hasDiamond, isFalse);
+        expect(ValueShapeGraph.of(fused).depth, 1);
+        expect(ValueShapeGraph.of(a).depth, 0);
         expect(
-          ValueGraphShape.of(const ConstantValueListenable<int>(1)).depth,
+          ValueShapeGraph.of(const ConstantValueListenable<int>(1)).depth,
           0,
         );
 
@@ -151,7 +171,7 @@ void main() {
         );
       }
 
-      final shape = ValueGraphShape.of(current);
+      final shape = ValueShapeGraph.of(current);
       expect(shape.depth, 140);
       expect(shape.nodeCount, 211);
       expect(shape.hasDiamond, isTrue);

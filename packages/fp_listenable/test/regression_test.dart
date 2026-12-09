@@ -354,7 +354,7 @@ void main() {
       tip.removeListener(noop);
       expect(root.hasListeners, isFalse);
 
-      final shape = ValueGraphShape.of(tip);
+      final shape = ValueShapeGraph.of(tip);
       expect(shape.nodeCount, 10001);
       expect(shape.depth, 10000);
       root.dispose();
@@ -365,13 +365,13 @@ void main() {
     test('a constant without debugLabel labels its type, not its value', () {
       final secret = ValueListenables.constant(_Secret());
       final mapped = secret.map((_Secret s) => 1);
-      final shape = ValueGraphShape.of(mapped);
+      final shape = ValueShapeGraph.of(mapped);
       expect(shape.root.inputs.single.label, 'constant<_Secret>');
     });
 
     test('an external notifier labels its own type, not the adapter', () {
       final vn = ValueNotifier<int>(1);
-      final shape = ValueGraphShape.of(vn.map((int x) => x + 1));
+      final shape = ValueShapeGraph.of(vn.map((int x) => x + 1));
       expect(shape.root.inputs.single.label, 'ValueNotifier<int>');
       expect(shape.toMermaid(), contains('ValueNotifier#lt;int#gt;'));
       expect(
@@ -385,14 +385,14 @@ void main() {
 
     test('an unlabelled readOnly view labels the type of its notifier', () {
       final n = BatchValueNotifier<int>(1);
-      final shape = ValueGraphShape.of(n.readOnly.map((int x) => x + 1));
+      final shape = ValueShapeGraph.of(n.readOnly.map((int x) => x + 1));
       expect(
         shape.root.inputs.single.label,
         'BatchValueNotifier<int>.readOnly',
       );
 
       final labelled = BatchValueNotifier<int>(1, debugLabel: 'counter');
-      final labelledShape = ValueGraphShape.of(
+      final labelledShape = ValueShapeGraph.of(
         labelled.readOnly.map((int x) => x + 1),
       );
       expect(labelledShape.root.inputs.single.label, 'counter');

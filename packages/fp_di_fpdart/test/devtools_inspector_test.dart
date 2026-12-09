@@ -480,7 +480,7 @@ void main() {
       });
       expect(answer['format'], 'fp_di.devtools');
       expect(answer['version'], 1);
-      final expected = ShapeGraph.of(
+      final expected = DiShapeGraph.of(
         fixture.session.components,
         label: 'session',
         ancestors: [

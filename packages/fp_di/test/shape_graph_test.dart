@@ -88,18 +88,16 @@ void main() {
 
     test('lists the members in declaration order with their reads and '
         'creates nothing', () {
-      final graph = ShapeGraph.of(module, ancestorModules: [boot]);
+      final graph = DiShapeGraph.of(module, ancestorModules: [boot]);
       final json = graph.toJsonObject();
       expect(created, isEmpty);
       expect(json['format'], 'fp_di.shape');
-      expect(json['version'], 1);
+      expect(json['version'], 2);
       expect(json['label'], 'app');
 
-      final members = (json['members']! as List).cast<Map<String, Object?>>();
+      final members = (json['nodes']! as List).cast<Map<String, Object?>>();
       expect(members, hasLength(16));
-      expect([
-        for (final m in members) m['index'],
-      ], List.generate(16, (i) => i));
+      expect([for (final m in members) m['id']], List.generate(16, (i) => i));
       expect(members[1]['label'], 'b');
       expect(members[1]['publishes'], 'DiKey<int>(b)');
       expect(members[1]['requires'], ['DiKey<int>(a)']);
@@ -116,20 +114,20 @@ void main() {
 
     test('each edge names the waiting member, the member it waits for, the '
         'key, and the kind', () {
-      final graph = ShapeGraph.of(module, ancestorModules: [boot]);
+      final graph = DiShapeGraph.of(module, ancestorModules: [boot]);
       final edges = {
         for (final edge in graph.edges)
           (edge.from, edge.to, '${edge.key}', edge.kind),
       };
       expect(edges, {
-        (1, 0, 'DiKey<int>(a)', ShapeEdgeKind.require),
-        (2, 1, 'DiKey<int>(b)', ShapeEdgeKind.require),
-        (4, 3, 'DiKey<int>(d)', ShapeEdgeKind.optional),
-        (7, 5, 'DiSetKey<int>(plugins)', ShapeEdgeKind.collection),
-        (7, 6, 'DiSetKey<int>(plugins)', ShapeEdgeKind.collection),
-        (9, 8, 'DiMapKey<int>(routes)', ShapeEdgeKind.optionalCollection),
-        (14, 15, 'DiKey<int>(y)', ShapeEdgeKind.optional),
-        (15, 14, 'DiKey<int>(x)', ShapeEdgeKind.optional),
+        (1, 0, 'DiKey<int>(a)', DiShapeEdgeKind.require),
+        (2, 1, 'DiKey<int>(b)', DiShapeEdgeKind.require),
+        (4, 3, 'DiKey<int>(d)', DiShapeEdgeKind.optional),
+        (7, 5, 'DiSetKey<int>(plugins)', DiShapeEdgeKind.collection),
+        (7, 6, 'DiSetKey<int>(plugins)', DiShapeEdgeKind.collection),
+        (9, 8, 'DiMapKey<int>(routes)', DiShapeEdgeKind.optionalCollection),
+        (14, 15, 'DiKey<int>(y)', DiShapeEdgeKind.optional),
+        (15, 14, 'DiKey<int>(x)', DiShapeEdgeKind.optional),
       });
       expect(
         graph.edges.where((edge) => edge.from == 10),
@@ -140,18 +138,18 @@ void main() {
 
     test('depths follow the waits and the longest chain is the three '
         'members', () {
-      final graph = ShapeGraph.of(module, ancestorModules: [boot]);
+      final graph = DiShapeGraph.of(module, ancestorModules: [boot]);
       expect(graph.depths.sublist(0, 10), [1, 2, 3, 1, 2, 1, 1, 2, 1, 2]);
       expect(graph.longestChain, [0, 1, 2]);
     });
 
     test('an ancestor key is undeclared only without the ancestor; a '
         'duplicate and an undeclared key are reported without an error', () {
-      final withBoot = ShapeGraph.of(module, ancestorModules: [boot]);
+      final withBoot = DiShapeGraph.of(module, ancestorModules: [boot]);
       expect(withBoot.undeclared.map((key) => '$key'), ['DiKey<int>(nowhere)']);
       expect(withBoot.duplicates.map((key) => '$key'), ['DiKey<int>(dup)']);
 
-      final alone = ShapeGraph.of(module);
+      final alone = DiShapeGraph.of(module);
       expect(alone.undeclared.map((key) => '$key'), [
         'DiKey<int>(config)',
         'DiKey<int>(nowhere)',
@@ -166,7 +164,7 @@ void main() {
     });
 
     test('two members that read each other form one cycle of one depth', () {
-      final graph = ShapeGraph.of(module, ancestorModules: [boot]);
+      final graph = DiShapeGraph.of(module, ancestorModules: [boot]);
       expect(graph.cycles, [
         [14, 15],
       ]);
@@ -177,7 +175,7 @@ void main() {
     });
 
     test('an empty module has no member, edge, or chain', () {
-      final graph = ShapeGraph.of(Module(components: const []));
+      final graph = DiShapeGraph.of(Module(components: const []));
       expect(graph.depths, isEmpty);
       expect(graph.edges, isEmpty);
       expect(graph.longestChain, isEmpty);
@@ -186,7 +184,7 @@ void main() {
 
     test('the Mermaid text has one node for each member and one line for '
         'each edge, and creates nothing', () {
-      final graph = ShapeGraph.of(module);
+      final graph = DiShapeGraph.of(module);
       expect(graph.toMermaid().split('\n'), [
         'flowchart BT',
         '  m0["a"]',
@@ -221,7 +219,7 @@ void main() {
 
     test('the Mermaid text with an ancestor has one subgraph for each scope '
         'and an arrow for the read that the ancestor answers', () {
-      final lines = ShapeGraph.of(
+      final lines = DiShapeGraph.of(
         module,
         ancestorModules: [boot],
       ).toMermaid().split('\n');
@@ -299,7 +297,7 @@ void main() {
           ),
         ],
       );
-      final graph = ShapeGraph.of(
+      final graph = DiShapeGraph.of(
         child,
         ancestorModules: [root, silent, parent],
       );
@@ -368,10 +366,10 @@ void main() {
         ],
       );
 
-      final alone = ShapeGraph.of(child);
+      final alone = DiShapeGraph.of(child);
       expect(
         [
-          for (final m in alone.toJsonObject()['members']! as List)
+          for (final m in alone.toJsonObject()['nodes']! as List)
             (m as Map)['origin'],
         ],
         ['auth', null, 'feed', 'auth'],
@@ -391,7 +389,7 @@ void main() {
       ]);
 
       expect(
-        ShapeGraph.of(child, ancestorModules: [root]).toMermaid().split('\n'),
+        DiShapeGraph.of(child, ancestorModules: [root]).toMermaid().split('\n'),
         [
           'flowchart BT',
           '  subgraph s0["scope 0"]',
@@ -432,7 +430,7 @@ void main() {
       // A node of an ancestor states every member of its origin: `unread`
       // counts in `s0r`, and no arrow reaches it.
       expect(
-        ShapeGraph.of(
+        DiShapeGraph.of(
           child,
           ancestorModules: [root],
         ).toMermaid(collapsed: true).split('\n'),
@@ -457,7 +455,7 @@ void main() {
 
       // A member with the label of its own module is in no subgraph.
       final labeled = Module(components: [value('one')], debugLabel: 'app');
-      expect(ShapeGraph.of(labeled).toMermaid().split('\n'), [
+      expect(DiShapeGraph.of(labeled).toMermaid().split('\n'), [
         'flowchart BT',
         '  m0["one"]',
       ]);
@@ -507,7 +505,7 @@ void main() {
         ],
         debugLabel: 'app',
       );
-      final graph = ShapeGraph.of(app);
+      final graph = DiShapeGraph.of(app);
       expect(graph.toJsonObject()['label'], 'app');
       expect(graph.edges, hasLength(8));
       expect(graph.toMermaid(collapsed: true).split('\n'), [
@@ -540,12 +538,14 @@ void main() {
       );
       // A module without origins collapses to one node, and an empty module
       // to none.
-      expect(ShapeGraph.of(module).toMermaid(collapsed: true).split('\n'), [
+      expect(DiShapeGraph.of(module).toMermaid(collapsed: true).split('\n'), [
         'flowchart BT',
         '  r["app<br/>16 members"]',
       ]);
       expect(
-        ShapeGraph.of(Module(components: const [])).toMermaid(collapsed: true),
+        DiShapeGraph.of(
+          Module(components: const []),
+        ).toMermaid(collapsed: true),
         'flowchart BT',
       );
       expect(created, isEmpty);
@@ -553,7 +553,7 @@ void main() {
 
     test('the Mermaid text keeps a label with markup characters in one '
         'quoted label', () {
-      final graph = ShapeGraph.of(
+      final graph = DiShapeGraph.of(
         Module(
           components: [
             Component<int>(

@@ -401,9 +401,9 @@ void main() {
 
       final sw = Stopwatch()..start();
       var totalNodes = 0;
-      late SignalGraphShape lastShape;
+      late SignalShapeGraph lastShape;
       for (var i = 0; i < 100; i++) {
-        lastShape = SignalGraphShape.of(cur);
+        lastShape = SignalShapeGraph.of(cur);
         totalNodes += lastShape.nodeCount;
       }
       sw.stop();
@@ -440,7 +440,7 @@ void main() {
       root.value = 2;
       final attached = tip.value;
       tip.removeListener(noop);
-      final shape = SignalGraphShape.of(tip);
+      final shape = SignalShapeGraph.of(tip);
       sw.stop();
 
       // ignore: avoid_print

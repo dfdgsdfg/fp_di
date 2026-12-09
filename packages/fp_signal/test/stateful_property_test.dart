@@ -764,7 +764,7 @@ final class _Harness {
         key: value.listenerCount,
     };
 
-    final shape = SignalGraphShape.of(_derivedNodes[d]);
+    final shape = SignalShapeGraph.of(_derivedNodes[d]);
     expect(_evalCounts, evalsBefore);
     for (final MapEntry(:key, :value) in extListenersBefore.entries) {
       expect(_externalSignals[key]!.listenerCount, value);
@@ -779,7 +779,7 @@ final class _Harness {
     expect(shape.depth, greaterThanOrEqualTo(1));
     expect(shape.nodeCount, greaterThanOrEqualTo(2));
     expect(shape.toMermaid(), startsWith('flowchart TD'));
-    expect(shape.toJsonObject()['format'], SignalGraphShape.format);
+    expect(shape.toJsonObject()['format'], SignalShapeGraph.format);
   }
 
   void close() {

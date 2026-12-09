@@ -3,11 +3,11 @@
   "version": 1,
   "shape": {
     "format": "fp_di.shape",
-    "version": 1,
+    "version": 2,
     "label": "session",
-    "members": [
+    "nodes": [
       {
-        "index": 0,
+        "id": 0,
         "label": "login",
         "origin": "session",
         "publishes": "DiKey<int>(token)",
@@ -21,7 +21,7 @@
         "depth": 1
       },
       {
-        "index": 1,
+        "id": 1,
         "label": "profile",
         "origin": "session",
         "publishes": "DiKey<String>(profile)",

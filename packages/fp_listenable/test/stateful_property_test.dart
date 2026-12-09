@@ -749,7 +749,7 @@ final class _Harness {
         key: value.listenerCount,
     };
 
-    final shape = ValueGraphShape.of(_derivedNodes[d]);
+    final shape = ValueShapeGraph.of(_derivedNodes[d]);
     expect(_evalCounts, evalsBefore);
     for (final MapEntry(:key, :value) in extListenersBefore.entries) {
       expect(_externalNotifiers[key]!.listenerCount, value);
@@ -766,7 +766,7 @@ final class _Harness {
     expect(shape.depth, greaterThanOrEqualTo(1));
     expect(shape.nodeCount, greaterThanOrEqualTo(2));
     expect(shape.toMermaid(), startsWith('flowchart TD'));
-    expect(shape.toJsonObject()['format'], ValueGraphShape.format);
+    expect(shape.toJsonObject()['format'], ValueShapeGraph.format);
   }
 
   void close() {

@@ -25,7 +25,7 @@ Flutter `ValueListenable<T>` **MUST** adapt the pure-Dart synchronous time-axis 
 - An extensible batch-participant contract (`BatchValueNotifiable<T>`) extending `BatchSignalNotifiable<T>` and delegating `ListenableBatch.run` / `ListenableBatch.schedule` to `SignalBatch` so pure-Dart signals and Flutter listenables share one coalescing batch coordinator.
 - Bidirectional zero-duplication bridges between `Signal<T>` and `ValueListenable<T>` (`asValueListenable()` and `asSignal()`) preserving identity, `readOnly` encapsulation, and shared-root diamond deduplication.
 - Inherited reference-counted attach/detach lifecycle, version-aware memoization, and topological diamond glitch-freedom from [Signal algebra](../core/requirements.md), plus transparent `asSignal()` adaptation of plain external Flutter `ValueListenable<T>` sources.
-- Static dependency-graph shape inspection (`ValueGraphShape`) over `SignalGraphShape` without activating listeners or unwrapping `readOnly` views.
+- Static dependency-graph shape inspection (`ValueShapeGraph`) over `SignalShapeGraph` without activating listeners or unwrapping `readOnly` views.
 - Declarative widget-injected view observation (`ValueListenableSelector` and `ValueListenableBuilder`) and property-tested algebraic law verification.
 - Adapter overhead and widget-selector rebuild scaling verification over [R-UC-RT-SG-006](../core/requirements.md#r-uc-rt-sg-006).
 

@@ -169,7 +169,7 @@ nodes:
       - packages/fp_listenable/lib/src/bridge.dart
   signal_graph_shape:
     kind: concept
-    term: Signal graph shape
+    term: Signal shape graph
     identifiers: [rank, diamond]
     definition: >-
       The static graph of one composed signal: each node with its rank and its inputs, read from the
@@ -179,22 +179,22 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/signal_graph_shape.dart
-        symbol: SignalGraphShape
+        path: packages/fp_signal/lib/src/signal_shape_graph.dart
+        symbol: SignalShapeGraph
       - type: file
-        path: packages/fp_signal/lib/src/signal_graph_shape.dart
-        symbol: SignalGraphNode
+        path: packages/fp_signal/lib/src/signal_shape_graph.dart
+        symbol: SignalShapeNode
       - type: file
-        path: packages/fp_listenable/lib/src/value_graph_shape.dart
-        symbol: ValueGraphShape
+        path: packages/fp_listenable/lib/src/value_shape_graph.dart
+        symbol: ValueShapeGraph
       - type: file
-        path: packages/fp_listenable/lib/src/value_graph_shape.dart
-        symbol: ValueGraphNode
+        path: packages/fp_listenable/lib/src/value_shape_graph.dart
+        symbol: ValueShapeNode
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
-      - packages/fp_signal/lib/src/signal_graph_shape.dart
-      - packages/fp_listenable/lib/src/value_graph_shape.dart
+      - packages/fp_signal/lib/src/signal_shape_graph.dart
+      - packages/fp_listenable/lib/src/value_shape_graph.dart
   listenable_bridge:
     kind: concept
     term: Bridge

@@ -25,7 +25,7 @@ final class _Level {
   final List<Component<Object?>> components;
   final List<String?> origins;
 
-  ShapeGraph graph({List<_Level> ancestors = const []}) => ShapeGraph.of(
+  DiShapeGraph graph({List<_Level> ancestors = const []}) => DiShapeGraph.of(
     components,
     label: label,
     origins: origins,
@@ -129,14 +129,12 @@ void main() {
       final json = graph.toJsonObject();
       expect(created, isEmpty);
       expect(json['format'], 'fp_di.shape');
-      expect(json['version'], 1);
+      expect(json['version'], 2);
       expect(json['label'], 'app');
 
-      final members = (json['members']! as List).cast<Map<String, Object?>>();
+      final members = (json['nodes']! as List).cast<Map<String, Object?>>();
       expect(members, hasLength(16));
-      expect([
-        for (final m in members) m['index'],
-      ], List.generate(16, (i) => i));
+      expect([for (final m in members) m['id']], List.generate(16, (i) => i));
       expect(members[1]['label'], 'b');
       expect(members[1]['publishes'], 'DiKey<int>(b)');
       expect(members[1]['requires'], ['DiKey<int>(a)']);
@@ -161,14 +159,14 @@ void main() {
           (edge.from, edge.to, '${edge.key}', edge.kind),
       };
       expect(edges, {
-        (1, 0, 'DiKey<int>(a)', ShapeEdgeKind.require),
-        (2, 1, 'DiKey<int>(b)', ShapeEdgeKind.require),
-        (4, 3, 'DiKey<int>(d)', ShapeEdgeKind.optional),
-        (7, 5, 'DiSetKey<int>(plugins)', ShapeEdgeKind.collection),
-        (7, 6, 'DiSetKey<int>(plugins)', ShapeEdgeKind.collection),
-        (9, 8, 'DiMapKey<int>(routes)', ShapeEdgeKind.optionalCollection),
-        (14, 15, 'DiKey<int>(y)', ShapeEdgeKind.optional),
-        (15, 14, 'DiKey<int>(x)', ShapeEdgeKind.optional),
+        (1, 0, 'DiKey<int>(a)', DiShapeEdgeKind.require),
+        (2, 1, 'DiKey<int>(b)', DiShapeEdgeKind.require),
+        (4, 3, 'DiKey<int>(d)', DiShapeEdgeKind.optional),
+        (7, 5, 'DiSetKey<int>(plugins)', DiShapeEdgeKind.collection),
+        (7, 6, 'DiSetKey<int>(plugins)', DiShapeEdgeKind.collection),
+        (9, 8, 'DiMapKey<int>(routes)', DiShapeEdgeKind.optionalCollection),
+        (14, 15, 'DiKey<int>(y)', DiShapeEdgeKind.optional),
+        (15, 14, 'DiKey<int>(x)', DiShapeEdgeKind.optional),
       });
       expect(
         graph.edges.where((edge) => edge.from == 10),
@@ -406,7 +404,7 @@ void main() {
       final alone = (child).graph();
       expect(
         [
-          for (final m in alone.toJsonObject()['members']! as List)
+          for (final m in alone.toJsonObject()['nodes']! as List)
             (m as Map)['origin'],
         ],
         ['auth', null, 'feed', 'auth'],
@@ -615,7 +613,7 @@ void main() {
           dependency: Dependency.requireSet(key: _plugins).map((s) => s.length),
         ),
       ];
-      final graph = ShapeGraph.of(components);
+      final graph = DiShapeGraph.of(components);
       expect(graph.publishes, components.publishes);
       expect(graph.requires, components.requires);
       expect(graph.reads, components.reads);
@@ -624,7 +622,7 @@ void main() {
     });
 
     test('an effect and a contribution publish no key in the JSON', () {
-      final json = ShapeGraph.of([
+      final json = DiShapeGraph.of([
         Component<int>.effect(
           debugLabel: 'hook',
           dependency: Dependency<int>(create: () => 1),
@@ -635,7 +633,7 @@ void main() {
           dependency: Dependency<int>(create: () => 1),
         ),
       ]).toJsonObject();
-      final members = (json['members']! as List).cast<Map<String, Object?>>();
+      final members = (json['nodes']! as List).cast<Map<String, Object?>>();
       expect(members[0]['publishes'], isNull);
       expect(members[0]['contributesTo'], isNull);
       expect(members[1]['publishes'], isNull);
@@ -644,12 +642,12 @@ void main() {
     });
 
     test('the JSON has the key order of fp_di', () {
-      final json = ShapeGraph.of(const []).toJsonObject();
+      final json = DiShapeGraph.of(const []).toJsonObject();
       expect(json.keys, [
         'format',
         'version',
         'label',
-        'members',
+        'nodes',
         'edges',
         'publishes',
         'requires',
@@ -666,10 +664,10 @@ void main() {
     test('the origins have one entry for each component', () {
       final source = [Component<int>.value(value: 1, key: _k('a'))];
       expect(
-        () => ShapeGraph.of(source, origins: ['one', 'two']),
+        () => DiShapeGraph.of(source, origins: ['one', 'two']),
         throwsArgumentError,
       );
-      final graph = ShapeGraph.of(source, label: 'core');
+      final graph = DiShapeGraph.of(source, label: 'core');
       source.add(Component<int>.value(value: 2, key: _k('b')));
       expect(graph.components, hasLength(1), reason: 'the graph keeps a copy');
       expect(graph.label, 'core');
@@ -688,7 +686,7 @@ void main() {
       );
       final components = [for (var i = 0; i < count; i++) node(i)];
       final watch = Stopwatch()..start();
-      final graph = ShapeGraph.of(components);
+      final graph = DiShapeGraph.of(components);
       graph.toJsonObject();
       graph.toMermaid();
       watch.stop();

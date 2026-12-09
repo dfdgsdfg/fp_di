@@ -97,7 +97,7 @@ remain in the signal core and listenable topics.
     chaining extensions; type-first constructors (`MapSignal`,
     `CombiningSignal2..8`, `MutableSignal`, `BatchValueNotifier`,
     `ValueListenableSelector`) **MUST** use named configuration arguments.
-    Static DAG inspection (`SignalGraphShape`, `ValueGraphShape`) **MUST** live
+    Static DAG inspection (`SignalShapeGraph`, `ValueShapeGraph`) **MUST** live
     in `tooling.dart` and inspect declarations without activating upstream
     listeners or evaluating transforms.
   - Alternative flows: none.
@@ -120,6 +120,6 @@ remain in the signal core and listenable topics.
 - <a id="v-t-ar-sg-002"></a>**V-T-AR-SG-002** `[test]` Given the Flutter adapter
   suite in `packages/fp_listenable/test`, when executed against `fp_signal`
   `base` types and shared `SignalBatch` coordination, then all listenable,
-  bridge, selector, and `ValueGraphShape` tests pass without scheduler
+  bridge, selector, and `ValueShapeGraph` tests pass without scheduler
   duplication. Covers: R-US-AR-SG-002, R-US-AR-SG-003, R-UC-AR-SG-002,
   R-UC-AR-SG-003.

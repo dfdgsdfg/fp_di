@@ -1,5 +1,5 @@
 // The cost of the derived shape of a dependency and of a component. This file
-// tests the shape of a `Dependency` and of a `Component`. The `ShapeGraph`
+// tests the shape of a `Dependency` and of a `Component`. The `DiShapeGraph`
 // tooling of fp_di has its own tests.
 import 'package:fp_di_fpdart/fp_di_fpdart.dart';
 import 'package:fpdart/fpdart.dart';

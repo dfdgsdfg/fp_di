@@ -352,6 +352,9 @@ nodes:
         path: specs/di/lifecycle/spec.md
       - type: file
         path: packages/fp_di/lib/src/model/component.dart
+      - type: file
+        path: packages/fp_di/lib/src/model/shape_graph.dart
+        symbol: DiShapeGraph
     evidence:
       - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart

@@ -479,7 +479,7 @@ final class _RuntimeInspector {
         for (var s = scope.parent; s != null; s = s.parent) {
           ancestors.add(s.declared);
         }
-        final graph = ShapeGraph.of(
+        final graph = DiShapeGraph.of(
           scope.declared,
           ancestorModules: ancestors.reversed.toList(),
         );

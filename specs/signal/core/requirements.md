@@ -27,7 +27,7 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
 - Version-aware memoization across attached and detached reads, including multi-hop detached validation and non-poisoning reads inside active batches.
 - Topological push-pull propagation with diamond glitch-freedom, mid-flush on-demand pulls, re-entrant next-wave promotion, bounded wave protection, and exception-safe flush recovery.
 - Transparent adaptation and instance-identity deduplication of plain external `Signal<T>` implementations.
-- Static dependency-graph shape inspection (`SignalGraphShape`) without activating listeners or evaluating transforms.
+- Static dependency-graph shape inspection (`SignalShapeGraph`) without activating listeners or evaluating transforms.
 - Bounded asymptotic scaling for listener fan-out, topological propagation, detached validation, and static graph inspection, backed by cost-bound tests in `test/cost_test.dart`.
 - Property-tested algebraic laws, stateful model-based property verification, and TLA+ formal model verification of the scheduler.
 
@@ -117,13 +117,13 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
 
 - <a id="r-uc-rt-sg-006"></a>**R-UC-RT-SG-006** — Bound propagation, fan-out, detached-read, and shape-inspection cost
   - Actor: runtime or static graph tool
-  - Trigger: propagating updates across deep chains, multi-layer diamonds, dense ranks, or wide fan-outs; reading detached diamond graphs; or running `SignalGraphShape.of`
+  - Trigger: propagating updates across deep chains, multi-layer diamonds, dense ranks, or wide fan-outs; reading detached diamond graphs; or running `SignalShapeGraph.of`
   - Main flow:
     - Listener registration and removal **SHOULD** cost constant time, and notifying `L` attached listeners **MUST** cost time linear in `L` (`O(L)`), avoiding quadratic membership scans on fan-out.
     - Flushing a wave across `V` active dirty nodes, `E` edges, and `R` dirty ranks **MUST** evaluate each active node at most once in ascending rank order (`O(V + E + R log R)` via min-heap rank scheduling), avoiding exponential diamond recursion or quadratic rank scans.
     - Mid-flush on-demand pulls and detached multi-hop validation across diamond graphs **MUST** deduplicate node visits per traversal epoch so each reachable node is checked at most once (`O(V + E)`).
     - A detached read inside a batch **MUST** compute each reachable detached node at most once for each outermost read, so a detached diamond of `D` layers costs `O(D)` evaluations instead of `O(2^D)`.
-    - Static shape inspection (`SignalGraphShape.of`) **MUST** memoize visited nodes so shared diamond DAGs run in `O(V + E)` time.
+    - Static shape inspection (`SignalShapeGraph.of`) **MUST** memoize visited nodes so shared diamond DAGs run in `O(V + E)` time.
     - Detached reads, batch reads, attach, detach, mid-flush pulls, and shape inspection **MUST NOT** overflow the call stack on a chain of 10,000 hops.
   - Alternative flows:
     - A node with one active listener **MAY** store that listener inline with zero collection allocation and promote lazily on a second listener.

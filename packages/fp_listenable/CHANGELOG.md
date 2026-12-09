@@ -12,7 +12,10 @@
 - The `asSignal()` adapters of one `ValueListenable` implement `SignalBridge`
   and share one scheduler node, so a diamond over `Signal<Object?>` and
   `Signal<int>` views of one `ValueNotifier` notifies once for each write.
-- `ValueGraphShape` labels an external listenable with its own type (for
+- Breaking: `ValueGraphShape` and `ValueGraphNode` in
+  `package:fp_listenable/tooling.dart` are renamed to `ValueShapeGraph` and
+  `ValueShapeNode`. Added `ValueShapeGraph.nodes`.
+- `ValueShapeGraph` labels an external listenable with its own type (for
   example `ValueNotifier<int>`) and an unlabelled `readOnly` view
   `BatchValueNotifier<int>.readOnly`.
 - `fp_listenable` exports `SignalBridge`.

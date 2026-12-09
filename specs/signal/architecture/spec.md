@@ -23,12 +23,12 @@ Separating `fp_signal` from `fp_listenable` preserves a clean platform boundary:
 
 - `fp_signal` owns the synchronous `Signal<T>` protocol, `MutableSignal<T>`,
   `SignalBatch`, `base` derived combinators, the push-pull DAG scheduler, and
-  `SignalGraphShape`. Keeping Flutter out of `fp_signal` allows pure-Dart domain
+  `SignalShapeGraph`. Keeping Flutter out of `fp_signal` allows pure-Dart domain
   packages, CLI tools, and Dart VM tests to compose synchronous signals directly.
 - `fp_listenable` owns Flutter adaptation: `SignalValueListenable<T>`,
   `*ValueListenable` subclasses, `BatchValueNotifier<T>`, `ListenableBatch`,
   bidirectional `asValueListenable()` / `asSignal()` bridges,
-  `ValueGraphShape`, and `ValueListenableSelector`.
+  `ValueShapeGraph`, and `ValueListenableSelector`.
 - `fp_di` and `fp_di_flutter` depend on neither signal package; hosts compose
   them together at the application composition root when desired.
 
@@ -45,11 +45,11 @@ flowchart LR
   end
   subgraph Adapter["packages/fp_listenable (Flutter adapter)"]
     VL["*ValueListenable / BatchValueNotifier / ValueListenableSelector"]
-    VLTool["tooling.dart (ValueGraphShape)"]
+    VLTool["tooling.dart (ValueShapeGraph)"]
   end
   subgraph Core["packages/fp_signal (Dart SDK only)"]
     Sig["Signal<T> / MutableSignal / SignalBatch / base *Signal"]
-    SigTool["tooling.dart (SignalGraphShape)"]
+    SigTool["tooling.dart (SignalShapeGraph)"]
   end
   DartSDK["Dart SDK / VM"]
   FlutterSDK["Flutter SDK"]
@@ -64,8 +64,8 @@ flowchart LR
 
 | Boundary | Owns | Public entry |
 |---|---|---|
-| `fp_signal` | `Signal<T>`, `MutableSignal<T>`, `SignalBatch`, `BatchSignalNotifiable<T>`, `SignalBridge<T>`, `base` combinators, push-pull scheduler, and `SignalGraphShape` | [fp_signal.dart](../../../packages/fp_signal/lib/fp_signal.dart), [tooling.dart](../../../packages/fp_signal/lib/tooling.dart) |
-| `fp_listenable` | `*ValueListenable` subclasses, `BatchValueNotifier<T>`, `BatchValueNotifiable<T>`, `ListenableBatch`, `asValueListenable` / `asSignal` bridges, `ValueGraphShape`, and `ValueListenableSelector` | [fp_listenable.dart](../../../packages/fp_listenable/lib/fp_listenable.dart), [tooling.dart](../../../packages/fp_listenable/lib/tooling.dart) |
+| `fp_signal` | `Signal<T>`, `MutableSignal<T>`, `SignalBatch`, `BatchSignalNotifiable<T>`, `SignalBridge<T>`, `base` combinators, push-pull scheduler, and `SignalShapeGraph` | [fp_signal.dart](../../../packages/fp_signal/lib/fp_signal.dart), [tooling.dart](../../../packages/fp_signal/lib/tooling.dart) |
+| `fp_listenable` | `*ValueListenable` subclasses, `BatchValueNotifier<T>`, `BatchValueNotifiable<T>`, `ListenableBatch`, `asValueListenable` / `asSignal` bridges, `ValueShapeGraph`, and `ValueListenableSelector` | [fp_listenable.dart](../../../packages/fp_listenable/lib/fp_listenable.dart), [tooling.dart](../../../packages/fp_listenable/lib/tooling.dart) |
 
 ## Public API & Engine Inheritance
 
@@ -91,8 +91,8 @@ flowchart LR
 | Topic | Canonical responsibility |
 |---|---|
 | This topic | Package split, dependency direction, engine inheritance, API conventions, and tooling boundaries (`AR-SG`) |
-| [Signal core](../core/spec.md) | `Signal<T>` semantics, push-pull scheduler, `SignalBatch`, memoization, ref-counting, `SignalGraphShape`, and cost bounds (`RT-SG`) |
-| [ValueListenable adapter](../listenable/spec.md) | `*ValueListenable` types, `BatchValueNotifier`, `ListenableBatch`, bridges, `ValueGraphShape`, and `ValueListenableSelector` (`RT-VL`) |
+| [Signal core](../core/spec.md) | `Signal<T>` semantics, push-pull scheduler, `SignalBatch`, memoization, ref-counting, `SignalShapeGraph`, and cost bounds (`RT-SG`) |
+| [ValueListenable adapter](../listenable/spec.md) | `*ValueListenable` types, `BatchValueNotifier`, `ListenableBatch`, bridges, `ValueShapeGraph`, and `ValueListenableSelector` (`RT-VL`) |
 | [Formal verification](../../verification/formal/spec.md) | TLA+ model `Listenable.tla` and TLC evidence rules |
 | [Automated tests](../../verification/test/spec.md) | Workspace test, property-based law, and evidence policy |
 

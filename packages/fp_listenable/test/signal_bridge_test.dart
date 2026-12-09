@@ -103,8 +103,8 @@ void main() {
         expect(evals, 2);
         expect(seen, <int>[41 + 22]);
 
-        // ValueGraphShape preserves readOnly encapsulation and finds diamond.
-        final shape = ValueGraphShape.of(join);
+        // ValueShapeGraph preserves readOnly encapsulation and finds diamond.
+        final shape = ValueShapeGraph.of(join);
         expect(shape.hasDiamond, isTrue);
         expect(shape.sources.length, 1);
         expect(shape.sources.single is MutableSignal<Object?>, isFalse);
@@ -126,7 +126,7 @@ void main() {
       expect(bridgedReadOnly is BatchValueNotifiable<Object?>, isFalse);
       expect(bridgedReadOnly is ValueNotifier<Object?>, isFalse);
 
-      final shape = ValueGraphShape.of(bridgedReadOnly.map((int x) => x + 1));
+      final shape = ValueShapeGraph.of(bridgedReadOnly.map((int x) => x + 1));
       expect(identical(shape.sources.single, bridgedReadOnly), isTrue);
       expect(shape.sources.single is MutableSignal<Object?>, isFalse);
 
@@ -228,13 +228,13 @@ void main() {
       final right = asInt.map((int x) => x + 1);
       final diamond = (left, right).zip.mapN((int a, int b) => a + b);
 
-      final shape = ValueGraphShape.of(diamond.asValueListenable());
+      final shape = ValueShapeGraph.of(diamond.asValueListenable());
       expect(shape.hasDiamond, isTrue);
       expect(shape.sources, hasLength(1));
       expect(identical(shape.sources.single, vn), isTrue);
       // The source, two maps, the zip, and the mapN.
       expect(shape.nodeCount, 5);
-      final signalShape = SignalGraphShape.of(diamond);
+      final signalShape = SignalShapeGraph.of(diamond);
       expect(signalShape.hasDiamond, isTrue);
       expect(signalShape.sources, hasLength(1));
       expect(signalShape.nodeCount, 5);
@@ -263,7 +263,7 @@ void main() {
       expect(identical(objView.asValueListenable(), asInt), isTrue);
       expect(identical(sig.asValueListenable(), asInt), isTrue);
 
-      ValueGraphShape.of(sig.asValueListenable());
+      ValueShapeGraph.of(sig.asValueListenable());
       expect(identical(sig.asValueListenable(), asInt), isTrue);
       sig.dispose();
     });

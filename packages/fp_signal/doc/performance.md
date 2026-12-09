@@ -29,7 +29,7 @@ dart run agents/scripts/test_core.dart packages/fp_signal/test/cost_test.dart --
 | `batch.coalesce_noop_1000` | 1,000 coalesced no-op batches | 0.365 | 0.348–0.449 |
 | `read.attached_1000000` | 1,000,000 cached attached `.value` reads | 3.150 | 2.559–3.203 |
 | `read.detached_10hop_100000` | 100,000 cached detached 10-hop reads | 10.796 | 9.820–11.033 |
-| `shape.diamond_100_layers` | 100 `SignalGraphShape.of` inspections (301 nodes) | 20.553 | 20.318–21.093 |
+| `shape.diamond_100_layers` | 100 `SignalShapeGraph.of` inspections (301 nodes) | 20.553 | 20.318–21.093 |
 
 ### Flutter Adapter & Widget Cost Fixtures (`fp_listenable`)
 

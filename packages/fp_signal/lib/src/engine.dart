@@ -7,4 +7,4 @@ part 'derived_node.dart';
 part 'extensions.dart';
 part 'mutable_signal.dart';
 part 'signal.dart';
-part 'signal_graph_shape.dart';
+part 'signal_shape_graph.dart';
