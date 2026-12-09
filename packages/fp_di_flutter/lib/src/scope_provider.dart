@@ -287,7 +287,8 @@ class _ScopeProviderState extends State<ScopeProvider> implements WatchedKeys {
   }
 
   @override
-  Set<DiKey<Object?>> get debugWatchedKeys => Set.of(_watched.keys);
+  Set<DiKey<Object?>> get debugWatchedKeys =>
+      Set<DiKey<Object?>>.unmodifiable(_watched.keys);
 
   NodeState? _read(DiKey<Object?> key) {
     if (!_answers(_subscribed)) return null;

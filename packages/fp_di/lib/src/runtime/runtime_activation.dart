@@ -124,7 +124,7 @@ final class _RuntimeActivation implements DiContext {
       final value = _readContribution(contribution, key, strict: strict);
       if (value != null) result.add(value.$1 as T);
     }
-    return result;
+    return Set<T>.unmodifiable(result);
   }
 
   @override
@@ -141,7 +141,7 @@ final class _RuntimeActivation implements DiContext {
       final value = _readContribution(contribution, key, strict: strict);
       if (value != null) result[contribution.name!] = value.$1 as T;
     }
-    return result;
+    return Map<String, T>.unmodifiable(result);
   }
 
   /// Whether [key] is in [declared], a key set of the shape of the node. The

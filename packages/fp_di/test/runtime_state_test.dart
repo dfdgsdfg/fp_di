@@ -777,6 +777,8 @@ void main() {
       expect(created, hasLength(1));
       expect(created.single.$1, isNull);
       expect(created.single.$2!.phase, NodePhase.active);
+      expect(created.clear, throwsUnsupportedError);
+      expect(root.state.changedSince(root.state).clear, throwsUnsupportedError);
 
       final full = root.state;
       await child.dispose();
@@ -784,6 +786,7 @@ void main() {
       expect(left, hasLength(1));
       expect(left.single.$1!.phase, NodePhase.active);
       expect(left.single.$2, isNull);
+      expect(left.clear, throwsUnsupportedError);
     });
   });
 

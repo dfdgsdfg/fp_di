@@ -83,23 +83,26 @@ final class Dependency<A> {
   /// Reads every contribution to the set [key], in declaration order,
   /// ancestors first. The component waits while one contribution does not
   /// resolve, and activates again when the contributions change. Equal values
-  /// are one element. A set without contributions is empty.
+  /// are one element. A set without contributions is empty. The returned set is
+  /// unmodifiable.
   static Dependency<Set<T>> requireSet<T>({required DiSetKey<T> key}) =>
       Dependency<Set<T>>._(_ReadSetStep<T>(key, strict: true));
 
   /// Reads the active contributions to the set [key] and never waits. The
   /// component activates again when a contributor activates or deactivates.
+  /// The returned set is unmodifiable.
   static Dependency<Set<T>> maybeSet<T>({required DiSetKey<T> key}) =>
       Dependency<Set<T>>._(_ReadSetStep<T>(key, strict: false));
 
   /// Reads the entry of every id of the map [key]. Each id selects the
   /// nearest active entry, as `Dependency.require` of `key.entryKey(id)` does.
-  /// The component waits while one id does not resolve.
+  /// The component waits while one id does not resolve. The returned map is
+  /// unmodifiable.
   static Dependency<Map<String, T>> requireMap<T>({required DiMapKey<T> key}) =>
       Dependency<Map<String, T>>._(_ReadMapStep<T>(key, strict: true));
 
   /// Reads the entries of the ids of the map [key] that resolve, and never
-  /// waits.
+  /// waits. The returned map is unmodifiable.
   static Dependency<Map<String, T>> maybeMap<T>({required DiMapKey<T> key}) =>
       Dependency<Map<String, T>>._(_ReadMapStep<T>(key, strict: false));
 
@@ -1145,11 +1148,11 @@ final class _SnapshotContext implements DiContext {
 
   @override
   Set<T> readSet<T>(DiSetKey<T> key, {required bool strict}) =>
-      Set<T>.of((_values[key]! as Set<Object?>).cast<T>());
+      Set<T>.unmodifiable((_values[key]! as Set<Object?>).cast<T>());
 
   @override
   Map<String, T> readMap<T>(DiMapKey<T> key, {required bool strict}) =>
-      Map<String, T>.of(
+      Map<String, T>.unmodifiable(
         (_values[key]! as Map<String, Object?>).cast<String, T>(),
       );
 

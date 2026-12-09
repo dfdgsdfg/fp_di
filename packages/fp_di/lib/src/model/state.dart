@@ -171,7 +171,8 @@ final class ScopeState {
   /// Each pair holds the earlier and the later state of one node. A created
   /// node has no earlier state. A node that this value does not hold, after
   /// a failed `initialize` or the disposal of its scope, has no later state.
-  /// The pairs of this value come first, in the order of the tree.
+  /// The pairs of this value come first, in the order of the tree. The
+  /// returned list is unmodifiable.
   List<(NodeState?, NodeState?)> changedSince(ScopeState earlier) {
     if (identical(this, earlier)) return const [];
     // A scope object that both trees hold did not change, so neither walk
@@ -207,12 +208,15 @@ final class ScopeState {
     }
 
     walkEarlier(earlier);
-    return [
+    final pairs = <(NodeState?, NodeState?)>[
       for (final node in later.values)
         if (before[node.id] != node) (before[node.id], node),
       for (final node in before.values)
         if (!later.containsKey(node.id)) (node, null),
     ];
+    return pairs.isEmpty
+        ? const []
+        : List<(NodeState?, NodeState?)>.unmodifiable(pairs);
   }
 
   @override

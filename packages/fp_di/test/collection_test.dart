@@ -953,5 +953,66 @@ void main() {
       expect(_read(child, 'map'), ['home=h0'], reason: 'the parent entry');
       await parent.dispose();
     });
+
+    test('requireSet, maybeSet, requireMap, and maybeMap return unmodifiable '
+        'collections', () async {
+      const reqSetKey = DiKey<Set<AppScope>>(name: 'reqSet');
+      const optSetKey = DiKey<Set<AppScope>>(name: 'optSet');
+      const reqMapKey = DiKey<Map<String, AppScope>>(name: 'reqMap');
+      const optMapKey = DiKey<Map<String, AppScope>>(name: 'optMap');
+      const lazySetKey = DiKey<Lazy<Set<AppScope>>>(name: 'lazySet');
+      const lazyMapKey = DiKey<Lazy<Map<String, AppScope>>>(name: 'lazyMap');
+
+      final scope = await Scope(
+        module: Module(
+          components: [
+            _contributor('a', []),
+            _entry('home', 'pHome', []),
+            Component<Set<AppScope>>(
+              key: reqSetKey,
+              dependency: Dependency.requireSet(key: features),
+            ),
+            Component<Set<AppScope>>(
+              key: optSetKey,
+              dependency: Dependency.maybeSet(key: features),
+            ),
+            Component<Map<String, AppScope>>(
+              key: reqMapKey,
+              dependency: Dependency.requireMap(key: routes),
+            ),
+            Component<Map<String, AppScope>>(
+              key: optMapKey,
+              dependency: Dependency.maybeMap(key: routes),
+            ),
+            Component<Lazy<Set<AppScope>>>(
+              key: lazySetKey,
+              dependency: Dependency.requireSet(key: features).lazy(),
+            ),
+            Component<Lazy<Map<String, AppScope>>>(
+              key: lazyMapKey,
+              dependency: Dependency.maybeMap(key: routes).lazy(),
+            ),
+          ],
+        ),
+      ).initialize();
+
+      final reqSet = scope.get(key: reqSetKey);
+      final optSet = scope.get(key: optSetKey);
+      final reqMap = scope.get(key: reqMapKey);
+      final optMap = scope.get(key: optMapKey);
+      final lazySet = await scope.get(key: lazySetKey).force();
+      final lazyMap = await scope.get(key: lazyMapKey).force();
+
+      for (final set in [reqSet, optSet, lazySet]) {
+        expect(() => set.add(Feature('x')), throwsUnsupportedError);
+        expect(set.clear, throwsUnsupportedError);
+      }
+      for (final map in [reqMap, optMap, lazyMap]) {
+        expect(() => map['x'] = Feature('x'), throwsUnsupportedError);
+        expect(map.clear, throwsUnsupportedError);
+      }
+
+      await scope.dispose();
+    });
   });
 }

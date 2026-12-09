@@ -22,6 +22,8 @@
   minified `Future` under dart2js.
 - Breaking: a key without a name of `RegExp` or `RegExp?` is now rejected,
   like a key of the other core value types.
+- `ScopeState.changedSince` and collection reads (`Dependency.requireSet`,
+  `maybeSet`, `requireMap`, `maybeMap`) now return unmodifiable collections.
 - Internal: the runtime keeps a failure as a cause value until the public
   error is made. The public exceptions and their fields do not change.
 

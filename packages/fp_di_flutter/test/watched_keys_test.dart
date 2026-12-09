@@ -67,6 +67,7 @@ void main() {
       ]),
     );
     expect(_watched(tester), {_a, _b, _c, _d});
+    expect(() => _watched(tester).add(_a), throwsUnsupportedError);
 
     await tester.pumpWidget(
       _host(scope, [_watchDi(_a), _watchMaybeDiNode(_c)]),

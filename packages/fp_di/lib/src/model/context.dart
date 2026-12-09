@@ -20,12 +20,12 @@ abstract interface class DiContext {
   /// scope already has a publisher of [key].
   T publish<T>(T value, {required DiKey<T> key});
 
-  /// The values of the members of [key]. With [strict], every member must
-  /// resolve; otherwise only the active members are read.
+  /// The values of the members of [key] in an unmodifiable set. With [strict],
+  /// every member must resolve; otherwise only the active members are read.
   Set<T> readSet<T>(DiSetKey<T> key, {required bool strict});
 
-  /// The selected entries of [key]. With [strict], every id must resolve;
-  /// otherwise only the resolved ids are read.
+  /// The selected entries of [key] in an unmodifiable map. With [strict], every
+  /// id must resolve; otherwise only the resolved ids are read.
   Map<String, T> readMap<T>(DiMapKey<T> key, {required bool strict});
 
   /// Publishes [value] as the contribution of the running component to its
