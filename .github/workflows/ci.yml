@@ -123,6 +123,14 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Temporal examples
+        run: |
+          for example in packages/temporal_prop/example/*.dart; do
+            echo "::group::$example"
+            dart run --enable-asserts "$example"
+            echo "::endgroup::"
+          done
+
       - name: Specs
         run: dart run agents/scripts/validate_specs.dart --final
 
@@ -144,6 +152,11 @@ jobs:
 
       - name: Publication dry run of fp_signal
         working-directory: packages/fp_signal
+        run: dart pub publish --dry-run
+
+      # temporal_prop_flutter has no dry run until temporal_prop is published on pub.dev.
+      - name: Publication dry run of temporal_prop
+        working-directory: packages/temporal_prop
         run: dart pub publish --dry-run
 
       - name: Benchmarks on manual dispatch

@@ -2,4 +2,7 @@
 
 ## 0.1.0
 
-- Initial import into `fp_di_workspace` as `temporal_prop_flutter`.
+- Initial public release of `temporal_prop_flutter`.
+- Added `TemporalWidgetObserver` and `TemporalWidgetScope` bridging Flutter build/render phases, `AppLifecycleState`, and route visibility into `TemporalMonitor` inside debug `assert(...)` blocks.
+- Added `TemporalAsyncZone` for `FakeAsync`-compatible active timer and pending microtask tracking.
+- Added `widget_test` matchers (`temporal_prop_flutter.dart`) and pure-Dart Flutter lifecycle models (`package:temporal_prop_flutter/models.dart`).

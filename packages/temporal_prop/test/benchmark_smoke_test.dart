@@ -9,7 +9,14 @@ void main() {
   test(
     'benchmark --quick --json emits positive metrics for all suites',
     () async {
-      final root = _findWorkspaceRoot();
+      final root = _tryFindWorkspaceRoot();
+      if (root == null) {
+        markTestSkipped(
+          'Workspace benchmark/temporal_benchmark.dart is absent outside '
+          'the workspace.',
+        );
+        return;
+      }
       final result = await Process.run(Platform.resolvedExecutable, [
         '--enable-asserts',
         '--packages=${root.path}/.dart_tool/package_config.json',
@@ -75,7 +82,7 @@ void main() {
   );
 }
 
-Directory _findWorkspaceRoot() {
+Directory? _tryFindWorkspaceRoot() {
   var dir = Directory.current.absolute;
   while (true) {
     if (File('${dir.path}/.dart_tool/package_config.json').existsSync() &&
@@ -84,7 +91,7 @@ Directory _findWorkspaceRoot() {
     }
     final parent = dir.parent;
     if (parent.path == dir.path) {
-      throw StateError('Could not locate the workspace root');
+      return null;
     }
     dir = parent;
   }

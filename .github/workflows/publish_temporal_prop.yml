@@ -1,0 +1,65 @@
+name: Publish temporal_prop
+
+# pub.dev publishes only from a push of a tag that matches the tag pattern of
+# the package (admin page of temporal_prop): temporal_prop/v{{version}}.
+on:
+  push:
+    tags:
+      - 'temporal_prop/v[0-9]+.[0-9]+.[0-9]+*'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish temporal_prop to pub.dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # pub.dev requires this environment; its protection rules hold the run
+    # until a reviewer approves it.
+    environment: pub.dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the pinned Flutter version
+        id: flutter
+        run: echo "version=$(sed -n 's/^flutter = "\(.*\)"/\1/p' .mise.toml)" >> "$GITHUB_OUTPUT"
+
+      # The workspace contains Flutter packages, so pub resolves it with Flutter.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.flutter.outputs.version }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: The tag names the version of the pubspec
+        working-directory: packages/temporal_prop
+        run: |
+          version="$(sed -n 's/^version: *//p' pubspec.yaml)"
+          if [ "$GITHUB_REF_NAME" != "temporal_prop/v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match temporal_prop/v$version of pubspec.yaml"
+            exit 1
+          fi
+
+      - name: Tests
+        run: dart run agents/scripts/test_core.dart packages/temporal_prop/test
+
+      - name: Example
+        run: dart run --enable-asserts packages/temporal_prop/example/example.dart
+
+      - name: Dry run
+        working-directory: packages/temporal_prop
+        run: flutter pub publish --dry-run
+
+      # Mints the OIDC token for pub.dev just before the upload, so that it
+      # does not expire during the steps above.
+      - uses: dart-lang/setup-dart@v1
+
+      - name: Publish
+        working-directory: packages/temporal_prop
+        run: flutter pub publish --force

@@ -3,16 +3,22 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-String _resolveWorkspaceRoot() {
+String _resolvePackageRoot() {
   var dir = Directory.current.absolute;
   while (true) {
-    if (File('${dir.path}/agents/scripts/temporal_hunt.dart').existsSync()) {
+    if (File('${dir.path}/bin/temporal_hunt.dart').existsSync() &&
+        File('${dir.path}/pubspec.yaml').existsSync()) {
       return dir.path;
+    }
+    final nested = Directory('${dir.path}/packages/temporal_prop');
+    if (File('${nested.path}/bin/temporal_hunt.dart').existsSync() &&
+        File('${nested.path}/pubspec.yaml').existsSync()) {
+      return nested.path;
     }
     final parent = dir.parent;
     if (parent.path == dir.path) {
       throw StateError(
-        'Unable to locate workspace root from ${Directory.current.path}',
+        'Unable to locate temporal_prop root from ${Directory.current.path}',
       );
     }
     dir = parent;
@@ -22,18 +28,18 @@ String _resolveWorkspaceRoot() {
 void main() {
   test('V-T-TP-PAR-005 temporal_hunt.dart --coverage aggregates line hits '
       'executed inside spawned worker isolates', () async {
-    final root = _resolveWorkspaceRoot();
+    final pkgRoot = _resolvePackageRoot();
     final result = await Process.run(Platform.resolvedExecutable, const [
       'run',
-      'agents/scripts/temporal_hunt.dart',
+      'bin/temporal_hunt.dart',
       'run',
       '--target',
-      'packages/temporal_prop/test/fixtures/parallel_cov_target.dart',
+      'test/fixtures/parallel_cov_target.dart',
       '--scope',
       'parallel_cov_target',
       '--coverage',
       '--json',
-    ], workingDirectory: root);
+    ], workingDirectory: pkgRoot);
 
     expect(
       result.exitCode,
@@ -45,8 +51,7 @@ void main() {
         .cast<String, Object?>();
     final cov = (parsed['codeCoverage']! as Map).cast<String, Object?>();
     final files = (cov['files']! as Map).cast<String, Object?>();
-    const targetRelPath =
-        'packages/temporal_prop/test/fixtures/parallel_cov_target.dart';
+    const targetRelPath = 'test/fixtures/parallel_cov_target.dart';
     expect(files.containsKey(targetRelPath), isTrue);
 
     final targetCov = (files[targetRelPath]! as Map).cast<String, Object?>();
