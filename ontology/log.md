@@ -409,3 +409,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add the `temporal_model_packs` concept node (`ontology/temporal.yml`), extend `stdlib_lifecycle_models` with `StreamResourceModel`, register `packs.dart` and `models.dart` in `check_vocabulary.dart`, and record ordinary Dart/Flutter lifecycle words in `ontology/vocabulary.yml`.
 - Consequences: Public API vocabulary checks cover all Tier 1 and Tier 2 pack exports with clear separation between temporal pack concepts and standard Dart/Flutter SDK terminology.
 - References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [temporal modules spec](../specs/temporal/modules/spec.md).
+
+## [2026-12-09] decision | Add value_generators concept node and generator vocabulary bindings
+
+- Context: Added `ShrinkTree<T>`, `Gen<T>`, stateless property runners (`forAll`, `forAllAsync`, `forAllGuided`), and `PbtAction.withInput` joint payload shrinking in `packages/temporal_prop`.
+- Decision: Bind generator, combinator, and Rose-tree shrinking domain terms under `value_generators` in `ontology/temporal.yml` and standard Dart types/identifiers (`bytes`, `children`, `infinity`, `min`, `nan`, `nullable`, `size`, `true`) in `ontology/vocabulary.yml`, renaming `allowNaN` to `allowNan` for deterministic identifier tokenization.
+- Consequences: Vocabulary checks cover `packages/temporal_prop/lib/gen.dart` cleanly alongside existing `temporal_prop` public APIs.
+- References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [value generators spec](../specs/temporal/generators/spec.md).

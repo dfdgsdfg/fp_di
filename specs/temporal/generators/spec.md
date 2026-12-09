@@ -71,8 +71,8 @@ flowchart LR
 
 | Category | Constructors / Combinators | Shrinking Behavior |
 |---|---|---|
-| **Primitives** | `Gen.constant`, `Gen.boolean`, `Gen.integer({int min, int max})`, `Gen.doubleValue({double min, double max, bool allowNaN = false, bool allowInfinity = false})`, `Gen.string({int minLength = 0, int maxLength, bool asciiOnly = false, List<String> alphabet})`, `Gen.bytes({int minLength = 0, int maxLength})`, `Gen.enumValue<E extends Enum>(List<E> values)` | `boolean` shrinks `true -> false`; `integer`/`doubleValue` shrink via binary search toward `0` (clamped to `[min, max]`); `string`/`bytes` shrink length via DDMin-style chunks + character simplification; `enumValue` shrinks toward index `0` |
-| **Collections & Choice** | `Gen.constantFrom<T>(List<T> values)`, `Gen.oneOf<T>(List<Gen<T>> generators)`, `Gen.frequency<T>(List<(int weight, Gen<T> gen)> weighted)`, `nullable()`, `Gen.list<E>(Gen<E> element, {int minLength = 0, int maxLength})`, `Gen.set<E>(Gen<E> element, {int minLength = 0, int maxLength})`, `Gen.map<K, V>(Gen<K> keys, Gen<V> values, {int minLength = 0, int maxLength})` | `nullable` tries `null` first; `list`/`set`/`map` remove chunks and individual elements down to `minLength` and then shrink surviving elements/entries; `set`/`map` preserve uniqueness invariants across element shrinks |
+| **Primitives** | `Gen.constant`, `Gen.boolean`, `Gen.integer({int min, int max})`, `Gen.doubleValue({double min, double max, bool allowNan = false, bool allowInfinity = false})`, `Gen.string({int minLength = 0, int maxLength, bool asciiOnly = false, List<String> alphabet})`, `Gen.bytes({int minLength = 0, int maxLength})`, `Gen.enumValue<E extends Enum>(List<E> values)` | `boolean` shrinks `true -> false`; `integer`/`doubleValue` shrink via binary search toward `0` (clamped to `[min, max]`); `string`/`bytes` shrink length via DDMin-style chunks + character simplification; `enumValue` shrinks toward index `0` |
+| **Collections & Choice** | `Gen.constantFrom<T>(List<T> values)`, `Gen.oneOf<T>(List<Gen<T>> generators)`, `Gen.frequency<T>(List<(int weight, Gen<T> gen)> weighted)`, `nullable()`, `Gen.list<E>(Gen<E> element, {int minLength = 0, int maxLength})`, `Gen.set<E>(Gen<E> element, {int minLength = 0, int maxLength})`, `Gen.mapOf<K, V>(Gen<K> keys, Gen<V> values, {int minLength = 0, int maxLength})` | `nullable` tries `null` first; `list`/`set`/`mapOf` remove chunks and individual elements down to `minLength` and then shrink surviving elements/entries; `set`/`mapOf` preserve uniqueness invariants across element shrinks |
 | **Recursive & Sized** | `Gen.sized<T>(Gen<T> Function(int size) build)`, `Gen.recursive<T>({required Gen<T> base, required Gen<T> Function(Gen<T> self, int depth) step, int maxDepth = 4})` | `recursive` falls back to `base` when `size <= 0` or depth reaches `maxDepth` and shrinks toward base cases first |
 | **Combinators** | `map`, `flatMap`, `where({int maxFilterAttempts = 200})`, `Gen.combine2` through `Gen.combine8` (returning typed Dart 3 records `(A, B, ...)`) | `combineN` shrinks component 1, then component 2, ..., through component N while preserving earlier component values |
 
@@ -164,16 +164,16 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/temporal_prop/test/gen_and_for_all_test.dart`
 - **Fakes / Fixtures:** seeded `Random` instances and custom recursive AST fixtures
 - **Pass:** identical seeds produce identical values and shrink trees; `Gen.string` outputs zero unpaired UTF-16 surrogates or leading BOMs by default; early trials hit boundary edge cases (`0`, `min`, `max`, empty collections).
-- **Evidence:** missing — pending implementation.
+- **Evidence:** present — `packages/temporal_prop/test/gen_and_for_all_test.dart`.
 
 #### <a id="v-t-tp-gen-002"></a>V-T-TP-GEN-002 — `[test]` Integrated Rose-tree shrinking across dependent combinators
 
 - **Layer:** unit (Dart VM)
-- **Target:** `ShrinkTree`, `Gen.integer`, `Gen.doubleValue`, `Gen.string`, `Gen.list`, `Gen.set`, `Gen.map`, `Gen.flatMap`, `Gen.where`, `Gen.combine2`–`Gen.combine8`
+- **Target:** `ShrinkTree`, `Gen.integer`, `Gen.doubleValue`, `Gen.string`, `Gen.list`, `Gen.set`, `Gen.mapOf`, `Gen.flatMap`, `Gen.where`, `Gen.combine2`–`Gen.combine8`
 - **Files:** `packages/temporal_prop/test/gen_and_for_all_test.dart`
 - **Fakes / Fixtures:** synthetic failing invariants and dependent `flatMap`/`where` constraints
 - **Pass:** integers shrink toward `0`, oversized lists/sets/maps shrink to minimal failing elements, and every candidate along `flatMap`/`where` shrink paths satisfies generator invariants.
-- **Evidence:** missing — pending implementation.
+- **Evidence:** present — `packages/temporal_prop/test/gen_and_for_all_test.dart`.
 
 #### <a id="v-t-tp-gen-003"></a>V-T-TP-GEN-003 — `[test]` Stateless `forAll`, `forAllAsync`, and `forAllGuided` runners
 
@@ -182,7 +182,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/temporal_prop/test/gen_and_for_all_test.dart`
 - **Fakes / Fixtures:** valid/invalid synchronous and async algebraic properties inside `test(...)`
 - **Pass:** valid laws pass; failing properties throw `StatelessPropertyFailure` with reproducible `seed` and minimal `shrunkValue`; exhausted `where` filters throw `GeneratorFilterExhaustedError`; missing `requireClassified` labels throw `PropertyVacuityFailure`.
-- **Evidence:** missing — pending implementation.
+- **Evidence:** present — `packages/temporal_prop/test/gen_and_for_all_test.dart`.
 
 #### <a id="v-t-tp-gen-004"></a>V-T-TP-GEN-004 — `[test]` Two-phase joint shrinking for `PbtAction.withInput`
 
@@ -191,7 +191,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/temporal_prop/test/pbt_shrinking_test.dart`
 - **Fakes / Fixtures:** stateful fake VM with a payload-threshold + ordering temporal violation
 - **Pass:** Phase 1 shrinks step count via DDMin, Phase 2 shrinks generated input payloads via `ShrinkTree` descent, the violated `propertyName` stays preserved, and JSON corpus replay reproduces the shrunk trace deterministically.
-- **Evidence:** missing — pending implementation.
+- **Evidence:** present — `packages/temporal_prop/test/pbt_shrinking_test.dart`.
 
 #### <a id="v-l-tp-gen-001"></a>V-L-TP-GEN-001 — `[lint]` Pure-Dart zero-dependency boundary for `gen.dart` and `pbt`
 
@@ -200,4 +200,4 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/temporal_prop/pubspec.yaml`, `agents/scripts/validate_specs.dart`, `agents/scripts/check_vocabulary.dart`
 - **Fakes / Fixtures:** none
 - **Pass:** `packages/temporal_prop` declares zero runtime dependencies, `lib/` contains zero `package:test` or Flutter imports, and `dart analyze --fatal-infos`, `validate_specs.dart --final`, and `check_vocabulary.dart --prose` exit 0.
-- **Evidence:** missing — pending implementation.
+- **Evidence:** present — verified via `dart analyze --fatal-infos`, `validate_specs.dart --final`, and `packages/temporal_prop/pubspec.yaml`.

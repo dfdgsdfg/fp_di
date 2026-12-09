@@ -21,11 +21,13 @@ nodes:
       - await
       - boolean
       - broadcast
+      - bytes
       - call
       - callback
       - cancelled
       - can
       - cause
+      - children
       - clear
       - closed
       - compare
@@ -60,6 +62,7 @@ nodes:
       - identity
       - include
       - index
+      - infinity
       - information
       - init
       - initial
@@ -85,16 +88,19 @@ nodes:
       - max
       - merge
       - message
+      - min
       - minimal
       - mixin
       - mode
       - named
       - names
+      - nan
       - never
       - new
       - next
       - non
       - "null"
+      - nullable
       - object
       - one
       - operation
@@ -129,6 +135,7 @@ nodes:
       - right
       - send
       - should
+      - size
       - stack
       - start
       - stop
@@ -141,6 +148,7 @@ nodes:
       - top
       - total
       - trace
+      - "true"
       - uncaught
       - until
       - update

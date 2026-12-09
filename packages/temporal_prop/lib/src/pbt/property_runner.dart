@@ -5,6 +5,8 @@ import 'dart:math';
 import '../runtime/temporal_test_zone.dart';
 import '../trace/trace_buffer.dart';
 import 'async_fuzz_controller.dart';
+import 'gen.dart';
+import 'shrink_tree.dart';
 import 'temporal_generator.dart';
 
 /// How the PBT runner interleaves actions with pending async operations.
@@ -35,6 +37,7 @@ final class PbtAction<VM> {
   /// Optional precondition determining whether this action can run.
   final bool Function(VM vm)? guard;
   final FutureOr<void> Function(VM vm, PbtContext ctx) _runGuided;
+  final _InputActionSpec<VM>? _inputSpec;
 
   /// Creates an action receiving `(vm, rng, fuzz)`.
   PbtAction({
@@ -48,7 +51,8 @@ final class PbtAction<VM> {
     this.weight = 1,
     this.guard,
   }) : assert(weight > 0, 'weight must be positive'),
-       _runGuided = ((vm, ctx) => run(vm, ctx.rng, ctx.fuzz));
+       _runGuided = ((vm, ctx) => run(vm, ctx.rng, ctx.fuzz)),
+       _inputSpec = null;
 
   /// Action receiving a full [PbtContext] with `rng`, `fuzz`, `classify`, and
   /// `tag` for Ephyra-style observability.
@@ -58,7 +62,41 @@ final class PbtAction<VM> {
     this.weight = 1,
     this.guard,
   }) : assert(weight > 0, 'weight must be positive'),
-       _runGuided = run;
+       _runGuided = run,
+       _inputSpec = null;
+
+  const PbtAction._withInputSpec({
+    required this.name,
+    required FutureOr<void> Function(VM vm, PbtContext ctx) run,
+    required _InputActionSpec<VM> inputSpec,
+    this.weight = 1,
+    this.guard,
+  }) : assert(weight > 0, 'weight must be positive'),
+       _runGuided = run,
+       _inputSpec = inputSpec;
+
+  /// Creates an action paired with a Rose-tree [Gen<A>] input generator,
+  /// enabling two-phase joint shrinking (sequence DDMin + payload shrinking).
+  static PbtAction<VM> withInput<VM, A>({
+    required String name,
+    required Gen<A> input,
+    required FutureOr<void> Function(VM vm, A input, PbtContext ctx) run,
+    int weight = 1,
+    bool Function(VM vm)? guard,
+    int inputSize = 32,
+  }) {
+    final spec = _TypedInputSpec<VM, A>(input, run, inputSize);
+    return PbtAction<VM>._withInputSpec(
+      name: name,
+      weight: weight,
+      guard: guard,
+      inputSpec: spec,
+      run: (vm, ctx) {
+        final value = input.generate(ctx.rng, size: inputSize).value;
+        return run(vm, value, ctx);
+      },
+    );
+  }
 
   /// Synchronous action convenience constructor (great for constructor
   /// tear-offs and zero-arg commands without `build_runner`).
@@ -119,6 +157,18 @@ sealed class RecordedPbtStep {
         stepSeed: json['stepSeed'] as int,
         description: json['description'] as String,
       ),
+      'inputAction' => RecordedInputStep(
+        actionIndex: json['actionIndex'] as int,
+        actionName: json['actionName'] as String?,
+        stepSeed: json['stepSeed'] as int,
+        inputSize: json['inputSize'] as int? ?? 32,
+        shrinkPath: [
+          for (final idx
+              in (json['shrinkPath'] as List<dynamic>? ?? const <dynamic>[]))
+            idx as int,
+        ],
+        description: json['description'] as String,
+      ),
       'completePending' => RecordedCompletePendingStep(
         pendingIndex: json['pendingIndex'] as int,
         asError: json['asError'] as bool,
@@ -156,6 +206,48 @@ final class RecordedActionStep extends RecordedPbtStep {
     'actionIndex': actionIndex,
     if (actionName != null) 'actionName': actionName,
     'stepSeed': stepSeed,
+    'description': description,
+  };
+}
+
+/// Recorded invocation of a [PbtAction.withInput] action including its
+/// deterministic [shrinkPath] into the generated `ShrinkTree`.
+final class RecordedInputStep extends RecordedPbtStep {
+  /// Index of the action in the generator's action list.
+  final int actionIndex;
+
+  /// Name of the invoked action, or `null` when omitted.
+  final String? actionName;
+
+  /// Seed used to reconstruct the input `ShrinkTree`.
+  final int stepSeed;
+
+  /// Size parameter used to reconstruct the input `ShrinkTree`.
+  final int inputSize;
+
+  /// Sequence of child indices walked down the reconstructed `ShrinkTree`.
+  final List<int> shrinkPath;
+
+  /// Creates a recorded input action step.
+  RecordedInputStep({
+    required this.actionIndex,
+    this.actionName,
+    required this.stepSeed,
+    required this.inputSize,
+    List<int> shrinkPath = const [],
+    required String description,
+  }) : shrinkPath = List<int>.unmodifiable(shrinkPath),
+       super(description);
+
+  @override
+  /// Serializes this step to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': 'inputAction',
+    'actionIndex': actionIndex,
+    if (actionName != null) 'actionName': actionName,
+    'stepSeed': stepSeed,
+    'inputSize': inputSize,
+    'shrinkPath': shrinkPath,
     'description': description,
   };
 }
@@ -776,6 +868,47 @@ Future<_RunResult> _executeRun<VM>({
             created = true;
             await AsyncFuzzController.flushMicrotasks();
 
+            PbtAction<VM> resolveAction(
+              int actionIndex,
+              String? actionName,
+              String description,
+            ) {
+              if (actionName != null) {
+                final matches = actions
+                    .where((a) => a.name == actionName)
+                    .toList();
+                if (matches.length != 1) {
+                  throw StateError(
+                    'Missing or ambiguous corpus action: $actionName',
+                  );
+                }
+                return matches.single;
+              }
+              if (actionIndex < 0 ||
+                  actionIndex >= actions.length ||
+                  actions[actionIndex].name != description) {
+                throw StateError(
+                  'Incompatible legacy corpus action: '
+                  '$description at $actionIndex',
+                );
+              }
+              return actions[actionIndex];
+            }
+
+            PbtContext buildStepContext(int stepSeed) => PbtContext(
+              rng: Random(stepSeed),
+              fuzz: fuzz,
+              onClassify: (label) =>
+                  classifications[label] = (classifications[label] ?? 0) + 1,
+              onTag: (category, value) {
+                final bucket = tags.putIfAbsent(
+                  category,
+                  () => <String, int>{},
+                );
+                bucket[value] = (bucket[value] ?? 0) + 1;
+              },
+            );
+
             Future<void> runStep(RecordedPbtStep step) async {
               // Discovery, prefix seeding, replay, and shrinking all share this
               // exact execution engine so schedules reproduce faithfully.
@@ -785,45 +918,47 @@ Future<_RunResult> _executeRun<VM>({
                   :final actionName,
                   :final stepSeed,
                 ):
-                  final matches = actions
-                      .where((a) => a.name == actionName)
-                      .toList();
-                  final PbtAction<VM> action;
-                  if (actionName != null) {
-                    if (matches.length != 1) {
-                      throw StateError(
-                        'Missing or ambiguous corpus action: $actionName',
-                      );
-                    }
-                    action = matches.single;
-                  } else {
-                    if (actionIndex < 0 ||
-                        actionIndex >= actions.length ||
-                        actions[actionIndex].name != step.description) {
-                      throw StateError(
-                        'Incompatible legacy corpus action: '
-                        '${step.description} at $actionIndex',
-                      );
-                    }
-                    action = actions[actionIndex];
-                  }
+                  final action = resolveAction(
+                    actionIndex,
+                    actionName,
+                    step.description,
+                  );
                   if (!action.isEnabled(instance)) return;
                   stats[action.name]!.executed++;
-                  final ctx = PbtContext(
-                    rng: Random(stepSeed),
-                    fuzz: fuzz,
-                    onClassify: (label) => classifications[label] =
-                        (classifications[label] ?? 0) + 1,
-                    onTag: (category, value) {
-                      final bucket = tags.putIfAbsent(
-                        category,
-                        () => <String, int>{},
-                      );
-                      bucket[value] = (bucket[value] ?? 0) + 1;
-                    },
-                  );
                   await awaitBoundedPbtAction(
-                    action.execute(instance, ctx),
+                    action.execute(instance, buildStepContext(stepSeed)),
+                    fuzz,
+                    action.name,
+                  );
+                case RecordedInputStep(
+                  :final actionIndex,
+                  :final actionName,
+                  :final stepSeed,
+                  :final inputSize,
+                  :final shrinkPath,
+                ):
+                  final action = resolveAction(
+                    actionIndex,
+                    actionName,
+                    step.description,
+                  );
+                  if (!action.isEnabled(instance)) return;
+                  final spec = action._inputSpec;
+                  if (spec == null) {
+                    throw StateError(
+                      'Action ${action.name} has no Gen input binding for '
+                      'RecordedInputStep',
+                    );
+                  }
+                  stats[action.name]!.executed++;
+                  await awaitBoundedPbtAction(
+                    spec.executeStep(
+                      instance,
+                      buildStepContext(stepSeed),
+                      stepSeed,
+                      inputSize,
+                      shrinkPath,
+                    ),
                     fuzz,
                     action.name,
                   );
@@ -852,11 +987,10 @@ Future<_RunResult> _executeRun<VM>({
                   stat.guardBlocked++;
                   break;
                 }
-                final step = RecordedActionStep(
+                final step = _recordActionStep(
                   actionIndex: actionIndex,
-                  actionName: action.name,
+                  action: action,
                   stepSeed: rng.nextInt(0x7fffffff),
-                  description: action.name,
                 );
                 steps.add(step);
                 await runStep(step);
@@ -917,11 +1051,10 @@ Future<_RunResult> _executeRun<VM>({
                   break;
                 } else {
                   final index = _pickWeighted(enabled, actions, weight, rng);
-                  step = RecordedActionStep(
+                  step = _recordActionStep(
                     actionIndex: index,
-                    actionName: actions[index].name,
+                    action: actions[index],
                     stepSeed: rng.nextInt(0x7fffffff),
-                    description: actions[index].name,
                   );
                   yieldNext =
                       interleaving == AsyncInterleavingMode.sequential ||
@@ -1093,7 +1226,7 @@ _shrinkSteps<VM>({
     }
   }
 
-  // Phase 2: Single-step removal to fixpoint.
+  // Phase 1b: Single-step removal to fixpoint.
   var changed = true;
   while (changed && current.isNotEmpty) {
     changed = false;
@@ -1107,7 +1240,163 @@ _shrinkSteps<VM>({
     }
   }
 
+  // Phase 2: Rose-tree payload shrinking for surviving RecordedInputStep items.
+  const maxValueShrinkSteps = 100;
+  for (var i = 0; i < current.length; i++) {
+    final step = current[i];
+    if (step is! RecordedInputStep) continue;
+    final action = _findActionForStep(
+      actions,
+      step.actionIndex,
+      step.actionName,
+    );
+    final spec = action?._inputSpec;
+    if (action == null || spec == null) continue;
+    final shrunkStep = await spec.shrinkStep(
+      step: step,
+      actionName: action.name,
+      reproduces: (candidateStep) {
+        final candidate = List<RecordedPbtStep>.of(current);
+        candidate[i] = candidateStep;
+        return reproduces(candidate);
+      },
+      maxSteps: maxValueShrinkSteps,
+    );
+    current[i] = shrunkStep;
+  }
+
   return (steps: current, violation: bestViolation);
+}
+
+RecordedPbtStep _recordActionStep<VM>({
+  required int actionIndex,
+  required PbtAction<VM> action,
+  required int stepSeed,
+}) {
+  final spec = action._inputSpec;
+  if (spec == null) {
+    return RecordedActionStep(
+      actionIndex: actionIndex,
+      actionName: action.name,
+      stepSeed: stepSeed,
+      description: action.name,
+    );
+  }
+  return RecordedInputStep(
+    actionIndex: actionIndex,
+    actionName: action.name,
+    stepSeed: stepSeed,
+    inputSize: spec.inputSize,
+    shrinkPath: const [],
+    description: '${action.name}(${spec.describeValue(stepSeed, const [])})',
+  );
+}
+
+PbtAction<VM>? _findActionForStep<VM>(
+  List<PbtAction<VM>> actions,
+  int actionIndex,
+  String? actionName,
+) {
+  if (actionName != null) {
+    for (final a in actions) {
+      if (a.name == actionName) return a;
+    }
+    return null;
+  }
+  if (actionIndex >= 0 && actionIndex < actions.length) {
+    return actions[actionIndex];
+  }
+  return null;
+}
+
+abstract interface class _InputActionSpec<VM> {
+  int get inputSize;
+
+  FutureOr<void> executeStep(
+    VM vm,
+    PbtContext ctx,
+    int stepSeed,
+    int inputSize,
+    List<int> shrinkPath,
+  );
+
+  String describeValue(int stepSeed, List<int> shrinkPath);
+
+  Future<RecordedInputStep> shrinkStep({
+    required RecordedInputStep step,
+    required String actionName,
+    required Future<bool> Function(RecordedInputStep candidate) reproduces,
+    required int maxSteps,
+  });
+}
+
+final class _TypedInputSpec<VM, A> implements _InputActionSpec<VM> {
+  final Gen<A> input;
+  final FutureOr<void> Function(VM vm, A input, PbtContext ctx) run;
+  @override
+  final int inputSize;
+
+  const _TypedInputSpec(this.input, this.run, this.inputSize);
+
+  ShrinkTree<A> _resolveTree(int stepSeed, int size, List<int> shrinkPath) {
+    var node = input.generate(Random(stepSeed), size: size);
+    for (final idx in shrinkPath) {
+      node = node.children.elementAt(idx);
+    }
+    return node;
+  }
+
+  @override
+  FutureOr<void> executeStep(
+    VM vm,
+    PbtContext ctx,
+    int stepSeed,
+    int size,
+    List<int> shrinkPath,
+  ) => run(vm, _resolveTree(stepSeed, size, shrinkPath).value, ctx);
+
+  @override
+  String describeValue(int stepSeed, List<int> shrinkPath) =>
+      '${_resolveTree(stepSeed, inputSize, shrinkPath).value}';
+
+  @override
+  Future<RecordedInputStep> shrinkStep({
+    required RecordedInputStep step,
+    required String actionName,
+    required Future<bool> Function(RecordedInputStep candidate) reproduces,
+    required int maxSteps,
+  }) async {
+    var node = _resolveTree(step.stepSeed, step.inputSize, step.shrinkPath);
+    final path = List<int>.of(step.shrinkPath);
+    var currentStep = step;
+    var stepsUsed = 0;
+    while (stepsUsed < maxSteps) {
+      var childIdx = 0;
+      var advanced = false;
+      for (final child in node.children) {
+        final nextPath = List<int>.unmodifiable([...path, childIdx]);
+        final candidate = RecordedInputStep(
+          actionIndex: step.actionIndex,
+          actionName: step.actionName,
+          stepSeed: step.stepSeed,
+          inputSize: step.inputSize,
+          shrinkPath: nextPath,
+          description: '$actionName(${child.value})',
+        );
+        if (await reproduces(candidate)) {
+          node = child;
+          path.add(childIdx);
+          currentStep = candidate;
+          stepsUsed++;
+          advanced = true;
+          break;
+        }
+        childIdx++;
+      }
+      if (!advanced) break;
+    }
+    return currentStep;
+  }
 }
 
 int _pickWeighted<VM>(

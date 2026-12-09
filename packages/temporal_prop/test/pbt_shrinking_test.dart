@@ -266,5 +266,77 @@ void main() {
         expect(replayedFixed, isNull);
       },
     );
+
+    test(
+      'V-T-TP-GEN-004 PbtAction.withInput shrinks sequence and payload jointly '
+      'and replays via shrinkPath JSON corpus',
+      () async {
+        final gen = TemporalGenerator<_PayloadThresholdVM>(
+          name: 'payload_joint_shrink',
+          create: (_, _) => _PayloadThresholdVM(),
+          actions: [
+            PbtAction<_PayloadThresholdVM>.sync('noop', (vm) => vm.noop()),
+            PbtAction<_PayloadThresholdVM>.sync('arm', (vm) => vm.arm()),
+            PbtAction.withInput<_PayloadThresholdVM, int>(
+              name: 'deposit',
+              input: Gen.integer(min: 0, max: 500),
+              run: (vm, amount, _) => vm.deposit(amount),
+            ),
+          ],
+          dispose: (vm) => vm.dispose(),
+          defaultRuns: 80,
+          defaultMaxSteps: 12,
+        );
+
+        final failRes = await runTemporalGenerator(gen, seed: 2026);
+        expect(failRes.passed, isFalse);
+        final failure = failRes.failure!;
+        expect(failure.violation.propertyName, 'belowThresholdWhenArmed');
+        expect(failure.minimalSteps.length, 2);
+        expect(failure.minimalSteps.first.description, 'arm');
+        final inputStep = failure.minimalSteps.last as RecordedInputStep;
+        expect(inputStep.actionName, 'deposit');
+        expect(inputStep.shrinkPath, isNotEmpty);
+        expect(inputStep.description, 'deposit(7)');
+
+        final roundTripped = TemporalCounterexampleRecord.fromJsonString(
+          failRes.counterexample!.toJsonString(),
+        );
+        expect(roundTripped.steps.last, isA<RecordedInputStep>());
+        final replayed = await replayCounterexample(gen, roundTripped);
+        expect(replayed, isNotNull);
+        expect(replayed!.propertyName, 'belowThresholdWhenArmed');
+      },
+    );
   });
+}
+
+final class _PayloadThresholdVM
+    with TemporalHostMixin<int, void, String, void, void> {
+  bool _armed = false;
+
+  _PayloadThresholdVM() {
+    initTemporalMonitor(initialState: 0);
+  }
+
+  @override
+  TemporalSpec<int, void, String, void, void> get temporalSpec =>
+      TemporalSpec.build((spec) {
+        spec.invariant(
+          'belowThresholdWhenArmed',
+          holds: (s) => !s.hasState || s.state! < 7,
+        );
+      });
+
+  void noop() {}
+
+  void arm() => _armed = true;
+
+  void deposit(int amount) {
+    if (_armed) {
+      recordTemporal((m) => m.onStateChange(amount));
+    }
+  }
+
+  void dispose() => disposeTemporalMonitor();
 }

@@ -263,6 +263,33 @@ nodes:
       - specs/temporal/checker/spec.md
       - packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart
       - packages/temporal_prop/lib/src/pbt/temporal_generator.dart
+
+  value_generators:
+    kind: concept
+    term: Value generators and Rose-tree shrinking
+    identifiers: [gen, generate, shrunk, stateless, classified, frequency, sized, recursive, expand, filter, exhausted, alphabet, ascii, combine, flat, singleton]
+    definition: >-
+      Pure-Dart Rose-tree value generators (`Gen<T>`, `ShrinkTree<T>`) with integrated shrinking,
+      stateless property runners (`forAll`, `forAllAsync`, `forAllGuided`), and joint payload
+      shrinking for stateful PBT (`PbtAction.withInput`).
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/generators/spec.md
+      - type: file
+        path: packages/temporal_prop/lib/src/pbt/shrink_tree.dart
+        symbol: ShrinkTree
+      - type: file
+        path: packages/temporal_prop/lib/src/pbt/gen.dart
+        symbol: Gen
+      - type: file
+        path: packages/temporal_prop/lib/src/pbt/for_all.dart
+        symbol: forAll
+    evidence:
+      - specs/temporal/generators/spec.md
+      - packages/temporal_prop/lib/src/pbt/shrink_tree.dart
+      - packages/temporal_prop/lib/src/pbt/gen.dart
+      - packages/temporal_prop/lib/src/pbt/for_all.dart
   spec_model_bridge:
     kind: concept
     term: Spec-to-model bridge
