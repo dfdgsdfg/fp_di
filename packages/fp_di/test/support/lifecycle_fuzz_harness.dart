@@ -1698,6 +1698,29 @@ final class Harness {
 
   Iterable<ScopeInfo> get live => scopes.whereType<ScopeInfo>();
 
+  DiFuzzObs observe({bool terminalSettled = false}) {
+    var disposing = 0;
+    var disposed = 0;
+    for (final info in live) {
+      final phase = info.scope.state.phase;
+      if (phase == ScopePhase.disposing) disposing++;
+      if (phase == ScopePhase.disposed) disposed++;
+    }
+    var openHolds = 0;
+    for (final h in holdRecs) {
+      if (!h.closed) openHolds++;
+    }
+    return DiFuzzObs(
+      liveScopeCount: live.length,
+      disposingScopeCount: disposing,
+      disposedScopeCount: disposed,
+      openHoldCount: openHolds,
+      terminalSettled: terminalSettled,
+      holdSafetyViolated: false,
+      setupAfterRequestViolated: false,
+    );
+  }
+
   /// One listener of [info] keeps the state of its scope at each call.
   void _listen(ScopeInfo info) {
     _guard('addListener(${info.name})', () {
@@ -3775,14 +3798,91 @@ final class FuzzModel {
   bool requested(int s) => graph.chain(s).any((j) => disposeRequested[j]);
 }
 
-typedef FuzzVm = ({FuzzModel model, Harness harness});
+final class DiFuzzObs {
+  const DiFuzzObs({
+    required this.liveScopeCount,
+    required this.disposingScopeCount,
+    required this.disposedScopeCount,
+    required this.openHoldCount,
+    required this.terminalSettled,
+    required this.holdSafetyViolated,
+    required this.setupAfterRequestViolated,
+  });
+
+  final int liveScopeCount;
+  final int disposingScopeCount;
+  final int disposedScopeCount;
+  final int openHoldCount;
+  final bool terminalSettled;
+  final bool holdSafetyViolated;
+  final bool setupAfterRequestViolated;
+}
+
+final TemporalSpec<DiFuzzObs, void, String, void, void> fpDiLifecycleSpec =
+    TemporalSpec<DiFuzzObs, void, String, void, void>.build((spec) {
+      spec.invariant(
+        'NoDisposalWhileHeld',
+        when: (s) => s.hasState && s.state!.openHoldCount > 0,
+        holds: (s) => !s.state!.holdSafetyViolated,
+      );
+      spec.invariant(
+        'NoSetupAfterRequest',
+        when: (s) =>
+            s.hasState &&
+            (s.state!.disposingScopeCount > 0 ||
+                s.state!.disposedScopeCount > 0),
+        holds: (s) => !s.state!.setupAfterRequestViolated,
+      );
+      spec.transition(
+        'DisposedCountMonotonic',
+        (prev, next, _) => next.disposedScopeCount >= prev.disposedScopeCount,
+      );
+      spec.always(
+        'DisposeAgainOnlyAfterRequest',
+        (f) => f
+            .prop((s) => s.event != null && s.event!.startsWith('DisposeAgain'))
+            .implies(
+              f.once(
+                (s) =>
+                    s.event != null &&
+                    (s.event!.startsWith('StartDispose') ||
+                        s.event == 'DisposeIgnoringHolds'),
+              ),
+            ),
+      );
+      spec.leadsTo(
+        'DisposeRequestReachesTerminal',
+        trigger: (s) =>
+            (s.state?.disposingScopeCount ?? 0) > 0 ||
+            (s.event != null &&
+                (s.event!.startsWith('StartDispose') ||
+                    s.event == 'DisposeIgnoringHolds')),
+        target: (s) =>
+            (s.state?.terminalSettled ?? false) ||
+            (s.state?.disposedScopeCount ?? 0) > 0,
+      );
+    }, debugLabel: 'FpDiLifecycle');
+
+typedef FuzzVm = ({
+  FuzzModel model,
+  Harness harness,
+  TemporalMonitor<DiFuzzObs, void, String, void, void> monitor,
+});
 
 Future<void> _guardFuzzViolation(
+  FuzzVm vm,
   String actionName,
-  FutureOr<void> Function() body,
-) async {
+  PbtContext ctx,
+  FutureOr<void> Function() body, {
+  bool terminalSettled = false,
+}) async {
+  ctx.classify(actionName);
   try {
     await body();
+    vm.monitor.onStateChange(
+      vm.harness.observe(terminalSettled: terminalSettled),
+      event: actionName,
+    );
   } catch (err) {
     final zone = TemporalTestZone.current;
     if (zone == null) rethrow;
@@ -3806,55 +3906,63 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
     final name = graph.scopeName(s);
     actions
       ..add(
-        PbtAction<FuzzVm>(
+        PbtAction<FuzzVm>.guided(
           name: 'InitializeScope($name)',
           weight: s == 0 ? 4 : 3,
           guard: (vm) =>
               vm.model.exists[s] &&
               !vm.model.initializeCalled[s] &&
               !vm.model.requested(s),
-          run: (vm, _, _) async {
+          run: (vm, ctx) async {
             vm.model.initializeCalled[s] = true;
             await _guardFuzzViolation(
+              vm,
               'InitializeScope($name)',
+              ctx,
               () => vm.harness.initializeScope(s),
             );
           },
         ),
       )
       ..add(
-        PbtAction<FuzzVm>(
+        PbtAction<FuzzVm>.guided(
           name: 'RetryInitialize($name)',
           weight: s == 0 ? 2 : 1,
           guard: (vm) =>
               vm.model.exists[s] &&
               vm.model.initializeCalled[s] &&
               !vm.model.requested(s),
-          run: (vm, _, _) => _guardFuzzViolation(
+          run: (vm, ctx) => _guardFuzzViolation(
+            vm,
             'RetryInitialize($name)',
+            ctx,
             () => vm.harness.retryInitialize(s),
           ),
         ),
       )
       ..add(
-        PbtAction<FuzzVm>(
+        PbtAction<FuzzVm>.guided(
           name: 'StartDispose($name)',
           guard: (vm) => vm.model.exists[s] && !vm.model.requested(s),
-          run: (vm, _, _) async {
+          run: (vm, ctx) async {
             vm.model.disposeRequested[s] = true;
             await _guardFuzzViolation(
+              vm,
               'StartDispose($name)',
+              ctx,
               () => vm.harness.startDispose(s),
             );
           },
         ),
       )
       ..add(
-        PbtAction<FuzzVm>(
+        PbtAction<FuzzVm>.guided(
           name: 'DisposeAgain($name)',
           guard: (vm) => vm.model.exists[s] && vm.model.requested(s),
-          run: (vm, _, _) => _guardFuzzViolation(
+          run: (vm, ctx) => _guardFuzzViolation(
+            vm,
             'DisposeAgain($name)',
+            ctx,
             () => vm.harness.disposeAgain(s),
           ),
         ),
@@ -3863,35 +3971,39 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
       final parent = graph.scopes[s].parent;
       actions
         ..add(
-          PbtAction<FuzzVm>(
+          PbtAction<FuzzVm>.guided(
             name: 'CreateChild($name)',
             weight: 3,
             guard: (vm) =>
                 !vm.model.exists[s] &&
                 vm.model.exists[parent] &&
                 !vm.model.requested(parent),
-            run: (vm, _, _) async {
+            run: (vm, ctx) async {
               vm.model.exists[s] = true;
               await _guardFuzzViolation(
+                vm,
                 'CreateChild($name)',
+                ctx,
                 () => vm.harness.createChild(s),
               );
             },
           ),
         )
         ..add(
-          PbtAction<FuzzVm>(
+          PbtAction<FuzzVm>.guided(
             name: 'InitializeBeforeParent($name)',
             guard: (vm) =>
                 vm.model.exists[parent] &&
                 !vm.model.initializeCalled[s] &&
                 !vm.model.initializeCalled[parent] &&
                 !vm.model.requested(s),
-            run: (vm, _, _) async {
+            run: (vm, ctx) async {
               vm.model.exists[s] = true;
               vm.model.initializeCalled[s] = true;
               await _guardFuzzViolation(
+                vm,
                 'InitializeBeforeParent($name)',
+                ctx,
                 () => vm.harness.initializeBeforeParent(s),
               );
             },
@@ -3910,8 +4022,10 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           Gen.integer(min: 0, max: 3),
           Gen.integer(min: 0, max: 7),
         ),
-        run: (vm, input, _) => _guardFuzzViolation(
+        run: (vm, input, ctx) => _guardFuzzViolation(
+          vm,
           'DisposeMember',
+          ctx,
           () => vm.harness.disposeMember(input.$1, input.$2),
         ),
       ),
@@ -3927,7 +4041,7 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           }
           return false;
         },
-        run: (vm, input, _) {
+        run: (vm, input, ctx) {
           final eligible = <int>[
             for (var s = 0; s < graph.scopes.length; s++)
               if (vm.model.exists[s] && !vm.model.requested(s)) s,
@@ -3935,7 +4049,9 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           if (eligible.isEmpty) return Future.value();
           final s = eligible[input.$1 % eligible.length];
           return _guardFuzzViolation(
+            vm,
             'OpenHold',
+            ctx,
             () => vm.harness.openHold(s, labeled: input.$2),
           );
         },
@@ -3946,8 +4062,12 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
         name: 'CloseHold',
         weight: 2,
         input: Gen.integer(min: 0, max: 7),
-        run: (vm, i, _) =>
-            _guardFuzzViolation('CloseHold', () => vm.harness.closeHold(i)),
+        run: (vm, i, ctx) => _guardFuzzViolation(
+          vm,
+          'CloseHold',
+          ctx,
+          () => vm.harness.closeHold(i),
+        ),
       ),
     )
     ..add(
@@ -3960,7 +4080,7 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           }
           return false;
         },
-        run: (vm, rawS, _) async {
+        run: (vm, rawS, ctx) async {
           final eligible = <int>[
             for (var s = 0; s < graph.scopes.length; s++)
               if (vm.model.exists[s]) s,
@@ -3969,7 +4089,9 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           final s = eligible[rawS % eligible.length];
           if (!vm.model.requested(s)) vm.model.disposeRequested[s] = true;
           await _guardFuzzViolation(
+            vm,
             'DisposeIgnoringHolds',
+            ctx,
             () => vm.harness.disposeIgnoringHolds(s),
           );
         },
@@ -3984,8 +4106,10 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           Gen.constantFrom<String>([...List.filled(9, 'complete'), 'fail']),
           Gen.integer(min: 0, max: 15),
         ),
-        run: (vm, input, _) => _guardFuzzViolation(
+        run: (vm, input, ctx) => _guardFuzzViolation(
+          vm,
           'Resolve',
+          ctx,
           () => vm.harness.resolve(input.$1, input.$2, input.$3),
         ),
       ),
@@ -4006,12 +4130,38 @@ Future<TemporalGeneratorRunResult> runFuzzBehavior(
     name: 'fp_di_lifecycle_fuzz',
     create: (_, _) {
       FuzzStats.cycles++;
-      return (model: FuzzModel(graph), harness: Harness(graph));
+      final harness = Harness(graph);
+      final monitor = fpDiLifecycleSpec.createMonitor(name: 'FpDiLifecycle')
+        ..onCreate(initialState: harness.observe());
+      return (model: FuzzModel(graph), harness: harness, monitor: monitor);
     },
     actions: _fuzzActions(graph),
     dispose: (vm) async {
       try {
-        await _guardFuzzViolation('Terminal', () => vm.harness.terminal());
+        try {
+          await vm.harness.terminal();
+          vm.monitor.onStateChange(
+            vm.harness.observe(terminalSettled: true),
+            event: 'Terminal',
+          );
+          vm.monitor.checkQuiescence();
+        } catch (err) {
+          final zone = TemporalTestZone.current;
+          if (zone == null) rethrow;
+          zone.reportViolation(
+            TemporalViolation.fromSnapshots(
+              monitorName: 'FpDiFuzz',
+              propertyName: 'Terminal',
+              propertyKind: 'Invariant',
+              formulaDescription: 'Terminal',
+              reason: err is HistoryViolation ? err.report : '$err',
+              stepIndex: 0,
+              trace: const [],
+            ),
+          );
+        } finally {
+          vm.monitor.onDispose();
+        }
       } finally {
         await vm.harness.close();
       }

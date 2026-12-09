@@ -47,6 +47,10 @@ void main() {
   // The snapshots of the runtime are compared with a state that the runtime
   // builds from its records at every read.
   setUpAll(() => RuntimeFaults.verifySnapshots = true);
+  final temporalTriggers = <String, int>{
+    for (final p in fpDiFpdartLifecycleSpec.properties) p.name: 0,
+  };
+
   tearDownAll(() {
     RuntimeFaults.reset();
     print('lifecycle fuzz coverage: ${FuzzStats.summary()}');
@@ -62,6 +66,16 @@ void main() {
       throw StateError(
         'The run had no ${missing.join(', no ')}; it does not reach every '
         'coverage floor. ${FuzzStats.summary()}',
+      );
+    }
+    final vacuous = [
+      for (final e in temporalTriggers.entries)
+        if (e.value == 0) e.key,
+    ];
+    if (vacuous.isNotEmpty) {
+      throw StateError(
+        'Temporal oracle properties were vacuous across suite: '
+        '${vacuous.join(', ')}',
       );
     }
   });
@@ -92,7 +106,7 @@ void main() {
     final graph = buildGraph(seed, g);
     // from: lifecycle_fuzz_test.dart: seed=$seed graph=$g
     test('seed=$seed graph=$g', () async {
-      await runFuzzBehavior(
+      final result = await runFuzzBehavior(
         graph,
         seed: graph.propertySeed,
         cycles: cycles,
@@ -111,6 +125,13 @@ void main() {
           print(out);
         },
       );
+      final report = result.report;
+      if (report != null) {
+        for (final entry in report.coverage.entries) {
+          temporalTriggers[entry.key] =
+              (temporalTriggers[entry.key] ?? 0) + entry.value.triggers;
+        }
+      }
     }, timeout: const Timeout(Duration(minutes: 10)));
   }
 }

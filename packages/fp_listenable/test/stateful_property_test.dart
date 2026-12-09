@@ -376,6 +376,9 @@ final class _Harness {
   final List<int> _notifyCounts = <int>[];
   final List<int?> _parityExpected = <int?>[];
   final List<List<VoidCallback>> _listenerGroups = <List<VoidCallback>>[];
+  bool _lastWaveGlitchFree = true;
+  bool _lastDetachedReadFresh = true;
+  int _totalWrites = 0;
 
   bool _isAttached(int d) => _listenerGroups[d].isNotEmpty;
 
@@ -495,20 +498,81 @@ final class _Harness {
     required List<int> notifiesBefore,
     required int maxPerNode,
   }) {
+    var waveOk = true;
     for (var i = 0; i < spec.derivedCount; i++) {
       if (_isAttached(i)) {
+        final actual = _derivedNodes[i].value;
+        final expected = _expectedNodeValue(spec.sourceCount + i);
+        expect(actual, expected);
+        final evalDelta = _evalCounts[i] - evalsBefore[i];
+        final notifyDelta = _notifyCounts[i] - notifiesBefore[i];
+        if (actual != expected ||
+            evalDelta > maxPerNode ||
+            notifyDelta > _listenerGroups[i].length * maxPerNode) {
+          waveOk = false;
+        }
+        expect(evalDelta, lessThanOrEqualTo(maxPerNode));
         expect(
-          _derivedNodes[i].value,
-          _expectedNodeValue(spec.sourceCount + i),
-        );
-        expect(_evalCounts[i] - evalsBefore[i], lessThanOrEqualTo(maxPerNode));
-        expect(
-          _notifyCounts[i] - notifiesBefore[i],
+          notifyDelta,
           lessThanOrEqualTo(_listenerGroups[i].length * maxPerNode),
         );
       }
     }
+    _lastWaveGlitchFree = waveOk;
     _verifySourceListenerCounts();
+  }
+
+  bool _attachedValuesMatch() {
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (_isAttached(i) &&
+          _derivedNodes[i].value != _expectedNodeValue(spec.sourceCount + i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _sourcesListenerMatch() {
+    final neededSources = <int>{};
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (_isAttached(i)) {
+        neededSources.addAll(spec.sourceDepsOf(i));
+      }
+    }
+    for (var s = 0; s < spec.sourceCount; s++) {
+      final shouldHave = !_disposed[s] && neededSources.contains(s);
+      switch (spec.sourceKinds[s]) {
+        case _SourceKind.batchWritable:
+        case _SourceKind.batchReadOnly:
+          if (_batchNotifiers[s]!.hasListeners != shouldHave) return false;
+        case _SourceKind.customNotifiable:
+          if (_customNotifiers[s]!.hasListeners != shouldHave) return false;
+        case _SourceKind.external:
+          if (_externalNotifiers[s]!.listenerCount != (shouldHave ? 1 : 0)) {
+            return false;
+          }
+      }
+    }
+    return true;
+  }
+
+  _ListenableObs observe() {
+    var anyAttached = false;
+    for (var i = 0; i < spec.derivedCount; i++) {
+      if (_isAttached(i)) {
+        anyAttached = true;
+        break;
+      }
+    }
+    return _ListenableObs(
+      valuesMatchModel: _attachedValuesMatch(),
+      noGlitch: _lastWaveGlitchFree,
+      detachedSubsClean: _sourcesListenerMatch(),
+      hasAttachedDerived: anyAttached,
+      schedulerIdle: !ListenableBatch.isBatching,
+      lastDetachedReadFresh: _lastDetachedReadFresh,
+      totalWrites: _totalWrites,
+    );
   }
 
   void _verifySourceListenerCounts() {
@@ -534,6 +598,8 @@ final class _Harness {
 
   void writeSource(int s, int next) {
     _Coverage.writes++;
+    _totalWrites++;
+    _lastWaveGlitchFree = true;
     final evalsBefore = List<int>.of(_evalCounts);
     final notifiesBefore = List<int>.of(_notifyCounts);
     _applyWriteToSource(s, next);
@@ -554,6 +620,8 @@ final class _Harness {
     required bool coalesce,
   }) {
     _Coverage.batches++;
+    _totalWrites++;
+    _lastWaveGlitchFree = true;
     if (coalesce) _Coverage.coalesces++;
     final evalsBefore = List<int>.of(_evalCounts);
     final notifiesBefore = List<int>.of(_notifyCounts);
@@ -668,16 +736,23 @@ final class _Harness {
     if (!wasAttached) {
       _syncSubgraphParity(d);
     }
-    expect(first, _expectedNodeValue(spec.sourceCount + d));
+    final expected = _expectedNodeValue(spec.sourceCount + d);
+    expect(first, expected);
 
     final evalsBefore = _evalCounts[d];
     final second = _derivedNodes[d].value;
     expect(second, first);
     expect(_evalCounts[d], evalsBefore);
+    if (!wasAttached) {
+      _lastDetachedReadFresh =
+          first == expected && second == first && _evalCounts[d] == evalsBefore;
+    }
   }
 
   void midFlushPullRead(int s, int d, int nextVal) {
     _Coverage.midFlushPulls++;
+    _totalWrites++;
+    _lastWaveGlitchFree = true;
     final evalsBefore = List<int>.of(_evalCounts);
     final notifiesBefore = List<int>.of(_notifyCounts);
     int? pulledValue;
@@ -704,6 +779,10 @@ final class _Harness {
 
   void reentrantWrite(int triggerD, int triggerS, int v1, int targetS, int v2) {
     _Coverage.reentrantWrites++;
+    _totalWrites++;
+    _lastWaveGlitchFree = true;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
     var fired = false;
     late VoidCallback hook;
     hook = () {
@@ -719,15 +798,11 @@ final class _Harness {
     _derivedNodes[triggerD].removeListener(hook);
 
     _syncAllAttachedParity();
-    for (var i = 0; i < spec.derivedCount; i++) {
-      if (_isAttached(i)) {
-        expect(
-          _derivedNodes[i].value,
-          _expectedNodeValue(spec.sourceCount + i),
-        );
-      }
-    }
-    _verifySourceListenerCounts();
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 2,
+    );
   }
 
   void disposeSource(int s) {
@@ -787,17 +862,98 @@ final class _Harness {
   }
 }
 
-typedef _ListenableVm = ({_Model model, _Harness harness});
+final class _ListenableObs {
+  const _ListenableObs({
+    required this.valuesMatchModel,
+    required this.noGlitch,
+    required this.detachedSubsClean,
+    required this.hasAttachedDerived,
+    required this.schedulerIdle,
+    required this.lastDetachedReadFresh,
+    required this.totalWrites,
+  });
 
-void _guardViolation(String actionName, void Function() body) {
+  final bool valuesMatchModel;
+  final bool noGlitch;
+  final bool detachedSubsClean;
+  final bool hasAttachedDerived;
+  final bool schedulerIdle;
+  final bool lastDetachedReadFresh;
+  final int totalWrites;
+}
+
+final TemporalSpec<_ListenableObs, void, String, void, void>
+_listenableStatefulSpec =
+    TemporalSpec<_ListenableObs, void, String, void, void>.build((spec) {
+      spec.invariant(
+        'ValuesMatchModel',
+        holds: (s) => s.state!.valuesMatchModel,
+      );
+      spec.invariant(
+        'AtMostOncePerWave',
+        when: (s) =>
+            s.event == 'WriteSource' ||
+            s.event == 'BatchWrite' ||
+            s.event == 'MidFlushPullRead' ||
+            s.event == 'ReentrantWrite',
+        holds: (s) => s.state!.noGlitch,
+      );
+      spec.invariant(
+        'NoDetachedSubscriptions',
+        when: (s) => s.hasState && !s.state!.hasAttachedDerived,
+        holds: (s) => s.state!.detachedSubsClean,
+      );
+      spec.invariant(
+        'SchedulerCleanWhenIdle',
+        holds: (s) => s.state!.schedulerIdle,
+      );
+      spec.invariant(
+        'DetachedReadFresh',
+        when: (s) => s.event == 'ReadValue' && !s.state!.hasAttachedDerived,
+        holds: (s) => s.state!.lastDetachedReadFresh,
+      );
+      spec.transition(
+        'MonotonicWriteCount',
+        (prev, next, _) => next.totalWrites >= prev.totalWrites,
+      );
+      spec.always(
+        'ReentrantOnlyWhenAttached',
+        (f) => f
+            .prop((s) => s.event == 'ReentrantWrite')
+            .implies(f.once((s) => s.state?.hasAttachedDerived ?? false)),
+      );
+      spec.leadsTo(
+        'AttachedWriteSettlesClean',
+        trigger: (s) =>
+            (s.state?.hasAttachedDerived ?? false) && s.event == 'WriteSource',
+        target: (s) =>
+            (s.state?.schedulerIdle ?? false) &&
+            (s.state?.valuesMatchModel ?? false),
+      );
+    }, debugLabel: 'FpListenableStateful');
+
+typedef _ListenableVm = ({
+  _Model model,
+  _Harness harness,
+  TemporalMonitor<_ListenableObs, void, String, void, void> monitor,
+});
+
+void _guardViolation(
+  _ListenableVm vm,
+  String actionName,
+  PbtContext ctx,
+  void Function() body,
+) {
+  ctx.classify(actionName);
   try {
     body();
+    vm.monitor.onStateChange(vm.harness.observe(), event: actionName);
   } catch (err) {
     final zone = TemporalTestZone.current;
     if (zone == null) rethrow;
     zone.reportViolation(
       TemporalViolation.fromSnapshots(
-        monitorName: 'ListenableStateful',
+        monitorName: 'FpListenableStateful',
         propertyName: actionName,
         propertyKind: 'Invariant',
         formulaDescription: actionName,
@@ -825,10 +981,15 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
       weight: 2,
       input: Gen.combine2(sourceIdx, valGen),
       guard: (vm) => vm.model.disposed.any((d) => !d),
-      run: (vm, input, _) {
+      run: (vm, input, ctx) {
         final (s, v) = input;
         if (vm.model.disposed[s]) return;
-        _guardViolation('WriteSource', () => vm.harness.writeSource(s, v));
+        _guardViolation(
+          vm,
+          'WriteSource',
+          ctx,
+          () => vm.harness.writeSource(s, v),
+        );
       },
     ),
     PbtAction.withInput<_ListenableVm, (int, int, int, int, bool, bool)>(
@@ -843,11 +1004,13 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
         Gen.boolean(),
       ),
       guard: (vm) => vm.model.disposed.any((d) => !d),
-      run: (vm, input, _) {
+      run: (vm, input, ctx) {
         final (s1, v1, s2, v2, nested, coalesce) = input;
         if (vm.model.disposed[s1] || vm.model.disposed[s2]) return;
         _guardViolation(
+          vm,
           'BatchWrite',
+          ctx,
           () => vm.harness.batchWrite(
             s1,
             v1,
@@ -864,28 +1027,38 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
       weight: 2,
       input: derivedIdx,
       guard: (vm) => vm.model.extListeners.any((c) => c < 3),
-      run: (vm, d, _) {
+      run: (vm, d, ctx) {
         if (vm.model.extListeners[d] >= 3) return;
         vm.model.extListeners[d]++;
-        _guardViolation('AttachListener', () => vm.harness.attachListener(d));
+        _guardViolation(
+          vm,
+          'AttachListener',
+          ctx,
+          () => vm.harness.attachListener(d),
+        );
       },
     ),
     PbtAction.withInput<_ListenableVm, int>(
       name: 'DetachListener',
       input: derivedIdx,
       guard: (vm) => vm.model.extListeners.any((c) => c > 0),
-      run: (vm, d, _) {
+      run: (vm, d, ctx) {
         if (vm.model.extListeners[d] <= 0) return;
         vm.model.extListeners[d]--;
-        _guardViolation('DetachListener', () => vm.harness.detachListener(d));
+        _guardViolation(
+          vm,
+          'DetachListener',
+          ctx,
+          () => vm.harness.detachListener(d),
+        );
       },
     ),
     PbtAction.withInput<_ListenableVm, int>(
       name: 'ReadValue',
       weight: 2,
       input: derivedIdx,
-      run: (vm, d, _) =>
-          _guardViolation('ReadValue', () => vm.harness.readValue(d)),
+      run: (vm, d, ctx) =>
+          _guardViolation(vm, 'ReadValue', ctx, () => vm.harness.readValue(d)),
     ),
     if (midFlushPairs.isNotEmpty)
       PbtAction.withInput<_ListenableVm, ((int, int), int)>(
@@ -894,11 +1067,13 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
         guard: (vm) => midFlushPairs.any(
           (p) => !vm.model.disposed[p.$1] && vm.model.extListeners[p.$2] > 0,
         ),
-        run: (vm, input, _) {
+        run: (vm, input, ctx) {
           final ((s, d), v) = input;
           if (vm.model.disposed[s] || vm.model.extListeners[d] <= 0) return;
           _guardViolation(
+            vm,
             'MidFlushPullRead',
+            ctx,
             () => vm.harness.midFlushPullRead(s, d, v),
           );
         },
@@ -918,7 +1093,7 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
               (p) =>
                   !vm.model.disposed[p.$1] && vm.model.extListeners[p.$2] > 0,
             ),
-        run: (vm, input, _) {
+        run: (vm, input, ctx) {
           final ((s1, d), v1, s2, v2) = input;
           if (vm.model.disposed[s1] ||
               vm.model.disposed[s2] ||
@@ -926,7 +1101,9 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
             return;
           }
           _guardViolation(
+            vm,
             'ReentrantWrite',
+            ctx,
             () => vm.harness.reentrantWrite(d, s1, v1, s2, v2),
           );
         },
@@ -935,7 +1112,7 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
       name: 'DisposeSource',
       input: sourceIdx,
       guard: (vm) => vm.model.hasLiveBatchSource,
-      run: (vm, s, _) {
+      run: (vm, s, ctx) {
         final k = spec.sourceKinds[s];
         if ((k != _SourceKind.batchWritable &&
                 k != _SourceKind.batchReadOnly) ||
@@ -944,14 +1121,23 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
           return;
         }
         vm.model.disposed[s] = true;
-        _guardViolation('DisposeSource', () => vm.harness.disposeSource(s));
+        _guardViolation(
+          vm,
+          'DisposeSource',
+          ctx,
+          () => vm.harness.disposeSource(s),
+        );
       },
     ),
     PbtAction.withInput<_ListenableVm, int>(
       name: 'InspectShape',
       input: derivedIdx,
-      run: (vm, d, _) =>
-          _guardViolation('InspectShape', () => vm.harness.inspectShape(d)),
+      run: (vm, d, ctx) => _guardViolation(
+        vm,
+        'InspectShape',
+        ctx,
+        () => vm.harness.inspectShape(d),
+      ),
     ),
   ];
 }
@@ -961,6 +1147,9 @@ void main() {
   final graphs = _env('FP_LISTENABLE_GRAPHS', 6, min: 1);
   final cycles = _env('FP_LISTENABLE_CYCLES', 25, min: 1);
   final steps = _env('FP_LISTENABLE_STEPS', 30, min: 1);
+  final temporalTriggers = <String, int>{
+    for (final p in _listenableStatefulSpec.properties) p.name: 0,
+  };
 
   tearDownAll(() {
     final missing = _Coverage.missing();
@@ -969,22 +1158,45 @@ void main() {
         'Stateful property suite missed coverage floors: ${missing.join(', ')}',
       );
     }
+    final vacuous = [
+      for (final e in temporalTriggers.entries)
+        if (e.value == 0) e.key,
+    ];
+    if (vacuous.isNotEmpty) {
+      throw StateError(
+        'Temporal oracle properties were vacuous across suite: '
+        '${vacuous.join(', ')}',
+      );
+    }
   });
 
   group('V-T-RT-VL-007 stateful model-based property tests', () {
     for (var g = 0; g < graphs; g++) {
       final spec = _GraphSpec.generate(seed, g);
       test('seed=$seed graph=$g', () async {
-        await temporalPropertyTest<_ListenableVm>(
-          create: (_, _) => (model: _Model(spec), harness: _Harness(spec)),
+        final report = await temporalPropertyTest<_ListenableVm>(
+          create: (_, _) {
+            final harness = _Harness(spec);
+            final monitor = _listenableStatefulSpec.createMonitor(
+              name: 'FpListenableStateful',
+            )..onCreate(initialState: harness.observe());
+            return (model: _Model(spec), harness: harness, monitor: monitor);
+          },
           actions: _listenableActions(spec),
-          dispose: (vm) => vm.harness.close(),
+          dispose: (vm) {
+            vm.monitor.onDispose();
+            vm.harness.close();
+          },
           runs: cycles,
           maxSteps: steps,
           seed: spec.seed,
           drainBeforeCheck: false,
-          checkQuiescence: false,
+          checkQuiescence: true,
         );
+        for (final entry in report.coverage.entries) {
+          temporalTriggers[entry.key] =
+              (temporalTriggers[entry.key] ?? 0) + entry.value.triggers;
+        }
       });
     }
   });
