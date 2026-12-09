@@ -8,7 +8,9 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   MutableSignal(T initialValue, {SignalEquals<T>? equals, String? debugLabel})
     : _committed = initialValue,
       _equals = equals,
-      _debugLabel = debugLabel;
+      _debugLabel = debugLabel {
+    _ensureShapeProbeRegistered();
+  }
 
   T _committed;
   T? _staged;
@@ -23,7 +25,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   ///
   /// Returns the same cached wrapper instance on repeated reads. Cannot be cast
   /// back to [MutableSignal] or [BatchSignalNotifiable], while participating
-  /// natively in [SignalBatch.run], version checks, and [SignalShapeGraph].
+  /// natively in [SignalBatch.run], version checks, and `SignalShapeGraph`.
   Signal<T> get readOnly => _readOnly;
 
   late final Signal<T> _readOnly = ReadOnlySignal<T>(this);
@@ -128,7 +130,9 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
 /// read-only listener interfaces.
 base class ReadOnlySignal<T> implements Signal<T> {
   /// Creates a read-only view forwarding to [source].
-  ReadOnlySignal(MutableSignal<T> source) : _source = source;
+  ReadOnlySignal(MutableSignal<T> source) : _source = source {
+    _ensureShapeProbeRegistered();
+  }
 
   final MutableSignal<T> _source;
 

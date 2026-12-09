@@ -5,7 +5,8 @@
     "packages/fp_di/lib/src/core/core_cause.dart",
     "packages/fp_di/lib/src/runtime/scope.dart",
     "packages/fp_di/lib/src/model/dependency.dart",
-    "packages/fp_di/lib/src/model/lease.dart",
+    "packages/fp_di/lib/src/runtime/model/lease.dart",
+    "packages/fp_di/lib/src/runtime/model/dependency_runner.dart",
     "packages/fp_di/lib/src/model/exception.dart"
   ],
   "scenarios": [

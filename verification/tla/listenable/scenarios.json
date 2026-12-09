@@ -1,9 +1,10 @@
 {
   "module": "Listenable.tla",
   "source": [
-    "packages/fp_signal/lib/src/batch_scope.dart",
-    "packages/fp_signal/lib/src/derived_node.dart",
-    "packages/fp_signal/lib/src/mutable_signal.dart",
+    "packages/fp_signal/lib/src/runtime/batch_scope.dart",
+    "packages/fp_signal/lib/src/runtime/derived_node.dart",
+    "packages/fp_signal/lib/src/runtime/derived_runtime.dart",
+    "packages/fp_signal/lib/src/runtime/mutable_signal.dart",
     "packages/fp_listenable/lib/src/batch_value_notifier.dart"
   ],
   "scenarios": [

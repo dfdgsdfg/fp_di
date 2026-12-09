@@ -1,4 +1,26 @@
-part of 'engine.dart';
+import 'dart:collection';
+import 'dart:convert';
+
+import 'signal.dart';
+
+/// Static inspection metadata returned by a registered runtime probe.
+/// Not part of the public API.
+typedef SignalShapeProbe =
+    ({
+      Object backing,
+      List<Signal<Object?>> inputs,
+      int rank,
+      String label,
+      bool isDerived,
+    })?
+    Function(Signal<Object?> node);
+
+SignalShapeProbe? _runtimeProbe;
+
+/// Registers runtime node inspection for [SignalShapeGraph]. Not public API.
+void registerSignalShapeProbe(SignalShapeProbe probe) {
+  _runtimeProbe = probe;
+}
 
 /// Immutable static descriptor of one node in a composed [Signal] DAG.
 final class SignalShapeNode {
@@ -48,35 +70,41 @@ final class SignalShapeGraph {
         LinkedHashMap<Object, List<Signal<Object?>>>.identity();
     final leafBackings = Set<Object>.identity();
     final postOrder = <Object>[];
+    final rootInfo = _probeOf(root);
 
     // Iterative post-order DFS: inputs in declaration order, so the node
     // order (and the JSON and Mermaid ids) match a recursive walk.
     final frames = <_ShapeFrame>[];
 
-    SignalShapeNode? enter(Signal<Object?> current) {
-      final backing = _backingIdentity(current);
-      final cached = visited[backing];
+    SignalShapeNode? enter(
+      Signal<Object?> current,
+      ({
+        Object backing,
+        List<Signal<Object?>> inputs,
+        int rank,
+        String label,
+        bool isDerived,
+      })
+      info,
+    ) {
+      final cached = visited[info.backing];
       if (cached != null) return cached;
 
-      final List<Signal<Object?>> directInputs;
-      if (current is _DerivedSignal<Object?>) {
-        directInputs = current._inputs;
-      } else {
-        directInputs = const <Signal<Object?>>[];
+      if (!info.isDerived) {
         leaves.add(current);
-        leafBackings.add(backing);
+        leafBackings.add(info.backing);
       }
-      rawInputsByBacking[backing] = directInputs;
-      frames.add(_ShapeFrame(current, backing, directInputs));
+      rawInputsByBacking[info.backing] = info.inputs;
+      frames.add(_ShapeFrame(info.backing, info.label, info.rank, info.inputs));
       return null;
     }
 
-    SignalShapeNode? rootNode = enter(root);
+    SignalShapeNode? rootNode = enter(root, rootInfo);
     while (frames.isNotEmpty) {
       final frame = frames.last;
       if (frame.cursor < frame.inputs.length) {
         final input = frame.inputs[frame.cursor++];
-        final cached = enter(input);
+        final cached = enter(input, _probeOf(input));
         if (cached != null) {
           frame.children.add(cached);
         }
@@ -84,8 +112,8 @@ final class SignalShapeGraph {
       }
       frames.removeLast();
       final graphNode = SignalShapeNode(
-        label: _labelOf(frame.signal),
-        rank: _staticRankOf(frame.signal),
+        label: frame.label,
+        rank: frame.rank,
         inputs: List<SignalShapeNode>.unmodifiable(frame.children),
       );
       visited[frame.backing] = graphNode;
@@ -102,14 +130,14 @@ final class SignalShapeGraph {
     // Count distinct paths from [root] to each backing identity (capped at 2)
     // in reverse post-order (top-down topological order).
     final pathCounts = LinkedHashMap<Object, int>.identity();
-    pathCounts[_backingIdentity(root)] = 1;
+    pathCounts[rootInfo.backing] = 1;
     for (var i = postOrder.length - 1; i >= 0; i--) {
       final backing = postOrder[i];
       final count = pathCounts[backing] ?? 0;
       if (count == 0) continue;
       final inputs = rawInputsByBacking[backing]!;
       for (final input in inputs) {
-        final target = _backingIdentity(input);
+        final target = _probeOf(input).backing;
         final nextCount = (pathCounts[target] ?? 0) + count;
         pathCounts[target] = nextCount >= 2 ? 2 : nextCount;
       }
@@ -159,21 +187,49 @@ final class SignalShapeGraph {
   /// dependents), matching the order and IDs of [toJsonObject].
   final List<SignalShapeNode> nodes;
 
-  static String _labelOf(Signal<Object?> node) => switch (node) {
+  static ({
+    Object backing,
+    List<Signal<Object?>> inputs,
+    int rank,
+    String label,
+    bool isDerived,
+  })
+  _probeOf(Signal<Object?> node) {
+    final probed = _runtimeProbe?.call(node);
+    if (probed != null) return probed;
     // Label the type only: the value may hold private data, be large, or
     // throw from `toString`.
-    final ConstantSignal<Object?> c =>
-      c.debugLabel ?? 'constant<${c.value.runtimeType}>',
-    final MutableSignal<Object?> n => n.debugLabel ?? '${n.runtimeType}',
-    final ReadOnlySignal<Object?> r =>
-      r._source.debugLabel ?? '${r._source.runtimeType}.readOnly',
-    final BatchSignalNotifiable<Object?> b =>
-      b.debugLabel ?? '${b.runtimeType}',
-    final _DerivedSignal<Object?> d => d._effectiveLabel,
-    final SignalBridge<Object?> bridge =>
-      bridge.debugLabel ?? '${bridge.runtimeType}',
-    _ => '${node.runtimeType}',
-  };
+    return switch (node) {
+      final ConstantSignal<Object?> c => (
+        backing: c,
+        inputs: const <Signal<Object?>>[],
+        rank: 0,
+        label: c.debugLabel ?? 'constant<${c.value.runtimeType}>',
+        isDerived: false,
+      ),
+      final BatchSignalNotifiable<Object?> b => (
+        backing: b,
+        inputs: const <Signal<Object?>>[],
+        rank: 0,
+        label: b.debugLabel ?? '${b.runtimeType}',
+        isDerived: false,
+      ),
+      final SignalBridge<Object?> bridge => (
+        backing: bridge.sourceIdentity,
+        inputs: const <Signal<Object?>>[],
+        rank: 0,
+        label: bridge.debugLabel ?? '${bridge.runtimeType}',
+        isDerived: false,
+      ),
+      _ => (
+        backing: node,
+        inputs: const <Signal<Object?>>[],
+        rank: 0,
+        label: '${node.runtimeType}',
+        isDerived: false,
+      ),
+    };
+  }
 
   /// Exports the DAG as a Mermaid `flowchart TD` graph.
   ///
@@ -233,10 +289,11 @@ final class SignalShapeGraph {
 }
 
 final class _ShapeFrame {
-  _ShapeFrame(this.signal, this.backing, this.inputs);
+  _ShapeFrame(this.backing, this.label, this.rank, this.inputs);
 
-  final Signal<Object?> signal;
   final Object backing;
+  final String label;
+  final int rank;
   final List<Signal<Object?>> inputs;
   final List<SignalShapeNode> children = <SignalShapeNode>[];
   int cursor = 0;

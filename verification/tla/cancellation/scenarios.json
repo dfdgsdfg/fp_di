@@ -2,14 +2,17 @@
   "module": "Cancellation.tla",
   "source": [
     "packages/fp_di/lib/src/model/cancellation.dart",
+    "packages/fp_di/lib/src/model/lazy.dart",
+    "packages/fp_di/lib/src/runtime/model/cancellation.dart",
+    "packages/fp_di/lib/src/runtime/model/lease.dart",
+    "packages/fp_di/lib/src/runtime/model/context.dart",
+    "packages/fp_di/lib/src/runtime/model/dependency_runner.dart",
     "packages/fp_di/lib/src/runtime/runtime_mutation_queue.dart",
     "packages/fp_di/lib/src/runtime/runtime.dart",
     "packages/fp_di/lib/src/runtime/runtime_state.dart",
     "packages/fp_di/lib/src/runtime/runtime_activation.dart",
     "packages/fp_di/lib/src/runtime/scope.dart",
-    "packages/fp_di/lib/src/model/dependency.dart",
-    "packages/fp_di/lib/src/model/lease.dart",
-    "packages/fp_di/lib/src/model/context.dart"
+    "packages/fp_di/lib/src/model/dependency.dart"
   ],
   "scenarios": [
     {

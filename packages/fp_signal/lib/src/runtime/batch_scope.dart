@@ -1,42 +1,5 @@
 part of 'engine.dart';
 
-/// Contract for a [Signal] that participates natively in [SignalBatch.run]
-/// batches, version-stamped memoization, and diamond flushes.
-///
-/// The scheduler drives each scheduled participant in two steps. First, it
-/// calls [commitBatch] on every scheduled participant of a wave. Then it calls
-/// [notifyBatchListeners] on each participant whose [commitBatch] returned
-/// `true`. A listener therefore never observes a half-committed wave.
-abstract interface class BatchSignalNotifiable<T> implements Signal<T> {
-  /// Monotonic revision incremented whenever a committed change alters the
-  /// value.
-  int get version;
-
-  /// Optional label used by static graph diagnostics.
-  String? get debugLabel;
-
-  /// Phase 1a: commits the staged write, if any.
-  ///
-  /// Increments [version] when the committed value changes. Returns `true`
-  /// only when Phase 1b must call [notifyBatchListeners]. Does not notify
-  /// listeners.
-  bool commitBatch();
-
-  /// Phase 1b: dispatches notifications to the registered listeners.
-  ///
-  /// The scheduler calls this method only after [commitBatch] returned `true`
-  /// and after every source of the same wave committed.
-  void notifyBatchListeners();
-
-  /// Abort cleanup: discards an uncommitted staged write.
-  ///
-  /// Does not change [version] and does not notify listeners. The scheduler
-  /// calls this method on every source that is still scheduled when a flush
-  /// aborts, and on every pending source when [SignalBatch.run] rejects an
-  /// asynchronous callback. Implementations must not throw.
-  void discardStaged();
-}
-
 /// Coordinator hook for callers and [BatchSignalNotifiable] implementations.
 abstract final class SignalBatch {
   /// True while execution is inside a [SignalBatch.run] batch.
@@ -113,8 +76,9 @@ abstract final class _Scheduler {
   static int nextDetachedVisitEpoch() => ++_detachedVisitEpoch;
 
   static void _heapPush(_DerivedSignal<Object?> node) {
-    if (node._enqueued) return;
-    node._enqueued = true;
+    final rt = node._ensureRuntime();
+    if (rt.enqueued) return;
+    rt.enqueued = true;
     _dirtyHeap.add(node);
     var idx = _dirtyHeap.length - 1;
     while (idx > 0) {
@@ -150,7 +114,7 @@ abstract final class _Scheduler {
       }
       _dirtyHeap[idx] = last;
     }
-    top._enqueued = false;
+    top._runtime?.enqueued = false;
     return top;
   }
 
@@ -233,8 +197,9 @@ abstract final class _Scheduler {
     _flushCommitEpoch++;
     if (_inPhase2) {
       for (final node in dependents) {
-        if (!node._enqueuedNextWave) {
-          node._enqueuedNextWave = true;
+        final rt = node._ensureRuntime();
+        if (!rt.enqueuedNextWave) {
+          rt.enqueuedNextWave = true;
           _nextWaveDerived.add(node);
         }
       }
@@ -299,7 +264,8 @@ abstract final class _Scheduler {
           if (node._isAttached) {
             node._flushEvaluate();
           } else {
-            node._pendingNotify = false;
+            node._runtime?.pendingNotify = false;
+            node._releaseRuntimeIfIdle();
           }
         }
         _inPhase2 = false;
@@ -311,8 +277,15 @@ abstract final class _Scheduler {
         }
         if (_nextWaveDerived.isNotEmpty) {
           for (final node in _nextWaveDerived) {
-            node._enqueuedNextWave = false;
-            _heapPush(node);
+            final rt = node._runtime;
+            if (rt != null) {
+              rt.enqueuedNextWave = false;
+            }
+            if (node._isAttached) {
+              _heapPush(node);
+            } else {
+              node._releaseRuntimeIfIdle();
+            }
           }
           _nextWaveDerived.clear();
         }
@@ -331,12 +304,20 @@ abstract final class _Scheduler {
         } catch (_) {}
       }
       for (final node in _dirtyHeap) {
-        node._enqueued = false;
-        node._pendingNotify = false;
+        final rt = node._runtime;
+        if (rt != null) {
+          rt.enqueued = false;
+          rt.pendingNotify = false;
+          node._releaseRuntimeIfIdle();
+        }
       }
       for (final node in _nextWaveDerived) {
-        node._enqueuedNextWave = false;
-        node._pendingNotify = false;
+        final rt = node._runtime;
+        if (rt != null) {
+          rt.enqueuedNextWave = false;
+          rt.pendingNotify = false;
+          node._releaseRuntimeIfIdle();
+        }
       }
       _pendingSources.clear();
       _nextWaveSources.clear();

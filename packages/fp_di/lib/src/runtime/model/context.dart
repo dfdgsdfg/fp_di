@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'cancellation.dart';
-import 'key.dart';
+import '../../model/cancellation.dart';
+import '../../model/key.dart';
 
 /// The operations a component uses while it activates. Only the runtime
 /// implements and calls it.
@@ -39,11 +39,11 @@ abstract interface class DiContext {
   /// `Lazy` holder takes no new creation from then on.
   bool get ownerDisposalRequested;
 
-  /// Throws an `ActivationCanceledException` when [cancellation] is
-  /// canceled. The steps of a `Dependency` call it before they run.
+  /// Throws `ActivationCanceledException` when the activation is canceled.
   void checkpoint();
 
-  /// Runs [create] and records [dispose] for teardown.
+  /// Runs [create] and records [dispose] in the journal so teardown and
+  /// rollback undo it.
   Future<A> acquire<A>(
     FutureOr<A> Function() create, {
     FutureOr<void> Function(A value)? dispose,

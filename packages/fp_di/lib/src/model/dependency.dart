@@ -1,4 +1,8 @@
-part of 'lease.dart';
+import 'dart:async';
+
+import 'cancellation.dart';
+import 'key.dart';
+import 'lazy.dart';
 
 /// A component reads keys through a [Dependency] and builds its value from
 /// them.
@@ -19,12 +23,12 @@ part of 'lease.dart';
 final class Dependency<A> {
   // The shape is cached here from the memo of the root step, so reading it
   // stays constant time.
-  Dependency._(_Step<A> step)
+  Dependency._(DependencyStep<A> step)
     : _step = step,
-      requires = step.shape.requires,
-      optional = step.shape.optional,
-      collectionKeys = step.shape.collectionKeys,
-      optionalCollectionKeys = step.shape.optionalCollectionKeys;
+      requires = step.requires,
+      optional = step.optional,
+      collectionKeys = step.collectionKeys,
+      optionalCollectionKeys = step.optionalCollectionKeys;
 
   /// Keys that must resolve before the component may activate.
   final Set<DiKeyBase> requires;
@@ -41,7 +45,7 @@ final class Dependency<A> {
   /// are read, and the component never waits for one.
   final Set<DiCollectionKey<Object?>> optionalCollectionKeys;
 
-  final _Step<A> _step;
+  final DependencyStep<A> _step;
 
   /// A [Dependency] that reads no key and creates its value with [create] on
   /// each activation.
@@ -52,7 +56,7 @@ final class Dependency<A> {
   factory Dependency({
     required FutureOr<A> Function() create,
     FutureOr<void> Function(A value)? dispose,
-  }) => Dependency<A>._(_CreateStep<A>(create, dispose));
+  }) => Dependency<A>._(CreateStep<A>(create, dispose));
 
   /// Reads the [CancellationToken] of the activation. It reads no key, so the
   /// shape is unchanged.
@@ -63,7 +67,7 @@ final class Dependency<A> {
   /// The token stays valid as long as the activation: it is canceled when the
   /// disposal of the owner is requested and when the activation deactivates.
   static Dependency<CancellationToken> cancellation() =>
-      Dependency<CancellationToken>._(_CancellationStep());
+      Dependency<CancellationToken>._(CancellationStep());
 
   /// Reads [T]. The component waits while the key is unbound.
   ///
@@ -71,13 +75,13 @@ final class Dependency<A> {
   /// at once; there is no `require1`.
   static Dependency<T> require<T>({DiKey<T>? key}) {
     final actual = key ?? DiKey<T>();
-    return Dependency<T>._(_ReadStep<T>(actual));
+    return Dependency<T>._(ReadStep<T>(actual));
   }
 
   /// Reads [T] if it is bound, and reloads when that changes either way.
   static Dependency<T?> maybe<T>({DiKey<T>? key}) {
     final actual = key ?? DiKey<T>();
-    return Dependency<T?>._(_MaybeStep<T>(actual));
+    return Dependency<T?>._(MaybeStep<T>(actual));
   }
 
   /// Reads every contribution to the set [key], in declaration order,
@@ -86,25 +90,25 @@ final class Dependency<A> {
   /// are one element. A set without contributions is empty. The returned set is
   /// unmodifiable.
   static Dependency<Set<T>> requireSet<T>({required DiSetKey<T> key}) =>
-      Dependency<Set<T>>._(_ReadSetStep<T>(key, strict: true));
+      Dependency<Set<T>>._(ReadSetStep<T>(key, strict: true));
 
   /// Reads the active contributions to the set [key] and never waits. The
   /// component activates again when a contributor activates or deactivates.
   /// The returned set is unmodifiable.
   static Dependency<Set<T>> maybeSet<T>({required DiSetKey<T> key}) =>
-      Dependency<Set<T>>._(_ReadSetStep<T>(key, strict: false));
+      Dependency<Set<T>>._(ReadSetStep<T>(key, strict: false));
 
   /// Reads the entry of every id of the map [key]. Each id selects the
   /// nearest active entry, as `Dependency.require` of `key.entryKey(id)` does.
   /// The component waits while one id does not resolve. The returned map is
   /// unmodifiable.
   static Dependency<Map<String, T>> requireMap<T>({required DiMapKey<T> key}) =>
-      Dependency<Map<String, T>>._(_ReadMapStep<T>(key, strict: true));
+      Dependency<Map<String, T>>._(ReadMapStep<T>(key, strict: true));
 
   /// Reads the entries of the ids of the map [key] that resolve, and never
   /// waits. The returned map is unmodifiable.
   static Dependency<Map<String, T>> maybeMap<T>({required DiMapKey<T> key}) =>
-      Dependency<Map<String, T>>._(_ReadMapStep<T>(key, strict: false));
+      Dependency<Map<String, T>>._(ReadMapStep<T>(key, strict: false));
 
   /// Reads two keys and yields their values as a record, in order.
   ///
@@ -256,7 +260,7 @@ final class Dependency<A> {
   static Dependency<R> _requireAll<R>(
     List<DiKey<Object?>> keys,
     R Function(List<Object?> values) build,
-  ) => Dependency<R>._(_ReadAllStep<R>(keys, build));
+  ) => Dependency<R>._(ReadAllStep<R>(keys, build));
 
   /// Creates the next value from this one. The shape is unchanged.
   ///
@@ -269,7 +273,7 @@ final class Dependency<A> {
   Dependency<B> map<B>(
     FutureOr<B> Function(A value) create, {
     FutureOr<void> Function(B value)? dispose,
-  }) => Dependency<B>._(_MapStep<A, B>(_step, create, dispose));
+  }) => Dependency<B>._(MapStep<A, B>(_step, create, dispose));
 
   /// Creates the value on the first `Lazy.force`, not at activation.
   ///
@@ -278,7 +282,7 @@ final class Dependency<A> {
   /// first `force`, against the values read at activation. What they create is
   /// disposed with the owner, only if it was created, and before the earlier
   /// creations of the same component. The shape is unchanged.
-  Dependency<Lazy<A>> lazy() => Dependency<Lazy<A>>._(_LazyStep<A>(_step));
+  Dependency<Lazy<A>> lazy() => Dependency<Lazy<A>>._(LazyStep<A>(_step));
 
   @override
   String toString() => 'Dependency<$A>';
@@ -298,39 +302,36 @@ Set<DiCollectionKey<Object?>> _unionCollections(
   return Set<DiCollectionKey<Object?>>.unmodifiable({...a, ...b});
 }
 
-/// The value of a collection read, typed by its element type `Object?`, for
-/// the snapshot of a lazy step.
-Object _readCollection(
-  DiContext context,
-  DiCollectionKey<Object?> key,
-  bool strict,
-) => switch (key) {
-  final DiSetKey<Object?> set => context.readSet<Object?>(set, strict: strict),
-  final DiMapKey<Object?> map => context.readMap<Object?>(map, strict: strict),
-};
-
 Set<DiKeyBase> _union(Set<DiKeyBase> a, Set<DiKeyBase> b) {
   if (b.isEmpty || identical(a, b)) return a;
   if (a.isEmpty) return b;
   return Set<DiKeyBase>.unmodifiable(<DiKeyBase>{...a, ...b});
 }
 
-/// Runs [dependency] in an activation. Only the runtime calls it.
-Future<A> runDependency<A>(Dependency<A> dependency, DiContext context) =>
-    _run<A>(dependency._step, context);
+/// The program AST of [dependency]. Not part of the public API.
+DependencyStep<A> dependencyStepOf<A>(Dependency<A> dependency) =>
+    dependency._step;
 
-/// A step of the program of a [Dependency]. The tree of steps is the whole
-/// definition: [_run] interprets it at activation, and [_deriveShape] reads
-/// the keys from it.
+/// A step of the program of a [Dependency]. Not part of the public API.
 ///
 /// A step that has children erases their value types to `Object?`. A step
 /// keeps its own type parameters, and its methods put the values back in
 /// their types, so the interpreter never builds a closure.
-sealed class _Step<A> {
-  /// The shape of this step, derived once from the data of the tree. A
-  /// composite step reads the memo of its children, so the cost stays
-  /// constant for each step.
-  late final _Shape shape = _deriveShape(this);
+sealed class DependencyStep<A> {
+  late final _Shape _shape = _deriveShape(this);
+
+  /// Keys that must resolve before the step runs.
+  Set<DiKeyBase> get requires => _shape.requires;
+
+  /// Keys read optionally by the step.
+  Set<DiKeyBase> get optional => _shape.optional;
+
+  /// Strict collection keys read by the step.
+  Set<DiCollectionKey<Object?>> get collectionKeys => _shape.collectionKeys;
+
+  /// Optional collection keys read by the step.
+  Set<DiCollectionKey<Object?>> get optionalCollectionKeys =>
+      _shape.optionalCollectionKeys;
 }
 
 /// The four sets of keys that a program reads.
@@ -355,171 +356,191 @@ const _Shape _noShape = _Shape(
   _noCollections,
 );
 
-/// Creates a value from no key, with an optional release.
-final class _CreateStep<A> extends _Step<A> {
-  _CreateStep(this.create, this.dispose);
+/// Creates a value from no key, with an optional release. Not public API.
+final class CreateStep<A> extends DependencyStep<A> {
+  /// Creates a creation step.
+  CreateStep(this.create, this.dispose);
 
+  /// Factory callback producing the value.
   final FutureOr<A> Function() create;
+
+  /// Optional cleanup callback.
   final FutureOr<void> Function(A value)? dispose;
 
+  /// Whether [dispose] is set.
   bool get hasDispose => dispose != null;
 
-  Future<A> acquire(DiContext context) =>
-      context.acquire(create, dispose: dispose);
+  /// Acquires the created value through [acquire] while keeping type [A].
+  Future<A> acquireWith(
+    Future<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+  ) => acquire<A>(create, dispose: dispose);
 }
 
-/// Reads the [CancellationToken] of the activation.
-final class _CancellationStep extends _Step<CancellationToken> {
-  _CancellationStep();
+/// Reads the [CancellationToken] of the activation. Not public API.
+final class CancellationStep extends DependencyStep<CancellationToken> {
+  /// Creates a cancellation read step.
+  CancellationStep();
 }
 
-/// Reads one key, and the activation waits while it is unbound.
-final class _ReadStep<A> extends _Step<A> {
-  _ReadStep(this.key);
+/// Reads one key, and the activation waits while it is unbound. Not public API.
+final class ReadStep<A> extends DependencyStep<A> {
+  /// Creates a required read step.
+  ReadStep(this.key);
 
+  /// Required key.
   final DiKey<A> key;
 }
 
-/// Reads one key if it is bound.
-final class _MaybeStep<A> extends _Step<A?> {
-  _MaybeStep(this.key);
+/// Reads one key if it is bound. Not public API.
+final class MaybeStep<A> extends DependencyStep<A?> {
+  /// Creates an optional read step.
+  MaybeStep(this.key);
 
+  /// Optional key.
   final DiKey<A> key;
 
-  A? read(DiContext context) => context.maybeGet<A>(key: key);
+  /// Dispatches [maybeGet] preserving the generic parameter [A].
+  A? readWith(T? Function<T>({DiKey<T>? key}) maybeGet) =>
+      maybeGet<A>(key: key);
 }
 
-/// Reads every contribution to a set key.
-final class _ReadSetStep<A> extends _Step<Set<A>> {
-  _ReadSetStep(this.key, {required this.strict});
+/// Reads every contribution to a set key. Not public API.
+final class ReadSetStep<A> extends DependencyStep<Set<A>> {
+  /// Creates a set read step.
+  ReadSetStep(this.key, {required this.strict});
 
+  /// Target set key.
   final DiSetKey<A> key;
+
+  /// Whether all contributions are required.
   final bool strict;
 
-  Set<A> read(DiContext context) => context.readSet<A>(key, strict: strict);
+  /// Dispatches [readSet] preserving the generic parameter [A].
+  Set<A> readWith(
+    Set<T> Function<T>(DiSetKey<T> key, {required bool strict}) readSet,
+  ) => readSet<A>(key, strict: strict);
 }
 
-/// Reads every entry of a map key.
-final class _ReadMapStep<A> extends _Step<Map<String, A>> {
-  _ReadMapStep(this.key, {required this.strict});
+/// Reads every entry of a map key. Not public API.
+final class ReadMapStep<A> extends DependencyStep<Map<String, A>> {
+  /// Creates a map read step.
+  ReadMapStep(this.key, {required this.strict});
 
+  /// Target map key.
   final DiMapKey<A> key;
+
+  /// Whether all entries are required.
   final bool strict;
 
-  Map<String, A> read(DiContext context) =>
-      context.readMap<A>(key, strict: strict);
+  /// Dispatches [readMap] preserving the generic parameter [A].
+  Map<String, A> readWith(
+    Map<String, T> Function<T>(DiMapKey<T> key, {required bool strict}) readMap,
+  ) => readMap<A>(key, strict: strict);
 }
 
-/// Reads [keys] in order and builds one value from them.
-final class _ReadAllStep<A> extends _Step<A> {
-  _ReadAllStep(this.keys, this.build);
+/// Reads [keys] in order and builds one value from them. Not public API.
+final class ReadAllStep<A> extends DependencyStep<A> {
+  /// Creates a multi-key read step.
+  ReadAllStep(this.keys, this.build);
 
+  /// Ordered required keys.
   final List<DiKey<Object?>> keys;
+
+  /// Builder receiving the resolved values in key order.
   final A Function(List<Object?> values) build;
 }
 
-/// Creates the next value from the value of [source], with an optional
-/// release.
-final class _MapStep<X, A> extends _Step<A> {
-  _MapStep(this.source, this.create, this.dispose);
+/// Creates the next value from [source], with an optional release. Not public
+/// API.
+final class MapStep<X, A> extends DependencyStep<A> {
+  /// Creates a mapped step.
+  MapStep(this.source, this.create, this.dispose);
 
-  final _Step<X> source;
+  /// Upstream step.
+  final DependencyStep<X> source;
+
+  /// Transformation callback.
   final FutureOr<A> Function(X value) create;
+
+  /// Optional cleanup callback.
   final FutureOr<void> Function(A value)? dispose;
 
+  /// Whether [dispose] is set.
   bool get hasDispose => dispose != null;
 
+  /// Applies [create] to an erased [value].
   FutureOr<A> apply(Object? value) => create(value as X);
 
-  Future<A> acquire(DiContext context, Object? value) =>
-      context.acquire(() => create(value as X), dispose: dispose);
+  /// Acquires the mapped value through [acquire] while keeping types [X]
+  /// and [A].
+  Future<A> acquireWith(
+    Future<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+    Object? value,
+  ) => acquire<A>(() => create(value as X), dispose: dispose);
 }
 
-/// Runs [left], then [right], and pairs their values.
-final class _ZipStep<A, B> extends _Step<(A, B)> {
-  _ZipStep(this.left, this.right);
+/// Runs [left], then [right], and pairs their values. Not public API.
+final class ZipStep<A, B> extends DependencyStep<(A, B)> {
+  /// Creates a zip step.
+  ZipStep(this.left, this.right);
 
-  final _Step<A> left;
-  final _Step<B> right;
+  /// Left step.
+  final DependencyStep<A> left;
+
+  /// Right step.
+  final DependencyStep<B> right;
 }
 
 /// Reads the keys of [source] at activation and runs [source] on the first
-/// `Lazy.force`.
-final class _LazyStep<A> extends _Step<Lazy<A>> {
-  _LazyStep(this.source);
+/// `Lazy.force`. Not public API.
+final class LazyStep<A> extends DependencyStep<Lazy<A>> {
+  /// Creates a lazy step.
+  LazyStep(this.source);
 
-  final _Step<A> source;
+  /// Deferred inner step.
+  final DependencyStep<A> source;
 
-  /// Reads the keys of [source] now, and acquires the holder.
-  Future<Lazy<A>> start(DiContext context) {
-    final shape = source.shape;
-    final values = <DiKeyBase, Object?>{
-      for (final key in shape.requires)
-        key: context.require<Object?>(key: key as DiKey<Object?>),
-      for (final key in shape.optional)
-        key: context.maybeGet<Object?>(key: key as DiKey<Object?>),
-      for (final key in shape.collectionKeys)
-        key: _readCollection(context, key, true),
-      for (final key in shape.optionalCollectionKeys)
-        key: _readCollection(context, key, false),
-    };
-    Future<Lease<A>> createDeferred() async {
-      // Each creation is a child region of the owner: the owner's
-      // cancellation reaches it, and its own failure stays in it.
-      final snapshot = _SnapshotContext(
-        values,
-        CancellationSource.child(context.cancellation),
-        () => context.ownerDisposalRequested,
-      );
-      try {
-        final value = await _run<A>(source, snapshot);
-        return Lease<A>(value: value, dispose: snapshot.releaseAll);
-      } on Object catch (error, stackTrace) {
-        snapshot.cancellation.cancel(CancelReason.failure);
-        // Keep the cause, and the releases that failed after it.
-        final disposeFailures = await snapshot.releaseFailures();
-        if (disposeFailures.isEmpty) rethrow;
-        Error.throwWithStackTrace(
-          _withRollbackFailures(error, stackTrace, disposeFailures),
-          stackTrace,
-        );
-      }
-    }
-
-    return context.acquire(
-      () => Lazy<A>._(createDeferred, () => context.ownerDisposalRequested),
-      dispose: (holder) => holder._release(),
-    );
-  }
+  /// Starts the lazy holder via [start] preserving the generic parameter [A].
+  Future<Lazy<A>> startWith(
+    Future<Lazy<T>> Function<T>(DependencyStep<T> source) start,
+  ) => start<A>(source);
 }
 
 /// The reads interpreter: the shape of [step], from its own data and the
 /// memo of its children.
-_Shape _deriveShape(_Step<Object?> step) => switch (step) {
-  _CreateStep<Object?>() || _CancellationStep() => _noShape,
-  final _ReadStep<Object?> n => _Shape(
+_Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
+  CreateStep<Object?>() || CancellationStep() => _noShape,
+  final ReadStep<Object?> n => _Shape(
     Set<DiKeyBase>.unmodifiable(<DiKeyBase>{n.key}),
     _noKeys,
     _noCollections,
     _noCollections,
   ),
-  final _MaybeStep<Object?> n => _Shape(
+  final MaybeStep<Object?> n => _Shape(
     _noKeys,
     Set<DiKeyBase>.unmodifiable(<DiKeyBase>{n.key}),
     _noCollections,
     _noCollections,
   ),
-  final _ReadSetStep<Object?> n => _collectionShape(n.key, n.strict),
-  final _ReadMapStep<Object?> n => _collectionShape(n.key, n.strict),
-  final _ReadAllStep<Object?> n => _Shape(
+  final ReadSetStep<Object?> n => _collectionShape(n.key, n.strict),
+  final ReadMapStep<Object?> n => _collectionShape(n.key, n.strict),
+  final ReadAllStep<Object?> n => _Shape(
     Set<DiKeyBase>.unmodifiable(n.keys),
     _noKeys,
     _noCollections,
     _noCollections,
   ),
-  final _MapStep<Object?, Object?> n => n.source.shape,
-  final _ZipStep<Object?, Object?> n => _zipShape(n.left.shape, n.right.shape),
-  final _LazyStep<Object?> n => n.source.shape,
+  final MapStep<Object?, Object?> n => n.source._shape,
+  final ZipStep<Object?, Object?> n => _zipShape(n.left._shape, n.right._shape),
+  final LazyStep<Object?> n => n.source._shape,
 };
 
 _Shape _collectionShape(DiCollectionKey<Object?> key, bool strict) => strict
@@ -543,48 +564,8 @@ _Shape _zipShape(_Shape left, _Shape right) => _Shape(
   _unionCollections(left.optionalCollectionKeys, right.optionalCollectionKeys),
 );
 
-/// The runner interpreter: runs [step] in an activation.
-///
-/// Each step is one `async` frame, and each child is one `await`, as the
-/// closures of the former form were. A change of a suspension, a
-/// `checkpoint`, or an `acquire` here moves a call to another microtask turn;
-/// `dependency_program_test.dart` pins the history.
-Future<A> _run<A>(_Step<A> step, DiContext context) async {
-  switch (step) {
-    case final _MapStep<Object?, Object?> n:
-      final value = await _run<Object?>(n.source, context);
-      context.checkpoint();
-      return (n.hasDispose ? n.acquire(context, value) : n.apply(value))
-          as FutureOr<A>;
-    case final _ZipStep<Object?, Object?> n:
-      final a = await _run<Object?>(n.left, context);
-      context.checkpoint();
-      final b = await _run<Object?>(n.right, context);
-      return (a, b) as A;
-    case _ReadStep<A>():
-      return context.require<A>(key: step.key);
-    case _CreateStep<A>():
-      context.checkpoint();
-      return step.hasDispose ? step.acquire(context) : await step.create();
-    case _ReadAllStep<A>():
-      return step.build(<Object?>[
-        for (final key in step.keys) context.require<Object?>(key: key),
-      ]);
-    case final _MaybeStep<Object?> n:
-      return n.read(context) as A;
-    case final _ReadSetStep<Object?> n:
-      return n.read(context) as A;
-    case final _ReadMapStep<Object?> n:
-      return n.read(context) as A;
-    case _CancellationStep():
-      return context.cancellation as A;
-    case final _LazyStep<Object?> n:
-      return n.start(context) as Future<A>;
-  }
-}
-
 Dependency<(A, B)> _zip2<A, B>(Dependency<A> left, Dependency<B> right) =>
-    Dependency<(A, B)>._(_ZipStep<A, B>(left._step, right._step));
+    Dependency<(A, B)>._(ZipStep<A, B>(left._step, right._step));
 
 /// Applies a function to the values of a `Dependency.require2` or `zip` record.
 ///
@@ -1114,97 +1095,5 @@ final class Dependency8<A, B, C, D, E, F, G, H, R> extends Dependency<R> {
   Dependency8._from(Dependency<R> built) : super._(built._step);
 }
 
-/// Serves the values read at activation to the deferred steps of a lazy
-/// [Dependency], and owns what those steps create.
-final class _SnapshotContext implements DiContext {
-  _SnapshotContext(this._values, this.cancellation, this._ownerClosed);
-
-  final bool Function() _ownerClosed;
-
-  @override
-  bool get ownerDisposalRequested => _ownerClosed();
-
-  final Map<DiKeyBase, Object?> _values;
-
-  @override
-  final CancellationSource cancellation;
-
-  @override
-  void checkpoint() {
-    if (cancellation.isCanceled) throw ActivationCanceledException();
-  }
-
-  final List<DisposeFunction> _releases = <DisposeFunction>[];
-
-  @override
-  T require<T>({DiKey<T>? key}) => _values[key ?? DiKey<T>()] as T;
-
-  @override
-  T? maybeGet<T>({DiKey<T>? key}) => _values[key ?? DiKey<T>()] as T?;
-
-  @override
-  T publish<T>(T value, {required DiKey<T> key}) =>
-      throw StateError('A Dependency never publishes.');
-
-  @override
-  Set<T> readSet<T>(DiSetKey<T> key, {required bool strict}) =>
-      Set<T>.unmodifiable((_values[key]! as Set<Object?>).cast<T>());
-
-  @override
-  Map<String, T> readMap<T>(DiMapKey<T> key, {required bool strict}) =>
-      Map<String, T>.unmodifiable(
-        (_values[key]! as Map<String, Object?>).cast<String, T>(),
-      );
-
-  @override
-  void contribute(Object? value) =>
-      throw StateError('A Dependency never publishes.');
-
-  @override
-  Future<B> acquire<B>(
-    FutureOr<B> Function() create, {
-    FutureOr<void> Function(B value)? dispose,
-  }) async {
-    final lease = await createLease(create, dispose);
-    _releases.add(lease.dispose);
-    return lease.value;
-  }
-
-  Future<void> releaseAll() async {
-    final disposeFailures = await releaseFailures();
-    if (disposeFailures.isNotEmpty) throw DisposeException(disposeFailures);
-  }
-
-  /// Releases in reverse order and returns the failures instead of throwing.
-  Future<List<DisposeFailure>> releaseFailures() async {
-    final disposeFailures = await _releaseAll(
-      'Dependency.lazy',
-      _releases.reversed.toList(),
-    );
-    _releases.clear();
-    return disposeFailures;
-  }
-}
-
-/// [error] of a failed `Lazy` creation with the [disposeFailures] of its
-/// rollback.
-Object _withRollbackFailures(
-  Object error,
-  StackTrace stackTrace,
-  List<DisposeFailure> disposeFailures,
-) => switch (error) {
-  ActivationException() => ActivationException(
-    error.cause,
-    error.stackTrace,
-    <DisposeFailure>[...error.rollbackFailures, ...disposeFailures],
-  ),
-  ActivationCanceledException() => ActivationCanceledException(
-    cause: error.cause,
-    stackTrace: error.stackTrace,
-    rollbackFailures: <DisposeFailure>[
-      ...error.rollbackFailures,
-      ...disposeFailures,
-    ],
-  ),
-  _ => ActivationException(error, stackTrace, disposeFailures),
-};
+/// Serves the values read at activation and runs `Dependency` programs.
+/// Kept separated from pure `Dependency` declaration ASTs in runtime/model/.

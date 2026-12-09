@@ -17,11 +17,11 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/signal.dart
+        path: packages/fp_signal/lib/src/model/signal.dart
         symbol: Signal
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/signal.dart
+      - packages/fp_signal/lib/src/model/signal.dart
   constant_signal:
     kind: concept
     term: Constant signal
@@ -33,14 +33,14 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/signal.dart
+        path: packages/fp_signal/lib/src/model/signal.dart
         symbol: ConstantSignal
       - type: file
         path: packages/fp_listenable/lib/src/bridge.dart
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
-      - packages/fp_signal/lib/src/signal.dart
+      - packages/fp_signal/lib/src/model/signal.dart
       - packages/fp_listenable/lib/src/bridge.dart
   batch_participant:
     kind: concept
@@ -54,15 +54,15 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/batch_scope.dart
+        path: packages/fp_signal/lib/src/model/signal.dart
         symbol: BatchSignalNotifiable
       - type: file
         path: packages/fp_listenable/lib/src/bridge.dart
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
-      - packages/fp_signal/lib/src/batch_scope.dart
-      - packages/fp_signal/lib/src/mutable_signal.dart
+      - packages/fp_signal/lib/src/runtime/batch_scope.dart
+      - packages/fp_signal/lib/src/runtime/mutable_signal.dart
       - packages/fp_listenable/lib/src/bridge.dart
   mutable_signal:
     kind: concept
@@ -74,11 +74,11 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/mutable_signal.dart
+        path: packages/fp_signal/lib/src/runtime/mutable_signal.dart
         symbol: MutableSignal
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/mutable_signal.dart
+      - packages/fp_signal/lib/src/runtime/mutable_signal.dart
   read_only_signal:
     kind: concept
     term: Read-only view
@@ -89,11 +89,11 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/mutable_signal.dart
+        path: packages/fp_signal/lib/src/runtime/mutable_signal.dart
         symbol: ReadOnlySignal
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/mutable_signal.dart
+      - packages/fp_signal/lib/src/runtime/mutable_signal.dart
   derived_signal:
     kind: concept
     term: Derived signal
@@ -106,14 +106,14 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/combinators.dart
+        path: packages/fp_signal/lib/src/runtime/combinators.dart
       - type: file
-        path: packages/fp_signal/lib/src/extensions.dart
+        path: packages/fp_signal/lib/src/runtime/extensions.dart
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
-      - packages/fp_signal/lib/src/combinators.dart
-      - packages/fp_signal/lib/src/extensions.dart
+      - packages/fp_signal/lib/src/runtime/combinators.dart
+      - packages/fp_signal/lib/src/runtime/extensions.dart
       - packages/fp_listenable/lib/src/combinators.dart
       - packages/fp_listenable/lib/src/extensions.dart
   signal_combining:
@@ -126,10 +126,10 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/combinators.dart
+        path: packages/fp_signal/lib/src/runtime/combinators.dart
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/combinators.dart
+      - packages/fp_signal/lib/src/runtime/combinators.dart
   distinct_signal:
     kind: concept
     term: Distinct signal
@@ -140,11 +140,11 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/combinators.dart
+        path: packages/fp_signal/lib/src/runtime/combinators.dart
         symbol: DistinctSignal
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/combinators.dart
+      - packages/fp_signal/lib/src/runtime/combinators.dart
   signal_batch:
     kind: concept
     term: Batch
@@ -157,7 +157,7 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/batch_scope.dart
+        path: packages/fp_signal/lib/src/runtime/batch_scope.dart
         symbol: SignalBatch
       - type: file
         path: packages/fp_listenable/lib/src/bridge.dart
@@ -165,7 +165,7 @@ nodes:
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
-      - packages/fp_signal/lib/src/batch_scope.dart
+      - packages/fp_signal/lib/src/runtime/batch_scope.dart
       - packages/fp_listenable/lib/src/bridge.dart
   signal_graph_shape:
     kind: concept
@@ -179,10 +179,10 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/signal_shape_graph.dart
+        path: packages/fp_signal/lib/src/model/signal_shape_graph.dart
         symbol: SignalShapeGraph
       - type: file
-        path: packages/fp_signal/lib/src/signal_shape_graph.dart
+        path: packages/fp_signal/lib/src/model/signal_shape_graph.dart
         symbol: SignalShapeNode
       - type: file
         path: packages/fp_listenable/lib/src/value_shape_graph.dart
@@ -193,7 +193,7 @@ nodes:
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
-      - packages/fp_signal/lib/src/signal_shape_graph.dart
+      - packages/fp_signal/lib/src/model/signal_shape_graph.dart
       - packages/fp_listenable/lib/src/value_shape_graph.dart
   listenable_bridge:
     kind: concept
@@ -210,14 +210,14 @@ nodes:
       - type: spec
         path: specs/signal/core/spec.md
       - type: file
-        path: packages/fp_signal/lib/src/signal.dart
+        path: packages/fp_signal/lib/src/model/signal.dart
         symbol: SignalBridge
       - type: file
         path: packages/fp_listenable/lib/src/bridge.dart
     evidence:
       - specs/signal/listenable/spec.md
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/signal.dart
+      - packages/fp_signal/lib/src/model/signal.dart
       - packages/fp_listenable/lib/src/bridge.dart
   batch_value_notifier:
     kind: concept
@@ -258,63 +258,63 @@ relations:
     description: A constant signal is a signal.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/signal.dart
+      - packages/fp_signal/lib/src/model/signal.dart
   - from: batch_participant
     type: specializes
     to: synchronous_signal
     description: A batch participant is a signal.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/batch_scope.dart
+      - packages/fp_signal/lib/src/model/signal.dart
   - from: mutable_signal
     type: specializes
     to: batch_participant
     description: A mutable signal takes part in batches.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/mutable_signal.dart
+      - packages/fp_signal/lib/src/runtime/mutable_signal.dart
   - from: read_only_signal
     type: specializes
     to: synchronous_signal
     description: A read-only view is a signal.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/mutable_signal.dart
+      - packages/fp_signal/lib/src/runtime/mutable_signal.dart
   - from: read_only_signal
     type: belongs_to
     to: mutable_signal
     description: A mutable signal keeps its one read-only view.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/mutable_signal.dart
+      - packages/fp_signal/lib/src/runtime/mutable_signal.dart
   - from: derived_signal
     type: specializes
     to: synchronous_signal
     description: A derived signal is a signal.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/combinators.dart
+      - packages/fp_signal/lib/src/runtime/combinators.dart
   - from: signal_combining
     type: specializes
     to: derived_signal
     description: A combining signal is a derived signal.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/combinators.dart
+      - packages/fp_signal/lib/src/runtime/combinators.dart
   - from: distinct_signal
     type: specializes
     to: derived_signal
     description: A distinct signal is a derived signal.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/combinators.dart
+      - packages/fp_signal/lib/src/runtime/combinators.dart
   - from: signal_batch
     type: acts_on
     to: batch_participant
     description: A batch commits the staged writes of the participants that it schedules.
     evidence:
       - specs/signal/core/spec.md
-      - packages/fp_signal/lib/src/batch_scope.dart
+      - packages/fp_signal/lib/src/runtime/batch_scope.dart
   - from: batch_value_notifier
     type: specializes
     to: mutable_signal

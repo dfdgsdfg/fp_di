@@ -22,14 +22,30 @@
 /// runtime, for scripts and tests.
 library;
 
-export 'src/model/cancellation.dart' hide CancelReason, CancellationSource;
+export 'src/model/cancellation.dart';
 export 'src/model/change.dart';
-export 'src/model/component.dart' hide runComponent, createComponentNode;
+export 'src/model/component.dart' hide dependencyOf;
+export 'src/model/dependency.dart'
+    hide
+        dependencyStepOf,
+        DependencyStep,
+        CreateStep,
+        CancellationStep,
+        ReadStep,
+        MaybeStep,
+        ReadSetStep,
+        ReadMapStep,
+        ReadAllStep,
+        MapStep,
+        ZipStep,
+        LazyStep;
 export 'src/model/error.dart';
 export 'src/model/exception.dart';
 export 'src/model/key.dart';
-export 'src/model/lease.dart'
-    hide Lease, DisposeFunction, createLease, runDependency;
+export 'src/model/lazy.dart';
 export 'src/model/module.dart' hide publishedByOtherMember;
 export 'src/model/state.dart' hide createNodeState, createScopeState;
+export 'src/runtime/model/cancellation.dart'
+    hide CancelReason, CancellationSource;
+export 'src/runtime/model/component_node.dart' hide createComponentNode;
 export 'src/runtime/scope.dart';

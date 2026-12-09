@@ -31,6 +31,9 @@ bool _sameSnapshot(Object? previous, Object? current) =>
     identical(previous, current) || previous == current;
 
 /// Internal base class for all read-only derived [Signal] nodes.
+///
+/// Stores immutable graph declaration fields directly and allocates mutable
+/// runtime evaluation and listener state lazily in [_runtime].
 abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   _DerivedSignal(
     List<Signal<Object?>> inputs, {
@@ -40,9 +43,9 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
        _equals = equals,
        _debugLabel = debugLabel,
        _rank = _computeRank(inputs),
-       _uniqueParents = _dedupeParents(inputs),
-       _lastVersions = List<int>.filled(inputs.length, -1),
-       _lastExternalSnapshots = List<Object?>.filled(inputs.length, null);
+       _uniqueParents = _dedupeParents(inputs) {
+    _ensureShapeProbeRegistered();
+  }
 
   static int _computeRank(List<Signal<Object?>> inputs) {
     var maxParentRank = 0;
@@ -74,22 +77,25 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   final int _rank;
   final List<Signal<Object?>> _uniqueParents;
 
-  final _ListenerList _listeners = _ListenerList();
-  final List<int> _lastVersions;
-  final List<Object?> _lastExternalSnapshots;
-
+  /// Monotonic output revision across attach/detach cycles.
   int _version = 0;
-  bool _hasValue = false;
-  TOut? _cachedValue;
-  bool _pendingNotify = false;
-  bool _enqueued = false;
-  bool _enqueuedNextWave = false;
-  int _settledCommitEpoch = 0;
-  int _lastPullVisitEpoch = 0;
-  int _lastDetachedVisitEpoch = 0;
-  int _detachedEnterEpoch = 0;
+  _DerivedRuntime<TOut>? _runtime;
 
-  bool get _isAttached => _listeners.isNotEmpty;
+  _DerivedRuntime<TOut> _ensureRuntime() =>
+      _runtime ??= _DerivedRuntime<TOut>(_inputs.length);
+
+  void _releaseRuntimeIfIdle() {
+    final rt = _runtime;
+    if (rt != null &&
+        !rt.hasValue &&
+        !rt.isAttached &&
+        !rt.enqueued &&
+        !rt.enqueuedNextWave) {
+      _runtime = null;
+    }
+  }
+
+  bool get _isAttached => _runtime?.isAttached ?? false;
 
   String get _defaultLabel;
 
@@ -106,22 +112,24 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   @override
   TOut get value {
-    if (_isAttached) {
+    final rt = _runtime;
+    if (rt != null && rt.isAttached) {
       if (_Scheduler.canPullMidFlush &&
-          _settledCommitEpoch != _Scheduler.flushCommitEpoch) {
+          rt.settledCommitEpoch != _Scheduler.flushCommitEpoch) {
         _pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
       }
-      return _cachedValue as TOut;
+      return rt.cachedValue as TOut;
     }
     if (_Scheduler.isBatching) {
       return _readDetachedInBatch();
     }
     final activeEpoch = _Scheduler._activeDetachedReadEpoch;
+    final ensured = rt ?? _ensureRuntime();
     if (activeEpoch != 0) {
       // A nested read from a transform of the outermost read: every node
       // that this read already validated returns its cache directly.
       _ensureFreshDetached(activeEpoch);
-      return _cachedValue as TOut;
+      return ensured.cachedValue as TOut;
     }
     final epoch = _Scheduler.nextDetachedVisitEpoch();
     _Scheduler._activeDetachedReadEpoch = epoch;
@@ -130,14 +138,14 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     } finally {
       _Scheduler._activeDetachedReadEpoch = 0;
     }
-    return _cachedValue as TOut;
+    return ensured.cachedValue as TOut;
   }
 
   /// Evaluates this detached node against the staged values of the batch.
   ///
   /// Uses a memo that the outermost read owns, so each reachable detached
-  /// node computes at most once for each outermost read. Does not change
-  /// [_cachedValue], [_hasValue], [_version], or [_lastVersions], so a write
+  /// node computes at most once for each outermost read. Allocates no
+  /// [_runtime] and keeps existing caches and [_version] unchanged so a write
   /// that reverts later in the same batch cannot poison the detached cache.
   TOut _readDetachedInBatch() {
     final outer = _Scheduler._batchReadMemo;
@@ -187,15 +195,17 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   @override
   void addListener(SignalListener listener) {
-    final wasDetached = _listeners.isEmpty;
-    _listeners.add(listener);
+    final rt = _ensureRuntime();
+    final wasDetached = rt.listeners.isEmpty;
+    rt.listeners.add(listener);
     if (!wasDetached) return;
     try {
       _attachCascade();
     } catch (_) {
-      _listeners.remove(listener);
-      if (_listeners.isEmpty) {
-        _pendingNotify = false;
+      rt.listeners.remove(listener);
+      if (rt.listeners.isEmpty) {
+        rt.pendingNotify = false;
+        _releaseRuntimeIfIdle();
       }
       rethrow;
     }
@@ -203,8 +213,10 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   @override
   void removeListener(SignalListener listener) {
-    final removed = _listeners.remove(listener);
-    if (removed && _listeners.isEmpty) {
+    final rt = _runtime;
+    if (rt == null) return;
+    final removed = rt.listeners.remove(listener);
+    if (removed && rt.listeners.isEmpty) {
       _detachCascade();
     }
   }
@@ -230,8 +242,9 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
           cursors[top] = cursor + 1;
           final parent = node._uniqueParents[cursor];
           if (parent is _DerivedSignal<Object?>) {
-            final newlyAttached = parent._listeners.isEmpty;
-            parent._listeners.add(node._onParentChanged);
+            final parentRt = parent._ensureRuntime();
+            final newlyAttached = parentRt.listeners.isEmpty;
+            parentRt.listeners.add(node._onParentChanged);
             edgeChildren.add(node);
             edgeParents.add(parent);
             if (newlyAttached) {
@@ -267,26 +280,32 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     final pending = <_DerivedSignal<Object?>>[this];
     while (pending.isNotEmpty) {
       final node = pending.removeLast();
-      node._pendingNotify = false;
+      node._runtime?.pendingNotify = false;
       for (final parent in node._uniqueParents) {
         if (parent is _DerivedSignal<Object?>) {
-          if (parent._listeners.remove(node._onParentChanged) &&
-              parent._listeners.isEmpty) {
+          final parentRt = parent._runtime;
+          if (parentRt != null &&
+              parentRt.listeners.remove(node._onParentChanged) &&
+              parentRt.listeners.isEmpty) {
             pending.add(parent);
           }
         } else {
           node._detachSourceParent(parent);
         }
       }
+      node._releaseRuntimeIfIdle();
     }
   }
 
   /// Removes one edge that [_attachCascade] attached, without cascading.
   void _detachEdge(Signal<Object?> parent) {
     if (parent is _DerivedSignal<Object?>) {
-      if (parent._listeners.remove(_onParentChanged) &&
-          parent._listeners.isEmpty) {
-        parent._pendingNotify = false;
+      final parentRt = parent._runtime;
+      if (parentRt != null &&
+          parentRt.listeners.remove(_onParentChanged) &&
+          parentRt.listeners.isEmpty) {
+        parentRt.pendingNotify = false;
+        parent._releaseRuntimeIfIdle();
       }
     } else {
       _detachSourceParent(parent);
@@ -318,11 +337,11 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     _Scheduler.enqueueDerived(this);
   }
 
-  bool _hasAttachedVersionMismatch() {
+  bool _hasAttachedVersionMismatch(_DerivedRuntime<TOut> rt) {
     for (var i = 0; i < _inputs.length; i++) {
       final input = _inputs[i];
       if (input is ConstantSignal<Object?>) continue;
-      if (_attachedVersionOf(input) != _lastVersions[i]) {
+      if (_attachedVersionOf(input) != rt.lastVersions[i]) {
         return true;
       }
     }
@@ -331,11 +350,12 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   void _ensureFreshOnAttach() {
     _ensureFreshDetached(_Scheduler.nextDetachedVisitEpoch());
+    final rt = _ensureRuntime();
     if (_Scheduler.isBatching) {
-      for (var i = 0; i < _lastVersions.length; i++) {
-        _lastVersions[i] = -1;
+      for (var i = 0; i < rt.lastVersions.length; i++) {
+        rt.lastVersions[i] = -1;
       }
-      _settledCommitEpoch = 0;
+      rt.settledCommitEpoch = 0;
       _Scheduler.enqueueDerived(this);
       return;
     }
@@ -343,11 +363,11 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     for (var i = 0; i < _inputs.length; i++) {
       final input = _inputs[i];
       if (input is! ConstantSignal<Object?>) {
-        _lastVersions[i] = _attachedVersionOf(input);
+        rt.lastVersions[i] = _attachedVersionOf(input);
       }
     }
     if (_Scheduler.canPullMidFlush) {
-      _settledCommitEpoch = _Scheduler.flushCommitEpoch;
+      rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
     }
   }
 
@@ -358,8 +378,9 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   /// because that would change its cache without a notification. See
   /// [_refreshDetachedLocal].
   void _ensureFreshDetached(int visitEpoch) {
-    if (_lastDetachedVisitEpoch == visitEpoch) return;
-    _detachedEnterEpoch = visitEpoch;
+    final rootRt = _ensureRuntime();
+    if (rootRt.lastDetachedVisitEpoch == visitEpoch) return;
+    rootRt.detachedEnterEpoch = visitEpoch;
     final nodes = <_DerivedSignal<Object?>>[this];
     final cursors = <int>[0];
     while (nodes.isNotEmpty) {
@@ -369,13 +390,14 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       if (cursor < node._inputs.length) {
         cursors[top] = cursor + 1;
         final input = node._inputs[cursor];
-        if (input is _DerivedSignal<Object?> &&
-            !input._isAttached &&
-            input._lastDetachedVisitEpoch != visitEpoch &&
-            input._detachedEnterEpoch != visitEpoch) {
-          input._detachedEnterEpoch = visitEpoch;
-          nodes.add(input);
-          cursors.add(0);
+        if (input is _DerivedSignal<Object?> && !input._isAttached) {
+          final inputRt = input._ensureRuntime();
+          if (inputRt.lastDetachedVisitEpoch != visitEpoch &&
+              inputRt.detachedEnterEpoch != visitEpoch) {
+            inputRt.detachedEnterEpoch = visitEpoch;
+            nodes.add(input);
+            cursors.add(0);
+          }
         }
         continue;
       }
@@ -388,7 +410,8 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   /// Recomputes this node when an input changed. Every detached derived
   /// input is already validated for [visitEpoch].
   void _refreshDetachedLocal(int visitEpoch) {
-    var changed = !_hasValue;
+    final rt = _ensureRuntime();
+    var changed = !rt.hasValue;
     final externalReads = _inputs.isEmpty
         ? const <Object?>[]
         : List<Object?>.filled(_inputs.length, null);
@@ -397,7 +420,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       final input = _inputs[i];
       switch (input) {
         case ConstantSignal<Object?>():
-          if (_lastVersions[i] != 0) changed = true;
+          if (rt.lastVersions[i] != 0) changed = true;
         case final _DerivedSignal<Object?> derived:
           if (derived._isAttached && _Scheduler.canPullMidFlush) {
             // Pull through the flush path, which marks the parent for
@@ -405,16 +428,16 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
             // snapshot until the flush evaluates it.
             derived._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
           }
-          if (derived._version != _lastVersions[i]) changed = true;
+          if (derived._version != rt.lastVersions[i]) changed = true;
         case final ReadOnlySignal<Object?> readOnly:
-          if (readOnly._source.version != _lastVersions[i]) changed = true;
+          if (readOnly._source.version != rt.lastVersions[i]) changed = true;
         case final BatchSignalNotifiable<Object?> notifiable:
-          if (notifiable.version != _lastVersions[i]) changed = true;
+          if (notifiable.version != rt.lastVersions[i]) changed = true;
         default:
           final snapshot = input.value;
           externalReads[i] = snapshot;
-          if (!_hasValue ||
-              !_sameSnapshot(_lastExternalSnapshots[i], snapshot)) {
+          if (!rt.hasValue ||
+              !_sameSnapshot(rt.lastExternalSnapshots[i], snapshot)) {
             changed = true;
           }
       }
@@ -422,7 +445,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
     if (!changed) {
       if (!_Scheduler.isBatching) {
-        _lastDetachedVisitEpoch = visitEpoch;
+        rt.lastDetachedVisitEpoch = visitEpoch;
       }
       return;
     }
@@ -430,42 +453,43 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     final next = _compute();
 
     if (_Scheduler.isBatching) {
-      for (var i = 0; i < _lastVersions.length; i++) {
-        _lastVersions[i] = -1;
+      for (var i = 0; i < rt.lastVersions.length; i++) {
+        rt.lastVersions[i] = -1;
       }
     } else {
       for (var i = 0; i < _inputs.length; i++) {
         final input = _inputs[i];
         switch (input) {
           case ConstantSignal<Object?>():
-            _lastVersions[i] = 0;
+            rt.lastVersions[i] = 0;
           case final _DerivedSignal<Object?> derived:
-            _lastVersions[i] = derived._version;
+            rt.lastVersions[i] = derived._version;
           case final ReadOnlySignal<Object?> readOnly:
-            _lastVersions[i] = readOnly._source.version;
+            rt.lastVersions[i] = readOnly._source.version;
           case final BatchSignalNotifiable<Object?> notifiable:
-            _lastVersions[i] = notifiable.version;
+            rt.lastVersions[i] = notifiable.version;
           default:
-            _lastVersions[i] = _ExternalSignalAdapter.of(input).version;
-            _lastExternalSnapshots[i] = externalReads[i];
+            rt.lastVersions[i] = _ExternalSignalAdapter.of(input).version;
+            rt.lastExternalSnapshots[i] = externalReads[i];
         }
       }
-      _lastDetachedVisitEpoch = visitEpoch;
+      rt.lastDetachedVisitEpoch = visitEpoch;
     }
 
-    if (_hasValue && _valuesEqual(_cachedValue as TOut, next)) {
+    if (rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next)) {
       return;
     }
-    _cachedValue = next;
-    _hasValue = true;
+    rt.cachedValue = next;
+    rt.hasValue = true;
     _version++;
   }
 
   /// Recomputes locally once ancestors are already settled. Returns true if
-  /// [_cachedValue] / [_version] changed.
+  /// `cachedValue` / `_version` changed.
   bool _recomputeIfStale() {
-    if (_hasValue && !_hasAttachedVersionMismatch()) {
-      _settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    final rt = _ensureRuntime();
+    if (rt.hasValue && !_hasAttachedVersionMismatch(rt)) {
+      rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
 
@@ -475,39 +499,42 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       final input = _inputs[i];
       switch (input) {
         case ConstantSignal<Object?>():
-          _lastVersions[i] = 0;
+          rt.lastVersions[i] = 0;
         case _DerivedSignal<Object?>():
         case ReadOnlySignal<Object?>():
         case BatchSignalNotifiable<Object?>():
-          _lastVersions[i] = _attachedVersionOf(input);
+          rt.lastVersions[i] = _attachedVersionOf(input);
         default:
-          _lastVersions[i] = _ExternalSignalAdapter.of(input).version;
-          _lastExternalSnapshots[i] = input.value;
+          rt.lastVersions[i] = _ExternalSignalAdapter.of(input).version;
+          rt.lastExternalSnapshots[i] = input.value;
       }
     }
 
-    _settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
 
-    if (_hasValue && _valuesEqual(_cachedValue as TOut, next)) {
+    if (rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next)) {
       return false;
     }
-    _cachedValue = next;
-    _hasValue = true;
+    rt.cachedValue = next;
+    rt.hasValue = true;
     _version++;
     return true;
   }
 
-  bool _needsPull(int visitEpoch) =>
-      _isAttached &&
-      _settledCommitEpoch != _Scheduler.flushCommitEpoch &&
-      _lastPullVisitEpoch != visitEpoch;
+  bool _needsPull(int visitEpoch) {
+    final rt = _runtime;
+    return rt != null &&
+        rt.isAttached &&
+        rt.settledCommitEpoch != _Scheduler.flushCommitEpoch &&
+        rt.lastPullVisitEpoch != visitEpoch;
+  }
 
   /// Settles this attached node and its stale attached ancestors mid-flush
   /// with an iterative post-order pass. A node whose value changes is marked
   /// for notification and queued for Phase 2.
   void _pullIfStaleDuringFlush(int visitEpoch) {
     if (!_needsPull(visitEpoch)) return;
-    _lastPullVisitEpoch = visitEpoch;
+    _runtime!.lastPullVisitEpoch = visitEpoch;
     final nodes = <_DerivedSignal<Object?>>[this];
     final cursors = <int>[0];
     while (nodes.isNotEmpty) {
@@ -518,7 +545,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
         cursors[top] = cursor + 1;
         final input = node._inputs[cursor];
         if (input is _DerivedSignal<Object?> && input._needsPull(visitEpoch)) {
-          input._lastPullVisitEpoch = visitEpoch;
+          input._runtime!.lastPullVisitEpoch = visitEpoch;
           nodes.add(input);
           cursors.add(0);
         }
@@ -527,30 +554,33 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       nodes.removeLast();
       cursors.removeLast();
       if (node._recomputeIfStale()) {
-        node._pendingNotify = true;
+        node._ensureRuntime().pendingNotify = true;
         _Scheduler.ensureEnqueuedDuringFlush(node);
       }
     }
   }
 
   void _flushEvaluate() {
-    if (_settledCommitEpoch != _Scheduler.flushCommitEpoch &&
+    final rt = _runtime;
+    if (rt == null || !rt.isAttached) return;
+    if (rt.settledCommitEpoch != _Scheduler.flushCommitEpoch &&
         _recomputeIfStale()) {
-      _pendingNotify = true;
+      rt.pendingNotify = true;
     }
-    if (_pendingNotify) {
-      _pendingNotify = false;
+    if (rt.pendingNotify) {
+      rt.pendingNotify = false;
       _notifyListeners();
     }
   }
 
   void _notifyListeners() {
-    if (_listeners.isEmpty) return;
-    final single = _listeners.singleOrNull;
+    final rt = _runtime;
+    if (rt == null || rt.listeners.isEmpty) return;
+    final single = rt.listeners.singleOrNull;
     if (single != null) {
       single();
       return;
     }
-    _listeners.notifyMulti();
+    rt.listeners.notifyMulti();
   }
 }

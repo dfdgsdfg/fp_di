@@ -1,11 +1,7 @@
 import 'dart:async';
 
-import 'cancellation.dart';
-import 'context.dart';
-import 'exception.dart';
-import 'key.dart';
-
-part 'dependency.dart';
+import '../../model/exception.dart';
+import '../../model/lazy.dart';
 
 /// The dispose function of one lease.
 typedef DisposeFunction = FutureOr<void> Function();
@@ -35,15 +31,10 @@ Future<Lease<A>> createLease<A>(
   );
 }
 
-/// A value created on first use and owned by the component that made it.
-///
-/// Created by [Dependency.lazy]. A failed acquisition is
-/// reported to the caller and not cached, so a later [force] retries; it
-/// never deactivates the owner.
-///
-/// {@category Dependency}
-final class Lazy<A> {
-  Lazy._(this._create, this._ownerDisposalRequested);
+/// Runtime holder backing a [Lazy] value created by `Dependency.lazy`.
+final class LazyHolder<A> implements Lazy<A> {
+  /// Creates a holder whose first [force] invokes [create].
+  LazyHolder(this._create, this._ownerDisposalRequested);
 
   final Future<Lease<A>> Function() _create;
 
@@ -65,16 +56,10 @@ final class Lazy<A> {
   /// Rollback failures of a creation that settled after the release began.
   final List<DisposeFailure> _releaseFailures = <DisposeFailure>[];
 
-  /// Whether the value is currently created.
+  @override
   bool get isCreated => _lease != null;
 
-  /// Creates the value on the first call; concurrent and later calls share that
-  /// result.
-  ///
-  /// Throws [DisposedLazyException] after the disposal of the owner is
-  /// requested. An acquisition in flight at the request continues, and the
-  /// release of the owner awaits it; it throws [DisposedLazyException] when
-  /// it settles after that release began.
+  @override
   Future<A> force() {
     if (_released || _ownerDisposalRequested()) {
       return Future<A>.error(const DisposedLazyException());
@@ -105,14 +90,15 @@ final class Lazy<A> {
       }
       rethrow;
     }
-    // Ownership stays here until [_release], which awaits this settlement.
+    // Ownership stays here until [release], which awaits this settlement.
     _lease = lease;
     _acquiring = false;
     if (_released) throw const DisposedLazyException();
     return lease.value;
   }
 
-  Future<void> _release() async {
+  /// Releases the acquired value and aggregates any dispose failure.
+  Future<void> release() async {
     if (_released) return;
     _released = true;
     final pending = _pending;
@@ -146,7 +132,8 @@ final class Lazy<A> {
 
 void _releaseNothing() {}
 
-Future<List<DisposeFailure>> _releaseAll(
+/// Runs every release callback in [releases], collecting all failures.
+Future<List<DisposeFailure>> releaseLeases(
   String owner,
   Iterable<DisposeFunction> releases,
 ) async {

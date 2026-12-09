@@ -10,11 +10,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fp_di/fp_di.dart';
-import 'package:fp_di/src/model/cancellation.dart'
+import 'package:fp_di/src/runtime/model/cancellation.dart'
     show CancelReason, CancellationSource;
-import 'package:fp_di/src/model/context.dart';
-import 'package:fp_di/src/model/lease.dart'
-    show DisposeFunction, createLease, runDependency;
+import 'package:fp_di/src/runtime/model/context.dart';
+import 'package:fp_di/src/runtime/model/dependency_runner.dart'
+    show runDependency;
+import 'package:fp_di/src/runtime/model/lease.dart'
+    show DisposeFunction, createLease;
 import 'package:test/test.dart';
 
 const _setKey = DiSetKey<int>(name: 'set');
@@ -124,7 +126,11 @@ Future<List<String>> _trace(
         );
         try {
           final value = await runDependency<Object?>(build(log), context);
-          log.add('value ${value.runtimeType}:${_show(value)}@$scheduled');
+          final type = '${value.runtimeType}'.replaceAll(
+            'LazyHolder<',
+            'Lazy<',
+          );
+          log.add('value $type:${_show(value)}@$scheduled');
           if (after != null) await after(value, log);
         } on Object catch (error) {
           log.add('error ${error.runtimeType}@$scheduled');

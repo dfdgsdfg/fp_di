@@ -2,4 +2,5 @@
 /// pure-Dart synchronous [Signal]s.
 library;
 
-export 'src/engine.dart' hide SignalShapeNode, SignalShapeGraph;
+export 'src/model/signal.dart';
+export 'src/runtime/engine.dart';

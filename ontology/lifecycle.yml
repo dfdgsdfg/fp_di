@@ -21,7 +21,8 @@ nodes:
     evidence:
       - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/component.dart
-      - packages/fp_di/lib/src/model/lease.dart
+      - packages/fp_di/lib/src/runtime/model/lease.dart
+      - packages/fp_di/lib/src/runtime/model/dependency_runner.dart
   component_node:
     kind: concept
     term: Node
@@ -32,11 +33,11 @@ nodes:
       - type: spec
         path: specs/di/lifecycle/spec.md
       - type: file
-        path: packages/fp_di/lib/src/model/component.dart
+        path: packages/fp_di/lib/src/runtime/model/component_node.dart
         symbol: ComponentNode
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/model/component.dart
+      - packages/fp_di/lib/src/runtime/model/component_node.dart
   scope:
     kind: concept
     term: Scope
@@ -53,7 +54,7 @@ nodes:
         symbol: Scope
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/model/context.dart
+      - packages/fp_di/lib/src/runtime/model/context.dart
   dependency_key:
     kind: concept
     term: Dependency key
@@ -116,10 +117,10 @@ nodes:
       - type: spec
         path: specs/di/lifecycle/spec.md
       - type: file
-        path: packages/fp_di/lib/src/model/context.dart
+        path: packages/fp_di/lib/src/runtime/model/context.dart
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/model/context.dart
+      - packages/fp_di/lib/src/runtime/model/context.dart
   lease:
     kind: concept
     term: Lease
@@ -129,10 +130,10 @@ nodes:
       - type: spec
         path: specs/di/lifecycle/spec.md
       - type: file
-        path: packages/fp_di/lib/src/model/lease.dart
+        path: packages/fp_di/lib/src/runtime/model/lease.dart
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/model/lease.dart
+      - packages/fp_di/lib/src/runtime/model/lease.dart
   dispose_function:
     kind: concept
     term: Dispose function
@@ -148,7 +149,7 @@ nodes:
     evidence:
       - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/dependency.dart
-      - packages/fp_di/lib/src/model/lease.dart
+      - packages/fp_di/lib/src/runtime/model/lease.dart
   release:
     kind: concept
     term: Release
@@ -476,11 +477,12 @@ nodes:
       - type: spec
         path: specs/di/lifecycle/spec.md
       - type: file
-        path: packages/fp_di/lib/src/model/lease.dart
+        path: packages/fp_di/lib/src/model/lazy.dart
         symbol: Lazy
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/model/lease.dart
+      - packages/fp_di/lib/src/model/lazy.dart
+      - packages/fp_di/lib/src/runtime/model/lease.dart
 relations:
   - from: disposal_hold
     type: belongs_to
@@ -536,7 +538,7 @@ relations:
     description: Each lease carries the dispose function that reverses its acquisition.
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/model/lease.dart
+      - packages/fp_di/lib/src/runtime/model/lease.dart
   - from: release
     type: acts_on
     to: lease
