@@ -38,4 +38,4 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `fp_di`, `fp_signal`, and `fp_listenable` unify static shape tooling types on the `*ShapeGraph` / `*ShapeNode` naming convention, and `SignalGraphShape` kept its ordered node list private.
 - Decision: rename `SignalGraphShape` to `SignalShapeGraph`, rename `SignalGraphNode` to `SignalShapeNode`, move the part file to `signal_shape_graph.dart`, and expose `final List<SignalShapeNode> nodes`.
 - Consequences: `SignalShapeGraph` aligns with `DiShapeGraph` and `ValueShapeGraph`, and callers can inspect reachable nodes directly in JSON `nodes` order without re-traversing from `root`.
-- References: [spec](spec.md#5-static-dag-shape-tooling-packagefp_signaltoolingdart), [signal_shape_graph.dart](../../../packages/fp_signal/lib/src/signal_shape_graph.dart).
+- References: [spec](spec.md#5-static-dag-shape-tooling-packagefp_signaltoolingdart), [signal_shape_graph.dart](../../../packages/fp_signal/lib/src/model/signal_shape_graph.dart).

@@ -99,7 +99,7 @@ flowchart LR
 | Module value, edits, and shape | [Module](../../../packages/fp_di/lib/src/model/module.dart) |
 | Order exploration for tests (designed, not implemented; G-RT-LC-014) | `package:fp_di/testing.dart` |
 | Shape export for tool scripts | [DiShapeGraph](../../../packages/fp_di/lib/src/model/shape_graph.dart), through [tooling.dart](../../../packages/fp_di/lib/tooling.dart) |
-| Acquisition, composition of dispose functions, and memoization (internal leases, `Lazy`) | [lease.dart](../../../packages/fp_di/lib/src/model/lease.dart) |
+| Acquisition, composition of dispose functions, and memoization (internal leases, `Lazy`) | [lease.dart](../../../packages/fp_di/lib/src/runtime/model/lease.dart) |
 | Lifecycle errors | [Errors](../../../packages/fp_di/lib/src/model/error.dart) and [exceptions](../../../packages/fp_di/lib/src/model/exception.dart) |
 | Caller-owned scope publication | [ScopeProvider](../../../packages/fp_di_flutter/lib/src/scope_provider.dart) |
 

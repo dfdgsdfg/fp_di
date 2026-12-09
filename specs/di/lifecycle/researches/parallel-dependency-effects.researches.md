@@ -28,7 +28,7 @@ The history search found no `zipPar` symbol under `packages/fp_di`.
 Commit `4701f3a2535b4f11882bcd697a51b5f2976dedf6` contains the implementation immediately before removal:
 
 - `packages/fp_di/lib/src/model/component.dart`, `_Zip._independent`: declared reads and publications select concurrent execution, unless `ordered` is set.
-- `packages/fp_di/lib/src/model/context.dart`, `_ActivationContext.branch`: each branch has separate staged publications, cleanup entries, and tracked dependencies.
+- `packages/fp_di/lib/src/runtime/model/context.dart`, `_ActivationContext.branch`: each branch has separate staged publications, cleanup entries, and tracked dependencies.
 - `branch` starts both computations and waits for both futures to settle.
 - Success absorbs the left branch before the right branch, irrespective of completion order.
 - Failure discards the right branch before the left branch. Each branch releases its completed acquisitions in reverse order.

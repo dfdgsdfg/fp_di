@@ -36,7 +36,7 @@ structure is described in the spec; documenting it does not invent a historical 
 - Context: `Component.publish(value, key:)`, `named(label)`, and `DiScope.override(key, value)` mixed two forms. A value and a key in one call let Dart infer a common supertype, so `Component.publish(Foo(), key: DiKey<Bar>())` compiled as `Component<Object>`. A chained `published` rejected the same mismatch. `named` chained but changed neither the value nor the type.
 - Decision: A public method chains only for an algebraic step or when the type of its receiver constrains its argument. Other metadata is a named argument. `named(label)` becomes the `name` argument of `Component` and `Component.value`. `Component.publish(value, key:)` becomes `Component.value(value).published(key:)`. `DiScope.override(key, value)` keeps two arguments, because it is an imperative mutation that returns a `Future`, and it checks the value against the runtime type of the key at the call.
 - Consequences: A key that does not match the component type is a compile error for every component. An implementation published under a port key needs an explicit type argument, because Dart has no lower bound for a method type argument. An override mismatch is detected at run time, not at compile time.
-- References: [Chaining and arguments](spec.md#chaining-and-arguments), [component.dart](../../../packages/fp_di/lib/src/model/component.dart), [context.dart](../../../packages/fp_di/lib/src/model/context.dart).
+- References: [Chaining and arguments](spec.md#chaining-and-arguments), [component.dart](../../../packages/fp_di/lib/src/model/component.dart), [context.dart](../../../packages/fp_di/lib/src/runtime/model/context.dart).
 
 ## [2026-11-08] decision | One name for each scope operation
 

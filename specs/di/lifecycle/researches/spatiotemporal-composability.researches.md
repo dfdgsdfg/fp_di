@@ -81,5 +81,5 @@ The public API words are the reference for the spec. The paper terms appear only
 
 - [Component algebra](../../../../packages/fp_di/lib/src/model/component.dart).
 - [Lifecycle interpreter](../../../../packages/fp_di/lib/src/runtime/runtime.dart).
-- [Values and `Lazy`](../../../../packages/fp_di/lib/src/model/lease.dart).
+- [Values and `Lazy`](../../../../packages/fp_di/lib/src/runtime/model/lease.dart).
 - [Current lifecycle guide](../../../../packages/fp_di/doc/lifecycle.md).
