@@ -290,6 +290,38 @@ nodes:
       - packages/temporal_prop/lib/src/pbt/shrink_tree.dart
       - packages/temporal_prop/lib/src/pbt/gen.dart
       - packages/temporal_prop/lib/src/pbt/for_all.dart
+
+  parallel_execution:
+    kind: concept
+    term: Multi-Isolate parallel execution
+    identifiers: [parallel, isolate, shard, partition, worker, workers, fast, lowest]
+    definition: >-
+      Pure-Dart multi-Isolate sharded execution for stateless PBT (`forAllParallel`,
+      `forAllGuidedParallel`), stateful temporal PBT (`runTemporalGeneratorParallel`,
+      `temporalPropertyTestParallel`), and portfolio model checking (`ModelCheckerParallelExtension`)
+      with Web-safe conditional stub fallback.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/parallel/spec.md
+      - type: file
+        path: packages/temporal_prop/lib/src/parallel/parallel_config.dart
+        symbol: ParallelShardRange
+      - type: file
+        path: packages/temporal_prop/lib/src/parallel/parallel_for_all.dart
+        symbol: forAllParallel
+      - type: file
+        path: packages/temporal_prop/lib/src/parallel/parallel_stateful.dart
+        symbol: temporalPropertyTestParallel
+      - type: file
+        path: packages/temporal_prop/lib/src/parallel/parallel_model_checker.dart
+        symbol: ModelCheckerParallelExtension
+    evidence:
+      - specs/temporal/parallel/spec.md
+      - packages/temporal_prop/lib/src/parallel/parallel_config.dart
+      - packages/temporal_prop/lib/src/parallel/parallel_for_all.dart
+      - packages/temporal_prop/lib/src/parallel/parallel_stateful.dart
+      - packages/temporal_prop/lib/src/parallel/parallel_model_checker.dart
   spec_model_bridge:
     kind: concept
     term: Spec-to-model bridge

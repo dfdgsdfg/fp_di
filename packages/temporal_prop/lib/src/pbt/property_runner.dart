@@ -744,29 +744,225 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
   final finalReport = buildReport(runs);
 
   // Vacuity check: ensure required properties were actually exercised.
-  if (requireTriggered.isNotEmpty) {
-    final untriggered = <String>[];
-    for (final propName in requireTriggered) {
-      final matches = requiredCoverage.entries.where(
-        (e) =>
-            e.key.property == propName ||
-            '${e.key.monitor}.${e.key.property}' == propName,
+  checkTemporalVacuity(
+    seed: effectiveSeed,
+    requireTriggered: requireTriggered,
+    requiredCoverage: requiredCoverage,
+    aggregatedCoverage: aggregatedCoverage,
+    report: finalReport,
+  );
+
+  return finalReport;
+}
+
+/// Evaluates global [requireTriggered] coverage and throws
+/// [TemporalVacuityFailure] if any required property had zero triggers.
+void checkTemporalVacuity({
+  required int seed,
+  required List<String> requireTriggered,
+  required Map<({String monitor, String property}), bool> requiredCoverage,
+  required Map<String, TemporalPropertyCoverage> aggregatedCoverage,
+  required TemporalPropertyTestReport report,
+}) {
+  if (requireTriggered.isEmpty) return;
+  final untriggered = <String>[];
+  for (final propName in requireTriggered) {
+    final matches = requiredCoverage.entries.where(
+      (e) =>
+          e.key.property == propName ||
+          '${e.key.monitor}.${e.key.property}' == propName,
+    );
+    if (matches.isEmpty || matches.any((e) => !e.value)) {
+      untriggered.add(propName);
+    }
+  }
+  if (untriggered.isNotEmpty) {
+    throw TemporalVacuityFailure(
+      seed: seed,
+      untriggeredProperties: untriggered,
+      coverage: aggregatedCoverage,
+      report: report,
+    );
+  }
+}
+
+/// Package-internal shard result returned by [runTemporalPropertyShard].
+sealed class TemporalPropertyShardOutcome {
+  /// Creates a stateful shard outcome.
+  const TemporalPropertyShardOutcome();
+}
+
+/// Passing stateful shard statistics returned by [runTemporalPropertyShard].
+final class TemporalPropertyShardPass extends TemporalPropertyShardOutcome {
+  /// Partial report aggregated within this shard.
+  final TemporalPropertyTestReport report;
+
+  /// Per-(monitor, property) triggered flags observed within this shard.
+  final Map<({String monitor, String property}), bool> requiredCoverage;
+
+  /// Creates a passing stateful shard outcome.
+  const TemporalPropertyShardPass({
+    required this.report,
+    required this.requiredCoverage,
+  });
+}
+
+/// Failing stateful shard outcome returned by [runTemporalPropertyShard].
+final class TemporalPropertyShardFailure extends TemporalPropertyShardOutcome {
+  /// Failure containing shrunk steps and violation details.
+  final TemporalPropertyFailure failure;
+
+  /// Creates a failing stateful shard outcome.
+  const TemporalPropertyShardFailure(this.failure);
+}
+
+/// Executes a contiguous shard `[startRunIndex, endRunIndex)` of stateful
+/// temporal PBT trials with exact seed progression and early failure callback.
+Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
+  required VM Function(Random rng, AsyncFuzzController fuzz) create,
+  required List<PbtAction<VM>> actions,
+  FutureOr<void> Function(VM vm)? dispose,
+  required int effectiveSeed,
+  required int startRunIndex,
+  required int endRunIndex,
+  required int maxSteps,
+  AsyncInterleavingMode interleaving = AsyncInterleavingMode.mixed,
+  double asyncErrorProbability = 0.25,
+  bool drainBeforeCheck = true,
+  bool checkQuiescence = true,
+  bool shrink = true,
+  List<List<int>> initialPrefixes = const [],
+  void Function(int runIndex)? onFailureDetected,
+}) async {
+  final masterRng = Random(effectiveSeed);
+  for (var i = 0; i < startRunIndex; i++) {
+    masterRng.nextInt(0x7fffffff);
+  }
+
+  final aggregatedCoverage = <String, TemporalPropertyCoverage>{};
+  final aggregatedActionStats = <String, PbtActionStats>{
+    for (final a in actions) a.name: PbtActionStats(actionName: a.name),
+  };
+  final aggregatedClassifications = <String, int>{};
+  final aggregatedTags = <String, Map<String, int>>{};
+  var totalSteps = 0;
+  final requiredCoverage = <({String monitor, String property}), bool>{};
+
+  TemporalPropertyTestReport buildReport(int completedRuns) =>
+      TemporalPropertyTestReport(
+        seed: effectiveSeed,
+        runsCompleted: completedRuns,
+        totalSteps: totalSteps,
+        coverage: Map<String, TemporalPropertyCoverage>.unmodifiable(
+          aggregatedCoverage,
+        ),
+        actionStats: Map<String, PbtActionStats>.unmodifiable(
+          aggregatedActionStats,
+        ),
+        classifications: Map<String, int>.unmodifiable(
+          aggregatedClassifications,
+        ),
+        tags: Map<String, Map<String, int>>.unmodifiable({
+          for (final entry in aggregatedTags.entries)
+            entry.key: Map<String, int>.unmodifiable(entry.value),
+        }),
       );
-      if (matches.isEmpty || matches.any((e) => !e.value)) {
-        untriggered.add(propName);
+
+  for (var runIndex = startRunIndex; runIndex < endRunIndex; runIndex++) {
+    final runSeed = masterRng.nextInt(0x7fffffff);
+    final runRng = Random(runSeed);
+    final createSeed = runRng.nextInt(0x7fffffff);
+
+    final result = await _executeRun<VM>(
+      createSeed: createSeed,
+      runRng: runRng,
+      create: create,
+      actions: actions,
+      dispose: dispose,
+      maxSteps: maxSteps,
+      interleaving: interleaving,
+      asyncErrorProbability: asyncErrorProbability,
+      drainBeforeCheck: drainBeforeCheck,
+      checkQuiescence: checkQuiescence,
+      initialPrefixes: initialPrefixes,
+    );
+
+    totalSteps += result.steps.length;
+    for (final entry in result.requiredCoverage.entries) {
+      requiredCoverage[entry.key] =
+          (requiredCoverage[entry.key] ?? false) || entry.value;
+    }
+    for (final entry in result.coverage.entries) {
+      final existing = aggregatedCoverage.putIfAbsent(
+        entry.key,
+        () => TemporalPropertyCoverage(
+          propertyName: entry.value.propertyName,
+          propertyKind: entry.value.propertyKind,
+        ),
+      );
+      existing.mergeFrom(entry.value);
+    }
+    for (final entry in result.actionStats.entries) {
+      aggregatedActionStats
+          .putIfAbsent(entry.key, () => PbtActionStats(actionName: entry.key))
+          .mergeFrom(entry.value);
+    }
+    for (final entry in result.classifications.entries) {
+      aggregatedClassifications[entry.key] =
+          (aggregatedClassifications[entry.key] ?? 0) + entry.value;
+    }
+    for (final entry in result.tags.entries) {
+      final bucket = aggregatedTags.putIfAbsent(
+        entry.key,
+        () => <String, int>{},
+      );
+      for (final tagEntry in entry.value.entries) {
+        bucket[tagEntry.key] = (bucket[tagEntry.key] ?? 0) + tagEntry.value;
       }
     }
-    if (untriggered.isNotEmpty) {
-      throw TemporalVacuityFailure(
-        seed: effectiveSeed,
-        untriggeredProperties: untriggered,
-        coverage: aggregatedCoverage,
-        report: finalReport,
+
+    if (result.violation != null) {
+      onFailureDetected?.call(runIndex);
+      final originalViolation = result.violation!;
+      var minimalSteps = result.steps;
+      var minimalViolation = originalViolation;
+
+      if (shrink) {
+        final shrunk = await _shrinkSteps<VM>(
+          steps: minimalSteps,
+          targetProperty: originalViolation.propertyName,
+          targetMonitor: originalViolation.monitorName,
+          createSeed: createSeed,
+          create: create,
+          actions: actions,
+          dispose: dispose,
+          drainBeforeCheck: drainBeforeCheck,
+          checkQuiescence: checkQuiescence,
+        );
+        minimalSteps = shrunk.steps;
+        minimalViolation = shrunk.violation ?? originalViolation;
+      }
+
+      return TemporalPropertyShardFailure(
+        TemporalPropertyFailure(
+          seed: effectiveSeed,
+          createSeed: createSeed,
+          runIndex: runIndex,
+          originalStepCount: result.steps.length,
+          minimalSteps: minimalSteps,
+          violation: minimalViolation,
+          drainBeforeCheck: drainBeforeCheck,
+          checkQuiescence: checkQuiescence,
+          report: buildReport(runIndex - startRunIndex + 1),
+        ),
       );
     }
   }
 
-  return finalReport;
+  return TemporalPropertyShardPass(
+    report: buildReport(endRunIndex - startRunIndex),
+    requiredCoverage: requiredCoverage,
+  );
 }
 
 typedef _RunResult = ({

@@ -348,3 +348,149 @@ Future<(Object, StackTrace)?> _tryAsync<T>(
     return (err, st);
   }
 }
+
+/// Package-internal shard result returned by [runForAllShard].
+sealed class ForAllShardOutcome {
+  /// Creates a shard outcome.
+  const ForAllShardOutcome();
+}
+
+/// Passing shard counters returned by [runForAllShard].
+final class ForAllShardPass extends ForAllShardOutcome {
+  /// Number of trials executed by this shard.
+  final int runsCompleted;
+
+  /// Classification hit counts observed in this shard.
+  final Map<String, int> classifications;
+
+  /// Tag histograms observed in this shard.
+  final Map<String, Map<String, int>> tags;
+
+  /// Creates a passing shard outcome.
+  const ForAllShardPass({
+    required this.runsCompleted,
+    required this.classifications,
+    required this.tags,
+  });
+}
+
+/// Failing trial locator returned by [runForAllShard] for local replay.
+final class ForAllShardFailure extends ForAllShardOutcome {
+  /// Zero-based global trial index that failed.
+  final int runIndex;
+
+  /// Per-trial seed passed to `Gen.generate`.
+  final int trialSeed;
+
+  /// Size budget used for this failing trial.
+  final int size;
+
+  /// Creates a failing shard outcome.
+  const ForAllShardFailure({
+    required this.runIndex,
+    required this.trialSeed,
+    required this.size,
+  });
+}
+
+/// Executes a contiguous shard `[startRunIndex, endRunIndex)` of stateless
+/// trials using exact global seed progression without local shrinking.
+Future<ForAllShardOutcome> runForAllShard<T>({
+  required Gen<T> gen,
+  required FutureOr<void> Function(T value, ForAllContext ctx) property,
+  required int effectiveSeed,
+  required int totalRuns,
+  required int startRunIndex,
+  required int endRunIndex,
+  required int maxSize,
+}) async {
+  final masterRng = Random(effectiveSeed);
+  for (var i = 0; i < startRunIndex; i++) {
+    masterRng.nextInt(0x7fffffff);
+  }
+
+  final classifications = <String, int>{};
+  final tags = <String, Map<String, int>>{};
+  final ctx = ForAllContext(
+    onClassify: (label) {
+      classifications[label] = (classifications[label] ?? 0) + 1;
+    },
+    onTag: (category, value) {
+      final bucket = tags.putIfAbsent(category, () => <String, int>{});
+      bucket[value] = (bucket[value] ?? 0) + 1;
+    },
+  );
+
+  for (var runIndex = startRunIndex; runIndex < endRunIndex; runIndex++) {
+    final trialSeed = masterRng.nextInt(0x7fffffff);
+    final size = _trialSize(runIndex, totalRuns, maxSize);
+    final rootTree = gen.generate(Random(trialSeed), size: size);
+    final initialError = await _tryAsync(property, rootTree.value, ctx);
+    if (initialError != null) {
+      return ForAllShardFailure(
+        runIndex: runIndex,
+        trialSeed: trialSeed,
+        size: size,
+      );
+    }
+  }
+
+  return ForAllShardPass(
+    runsCompleted: endRunIndex - startRunIndex,
+    classifications: classifications,
+    tags: tags,
+  );
+}
+
+/// Replays and greedily shrinks a single failing stateless trial on the calling
+/// isolate so non-sendable values or errors never cross `SendPort`.
+Future<Never> replayForAllFailure<T>({
+  required Gen<T> gen,
+  required FutureOr<void> Function(T value, ForAllContext ctx) property,
+  required int effectiveSeed,
+  required int runIndex,
+  required int trialSeed,
+  required int size,
+  required bool shrink,
+  required int maxShrinkSteps,
+}) async {
+  final noopCtx = ForAllContext(onClassify: (_) {}, onTag: (_, _) {});
+  final rootTree = gen.generate(Random(trialSeed), size: size);
+  final initialError = await _tryAsync(property, rootTree.value, noopCtx);
+  if (initialError == null) {
+    throw StateError(
+      'Failed to replay stateless failure at run #$runIndex '
+      '(seed=$effectiveSeed, trialSeed=$trialSeed)',
+    );
+  }
+
+  var currentTree = rootTree;
+  var lastFailure = initialError;
+  var steps = 0;
+  if (shrink) {
+    while (steps < maxShrinkSteps) {
+      var foundSmaller = false;
+      for (final child in currentTree.children) {
+        final childFailure = await _tryAsync(property, child.value, noopCtx);
+        if (childFailure != null) {
+          currentTree = child;
+          lastFailure = childFailure;
+          steps++;
+          foundSmaller = true;
+          break;
+        }
+      }
+      if (!foundSmaller) break;
+    }
+  }
+
+  throw StatelessPropertyFailure<T>(
+    seed: effectiveSeed,
+    runIndex: runIndex,
+    originalValue: rootTree.value,
+    shrunkValue: currentTree.value,
+    shrinkSteps: steps,
+    cause: lastFailure.$1,
+    causeStackTrace: lastFailure.$2,
+  );
+}

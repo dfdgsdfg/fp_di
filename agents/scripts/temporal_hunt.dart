@@ -368,16 +368,17 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
   try {
     // Wait until every isolate pauses at exit (bounded by --timeout).
     final deadline = DateTime.now().add(timeout);
-    String? mainIsolateId;
+    final isolateIds = <String>[];
     while (true) {
       if (hasProcessExited()) break;
       final vm = await rpc('getVM');
       final isolates = (vm['isolates'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
+      final currentIds = <String>[];
       allPausedAtExit = isolates.isNotEmpty;
       for (final isoRef in isolates) {
         final isoId = isoRef['id'] as String;
-        mainIsolateId ??= isoId;
+        currentIds.add(isoId);
         final iso = await rpc('getIsolate', {'isolateId': isoId});
         final pauseEvent = iso['pauseEvent'] as Map<String, dynamic>?;
         final kind = pauseEvent?['kind'] as String?;
@@ -385,7 +386,10 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
           allPausedAtExit = false;
         }
       }
-      if (allPausedAtExit) break;
+      if (allPausedAtExit) {
+        isolateIds.addAll(currentIds);
+        break;
+      }
       if (DateTime.now().isAfter(deadline)) {
         throw TimeoutException(
           'Target isolate did not reach PauseExit within '
@@ -395,7 +399,7 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
 
-    if (mainIsolateId == null) {
+    if (isolateIds.isEmpty) {
       return <String, Object?>{
         'totalExecutableLines': 0,
         'hitLines': 0,
@@ -405,80 +409,86 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
       };
     }
 
-    final report = await rpc('getSourceReport', {
-      'isolateId': mainIsolateId,
-      'reports': ['Coverage'],
-      'forceCompile': true,
-    });
-
-    final scripts = (report['scripts'] as List<dynamic>)
-        .cast<Map<String, dynamic>>();
-    final ranges = (report['ranges'] as List<dynamic>)
-        .cast<Map<String, dynamic>>();
-
-    // Map scriptIndex -> file path if within workspace and matching scope.
-    final resolvedScripts = <int, ({String id, String relPath})>{};
     final packageUriMap = _loadPackageUriMap(workspaceRoot);
-
-    for (var idx = 0; idx < scripts.length; idx++) {
-      final script = scripts[idx];
-      final uri = script['uri'] as String;
-      final relPath = _resolveWorkspacePath(uri, workspaceRoot, packageUriMap);
-      if (relPath == null) continue;
-      if (scopeFilter != null && !relPath.contains(scopeFilter)) continue;
-      if (scopeFilter == null &&
-          (relPath.startsWith('agents/') ||
-              relPath.contains('/test/') ||
-              relPath.contains('/bin/'))) {
-        continue;
-      }
-      resolvedScripts[idx] = (id: script['id'] as String, relPath: relPath);
-    }
-
-    // Fetch tokenPos -> line tables for each matching script.
-    final tokenLineMaps = <int, Map<int, int>>{};
-    for (final entry in resolvedScripts.entries) {
-      final obj = await rpc('getObject', {
-        'isolateId': mainIsolateId,
-        'objectId': entry.value.id,
-      });
-      final table = obj['tokenPosTable'] as List<dynamic>?;
-      if (table == null) continue;
-      final map = <int, int>{};
-      for (final row in table) {
-        final ints = (row as List<dynamic>).cast<int>();
-        if (ints.length < 2) continue;
-        final line = ints.first;
-        for (var j = 1; j < ints.length; j += 2) {
-          map[ints[j]] = line;
-        }
-      }
-      tokenLineMaps[entry.key] = map;
-    }
-
     final fileHits = <String, Set<int>>{};
     final fileMisses = <String, Set<int>>{};
 
-    for (final range in ranges) {
-      final scriptIndex = range['scriptIndex'] as int;
-      final info = resolvedScripts[scriptIndex];
-      if (info == null) continue;
-      final cov = range['coverage'] as Map<String, dynamic>?;
-      if (cov == null) continue;
-      final lineMap = tokenLineMaps[scriptIndex];
-      if (lineMap == null) continue;
+    for (final isoId in isolateIds) {
+      final report = await rpc('getSourceReport', {
+        'isolateId': isoId,
+        'reports': ['Coverage'],
+        'forceCompile': true,
+      });
 
-      final hits = fileHits.putIfAbsent(info.relPath, () => <int>{});
-      final misses = fileMisses.putIfAbsent(info.relPath, () => <int>{});
+      final scripts = (report['scripts'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      final ranges = (report['ranges'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
 
-      for (final pos in (cov['hits'] as List<dynamic>? ?? const <dynamic>[])) {
-        final line = lineMap[pos as int];
-        if (line != null) hits.add(line);
+      // Map scriptIndex -> file path if within workspace and matching scope.
+      final resolvedScripts = <int, ({String id, String relPath})>{};
+      for (var idx = 0; idx < scripts.length; idx++) {
+        final script = scripts[idx];
+        final uri = script['uri'] as String;
+        final relPath = _resolveWorkspacePath(
+          uri,
+          workspaceRoot,
+          packageUriMap,
+        );
+        if (relPath == null) continue;
+        if (scopeFilter != null && !relPath.contains(scopeFilter)) continue;
+        if (scopeFilter == null &&
+            (relPath.startsWith('agents/') ||
+                relPath.contains('/test/') ||
+                relPath.contains('/bin/'))) {
+          continue;
+        }
+        resolvedScripts[idx] = (id: script['id'] as String, relPath: relPath);
       }
-      for (final pos
-          in (cov['misses'] as List<dynamic>? ?? const <dynamic>[])) {
-        final line = lineMap[pos as int];
-        if (line != null) misses.add(line);
+
+      // Fetch tokenPos -> line tables for each matching script in this isolate.
+      final tokenLineMaps = <int, Map<int, int>>{};
+      for (final entry in resolvedScripts.entries) {
+        final obj = await rpc('getObject', {
+          'isolateId': isoId,
+          'objectId': entry.value.id,
+        });
+        final table = obj['tokenPosTable'] as List<dynamic>?;
+        if (table == null) continue;
+        final map = <int, int>{};
+        for (final row in table) {
+          final ints = (row as List<dynamic>).cast<int>();
+          if (ints.length < 2) continue;
+          final line = ints.first;
+          for (var j = 1; j < ints.length; j += 2) {
+            map[ints[j]] = line;
+          }
+        }
+        tokenLineMaps[entry.key] = map;
+      }
+
+      for (final range in ranges) {
+        final scriptIndex = range['scriptIndex'] as int;
+        final info = resolvedScripts[scriptIndex];
+        if (info == null) continue;
+        final cov = range['coverage'] as Map<String, dynamic>?;
+        if (cov == null) continue;
+        final lineMap = tokenLineMaps[scriptIndex];
+        if (lineMap == null) continue;
+
+        final hits = fileHits.putIfAbsent(info.relPath, () => <int>{});
+        final misses = fileMisses.putIfAbsent(info.relPath, () => <int>{});
+
+        for (final pos
+            in (cov['hits'] as List<dynamic>? ?? const <dynamic>[])) {
+          final line = lineMap[pos as int];
+          if (line != null) hits.add(line);
+        }
+        for (final pos
+            in (cov['misses'] as List<dynamic>? ?? const <dynamic>[])) {
+          final line = lineMap[pos as int];
+          if (line != null) misses.add(line);
+        }
       }
     }
 

@@ -46,6 +46,7 @@ const _publicLibraries = <String>[
   'packages/temporal_prop/lib/temporal_prop.dart',
   'packages/temporal_prop/lib/gen.dart',
   'packages/temporal_prop/lib/packs.dart',
+  'packages/temporal_prop/lib/parallel.dart',
   'packages/temporal_prop/lib/tooling.dart',
   'packages/temporal_prop_flutter/lib/temporal_prop_flutter.dart',
   'packages/temporal_prop_flutter/lib/models.dart',

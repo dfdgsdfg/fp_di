@@ -416,3 +416,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Bind generator, combinator, and Rose-tree shrinking domain terms under `value_generators` in `ontology/temporal.yml` and standard Dart types/identifiers (`bytes`, `children`, `infinity`, `min`, `nan`, `nullable`, `size`, `true`) in `ontology/vocabulary.yml`, renaming `allowNaN` to `allowNan` for deterministic identifier tokenization.
 - Consequences: Vocabulary checks cover `packages/temporal_prop/lib/gen.dart` cleanly alongside existing `temporal_prop` public APIs.
 - References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [value generators spec](../specs/temporal/generators/spec.md).
+
+## [2026-12-09] decision | Add parallel_execution concept node and parallel vocabulary bindings
+
+- Context: Added `packages/temporal_prop/lib/parallel.dart` (re-exported by `pbt.dart` and `temporal_prop.dart`) for pure-Dart multi-Isolate sharding across stateless `forAll`, stateful `TemporalGenerator` PBT, and portfolio `ModelChecker` runs.
+- Decision: Add the `parallel_execution` concept node (`ontology/temporal.yml`) with sharding/policy identifiers (`parallel`, `isolate`, `shard`, `partition`, `worker`, `workers`, `fast`, `lowest`), register `packages/temporal_prop/lib/parallel.dart` in `agents/scripts/check_vocabulary.dart`, and add general Dart words (`extension`, `range`) to `ontology/vocabulary.yml`.
+- Consequences: Public API vocabulary checks verify all exported `parallel.dart` declarations with clear boundaries between parallel execution domain concepts and standard Dart terminology.
+- References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [parallel execution spec](../specs/temporal/parallel/spec.md).

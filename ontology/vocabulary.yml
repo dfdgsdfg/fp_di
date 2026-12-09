@@ -52,6 +52,7 @@ nodes:
       - errors
       - exception
       - exit
+      - extension
       - extra
       - fail
       - first
@@ -120,6 +121,7 @@ nodes:
       - probability
       - process
       - random
+      - range
       - raw
       - reentrant
       - register
