@@ -423,3 +423,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add the `parallel_execution` concept node (`ontology/temporal.yml`) with sharding/policy identifiers (`parallel`, `isolate`, `shard`, `partition`, `worker`, `workers`, `fast`, `lowest`), register `packages/temporal_prop/lib/parallel.dart` in `agents/scripts/check_vocabulary.dart`, and add general Dart words (`extension`, `range`) to `ontology/vocabulary.yml`.
 - Consequences: Public API vocabulary checks verify all exported `parallel.dart` declarations with clear boundaries between parallel execution domain concepts and standard Dart terminology.
 - References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [parallel execution spec](../specs/temporal/parallel/spec.md).
+
+## [2026-12-09] decision | Add model_scenarios concept node and TP-SCN vocabulary bindings
+
+- Context: Added `checkDeadlock`, `isTerminalState`, `stateConstraint`, `actionConstraint`, `stateView`, `canonicalize`, `ModelWitness`, and Pass/Negative/Witness `ModelScenario` matrix types to `packages/temporal_prop/lib/model_checker.dart` and `parallel.dart`.
+- Decision: Bind model verification control and scenario terms (`canonicalize`, `constrained`, `expect`, `expectation`, `negative`, `outcomes`, `reaches`, `safety`, `scenario`, `suite`, `terminal`, `violates`, `witness`, `witnesses`) under `model_scenarios` in `ontology/temporal.yml` and add `summaries` to `dart_words` in `ontology/vocabulary.yml`.
+- Consequences: Public API vocabulary checks cover all `TP-SCN` exports cleanly.
+- References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [model scenarios spec](../specs/temporal/scenarios/spec.md).

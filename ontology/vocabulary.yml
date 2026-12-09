@@ -144,6 +144,7 @@ nodes:
       - stream
       - string
       - success
+      - summaries
       - through
       - throw
       - timeout

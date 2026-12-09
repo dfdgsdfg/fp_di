@@ -4,6 +4,7 @@ import 'dart:math';
 import '../formula/temporal_expr.dart';
 import '../formula/temporal_property.dart';
 import '../runtime/past_evaluator.dart';
+import 'model_scenarios.dart';
 import 'model_spec.dart';
 
 /// Single step in a model-checker counterexample trace.
@@ -43,6 +44,10 @@ final class ModelCheckResult<S> {
   /// [ModelChecker.maxDepth].
   final bool truncated;
 
+  /// Whether [TemporalModel.stateConstraint] or
+  /// [TemporalModel.actionConstraint] pruned any initial state or edge.
+  final bool constrained;
+
   /// Number of distinct states explored.
   final int statesExplored;
 
@@ -55,7 +60,7 @@ final class ModelCheckResult<S> {
   /// Name of the violated property, or `null` when [passed] is `true`.
   final String? violatedProperty;
 
-  /// Kind of the violated property (for example `'Invariant'`).
+  /// Kind of the violated property (for example `'Invariant'` or `'Deadlock'`).
   final String? violationKind;
 
   /// Human-readable explanation of the violation, if any.
@@ -68,11 +73,15 @@ final class ModelCheckResult<S> {
   /// (lasso): index in [counterexample] where the cycle loops back.
   final int? lassoLoopStartIndex;
 
+  /// Shortest BFS traces recorded for reachable [ModelWitness] entries.
+  final Map<String, List<ModelTraceStep<S>>> witnesses;
+
   /// Creates a model-checking result.
   const ModelCheckResult({
     required this.modelName,
     required this.passed,
     required this.truncated,
+    this.constrained = false,
     required this.statesExplored,
     required this.transitionsExplored,
     required this.maxDepthReached,
@@ -81,17 +90,28 @@ final class ModelCheckResult<S> {
     this.reason,
     this.counterexample = const [],
     this.lassoLoopStartIndex,
+    this.witnesses = const {},
   });
 
   /// Formats a human-readable summary and counterexample trace.
   String formatReport() {
     final buf = StringBuffer();
     if (passed) {
+      final flags = [
+        if (truncated) 'TRUNCATED',
+        if (constrained) 'CONSTRAINED',
+      ].join(', ');
+      final suffix = flags.isEmpty ? '' : ', $flags';
       buf.writeln(
         '[ModelCheck] PASSED :: $modelName '
         '(states=$statesExplored, transitions=$transitionsExplored, '
-        'maxDepth=$maxDepthReached${truncated ? ', TRUNCATED' : ''})',
+        'maxDepth=$maxDepthReached$suffix)',
       );
+      if (witnesses.isNotEmpty) {
+        buf.writeln(
+          '  Witnesses (${witnesses.length}): ${witnesses.keys.join(', ')}',
+        );
+      }
       return buf.toString();
     }
 
@@ -145,6 +165,18 @@ final class ModelChecker {
   /// contain plain `S` states. Without such invariants, exploration is
   /// unchanged and has no extra state-space cost.
   ModelCheckResult<S> verify<S>(TemporalModel<S> model) {
+    if (model.canonicalize != null && model.stateView != null) {
+      throw ArgumentError(
+        'TemporalModel cannot specify both canonicalize and stateView',
+      );
+    }
+    if (model.canonicalize != null && model.liveness.isNotEmpty) {
+      throw ArgumentError(
+        'canonicalize (symmetry reduction) is only sound for safety, '
+        'witnesses, and deadlock checks; remove liveness properties or omit '
+        'canonicalize',
+      );
+    }
     for (final property in model.liveness) {
       final unsupported = switch (property) {
         LeadsToProperty<S>() =>
@@ -164,30 +196,67 @@ final class ModelChecker {
         );
       }
     }
+
+    Object? viewOf(S state) =>
+        model.stateView != null ? model.stateView!(state) : state;
+
     final bank = _HistoryBank.tryCreate<S>(model);
     if (bank == null) {
-      return _explore<S, S>(
+      return _explore<S>(
         model: model,
         statelessInvariants: model.invariants,
-        stateOf: (node) => node,
-        initial: (state) => (node: state, failure: null),
+        initial: (state) =>
+            (dedupKey: viewOf(state), historyKey: null, failure: null),
         advance: (from, fromState, actionName, next) =>
-            (node: next, failure: null),
+            (dedupKey: viewOf(next), historyKey: null, failure: null),
       );
     }
-    return _explore<S, _ProductNode<S>>(
+    return _explore<S>(
       model: model,
       statelessInvariants: bank.statelessInvariants,
-      stateOf: (node) => node.state,
       initial: (state) {
         final failure = bank.start(state);
-        return (node: _ProductNode<S>(state, bank.capture()), failure: failure);
+        final history = bank.capture();
+        return (
+          dedupKey: _ProductNode<Object?>(viewOf(state), history),
+          historyKey: history,
+          failure: failure,
+        );
       },
       advance: (from, fromState, actionName, next) {
-        final failure = bank.advance(from.key, fromState, actionName, next);
-        return (node: _ProductNode<S>(next, bank.capture()), failure: failure);
+        final failure = bank.advance(from!, fromState, actionName, next);
+        final history = bank.capture();
+        return (
+          dedupKey: _ProductNode<Object?>(viewOf(next), history),
+          historyKey: history,
+          failure: failure,
+        );
       },
     );
+  }
+
+  /// Checks a Pass / Negative-control / Witness verification matrix
+  /// sequentially, evaluating every [ModelScenario] against its expectation.
+  ModelSuiteReport<S> verifySuite<S>(
+    String suiteName,
+    List<ModelScenario<S>> scenarios,
+  ) {
+    final outcomes = <ModelScenarioOutcome<S>>[];
+    for (final scenario in scenarios) {
+      final checker = ModelChecker(
+        maxStates: scenario.maxStates ?? maxStates,
+        maxDepth: scenario.maxDepth ?? maxDepth,
+      );
+      final result = checker.verify<S>(scenario.buildModel());
+      outcomes.add(
+        evaluateModelExpectation<S>(
+          scenarioName: scenario.name,
+          expectation: scenario.expectation,
+          result: result,
+        ),
+      );
+    }
+    return ModelSuiteReport<S>(suiteName: suiteName, outcomes: outcomes);
   }
 
   /// Returns deterministic shortest BFS action-name prefixes that reach
@@ -197,21 +266,28 @@ final class ModelChecker {
   /// An initial state that matches a non-null [target] yields the empty
   /// prefix. Prefixes are ordered by BFS discovery (shortest first) and the
   /// result holds at most [maxPrefixes] entries. Exploration respects
-  /// [maxStates] and [maxDepth] and ignores the model properties. An
-  /// unreachable target yields an empty list.
+  /// [maxStates], [maxDepth], and any model constraints or views.
   List<List<String>> extractShortestPrefixes<S>(
     TemporalModel<S> model, {
     bool Function(S state)? target,
     int maxPrefixes = 32,
   }) {
+    if (model.canonicalize != null && model.stateView != null) {
+      throw ArgumentError(
+        'TemporalModel cannot specify both canonicalize and stateView',
+      );
+    }
     if (maxPrefixes <= 0) return const [];
-    final stateToId = <S, int>{};
+    final stateToId = <Object?, int>{};
     final idToState = <S>[];
     final depthOf = <int>[];
     final parentOf = <int?>[];
     final parentActionOf = <String?>[];
     final queue = Queue<int>();
     final result = <List<String>>[];
+
+    S canonOf(S s) => model.canonicalize != null ? model.canonicalize!(s) : s;
+    Object? viewOf(S s) => model.stateView != null ? model.stateView!(s) : s;
 
     List<String> prefixOf(int id) {
       final rev = <String>[];
@@ -223,9 +299,15 @@ final class ModelChecker {
       return List<String>.unmodifiable(rev.reversed);
     }
 
-    bool register(S state, int depth, int? parent, String? action) {
+    bool register(
+      Object? key,
+      S state,
+      int depth,
+      int? parent,
+      String? action,
+    ) {
       final id = idToState.length;
-      stateToId[state] = id;
+      stateToId[key] = id;
       idToState.add(state);
       depthOf.add(depth);
       parentOf.add(parent);
@@ -236,10 +318,15 @@ final class ModelChecker {
       return result.length >= maxPrefixes;
     }
 
-    for (final init in model.initialStates) {
-      if (stateToId.containsKey(init)) continue;
+    for (final rawInit in model.initialStates) {
+      final init = canonOf(rawInit);
+      if (model.stateConstraint != null && !model.stateConstraint!(init)) {
+        continue;
+      }
+      final key = viewOf(init);
+      if (stateToId.containsKey(key)) continue;
       if (idToState.length >= maxStates) break;
-      if (register(init, 0, null, null)) {
+      if (register(key, init, 0, null, null)) {
         return List<List<String>>.unmodifiable(result);
       }
     }
@@ -251,10 +338,25 @@ final class ModelChecker {
       if (depth >= maxDepth) continue;
       for (final action in model.actions) {
         if (!action.isEnabled(state)) continue;
-        for (final next in action.step(state)) {
-          if (stateToId.containsKey(next)) continue;
+        for (final rawNext in action.step(state)) {
+          final next = canonOf(rawNext);
+          if (model.actionConstraint != null &&
+              !model.actionConstraint!(
+                ModelStepContext<S>(
+                  prevState: state,
+                  state: next,
+                  actionName: action.name,
+                ),
+              )) {
+            continue;
+          }
+          if (model.stateConstraint != null && !model.stateConstraint!(next)) {
+            continue;
+          }
+          final key = viewOf(next);
+          if (stateToId.containsKey(key)) continue;
           if (idToState.length >= maxStates) continue;
-          if (register(next, depth + 1, u, action.name)) {
+          if (register(key, next, depth + 1, u, action.name)) {
             return List<List<String>>.unmodifiable(result);
           }
         }
@@ -263,22 +365,26 @@ final class ModelChecker {
     return List<List<String>>.unmodifiable(result);
   }
 
-  ModelCheckResult<S> _explore<S, K>({
+  ModelCheckResult<S> _explore<S>({
     required TemporalModel<S> model,
     required List<AlwaysProperty<S>> statelessInvariants,
-    required S Function(K node) stateOf,
-    required ({K node, TemporalProperty<Object?>? failure}) Function(S state)
+    required ({
+      Object? dedupKey,
+      PastStateKey? historyKey,
+      TemporalProperty<Object?>? failure,
+    })
+    Function(S state)
     initial,
-    required ({K node, TemporalProperty<Object?>? failure}) Function(
-      K from,
-      S fromState,
-      String actionName,
-      S next,
-    )
+    required ({
+      Object? dedupKey,
+      PastStateKey? historyKey,
+      TemporalProperty<Object?>? failure,
+    })
+    Function(PastStateKey? from, S fromState, String actionName, S next)
     advance,
   }) {
-    final stateToId = <K, int>{};
-    final idToNode = <K>[];
+    final stateToId = <Object?, int>{};
+    final idToHistory = <PastStateKey?>[];
     final idToState = <S>[];
     final depthOf = <int>[];
     final parentOf = <int?>[];
@@ -287,17 +393,28 @@ final class ModelChecker {
     final enabledActionsOf = <Set<String>>[];
     final initialIds = <int>[];
     final expanded = <int>{};
+    final witnessTraces = <String, List<ModelTraceStep<S>>>{};
 
     final queue = Queue<int>();
     var transitionsExplored = 0;
     var maxDepthReached = 0;
     var truncated = false;
+    var constrained = false;
 
-    int registerState(K node, int depth, int? parent, String? action) {
+    S canonOf(S s) => model.canonicalize != null ? model.canonicalize!(s) : s;
+
+    int registerState(
+      Object? key,
+      PastStateKey? historyKey,
+      S state,
+      int depth,
+      int? parent,
+      String? action,
+    ) {
       final id = idToState.length;
-      stateToId[node] = id;
-      idToNode.add(node);
-      idToState.add(stateOf(node));
+      stateToId[key] = id;
+      idToHistory.add(historyKey);
+      idToState.add(state);
       depthOf.add(depth);
       parentOf.add(parent);
       parentActionOf.add(action);
@@ -324,17 +441,47 @@ final class ModelChecker {
       ];
     }
 
+    void recordWitnesses(S state, int id) {
+      if (model.witnesses.isEmpty) return;
+      for (final witness in model.witnesses) {
+        if (witnessTraces.containsKey(witness.name)) continue;
+        if (witness.predicate(state)) {
+          witnessTraces[witness.name] = List<ModelTraceStep<S>>.unmodifiable(
+            reconstructPath(id),
+          );
+        }
+      }
+    }
+
+    Map<String, List<ModelTraceStep<S>>> snapshotWitnesses() =>
+        witnessTraces.isEmpty
+        ? const {}
+        : Map<String, List<ModelTraceStep<S>>>.unmodifiable(witnessTraces);
+
     // 1. Seed initial states and check invariants on them.
-    for (final init in model.initialStates) {
+    for (final rawInit in model.initialStates) {
+      final init = canonOf(rawInit);
+      if (model.stateConstraint != null && !model.stateConstraint!(init)) {
+        constrained = true;
+        continue;
+      }
       final start = initial(init);
-      if (stateToId.containsKey(start.node)) continue;
+      if (stateToId.containsKey(start.dedupKey)) continue;
       if (idToState.length >= maxStates) {
         truncated = true;
         break;
       }
-      final id = registerState(start.node, 0, null, null);
+      final id = registerState(
+        start.dedupKey,
+        start.historyKey,
+        init,
+        0,
+        null,
+        null,
+      );
       initialIds.add(id);
       queue.add(id);
+      recordWitnesses(init, id);
 
       final invFailure =
           _checkInvariants(statelessInvariants, init) ?? start.failure;
@@ -343,6 +490,7 @@ final class ModelChecker {
           modelName: model.name,
           passed: false,
           truncated: false,
+          constrained: constrained,
           statesExplored: idToState.length,
           transitionsExplored: transitionsExplored,
           maxDepthReached: 0,
@@ -350,6 +498,7 @@ final class ModelChecker {
           violationKind: 'Invariant',
           reason: 'Initial state violates ${invFailure.describe()}',
           counterexample: reconstructPath(id),
+          witnesses: snapshotWitnesses(),
         );
       }
     }
@@ -357,7 +506,7 @@ final class ModelChecker {
     // 2. BFS exploration + Safety checks.
     while (queue.isNotEmpty) {
       final u = queue.removeFirst();
-      final node = idToNode[u];
+      final history = idToHistory[u];
       final state = idToState[u];
       final depth = depthOf[u];
       if (depth > maxDepthReached) maxDepthReached = depth;
@@ -367,19 +516,44 @@ final class ModelChecker {
         continue;
       }
 
+      var hasRawSuccessor = false;
       var complete = true;
       for (final action in model.actions) {
         if (!action.isEnabled(state)) continue;
-        final successors = action.step(state).toList(growable: false);
-        if (successors.isEmpty) continue;
+        final rawSuccessors = action.step(state).toList(growable: false);
+        if (rawSuccessors.isEmpty) continue;
+        hasRawSuccessor = true;
+
+        final admissible = <S>[];
+        for (final rawNext in rawSuccessors) {
+          final next = canonOf(rawNext);
+          final stepCtx = ModelStepContext<S>(
+            prevState: state,
+            state: next,
+            actionName: action.name,
+          );
+          if (model.actionConstraint != null &&
+              !model.actionConstraint!(stepCtx)) {
+            constrained = true;
+            complete = false;
+            continue;
+          }
+          if (model.stateConstraint != null && !model.stateConstraint!(next)) {
+            constrained = true;
+            complete = false;
+            continue;
+          }
+          admissible.add(next);
+        }
+        if (admissible.isEmpty) continue;
+
         // TLA+ <<A>>_s fairness: an action is fairness-enabled at [state] only
-        // when it can produce at least one state-changing successor
-        // (next != state).
-        if (successors.any((next) => next != state)) {
+        // when an admissible successor changes the state (next != state).
+        if (admissible.any((next) => next != state)) {
           enabledActionsOf[u].add(action.name);
         }
 
-        for (final next in successors) {
+        for (final next in admissible) {
           transitionsExplored++;
 
           // Check transition properties on edge (state, action, next).
@@ -390,7 +564,7 @@ final class ModelChecker {
           );
           final transFailure = _checkTransitions(model.transitions, stepCtx);
           if (transFailure != null) {
-            final prefix = reconstructPath(u);
+            final prefix = reconstructPath(u).toList(growable: true);
             prefix.add(
               ModelTraceStep<S>(
                 index: prefix.length,
@@ -402,6 +576,7 @@ final class ModelChecker {
               modelName: model.name,
               passed: false,
               truncated: truncated,
+              constrained: constrained,
               statesExplored: idToState.length,
               transitionsExplored: transitionsExplored,
               maxDepthReached: maxDepthReached,
@@ -409,14 +584,15 @@ final class ModelChecker {
               violationKind: 'Transition',
               reason:
                   'Action "${action.name}" violated ${transFailure.describe()}',
-              counterexample: prefix,
+              counterexample: List<ModelTraceStep<S>>.unmodifiable(prefix),
+              witnesses: snapshotWitnesses(),
             );
           }
 
-          final stepped = advance(node, state, action.name, next);
+          final stepped = advance(history, state, action.name, next);
           final pathFailure = stepped.failure;
           if (pathFailure != null) {
-            final prefix = reconstructPath(u);
+            final prefix = reconstructPath(u).toList(growable: true);
             prefix.add(
               ModelTraceStep<S>(
                 index: prefix.length,
@@ -428,6 +604,7 @@ final class ModelChecker {
               modelName: model.name,
               passed: false,
               truncated: truncated,
+              constrained: constrained,
               statesExplored: idToState.length,
               transitionsExplored: transitionsExplored,
               maxDepthReached: max(maxDepthReached, depth + 1),
@@ -436,19 +613,28 @@ final class ModelChecker {
               reason:
                   'Action "${action.name}" reached a state that violates '
                   '${pathFailure.describe()}',
-              counterexample: prefix,
+              counterexample: List<ModelTraceStep<S>>.unmodifiable(prefix),
+              witnesses: snapshotWitnesses(),
             );
           }
 
-          var v = stateToId[stepped.node];
+          var v = stateToId[stepped.dedupKey];
           if (v == null) {
             if (idToState.length >= maxStates) {
               truncated = true;
               complete = false;
               continue;
             }
-            v = registerState(stepped.node, depth + 1, u, action.name);
+            v = registerState(
+              stepped.dedupKey,
+              stepped.historyKey,
+              next,
+              depth + 1,
+              u,
+              action.name,
+            );
             queue.add(v);
+            recordWitnesses(next, v);
 
             final invFailure = _checkInvariants(statelessInvariants, next);
             if (invFailure != null) {
@@ -456,6 +642,7 @@ final class ModelChecker {
                 modelName: model.name,
                 passed: false,
                 truncated: truncated,
+                constrained: constrained,
                 statesExplored: idToState.length,
                 transitionsExplored: transitionsExplored,
                 maxDepthReached: max(maxDepthReached, depth + 1),
@@ -463,6 +650,7 @@ final class ModelChecker {
                 violationKind: 'Invariant',
                 reason: 'State violates ${invFailure.describe()}',
                 counterexample: reconstructPath(v),
+                witnesses: snapshotWitnesses(),
               );
             }
           }
@@ -470,8 +658,31 @@ final class ModelChecker {
           edges[u].add(_Edge(action.name, v));
         }
       }
+
+      if (model.checkDeadlock &&
+          !hasRawSuccessor &&
+          !(model.isTerminalState?.call(state) ?? false)) {
+        return ModelCheckResult<S>(
+          modelName: model.name,
+          passed: false,
+          truncated: truncated,
+          constrained: constrained,
+          statesExplored: idToState.length,
+          transitionsExplored: transitionsExplored,
+          maxDepthReached: maxDepthReached,
+          violatedProperty: 'Deadlock',
+          violationKind: 'Deadlock',
+          reason:
+              'Deadlock: no enabled action produced a successor from $state',
+          counterexample: reconstructPath(u),
+          witnesses: snapshotWitnesses(),
+        );
+      }
+
       if (complete) expanded.add(u);
     }
+
+    final finalWitnesses = snapshotWitnesses();
 
     // 3. Liveness checking (Tarjan SCC + WF/SF Fairness) on full explored graph.
     for (final prop in model.liveness) {
@@ -487,6 +698,8 @@ final class ModelChecker {
         transitionsExplored: transitionsExplored,
         maxDepthReached: maxDepthReached,
         truncated: truncated,
+        constrained: constrained,
+        witnesses: finalWitnesses,
       );
       if (livenessResult != null) {
         return livenessResult;
@@ -497,9 +710,11 @@ final class ModelChecker {
       modelName: model.name,
       passed: true,
       truncated: truncated,
+      constrained: constrained,
       statesExplored: idToState.length,
       transitionsExplored: transitionsExplored,
       maxDepthReached: maxDepthReached,
+      witnesses: finalWitnesses,
     );
   }
 
@@ -541,6 +756,8 @@ final class ModelChecker {
     required int transitionsExplored,
     required int maxDepthReached,
     required bool truncated,
+    required bool constrained,
+    required Map<String, List<ModelTraceStep<S>>> witnesses,
   }) {
     final TemporalExpr<S> targetExpr;
     final Set<int> triggerIds;
@@ -619,6 +836,7 @@ final class ModelChecker {
           modelName: model.name,
           passed: false,
           truncated: truncated,
+          constrained: constrained,
           statesExplored: idToState.length,
           transitionsExplored: transitionsExplored,
           maxDepthReached: maxDepthReached,
@@ -627,6 +845,7 @@ final class ModelChecker {
           reason: reasonDetail,
           counterexample: trace,
           lassoLoopStartIndex: trace.length - 1,
+          witnesses: witnesses,
         );
       }
     }
@@ -668,6 +887,7 @@ final class ModelChecker {
       modelName: model.name,
       passed: false,
       truncated: truncated,
+      constrained: constrained,
       statesExplored: idToState.length,
       transitionsExplored: transitionsExplored,
       maxDepthReached: maxDepthReached,
@@ -678,6 +898,7 @@ final class ModelChecker {
           '(never satisfies ${targetExpr.describe()})',
       counterexample: [...prefix, ...cycleSteps],
       lassoLoopStartIndex: loopStart,
+      witnesses: witnesses,
     );
   }
 

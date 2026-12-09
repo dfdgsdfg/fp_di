@@ -322,6 +322,33 @@ nodes:
       - packages/temporal_prop/lib/src/parallel/parallel_for_all.dart
       - packages/temporal_prop/lib/src/parallel/parallel_stateful.dart
       - packages/temporal_prop/lib/src/parallel/parallel_model_checker.dart
+
+  model_scenarios:
+    kind: concept
+    term: Model verification controls and scenario matrix
+    identifiers: [canonicalize, constrained, expect, expectation, negative, outcomes, reaches, safety, scenario, suite, terminal, violates, witness, witnesses]
+    definition: >-
+      TLA+-parity exploration controls (`checkDeadlock`, `isTerminalState`, `stateConstraint`,
+      `actionConstraint`, `stateView`, `canonicalize`), BFS reachability witnesses (`ModelWitness`),
+      and battery-included Pass/Negative/Witness scenario suites (`ModelScenario`, `verifySuite`).
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/scenarios/spec.md
+      - type: file
+        path: packages/temporal_prop/lib/src/model_checker/model_spec.dart
+        symbol: ModelWitness
+      - type: file
+        path: packages/temporal_prop/lib/src/model_checker/model_scenarios.dart
+        symbol: ModelScenario
+      - type: file
+        path: packages/temporal_prop/lib/src/model_checker/model_checker.dart
+        symbol: ModelChecker
+    evidence:
+      - specs/temporal/scenarios/spec.md
+      - packages/temporal_prop/lib/src/model_checker/model_spec.dart
+      - packages/temporal_prop/lib/src/model_checker/model_scenarios.dart
+      - packages/temporal_prop/lib/src/model_checker/model_checker.dart
   spec_model_bridge:
     kind: concept
     term: Spec-to-model bridge

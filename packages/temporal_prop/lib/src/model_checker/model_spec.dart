@@ -159,6 +159,28 @@ final class ModelPathContext<S> {
       'ModelPathContext(${actionName ?? '<Init>'}: $prevState -> $state)';
 }
 
+/// First-class reachability witness checked during [ModelChecker.verify] BFS.
+///
+/// Captures the shortest trace reaching a state where [predicate] holds,
+/// without requiring an inverted safety invariant.
+final class ModelWitness<S> {
+  /// Unique name identifying this witness on [ModelCheckResult.witnesses].
+  final String name;
+
+  /// Target state predicate satisfied by the witness trace endpoint.
+  final bool Function(S state) predicate;
+
+  /// Optional human-readable description of the target condition.
+  final String? description;
+
+  /// Creates a [ModelWitness] target.
+  const ModelWitness({
+    required this.name,
+    required this.predicate,
+    this.description,
+  });
+}
+
 /// Complete Quint-style state-machine model checked by [ModelChecker].
 ///
 /// [invariants] may use past-time operators (`once`, `historically`,
@@ -195,6 +217,37 @@ final class TemporalModel<S> {
   /// discovered states, because their verdict can depend on the edge.
   final List<AlwaysProperty<ModelPathContext<S>>> pathInvariants;
 
+  /// Whether unintended zero-successor states fail with a `Deadlock`
+  /// violation (mirroring TLA+/TLC `CHECK_DEADLOCK`).
+  final bool checkDeadlock;
+
+  /// Optional predicate exempting legitimate terminal states from
+  /// [checkDeadlock].
+  final bool Function(S state)? isTerminalState;
+
+  /// Optional state constraint pruning states outside the bounded domain
+  /// (mirroring TLA+/TLC `CONSTRAINT`).
+  final bool Function(S state)? stateConstraint;
+
+  /// Optional action constraint pruning disallowed transitions
+  /// (mirroring TLA+/TLC `ACTION_CONSTRAINT`).
+  final bool Function(ModelStepContext<S> step)? actionConstraint;
+
+  /// Optional deduplication projection key for visited states
+  /// (mirroring TLA+/TLC `VIEW`).
+  final Object Function(S state)? stateView;
+
+  /// Optional symmetry canonicalization mapping equivalent states to one
+  /// representative (mirroring TLA+/TLC `SYMMETRY`).
+  ///
+  /// Sound only for safety, witness, and deadlock checks; rejected when paired
+  /// with [liveness] or [stateView].
+  final S Function(S state)? canonicalize;
+
+  /// Reachability witnesses recorded as shortest BFS traces on
+  /// `ModelCheckResult.witnesses`.
+  final List<ModelWitness<S>> witnesses;
+
   /// Creates a [TemporalModel].
   const TemporalModel({
     required this.name,
@@ -205,6 +258,13 @@ final class TemporalModel<S> {
     this.transitions = const [],
     this.liveness = const [],
     this.pathInvariants = const [],
+    this.checkDeadlock = false,
+    this.isTerminalState,
+    this.stateConstraint,
+    this.actionConstraint,
+    this.stateView,
+    this.canonicalize,
+    this.witnesses = const [],
   });
 
   /// Names of all properties declared on this model, in declaration order.
@@ -225,6 +285,13 @@ final class TemporalModel<S> {
     List<TransitionProperty<ModelStepContext<S>>>? transitions,
     List<TemporalProperty<S>>? liveness,
     List<AlwaysProperty<ModelPathContext<S>>>? pathInvariants,
+    bool? checkDeadlock,
+    bool Function(S state)? isTerminalState,
+    bool Function(S state)? stateConstraint,
+    bool Function(ModelStepContext<S> step)? actionConstraint,
+    Object Function(S state)? stateView,
+    S Function(S state)? canonicalize,
+    List<ModelWitness<S>>? witnesses,
   }) => TemporalModel<S>(
     name: name ?? this.name,
     initialStates: initialStates ?? this.initialStates,
@@ -234,6 +301,13 @@ final class TemporalModel<S> {
     transitions: transitions ?? this.transitions,
     liveness: liveness ?? this.liveness,
     pathInvariants: pathInvariants ?? this.pathInvariants,
+    checkDeadlock: checkDeadlock ?? this.checkDeadlock,
+    isTerminalState: isTerminalState ?? this.isTerminalState,
+    stateConstraint: stateConstraint ?? this.stateConstraint,
+    actionConstraint: actionConstraint ?? this.actionConstraint,
+    stateView: stateView ?? this.stateView,
+    canonicalize: canonicalize ?? this.canonicalize,
+    witnesses: witnesses ?? this.witnesses,
   );
 }
 

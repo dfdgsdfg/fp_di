@@ -1,4 +1,6 @@
 import 'package:temporal_prop/model_checker.dart';
+import 'package:temporal_prop/src/model_checker/model_scenarios.dart'
+    show evaluateModelExpectation;
 
 import 'isolate_pool.dart';
 import 'parallel_config.dart';
@@ -8,6 +10,12 @@ typedef _ModelCheckerWorkerPayload<S> = ({
   List<TemporalModel<S> Function()> builders,
   int maxStates,
   int maxDepth,
+});
+
+typedef _SuiteWorkerPayload<S> = ({
+  int startIndex,
+  List<({TemporalModel<S> Function() buildModel, int maxStates, int maxDepth})>
+  items,
 });
 
 void _modelCheckerWorkerEntry<S>(
@@ -30,8 +38,101 @@ void _modelCheckerWorkerEntry<S>(
   post(const <String, Object?>{'kind': 'done'});
 }
 
+void _suiteWorkerEntry<S>(Object? raw, void Function(Object? message) post) {
+  final task = raw! as _SuiteWorkerPayload<S>;
+  for (var i = 0; i < task.items.length; i++) {
+    final item = task.items[i];
+    final checker = ModelChecker(
+      maxStates: item.maxStates,
+      maxDepth: item.maxDepth,
+    );
+    final result = checker.verify<S>(item.buildModel());
+    post(<String, Object?>{
+      'kind': 'result',
+      'index': task.startIndex + i,
+      'result': result,
+    });
+  }
+  post(const <String, Object?>{'kind': 'done'});
+}
+
 /// Parallel portfolio execution helpers for [ModelChecker].
 extension ModelCheckerParallelExtension on ModelChecker {
+  /// Evaluates a [ModelScenario] verification matrix concurrently across Dart
+  /// VM isolates, returning [ModelSuiteReport.outcomes] in input order.
+  ///
+  /// Each scenario's `buildModel` factory and state type `S` must be sendable
+  /// across isolates. On Web or when effective workers equal `1`, delegates to
+  /// [ModelChecker.verifySuite].
+  Future<ModelSuiteReport<S>> verifySuiteParallel<S>(
+    String suiteName,
+    List<ModelScenario<S>> scenarios, {
+    int? workers,
+  }) async {
+    if (scenarios.isEmpty) {
+      return ModelSuiteReport<S>(suiteName: suiteName, outcomes: const []);
+    }
+    final requestedWorkers = workers ?? defaultParallelWorkers;
+    if (requestedWorkers <= 0) {
+      throw ArgumentError.value(
+        requestedWorkers,
+        'workers',
+        'must be positive',
+      );
+    }
+
+    final shards = partitionRuns(scenarios.length, requestedWorkers);
+    if (shards.length == 1 || !supportsParallelIsolates) {
+      return verifySuite<S>(suiteName, scenarios);
+    }
+
+    final rawResults = List<ModelCheckResult<S>?>.filled(
+      scenarios.length,
+      null,
+    );
+
+    await runParallelIsolates(
+      workerCount: shards.length,
+      buildPayload: (i) {
+        final shard = shards[i];
+        return (
+          startIndex: shard.startRunIndex,
+          items: [
+            for (var j = shard.startRunIndex; j < shard.endRunIndex; j++)
+              (
+                buildModel: scenarios[j].buildModel,
+                maxStates: scenarios[j].maxStates ?? maxStates,
+                maxDepth: scenarios[j].maxDepth ?? maxDepth,
+              ),
+          ],
+        );
+      },
+      entryPoint: _suiteWorkerEntry<S>,
+      onMessage: (workerIndex, rawMsg, handles) {
+        final msg = (rawMsg! as Map).cast<String, Object?>();
+        final kind = msg['kind'] as String;
+        if (kind == 'result') {
+          final index = msg['index'] as int;
+          rawResults[index] = msg['result']! as ModelCheckResult<S>;
+          return;
+        }
+        if (kind == 'done') {
+          handles[workerIndex].markDone();
+        }
+      },
+    );
+
+    final outcomes = <ModelScenarioOutcome<S>>[
+      for (var i = 0; i < scenarios.length; i++)
+        evaluateModelExpectation<S>(
+          scenarioName: scenarios[i].name,
+          expectation: scenarios[i].expectation,
+          result: rawResults[i]!,
+        ),
+    ];
+    return ModelSuiteReport<S>(suiteName: suiteName, outcomes: outcomes);
+  }
+
   /// Verifies all models built by [modelBuilders] concurrently across Dart VM
   /// isolates, returning results in the exact index order of [modelBuilders].
   ///
