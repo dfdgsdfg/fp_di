@@ -787,9 +787,9 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 ### <a id="v-t-vr-dql-001"></a>V-T-VR-DQL-001 — `[test]` `fp_path` randomized algebraic PBT laws
 
 - **Layer:** unit (PBT on Dart VM)
-- **Target:** `PatternPath`, `CanonicalPath`, `PatternPathParser`, `PathCodecs`
+- **Target:** `PatternPath`, `CanonicalPath`, `PatternPathParser`, `PathCodecs`, `MappedPathCodec`, `PathCodecAlgebra.imap`
 - **Files:** [`fp_path_pbt_test.dart`](../../../packages/fp_path/test/fp_path_pbt_test.dart)
-- **Fixtures:** deterministic seeded random schema and value generator (>= 200 trials)
+- **Fixtures:** deterministic seeded random schema/value generator (240 trials) and shrinking `kiri_check` properties (200 examples each)
 - **Pass:** `dart run agents/scripts/test_core.dart packages/fp_path/test` passes all PBT laws with zero failures.
 - **Evidence:** present
 

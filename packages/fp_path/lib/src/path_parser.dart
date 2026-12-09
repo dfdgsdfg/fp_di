@@ -1,4 +1,4 @@
-import 'routeable_path.dart';
+part of 'path.dart';
 
 /// Parses inbound [Uri] values against registered [PatternPath] schemas.
 abstract interface class RouteablePathParser {
@@ -19,6 +19,11 @@ final class PatternPathParser implements RouteablePathParser {
     : patterns = List.unmodifiable(patterns) {
     final templates = <String>{};
     for (final primary in patterns) {
+      assert(
+        primary._aliasesMatchPrimaryParams(primary.aliases),
+        'Every alias of $primary must declare every PathParam of the primary '
+        'pattern.',
+      );
       for (final template in [primary, ...primary.aliases]) {
         final key = template.segments
             .map(
@@ -60,33 +65,39 @@ final class PatternPathParser implements RouteablePathParser {
       for (final entry in _entries) {
         final template = entry.template;
         if (segments.length != template.segments.length) continue;
-        final path = <String, Object?>{};
+        final pathValues = <PathParamValue<Object?>>[];
         var valid = true;
         for (var i = 0; i < segments.length; i++) {
           switch (template.segments[i]) {
             case LiteralSegment(:final value):
               if (value != segments[i]) valid = false;
             case ParamSegment<dynamic>(:final param):
-              final value = param.codec.decode(segments[i]);
-              if (value == null) valid = false;
-              path[param.name] = value;
+              final binding = param._decodeValue(segments[i]);
+              if (binding == null) {
+                valid = false;
+              } else {
+                pathValues.add(binding);
+              }
           }
           if (!valid) break;
         }
         if (!valid) continue;
-        final query = <String, Object?>{};
+        final queryValues = <QuerySlotValue<Object?>>[];
         for (final slot in entry.primary.querySlots) {
           final raw = uri.queryParameters[slot.name];
           if (raw == null) {
             if (slot.isRequired) valid = false;
           } else {
-            final value = slot.codec.decode(raw);
-            if (value == null) valid = false;
-            query[slot.name] = value;
+            final binding = slot._decodeValue(raw);
+            if (binding == null) {
+              valid = false;
+            } else {
+              queryValues.add(binding);
+            }
           }
         }
         if (!valid) continue;
-        return entry.primary.toCanonical(path: path, query: query);
+        return entry.primary.toCanonical(path: pathValues, query: queryValues);
       }
     } catch (_) {
       // User codecs can throw format or type errors for invalid inbound data.

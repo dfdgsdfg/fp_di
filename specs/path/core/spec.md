@@ -14,9 +14,9 @@ tags: [path, url, adt, fp_path]
 `fp_path` is a zero-dependency pure-Dart algebraic path library that models
 URL schemas and concrete bound URLs as a sealed `RouteablePath` ADT
 (`PatternPath` and `CanonicalPath`). Typed slot codecs (`PathCodec<T>`) decode
-and encode path and query parameters without `build_runner`, while `PathParser`
-resolves inbound `Uri` inputs (including legacy aliases) into bound canonical
-paths.
+and encode path and query parameters without `build_runner`, while
+`RouteablePathParser` resolves inbound `Uri` inputs (including legacy aliases)
+into bound canonical paths.
 
 This design fulfills [the typed path requirements](requirements.md) and records
 accepted design choices in [the decision log](log.md).
@@ -58,13 +58,18 @@ flowchart LR
         tighter than `&`, so `PatternPath.root / 'clubs' / clubId & modeQuery`
         parses naturally without extra parentheses.
       - `PatternPath withAliases(List<PatternPath> aliases)` — attaches legacy
-        URL templates that resolve back to this primary pattern.
+        URL templates that resolve back to this primary pattern. Debug builds
+        assert that every alias declares every `PathParam` required by the
+        primary pattern.
+      - `String toString()` — deterministic template string (e.g., `'/'`,
+        `'/clubs/:id'`, `'/clubs/:id?mode&page?'`).
     - Conversion:
-      - `CanonicalPath toCanonical({Map<String, Object?> path = const {}, Map<String, Object?> query = const {}})` —
-        validates every `PathParam` and required `QueryParam`, encodes values
-        via each slot's `PathCodec`, drops missing `OptionalQueryParam`s,
-        ignores undeclared keys, and throws `StateError` if any required slot is
-        missing or fails encoding.
+      - `CanonicalPath toCanonical({Iterable<PathParamValue<Object?>> path = const [], Iterable<QuerySlotValue<Object?>> query = const []})` —
+        rejects duplicate bindings with `ArgumentError`, validates every
+        `PathParam` and required `QueryParam`, encodes values via each slot's
+        `PathCodec`, drops missing `OptionalQueryParam`s, ignores undeclared
+        slot values, and throws `StateError` if any required slot is missing or
+        fails encoding.
       - `Uri toUri()` — throws `StateError` if any parameter or required query
         slot exists; otherwise returns the static `Uri`.
   - `CanonicalPath`: holds optional `PatternPath? boundPattern`, immutable
@@ -85,15 +90,17 @@ flowchart LR
 
 ### 2. Typed Slots & Codecs (`packages/fp_path/lib/src/path_slots.dart`)
 
-- `final class PathCodec<T>`: `{required String Function(T) encode, required T? Function(String) decode}`.
-  - Built-in codecs: `PathCodecs.string`, `PathCodecs.integer`,
-    `PathCodecs.doubleValue`, `PathCodecs.boolean`, `PathCodecs.enumByName<E extends Enum>(List<E> values)`.
-- `final class PathParam<T>`: `{required String name, required PathCodec<T> codec, Object? metadata}`.
-- `sealed class QuerySlot<T>`:
-  - `final class QueryParam<T>` (required)
-  - `final class OptionalQueryParam<T>` (optional)
-- Convenience constructors: `pathParam<T>(...)`, `queryParam<T>(...)`,
-  `optionalQueryParam<T>(...)`.
+- `sealed class PathCodec<T>`: `const factory PathCodec({required String Function(T) encode, required T? Function(String) decode})`.
+  - `final class MappedPathCodec<S, T> extends PathCodec<T>`: `const MappedPathCodec({required PathCodec<S> source, required T? Function(S) decode, required S Function(T) encode})`.
+  - `extension PathCodecAlgebra<T> on PathCodec<T>`: `imap<R>({required R? Function(T) decode, required T Function(R) encode})` delegating to `MappedPathCodec<T, R>`.
+  - Built-in codecs: `static const` `PathCodecs.string`, `PathCodecs.integer`,
+    `PathCodecs.doubleValue`, `PathCodecs.boolean`, plus
+    `PathCodecs.enumByName<E extends Enum>(List<E> values)`.
+- `final class PathParam<T>`: `const PathParam({required String name, required PathCodec<T> codec, Object? metadata})`, with `PathParamValue<T> withValue(T value)`.
+- `sealed class QuerySlot<T>`: with `QuerySlotValue<T> withValue(T value)`.
+  - `final class QueryParam<T>` (`const`, required)
+  - `final class OptionalQueryParam<T>` (`const`, optional)
+- `final class PathParamValue<T>` and `final class QuerySlotValue<T>`: immutable `const` type-safe slot bindings passed to `PatternPath.toCanonical`.
 
 ### 3. Parser Contract & Matching (`packages/fp_path/lib/src/path_parser.dart`)
 
@@ -103,11 +110,13 @@ flowchart LR
   - `bool isRegistered(RouteablePath path);`
 - `final class PatternPathParser implements RouteablePathParser`:
   - Registers a list of primary `PatternPath` specs (rejecting duplicate
-    primary/alias normalized templates with `ArgumentError`).
+    primary/alias normalized templates with `ArgumentError`, and asserting in
+    debug builds that every alias declares every primary `PathParam`).
   - Matches literal segments before parameterized segments at equal depth so
     static routes (e.g., `/clubs/new`) win over dynamic routes (`/clubs/:id`).
-  - Matches aliases and emits a `CanonicalPath` whose `boundPattern` is the
-    **primary** `PatternPath`.
+  - Matches aliases and emits a `CanonicalPath` via `toCanonical` using
+    type-safe `PathParamValue` and `QuerySlotValue` bindings whose
+    `boundPattern` is the **primary** `PatternPath`.
 
 ## Runtime Behavior
 
@@ -138,22 +147,22 @@ sequenceDiagram
 
 All criteria bind directly to [requirements.md](requirements.md#verification).
 
-#### <a id="v-t-fp-pth-001"></a>V-T-FP-PTH-001 — `[test]` Pattern DSL, strict equality, and eager `toCanonical` validation
+#### <a id="v-t-fp-pth-001"></a>V-T-FP-PTH-001 — `[test]` Pattern DSL, `const` codecs/slots, type-safe `.withValue`, and alias assertions
 
 - **Layer:** unit (Dart VM)
-- **Target:** `PatternPath`, `CanonicalPath`, `PathParam`, `QueryParam`, `OptionalQueryParam`
+- **Target:** `PatternPath`, `CanonicalPath`, `PathParam`, `QueryParam`, `OptionalQueryParam`, `PathParamValue`, `QuerySlotValue`, `MappedPathCodec`, `PathCodecAlgebra.imap`
 - **Files:** `packages/fp_path/test/routeable_path_test.dart`
-- **Fakes / Fixtures:** pure-Dart pattern and codec fixtures
-- **Pass:** `PatternPath == CanonicalPath` is false; missing required path or query slots throw `StateError`; missing optional query slots omit cleanly; undeclared extra keys are dropped; `toPattern()` recovers the originating pattern.
+- **Fakes / Fixtures:** pure-Dart `const` pattern and codec fixtures
+- **Pass:** `PatternPath == CanonicalPath` is false; `const` slots and `MappedPathCodec`/`.imap` compose cleanly; duplicate slot values throw `ArgumentError`; missing required path or query slots throw `StateError`; missing optional query slots omit cleanly; undeclared extra slot values are dropped; `PatternPath.toString()` formats templates; `toPattern()` recovers the originating pattern; debug builds assert missing alias path parameters.
 - **Evidence:** present
 
 #### <a id="v-t-fp-pth-002"></a>V-T-FP-PTH-002 — `[test]` Inbound URI parsing, static precedence, codecs, and alias normalization
 
 - **Layer:** unit (Dart VM)
-- **Target:** `PatternPathParser`, `PathCodecs`
+- **Target:** `PatternPathParser`, `PathCodecs`, `MappedPathCodec`
 - **Files:** `packages/fp_path/test/path_parser_test.dart`
 - **Fakes / Fixtures:** primary + alias pattern registries
-- **Pass:** valid and alias URIs return `CanonicalPath` bound to the primary `PatternPath` with decoded typed values; static routes beat parameterized siblings; invalid codec values and unknown paths return `null` without throwing; duplicate templates throw `ArgumentError`.
+- **Pass:** valid and alias URIs return `CanonicalPath` bound to the primary `PatternPath` with decoded typed values (including `MappedPathCodec` / `.imap` codecs); static routes beat parameterized siblings; invalid codec values and unknown paths return `null` without throwing; duplicate templates throw `ArgumentError`.
 - **Evidence:** present
 
 #### <a id="v-t-fp-pth-003"></a>V-T-FP-PTH-003 — `[test]` Percent-encoding round-trip and literal-only detection

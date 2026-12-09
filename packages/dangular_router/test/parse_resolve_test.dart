@@ -37,7 +37,7 @@ final class _StubParser implements RouteParser {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final id = pathParam<int>(name: 'id', codec: PathCodecs.integer);
+  const id = PathParam<int>(name: 'id', codec: PathCodecs.integer);
   final pattern = (PatternPath.root / 'item' / id).withAliases([
     PatternPath.root / 'legacy' / id,
   ]);
@@ -80,7 +80,7 @@ void main() {
   });
 
   test('V-T-NV-RTR-002 required query validation has no fallback policy', () {
-    final page = queryParam<int>(name: 'page', codec: PathCodecs.integer);
+    const page = QueryParam<int>(name: 'page', codec: PathCodecs.integer);
     final routes = PatternRouteParser([
       RouteDefinition(
         pattern: (PatternPath.root / 'search') & page,

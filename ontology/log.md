@@ -388,3 +388,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Rename the public tooling types to `DiShapeGraph`, `DiShapeEdge`, `DiShapeEdgeKind`, `SignalShapeGraph`, `SignalShapeNode`, `ValueShapeGraph`, and `ValueShapeNode`, keeping node ID `signal_graph_shape` in `ontology/signal.yml` stable and updating its term to `Signal shape graph` and its file bindings to `signal_shape_graph.dart` and `value_shape_graph.dart`.
 - Consequences: Tooling libraries share one naming convention (`*ShapeGraph`, `*ShapeNode`, `*ShapeEdge`) without name collisions when imported together.
 - References: [lifecycle.yml](lifecycle.yml), [signal.yml](signal.yml), [vocabulary.yml](vocabulary.yml).
+
+## [2026-12-09] decision | Split fp_path domain concepts into ontology/path.yml
+
+- Context: `ontology/dangular.yml` bundled `fp_path` into a single `routeable_path` node without typed relations, and `fp_path` added `MappedPathCodec`, `PathCodecAlgebra.imap`, `PathParamValue`, and `QuerySlotValue`.
+- Decision: Move `fp_path` concepts into [path.yml](path.yml) with dedicated nodes (`routeable_path`, `pattern_path`, `canonical_path`, `path_segment`, `path_codec`, `path_slot`, `path_parser`) and typed relations, keeping `routeable_path` stable and registering [path.yml](path.yml) in [AGENTS.md](AGENTS.md).
+- Consequences: `fp_path` matches the ontology granularity of `fp_di` and `fp_signal`, while `dangular.yml` owns only `dangular_*` concepts.
+- References: [path.yml](path.yml), [dangular.yml](dangular.yml), [AGENTS.md](AGENTS.md), [typed path spec](../specs/path/core/spec.md).

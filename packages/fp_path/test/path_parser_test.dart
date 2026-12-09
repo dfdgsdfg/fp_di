@@ -128,7 +128,10 @@ void main() {
       expect(parser.isRegistered(primary.aliases.single), isTrue);
       expect(
         parser.isRegistered(
-          primary.toCanonical(path: {'id': 1}, query: {'mode': Mode.read}),
+          primary.toCanonical(
+            path: [id.withValue(1)],
+            query: [mode.withValue(Mode.read)],
+          ),
         ),
         isTrue,
       );
@@ -157,7 +160,30 @@ void main() {
         expect(codec.decode('read'), Mode.read);
         expect(codec.encode(Mode.write), 'write');
         expect(codec.decode('invalid'), isNull);
+
+        final positive = PathCodecs.integer.imap<int>(
+          decode: (n) => n > 0 ? n : null,
+          encode: (n) => n,
+        );
+        const positiveParam = PathParam<int>(
+          name: 'n',
+          codec: MappedPathCodec<int, int>(
+            source: PathCodecs.integer,
+            decode: _positiveInt,
+            encode: _identityInt,
+          ),
+        );
+        final positivePattern = PatternPath.root / 'items' / positiveParam;
+        final positiveParser = PatternPathParser([positivePattern]);
+        expect(positiveParser.toCanonicalPath(Uri.parse('/items/0')), isNull);
+        final parsed = positiveParser.toCanonicalPath(Uri.parse('/items/12'))!;
+        expect(parsed.pathOf(positiveParam), 12);
+        expect(positive.decode('12'), 12);
+        expect(positive.decode('0'), isNull);
       },
     );
   });
 }
+
+int? _positiveInt(int value) => value > 0 ? value : null;
+int _identityInt(int value) => value;

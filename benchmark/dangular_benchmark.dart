@@ -77,7 +77,7 @@ Map<String, Object?> _paths(int n) {
   void step(int i) {
     final value = values[i % values.length];
     // Public binding and parsing APIs are toCanonical and toCanonicalPath.
-    final bound = primary.toCanonical(path: {'name': value});
+    final bound = primary.toCanonical(path: [name.withValue(value)]);
     final uri = i.isEven
         ? bound.toUri()
         : Uri(pathSegments: ['', 'legacy', value]);

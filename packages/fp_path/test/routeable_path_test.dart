@@ -1,23 +1,40 @@
 import 'package:fp_path/fp_path.dart';
 import 'package:test/test.dart';
 
+extension type const _ClubId(int value) {
+  static _ClubId? tryParse(int raw) => raw > 0 ? _ClubId(raw) : null;
+  static int unwrap(_ClubId id) => id.value;
+}
+
 void main() {
-  final id = pathParam(
+  const id = PathParam<int>(
     name: 'id',
     codec: PathCodecs.integer,
     metadata: 'identity',
   );
-  final mode = queryParam(name: 'mode', codec: PathCodecs.string);
-  final page = optionalQueryParam(name: 'page', codec: PathCodecs.integer);
+  const mode = QueryParam<String>(name: 'mode', codec: PathCodecs.string);
+  const page = OptionalQueryParam<int>(name: 'page', codec: PathCodecs.integer);
+  const extraPath = PathParam<String>(name: 'extra', codec: PathCodecs.string);
+  const extraQuery = QueryParam<String>(
+    name: 'extra',
+    codec: PathCodecs.string,
+  );
   final pattern = PatternPath.root / 'clubs' / id & mode & page;
 
-  group('V-T-FP-PTH-001: DSL and eager binding', () {
+  group('V-T-FP-PTH-001: DSL, const slots, and type-safe binding', () {
     test(
-      'required values, optional omission, extra keys, and typed readers',
+      'required values, optional omission, extra slots, and typed readers',
       () {
+        const idValue = PathParamValue(id, 5);
+        const modeValue = QuerySlotValue(mode, 'view');
+        expect(idValue, id.withValue(5));
+        expect(idValue.hashCode, id.withValue(5).hashCode);
+        expect(modeValue, mode.withValue('view'));
+        expect(modeValue.hashCode, mode.withValue('view').hashCode);
+
         final bound = pattern.toCanonical(
-          path: {'id': 5, 'ignored': 'value'},
-          query: {'mode': 'view', 'ignored': 'value'},
+          path: [idValue, extraPath.withValue('ignored')],
+          query: [modeValue, extraQuery.withValue('ignored')],
         );
         expect(bound.toString(), '/clubs/5?mode=view');
         expect(bound.pathOf(id), 5);
@@ -25,35 +42,65 @@ void main() {
         expect(bound.queryOf(page), isNull);
         expect(bound.rawPathValue('id'), '5');
         expect(bound.rawQueryValue('mode'), 'view');
-        expect(bound.rawPathValue('ignored'), isNull);
-        expect(bound.rawQueryValue('ignored'), isNull);
+        expect(bound.rawPathValue('extra'), isNull);
+        expect(bound.rawQueryValue('extra'), isNull);
         expect(bound.toPattern(), same(pattern));
         expect(bound.boundPattern, same(pattern));
         expect(id.metadata, 'identity');
         expect(
           pattern
-              .toCanonical(path: {'id': 5}, query: {'mode': 'view', 'page': 2})
+              .toCanonical(
+                path: [id.withValue(5)],
+                query: [mode.withValue('view'), page.withValue(2)],
+              )
               .queryOf(page),
           2,
         );
       },
     );
 
-    test('missing and mistyped required slots fail eagerly', () {
+    test('missing, duplicate, and mismatched slots fail eagerly', () {
+      const wrongTypedId = PathParam<String>(
+        name: 'id',
+        codec: PathCodecs.string,
+      );
+      const wrongTypedMode = QueryParam<int>(
+        name: 'mode',
+        codec: PathCodecs.integer,
+      );
+
       expect(() => pattern.toCanonical(), throwsStateError);
-      expect(() => pattern.toCanonical(path: {'id': 5}), throwsStateError);
       expect(
-        () => pattern.toCanonical(path: {'id': null}, query: {'mode': 'view'}),
+        () => pattern.toCanonical(path: [id.withValue(5)]),
         throwsStateError,
       );
       expect(
-        () =>
-            pattern.toCanonical(path: {'id': 'wrong'}, query: {'mode': 'view'}),
+        () => pattern.toCanonical(
+          path: [wrongTypedId.withValue('5')],
+          query: [mode.withValue('view')],
+        ),
         throwsStateError,
       );
       expect(
-        () => pattern.toCanonical(path: {'id': 5}, query: {'mode': 2}),
+        () => pattern.toCanonical(
+          path: [id.withValue(5)],
+          query: [wrongTypedMode.withValue(2)],
+        ),
         throwsStateError,
+      );
+      expect(
+        () => pattern.toCanonical(
+          path: [id.withValue(5), id.withValue(6)],
+          query: [mode.withValue('view')],
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => pattern.toCanonical(
+          path: [id.withValue(5)],
+          query: [mode.withValue('a'), mode.withValue('b')],
+        ),
+        throwsArgumentError,
       );
       expect(pattern.toUri, throwsStateError);
       expect((PatternPath.root / id).toUri, throwsStateError);
@@ -66,9 +113,38 @@ void main() {
         ),
       );
       expect(
-        () => (PatternPath.root / broken).toCanonical(path: {'bad': 1}),
+        () => (PatternPath.root / broken).toCanonical(
+          path: [broken.withValue(1)],
+        ),
         throwsStateError,
       );
+    });
+
+    test('MappedPathCodec and imap support const and chained derivation', () {
+      const clubCodec = MappedPathCodec<int, _ClubId>(
+        source: PathCodecs.integer,
+        decode: _ClubId.tryParse,
+        encode: _ClubId.unwrap,
+      );
+      const clubParam = PathParam<_ClubId>(name: 'clubId', codec: clubCodec);
+      final chainedCodec = PathCodecs.integer.imap<_ClubId>(
+        decode: _ClubId.tryParse,
+        encode: _ClubId.unwrap,
+      );
+
+      expect(clubCodec.decode('42'), const _ClubId(42));
+      expect(clubCodec.decode('0'), isNull);
+      expect(clubCodec.decode('abc'), isNull);
+      expect(clubCodec.encode(const _ClubId(42)), '42');
+      expect(clubCodec, chainedCodec);
+      expect(clubCodec.hashCode, chainedCodec.hashCode);
+
+      final clubSchema = PatternPath.root / 'clubs' / clubParam;
+      final canonical = clubSchema.toCanonical(
+        path: [clubParam.withValue(const _ClubId(9))],
+      );
+      expect(canonical.toString(), '/clubs/9');
+      expect(canonical.pathOf(clubParam), const _ClubId(9));
     });
 
     test(
@@ -87,14 +163,17 @@ void main() {
         expect(
           PatternPath.root / id & mode,
           PatternPath.root /
-                  pathParam<int>(
+                  const PathParam<int>(
                     name: 'id',
                     codec: PathCodecs.integer,
                     metadata: 'identity',
                   ) &
-              queryParam<String>(name: 'mode', codec: PathCodecs.string),
+              const QueryParam<String>(name: 'mode', codec: PathCodecs.string),
         );
         expect((a & page).toUri().toString(), '/clubs');
+        expect(PatternPath.root.toString(), '/');
+        expect(a.toString(), '/clubs');
+        expect(pattern.toString(), '/clubs/:id?mode&page?');
         final one = CanonicalPath.root / 'a';
         expect(
           one.withQuery('z', '1').withQuery('a', '2'),
@@ -111,7 +190,7 @@ void main() {
       },
     );
 
-    test('composition validates segments and keeps schemas immutable', () {
+    test('composition validates segments, aliases, and immutability', () {
       expect(() => PatternPath.root / '', throwsArgumentError);
       expect(() => PatternPath.root / '  ', throwsArgumentError);
       expect(() => PatternPath.root / 'a/b', throwsArgumentError);
@@ -124,14 +203,29 @@ void main() {
       expect(PatternPath.root.querySlots, isEmpty);
       expect(() => pattern.segments.clear(), throwsUnsupportedError);
       expect(() => pattern.querySlots.clear(), throwsUnsupportedError);
-      final aliases = [PatternPath.root / 'legacy'];
+
+      var assertsEnabled = false;
+      assert(assertsEnabled = true);
+      if (assertsEnabled) {
+        expect(
+          () => pattern.withAliases([PatternPath.root / 'legacy']),
+          throwsA(isA<AssertionError>()),
+        );
+        const wrongId = PathParam<String>(name: 'id', codec: PathCodecs.string);
+        expect(
+          () => pattern.withAliases([PatternPath.root / 'legacy' / wrongId]),
+          throwsA(isA<AssertionError>()),
+        );
+      }
+
+      final aliases = [PatternPath.root / 'legacy' / id];
       final aliased = pattern.withAliases(aliases);
       aliases.clear();
       expect(aliased.aliases, hasLength(1));
       expect(() => aliased.aliases.clear(), throwsUnsupportedError);
       final bound = pattern.toCanonical(
-        path: {'id': 1},
-        query: {'mode': 'read'},
+        path: [id.withValue(1)],
+        query: [mode.withValue('read')],
       );
       expect(() => bound.segments.clear(), throwsUnsupportedError);
       expect(() => bound.query.clear(), throwsUnsupportedError);
@@ -140,15 +234,18 @@ void main() {
 
   group('V-T-FP-PTH-003: encoding and literal paths', () {
     test('reserved, Unicode, and percent values survive URI parsing', () {
-      final text = pathParam(name: 'text', codec: PathCodecs.string);
-      final search = queryParam(name: 'search', codec: PathCodecs.string);
+      const text = PathParam<String>(name: 'text', codec: PathCodecs.string);
+      const search = QueryParam<String>(
+        name: 'search',
+        codec: PathCodecs.string,
+      );
       final schema = PatternPath.root / '문서' / text & search;
       final parser = PatternPathParser([schema]);
       const pathValue = 'a/b ?#%+ 한글';
       const queryValue = 'x=y&z +/%#? 한글';
       final original = schema.toCanonical(
-        path: {'text': pathValue},
-        query: {'search': queryValue},
+        path: [text.withValue(pathValue)],
+        query: [search.withValue(queryValue)],
       );
       expect(original.toString(), contains('%2F'));
       expect(original.toString(), contains('%25'));

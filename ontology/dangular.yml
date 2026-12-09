@@ -1,34 +1,9 @@
 version: 1
 description: >-
-  Domain concepts of typed path algebra (fp_path), contract-first state machines and view models
-  (dangular_state_machine over fp_signal, Flutter dangular_view_model over fp_listenable), queued routing
-  and overlay orchestration (dangular_router, dangular_overlay), and optional fp_di and fp_temporal bindings.
+  Domain concepts of contract-first state machines and view models (dangular_state_machine over fp_signal,
+  Flutter dangular_view_model over fp_listenable), queued routing and overlay orchestration (dangular_router,
+  dangular_overlay), and optional fp_di and fp_temporal bindings.
 nodes:
-  routeable_path:
-    kind: concept
-    term: Routeable path
-    identifiers: [routeable, pattern, patterns, canonical, segment, segments, slot, slots, aliases, query, codec, codecs, encode, decode, bind, parser, parse]
-    definition: >-
-      A sealed URL schema or bound path value (`RouteablePath`, `PatternPath`, `CanonicalPath`) with typed
-      slot codecs (`PathCodec`, `PathCodecs`) and `RouteablePathParser`.
-    domain: path
-    bindings:
-      - type: spec
-        path: specs/path/core/spec.md
-      - type: file
-        path: packages/fp_path/lib/src/routeable_path.dart
-        symbol: RouteablePath
-      - type: file
-        path: packages/fp_path/lib/src/path_slots.dart
-        symbol: PathCodec
-      - type: file
-        path: packages/fp_path/lib/src/path_parser.dart
-        symbol: RouteablePathParser
-    evidence:
-      - specs/path/core/spec.md
-      - packages/fp_path/lib/src/routeable_path.dart
-      - packages/fp_path/lib/src/path_slots.dart
-      - packages/fp_path/lib/src/path_parser.dart
   state_machine:
     kind: concept
     term: State machine

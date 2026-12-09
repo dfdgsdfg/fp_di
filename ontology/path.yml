@@ -1,0 +1,199 @@
+version: 1
+description: >-
+  Domain concepts of the typed path algebra of fp_path, with one preferred term and one meaning each. The
+  path spec owns their behavior, equality, and parsing contracts. A file binding with a symbol names the
+  public Dart identifier for the concept.
+nodes:
+  routeable_path:
+    kind: concept
+    term: Routeable path
+    identifiers: [routeable]
+    definition: >-
+      A sealed path value (`RouteablePath`) separating an abstract URL schema (`PatternPath`) from a concrete
+      bound URL (`CanonicalPath`).
+    domain: path
+    bindings:
+      - type: spec
+        path: specs/path/core/spec.md
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: RouteablePath
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  pattern_path:
+    kind: concept
+    term: Pattern path
+    identifiers: [pattern, patterns, aliases]
+    definition: >-
+      An immutable URL template (`PatternPath`) built from segments, query slots, and optional legacy aliases.
+    domain: path
+    bindings:
+      - type: spec
+        path: specs/path/core/spec.md
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: PatternPath
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  canonical_path:
+    kind: concept
+    term: Canonical path
+    identifiers: [canonical, bind]
+    definition: >-
+      An immutable bound URL value (`CanonicalPath`) carrying encoded segments, query parameters, typed slot
+      values, and an optional originating pattern.
+    domain: path
+    bindings:
+      - type: spec
+        path: specs/path/core/spec.md
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: CanonicalPath
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  path_segment:
+    kind: concept
+    term: Path segment
+    identifiers: [segment, segments]
+    definition: >-
+      One element of a `PatternPath`: either a fixed `LiteralSegment` or a parameterized `ParamSegment<T>`.
+    domain: path
+    bindings:
+      - type: spec
+        path: specs/path/core/spec.md
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: PathSegment
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: LiteralSegment
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: ParamSegment
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  path_codec:
+    kind: concept
+    term: Path codec
+    identifiers: [codec, codecs, encode, decode, mapped, imap]
+    definition: >-
+      A bidirectional string converter (`PathCodec<T>`) for URL slots, supporting `const` derivation via
+      `MappedPathCodec` and `.imap` chaining.
+    domain: path
+    bindings:
+      - type: spec
+        path: specs/path/core/spec.md
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: PathCodec
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: MappedPathCodec
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: PathCodecs
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: PathCodecAlgebra
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/path_slots.dart
+  path_slot:
+    kind: concept
+    term: Path slot
+    identifiers: [slot, slots, query]
+    definition: >-
+      A named typed parameter declaration (`PathParam`, `QuerySlot`, `QueryParam`, `OptionalQueryParam`) and
+      its type-safe bound value (`PathParamValue`, `QuerySlotValue`).
+    domain: path
+    bindings:
+      - type: spec
+        path: specs/path/core/spec.md
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: PathParam
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: QuerySlot
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: QueryParam
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: OptionalQueryParam
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: PathParamValue
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
+        symbol: QuerySlotValue
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/path_slots.dart
+  path_parser:
+    kind: concept
+    term: Path parser
+    identifiers: [parser, parse]
+    definition: >-
+      An inbound URI matcher (`RouteablePathParser`, `PatternPathParser`) resolving registered templates and
+      aliases into canonical paths.
+    domain: path
+    bindings:
+      - type: spec
+        path: specs/path/core/spec.md
+      - type: file
+        path: packages/fp_path/lib/src/path_parser.dart
+        symbol: RouteablePathParser
+      - type: file
+        path: packages/fp_path/lib/src/path_parser.dart
+        symbol: PatternPathParser
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/path_parser.dart
+relations:
+  - from: pattern_path
+    type: specializes
+    to: routeable_path
+    description: A pattern path is a routeable path.
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  - from: canonical_path
+    type: specializes
+    to: routeable_path
+    description: A canonical path is a routeable path.
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  - from: path_segment
+    type: belongs_to
+    to: pattern_path
+    description: A pattern path consists of ordered path segments.
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  - from: path_slot
+    type: belongs_to
+    to: pattern_path
+    description: A pattern path declares path and query slots.
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/routeable_path.dart
+  - from: path_codec
+    type: belongs_to
+    to: path_slot
+    description: Each path or query slot carries one bidirectional codec.
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/path_slots.dart
+  - from: path_parser
+    type: acts_on
+    to: pattern_path
+    description: A path parser matches inbound URIs against registered pattern paths and produces canonical paths.
+    evidence:
+      - specs/path/core/spec.md
+      - packages/fp_path/lib/src/path_parser.dart

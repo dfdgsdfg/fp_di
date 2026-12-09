@@ -1,4 +1,4 @@
-import 'path_slots.dart';
+part of 'path.dart';
 
 /// Common base type for [PatternPath] and [CanonicalPath].
 sealed class RouteablePath {
@@ -127,24 +127,73 @@ final class PatternPath extends RouteablePath {
     return PatternPath._(segments, [...querySlots, slot], aliases);
   }
 
-  /// Returns a copy of this pattern with [aliases] attached.
-  PatternPath withAliases(List<PatternPath> aliases) =>
-      PatternPath._(segments, querySlots, aliases);
+  bool _aliasesMatchPrimaryParams(List<PatternPath> aliases) {
+    final requiredParams = {
+      for (final segment in segments.whereType<ParamSegment<dynamic>>())
+        segment.param,
+    };
+    if (requiredParams.isEmpty) return true;
+    for (final alias in aliases) {
+      final aliasParams = {
+        for (final segment in alias.segments.whereType<ParamSegment<dynamic>>())
+          segment.param,
+      };
+      if (!aliasParams.containsAll(requiredParams)) return false;
+    }
+    return true;
+  }
 
-  /// Instantiates a [CanonicalPath] by encoding [path] and [query] slot values.
+  /// Returns a copy of this pattern with [aliases] attached.
+  ///
+  /// Asserts in debug builds that every alias declares every [PathParam]
+  /// required by this primary pattern.
+  PatternPath withAliases(List<PatternPath> aliases) {
+    assert(
+      _aliasesMatchPrimaryParams(aliases),
+      'Every alias of $this must declare every PathParam of the primary '
+      'pattern.',
+    );
+    return PatternPath._(segments, querySlots, aliases);
+  }
+
+  /// Instantiates a [CanonicalPath] from type-safe [path] and [query] slot
+  /// bindings.
   CanonicalPath toCanonical({
-    Map<String, Object?> path = const {},
-    Map<String, Object?> query = const {},
+    Iterable<PathParamValue<Object?>> path = const [],
+    Iterable<QuerySlotValue<Object?>> query = const [],
   }) {
+    final pathByParam = <PathParam<dynamic>, PathParamValue<Object?>>{};
+    for (final binding in path) {
+      if (pathByParam.containsKey(binding.param)) {
+        throw ArgumentError.value(
+          binding.param.name,
+          'path',
+          'Duplicate value for path param',
+        );
+      }
+      pathByParam[binding.param] = binding;
+    }
+    final queryBySlot = <QuerySlot<dynamic>, QuerySlotValue<Object?>>{};
+    for (final binding in query) {
+      if (queryBySlot.containsKey(binding.slot)) {
+        throw ArgumentError.value(
+          binding.slot.name,
+          'query',
+          'Duplicate value for query slot',
+        );
+      }
+      queryBySlot[binding.slot] = binding;
+    }
+
     final values = <String>[];
     final rawPath = <String, String>{};
     final rawQuery = <String, String>{};
     final typedPath = <String, Object?>{};
     final typedQuery = <String, Object?>{};
-    String encode(PathCodec<dynamic> codec, String name, Object? value) {
-      if (value == null) throw StateError('Missing required slot: $name');
+
+    String encodeSlot(String name, String Function() encode) {
       try {
-        return codec.encode(value);
+        return encode();
       } catch (error) {
         throw StateError('Cannot encode slot $name: $error');
       }
@@ -155,17 +204,24 @@ final class PatternPath extends RouteablePath {
         case LiteralSegment(:final value):
           values.add(value);
         case ParamSegment<dynamic>(:final param):
-          final value = encode(param.codec, param.name, path[param.name]);
-          values.add(value);
-          rawPath[param.name] = value;
-          typedPath[param.name] = path[param.name];
+          final binding = pathByParam[param];
+          if (binding == null) {
+            throw StateError('Missing required slot: ${param.name}');
+          }
+          final encoded = encodeSlot(param.name, binding._encode);
+          values.add(encoded);
+          rawPath[param.name] = encoded;
+          typedPath[param.name] = binding.value;
       }
     }
     for (final slot in querySlots) {
-      final value = query[slot.name];
-      if (value == null && !slot.isRequired) continue;
-      rawQuery[slot.name] = encode(slot.codec, slot.name, value);
-      typedQuery[slot.name] = value;
+      final binding = queryBySlot[slot];
+      if (binding == null) {
+        if (!slot.isRequired) continue;
+        throw StateError('Missing required slot: ${slot.name}');
+      }
+      rawQuery[slot.name] = encodeSlot(slot.name, binding._encode);
+      typedQuery[slot.name] = binding.value;
     }
     return CanonicalPath._(
       this,
@@ -179,6 +235,21 @@ final class PatternPath extends RouteablePath {
 
   @override
   Uri toUri() => toCanonical().toUri();
+
+  @override
+  String toString() {
+    final path = segments.isEmpty
+        ? '/'
+        : '/${segments.map((s) => switch (s) {
+            LiteralSegment(:final value) => value,
+            ParamSegment<dynamic>(:final param) => ':${param.name}',
+          }).join('/')}';
+    if (querySlots.isEmpty) return path;
+    final query = querySlots
+        .map((slot) => slot.isRequired ? slot.name : '${slot.name}?')
+        .join('&');
+    return '$path?$query';
+  }
 
   @override
   bool operator ==(Object other) =>
