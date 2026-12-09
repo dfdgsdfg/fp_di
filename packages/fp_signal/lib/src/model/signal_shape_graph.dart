@@ -279,7 +279,7 @@ final class SignalShapeGraph {
       'edges': <Map<String, Object?>>[
         for (var i = 0; i < nodes.length; i++)
           for (final input in nodes[i].inputs)
-            <String, Object?>{'from': ids[input]!, 'to': i},
+            <String, Object?>{'from': ids[input], 'to': i},
       ],
     };
   }

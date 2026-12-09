@@ -566,8 +566,8 @@ void main() {
       );
       expect(graph.toMermaid().split('\n'), [
         'flowchart BT',
-        '  m0["say #quot;hi#quot; #lt;b#gt; #35;1 #amp; #96;x#96;<br/>'
-            'next [y] | (z)"]',
+        ('  m0["say #quot;hi#quot; #lt;b#gt; #35;1 #amp; #96;x#96;<br/>'
+            'next [y] | (z)"]'),
       ]);
     });
   });

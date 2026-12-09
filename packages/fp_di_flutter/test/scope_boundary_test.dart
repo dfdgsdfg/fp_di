@@ -52,20 +52,16 @@ void main() {
         child: MaterialApp(navigatorKey: navigator, home: const Text('home')),
       ),
     );
-    unawaited(
-      navigator.currentState!.push(
-        MaterialPageRoute<void>(
-          builder: (_) => _page(session, 'editor', debugLabel: 'editor'),
-        ),
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => _page(session, 'editor', debugLabel: 'editor'),
       ),
     );
     await tester.pumpAndSettle();
-    unawaited(
-      navigator.currentState!.push(
-        MaterialPageRoute<void>(
-          settings: const RouteSettings(name: '/profile'),
-          builder: (_) => _page(session, 'profile'),
-        ),
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/profile'),
+        builder: (_) => _page(session, 'profile'),
       ),
     );
     await tester.pumpAndSettle();
@@ -236,12 +232,10 @@ void main() {
     final covered = MaterialPageRoute<void>(
       builder: (_) => _page(scope, 'covered'),
     );
-    unawaited(navigator.currentState!.push(covered));
+    navigator.currentState!.push(covered);
     await tester.pumpAndSettle();
-    unawaited(
-      navigator.currentState!.push(
-        MaterialPageRoute<void>(builder: (_) => const Text('top')),
-      ),
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => const Text('top')),
     );
     await tester.pumpAndSettle();
 
@@ -404,7 +398,7 @@ class _TickingState extends State<_Ticking>
 
   @override
   Widget build(BuildContext context) {
-    _ticker; // starts with the first build
+    final _ = _ticker; // starts with the first build
     return Text('tick ${context.di<String>(key: _name)}');
   }
 

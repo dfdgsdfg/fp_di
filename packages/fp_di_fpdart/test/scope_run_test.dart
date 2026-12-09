@@ -79,7 +79,7 @@ void main() {
           Component<int>(
             key: intKey,
             dependency: Dependency<int>(
-              create: () => ++attempts == 1 ? throw 'x' : attempts,
+              create: () => ++attempts == 1 ? throw StateError('x') : attempts,
             ),
           ),
         ],
@@ -391,7 +391,7 @@ void main() {
               dependency: Dependency<int>(
                 create: () async {
                   await pause(30);
-                  throw 'slow failed';
+                  throw StateError('slow failed');
                 },
                 dispose: (_) {},
               ),
@@ -402,7 +402,7 @@ void main() {
               dependency: Dependency<String>(
                 create: () => 'x',
                 dispose: (_) {},
-              ).map<String>((_) => throw 'quick failed'),
+              ).map<String>((_) => throw StateError('quick failed')),
             ),
             // It reads a member that fails: it never starts.
             Component<bool>(
@@ -432,8 +432,8 @@ void main() {
         debugLabel: name,
         dependency: Dependency<int>(
           create: () => 1,
-          dispose: (_) => throw '$name rollback',
-        ).map<int>((_) => throw '$name failed'),
+          dispose: (_) => throw StateError('$name rollback'),
+        ).map<int>((_) => throw StateError('$name failed')),
       );
       final scope = Scope(
         components: [
@@ -462,7 +462,7 @@ void main() {
             key: textKey,
             dependency: Dependency.require<int>(
               key: intKey,
-            ).map<String>((_) => throw 'x'),
+            ).map<String>((_) => throw StateError('x')),
           ),
         ],
       );

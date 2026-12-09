@@ -550,7 +550,6 @@ final class _Tag {
 void main() {
   tearDownAll(() {
     final names = _runs.keys.toList()..sort();
-    // ignore: avoid_print
     print(
       'laws: examples per law: '
       '${[for (final name in names) '$name=${_runs[name]}'].join('; ')}',

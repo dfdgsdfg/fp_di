@@ -1507,7 +1507,6 @@ void main() {
       final watch = Stopwatch()..start();
       await di.initialize();
       watch.stop();
-      // ignore: avoid_print
       print(
         'initialize($count, random order): ${watch.elapsedMilliseconds} ms',
       );
@@ -1520,7 +1519,6 @@ void main() {
       final dispose = Stopwatch()..start();
       await di.dispose();
       dispose.stop();
-      // ignore: avoid_print
       print('dispose($count): ${dispose.elapsedMilliseconds} ms');
       expect(dispose.elapsed, lessThan(const Duration(seconds: 1)));
     });
@@ -1543,7 +1541,6 @@ void main() {
         final watch = Stopwatch()..start();
         await di.initialize();
         watch.stop();
-        // ignore: avoid_print
         print('initialize($count, $name): ${watch.elapsedMilliseconds} ms');
         expect(di.maybeGet(key: _k('m${count - 1}')), isNotNull);
         expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
@@ -1570,7 +1567,6 @@ void main() {
         watch.reset();
         await di.dispose();
         final disposed = watch.elapsed;
-        // ignore: avoid_print
         print(
           'initialize($count, chain): ${initialized.inMilliseconds} ms, '
           'dispose: ${disposed.inMilliseconds} ms',

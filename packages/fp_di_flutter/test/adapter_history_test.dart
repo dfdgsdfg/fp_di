@@ -697,11 +697,9 @@ Future<List<String>> _run(
           () async {
             world.stack.add(null);
             final page = ++world.pages;
-            unawaited(
-              world.navigator.currentState!.push(
-                MaterialPageRoute<void>(
-                  builder: (_) => _Page(world: world, id: page),
-                ),
+            world.navigator.currentState!.push(
+              MaterialPageRoute<void>(
+                builder: (_) => _Page(world: world, id: page),
               ),
             );
           },
@@ -711,11 +709,9 @@ Future<List<String>> _run(
           'push a route below a boundary',
           () async {
             world.stack.add(id);
-            unawaited(
-              world.navigator.currentState!.push(
-                MaterialPageRoute<void>(
-                  builder: (_) => _sessionRoute(world, session, id),
-                ),
+            world.navigator.currentState!.push(
+              MaterialPageRoute<void>(
+                builder: (_) => _sessionRoute(world, session, id),
               ),
             );
           },

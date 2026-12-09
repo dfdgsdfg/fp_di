@@ -40,7 +40,6 @@ void main() {
   final cycles = _env('FP_DI_FUZZ_CYCLES', 30, min: 1);
   final graphs = _env('FP_DI_FUZZ_GRAPHS', 8, min: 1);
   final steps = _env('FP_DI_FUZZ_STEPS', 40, min: 1);
-  // ignore: avoid_print
   print(
     'lifecycle fuzz: seed=$seed cycles=$cycles graphs=$graphs steps=$steps '
     '(FP_DI_FUZZ_SEED, FP_DI_FUZZ_CYCLES, FP_DI_FUZZ_GRAPHS, '
@@ -52,7 +51,6 @@ void main() {
   setUpAll(() => RuntimeFaults.verifySnapshots = true);
   tearDownAll(() {
     RuntimeFaults.reset();
-    // ignore: avoid_print
     print('lifecycle fuzz coverage: ${FuzzStats.summary()}');
     // A run without these events checks no invariant.
     final missing = [
@@ -116,7 +114,6 @@ void main() {
               '${value == null ? '' : ' $value'}',
             );
           }
-          // ignore: avoid_print
           print(out);
         },
       );

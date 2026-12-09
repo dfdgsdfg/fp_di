@@ -1516,7 +1516,6 @@ void main() {
       final watch = Stopwatch()..start();
       await root.initialize();
       watch.stop();
-      // ignore: avoid_print
       print(
         'initialize(4000) with $reads reads of the state: '
         '${watch.elapsedMilliseconds} ms',
@@ -1564,7 +1563,6 @@ void main() {
         final watch = Stopwatch()..start();
         await root.initialize();
         watch.stop();
-        // ignore: avoid_print
         print(
           'initialize($contributors contributors, 20 readers, $name): '
           '${watch.elapsedMilliseconds} ms',

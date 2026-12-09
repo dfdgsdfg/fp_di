@@ -349,7 +349,7 @@ final class CanonicalPath extends RouteablePath {
       pathSegments: segments.isEmpty ? ['', ''] : ['', ...segments],
       queryParameters: query.isEmpty
           ? null
-          : {for (final key in keys) key: query[key]!},
+          : {for (final key in keys) key: query[key]},
     );
   }
 

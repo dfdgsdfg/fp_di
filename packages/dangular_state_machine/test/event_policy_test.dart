@@ -187,8 +187,8 @@ void main() {
           case EventPolicyKind.droppable:
             expect(machine.started, [1]);
             expect(old.cancelToken.isCancelled, isFalse);
-          default:
-            fail('Unexpected debounce policy');
+          case EventPolicyKind.inline || EventPolicyKind.concurrent:
+            fail('Unexpected policy: ${policy.kind}');
         }
         first.release.complete();
         await Future.wait([a, b]);

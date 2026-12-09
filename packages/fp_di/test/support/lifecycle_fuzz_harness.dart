@@ -384,8 +384,8 @@ final class GraphDesc {
     String line(NodeDesc n) {
       final modes = [
         for (var i = 0; i < n.steps; i++)
-          's$i create ${n.creates[i].describe()}, '
-              'dispose ${n.disposes[i].describe()}',
+          ('s$i create ${n.creates[i].describe()}, '
+              'dispose ${n.disposes[i].describe()}'),
       ];
       final reads = n.reads.isEmpty
           ? '-'

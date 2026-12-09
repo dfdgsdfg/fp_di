@@ -55,7 +55,7 @@ Component<int> _member(
     await (gate ?? Future<void>.delayed(delay));
     if (fail != null) {
       log.add('fail $name');
-      throw fail;
+      Error.throwWithStackTrace(fail, StackTrace.current);
     }
     log.add('end $name');
     return sum + 1;
@@ -104,7 +104,6 @@ void main() {
       // Five sequential members would take 500 ms or more.
       expect(watch.elapsedMilliseconds, greaterThanOrEqualTo(95));
       expect(watch.elapsedMilliseconds, lessThan(350));
-      // ignore: avoid_print
       print(
         '5 x 100 ms members initialized in ${watch.elapsedMilliseconds} ms',
       );

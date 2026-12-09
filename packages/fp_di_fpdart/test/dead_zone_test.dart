@@ -401,7 +401,11 @@ void main() {
             dependency: Dependency<Repo>(
               create: () async {
                 final rejected = await scope.dispose();
-                return rejected.match((cause) => throw cause, (_) => Repo(1));
+                return rejected.match(
+                  (cause) =>
+                      Error.throwWithStackTrace(cause, StackTrace.current),
+                  (_) => Repo(1),
+                );
               },
             ),
           ),

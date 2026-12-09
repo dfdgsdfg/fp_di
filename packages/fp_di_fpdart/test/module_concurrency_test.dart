@@ -64,7 +64,7 @@ Component<int> _member(
     await (gate ?? Future<void>.delayed(delay));
     if (fail != null) {
       log.add('fail $name');
-      throw fail;
+      Error.throwWithStackTrace(fail, StackTrace.current);
     }
     log.add('end $name');
     return sum + 1;
@@ -551,7 +551,10 @@ void main() {
             await gate.future;
             final result = await other.run();
             return result.match(
-              (cause) => throw cause.failures.first,
+              (cause) => Error.throwWithStackTrace(
+                cause.failures.first,
+                StackTrace.current,
+              ),
               (_) => 0,
             );
           },

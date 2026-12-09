@@ -39,7 +39,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('construct.chain_10000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(current, isA<Signal<int>>());
       expect(root.hasListeners, isFalse);
@@ -63,7 +62,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('lifecycle.fanout_1000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(root.hasListeners, isFalse);
       expect(sw.elapsed, lessThan(bound));
@@ -84,7 +82,6 @@ void main() {
       cur.removeListener(noop);
       sw.stop();
 
-      // ignore: avoid_print
       print('lifecycle.chain_1000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(value, 1000);
       expect(root.hasListeners, isFalse);
@@ -108,7 +105,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('propagate.chain_1000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(tail.value, 1100);
       expect(notifications, 100);
@@ -134,7 +130,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('propagate.fanout_1000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(notifications, 100000);
       expect(sw.elapsed, lessThan(bound));
@@ -162,7 +157,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print(
         'propagate.selector_fanout_1000_hit_1: '
         '${sw.elapsedMicroseconds / 1000.0} ms',
@@ -201,7 +195,6 @@ void main() {
         expect(cur.value, (w - 100) & 0x3fffffff);
       }
       detachedSw.stop();
-      // ignore: avoid_print
       print(
         'propagate.diamond_100_layers.detached: '
         '${detachedSw.elapsedMicroseconds / 1000.0} ms',
@@ -223,7 +216,6 @@ void main() {
         root.value = w;
       }
       attachedSw.stop();
-      // ignore: avoid_print
       print(
         'propagate.diamond_100_layers.attached: '
         '${attachedSw.elapsedMicroseconds / 1000.0} ms',
@@ -267,7 +259,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('propagate.dense_ranks_200: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(sinkEvals, 101);
       expect(sw.elapsed, lessThan(bound));
@@ -296,7 +287,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('batch.multi_source_100: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(notifications, 200);
       expect(sw.elapsed, lessThan(bound));
@@ -322,7 +312,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('batch.coalesce_noop_1000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(notifications, 0);
       expect(derived.value, 2);
@@ -344,7 +333,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('read.attached_1000000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(sum, 21000000);
       expect(sw.elapsed, lessThan(bound));
@@ -366,7 +354,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print(
         'read.detached_10hop_100000: ${sw.elapsedMicroseconds / 1000.0} ms',
       );
@@ -408,7 +395,6 @@ void main() {
       }
       sw.stop();
 
-      // ignore: avoid_print
       print('shape.diamond_100_layers: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(lastShape.nodeCount, 301);
       expect(lastShape.depth, 200);
@@ -443,7 +429,6 @@ void main() {
       final shape = SignalShapeGraph.of(tip);
       sw.stop();
 
-      // ignore: avoid_print
       print('deep.chain_10000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(detached, 10000);
       expect(staged, 10001);

@@ -18,7 +18,9 @@ final class _Machine extends CommandStateMachine<int, Object> {
     initCount++;
     events.add('init');
     if (gate != null) await gate!.future;
-    if (failure != null) throw failure!;
+    if (failure != null) {
+      Error.throwWithStackTrace(failure!, StackTrace.current);
+    }
   }
 
   @override

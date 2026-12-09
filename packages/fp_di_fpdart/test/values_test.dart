@@ -11,7 +11,10 @@ void main() {
         final stack = Finalizers.empty
             .push('a', () => log.add('a'))
             .push('b', () => log.add('b'))
-            .push('c', () => throw 'c failed');
+            .push(
+              'c',
+              () => Error.throwWithStackTrace('c failed', StackTrace.current),
+            );
         final cause = await stack.release().run();
         expect(log, ['b', 'a']);
         expect(cause.defects, [const DisposeFailure('c', 'c failed')]);

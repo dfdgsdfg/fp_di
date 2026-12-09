@@ -31,6 +31,5 @@ Future<void> main() async {
     'phase': root?.phase.name,
   };
   await root?.dispose();
-  // ignore: avoid_print
   print(jsonEncode(output));
 }

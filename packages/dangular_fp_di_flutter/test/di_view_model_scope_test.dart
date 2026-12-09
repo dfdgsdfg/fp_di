@@ -25,7 +25,9 @@ final class _Vm extends CommandViewModel<int, String, Object> {
   @override
   Future<void> onInit() async {
     if (gate != null) await gate!.future;
-    if (failure != null) throw failure!;
+    if (failure != null) {
+      Error.throwWithStackTrace(failure!, StackTrace.current);
+    }
   }
 
   @override

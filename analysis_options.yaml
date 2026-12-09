@@ -10,11 +10,40 @@ analyzer:
 
 linter:
   rules:
-    - always_declare_return_types
-    - avoid_dynamic_calls
-    - cancel_subscriptions
-    - directives_ordering
-    - lines_longer_than_80_chars
-    - public_member_api_docs
-    - unawaited_futures
+    # Existing fp_di library rules
+    always_declare_return_types: true
+    avoid_dynamic_calls: true
+    directives_ordering: true
+    lines_longer_than_80_chars: true
+    public_member_api_docs: true
 
+    # Async / Future safety
+    unawaited_futures: true
+    avoid_void_async: true
+    unnecessary_unawaited: true
+    cancel_subscriptions: true
+
+    # Bug prevention & correctness
+    # `avoid_type_to_string` is intentionally omitted because library
+    # diagnostics, `DiKey`, `DiError`/`DiException`, DevTools JSON, and
+    # `*ShapeGraph` labels intentionally format `$T` and `${x.runtimeType}`.
+    throw_in_finally: true
+    literal_only_boolean_expressions: true
+    no_self_assignments: true
+    test_types_in_equals: true
+    implicit_reopen: true
+    unnecessary_null_aware_operator_on_extension_on_nullable: true
+    unnecessary_statements: true
+    no_adjacent_strings_in_list: true
+    unnecessary_null_checks: true
+    noop_primitive_operations: true
+    no_default_cases: true
+    only_throw_errors: true
+    switch_on_type: true
+
+    # Flutter performance & lint hygiene
+    sized_box_shrink_expand: true
+    deprecated_consistency: true
+    use_colored_box: true
+    prefer_final_in_for_each: true
+    unnecessary_ignore: true

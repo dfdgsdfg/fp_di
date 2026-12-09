@@ -363,6 +363,8 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
   }
 
   var allPausedAtExit = false;
+  final Map<String, Object?> reportOut;
+  Object? resumeError;
   try {
     // Wait until every isolate pauses at exit (bounded by --timeout).
     final deadline = DateTime.now().add(timeout);
@@ -510,7 +512,7 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
     }
 
     final overallRate = totalExec == 0 ? 0.0 : totalHit / totalExec;
-    return <String, Object?>{
+    reportOut = <String, Object?>{
       'totalExecutableLines': totalExec,
       'hitLines': totalHit,
       'lineHitRate': double.parse(overallRate.toStringAsFixed(4)),
@@ -519,7 +521,6 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
     };
   } finally {
     // Resume all paused isolates so the child Dart VM exits cleanly.
-    Object? resumeError;
     if (!hasProcessExited()) {
       try {
         final vm = await rpc('getVM');
@@ -542,13 +543,14 @@ Future<Map<String, Object?>> _collectVmLineCoverage(
     }
     await sub.cancel();
     await socket.close();
-    if (resumeError != null) {
-      throw StateError(
-        'Failed to resume paused target isolate after coverage collection: '
-        '$resumeError',
-      );
-    }
   }
+  if (resumeError != null) {
+    throw StateError(
+      'Failed to resume paused target isolate after coverage collection: '
+      '$resumeError',
+    );
+  }
+  return reportOut;
 }
 
 Map<String, String> _loadPackageUriMap(String workspaceRoot) {

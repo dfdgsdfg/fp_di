@@ -90,7 +90,6 @@ void main() {
         expect(sum, expectedSum);
       });
 
-      // ignore: avoid_print
       print(
         'adapter.10hop_10000_writes: '
         'MutableSignal=${pureUs / 1000.0} ms, '
@@ -158,7 +157,6 @@ void main() {
         expect(checksum, isNonZero);
       });
 
-      // ignore: avoid_print
       print(
         'adapter.diamond_50_layers_200_writes: '
         'fp_signal=${signalUs / 1000.0} ms, '
@@ -215,7 +213,6 @@ void main() {
           0,
           (int acc, int c) => acc + (c - 1),
         );
-        // ignore: avoid_print
         print(
           'adapter.widget_selector_100_rows_50_updates: '
           '${sw.elapsedMicroseconds / 1000.0} ms '

@@ -512,8 +512,8 @@ void main() {
           '  - greeting (DiKey<String>(greeting)): active',
           '  - number (DiKey<int>(count)): active',
           '  child scope 1',
-          '    - flagged (DiKey<String>(flag)): waiting; '
-              'missing DiKey<bool>(enabled)',
+          ('    - flagged (DiKey<String>(flag)): waiting; '
+              'missing DiKey<bool>(enabled)'),
           '    - twice: active',
         ].join('\n'),
       );

@@ -46,7 +46,7 @@ void main() {
           home: const SizedBox(),
         ),
       );
-      unawaited(key.currentState!.push<void>(_PlainRoute()));
+      key.currentState!.push<void>(_PlainRoute());
       await tester.pumpAndSettle();
       bool? result;
       final exit = tracker.waitForExit(

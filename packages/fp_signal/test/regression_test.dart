@@ -582,7 +582,6 @@ void main() {
       expect(shape.hasDiamond, isFalse);
       sw.stop();
 
-      // ignore: avoid_print
       print('regression.chain_10000: ${sw.elapsedMicroseconds / 1000.0} ms');
       expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
       root.dispose();

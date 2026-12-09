@@ -48,7 +48,7 @@ void main() {
     Uri.parse('/legacy/club/42?mode=read'),
   )!;
   print(
-    'parsed alias -> ${parsed.toString()}, '
+    'parsed alias -> $parsed, '
     'clubId=${parsed.pathOf(clubId)}, '
     'mode=${parsed.queryOf(viewMode)}',
   );

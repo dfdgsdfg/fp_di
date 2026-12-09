@@ -412,8 +412,8 @@ final class DiShapeGraph {
       }
       lines = [
         for (final MapEntry(key: (from, to), value: number) in reads.entries)
-          '  $from ${strict.contains((from, to)) ? '-->' : '-.->'}'
-              '|"$number"| $to',
+          ('  $from ${strict.contains((from, to)) ? '-->' : '-.->'}'
+              '|"$number"| $to'),
       ];
     } else {
       nodes = (scope, indent) => scope < ancestorModules.length

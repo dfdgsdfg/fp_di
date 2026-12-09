@@ -20,7 +20,7 @@ Component<int> _member(
     log.add('start $name');
     await (gate ?? Future<void>.delayed(delay));
     log.add('end $name');
-    if (fail != null) throw fail;
+    if (fail != null) Error.throwWithStackTrace(fail, StackTrace.current);
   }
 
   final Dependency<int> dependency = switch (reads) {

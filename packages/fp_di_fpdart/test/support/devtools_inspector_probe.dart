@@ -76,6 +76,5 @@ Future<void> main() async {
   };
   await subscription.cancel();
   await first.dispose();
-  // ignore: avoid_print
   print(jsonEncode(output));
 }

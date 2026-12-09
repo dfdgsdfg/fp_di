@@ -10,7 +10,14 @@ CancelToken cancelTokenFromFpDi(CancellationToken source) =>
 /// Adapts an `fp_di` [CancellationToken] to a read-only [CancelToken].
 final class FpDiCancelTokenAdapter {
   /// Creates an adapter that forwards cancellation from [source].
-  FpDiCancelTokenAdapter(CancellationToken source) {
+  FpDiCancelTokenAdapter(CancellationToken source)
+    : this._(source, CancelTokenController());
+
+  FpDiCancelTokenAdapter._(
+    CancellationToken source,
+    CancelTokenController controller,
+  ) : _controller = controller,
+      token = controller.token {
     if (source.isCanceled) {
       _controller!.cancel();
     } else {
@@ -18,15 +25,13 @@ final class FpDiCancelTokenAdapter {
     }
   }
 
-  CancelTokenController? _controller = CancelTokenController();
+  CancelTokenController? _controller;
 
   /// Read-only token cancelled when the source token is cancelled.
-  late final CancelToken token = _controller!.token;
+  final CancelToken token;
 
   /// Detaches future cancellation forwarding without canceling the token.
   void dispose() {
-    // Materialize the read-only view before releasing the controller.
-    token;
     _controller?.dispose();
     _controller = null;
   }

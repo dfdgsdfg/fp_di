@@ -25,7 +25,7 @@ Component<int> member(
     log.add('start $name');
     await (gate ?? Future<void>.delayed(delay));
     log.add('end $name');
-    if (fail != null) throw fail;
+    if (fail != null) Error.throwWithStackTrace(fail, StackTrace.current);
   }
 
   final Dependency<int> dependency = switch (reads) {
@@ -48,7 +48,10 @@ FutureOr<void> Function(Object?) releaseWith(
   Future<Exit<DiFailure, Object?>> Function() action,
 ) => (_) async {
   final exit = await action();
-  exit.match((cause) => throw cause, (_) {});
+  exit.match(
+    (cause) => Error.throwWithStackTrace(cause, StackTrace.current),
+    (_) {},
+  );
 };
 
 void main() {
@@ -146,7 +149,11 @@ void main() {
                 final nested = await other.run();
                 // The failure of the nested call is a value: the member fails
                 // with it.
-                return nested.match((cause) => throw cause, (_) => 2);
+                return nested.match(
+                  (cause) =>
+                      Error.throwWithStackTrace(cause, StackTrace.current),
+                  (_) => 2,
+                );
               },
             ),
           ),

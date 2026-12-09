@@ -19,7 +19,9 @@ void main() {
       },
       dispose: (_) {
         log.add('dispose $name');
-        if (failDispose != null) throw failDispose;
+        if (failDispose != null) {
+          Error.throwWithStackTrace(failDispose, StackTrace.current);
+        }
       },
     ),
   );

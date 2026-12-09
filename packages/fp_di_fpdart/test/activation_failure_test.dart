@@ -38,7 +38,10 @@ void main() {
       );
       final errors = <Cause<DiFailure>>[];
       final subscription = di.errors.listen(errors.add);
-      final child = _readerChild(di, (_) => throw thrown);
+      final child = _readerChild(
+        di,
+        (_) => Error.throwWithStackTrace(thrown, StackTrace.current),
+      );
       rightOf(await child.run());
       rightOf(await di.run());
 
@@ -65,7 +68,10 @@ void main() {
       );
       final errors = <Cause<DiFailure>>[];
       final subscription = di.errors.listen(errors.add);
-      final child = _readerChild(di, (_) => throw thrown);
+      final child = _readerChild(
+        di,
+        (_) => Error.throwWithStackTrace(thrown, StackTrace.current),
+      );
       rightOf(await child.run());
       rightOf(await di.run());
 

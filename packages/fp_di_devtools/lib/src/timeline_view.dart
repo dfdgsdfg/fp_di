@@ -71,8 +71,8 @@ class _EntryTile extends StatelessWidget {
         [
           if (event.running.isNotEmpty) 'running: ${event.running.join(', ')}',
           if (event.ignoringCancellation.isNotEmpty)
-            'ignoring cancellation: '
-                '${event.ignoringCancellation.join(', ')}',
+            ('ignoring cancellation: '
+                '${event.ignoringCancellation.join(', ')}'),
           if (event.disposing.isNotEmpty)
             'disposing: ${event.disposing.join(', ')}',
           'queued: ${event.queued}',

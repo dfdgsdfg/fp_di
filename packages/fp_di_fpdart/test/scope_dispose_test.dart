@@ -368,7 +368,7 @@ void main() {
             key: textKey,
             dependency: Dependency.require<int>(
               key: intKey,
-            ).map<String>((_) => throw 'x'),
+            ).map<String>((_) => throw StateError('x')),
           ),
         ],
       );
@@ -431,7 +431,7 @@ void main() {
                   ).mapTask<int>(
                     (_) => Task(() async {
                       await gate.future;
-                      throw 'failed';
+                      throw StateError('failed');
                     }),
                   ),
             ),

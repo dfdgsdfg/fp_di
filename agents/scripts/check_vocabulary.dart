@@ -196,13 +196,13 @@ Future<void> main(List<String> arguments) async {
       (nodes ?? const []).map((n) => '"${n.term}" (${n.id})').join(', ');
   _section('avoided word', [
     for (final word in avoided)
-      '$word -> prefer ${preferred(vocabulary.avoided[word])}: '
-          '${_uses(uses[word]!, limit)}',
+      ('$word -> prefer ${preferred(vocabulary.avoided[word])}: '
+          '${_uses(uses[word]!, limit)}'),
   ]);
   _section('vocabulary conflict', [
     for (final word in conflicts)
-      '$word: known for ${ids(vocabulary.known[word])}'
-          ' and avoided by ${ids(vocabulary.avoided[word])}',
+      ('$word: known for ${ids(vocabulary.known[word])}'
+          ' and avoided by ${ids(vocabulary.avoided[word])}'),
   ]);
   _section('unused vocabulary (informational)', unused);
   _section('stale binding', stale);
