@@ -35,8 +35,7 @@ import 'dart:math';
 
 import 'package:fp_di_fpdart/fp_di_fpdart.dart';
 import 'package:fpdart/fpdart.dart';
-import 'package:kiri_check/kiri_check.dart' show boolean, integer;
-import 'package:kiri_check/stateful_test.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 // ---------------------------------------------------------------------------
 // Graph descriptor
@@ -1006,56 +1005,69 @@ final class FuzzModel {
   }
 }
 
-final class FuzzBehavior extends Behavior<FuzzModel, Harness> {
-  FuzzBehavior(this.graph);
+typedef FuzzVm = ({FuzzModel model, Harness harness});
 
-  final GraphDesc graph;
-
-  @override
-  FuzzModel initialState() => FuzzModel(graph);
-
-  @override
-  Harness createSystem(FuzzModel state) {
-    FuzzStats.cycles++;
-    return Harness(state.graph)..createRoot();
-  }
-
-  @override
-  Future<void> destroySystem(Harness system) => system.close();
-
-  @override
-  List<Command<FuzzModel, Harness>> generateCommands(FuzzModel state) {
-    final commands = <Command<FuzzModel, Harness>>[];
-    Command<FuzzModel, Harness> action(
-      String name, {
-      required bool Function(FuzzModel) precondition,
-      required void Function(FuzzModel) nextState,
-      required FutureOr<void> Function(Harness) run,
-    }) => Action0<FuzzModel, Harness, void>(
-      name,
-      precondition: (m) => !m.ended && precondition(m),
-      nextState: nextState,
-      run: (h) async {
-        await run(h);
-        await h.check();
-      },
+Future<void> _guardFuzzViolation(
+  String actionName,
+  FutureOr<void> Function() body,
+) async {
+  try {
+    await body();
+  } catch (err) {
+    final zone = TemporalTestZone.current;
+    if (zone == null) rethrow;
+    zone.reportViolation(
+      TemporalViolation.fromSnapshots(
+        monitorName: 'FpDiFpdartFuzz',
+        propertyName: actionName,
+        propertyKind: 'Invariant',
+        formulaDescription: actionName,
+        reason: err is HistoryViolation ? err.report : '$err',
+        stepIndex: 0,
+        trace: const [],
+      ),
     );
+  }
+}
 
-    for (var s = 0; s < graph.scopes.length; s++) {
-      final name = graph.scopeName(s);
-      if (s > 0) {
-        final parent = graph.scopes[s].parent;
-        final create = action(
-          'CreateChild($name)',
-          precondition: (m) =>
-              !m.exists[s] && m.exists[parent] && !m.isRequested(parent),
-          nextState: (m) => m.exists[s] = true,
-          run: (h) => h.createChild(s),
-        );
-        commands
-          ..add(create)
-          ..add(create);
-        commands.add(
+List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
+  final actions = <PbtAction<FuzzVm>>[];
+
+  PbtAction<FuzzVm> action(
+    String name, {
+    int weight = 1,
+    required bool Function(FuzzModel) precondition,
+    required void Function(FuzzModel) nextState,
+    required FutureOr<void> Function(Harness) run,
+  }) => PbtAction<FuzzVm>(
+    name: name,
+    weight: weight,
+    guard: (vm) => !vm.model.ended && precondition(vm.model),
+    run: (vm, _, _) async {
+      nextState(vm.model);
+      await _guardFuzzViolation(name, () async {
+        await run(vm.harness);
+        await vm.harness.check();
+      });
+    },
+  );
+
+  for (var s = 0; s < graph.scopes.length; s++) {
+    final name = graph.scopeName(s);
+    if (s > 0) {
+      final parent = graph.scopes[s].parent;
+      actions
+        ..add(
+          action(
+            'CreateChild($name)',
+            weight: 2,
+            precondition: (m) =>
+                !m.exists[s] && m.exists[parent] && !m.isRequested(parent),
+            nextState: (m) => m.exists[s] = true,
+            run: (h) => h.createChild(s),
+          ),
+        )
+        ..add(
           action(
             'RunBeforeParent($name)',
             precondition: (m) =>
@@ -1070,26 +1082,26 @@ final class FuzzBehavior extends Behavior<FuzzModel, Harness> {
             run: (h) => h.runBeforeParent(s),
           ),
         );
-      }
-      final run = action(
-        'Run($name)',
-        precondition: (m) => m.exists[s] && !m.ran[s] && !m.isRequested(s),
-        nextState: (m) => m.ran[s] = true,
-        run: (h) => h.runScope(s),
-      );
-      commands
-        ..add(run)
-        ..add(run)
-        ..add(run);
-      commands.add(
+    }
+    actions
+      ..add(
+        action(
+          'Run($name)',
+          weight: 3,
+          precondition: (m) => m.exists[s] && !m.ran[s] && !m.isRequested(s),
+          nextState: (m) => m.ran[s] = true,
+          run: (h) => h.runScope(s),
+        ),
+      )
+      ..add(
         action(
           'StartDispose($name)',
           precondition: (m) => m.exists[s] && !m.isRequested(s),
           nextState: (m) => m.requested[s] = true,
           run: (h) => h.startDispose(s, ignoreHolds: false),
         ),
-      );
-      commands.add(
+      )
+      ..add(
         action(
           'StartDisposeIgnoringHolds($name)',
           precondition: (m) =>
@@ -1097,83 +1109,127 @@ final class FuzzBehavior extends Behavior<FuzzModel, Harness> {
           nextState: (m) => m.requested[s] = true,
           run: (h) => h.startDispose(s, ignoreHolds: true),
         ),
-      );
-      commands.add(
+      )
+      ..add(
         action(
           'DisposeAgain($name)',
           precondition: (m) => m.exists[s] && m.isRequested(s),
           nextState: (m) {},
           run: (h) => h.disposeAgain(s),
         ),
-      );
-      commands.add(
+      )
+      ..add(
         action(
           'OpenHold($name)',
           precondition: (m) => m.exists[s] && !m.isRequested(s),
           nextState: (m) => m.openOrder.add(s),
           run: (h) => h.openHold(s),
         ),
-      );
-      commands.add(
-        Action1<FuzzModel, Harness, int, void>(
-          'DisposeNode($name)',
-          integer(min: 0, max: 8),
-          precondition: (m, _) => !m.ended && m.exists[s] && m.ran[s],
-          nextState: (m, _) {},
-          run: (h, pick) async {
-            h.disposeNode(s, pick);
-            await h.check();
-          },
+      )
+      ..add(
+        PbtAction.withInput<FuzzVm, int>(
+          name: 'DisposeNode($name)',
+          input: Gen.integer(min: 0, max: 8),
+          guard: (vm) =>
+              !vm.model.ended && vm.model.exists[s] && vm.model.ran[s],
+          run: (vm, pick, _) =>
+              _guardFuzzViolation('DisposeNode($name)', () async {
+                vm.harness.disposeNode(s, pick);
+                await vm.harness.check();
+              }),
         ),
       );
-    }
-    commands.add(
-      Action1<FuzzModel, Harness, int, void>(
-        'CloseHold',
-        integer(min: 0, max: 20),
-        precondition: (m, _) => !m.ended && m.openOrder.isNotEmpty,
-        // The model closes the same hold as the harness: the one at the
-        // position `pick` of the open holds, in the order of opening.
-        nextState: (m, pick) => m.openOrder.removeAt(pick % m.openOrder.length),
-        run: (h, pick) async {
-          h.closeHold(pick);
-          await h.check();
-        },
-      ),
-    );
-    commands.add(
-      Action2<FuzzModel, Harness, int, bool, void>(
-        'Resolve',
-        integer(min: 0, max: 20),
-        boolean(),
-        precondition: (m, _, _) => !m.ended,
-        nextState: (m, _, _) {},
-        run: (h, pick, fail) async {
-          h.resolve(pick, fail);
-          await h.check();
-        },
-      ),
-    );
-    commands.add(
-      Action1<FuzzModel, Harness, int, void>(
-        'Resolve',
-        integer(min: 0, max: 20),
-        precondition: (m, _) => !m.ended,
-        nextState: (m, _) {},
-        run: (h, pick) async {
-          h.resolve(pick, false);
-          await h.check();
-        },
-      ),
-    );
-    commands.add(
-      Action0<FuzzModel, Harness, void>(
-        'Terminal',
-        precondition: (m) => !m.ended && m.exists[0],
-        nextState: (m) => m.ended = true,
-        run: (h) => h.terminal(),
-      ),
-    );
-    return commands;
   }
+
+  actions
+    ..add(
+      PbtAction.withInput<FuzzVm, int>(
+        name: 'CloseHold',
+        input: Gen.integer(min: 0, max: 20),
+        guard: (vm) => !vm.model.ended && vm.model.openOrder.isNotEmpty,
+        run: (vm, pick, _) {
+          // The model closes the same hold as the harness: the one at the
+          // position `pick` of the open holds, in the order of opening.
+          vm.model.openOrder.removeAt(pick % vm.model.openOrder.length);
+          return _guardFuzzViolation('CloseHold', () async {
+            vm.harness.closeHold(pick);
+            await vm.harness.check();
+          });
+        },
+      ),
+    )
+    ..add(
+      PbtAction.withInput<FuzzVm, (int, bool)>(
+        name: 'Resolve',
+        weight: 2,
+        input: Gen.combine2(
+          Gen.integer(min: 0, max: 20),
+          Gen.frequency<bool>([
+            (1, Gen.constant(true)),
+            (3, Gen.constant(false)),
+          ]),
+        ),
+        guard: (vm) => !vm.model.ended,
+        run: (vm, input, _) => _guardFuzzViolation('Resolve', () async {
+          vm.harness.resolve(input.$1, input.$2);
+          await vm.harness.check();
+        }),
+      ),
+    )
+    ..add(
+      PbtAction<FuzzVm>(
+        name: 'Terminal',
+        guard: (vm) => !vm.model.ended && vm.model.exists[0],
+        run: (vm, _, _) async {
+          vm.model.ended = true;
+          await _guardFuzzViolation('Terminal', () => vm.harness.terminal());
+        },
+      ),
+    );
+  return actions;
+}
+
+Future<TemporalGeneratorRunResult> runFuzzBehavior(
+  GraphDesc graph, {
+  required int seed,
+  required int cycles,
+  required int steps,
+  bool shrink = true,
+  bool ignoreFalsify = false,
+  void Function(TemporalPropertyFailure failure)? onFalsify,
+}) async {
+  final generator = TemporalGenerator<FuzzVm>(
+    name: 'fp_di_fpdart_lifecycle_fuzz',
+    create: (_, _) {
+      FuzzStats.cycles++;
+      return (model: FuzzModel(graph), harness: Harness(graph)..createRoot());
+    },
+    actions: _fuzzActions(graph),
+    dispose: (vm) => vm.harness.close(),
+    interleaving: AsyncInterleavingMode.sequential,
+    defaultRuns: cycles,
+    defaultMaxSteps: steps,
+    drainBeforeCheck: false,
+    checkQuiescence: false,
+  );
+  final result = await runTemporalGenerator<FuzzVm>(
+    generator,
+    runs: cycles,
+    maxSteps: steps,
+    seed: seed,
+    shrink: shrink,
+    throwOnFailure: false,
+  );
+  if (!result.passed && result.failure != null) {
+    final failure = result.failure!;
+    onFalsify?.call(failure);
+    if (!ignoreFalsify) {
+      throw failure;
+    }
+  } else if (!result.passed &&
+      !ignoreFalsify &&
+      result.vacuityFailure != null) {
+    throw result.vacuityFailure!;
+  }
+  return result;
 }

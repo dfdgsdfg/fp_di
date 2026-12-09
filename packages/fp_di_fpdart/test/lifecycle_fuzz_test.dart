@@ -1,6 +1,6 @@
 // Random lifecycle histories.
 //
-// One `runBehavior` of kiri_check runs for each seeded graph descriptor. A
+// `runFuzzBehavior` runs for each seeded graph descriptor. A
 // command sequence drives a tree of two or three scopes: it creates the
 // scopes, runs them, also before their parents, disposes them, also with the
 // holds of a disposal open, disposes one node, and completes or fails one gate
@@ -14,8 +14,6 @@
 import 'dart:io';
 
 import 'package:fp_di_fpdart/src/faults.dart';
-import 'package:kiri_check/kiri_check.dart' show property;
-import 'package:kiri_check/stateful_test.dart';
 import 'package:test/test.dart';
 
 import 'support/lifecycle_fuzz_harness.dart';
@@ -93,26 +91,22 @@ void main() {
   for (var g = 0; g < graphs; g++) {
     final graph = buildGraph(seed, g);
     // from: lifecycle_fuzz_test.dart: seed=$seed graph=$g
-    property('seed=$seed graph=$g', () {
-      runBehavior<FuzzModel, Harness>(
-        FuzzBehavior(graph),
+    test('seed=$seed graph=$g', () async {
+      await runFuzzBehavior(
+        graph,
         seed: graph.propertySeed,
-        maxCycles: cycles,
-        maxSteps: steps,
-        maxCommandTries: steps * 12,
-        onFalsify: (example) {
+        cycles: cycles,
+        steps: steps,
+        onFalsify: (failure) {
           final out = StringBuffer()
             ..writeln('=== lifecycle fuzz failure ===')
             ..writeln('run seed: $seed (FP_DI_FUZZ_SEED=$seed)')
             ..writeln('graph index: $g')
             ..writeln(graph.describe())
+            ..writeln('Violation: ${failure.violation.reason}')
             ..writeln('Reduced command sequence:');
-          for (final step in example.falsifyingSteps) {
-            final value = step.value;
-            out.writeln(
-              '  ${step.number + 1}. ${step.command.description}'
-              '${value == null ? '' : ' $value'}',
-            );
+          for (var i = 0; i < failure.minimalSteps.length; i++) {
+            out.writeln('  ${i + 1}. ${failure.minimalSteps[i].description}');
           }
           print(out);
         },

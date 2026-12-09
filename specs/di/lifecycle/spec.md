@@ -688,7 +688,7 @@ Arbitrary release order needs pairwise independence (Theorem 43), which
 concurrent activation already assumes; across nodes the reads carry the order
 (p. 30, §4.2.2). Even the sequential teardown released concurrently activated
 members out of their completion order, so it relied on the same independence.
-[Teardown.tla](../../../verification/tla/teardown/Teardown.tla) checks the
+[Teardown.tla](../../../verification/test/fp_di_temporal_pilot_test.dart) checks the
 ordering.
 
 #### Independence contract

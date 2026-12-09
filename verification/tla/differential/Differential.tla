@@ -6,23 +6,13 @@
 (* Each model has one state variable `s` and its own Init, Next, and named *)
 (* specification. verification/test/tlc_differential_test.dart builds the  *)
 (* same state graphs as Dart TemporalModel values, with the same action    *)
-(* names, fairness, and property names, and asserts identical verdicts.    *)
-(*                                                                         *)
-(*   BoundedCounter      safety: Jump reaches 4 and violates LessThan4     *)
-(*   RequestLifecycle    BusyResolves fails by stuttering without fairness *)
-(*                       and passes under WF(Finish)                       *)
-(*   StrongVsWeakFairness  ReachesDone fails under WF(Complete), because   *)
-(*                       Complete is disabled in "paused", and passes      *)
-(*                       under SF(Complete)                                *)
-(*   RetrySelfLoop       ReachesIdle passes under WF(Retry) because        *)
-(*                       TLA+ <<Retry>>_s requires state-changing steps    *)
-(*                                                                         *)
-(* The models use separate specifications so that integer and string      *)
-(* states are never compared.                                              *)
+(* names, fairness, constraints, views, symmetry canonicalization,         *)
+(* witnesses, and property names, and asserts identical verdicts, state    *)
+(* counts, and witness lengths against live TLC 1.7.4.                     *)
 (***************************************************************************)
-EXTENDS Naturals
+EXTENDS Naturals, TLC
 
-CONSTANT CounterMax  \* the counter's upper bound (Dart: guard s < 5)
+CONSTANTS CounterMax, Workers
 
 VARIABLE s
 
@@ -35,6 +25,8 @@ CounterSpec == CounterInit /\ [][CounterNext]_s
 
 CounterTypeOK == s \in 0..CounterMax
 LessThan4 == s < 4
+CounterBound == s <= 2
+StepFromLt2 == s < 2
 
 \* ---- RequestLifecycle ----------------------------------------------------
 RequestInit == s = "idle"
@@ -70,4 +62,39 @@ RetryWeakSpec == RetryInit /\ [][RetryNext]_s /\ WF_s(Retry)
 
 RetryTypeOK == s \in {"busy", "idle"}
 ReachesIdle == <>(s = "idle")
+
+\* ---- DeadlockDetected ----------------------------------------------------
+DeadlockInit == s = "init"
+DeadlockAdvance == s = "init" /\ s' = "stuck"
+DeadlockSpec == DeadlockInit /\ [][DeadlockAdvance]_s
+DeadlockTypeOK == s \in {"init", "stuck"}
+
+\* ---- DeadlockFree (terminal state) ---------------------------------------
+TermInit == s = "init"
+TermNext == (s = "init" /\ s' = "done") \/ (s = "done" /\ UNCHANGED s)
+TermSpec == TermInit /\ [][TermNext]_s
+TermTypeOK == s \in {"init", "done"}
+
+\* ---- StateView -----------------------------------------------------------
+ViewInit == s = <<0, 0>>
+ViewStep == s[2] < 3 /\ s' = <<(s[1] + 1) % 3, s[2] + 1>>
+ViewSpec == ViewInit /\ [][ViewStep]_s
+ViewTypeOK == s[1] \in 0..2 /\ s[2] \in 0..3
+OnlyX == s[1]
+
+\* ---- SymmetryReduction ---------------------------------------------------
+WorkerSym == Permutations(Workers)
+SymInit == s = [w \in Workers |-> "idle"]
+SymNext ==
+    \E w \in Workers :
+        \/ (s[w] = "idle" /\ s' = [s EXCEPT ![w] = "busy"])
+        \/ (s[w] = "busy" /\ s' = [s EXCEPT ![w] = "idle"])
+SymSpec == SymInit /\ [][SymNext]_s
+SymTypeOK == s \in [Workers -> {"idle", "busy"}]
+
+\* ---- WitnessReachable ----------------------------------------------------
+WitnessInit == s = 0
+WitnessInc == s < CounterMax /\ s' = s + 1
+WitnessSpec == WitnessInit /\ [][WitnessInc]_s
+WitnessReached3 == s # 3
 =============================================================================

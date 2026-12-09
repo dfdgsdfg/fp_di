@@ -81,9 +81,30 @@ void main() {
         'State 2: Stuttering\n'
         '116 states generated, 76 distinct states found, 0 states left.\n'
         'Finished in 00s at (2026-11-09 14:01:11)\n';
+    const deadlockTrace =
+        'Error: Deadlock reached.\n'
+        'Error: The behavior up to this point is:\n'
+        'State 1: <Initial predicate>\n'
+        '/\\ s = "init"\n'
+        '\n'
+        'State 2: <DeadlockAdvance line 1, col 1 of module M>\n'
+        '/\\ s = "stuck"\n'
+        '\n'
+        '2 states generated, 2 distinct states found, 0 states left.\n'
+        'Finished in 00s at (2026-12-09 00:00:00)\n';
 
     test('a completed run without errors passes', () {
       expect(classify(_done, 0, const []), 'pass');
+    });
+
+    test('a complete deadlock trace with exit 11 returns deadlock', () {
+      expect(classify(deadlockTrace, 11, const []), 'deadlock');
+      expect(classify(deadlockTrace, 12, const []), 'incomplete');
+      final cutDeadlock = deadlockTrace.substring(
+        0,
+        deadlockTrace.indexOf('Finished in'),
+      );
+      expect(classify(cutDeadlock, 11, const []), 'incomplete');
     });
 
     test('a whole invariant trace with exit 12 names the invariant', () {

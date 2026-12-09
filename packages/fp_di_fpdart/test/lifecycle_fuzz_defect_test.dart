@@ -5,14 +5,10 @@
 // violation. A control that finds no violation fails with the switch, the
 // expected prefix, the seed, and the prefixes it saw.
 //
-// kiri_check registers a property when `runBehavior` runs, and runs it in the
-// same test after the body returns. The `onFalsify` callback records the
-// reports, and a tear-down of that test resets the switches and asserts the
-// detection. Setup, run, verdict, and reset stay in one test, so test order
-// and name filters cannot separate them.
+// `runFuzzBehavior` executes all cycles for each graph and records any
+// violation in `onFalsify` without shrinking. Setup, run, verdict, and reset
+// stay in one test, so test order and name filters cannot separate them.
 import 'package:fp_di_fpdart/src/faults.dart';
-import 'package:kiri_check/kiri_check.dart' show property;
-import 'package:kiri_check/stateful_test.dart';
 import 'package:test/test.dart';
 
 import 'support/lifecycle_fuzz_harness.dart';
@@ -103,42 +99,40 @@ void main() {
   for (final control in _controls.where((c) => !c.fixed)) {
     // from: lifecycle_fuzz_defect_test.dart: control ${control.name}
     // detects ${control.prefix}
-    property('control ${control.name} detects ${control.prefix}', () {
+    test('control ${control.name} detects ${control.prefix}', () async {
       // The prefixes that each graph run reported, by graph index.
       final seen = <int, Set<String>>{};
       // The graph runs that reported a violation with the expected prefix.
       final detected = <int>{};
       RuntimeFaults.defect = control.defect;
       RuntimeFaults.selfChecksMuted = true;
-      addTearDown(() {
+      try {
+        for (var g = 0; g < control.graphs; g++) {
+          final graph = buildGraph(_seed, g);
+          await runFuzzBehavior(
+            graph,
+            seed: graph.propertySeed,
+            cycles: control.cycles,
+            steps: control.steps,
+            shrink: false,
+            ignoreFalsify: true,
+            onFalsify: (failure) {
+              final prefixes = _prefixesIn(failure.violation.reason);
+              seen[g] = prefixes;
+              if (prefixes.contains(control.prefix)) detected.add(g);
+            },
+          );
+          if (detected.isNotEmpty) break;
+        }
+        if (detected.isEmpty) {
+          fail(
+            'Control ${control.name} was not detected. Expected a '
+            '${control.prefix} violation with seed=$_seed over '
+            '${control.graphs} graphs. Saw: ${_seenReport(seen)}',
+          );
+        }
+      } finally {
         RuntimeFaults.reset();
-        if (detected.isNotEmpty) return;
-        fail(
-          'Control ${control.name} was not detected. Expected a '
-          '${control.prefix} violation with seed=$_seed over '
-          '${control.graphs} graphs. Saw: ${_seenReport(seen)}',
-        );
-      });
-      for (var g = 0; g < control.graphs; g++) {
-        final graph = buildGraph(_seed, g);
-        runBehavior<FuzzModel, Harness>(
-          FuzzBehavior(graph),
-          seed: graph.propertySeed,
-          maxCycles: control.cycles,
-          maxSteps: control.steps,
-          maxCommandTries: control.steps * 12,
-          maxShrinkingCycles: 0,
-          ignoreFalsify: true,
-          onFalsify: (example) {
-            final error = example.exception;
-            final report = error is HistoryViolation
-                ? error.report
-                : 'non-violation: $error';
-            final prefixes = _prefixesIn(report);
-            seen[g] = prefixes;
-            if (prefixes.contains(control.prefix)) detected.add(g);
-          },
-        );
       }
     }, timeout: const Timeout(Duration(minutes: 2)));
   }

@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/fp_listenable.dart';
-import 'package:kiri_check/kiri_check.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 final class _CustomEmitter<T>
     with ChangeNotifier
@@ -310,17 +310,17 @@ void main() {
       src.dispose();
     });
 
-    property('fuzz diamond DAGs remain glitch-free across mixed sources', () {
+    test('fuzz diamond DAGs remain glitch-free across mixed sources', () {
       forAll(
-        combine3(
-          integer(min: 1, max: 10),
-          integer(min: 1, max: 10),
-          list(
-            combine4(
-              boolean(),
-              integer(min: 0, max: 3),
-              integer(min: -20, max: 20),
-              integer(min: -20, max: 20),
+        Gen.combine3(
+          Gen.integer(min: 1, max: 10),
+          Gen.integer(min: 1, max: 10),
+          Gen.list(
+            Gen.combine4(
+              Gen.boolean(),
+              Gen.integer(min: 0, max: 3),
+              Gen.integer(min: -20, max: 20),
+              Gen.integer(min: -20, max: 20),
             ),
           ),
         ),

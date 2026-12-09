@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:fp_path/fp_path.dart';
-import 'package:kiri_check/kiri_check.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 enum _Mode { read, write, edit }
@@ -47,8 +47,7 @@ void _equalityLaw(Object a, Object b, Object c) {
   expect({a.hashCode, b.hashCode, c.hashCode}, hasLength(1));
 }
 
-Arbitrary<T> _anyOf<T>(List<Arbitrary<T>> arbs) =>
-    oneOf(arbs).map((v) => v as T);
+Gen<T> _anyOf<T>(List<Gen<T>> gens) => Gen.oneOf(gens);
 
 /// Dart's [Uri] UTF-8 codec strips a leading BOM (`U+FEFF`) and replaces
 /// unpaired UTF-16 surrogates with `U+FFFD`, so arbitrary route strings must be
@@ -191,17 +190,17 @@ void main() {
     });
   }
 
-  group('V-T-VR-DQL-001 kiri_check codec & path laws', () {
-    property('invariant functor identity law holds for built-in codecs', () {
+  group('V-T-VR-DQL-001 temporal_prop codec & path laws', () {
+    test('invariant functor identity law holds for built-in codecs', () {
       forAll(
-        combine5(
-          integer(min: -100000, max: 100000),
-          string(minLength: 0, maxLength: 16),
-          float(min: -10000, max: 10000, nan: false, infinity: false),
-          boolean(),
+        Gen.combine5(
+          Gen.integer(min: -100000, max: 100000),
+          Gen.string(minLength: 0, maxLength: 16),
+          Gen.doubleValue(min: -10000, max: 10000),
+          Gen.boolean(),
           _anyOf<String>([
-            string(minLength: 0, maxLength: 12),
-            constantFrom(['0', '-7', '3.5', 'true', 'false', 'bad', '']),
+            Gen.string(minLength: 0, maxLength: 12),
+            Gen.constantFrom(['0', '-7', '3.5', 'true', 'false', 'bad', '']),
           ]),
         ),
         ((int, String, double, bool, String) input) {
@@ -211,11 +210,11 @@ void main() {
           _checkIdentityLaw(PathCodecs.doubleValue, d, raw);
           _checkIdentityLaw(PathCodecs.boolean, b, raw);
         },
-        maxExamples: 200,
+        runs: 200,
       );
     });
 
-    property(
+    test(
       'invariant functor composition law holds for total and partial maps',
       () {
         int? f1Total(int x) => x + 1;
@@ -252,11 +251,11 @@ void main() {
         );
 
         forAll(
-          combine2(
-            integer(min: -500, max: 500),
+          Gen.combine2(
+            Gen.integer(min: -500, max: 500),
             _anyOf<String>([
-              integer(min: -100, max: 100).map((n) => '$n'),
-              string(minLength: 0, maxLength: 8),
+              Gen.integer(min: -100, max: 100).map((n) => '$n'),
+              Gen.string(minLength: 0, maxLength: 8),
             ]),
           ),
           ((int, String) input) {
@@ -275,135 +274,129 @@ void main() {
             expect(partialChained.decode(raw), partialComposed.decode(raw));
             expect(partialChained.decode('$n'), partialComposed.decode('$n'));
           },
-          maxExamples: 200,
+          runs: 200,
         );
       },
     );
 
-    property(
-      'codecs round-trip valid values and reject out-of-domain inputs',
-      () {
-        forAll(
-          combine5(
-            integer(min: -100000, max: 100000),
-            string(minLength: 0, maxLength: 16),
-            float(min: -10000, max: 10000, nan: false, infinity: false),
-            boolean(),
-            constantFrom(_Mode.values),
-          ),
-          ((int, String, double, bool, _Mode) input) {
-            final (i, s, d, b, mode) = input;
-            expect(PathCodecs.integer.decode(PathCodecs.integer.encode(i)), i);
-            expect(PathCodecs.string.decode(PathCodecs.string.encode(s)), s);
-            expect(
-              PathCodecs.doubleValue.decode(PathCodecs.doubleValue.encode(d)),
-              d,
-            );
-            expect(PathCodecs.boolean.decode(PathCodecs.boolean.encode(b)), b);
-            expect(_enumCodec.decode(_enumCodec.encode(mode)), mode);
+    test('codecs round-trip valid values and reject out-of-domain inputs', () {
+      forAll(
+        Gen.combine5(
+          Gen.integer(min: -100000, max: 100000),
+          Gen.string(minLength: 0, maxLength: 16),
+          Gen.doubleValue(min: -10000, max: 10000),
+          Gen.boolean(),
+          Gen.constantFrom(_Mode.values),
+        ),
+        ((int, String, double, bool, _Mode) input) {
+          final (i, s, d, b, mode) = input;
+          expect(PathCodecs.integer.decode(PathCodecs.integer.encode(i)), i);
+          expect(PathCodecs.string.decode(PathCodecs.string.encode(s)), s);
+          expect(
+            PathCodecs.doubleValue.decode(PathCodecs.doubleValue.encode(d)),
+            d,
+          );
+          expect(PathCodecs.boolean.decode(PathCodecs.boolean.encode(b)), b);
+          expect(_enumCodec.decode(_enumCodec.encode(mode)), mode);
 
-            final positive = _PositiveId(i.abs() + 1);
-            expect(
-              _positiveIdCodec.decode(_positiveIdCodec.encode(positive)),
-              positive,
-            );
+          final positive = _PositiveId(i.abs() + 1);
+          expect(
+            _positiveIdCodec.decode(_positiveIdCodec.encode(positive)),
+            positive,
+          );
 
-            final nonPositive = -(i.abs());
-            expect(_positiveIdCodec.decode('$nonPositive'), isNull);
-            expect(PathCodecs.integer.decode('not-an-int'), isNull);
-            expect(PathCodecs.doubleValue.decode('not-a-double'), isNull);
-            expect(PathCodecs.boolean.decode('TRUE'), isNull);
-            expect(_enumCodec.decode('unknown_mode'), isNull);
-          },
-          maxExamples: 200,
-        );
-      },
-    );
+          final nonPositive = -(i.abs());
+          expect(_positiveIdCodec.decode('$nonPositive'), isNull);
+          expect(PathCodecs.integer.decode('not-an-int'), isNull);
+          expect(PathCodecs.doubleValue.decode('not-a-double'), isNull);
+          expect(PathCodecs.boolean.decode('TRUE'), isNull);
+          expect(_enumCodec.decode('unknown_mode'), isNull);
+        },
+        runs: 200,
+      );
+    });
 
-    property(
-      'shrinking route round-trip preserves typed values and aliases',
-      () {
-        const idParam = PathParam<_PositiveId>(
-          name: 'id',
-          codec: _positiveIdCodec,
-        );
-        const textParam = PathParam<String>(
-          name: 'text',
-          codec: PathCodecs.string,
-        );
-        const filterQuery = OptionalQueryParam<String>(
-          name: 'q',
-          codec: PathCodecs.string,
-        );
-        final modeQuery = QueryParam<_Mode>(name: 'mode', codec: _enumCodec);
+    test('shrinking route round-trip preserves typed values and aliases', () {
+      const idParam = PathParam<_PositiveId>(
+        name: 'id',
+        codec: _positiveIdCodec,
+      );
+      const textParam = PathParam<String>(
+        name: 'text',
+        codec: PathCodecs.string,
+      );
+      const filterQuery = OptionalQueryParam<String>(
+        name: 'q',
+        codec: PathCodecs.string,
+      );
+      final modeQuery = QueryParam<_Mode>(name: 'mode', codec: _enumCodec);
 
-        final alias = PatternPath.root / 'legacy' / idParam / textParam;
-        final primary =
-            (PatternPath.root / 'items' / idParam / textParam &
-                    modeQuery &
-                    filterQuery)
-                .withAliases([alias]);
-        final parser = PatternPathParser([primary]);
+      final alias = PatternPath.root / 'legacy' / idParam / textParam;
+      final primary =
+          (PatternPath.root / 'items' / idParam / textParam &
+                  modeQuery &
+                  filterQuery)
+              .withAliases([alias]);
+      final parser = PatternPathParser([primary]);
 
-        final segmentString =
-            _anyOf<String>([
-              constantFrom(_strings),
-              string(minLength: 1, maxLength: 12),
-            ]).filter(
-              (s) =>
-                  s.isNotEmpty &&
-                  s != '.' &&
-                  s != '..' &&
-                  _isWellFormedUriText(s),
-            );
-        final queryString = _anyOf<String>([
-          constantFrom(_strings),
-          string(minLength: 0, maxLength: 12),
-        ]).filter(_isWellFormedUriText);
+      final segmentString =
+          _anyOf<String>([
+            Gen.constantFrom(_strings),
+            Gen.string(minLength: 1, maxLength: 12),
+          ]).where(
+            (s) =>
+                s.isNotEmpty &&
+                s != '.' &&
+                s != '..' &&
+                _isWellFormedUriText(s),
+          );
+      final queryString = _anyOf<String>([
+        Gen.constantFrom(_strings),
+        Gen.string(minLength: 0, maxLength: 12),
+      ]).where(_isWellFormedUriText);
 
-        forAll(
-          combine4(
-            integer(min: 1, max: 100000),
-            segmentString,
-            constantFrom(_Mode.values),
-            _anyOf<String?>([null_(), queryString]),
-          ),
-          ((int rawId, String text, _Mode mode, String? filter) input) {
-            final (rawId, text, mode, filter) = input;
-            final idValue = _PositiveId(rawId);
-            final queryValues = <QuerySlotValue<Object?>>[
-              modeQuery.withValue(mode),
-              if (filter != null) filterQuery.withValue(filter),
-            ];
-            final bound = primary.toCanonical(
-              path: [idParam.withValue(idValue), textParam.withValue(text)],
-              query: queryValues,
-            );
-            final parsed = parser.toCanonicalPath(bound.toUri());
-            expect(parsed, bound);
-            expect(parsed?.boundPattern, same(primary));
-            expect(parsed?.pathOf(idParam), idValue);
-            expect(parsed?.pathOf(textParam), text);
-            expect(parsed?.queryOf(modeQuery), mode);
-            expect(parsed?.queryOf(filterQuery), filter);
+      forAll(
+        Gen.combine4(
+          Gen.integer(min: 1, max: 100000),
+          segmentString,
+          Gen.constantFrom(_Mode.values),
+          _anyOf<String?>([Gen.constant<String?>(null), queryString]),
+        ),
+        ((int rawId, String text, _Mode mode, String? filter) input) {
+          final (rawId, text, mode, filter) = input;
+          final idValue = _PositiveId(rawId);
+          final queryValues = <QuerySlotValue<Object?>>[
+            modeQuery.withValue(mode),
+            if (filter != null) filterQuery.withValue(filter),
+          ];
+          final bound = primary.toCanonical(
+            path: [idParam.withValue(idValue), textParam.withValue(text)],
+            query: queryValues,
+          );
+          final parsed = parser.toCanonicalPath(bound.toUri());
+          expect(parsed, bound);
+          expect(parsed?.boundPattern, same(primary));
+          expect(parsed?.pathOf(idParam), idValue);
+          expect(parsed?.pathOf(textParam), text);
+          expect(parsed?.queryOf(modeQuery), mode);
+          expect(parsed?.queryOf(filterQuery), filter);
 
-            final aliasedUri = alias
-                .toCanonical(
-                  path: [idParam.withValue(idValue), textParam.withValue(text)],
-                )
-                .toUri()
-                .replace(
-                  queryParameters: {
-                    'mode': _enumCodec.encode(mode),
-                    'q': ?filter,
-                  },
-                );
-            final parsedAlias = parser.toCanonicalPath(aliasedUri);
-            expect(parsedAlias, bound);
-          },
-          maxExamples: 200,
-        );
-      },
-    );
+          final aliasedUri = alias
+              .toCanonical(
+                path: [idParam.withValue(idValue), textParam.withValue(text)],
+              )
+              .toUri()
+              .replace(
+                queryParameters: {
+                  'mode': _enumCodec.encode(mode),
+                  'q': ?filter,
+                },
+              );
+          final parsedAlias = parser.toCanonicalPath(aliasedUri);
+          expect(parsedAlias, bound);
+        },
+        runs: 200,
+      );
+    });
   });
 }

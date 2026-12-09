@@ -8,8 +8,7 @@ import 'dart:math';
 
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di/tooling.dart';
-import 'package:kiri_check/kiri_check.dart' show constantFrom, integer;
-import 'package:kiri_check/stateful_test.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 // ---------------------------------------------------------------------------
@@ -377,7 +376,7 @@ final class GraphDesc {
         if (n.pub.keyId != null) n.pub.keyId!: n.pub.key!,
   };
 
-  /// The seed of the kiri_check property of this graph.
+  /// The seed of the property test of this graph.
   int get propertySeed => (seed * 1000003 + index * 7919 + 1) & 0x3fffffff;
 
   String describe() {
@@ -3776,150 +3775,271 @@ final class FuzzModel {
   bool requested(int s) => graph.chain(s).any((j) => disposeRequested[j]);
 }
 
-final class FuzzBehavior extends Behavior<FuzzModel, Harness> {
-  FuzzBehavior(this.graph);
+typedef FuzzVm = ({FuzzModel model, Harness harness});
 
-  final GraphDesc graph;
-
-  @override
-  FuzzModel initialState() => FuzzModel(graph);
-
-  @override
-  Harness createSystem(FuzzModel state) {
-    FuzzStats.cycles++;
-    return Harness(state.graph);
-  }
-
-  @override
-  Future<void> destroySystem(Harness system) => system.close();
-
-  @override
-  List<Command<FuzzModel, Harness>> generateCommands(FuzzModel state) {
-    final commands = <Command<FuzzModel, Harness>>[];
-    for (var s = 0; s < graph.scopes.length; s++) {
-      final name = graph.scopeName(s);
-      final initialize = Action0<FuzzModel, Harness, void>(
-        'InitializeScope($name)',
-        precondition: (m) =>
-            m.exists[s] && !m.initializeCalled[s] && !m.requested(s),
-        nextState: (m) => m.initializeCalled[s] = true,
-        run: (h) => h.initializeScope(s),
-      );
-      final retry = Action0<FuzzModel, Harness, void>(
-        'RetryInitialize($name)',
-        precondition: (m) =>
-            m.exists[s] && m.initializeCalled[s] && !m.requested(s),
-        nextState: (m) {},
-        run: (h) => h.retryInitialize(s),
-      );
-      final startDispose = Action0<FuzzModel, Harness, void>(
-        'StartDispose($name)',
-        precondition: (m) => m.exists[s] && !m.requested(s),
-        nextState: (m) => m.disposeRequested[s] = true,
-        run: (h) => h.startDispose(s),
-      );
-      final disposeAgain = Action0<FuzzModel, Harness, void>(
-        'DisposeAgain($name)',
-        precondition: (m) => m.exists[s] && m.requested(s),
-        nextState: (m) {},
-        run: (h) => h.disposeAgain(s),
-      );
-      for (var k = 0; k < (s == 0 ? 4 : 3); k++) {
-        commands.add(initialize);
-      }
-      commands
-        ..add(retry)
-        ..add(startDispose)
-        ..add(disposeAgain);
-      if (s == 0) commands.add(retry);
-      if (s > 0) {
-        final parent = graph.scopes[s].parent;
-        final createChild = Action0<FuzzModel, Harness, void>(
-          'CreateChild($name)',
-          precondition: (m) =>
-              !m.exists[s] && m.exists[parent] && !m.requested(parent),
-          nextState: (m) => m.exists[s] = true,
-          run: (h) => h.createChild(s),
-        );
-        commands
-          ..add(createChild)
-          ..add(createChild)
-          ..add(createChild);
-        final early = Action0<FuzzModel, Harness, void>(
-          'InitializeBeforeParent($name)',
-          precondition: (m) =>
-              m.exists[parent] &&
-              !m.initializeCalled[s] &&
-              !m.initializeCalled[parent] &&
-              !m.requested(s),
-          nextState: (m) {
-            m.exists[s] = true;
-            m.initializeCalled[s] = true;
-          },
-          run: (h) => h.initializeBeforeParent(s),
-        );
-        commands.add(early);
-      }
-    }
-    // One command of each kind names its scope by an argument, so the weight
-    // of a kind does not grow with the number of scopes.
-    final scopeIndex = integer(min: 0, max: graph.scopes.length - 1);
-    final openHold = Action2<FuzzModel, Harness, int, bool, void>(
-      'OpenHold',
-      scopeIndex,
-      constantFrom<bool>([true, false]),
-      precondition: (m, s, labeled) => m.exists[s] && !m.requested(s),
-      nextState: (m, s, labeled) {},
-      run: (h, s, labeled) => h.openHold(s, labeled: labeled),
-    );
-    final disposeIgnoringHolds = Action1<FuzzModel, Harness, int, void>(
-      'DisposeIgnoringHolds',
-      scopeIndex,
-      precondition: (m, s) => m.exists[s],
-      nextState: (m, s) {
-        if (!m.requested(s)) m.disposeRequested[s] = true;
-      },
-      run: (h, s) => h.disposeIgnoringHolds(s),
-    );
-    final closeHold = Action1<FuzzModel, Harness, int, void>(
-      'CloseHold',
-      integer(min: 0, max: 7),
-      nextState: (m, i) {},
-      run: (h, i) => h.closeHold(i),
-    );
-    final disposeMember = Action2<FuzzModel, Harness, int, int, void>(
-      'DisposeMember',
-      integer(min: 0, max: 3),
-      integer(min: 0, max: 7),
-      nextState: (m, s, i) {},
-      run: (h, s, i) => h.disposeMember(s, i),
-    );
-    final resolve = Action3<FuzzModel, Harness, String, String, int, void>(
-      'Resolve',
-      constantFrom<String>(['create', 'create', 'dispose']),
-      constantFrom<String>([...List.filled(9, 'complete'), 'fail']),
-      integer(min: 0, max: 15),
-      nextState: (s, kind, outcome, i) {},
-      run: (h, kind, outcome, i) => h.resolve(kind, outcome, i),
-    );
-    final terminal = Finalize<FuzzModel, Harness>(
-      Action0<FuzzModel, Harness, void>(
-        'Terminal',
-        nextState: (s) {},
-        run: (h) => h.terminal(),
+Future<void> _guardFuzzViolation(
+  String actionName,
+  FutureOr<void> Function() body,
+) async {
+  try {
+    await body();
+  } catch (err) {
+    final zone = TemporalTestZone.current;
+    if (zone == null) rethrow;
+    zone.reportViolation(
+      TemporalViolation.fromSnapshots(
+        monitorName: 'FpDiFuzz',
+        propertyName: actionName,
+        propertyKind: 'Invariant',
+        formulaDescription: actionName,
+        reason: err is HistoryViolation ? err.report : '$err',
+        stepIndex: 0,
+        trace: const [],
       ),
     );
-    return [
-      ...commands,
-      disposeMember,
-      disposeMember,
-      openHold,
-      openHold,
-      closeHold,
-      closeHold,
-      disposeIgnoringHolds,
-      for (var k = 0; k < 40; k++) resolve,
-      terminal,
-    ];
   }
+}
+
+List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
+  final actions = <PbtAction<FuzzVm>>[];
+  for (var s = 0; s < graph.scopes.length; s++) {
+    final name = graph.scopeName(s);
+    actions
+      ..add(
+        PbtAction<FuzzVm>(
+          name: 'InitializeScope($name)',
+          weight: s == 0 ? 4 : 3,
+          guard: (vm) =>
+              vm.model.exists[s] &&
+              !vm.model.initializeCalled[s] &&
+              !vm.model.requested(s),
+          run: (vm, _, _) async {
+            vm.model.initializeCalled[s] = true;
+            await _guardFuzzViolation(
+              'InitializeScope($name)',
+              () => vm.harness.initializeScope(s),
+            );
+          },
+        ),
+      )
+      ..add(
+        PbtAction<FuzzVm>(
+          name: 'RetryInitialize($name)',
+          weight: s == 0 ? 2 : 1,
+          guard: (vm) =>
+              vm.model.exists[s] &&
+              vm.model.initializeCalled[s] &&
+              !vm.model.requested(s),
+          run: (vm, _, _) => _guardFuzzViolation(
+            'RetryInitialize($name)',
+            () => vm.harness.retryInitialize(s),
+          ),
+        ),
+      )
+      ..add(
+        PbtAction<FuzzVm>(
+          name: 'StartDispose($name)',
+          guard: (vm) => vm.model.exists[s] && !vm.model.requested(s),
+          run: (vm, _, _) async {
+            vm.model.disposeRequested[s] = true;
+            await _guardFuzzViolation(
+              'StartDispose($name)',
+              () => vm.harness.startDispose(s),
+            );
+          },
+        ),
+      )
+      ..add(
+        PbtAction<FuzzVm>(
+          name: 'DisposeAgain($name)',
+          guard: (vm) => vm.model.exists[s] && vm.model.requested(s),
+          run: (vm, _, _) => _guardFuzzViolation(
+            'DisposeAgain($name)',
+            () => vm.harness.disposeAgain(s),
+          ),
+        ),
+      );
+    if (s > 0) {
+      final parent = graph.scopes[s].parent;
+      actions
+        ..add(
+          PbtAction<FuzzVm>(
+            name: 'CreateChild($name)',
+            weight: 3,
+            guard: (vm) =>
+                !vm.model.exists[s] &&
+                vm.model.exists[parent] &&
+                !vm.model.requested(parent),
+            run: (vm, _, _) async {
+              vm.model.exists[s] = true;
+              await _guardFuzzViolation(
+                'CreateChild($name)',
+                () => vm.harness.createChild(s),
+              );
+            },
+          ),
+        )
+        ..add(
+          PbtAction<FuzzVm>(
+            name: 'InitializeBeforeParent($name)',
+            guard: (vm) =>
+                vm.model.exists[parent] &&
+                !vm.model.initializeCalled[s] &&
+                !vm.model.initializeCalled[parent] &&
+                !vm.model.requested(s),
+            run: (vm, _, _) async {
+              vm.model.exists[s] = true;
+              vm.model.initializeCalled[s] = true;
+              await _guardFuzzViolation(
+                'InitializeBeforeParent($name)',
+                () => vm.harness.initializeBeforeParent(s),
+              );
+            },
+          ),
+        );
+    }
+  }
+
+  final scopeIndex = Gen.integer(min: 0, max: graph.scopes.length - 1);
+  actions
+    ..add(
+      PbtAction.withInput<FuzzVm, (int, int)>(
+        name: 'DisposeMember',
+        weight: 2,
+        input: Gen.combine2(
+          Gen.integer(min: 0, max: 3),
+          Gen.integer(min: 0, max: 7),
+        ),
+        run: (vm, input, _) => _guardFuzzViolation(
+          'DisposeMember',
+          () => vm.harness.disposeMember(input.$1, input.$2),
+        ),
+      ),
+    )
+    ..add(
+      PbtAction.withInput<FuzzVm, (int, bool)>(
+        name: 'OpenHold',
+        weight: 2,
+        input: Gen.combine2(scopeIndex, Gen.boolean()),
+        guard: (vm) {
+          for (var s = 0; s < graph.scopes.length; s++) {
+            if (vm.model.exists[s] && !vm.model.requested(s)) return true;
+          }
+          return false;
+        },
+        run: (vm, input, _) {
+          final eligible = <int>[
+            for (var s = 0; s < graph.scopes.length; s++)
+              if (vm.model.exists[s] && !vm.model.requested(s)) s,
+          ];
+          if (eligible.isEmpty) return Future.value();
+          final s = eligible[input.$1 % eligible.length];
+          return _guardFuzzViolation(
+            'OpenHold',
+            () => vm.harness.openHold(s, labeled: input.$2),
+          );
+        },
+      ),
+    )
+    ..add(
+      PbtAction.withInput<FuzzVm, int>(
+        name: 'CloseHold',
+        weight: 2,
+        input: Gen.integer(min: 0, max: 7),
+        run: (vm, i, _) =>
+            _guardFuzzViolation('CloseHold', () => vm.harness.closeHold(i)),
+      ),
+    )
+    ..add(
+      PbtAction.withInput<FuzzVm, int>(
+        name: 'DisposeIgnoringHolds',
+        input: scopeIndex,
+        guard: (vm) {
+          for (var s = 0; s < graph.scopes.length; s++) {
+            if (vm.model.exists[s]) return true;
+          }
+          return false;
+        },
+        run: (vm, rawS, _) async {
+          final eligible = <int>[
+            for (var s = 0; s < graph.scopes.length; s++)
+              if (vm.model.exists[s]) s,
+          ];
+          if (eligible.isEmpty) return;
+          final s = eligible[rawS % eligible.length];
+          if (!vm.model.requested(s)) vm.model.disposeRequested[s] = true;
+          await _guardFuzzViolation(
+            'DisposeIgnoringHolds',
+            () => vm.harness.disposeIgnoringHolds(s),
+          );
+        },
+      ),
+    )
+    ..add(
+      PbtAction.withInput<FuzzVm, (String, String, int)>(
+        name: 'Resolve',
+        weight: 40,
+        input: Gen.combine3(
+          Gen.constantFrom<String>(const ['create', 'create', 'dispose']),
+          Gen.constantFrom<String>([...List.filled(9, 'complete'), 'fail']),
+          Gen.integer(min: 0, max: 15),
+        ),
+        run: (vm, input, _) => _guardFuzzViolation(
+          'Resolve',
+          () => vm.harness.resolve(input.$1, input.$2, input.$3),
+        ),
+      ),
+    );
+  return actions;
+}
+
+Future<TemporalGeneratorRunResult> runFuzzBehavior(
+  GraphDesc graph, {
+  required int seed,
+  required int cycles,
+  required int steps,
+  bool shrink = true,
+  bool ignoreFalsify = false,
+  void Function(TemporalPropertyFailure failure)? onFalsify,
+}) async {
+  final generator = TemporalGenerator<FuzzVm>(
+    name: 'fp_di_lifecycle_fuzz',
+    create: (_, _) {
+      FuzzStats.cycles++;
+      return (model: FuzzModel(graph), harness: Harness(graph));
+    },
+    actions: _fuzzActions(graph),
+    dispose: (vm) async {
+      try {
+        await _guardFuzzViolation('Terminal', () => vm.harness.terminal());
+      } finally {
+        await vm.harness.close();
+      }
+    },
+    interleaving: AsyncInterleavingMode.sequential,
+    defaultRuns: cycles,
+    defaultMaxSteps: steps,
+    drainBeforeCheck: false,
+    checkQuiescence: false,
+  );
+  final result = await runTemporalGenerator<FuzzVm>(
+    generator,
+    runs: cycles,
+    maxSteps: steps,
+    seed: seed,
+    shrink: shrink,
+    throwOnFailure: false,
+  );
+  if (!result.passed && result.failure != null) {
+    final failure = result.failure!;
+    onFalsify?.call(failure);
+    if (!ignoreFalsify) {
+      throw failure;
+    }
+  } else if (!result.passed &&
+      !ignoreFalsify &&
+      result.vacuityFailure != null) {
+    throw result.vacuityFailure!;
+  }
+  return result;
 }

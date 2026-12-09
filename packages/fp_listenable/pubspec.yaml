@@ -23,5 +23,5 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  kiri_check: ^1.4.0
   lints: ^6.0.0
+  temporal_prop: ^0.1.0

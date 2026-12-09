@@ -3,6 +3,7 @@
   "source": [
     "packages/temporal_prop/lib/src/model_checker/model_checker.dart",
     "packages/temporal_prop/lib/src/model_checker/model_spec.dart",
+    "packages/temporal_prop/lib/src/model_checker/model_scenarios.dart",
     "verification/test/tlc_differential_test.dart"
   ],
   "scenarios": [
@@ -35,6 +36,36 @@
     {
       "name": "DiffRetrySelfLoopWeakFairness",
       "expect": "pass"
+    },
+    {
+      "name": "DiffDeadlockDetected",
+      "expect": "deadlock"
+    },
+    {
+      "name": "DiffDeadlockFree",
+      "expect": "pass"
+    },
+    {
+      "name": "DiffStateConstraint",
+      "expect": "pass"
+    },
+    {
+      "name": "DiffActionConstraint",
+      "expect": "pass"
+    },
+    {
+      "name": "DiffStateView",
+      "expect": "pass"
+    },
+    {
+      "name": "DiffSymmetryReduction",
+      "expect": "pass"
+    },
+    {
+      "name": "DiffWitnessReachable",
+      "expect": {
+        "invariant": "WitnessReached3"
+      }
     }
   ]
 }

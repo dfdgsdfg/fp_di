@@ -1,16 +1,8 @@
 // V-T-VR-FM-004: the pure-Dart ModelChecker and TLC agree on every shared
-// safety, stuttering, WF, and SF scenario of
-// verification/tla/differential/Differential.tla.
+// safety, stuttering, WF, SF, deadlock, constraint, view, symmetry, and witness
+// scenario of verification/tla/differential/Differential.tla.
 //
 // Run: dart run agents/scripts/test_core.dart verification/test
-//
-// The Dart models below build the same state graphs as the TLA+ module, with
-// the same action names, fairness, and property names. The first group
-// compares ModelChecker verdicts with the expected TLC outcomes in
-// scenarios.json. The second group runs the pinned TLC jar live and compares
-// its classified outcome with ModelChecker directly; it is skipped, visibly,
-// only when the jar or Java is absent. Run
-// `dart run verification/check.dart --fetch` to install the jar.
 import 'dart:convert';
 import 'dart:io';
 
@@ -23,18 +15,37 @@ const _dir = 'verification/tla/differential';
 const _module = 'Differential.tla';
 const _lockPath = 'verification/toolchain.lock.json';
 
-/// `CounterMax` in every Differential cfg.
-const _counterMax = 5;
+final class _SymState {
+  final int a; // 0 = idle, 1 = busy
+  final int b; // 0 = idle, 1 = busy
+
+  const _SymState(this.a, this.b);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _SymState && a == other.a && b == other.b;
+
+  @override
+  int get hashCode => Object.hash(a, b);
+
+  @override
+  String toString() => 'Sym($a,$b)';
+}
 
 // ---- BoundedCounter --------------------------------------------------------
 
-TemporalModel<int> _boundedCounter() => TemporalModel<int>(
+TemporalModel<int> _boundedCounter({
+  int counterMax = 5,
+  bool Function(int state)? stateConstraint,
+  bool Function(ModelStepContext<int> step)? actionConstraint,
+}) => TemporalModel<int>(
   name: 'BoundedCounter',
   initialStates: const [0],
   actions: [
     ModelAction.deterministic(
       name: 'Inc',
-      guard: (s) => s < _counterMax,
+      guard: (s) => s < counterMax,
       step: (s) => s + 1,
     ),
     ModelAction.deterministic(
@@ -44,6 +55,9 @@ TemporalModel<int> _boundedCounter() => TemporalModel<int>(
     ),
   ],
   invariants: [TemporalProperty.invariant('LessThan4', (s) => s < 4)],
+  stateConstraint: stateConstraint,
+  actionConstraint: actionConstraint,
+  checkDeadlock: false,
 );
 
 // ---- RequestLifecycle ------------------------------------------------------
@@ -72,6 +86,7 @@ TemporalModel<String> _requestLifecycle(List<FairnessConstraint> fairness) =>
           prop<String>((s) => s == 'idle', label: 'idle'),
         ),
       ],
+      checkDeadlock: false,
     );
 
 // ---- StrongVsWeakFairness --------------------------------------------------
@@ -104,6 +119,7 @@ TemporalModel<String> _oscillator(List<FairnessConstraint> fairness) =>
           prop<String>((s) => s == 'done', label: 'done'),
         ),
       ],
+      checkDeadlock: false,
     );
 
 // ---- RetrySelfLoop (TLA+ <<A>>_s state-changing WF semantics) -------------
@@ -125,6 +141,127 @@ TemporalModel<String> _retrySelfLoop() => TemporalModel<String>(
       prop<String>((s) => s == 'idle', label: 'idle'),
     ),
   ],
+  checkDeadlock: false,
+);
+
+// ---- DeadlockDetected & DeadlockFree ---------------------------------------
+
+TemporalModel<String> _deadlockDetected() => TemporalModel<String>(
+  name: 'DeadlockDetected',
+  initialStates: const ['init'],
+  actions: [
+    ModelAction.deterministic(
+      name: 'DeadlockAdvance',
+      guard: (s) => s == 'init',
+      step: (_) => 'stuck',
+    ),
+  ],
+  invariants: [
+    TemporalProperty.invariant(
+      'DeadlockTypeOK',
+      (s) => s == 'init' || s == 'stuck',
+    ),
+  ],
+  checkDeadlock: true,
+);
+
+TemporalModel<String> _deadlockFree() => TemporalModel<String>(
+  name: 'DeadlockFree',
+  initialStates: const ['init'],
+  actions: [
+    ModelAction.deterministic(
+      name: 'TermAdvance',
+      guard: (s) => s == 'init',
+      step: (_) => 'done',
+    ),
+  ],
+  invariants: [
+    TemporalProperty.invariant('TermTypeOK', (s) => s == 'init' || s == 'done'),
+  ],
+  isTerminalState: (s) => s == 'done',
+  checkDeadlock: true,
+);
+
+// ---- StateView -------------------------------------------------------------
+
+TemporalModel<(int, int)> _stateViewModel() => TemporalModel<(int, int)>(
+  name: 'StateView',
+  initialStates: const [(0, 0)],
+  actions: [
+    ModelAction.deterministic(
+      name: 'ViewStep',
+      guard: (s) => s.$2 < 3,
+      step: (s) => ((s.$1 + 1) % 3, s.$2 + 1),
+    ),
+  ],
+  invariants: [
+    TemporalProperty.invariant(
+      'ViewTypeOK',
+      (s) => s.$1 >= 0 && s.$1 <= 2 && s.$2 >= 0 && s.$2 <= 3,
+    ),
+  ],
+  stateView: (s) => s.$1,
+  checkDeadlock: false,
+);
+
+// ---- SymmetryReduction -----------------------------------------------------
+
+TemporalModel<_SymState> _symmetryModel() => TemporalModel<_SymState>(
+  name: 'SymmetryReduction',
+  initialStates: const [_SymState(0, 0)],
+  actions: [
+    ModelAction.deterministic(
+      name: 'ToggleW1',
+      step: (s) => _SymState(1 - s.a, s.b),
+    ),
+    ModelAction.deterministic(
+      name: 'ToggleW2',
+      step: (s) => _SymState(s.a, 1 - s.b),
+    ),
+  ],
+  invariants: [TemporalProperty.invariant('SymTypeOK', (_) => true)],
+  canonicalize: (s) => s.a <= s.b ? s : _SymState(s.b, s.a),
+  checkDeadlock: false,
+);
+
+TemporalModel<int> _witnessCounter({
+  bool Function(int state)? stateConstraint,
+  bool Function(ModelStepContext<int> step)? actionConstraint,
+}) => TemporalModel<int>(
+  name: 'WitnessCounter',
+  initialStates: const [0],
+  actions: [
+    ModelAction.deterministic(
+      name: 'WitnessInc',
+      guard: (s) => s < 5,
+      step: (s) => s + 1,
+    ),
+  ],
+  invariants: [TemporalProperty.invariant('LessThan4', (s) => s < 4)],
+  stateConstraint: stateConstraint,
+  actionConstraint: actionConstraint,
+  checkDeadlock: false,
+);
+
+// ---- WitnessReachable ------------------------------------------------------
+
+TemporalModel<int> _witnessModel() => TemporalModel<int>(
+  name: 'WitnessReachable',
+  initialStates: const [0],
+  actions: [
+    ModelAction.deterministic(
+      name: 'WitnessInc',
+      guard: (s) => s < 5,
+      step: (s) => s + 1,
+    ),
+  ],
+  invariants: [
+    TemporalProperty.invariant('CounterTypeOK', (s) => s >= 0 && s <= 5),
+  ],
+  witnesses: [
+    ModelWitness<int>(name: 'WitnessReached3', predicate: (s) => s == 3),
+  ],
+  checkDeadlock: false,
 );
 
 /// Each scenario of scenarios.json with its Dart model, keyed by name.
@@ -152,16 +289,39 @@ final Map<String, ModelCheckResult<Object?> Function()> _dartScenarios = {
   ),
   'DiffRetrySelfLoopWeakFairness': () =>
       const ModelChecker().verify<String>(_retrySelfLoop()),
+  'DiffDeadlockDetected': () =>
+      const ModelChecker().verify<String>(_deadlockDetected()),
+  'DiffDeadlockFree': () =>
+      const ModelChecker().verify<String>(_deadlockFree()),
+  'DiffStateConstraint': () => const ModelChecker().verify<int>(
+    _witnessCounter(stateConstraint: (s) => s <= 2),
+  ),
+  'DiffActionConstraint': () => const ModelChecker().verify<int>(
+    _witnessCounter(actionConstraint: (step) => step.prevState < 2),
+  ),
+  'DiffStateView': () =>
+      const ModelChecker().verify<(int, int)>(_stateViewModel()),
+  'DiffSymmetryReduction': () =>
+      const ModelChecker().verify<_SymState>(_symmetryModel()),
+  'DiffWitnessReachable': () =>
+      const ModelChecker().verify<int>(_witnessModel()),
 };
 
-/// A ModelChecker result in the outcome shape of scenarios.json and
-/// `classify`: `'pass'`, `{'invariant': name}`, or `{'temporal': name}`.
-Object _verdict(ModelCheckResult<Object?> result) {
+/// A ModelChecker result in the outcome shape of scenarios.json and `classify`:
+/// `'pass'`, `'deadlock'`, `{'invariant': name}`, or `{'temporal': name}`.
+Object _verdict(String scenarioName, ModelCheckResult<Object?> result) {
+  if (scenarioName == 'DiffWitnessReachable') {
+    if (result.passed && result.witnesses.containsKey('WitnessReached3')) {
+      return const {'invariant': 'WitnessReached3'};
+    }
+    throw StateError('Expected WitnessReached3 in $result');
+  }
   if (result.passed) return 'pass';
   final name = result.violatedProperty!;
   return switch (result.violationKind) {
     'Invariant' => {'invariant': name},
     'LeadsTo' || 'Eventually' => {'temporal': name},
+    'Deadlock' => 'deadlock',
     final kind => throw StateError('Unexpected violation kind $kind'),
   };
 }
@@ -170,13 +330,11 @@ Map<String, Object?> _manifest() =>
     jsonDecode(File('$_dir/scenarios.json').readAsStringSync())
         as Map<String, Object?>;
 
-Map<String, Object> _expectedOutcomes(Map<String, Object?> manifest) {
-  return {
-    for (final raw
-        in (manifest['scenarios']! as List).cast<Map<String, Object?>>())
-      raw['name']! as String: raw['expect']!,
-  };
-}
+Map<String, Object> _expectedOutcomes(Map<String, Object?> manifest) => {
+  for (final raw
+      in (manifest['scenarios']! as List).cast<Map<String, Object?>>())
+    raw['name']! as String: raw['expect']!,
+};
 
 /// Why the live TLC group cannot run, or null when it can.
 String? _liveSkipReason(File jar) {
@@ -197,30 +355,43 @@ void main() {
   final manifest = _manifest();
   final expected = _expectedOutcomes(manifest);
 
-  test('scenarios.json and the Dart models declare the same scenarios', () {
+  test('scenarios.json and the Dart models declare the same 13 scenarios', () {
     expect(manifest['module'], _module);
     expect(expected.keys.toSet(), _dartScenarios.keys.toSet());
-    expect(expected, hasLength(6));
+    expect(expected, hasLength(13));
   });
 
-  test('every Differential cfg pins the bound the Dart models use', () {
-    for (final name in expected.keys) {
-      final cfg = File('$_dir/$name.cfg').readAsStringSync();
-      expect(section(cfg, 'CONSTANTS'), ['CounterMax = $_counterMax']);
-    }
-  });
+  test(
+    'every Differential cfg pins valid CounterMax and Workers constants',
+    () {
+      for (final name in expected.keys) {
+        final cfg = File('$_dir/$name.cfg').readAsStringSync();
+        final constants = section(cfg, 'CONSTANTS');
+        expect(
+          constants,
+          anyOf(contains('CounterMax = 5'), contains('CounterMax = 3')),
+          reason: name,
+        );
+        expect(constants, contains('Workers = {w1, w2}'), reason: name);
+      }
+    },
+  );
 
   group('ModelChecker matches the TLC outcome in scenarios.json', () {
     for (final entry in _dartScenarios.entries) {
       test(entry.key, () {
         final result = entry.value();
         expect(result.truncated, isFalse, reason: 'bounded, not exhaustive');
-        expect(_verdict(result), expected[entry.key], reason: '$result');
+        expect(
+          _verdict(entry.key, result),
+          expected[entry.key],
+          reason: '$result',
+        );
       });
     }
   });
 
-  group('ModelChecker matches live TLC', () {
+  group('ModelChecker matches live TLC across all 13 features', () {
     final lock =
         jsonDecode(File(_lockPath).readAsStringSync()) as Map<String, Object?>;
     final jar = File((lock['tlc']! as Map<String, Object?>)['path']! as String);
@@ -254,16 +425,34 @@ void main() {
         final dart = entry.value();
 
         expect(tlcOutcome, isNot('incomplete'), reason: log);
-        expect(_verdict(dart), tlcOutcome, reason: '$dart\n---\n$log');
+        expect(_verdict(name, dart), tlcOutcome, reason: '$dart\n---\n$log');
         expect(tlcOutcome, expected[name]);
 
-        // A passing check explores the whole graph, so both tools must
-        // agree on the number of distinct states as well.
         if (tlcOutcome == 'pass') {
           final distinct = RegExp(
             r'([\d,]+) distinct states found',
           ).allMatches(log).last.group(1)!.replaceAll(',', '');
-          expect(dart.statesExplored, int.parse(distinct), reason: log);
+          if (name == 'DiffStateConstraint' || name == 'DiffActionConstraint') {
+            expect(dart.constrained, isTrue);
+            expect(
+              dart.statesExplored,
+              lessThanOrEqualTo(int.parse(distinct)),
+              reason: log,
+            );
+          } else {
+            expect(dart.statesExplored, int.parse(distinct), reason: log);
+          }
+        }
+        if (name == 'DiffWitnessReachable') {
+          final tlcTraceLen = RegExp(
+            r'^State \d+:',
+            multiLine: true,
+          ).allMatches(log).length;
+          expect(
+            dart.witnesses['WitnessReached3']!.length,
+            tlcTraceLen,
+            reason: log,
+          );
         }
       });
     }

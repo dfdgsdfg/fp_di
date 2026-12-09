@@ -19,20 +19,7 @@ import 'dart:async';
 
 import 'package:fp_di_fpdart/fp_di_fpdart.dart';
 import 'package:fpdart/fpdart.dart';
-import 'package:kiri_check/kiri_check.dart'
-    show
-        Arbitrary,
-        boolean,
-        combine2,
-        combine3,
-        combine4,
-        combine5,
-        constantFrom,
-        forAll,
-        integer,
-        list,
-        property,
-        set;
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -162,25 +149,25 @@ List<String> _missing(Iterable<DiKeyBase> a, Iterable<DiKeyBase> b) {
 // ---------------------------------------------------------------------------
 // Generators
 
-final Arbitrary<Atom> _atom = combine2(
-  integer(min: 0, max: 4),
-  integer(min: 0, max: _keyCount - 1),
+final Gen<Atom> _atom = Gen.combine2(
+  Gen.integer(min: 0, max: 4),
+  Gen.integer(min: 0, max: _keyCount - 1),
 );
 
-final Arbitrary<List<Atom>> _atoms = list(_atom, maxLength: 6);
+final Gen<List<Atom>> _atoms = Gen.list(_atom, maxLength: 6);
 
-final Arbitrary<MemberSpec> _memberSpec = combine2(
-  list(_atom, maxLength: 4),
-  integer(min: -1, max: _keyCount - 1),
+final Gen<MemberSpec> _memberSpec = Gen.combine2(
+  Gen.list(_atom, maxLength: 4),
+  Gen.integer(min: -1, max: _keyCount - 1),
 );
 
-final Arbitrary<GroupSpec> _groupSpec = combine2(
-  list(_memberSpec, maxLength: 6),
-  integer(min: -1, max: 2),
+final Gen<GroupSpec> _groupSpec = Gen.combine2(
+  Gen.list(_memberSpec, maxLength: 6),
+  Gen.integer(min: -1, max: 2),
 );
 
-final Arbitrary<Set<int>> _keyIndexes = set(
-  integer(min: 0, max: _keyCount - 1),
+final Gen<Set<int>> _keyIndexes = Gen.set(
+  Gen.integer(min: 0, max: _keyCount - 1),
   maxLength: _keyCount,
 );
 
@@ -189,18 +176,18 @@ final Arbitrary<Set<int>> _keyIndexes = set(
 
 final Map<String, int> _runs = <String, int>{};
 
-/// Registers one law as a kiri_check property with [examples] cases.
+/// Registers one law as a property test with [examples] cases.
 void _law<T>(
   String name,
-  Arbitrary<T> arbitrary,
+  Gen<T> arbitrary,
   FutureOr<void> Function(T example) check, {
   int examples = 200,
 }) {
-  property(name, () {
-    forAll(arbitrary, (T example) async {
+  test(name, () async {
+    await forAllAsync<T>(arbitrary, (T example) async {
       _runs[name] = (_runs[name] ?? 0) + 1;
       await check(example);
-    }, maxExamples: examples);
+    }, runs: examples);
   });
 }
 
@@ -214,22 +201,22 @@ void _law<T>(
 typedef ValueCase = (List<Atom>, List<int>, List<bool>);
 
 /// Atoms without collection reads: only kinds 0, 1, and 4.
-final Arbitrary<List<Atom>> _valueAtoms = list(
-  combine2(
-    constantFrom<int>(<int>[0, 1, 4]),
-    integer(min: 0, max: _keyCount - 1),
+final Gen<List<Atom>> _valueAtoms = Gen.list(
+  Gen.combine2(
+    Gen.constantFrom<int>(<int>[0, 1, 4]),
+    Gen.integer(min: 0, max: _keyCount - 1),
   ),
   maxLength: 6,
 );
 
-final Arbitrary<List<int>> _values = list(
-  integer(min: -50, max: 50),
+final Gen<List<int>> _values = Gen.list(
+  Gen.integer(min: -50, max: 50),
   minLength: _keyCount,
   maxLength: _keyCount,
 );
 
-final Arbitrary<List<bool>> _flags = list(
-  boolean(),
+final Gen<List<bool>> _flags = Gen.list(
+  Gen.boolean(),
   minLength: _keyCount,
   maxLength: _keyCount,
 );
@@ -360,10 +347,10 @@ List<int> _reverseReleases(int bound, List<bool> hasDispose) => <int>[
     if (hasDispose[i]) i,
 ];
 
-final Arbitrary<int> _chainLength = integer(min: 1, max: 8);
+final Gen<int> _chainLength = Gen.integer(min: 1, max: 8);
 
-final Arbitrary<List<bool>> _chainFlags = list(
-  boolean(),
+final Gen<List<bool>> _chainFlags = Gen.list(
+  Gen.boolean(),
   minLength: 8,
   maxLength: 8,
 );
@@ -388,24 +375,24 @@ typedef TreeSpec = (int, List<int>, List<bool>, int);
 /// `dispose()` before it calls `dispose(ignoreHolds: true)`.
 typedef HoldCase = (TreeSpec, int, (List<(int, bool)>, List<int>, bool));
 
-final Arbitrary<TreeSpec> _treeSpec = combine4(
-  integer(min: 1, max: 4),
-  list(integer(min: 0, max: 2), minLength: 3, maxLength: 3),
-  list(boolean(), minLength: 4, maxLength: 4),
-  integer(min: -3, max: 7),
+final Gen<TreeSpec> _treeSpec = Gen.combine4(
+  Gen.integer(min: 1, max: 4),
+  Gen.list(Gen.integer(min: 0, max: 2), minLength: 3, maxLength: 3),
+  Gen.list(Gen.boolean(), minLength: 4, maxLength: 4),
+  Gen.integer(min: -3, max: 7),
 );
 
-final Arbitrary<HoldCase> _holdCase = combine3(
+final Gen<HoldCase> _holdCase = Gen.combine3(
   _treeSpec,
-  integer(min: 0, max: 3),
-  combine3(
-    list(
-      combine2(integer(min: 0, max: 3), boolean()),
+  Gen.integer(min: 0, max: 3),
+  Gen.combine3(
+    Gen.list(
+      Gen.combine2(Gen.integer(min: 0, max: 3), Gen.boolean()),
       minLength: 1,
       maxLength: 5,
     ),
-    list(integer(min: 0, max: 9), minLength: 5, maxLength: 5),
-    boolean(),
+    Gen.list(Gen.integer(min: 0, max: 9), minLength: 5, maxLength: 5),
+    Gen.boolean(),
   ),
 );
 
@@ -561,7 +548,7 @@ void main() {
       // from: laws_test.dart: 1a shape of (d1, d2).zip is the union of the two
       // shapes
       '1a shape of (d1, d2).zip is the union of the two shapes',
-      combine2(_atoms, _atoms),
+      Gen.combine2(_atoms, _atoms),
       (c) {
         final d1 = _build(c.$1);
         final d2 = _build(c.$2);
@@ -576,7 +563,7 @@ void main() {
       // from: laws_test.dart: 1b shape of (d1, d2, d3).zip is the union of the
       // three shapes
       '1b shape of (d1, d2, d3).zip is the union of the three shapes',
-      combine3(_atoms, _atoms, _atoms),
+      Gen.combine3(_atoms, _atoms, _atoms),
       (c) {
         final d1 = _build(c.$1);
         final d2 = _build(c.$2);
@@ -591,7 +578,11 @@ void main() {
     _law<(List<Atom>, int, int)>(
       // from: laws_test.dart: 2 map, map with dispose, and lazy keep the shape
       '2 map, map with dispose, and lazy keep the shape',
-      combine3(_atoms, integer(min: -9, max: 9), integer(min: -9, max: 9)),
+      Gen.combine3(
+        _atoms,
+        Gen.integer(min: -9, max: 9),
+        Gen.integer(min: -9, max: 9),
+      ),
       (c) {
         final d = _build(c.$1);
         final a = c.$2;
@@ -609,7 +600,7 @@ void main() {
     _law<(List<Atom>, List<Atom>, List<Atom>)>(
       // from: laws_test.dart: 3 zip reassociation keeps the shape
       '3 zip reassociation keeps the shape',
-      combine3(_atoms, _atoms, _atoms),
+      Gen.combine3(_atoms, _atoms, _atoms),
       (c) {
         final a = _build(c.$1);
         final b = _build(c.$2);
@@ -639,7 +630,7 @@ void main() {
       // its key, and its reads
       '5 component reports the shape of its dependency, its key, and its '
       'reads',
-      combine2(_atoms, integer(min: -1, max: _keyCount - 1)),
+      Gen.combine2(_atoms, Gen.integer(min: -1, max: _keyCount - 1)),
       (c) {
         final d = _build(c.$1);
         final keyIndex = c.$2;
@@ -745,7 +736,7 @@ void main() {
       // from: laws_test.dart: 11 publishes(m1 + m2) is publishes(m1) union
       // publishes(m2)
       '11 publishes(m1 + m2) is publishes(m1) union publishes(m2)',
-      combine2(_groupSpec, _groupSpec),
+      Gen.combine2(_groupSpec, _groupSpec),
       (c) {
         final m1 = _group(c.$1);
         final m2 = _group(c.$2);
@@ -760,7 +751,7 @@ void main() {
       // from: laws_test.dart: 12 requires(m1 + m2) is a subset of requires(m1)
       // union requires(m2)
       '12 requires(m1 + m2) is a subset of requires(m1) union requires(m2)',
-      combine2(_groupSpec, _groupSpec),
+      Gen.combine2(_groupSpec, _groupSpec),
       (c) {
         final m1 = _group(c.$1);
         final m2 = _group(c.$2);
@@ -779,7 +770,7 @@ void main() {
       // members in declaration order
       '13 requiring and withoutRequiring partition the members in '
       'declaration order',
-      combine3(_groupSpec, _keyIndexes, _keyIndexes),
+      Gen.combine3(_groupSpec, _keyIndexes, _keyIndexes),
       (c) {
         final m = _group(c.$1);
         final keys = <DiKeyBase>[for (final i in c.$2) _keys[i]];
@@ -828,7 +819,7 @@ void main() {
       // from: laws_test.dart: 4v generated dependency computes the value it
       // was built from
       '4v generated dependency computes the value it was built from',
-      combine3(_valueAtoms, _values, _flags),
+      Gen.combine3(_valueAtoms, _values, _flags),
       (c) async {
         final published = _published([c.$1], c.$2, c.$3);
         expect(
@@ -843,7 +834,7 @@ void main() {
       // from: laws_test.dart: 14 functor identity: d.map(id) has the value of
       // d
       '14 functor identity: d.map(id) has the value of d',
-      combine3(_valueAtoms, _values, _flags),
+      Gen.combine3(_valueAtoms, _values, _flags),
       (c) async {
         final published = _published([c.$1], c.$2, c.$3);
         final d = _build(c.$1);
@@ -859,10 +850,16 @@ void main() {
       // from: laws_test.dart: 15 functor composition: d.map(f).map(g) is
       // d.map(g after f)
       '15 functor composition: d.map(f).map(g) is d.map(g after f)',
-      combine3(
-        combine3(_valueAtoms, _values, _flags),
-        combine2(integer(min: -9, max: 9), integer(min: -9, max: 9)),
-        combine2(integer(min: -9, max: 9), integer(min: -9, max: 9)),
+      Gen.combine3(
+        Gen.combine3(_valueAtoms, _values, _flags),
+        Gen.combine2(
+          Gen.integer(min: -9, max: 9),
+          Gen.integer(min: -9, max: 9),
+        ),
+        Gen.combine2(
+          Gen.integer(min: -9, max: 9),
+          Gen.integer(min: -9, max: 9),
+        ),
       ),
       (c) async {
         final (value, (a, b), (p, q)) = c;
@@ -883,7 +880,7 @@ void main() {
       // c)) hold the same values
       '16 zip reassociation: ((a, b), c) and (a, (b, c)) hold the same '
       'values',
-      combine5(_valueAtoms, _valueAtoms, _valueAtoms, _values, _flags),
+      Gen.combine5(_valueAtoms, _valueAtoms, _valueAtoms, _values, _flags),
       (c) async {
         final (a, b, x, values, flags) = c;
         final published = _published([a, b, x], values, flags);
@@ -915,7 +912,7 @@ void main() {
       // disposes in reverse creation order
       '17a reverse release: a chain of components disposes in reverse '
       'creation order',
-      combine2(_chainLength, _chainFlags),
+      Gen.combine2(_chainLength, _chainFlags),
       (c) async {
         final (n, hasDispose) = c;
         final created = <int>[];
@@ -937,7 +934,7 @@ void main() {
       // dependency disposes in reverse creation order
       '17b reverse release: a chain of steps in one dependency disposes in '
       'reverse creation order',
-      combine2(_chainLength, _chainFlags),
+      Gen.combine2(_chainLength, _chainFlags),
       (c) async {
         final (n, hasDispose) = c;
         final created = <int>[];
@@ -955,7 +952,7 @@ void main() {
       // throws
       '18a rollback: a failing member of a component chain rolls back the '
       'earlier members in reverse before initialize throws',
-      combine3(_chainLength, _chainFlags, integer(min: 0, max: 7)),
+      Gen.combine3(_chainLength, _chainFlags, Gen.integer(min: 0, max: 7)),
       (c) async {
         final (n, hasDispose, raw) = c;
         final j = raw % n;
@@ -982,7 +979,7 @@ void main() {
       // dependency releases the earlier steps in reverse order
       '18b rollback: a failing step inside one dependency releases the '
       'earlier steps in reverse order',
-      combine3(_chainLength, _chainFlags, integer(min: 0, max: 7)),
+      Gen.combine3(_chainLength, _chainFlags, Gen.integer(min: 0, max: 7)),
       (c) async {
         final (n, hasDispose, raw) = c;
         final j = raw % n;
@@ -1109,7 +1106,12 @@ void main() {
       // from: laws_test.dart: 19c union: the holds of a child delay the
       // disposal of its parent
       '19c union: the holds of a child delay the disposal of its parent',
-      combine4(_treeSpec, integer(min: 0, max: 2), boolean(), boolean()),
+      Gen.combine4(
+        _treeSpec,
+        Gen.integer(min: 0, max: 2),
+        Gen.boolean(),
+        Gen.boolean(),
+      ),
       (c) async {
         final (spec, rawChild, labelled, two) = c;
         // A tree of one scope has no child: the disposal of the root then

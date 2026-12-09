@@ -1,12 +1,15 @@
 import 'package:fp_signal/fp_signal.dart';
-import 'package:kiri_check/kiri_check.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('V-T-RT-SG-001 algebraic laws', () {
-    property('functor identity holds across random write histories', () {
+    test('functor identity holds across random write histories', () {
       forAll(
-        combine2(integer(min: -50, max: 50), list(integer(min: -50, max: 50))),
+        Gen.combine2(
+          Gen.integer(min: -50, max: 50),
+          Gen.list(Gen.integer(min: -50, max: 50)),
+        ),
         ((int, List<int>) input) {
           final (initial, writes) = input;
           final source = MutableSignal<int>(initial);
@@ -42,12 +45,15 @@ void main() {
       );
     });
 
-    property('functor composition holds for extensional transforms', () {
+    test('functor composition holds for extensional transforms', () {
       int f(int x) => x * 3 + 1;
       int g(int y) => (y ~/ 2) - 5;
 
       forAll(
-        combine2(integer(min: -40, max: 40), list(integer(min: -40, max: 40))),
+        Gen.combine2(
+          Gen.integer(min: -40, max: 40),
+          Gen.list(Gen.integer(min: -40, max: 40)),
+        ),
         ((int, List<int>) input) {
           final (initial, writes) = input;
           final source = MutableSignal<int>(initial);
@@ -78,13 +84,18 @@ void main() {
       );
     });
 
-    property('product associativity holds modulo tuple nesting', () {
+    test('product associativity holds modulo tuple nesting', () {
       forAll(
-        combine4(
-          integer(min: -20, max: 20),
-          integer(min: -20, max: 20),
-          integer(min: -20, max: 20),
-          list(combine2(integer(min: 0, max: 2), integer(min: -20, max: 20))),
+        Gen.combine4(
+          Gen.integer(min: -20, max: 20),
+          Gen.integer(min: -20, max: 20),
+          Gen.integer(min: -20, max: 20),
+          Gen.list(
+            Gen.combine2(
+              Gen.integer(min: 0, max: 2),
+              Gen.integer(min: -20, max: 20),
+            ),
+          ),
         ),
         ((int, int, int, List<(int, int)>) input) {
           final (a0, b0, c0, writes) = input;
@@ -132,9 +143,12 @@ void main() {
       );
     });
 
-    property('left and right constant units act as algebraic identities', () {
+    test('left and right constant units act as algebraic identities', () {
       forAll(
-        combine2(integer(min: -50, max: 50), list(integer(min: -50, max: 50))),
+        Gen.combine2(
+          Gen.integer(min: -50, max: 50),
+          Gen.list(Gen.integer(min: -50, max: 50)),
+        ),
         ((int, List<int>) input) {
           final (initial, writes) = input;
           final a = MutableSignal<int>(initial);
@@ -176,9 +190,12 @@ void main() {
       );
     });
 
-    property('distinct is idempotent', () {
+    test('distinct is idempotent', () {
       forAll(
-        combine2(integer(min: 0, max: 10), list(integer(min: 0, max: 10))),
+        Gen.combine2(
+          Gen.integer(min: 0, max: 10),
+          Gen.list(Gen.integer(min: 0, max: 10)),
+        ),
         ((int, List<int>) input) {
           final (initial, writes) = input;
           final source = MutableSignal<int>(initial);
@@ -210,14 +227,14 @@ void main() {
       );
     });
 
-    property('arity 2 through 8 zip and mapN preserve element order', () {
+    test('arity 2 through 8 zip and mapN preserve element order', () {
       forAll(
-        combine5(
-          integer(min: 1, max: 9),
-          integer(min: 1, max: 9),
-          integer(min: 1, max: 9),
-          integer(min: 1, max: 9),
-          list(integer(min: 0, max: 7)),
+        Gen.combine5(
+          Gen.integer(min: 1, max: 9),
+          Gen.integer(min: 1, max: 9),
+          Gen.integer(min: 1, max: 9),
+          Gen.integer(min: 1, max: 9),
+          Gen.list(Gen.integer(min: 0, max: 7)),
         ),
         ((int, int, int, int, List<int>) input) {
           final (v0, v1, v2, v3, indices) = input;

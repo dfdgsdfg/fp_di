@@ -113,14 +113,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.0.3"
-  date_kit:
-    dependency: transitive
-    description:
-      name: date_kit
-      sha256: "15480d6e6eb8b861fac0806ce934a2e5ef46b9e445478e710d436c5389344c31"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.3"
   dds_service_extensions:
     dependency: transitive
     description:
@@ -248,14 +240,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.2"
-  intl:
-    dependency: transitive
-    description:
-      name: intl
-      sha256: "1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.20.3"
   io:
     dependency: transitive
     description:
@@ -272,14 +256,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.0"
-  kiri_check:
-    dependency: transitive
-    description:
-      name: kiri_check
-      sha256: "434a9dc6da60813043f1043ef99ad682afb4fb647fb2a0ab59c68a7c4a0a65ec"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.4.0"
   leak_tracker:
     dependency: transitive
     description:
@@ -557,14 +533,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.18"
-  timezone:
-    dependency: transitive
-    description:
-      name: timezone
-      sha256: "9f4e5a1a0e4fef7dd3424842c0575db01bfb7a11730e8d55753fcd5c5c98767b"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.11.2"
   typed_data:
     dependency: transitive
     description:
@@ -581,14 +549,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "8.4.0"
-  universal_platform:
-    dependency: transitive
-    description:
-      name: universal_platform
-      sha256: "64e16458a0ea9b99260ceb5467a214c1f298d647c659af1bff6d3bf82536b1ec"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.0"
   url_launcher:
     dependency: transitive
     description:

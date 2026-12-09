@@ -233,10 +233,10 @@ void main() {
             errors.add('$rel: dangular_router MUST NOT import $uri');
           }
           if (_coreSuitePackages.contains(pkg)) {
-            for (final forbidden in const [
+            for (final forbidden in [
               'fp_di',
               'fp_di_flutter',
-              'temporal_prop',
+              if (sub != 'test') 'temporal_prop',
               'temporal_prop_flutter',
               'dangular_fp_di',
               'dangular_fp_di_flutter',

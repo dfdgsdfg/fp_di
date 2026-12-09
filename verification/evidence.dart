@@ -46,6 +46,13 @@ Object classify(String log, int? exitCode, List<String> properties) {
     }
     return {'temporal': properties.single};
   }
+  if (log.contains('Deadlock reached.')) {
+    if (exitCode != 11 ||
+        !_completeTrace(log, 'The behavior up to this point is:')) {
+      return 'incomplete';
+    }
+    return 'deadlock';
+  }
   if (log.contains('Model checking completed. No error has been found.') &&
       exitCode == 0) {
     return 'pass';

@@ -12,8 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 import 'package:fp_listenable/tooling.dart';
-import 'package:kiri_check/kiri_check.dart';
-import 'package:kiri_check/stateful_test.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 int _env(String name, int fallback, {int? min}) {
   final text = Platform.environment[name];
@@ -788,142 +787,173 @@ final class _Harness {
   }
 }
 
-final class _ListenableBehavior extends Behavior<_Model, _Harness> {
-  _ListenableBehavior(this.spec);
+typedef _ListenableVm = ({_Model model, _Harness harness});
 
-  final _GraphSpec spec;
-
-  @override
-  _Model initialState() => _Model(spec);
-
-  @override
-  _Harness createSystem(_Model state) => _Harness(state.spec);
-
-  @override
-  Future<void> destroySystem(_Harness system) async {
-    system.close();
-  }
-
-  @override
-  List<Command<_Model, _Harness>> generateCommands(_Model state) {
-    final sourceIdx = integer(min: 0, max: spec.sourceCount - 1);
-    final derivedIdx = integer(min: 0, max: spec.derivedCount - 1);
-    final valGen = integer(min: 1, max: 12);
-
-    final write = Action2<_Model, _Harness, int, int, void>(
-      'WriteSource',
-      sourceIdx,
-      valGen,
-      precondition: (_Model m, int s, int _) => !m.disposed[s],
-      nextState: (_Model m, int s, int _) {},
-      run: (_Harness h, int s, int v) => h.writeSource(s, v),
+void _guardViolation(String actionName, void Function() body) {
+  try {
+    body();
+  } catch (err) {
+    final zone = TemporalTestZone.current;
+    if (zone == null) rethrow;
+    zone.reportViolation(
+      TemporalViolation.fromSnapshots(
+        monitorName: 'ListenableStateful',
+        propertyName: actionName,
+        propertyKind: 'Invariant',
+        formulaDescription: actionName,
+        reason: '$err',
+        stepIndex: 0,
+        trace: const [],
+      ),
     );
+  }
+}
 
-    final batch =
-        Action6<_Model, _Harness, int, int, int, int, bool, bool, void>(
+List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
+  final sourceIdx = Gen.integer(min: 0, max: spec.sourceCount - 1);
+  final derivedIdx = Gen.integer(min: 0, max: spec.derivedCount - 1);
+  final valGen = Gen.integer(min: 1, max: 12);
+
+  final midFlushPairs = <(int, int)>[
+    for (var d = 0; d < spec.derivedCount; d++)
+      for (final s in spec.sourceDepsOf(d)) (s, d),
+  ];
+
+  return <PbtAction<_ListenableVm>>[
+    PbtAction.withInput<_ListenableVm, (int, int)>(
+      name: 'WriteSource',
+      weight: 2,
+      input: Gen.combine2(sourceIdx, valGen),
+      guard: (vm) => vm.model.disposed.any((d) => !d),
+      run: (vm, input, _) {
+        final (s, v) = input;
+        if (vm.model.disposed[s]) return;
+        _guardViolation('WriteSource', () => vm.harness.writeSource(s, v));
+      },
+    ),
+    PbtAction.withInput<_ListenableVm, (int, int, int, int, bool, bool)>(
+      name: 'BatchWrite',
+      weight: 2,
+      input: Gen.combine6(
+        sourceIdx,
+        valGen,
+        sourceIdx,
+        valGen,
+        Gen.boolean(),
+        Gen.boolean(),
+      ),
+      guard: (vm) => vm.model.disposed.any((d) => !d),
+      run: (vm, input, _) {
+        final (s1, v1, s2, v2, nested, coalesce) = input;
+        if (vm.model.disposed[s1] || vm.model.disposed[s2]) return;
+        _guardViolation(
           'BatchWrite',
-          sourceIdx,
-          valGen,
-          sourceIdx,
-          valGen,
-          boolean(),
-          boolean(),
-          precondition:
-              (_Model m, int s1, int _, int s2, int _, bool _, bool _) =>
-                  !m.disposed[s1] && !m.disposed[s2],
-          nextState: (_Model m, int _, int _, int _, int _, bool _, bool _) {},
-          run: (_Harness h, int s1, int v1, int s2, int v2, bool n, bool c) =>
-              h.batchWrite(s1, v1, s2, v2, nested: n, coalesce: c),
+          () => vm.harness.batchWrite(
+            s1,
+            v1,
+            s2,
+            v2,
+            nested: nested,
+            coalesce: coalesce,
+          ),
         );
-
-    final attach = Action1<_Model, _Harness, int, void>(
-      'AttachListener',
-      derivedIdx,
-      precondition: (_Model m, int d) => m.extListeners[d] < 3,
-      nextState: (_Model m, int d) => m.extListeners[d]++,
-      run: (_Harness h, int d) => h.attachListener(d),
-    );
-
-    final detach = Action1<_Model, _Harness, int, void>(
-      'DetachListener',
-      derivedIdx,
-      precondition: (_Model m, int d) => m.extListeners[d] > 0,
-      nextState: (_Model m, int d) => m.extListeners[d]--,
-      run: (_Harness h, int d) => h.detachListener(d),
-    );
-
-    final read = Action1<_Model, _Harness, int, void>(
-      'ReadValue',
-      derivedIdx,
-      nextState: (_Model m, int d) {},
-      run: (_Harness h, int d) => h.readValue(d),
-    );
-
-    final midFlushPull = Action3<_Model, _Harness, int, int, int, void>(
-      'MidFlushPullRead',
-      sourceIdx,
-      derivedIdx,
-      valGen,
-      precondition: (_Model m, int s, int d, int _) =>
-          !m.disposed[s] &&
-          m.extListeners[d] > 0 &&
-          spec.sourceDepsOf(d).contains(s),
-      nextState: (_Model m, int _, int _, int _) {},
-      run: (_Harness h, int s, int d, int v) => h.midFlushPullRead(s, d, v),
-    );
-
-    final reentrant = Action5<_Model, _Harness, int, int, int, int, int, void>(
-      'ReentrantWrite',
-      derivedIdx,
-      sourceIdx,
-      valGen,
-      sourceIdx,
-      valGen,
-      precondition: (_Model m, int d, int s1, int _, int s2, int _) =>
-          !m.disposed[s1] &&
-          !m.disposed[s2] &&
-          m.extListeners[d] > 0 &&
-          spec.sourceDepsOf(d).contains(s1),
-      nextState: (_Model m, int _, int _, int _, int _, int _) {},
-      run: (_Harness h, int d, int s1, int v1, int s2, int v2) =>
-          h.reentrantWrite(d, s1, v1, s2, v2),
-    );
-
-    final dispose = Action1<_Model, _Harness, int, void>(
-      'DisposeSource',
-      sourceIdx,
-      precondition: (_Model m, int s) =>
-          (spec.sourceKinds[s] == _SourceKind.batchWritable ||
-              spec.sourceKinds[s] == _SourceKind.batchReadOnly) &&
-          !m.disposed[s] &&
-          m.hasLiveBatchSource,
-      nextState: (_Model m, int s) => m.disposed[s] = true,
-      run: (_Harness h, int s) => h.disposeSource(s),
-    );
-
-    final inspect = Action1<_Model, _Harness, int, void>(
-      'InspectShape',
-      derivedIdx,
-      nextState: (_Model m, int d) {},
-      run: (_Harness h, int d) => h.inspectShape(d),
-    );
-
-    return <Command<_Model, _Harness>>[
-      write,
-      write,
-      batch,
-      batch,
-      attach,
-      attach,
-      detach,
-      read,
-      read,
-      midFlushPull,
-      reentrant,
-      dispose,
-      inspect,
-    ];
-  }
+      },
+    ),
+    PbtAction.withInput<_ListenableVm, int>(
+      name: 'AttachListener',
+      weight: 2,
+      input: derivedIdx,
+      guard: (vm) => vm.model.extListeners.any((c) => c < 3),
+      run: (vm, d, _) {
+        if (vm.model.extListeners[d] >= 3) return;
+        vm.model.extListeners[d]++;
+        _guardViolation('AttachListener', () => vm.harness.attachListener(d));
+      },
+    ),
+    PbtAction.withInput<_ListenableVm, int>(
+      name: 'DetachListener',
+      input: derivedIdx,
+      guard: (vm) => vm.model.extListeners.any((c) => c > 0),
+      run: (vm, d, _) {
+        if (vm.model.extListeners[d] <= 0) return;
+        vm.model.extListeners[d]--;
+        _guardViolation('DetachListener', () => vm.harness.detachListener(d));
+      },
+    ),
+    PbtAction.withInput<_ListenableVm, int>(
+      name: 'ReadValue',
+      weight: 2,
+      input: derivedIdx,
+      run: (vm, d, _) =>
+          _guardViolation('ReadValue', () => vm.harness.readValue(d)),
+    ),
+    if (midFlushPairs.isNotEmpty)
+      PbtAction.withInput<_ListenableVm, ((int, int), int)>(
+        name: 'MidFlushPullRead',
+        input: Gen.combine2(Gen.constantFrom(midFlushPairs), valGen),
+        guard: (vm) => midFlushPairs.any(
+          (p) => !vm.model.disposed[p.$1] && vm.model.extListeners[p.$2] > 0,
+        ),
+        run: (vm, input, _) {
+          final ((s, d), v) = input;
+          if (vm.model.disposed[s] || vm.model.extListeners[d] <= 0) return;
+          _guardViolation(
+            'MidFlushPullRead',
+            () => vm.harness.midFlushPullRead(s, d, v),
+          );
+        },
+      ),
+    if (midFlushPairs.isNotEmpty)
+      PbtAction.withInput<_ListenableVm, ((int, int), int, int, int)>(
+        name: 'ReentrantWrite',
+        input: Gen.combine4(
+          Gen.constantFrom(midFlushPairs),
+          valGen,
+          sourceIdx,
+          valGen,
+        ),
+        guard: (vm) =>
+            vm.model.disposed.any((d) => !d) &&
+            midFlushPairs.any(
+              (p) =>
+                  !vm.model.disposed[p.$1] && vm.model.extListeners[p.$2] > 0,
+            ),
+        run: (vm, input, _) {
+          final ((s1, d), v1, s2, v2) = input;
+          if (vm.model.disposed[s1] ||
+              vm.model.disposed[s2] ||
+              vm.model.extListeners[d] <= 0) {
+            return;
+          }
+          _guardViolation(
+            'ReentrantWrite',
+            () => vm.harness.reentrantWrite(d, s1, v1, s2, v2),
+          );
+        },
+      ),
+    PbtAction.withInput<_ListenableVm, int>(
+      name: 'DisposeSource',
+      input: sourceIdx,
+      guard: (vm) => vm.model.hasLiveBatchSource,
+      run: (vm, s, _) {
+        final k = spec.sourceKinds[s];
+        if ((k != _SourceKind.batchWritable &&
+                k != _SourceKind.batchReadOnly) ||
+            vm.model.disposed[s] ||
+            !vm.model.hasLiveBatchSource) {
+          return;
+        }
+        vm.model.disposed[s] = true;
+        _guardViolation('DisposeSource', () => vm.harness.disposeSource(s));
+      },
+    ),
+    PbtAction.withInput<_ListenableVm, int>(
+      name: 'InspectShape',
+      input: derivedIdx,
+      run: (vm, d, _) =>
+          _guardViolation('InspectShape', () => vm.harness.inspectShape(d)),
+    ),
+  ];
 }
 
 void main() {
@@ -944,13 +974,16 @@ void main() {
   group('V-T-RT-VL-007 stateful model-based property tests', () {
     for (var g = 0; g < graphs; g++) {
       final spec = _GraphSpec.generate(seed, g);
-      property('seed=$seed graph=$g', () {
-        runBehavior<_Model, _Harness>(
-          _ListenableBehavior(spec),
-          seed: spec.seed,
-          maxCycles: cycles,
+      test('seed=$seed graph=$g', () async {
+        await temporalPropertyTest<_ListenableVm>(
+          create: (_, _) => (model: _Model(spec), harness: _Harness(spec)),
+          actions: _listenableActions(spec),
+          dispose: (vm) => vm.harness.close(),
+          runs: cycles,
           maxSteps: steps,
-          maxCommandTries: steps * 10,
+          seed: spec.seed,
+          drainBeforeCheck: false,
+          checkQuiescence: false,
         );
       });
     }
