@@ -19,7 +19,7 @@ exploration and randomized stateful fuzzing. Furthermore, re-encoding Dart's
 microtask queue, Flutter's widget rendering phases, and mediation reordering in
 every standalone model creates high authoring cost and modeling drift.
 
-`fp_temporal` provides a pure Dart explicit-state model checker, built-in
+`temporal_prop` provides a pure Dart explicit-state model checker, built-in
 composable runtime environment modules with tunable abstraction profiles, and a
 stateful property-based test runner that reuses attached runtime monitors as
 the test oracle.

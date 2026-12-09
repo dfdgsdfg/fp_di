@@ -14,21 +14,21 @@ tags: [verification, bridge, refinement, trace-validation, pbt, model-checker]
 The Spec-to-Model Bridge eliminates duplication and drift between runtime
 specifications (`TemporalSpec`), abstract exhaustive models (`TemporalModel`),
 and stateful PBT generators (`TemporalGenerator`). All bridge components live in
-pure Dart inside `packages/fp_temporal/` with zero external runtime
+pure Dart inside `packages/temporal_prop/` with zero external runtime
 dependencies and zero `build_runner` code generation.
 
 ## Building Blocks
 
 | Path | Responsibility |
 |---|---|
-| `packages/fp_temporal/lib/src/runtime/past_evaluator.dart` | Adds immutable state snapshot/restore (`PastState` bit-vector / tuple value equality) so `ModelChecker` can embed `PastEvaluator` into finite product states |
-| `packages/fp_temporal/lib/src/bridge/spec_model_bridge.dart` | `TemporalModel.withSpec` projection of `TemporalSpec` properties (safety, transition, liveness, and past-time product wrapper) onto `TemporalModel<M>` |
-| `packages/fp_temporal/lib/src/bridge/temporal_refinement.dart` | `TemporalRefinement<VM, M>`, `RefinementCheckResult`, `runRefinementCheck` with DDMin shrinking, `validateTrace`, `replayModelCounterexample`, and `toGenerator` with BFS-prefix seeding |
-| `packages/fp_temporal/lib/src/model_checker/model_spec.dart` | Adds `ModelPathContext<S>`, `TemporalModel.pathInvariants`, `propertyNames`, and `copyWith` |
-| `packages/fp_temporal/lib/src/model_checker/model_checker.dart` | Explores `(M, PastStateKey)` product states when past-time or path invariants exist and exposes `extractShortestPrefixes<S>(TemporalModel<S>, ...)` |
-| `packages/fp_temporal/lib/src/pbt/property_runner.dart` & `temporal_generator.dart` | Supports optional shrinkable `initialPrefixes` for BFS-seeded trials without altering default RNG draws |
-| `packages/fp_temporal/lib/bridge.dart` & `lib/fp_temporal.dart` | Public barrel exports for all bridge APIs |
-| `packages/fp_temporal/test/spec_model_bridge_test.dart` | Unit and integration tests covering `V-T-VR-BR-001` through `V-T-VR-BR-005` |
+| `packages/temporal_prop/lib/src/runtime/past_evaluator.dart` | Adds immutable state snapshot/restore (`PastState` bit-vector / tuple value equality) so `ModelChecker` can embed `PastEvaluator` into finite product states |
+| `packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart` | `TemporalModel.withSpec` projection of `TemporalSpec` properties (safety, transition, liveness, and past-time product wrapper) onto `TemporalModel<M>` |
+| `packages/temporal_prop/lib/src/bridge/temporal_refinement.dart` | `TemporalRefinement<VM, M>`, `RefinementCheckResult`, `runRefinementCheck` with DDMin shrinking, `validateTrace`, `replayModelCounterexample`, and `toGenerator` with BFS-prefix seeding |
+| `packages/temporal_prop/lib/src/model_checker/model_spec.dart` | Adds `ModelPathContext<S>`, `TemporalModel.pathInvariants`, `propertyNames`, and `copyWith` |
+| `packages/temporal_prop/lib/src/model_checker/model_checker.dart` | Explores `(M, PastStateKey)` product states when past-time or path invariants exist and exposes `extractShortestPrefixes<S>(TemporalModel<S>, ...)` |
+| `packages/temporal_prop/lib/src/pbt/property_runner.dart` & `temporal_generator.dart` | Supports optional shrinkable `initialPrefixes` for BFS-seeded trials without altering default RNG draws |
+| `packages/temporal_prop/lib/bridge.dart` & `lib/temporal_prop.dart` | Public barrel exports for all bridge APIs |
+| `packages/temporal_prop/test/spec_model_bridge_test.dart` | Unit and integration tests covering `V-T-VR-BR-001` through `V-T-VR-BR-005` |
 
 ## Runtime Behavior
 
@@ -135,7 +135,7 @@ flowchart TD
 
 - **Layer:** unit (Dart VM)
 - **Target:** `TemporalModel.withSpec`, `PastEvaluator` state snapshot, `ModelChecker`
-- **Files:** `packages/fp_temporal/test/spec_model_bridge_test.dart`
+- **Files:** `packages/temporal_prop/test/spec_model_bridge_test.dart`
 - **Fixtures:** finite models with safety, transition, `LeadsTo`, and `once`/`historically`/`previously`/`since` properties from `TemporalSpec`
 - **Pass:** Conforming projected models pass; defective models fail with the exact `TemporalSpec` property name and counterexamples matching `PastEvaluator` on the trace.
 - **Evidence:** present
@@ -144,7 +144,7 @@ flowchart TD
 
 - **Layer:** integration (Dart VM)
 - **Target:** `TemporalRefinement`, `runRefinementCheck`
-- **Files:** `packages/fp_temporal/test/spec_model_bridge_test.dart`
+- **Files:** `packages/temporal_prop/test/spec_model_bridge_test.dart`
 - **Fixtures:** conforming VM and defective VMs violating initial state, transition target, and guard agreement
 - **Pass:** Conforming VM passes; defective VMs fail with shrunk minimal sequences naming `prevM`, `actionName`, `actualNextM`, and `allowedNextStates`.
 - **Evidence:** present
@@ -153,7 +153,7 @@ flowchart TD
 
 - **Layer:** unit (Dart VM)
 - **Target:** `validateTrace`
-- **Files:** `packages/fp_temporal/test/spec_model_bridge_test.dart`
+- **Files:** `packages/temporal_prop/test/spec_model_bridge_test.dart`
 - **Fixtures:** valid traces, stuttered traces, invalid initial state, unknown action, and illegal successor traces
 - **Pass:** Valid traces return `isValid == true`; stuttering passes only when `allowStuttering: true`; invalid traces pinpoint exact `firstInvalidIndex`.
 - **Evidence:** present
@@ -162,7 +162,7 @@ flowchart TD
 
 - **Layer:** integration (Dart VM)
 - **Target:** `replayModelCounterexample`
-- **Files:** `packages/fp_temporal/test/spec_model_bridge_test.dart`
+- **Files:** `packages/temporal_prop/test/spec_model_bridge_test.dart`
 - **Fixtures:** failing safety and liveness `ModelCheckResult` traces paired with buggy, divergent, and fixed concrete VMs
 - **Pass:** Replayer classifies each fixture as `confirmed`, `diverged` (with exact `divergedStepIndex`), or `notReproduced`.
 - **Evidence:** present
@@ -171,7 +171,7 @@ flowchart TD
 
 - **Layer:** integration (Dart VM)
 - **Target:** `TemporalRefinement.toGenerator`, `ModelChecker.extractShortestPrefixes`
-- **Files:** `packages/fp_temporal/test/spec_model_bridge_test.dart`, `examples/membership_episode_example/test/membership_episode_verification_test.dart`
+- **Files:** `packages/temporal_prop/test/spec_model_bridge_test.dart`, `examples/membership_episode_example/test/membership_episode_verification_test.dart`
 - **Fixtures:** multi-stage guarded VM where a deep-stage bug requires an exact 5-step unlock sequence
 - **Pass:** BFS-prefix seeded `toGenerator` triggers deep-state properties non-vacuously and discovers/shrinks the deep-stage bug deterministically.
 - **Evidence:** present

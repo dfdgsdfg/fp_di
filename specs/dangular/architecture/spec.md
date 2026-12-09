@@ -28,7 +28,7 @@ and records durable structural choices in [the decision log](log.md).
 
 C4 component view inside a **host Flutter or Dart application (single isolate)**.
 Workspace packages are compile-time source libraries, not separately deployed
-containers. Sibling libraries (`fp_di` for resource DAG DI and `fp_temporal`
+containers. Sibling libraries (`fp_di` for resource DAG DI and `temporal_prop`
 for temporal logic verification) connect at the host boundary without entering
 workspace runtime dependencies.
 
@@ -37,7 +37,7 @@ flowchart LR
   subgraph host[Host Application - Dart Isolate]
     app[Host Composition Root & Screens]
     fpdi[fp_di - optional sibling DI]
-    temporal[fp_temporal - optional sibling verification]
+    temporal[temporal_prop - optional sibling verification]
     subgraph signals[Signal / Listenable Core]
       fpsig[fp_signal - Pure Dart]
       fplis[fp_listenable - Flutter]
@@ -77,8 +77,8 @@ flowchart LR
 | `dangular_overlay` | `fp_path`, `dangular_state_machine`, `dangular_router`, `flutter` | Yes | [overlay/spec.md](../../router/overlay/spec.md) |
 | `dangular_fp_di` (optional binding) | `dangular_state_machine`, `fp_di` | No | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
 | `dangular_fp_di_flutter` (optional binding) | `dangular_fp_di`, `dangular_view_model`, `dangular_router`, `fp_di`, `fp_di_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
-| `dangular_temporal` (optional binding) | `dangular_state_machine`, `fp_temporal` | No | [temporal_binding/spec.md](../temporal_binding/spec.md) |
-| `dangular_temporal_flutter` (optional binding) | `dangular_temporal`, `dangular_view_model`, `dangular_router`, `fp_path`, `fp_temporal`, `fp_temporal_flutter`, `flutter` | Yes | [temporal_binding/spec.md](../temporal_binding/spec.md) |
+| `dangular_temporal` (optional binding) | `dangular_state_machine`, `temporal_prop` | No | [temporal_binding/spec.md](../temporal_binding/spec.md) |
+| `dangular_temporal_flutter` (optional binding) | `dangular_temporal`, `dangular_view_model`, `dangular_router`, `fp_path`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Yes | [temporal_binding/spec.md](../temporal_binding/spec.md) |
 
 - Every cross-package import **MUST** target a package's root public library
   (`package:<pkg>/<pkg>.dart`) or declared public sub-library
@@ -90,7 +90,7 @@ flowchart LR
   `dangular_view_model`; router state management runs directly on
   `dangular_state_machine`.
 - None of the five core packages **MUST** depend on `provider`, `rxdart`,
-  `get_it`, `fp_di`, or `fp_temporal` at runtime.
+  `get_it`, `fp_di`, or `temporal_prop` at runtime.
 - Optional binding packages (`dangular_fp_di*`, `dangular_temporal*`) **MUST**
   remain mutually isolated and free of `provider`.
 
@@ -118,7 +118,7 @@ sequenceDiagram
   participant SM as StateMachine / ViewModel
   participant Rtr as dangular_router
   participant Ovl as dangular_overlay
-  participant Tmp as fp_temporal Observer (optional)
+  participant Tmp as temporal_prop Observer (optional)
 
   Host->>DI: initialize app/session scope
   Host->>SM: construct with pure fields + parentCancelToken + observers

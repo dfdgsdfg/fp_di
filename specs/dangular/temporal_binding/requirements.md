@@ -1,22 +1,22 @@
 ---
 type: requirement
-title: "fp_temporal Binding — Requirements"
+title: "temporal_prop Binding — Requirements"
 description: "Requirements for dangular_temporal and dangular_temporal_flutter: assert-only observer adapters for StateMachine and ViewModel, TemporalViewModelScope, and router route-visibility bridging."
 tags: [temporal, binding, verification, monitoring, flutter]
 id_prefix: "BD-TMP"
 ---
 
-# fp_temporal Binding — Requirements
+# temporal_prop Binding — Requirements
 
 [Spec](spec.md) · [Decisions](log.md)
 
 ## Problem Statement
 
-`fp_temporal` provides an algebraic temporal logic specification language,
+`temporal_prop` provides an algebraic temporal logic specification language,
 assert-only runtime monitor (`TemporalMonitor`, `TemporalRegistry`), and
 Flutter widget lifecycle observer (`TemporalWidgetObserver`,
 `TemporalWidgetScope`), while core `dangular` packages stay free of
-`fp_temporal` dependencies.
+`temporal_prop` dependencies.
 
 Without dedicated binding packages, engineers must manually wire
 `StateMachineObserver` / `ViewModelObserver` callbacks into `TemporalRegistry`,
@@ -30,7 +30,7 @@ isolation.
 
 ## Scope
 
-- Pure-Dart `dangular_temporal` package depending only on `fp_temporal` and
+- Pure-Dart `dangular_temporal` package depending only on `temporal_prop` and
   `dangular_state_machine` (including its `view_model.dart` sub-library):
   - `TemporalStateMachineObserver<S, E, ExtE, ExtN>` bridging
     `StateMachineObserver` lifecycle, events, state changes, domain errors, and
@@ -45,7 +45,7 @@ isolation.
     never recurse into `onFailure` and never disappear silently behind
     `CommandStateMachine` observer error isolation.
 - Flutter `dangular_temporal_flutter` package depending on `dangular_temporal`,
-  `fp_temporal`, `fp_temporal_flutter`, `dangular_view_model`, `dangular_router`,
+  `temporal_prop`, `temporal_prop_flutter`, `dangular_view_model`, `dangular_router`,
   `fp_path`, and `flutter`:
   - `TemporalViewModelScope` combining `ViewModelScope` (owned and `.value`),
     `TemporalViewModelObserver`, and `TemporalWidgetScope` inside `assert(...)`
@@ -56,11 +56,11 @@ isolation.
 
 ## Out of Scope
 
-- Adding `fp_temporal` dependencies to any of the five core `dangular` packages.
+- Adding `temporal_prop` dependencies to any of the five core `dangular` packages.
 - Adding `fp_di` or `provider` dependencies to `dangular_temporal` or
   `dangular_temporal_flutter`.
 - Re-implementing temporal formulas, past-time evaluators, PBT shrinkers, or
-  model checking (owned by the sibling `fp_temporal` repository).
+  model checking (owned by the sibling `temporal_prop` repository).
 
 ## User Stories
 
@@ -107,4 +107,4 @@ isolation.
 - <a id="v-t-bd-tmp-002"></a>**V-T-BD-TMP-002** `[test]` Given a violating `TemporalSpec` attached via `TemporalViewModelObserver` both inside `TemporalTestZone.capture` and outside a capturing zone, when a safety invariant fails and a separate domain error occurs, then domain errors record via `onFailure`, `TemporalViolation` never recurses into `onFailure`, and violations surface cleanly via zone capture or `onViolation` / uncaught zone error. Covers: R-US-BD-TMP-001, R-UC-BD-TMP-002.
 - <a id="v-t-bd-tmp-003"></a>**V-T-BD-TMP-003** `[test]` Given owned and `.value` `TemporalViewModelScope` widgets in `testWidgets`, when mounting, rebuilding, updating `paramKey`, swapping VMs, emitting VM states/notifications, and unmounting, then widget lifecycle snapshots and VM events unify on one `TemporalMonitor` trace, safety/liveness properties evaluate accurately, and `.value` scopes never dispose caller-owned VMs. Covers: R-US-BD-TMP-002, R-UC-BD-TMP-003.
 - <a id="v-t-bd-tmp-004"></a>**V-T-BD-TMP-004** `[test]` Given `TemporalRouterVisibilityObserver` wired to `RouterStateMachine` and `TemporalWidgetObserver`, when routes push over the tracked route, push additional routes while already covered, pop back to the tracked route, and dispose, then `RouteLifecyclePhase.covered` and `RouteLifecyclePhase.top` emit without duplicate transitions and listeners detach on dispose. Covers: R-US-BD-TMP-002, R-UC-BD-TMP-004.
-- <a id="v-l-bd-tmp-001"></a>**V-L-BD-TMP-001** `[lint]` Given `packages/dangular_temporal` and `packages/dangular_temporal_flutter`, when boundary checks and `dart analyze` run, then `dangular_temporal` has no Flutter dependency, neither package imports `fp_di`, `provider`, or cross-package `src/`, core packages remain free of `fp_temporal`, and analysis reports zero issues. Covers: R-US-BD-TMP-001, R-US-BD-TMP-002.
+- <a id="v-l-bd-tmp-001"></a>**V-L-BD-TMP-001** `[lint]` Given `packages/dangular_temporal` and `packages/dangular_temporal_flutter`, when boundary checks and `dart analyze` run, then `dangular_temporal` has no Flutter dependency, neither package imports `fp_di`, `provider`, or cross-package `src/`, core packages remain free of `temporal_prop`, and analysis reports zero issues. Covers: R-US-BD-TMP-001, R-US-BD-TMP-002.

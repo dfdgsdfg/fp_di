@@ -1,6 +1,6 @@
 import 'package:dangular_router/contract.dart';
 import 'package:fp_path/fp_path.dart';
-import 'package:fp_temporal_flutter/fp_temporal_flutter.dart';
+import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
 /// Forwards [AppRouter] route visibility transitions to a widget observer.
 class TemporalRouterVisibilityObserver {

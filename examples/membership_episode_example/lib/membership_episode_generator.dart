@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:fp_temporal/fp_temporal.dart';
 import 'package:membership_episode_example/membership_episode_vm.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Deliberately naive initial generator (Phase 0 of an Ephyra-style hunt):
 /// - `init` always sets `canAccess: true` (starving `purchase` via guard!)

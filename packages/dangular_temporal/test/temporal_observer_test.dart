@@ -1,6 +1,6 @@
 import 'package:dangular_state_machine/view_model.dart';
 import 'package:dangular_temporal/dangular_temporal.dart';
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 final class Machine extends CommandStateMachine<int, String> {

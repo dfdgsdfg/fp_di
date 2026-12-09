@@ -1,7 +1,7 @@
 ---
 type: requirement
 title: "State Machine Temporal Verification — Requirements"
-description: "Requirements for first-class fp_temporal integration in dangular_state_machine enabling spec-bound state machines and view models with built-in state-space exploration and stateful property-based testing."
+description: "Requirements for first-class temporal_prop integration in dangular_state_machine enabling spec-bound state machines and view models with built-in state-space exploration and stateful property-based testing."
 tags: [state-machine, view-model, temporal, verification, pbt, model-checker]
 id_prefix: "SM-TMP"
 ---
@@ -12,7 +12,7 @@ id_prefix: "SM-TMP"
 
 ## Problem Statement
 
-Passive debug `assert` observers (`dangular_temporal`) check temporal invariants only when manual flows happen to run in debug builds. They do not explore reachable state spaces or stress concurrent command interleavings. The primary value of `fp_temporal` comes from exhaustive state-space exploration (`ModelChecker`) and stateful property-based testing (Stateful PBT with `TemporalRefinement` conformance).
+Passive debug `assert` observers (`dangular_temporal`) check temporal invariants only when manual flows happen to run in debug builds. They do not explore reachable state spaces or stress concurrent command interleavings. The primary value of `temporal_prop` comes from exhaustive state-space exploration (`ModelChecker`) and stateful property-based testing (Stateful PBT with `TemporalRefinement` conformance).
 
 Without first-class integration in `dangular_state_machine`, engineers must attach observers externally, invoke five-generic external-channel helpers by hand, and duplicate `PbtAction` lists, `TemporalSpecBridge.lift` wiring, and `TemporalRefinement` harnesses in every test suite. Binding `TemporalSpec` directly to `CommandStateMachine` and `CommandViewModel` turns each machine into a self-contained, verifiable unit while preserving zero release-AOT runtime cost.
 
@@ -26,12 +26,12 @@ Without first-class integration in `dangular_state_machine`, engineers must atta
   - Track B: abstract `TemporalModelBinding` for async or IO-backed machines refined against an explicit `TemporalModel<M>`.
 - Command-aware stateful property exploration (Stateful PBT) that synthesizes `PbtAction` sets from event probes and external channel probes, applies `EventPolicy`-aware adversarial bursts and `AsyncFuzzController` interleaving, supports BFS shortest-prefix seeding, reports vacuity and `PbtActionStats`, and shrinks failing traces with DDMin.
 - Automatic model counterexample replay and step-by-step refinement conformance checks.
-- Package consolidation path: promoting `fp_temporal` into `dangular_state_machine`, retiring pure-Dart `dangular_temporal` once migrated, and allowing `dangular_temporal_flutter` (`TemporalViewModelScope`) to auto-bind spec-bound `ViewModel` instances without duplicating `spec:`.
+- Package consolidation path: promoting `temporal_prop` into `dangular_state_machine`, retiring pure-Dart `dangular_temporal` once migrated, and allowing `dangular_temporal_flutter` (`TemporalViewModelScope`) to auto-bind spec-bound `ViewModel` instances without duplicating `spec:`.
 
 ## Out of Scope
 
 - Release-mode runtime enforcement, event rejection shields, or state rollback guards; runtime `TemporalSpec` evaluation remains strictly `assert`-only.
-- Re-implementing temporal formula ASTs, past-time evaluators, BFS/Tarjan SCC model checking, or DDMin shrinking (owned by `fp_temporal`).
+- Re-implementing temporal formula ASTs, past-time evaluators, BFS/Tarjan SCC model checking, or DDMin shrinking (owned by `temporal_prop`).
 - Adding Flutter, `fp_di`, or `provider` dependencies to `dangular_state_machine`.
 - Automatic static extraction of finite models from arbitrary async IO closures (addressed via Track B abstract model bindings).
 
@@ -100,4 +100,4 @@ Without first-class integration in `dangular_state_machine`, engineers must atta
 - <a id="v-t-sm-tmp-004"></a>**V-T-SM-TMP-004** `[test]` Given an async machine paired with a `TemporalModelBinding`, when `checkModel()`, `replayCounterexample()`, and `checkRefinement()` execute, then `TemporalSpec` lifts onto the abstract model, failing model checks replay into `confirmed` or `diverged` reports, and refinement mismatches shrink via DDMin. Covers: `R-US-SM-TMP-002`, `R-UC-SM-TMP-004`.
 - <a id="v-t-sm-tmp-005"></a>**V-T-SM-TMP-005** `[test]` Given a spec-bound async machine with `EventProbe` and `ExternalEventProbe` declarations under `StateMachinePbtConfig`, when `checkProperties()` or `verifyAll()` runs, then synthesized actions, `AsyncFuzzController` interleavings, `EventPolicy` bursts, mid-flight `dispose()`, BFS prefixes, `requireTriggered` vacuity checks, `PbtActionStats`, and DDMin shrinking detect injected temporal defects and report minimal traces. Covers: `R-US-SM-TMP-003`, `R-UC-SM-TMP-005`.
 - <a id="v-t-sm-tmp-006"></a>**V-T-SM-TMP-006** `[test]` Given a spec-bound `CommandViewModel` hosted inside owned and `.value` `TemporalViewModelScope` widgets without passing `spec:`, when mounted, updated, and unmounted in `testWidgets`, then widget render phases and VM channels unify on one `TemporalMonitor` and `.value` unmount preserves VM-owned monitors. Covers: `R-US-SM-TMP-004`, `R-UC-SM-TMP-006`.
-- <a id="v-l-sm-tmp-001"></a>**V-L-SM-TMP-001** `[lint]` Given `packages/dangular_state_machine/` with `fp_temporal` integrated, when `check_boundaries.dart`, `dart analyze`, and `dart run agents/scripts/test_core.dart` run, then `dangular_state_machine` stays pure Dart (zero Flutter, `fp_di`, or `provider` dependencies), runtime barrels do not re-export `verification.dart` exploration drivers, and analysis reports zero issues. Covers: `R-US-SM-TMP-001`, `R-US-SM-TMP-002`, `R-US-SM-TMP-003`.
+- <a id="v-l-sm-tmp-001"></a>**V-L-SM-TMP-001** `[lint]` Given `packages/dangular_state_machine/` with `temporal_prop` integrated, when `check_boundaries.dart`, `dart analyze`, and `dart run agents/scripts/test_core.dart` run, then `dangular_state_machine` stays pure Dart (zero Flutter, `fp_di`, or `provider` dependencies), runtime barrels do not re-export `verification.dart` exploration drivers, and analysis reports zero issues. Covers: `R-US-SM-TMP-001`, `R-US-SM-TMP-002`, `R-US-SM-TMP-003`.

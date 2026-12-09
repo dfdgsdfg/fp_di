@@ -395,3 +395,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Move `fp_path` concepts into [path.yml](path.yml) with dedicated nodes (`routeable_path`, `pattern_path`, `canonical_path`, `path_segment`, `path_codec`, `path_slot`, `path_parser`) and typed relations, keeping `routeable_path` stable and registering [path.yml](path.yml) in [AGENTS.md](AGENTS.md).
 - Consequences: `fp_path` matches the ontology granularity of `fp_di` and `fp_signal`, while `dangular.yml` owns only `dangular_*` concepts.
 - References: [path.yml](path.yml), [dangular.yml](dangular.yml), [AGENTS.md](AGENTS.md), [typed path spec](../specs/path/core/spec.md).
+
+## [2026-12-09] decision | Rename ontology package nodes fp_temporal and fp_temporal_flutter to temporal_prop and temporal_prop_flutter
+
+- Context: `fp_temporal` and `fp_temporal_flutter` do not depend on `fp_di` or `fp_signal`, and the `prop` suffix better reflects their property-based testing engine and temporal property verification scope.
+- Decision: Rename component nodes `fp_temporal` to `temporal_prop` and `fp_temporal_flutter` to `temporal_prop_flutter` in [workspace.yml](workspace.yml), and update bound package paths, edges, and domain references across [temporal.yml](temporal.yml), [dangular.yml](dangular.yml), [domains.yml](domains.yml), and [AGENTS.md](AGENTS.md).
+- Consequences: Package names and ontology bindings reflect property-based and temporal verification directly without implying coupling to the `fp_*` dependency injection or signal libraries.
+- References: [workspace.yml](workspace.yml), [temporal.yml](temporal.yml), [temporal architecture](../specs/temporal/architecture/spec.md).

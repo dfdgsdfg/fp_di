@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "State Machine Temporal Verification — Spec"
-description: "Design of first-class fp_temporal integration in dangular_state_machine: spec-bound CommandStateMachine and CommandViewModel, ExternalChannelMixin auto-recording, verification.dart dual-track ModelChecker and Stateful PBT engine, and Flutter scope unification."
+description: "Design of first-class temporal_prop integration in dangular_state_machine: spec-bound CommandStateMachine and CommandViewModel, ExternalChannelMixin auto-recording, verification.dart dual-track ModelChecker and Stateful PBT engine, and Flutter scope unification."
 tags: [state-machine, view-model, temporal, verification, pbt, model-checker]
 ---
 
@@ -11,19 +11,19 @@ tags: [state-machine, view-model, temporal, verification, pbt, model-checker]
 
 ## Overview
 
-First-class `fp_temporal` integration promotes temporal specifications and exploration into `dangular_state_machine` while keeping release AOT builds zero-cost. `CommandStateMachine<S, E>`, `CommandViewModel<S, N, E>`, and `ExternalChannelMixin<EE, EN, S, E>` bind a `TemporalSpec` directly, record all 6+2 channels strictly inside `assert(...)`, and expose a pure-Dart `lib/verification.dart` sub-library for dual-track `ModelChecker` exploration, counterexample replay, refinement conformance, and command-aware Stateful PBT.
+First-class `temporal_prop` integration promotes temporal specifications and exploration into `dangular_state_machine` while keeping release AOT builds zero-cost. `CommandStateMachine<S, E>`, `CommandViewModel<S, N, E>`, and `ExternalChannelMixin<EE, EN, S, E>` bind a `TemporalSpec` directly, record all 6+2 channels strictly inside `assert(...)`, and expose a pure-Dart `lib/verification.dart` sub-library for dual-track `ModelChecker` exploration, counterexample replay, refinement conformance, and command-aware Stateful PBT.
 
 This design fulfills [the state machine temporal verification requirements](requirements.md), records durable choices in [the decision log](log.md), and builds on [the state machine core spec](../core/spec.md), [the view model spec](../view_model/spec.md), and [the spec-to-model bridge spec](../../temporal/bridge/spec.md).
 
 ## Context & Boundaries
 
-C4 component view within a **Dart or Flutter application isolate**. Pure-Dart `dangular_state_machine` depends only on `fp_signal` and `fp_temporal`, separating runtime barrels (`dangular_state_machine.dart`, `view_model.dart`) from the verification engine (`verification.dart`).
+C4 component view within a **Dart or Flutter application isolate**. Pure-Dart `dangular_state_machine` depends only on `fp_signal` and `temporal_prop`, separating runtime barrels (`dangular_state_machine.dart`, `view_model.dart`) from the verification engine (`verification.dart`).
 
 ```mermaid
 flowchart LR
   fpsig["fp_signal (Pure Dart)"]
-  fptmp["fp_temporal (Pure Dart)"]
-  fptmpf["fp_temporal_flutter (Flutter)"]
+  fptmp["temporal_prop (Pure Dart)"]
+  fptmpf["temporal_prop_flutter (Flutter)"]
   subgraph smPkg["dangular_state_machine (Pure Dart)"]
     smRuntime["Runtime Engine: CommandStateMachine, CommandViewModel, ExternalChannelMixin"]
     smVerify["lib/verification.dart: StateMachineVerifier, Probes, Track A and B Runners"]
@@ -48,10 +48,10 @@ flowchart LR
 ### Dependency Boundary Transition
 
 This spec defines the target architecture when implementation lands:
-- `packages/dangular_state_machine/pubspec.yaml` declares runtime dependencies solely on `fp_signal` and `fp_temporal` (still zero Flutter, `fp_di`, or `provider` dependencies).
+- `packages/dangular_state_machine/pubspec.yaml` declares runtime dependencies solely on `fp_signal` and `temporal_prop` (still zero Flutter, `fp_di`, or `provider` dependencies).
 - Pure-Dart `dangular_temporal` retires once `CommandStateMachine`, `CommandViewModel`, and `ExternalChannelMixin` internalize its observer and external-channel bridges.
-- `dangular_temporal_flutter` depends on `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `fp_path`, `fp_temporal`, `fp_temporal_flutter`, and `flutter`.
-- When code changes land, `agents/scripts/check_boundaries.dart`, [state machine core spec](../core/spec.md), [enterprise stack architecture](../../dangular/architecture/spec.md), and [fp_temporal binding spec](../../dangular/temporal_binding/spec.md) update atomically to match this contract.
+- `dangular_temporal_flutter` depends on `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `fp_path`, `temporal_prop`, `temporal_prop_flutter`, and `flutter`.
+- When code changes land, `agents/scripts/check_boundaries.dart`, [state machine core spec](../core/spec.md), [enterprise stack architecture](../../dangular/architecture/spec.md), and [temporal_prop binding spec](../../dangular/temporal_binding/spec.md) update atomically to match this contract.
 
 ## Constraints & Solution Strategy
 
@@ -100,7 +100,7 @@ This spec defines the target architecture when implementation lands:
 
 ### 2. Pure-Dart Verification Sub-Library (`lib/verification.dart` & `lib/src/verification/`)
 
-`package:dangular_state_machine/verification.dart` exports the exploration drivers built directly over `fp_temporal/fp_temporal.dart`:
+`package:dangular_state_machine/verification.dart` exports the exploration drivers built directly over `temporal_prop/temporal_prop.dart`:
 
 - **`EventProbe<VM, E>` & `ExternalEventProbe<VM, ExtE>`**:
   - `EventProbe.finite({required String name, required List<E> values, bool Function(VM vm)? guard, int weight = 1, bool useCompletable = true})` — finite deterministic sample list usable by both Track A (`ModelChecker`) and Track B / PBT.
@@ -202,7 +202,7 @@ sequenceDiagram
 
 ## Trade-offs & Risks
 
-### Approach: First-class `fp_temporal` dependency in `dangular_state_machine` with isolated `verification.dart`
+### Approach: First-class `temporal_prop` dependency in `dangular_state_machine` with isolated `verification.dart`
 
 **Pros**
 - Eliminates duplicate `dangular_temporal` observer wiring and five-generic external-channel helpers.
@@ -210,11 +210,11 @@ sequenceDiagram
 - Keeps production runtime bundles lightweight and zero-cost by isolating `ModelChecker` / `TemporalGenerator` orchestration inside `lib/verification.dart` and gating runtime oracle recording inside `assert(...)`.
 
 **Cons**
-- Adds `fp_temporal` to `dangular_state_machine` runtime dependencies (pure Dart only).
+- Adds `temporal_prop` to `dangular_state_machine` runtime dependencies (pure Dart only).
 - Requires updating `ExternalChannelMixin` subclasses to implement `handleExternalEvent` instead of overriding `onExternalEvent` directly.
 
 **Considered alternatives**
-- Keeping `fp_temporal` strictly in optional `dangular_temporal` — rejected: prevents first-class `TemporalSpec` inheritance on `CommandStateMachine`/`CommandViewModel`, requires manual external-channel helpers, and forces every test suite to manually assemble `TemporalSpecBridge`, `TemporalRefinement`, and `TemporalGenerator`.
+- Keeping `temporal_prop` strictly in optional `dangular_temporal` — rejected: prevents first-class `TemporalSpec` inheritance on `CommandStateMachine`/`CommandViewModel`, requires manual external-channel helpers, and forces every test suite to manually assemble `TemporalSpecBridge`, `TemporalRefinement`, and `TemporalGenerator`.
 
 ### Scope Boundary of Track A Direct Finite Lift
 
@@ -279,11 +279,11 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** `TemporalViewModelScope` accepts omitted `spec:` for spec-bound VMs, shares one `TemporalMonitor` across widget render phases and VM channels, and `.value` unmount preserves VM-owned monitors.
 - **Evidence:** missing — pending implementation.
 
-#### <a id="v-l-sm-tmp-001"></a>V-L-SM-TMP-001 — `[lint]` Pure-Dart `fp_signal` + `fp_temporal` dependency boundary and barrel isolation
+#### <a id="v-l-sm-tmp-001"></a>V-L-SM-TMP-001 — `[lint]` Pure-Dart `fp_signal` + `temporal_prop` dependency boundary and barrel isolation
 
 - **Layer:** static-analysis
 - **Target:** `packages/dangular_state_machine/`
 - **Files:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/pubspec.yaml`
 - **Fakes / Fixtures:** none
-- **Pass:** `dart run agents/scripts/check_boundaries.dart`, `dart analyze`, and `dart run agents/scripts/test_core.dart` exit 0 with only `fp_signal` and `fp_temporal` in `dangular_state_machine` dependencies and no `verification.dart` exports leaked through runtime barrels.
+- **Pass:** `dart run agents/scripts/check_boundaries.dart`, `dart analyze`, and `dart run agents/scripts/test_core.dart` exit 0 with only `fp_signal` and `temporal_prop` in `dangular_state_machine` dependencies and no `verification.dart` exports leaked through runtime barrels.
 - **Evidence:** missing — pending implementation.

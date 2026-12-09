@@ -11,9 +11,9 @@ tags: [architecture, dart, flutter, zero-cost]
 
 ## Overview
 
-`fp_temporal` separates a zero-dependency pure Dart verification core
-(`packages/fp_temporal`) from a thin Flutter lifecycle adapter
-(`packages/fp_temporal_flutter`). Following the value-oriented architecture
+`temporal_prop` separates a zero-dependency pure Dart verification core
+(`packages/temporal_prop`) from a thin Flutter lifecycle adapter
+(`packages/temporal_prop_flutter`). Following the value-oriented architecture
 of `fp_di`, temporal contracts are immutable `TemporalSpec` values composed
 algebraically in plain Dart without `build_runner`, attached strictly inside
 `assert(...)` via an `Expando` so release AOT builds eliminate every byte of
@@ -25,13 +25,13 @@ The workspace consists of two publishable packages and one pilot example in a
 Dart Pub Workspace (`pubspec.yaml`, Dart >= 3.10.0, Flutter 3.47.9 via
 `.mise.toml`).
 
-- `packages/fp_temporal` **MUST NOT** depend on Flutter or external runtime
-  packages. Its public entry points are `package:fp_temporal/fp_temporal.dart`
+- `packages/temporal_prop` **MUST NOT** depend on Flutter or external runtime
+  packages. Its public entry points are `package:temporal_prop/temporal_prop.dart`
   (plus granular barrels `formula.dart`, `trace.dart`, `runtime.dart`,
   `pbt.dart`, `model_checker.dart`, `stdlib.dart`, `bridge.dart`) and
-  `package:fp_temporal/tooling.dart`.
-- `packages/fp_temporal_flutter` **MUST** import only public entry points of
-  `fp_temporal`, Flutter SDK libraries, and `package:matcher`.
+  `package:temporal_prop/tooling.dart`.
+- `packages/temporal_prop_flutter` **MUST** import only public entry points of
+  `temporal_prop`, Flutter SDK libraries, and `package:matcher`.
 - `examples/membership_episode_example` demonstrates shared-spec algebraic
   composition (`busyLifecycleSpec + mediaMediationSpec + episodeScreenSpec`),
   stateful PBT shrinking, and composed model checking against a realistic
@@ -49,13 +49,13 @@ flowchart LR
         WT["Flutter Widget Tree / widget_test"]
     end
 
-    subgraph FlutterPkg["packages/fp_temporal_flutter"]
+    subgraph FlutterPkg["packages/temporal_prop_flutter"]
         WO["TemporalWidgetObserver & TemporalWidgetScope"]
         AZ["TemporalAsyncZone"]
         TM["TemporalViolation Matchers"]
     end
 
-    subgraph CorePkg["packages/fp_temporal (zero runtime deps)"]
+    subgraph CorePkg["packages/temporal_prop (zero runtime deps)"]
         FS["Formula AST & Algebraic TemporalSpec"]
         RM["TemporalRegistry (Expando) & TemporalMonitor"]
         PBT["Stateful PBT & AsyncFuzzController"]
@@ -82,17 +82,17 @@ flowchart LR
 ### Core Entry Points
 
 - Algebraic specs and formula AST:
-  [`packages/fp_temporal/lib/src/formula/temporal_spec.dart`](../../../packages/fp_temporal/lib/src/formula/temporal_spec.dart),
-  [`packages/fp_temporal/lib/src/formula/temporal_expr.dart`](../../../packages/fp_temporal/lib/src/formula/temporal_expr.dart),
-  [`packages/fp_temporal/lib/src/formula/temporal_property.dart`](../../../packages/fp_temporal/lib/src/formula/temporal_property.dart)
+  [`packages/temporal_prop/lib/src/formula/temporal_spec.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_spec.dart),
+  [`packages/temporal_prop/lib/src/formula/temporal_expr.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_expr.dart),
+  [`packages/temporal_prop/lib/src/formula/temporal_property.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_property.dart)
 - Zero-cost attachment:
-  [`packages/fp_temporal/lib/src/runtime/temporal_registry.dart`](../../../packages/fp_temporal/lib/src/runtime/temporal_registry.dart)
+  [`packages/temporal_prop/lib/src/runtime/temporal_registry.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_registry.dart)
 - Non-executing tooling:
-  [`packages/fp_temporal/lib/src/tooling/spec_inspector.dart`](../../../packages/fp_temporal/lib/src/tooling/spec_inspector.dart)
+  [`packages/temporal_prop/lib/src/tooling/spec_inspector.dart`](../../../packages/temporal_prop/lib/src/tooling/spec_inspector.dart)
 - Flutter lifecycle adapter:
-  [`packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart),
-  [`packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart`](../../../packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart),
-  [`packages/fp_temporal_flutter/lib/src/temporal_test_matchers.dart`](../../../packages/fp_temporal_flutter/lib/src/temporal_test_matchers.dart)
+  [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart),
+  [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart),
+  [`packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart)
 
 ## Runtime Behavior
 
@@ -164,8 +164,8 @@ sequenceDiagram
 ### <a id="v-t-ar-tp-001"></a>V-T-AR-TP-001 — `[test]` Core suite executes on Dart VM without Flutter
 
 - **Layer:** unit
-- **Target:** `packages/fp_temporal` full test suite
-- **Files:** [`agents/scripts/test_core.dart`](../../../agents/scripts/test_core.dart), `packages/fp_temporal/test/`
+- **Target:** `packages/temporal_prop` full test suite
+- **Files:** [`agents/scripts/test_core.dart`](../../../agents/scripts/test_core.dart), `packages/temporal_prop/test/`
 - **Fixtures:** none (pure Dart VM runner using `.dart_tool/package_config.json`)
 - **Pass:** `dart run agents/scripts/test_core.dart` exits 0 with all core tests passing.
 - **Evidence:** present
@@ -173,17 +173,17 @@ sequenceDiagram
 ### <a id="v-l-ar-tp-001"></a>V-L-AR-TP-001 — `[lint]` Zero runtime dependencies and acyclic imports
 
 - **Layer:** static-analysis
-- **Target:** `packages/fp_temporal/pubspec.yaml`, `packages/fp_temporal/lib/`, `packages/fp_temporal_flutter/lib/`
-- **Files:** [`packages/fp_temporal/pubspec.yaml`](../../../packages/fp_temporal/pubspec.yaml), [`packages/fp_temporal_flutter/pubspec.yaml`](../../../packages/fp_temporal_flutter/pubspec.yaml)
+- **Target:** `packages/temporal_prop/pubspec.yaml`, `packages/temporal_prop/lib/`, `packages/temporal_prop_flutter/lib/`
+- **Files:** [`packages/temporal_prop/pubspec.yaml`](../../../packages/temporal_prop/pubspec.yaml), [`packages/temporal_prop_flutter/pubspec.yaml`](../../../packages/temporal_prop_flutter/pubspec.yaml)
 - **Fixtures:** workspace analyzer config [`analysis_options.yaml`](../../../analysis_options.yaml)
-- **Pass:** `dart analyze` reports 0 issues; `packages/fp_temporal/pubspec.yaml` contains no `dependencies:` block; no core file imports `package:flutter`; `fp_temporal_flutter` imports only `package:fp_temporal/fp_temporal.dart`.
+- **Pass:** `dart analyze` reports 0 issues; `packages/temporal_prop/pubspec.yaml` contains no `dependencies:` block; no core file imports `package:flutter`; `temporal_prop_flutter` imports only `package:temporal_prop/temporal_prop.dart`.
 - **Evidence:** present
 
 ### <a id="v-t-ar-tp-002"></a>V-T-AR-TP-002 — `[test]` Algebraic laws of `TemporalSpec`
 
 - **Layer:** unit
 - **Target:** `TemporalSpec` (`+`, `empty`, `without`, `overriddenBy`)
-- **Files:** [`packages/fp_temporal/test/temporal_spec_laws_and_tooling_test.dart`](../../../packages/fp_temporal/test/temporal_spec_laws_and_tooling_test.dart)
+- **Files:** [`packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart`](../../../packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart)
 - **Fixtures:** pure `TemporalSpec<int, String, String, void, void>` values
 - **Pass:** Identity, associativity, duplicate-name rejection, order-preserving `without`, and in-place `overriddenBy` with unknown-name rejection all pass.
 - **Evidence:** present
@@ -192,8 +192,8 @@ sequenceDiagram
 
 - **Layer:** integration (AOT compilation)
 - **Target:** `TemporalHostMixin`, `TemporalRegistry`, `TemporalSpec` under `dart compile exe`
-- **Files:** [`packages/fp_temporal/test/release_zero_cost_test.dart`](../../../packages/fp_temporal/test/release_zero_cost_test.dart)
-- **Fixtures:** temporary Dart entrypoint with sentinel string `__FP_TEMPORAL_ZERO_COST_SENTINEL_918273__`
+- **Files:** [`packages/temporal_prop/test/release_zero_cost_test.dart`](../../../packages/temporal_prop/test/release_zero_cost_test.dart)
+- **Fixtures:** temporary Dart entrypoint with sentinel string `__TEMPORAL_PROP_ZERO_COST_SENTINEL_918273__`
 - **Pass:** `dart compile exe` succeeds, executing the binary prints `RELEASE_OK` with exit code 0 despite calling `emitInvalid()`, and the compiled binary bytes do not contain the sentinel string.
 - **Evidence:** present
 
@@ -201,16 +201,16 @@ sequenceDiagram
 
 - **Layer:** widget
 - **Target:** `TemporalWidgetScope`, `TemporalWidgetObserver`, `TemporalAsyncZone`, `containsTemporalViolation`
-- **Files:** [`packages/fp_temporal_flutter/test/temporal_flutter_widget_test.dart`](../../../packages/fp_temporal_flutter/test/temporal_flutter_widget_test.dart)
+- **Files:** [`packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart`](../../../packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart)
 - **Fixtures:** `_CounterWidgetVM` inside `testWidgets`
-- **Pass:** `flutter test packages/fp_temporal_flutter/test` passes all widget and async-zone scenarios (clean lifecycle, sync notification during `build`, `FakeAsync` 6s timeout, strong liveness on unmount, leaked periodic `Timer` on dispose, periodic self-cancellation, microtask publication, overlapping/nested zone aggregation, internal monitor timer isolation, and exception safety).
+- **Pass:** `flutter test packages/temporal_prop_flutter/test` passes all widget and async-zone scenarios (clean lifecycle, sync notification during `build`, `FakeAsync` 6s timeout, strong liveness on unmount, leaked periodic `Timer` on dispose, periodic self-cancellation, microtask publication, overlapping/nested zone aggregation, internal monitor timer isolation, and exception safety).
 - **Evidence:** present
 
 ### <a id="v-t-ar-tp-005"></a>V-T-AR-TP-005 — `[test]` Non-executing JSON and Mermaid tooling export
 
 - **Layer:** unit
 - **Target:** `temporalSpecToJson`, `temporalSpecToMermaid`, `temporalModelToMermaid`
-- **Files:** [`packages/fp_temporal/test/temporal_spec_laws_and_tooling_test.dart`](../../../packages/fp_temporal/test/temporal_spec_laws_and_tooling_test.dart)
+- **Files:** [`packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart`](../../../packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart)
 - **Fixtures:** pure `TemporalSpec` and `SimpleToggle` `TemporalModel`
 - **Pass:** Decoded JSON preserves `label` and `propertyCount`; Mermaid exports contain `flowchart TD` and `stateDiagram-v2` with expected nodes and edges.
 - **Evidence:** present

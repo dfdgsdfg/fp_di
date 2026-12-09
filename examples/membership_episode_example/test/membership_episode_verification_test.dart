@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fp_temporal/fp_temporal.dart';
 import 'package:membership_episode_example/membership_episode_composed_model.dart';
 import 'package:membership_episode_example/membership_episode_generator.dart';
 import 'package:membership_episode_example/membership_episode_vm.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 List<PbtAction<MembershipEpisodeVM>> _buildPbtActions() => [

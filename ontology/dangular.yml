@@ -2,7 +2,7 @@ version: 1
 description: >-
   Domain concepts of contract-first state machines and view models (dangular_state_machine over fp_signal,
   Flutter dangular_view_model over fp_listenable), queued routing and overlay orchestration (dangular_router,
-  dangular_overlay), and optional fp_di and fp_temporal bindings.
+  dangular_overlay), and optional fp_di and temporal_prop bindings.
 nodes:
   state_machine:
     kind: concept
@@ -157,7 +157,7 @@ nodes:
     definition: >-
       Optional integration packages (`dangular_fp_di`, `dangular_fp_di_flutter`, `dangular_temporal`,
       `dangular_temporal_flutter`) connecting dangular machines, view models, and routers with `fp_di` and
-      `fp_temporal`.
+      `temporal_prop`.
     domain: dangular
     bindings:
       - type: spec

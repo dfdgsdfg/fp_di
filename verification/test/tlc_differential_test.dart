@@ -14,7 +14,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 import '../evidence.dart';

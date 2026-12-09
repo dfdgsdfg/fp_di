@@ -1,4 +1,4 @@
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Records an external event on [host]'s temporal monitor in debug builds.
 @pragma('vm:prefer-inline')

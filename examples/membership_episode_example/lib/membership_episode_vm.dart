@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Access policy required to play a media episode.
 enum MediaAccessPolicy {

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/contract.dart';
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Assert-only [StateMachineObserver] that monitors [TemporalSpec] properties.
 class TemporalStateMachineObserver<S, E, ExtE, ExtN>

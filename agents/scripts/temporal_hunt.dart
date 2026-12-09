@@ -12,7 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fp_temporal/pbt.dart';
+import 'package:temporal_prop/pbt.dart';
 
 Future<void> main(List<String> args) async {
   if (args.isEmpty || args.first == '-h' || args.first == '--help') {

@@ -50,7 +50,7 @@ preserve core suite isolation.
 ## Out of Scope
 
 - Adding `fp_di` dependencies to any of the five core `dangular` packages.
-- Adding `fp_temporal` or `provider` dependencies to `dangular_fp_di` or
+- Adding `temporal_prop` or `provider` dependencies to `dangular_fp_di` or
   `dangular_fp_di_flutter`.
 - Re-implementing `fp_di` scheduling, reconciliation, or `ScopeProvider`
   internals (owned by the sibling `fp_di` repository).
@@ -110,4 +110,4 @@ preserve core suite isolation.
 - <a id="v-t-bd-fpdi-003"></a>**V-T-BD-FPDI-003** `[test]` Given `ScopeKeyStateSource<T>` observing an `fp_di.Scope`, when a key activates, reactivates with a new value, withdraws, or the scope disposes, then subscribers receive exact transitions without throwing `DisposedScopeError` and listener cleanup works on `close()`. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-003.
 - <a id="v-t-bd-fpdi-004"></a>**V-T-BD-FPDI-004** `[test]` Given `DiViewModelScope` and `DiViewModelScope.childScope` in `testWidgets`, when an ancestor `fp_di` node activates, rebinds, or unmounts and when a child scope initializes, fails, or unmounts mid-flight, then `vmOf` + `fp_listenable` builders rebuild accurately, ancestor-owned VMs are never disposed by `ViewModelScope`, and child scopes dispose cleanly on unmount. Covers: R-US-BD-FPDI-002, R-UC-BD-FPDI-004.
 - <a id="v-t-bd-fpdi-005"></a>**V-T-BD-FPDI-005** `[test]` Given `FpDiSessionRouterController` wired to `ScopeProvider.listenable` and `RouterStateMachine`, when opening and closing a session scope, then `SessionRouterProxy` detaches and `scopeListenable.value` switches back to the app scope strictly before `sessionScope.dispose()` executes, preventing `DisposedScopeError` and post-logout route mutations. Covers: R-US-BD-FPDI-003, R-UC-BD-FPDI-005.
-- <a id="v-l-bd-fpdi-001"></a>**V-L-BD-FPDI-001** `[lint]` Given `packages/dangular_fp_di` and `packages/dangular_fp_di_flutter`, when boundary checks and `dart analyze` run, then `dangular_fp_di` has no Flutter dependency, neither package imports `provider`, `fp_temporal`, or cross-package `src/`, core packages remain free of `fp_di`, and analysis reports zero issues. Covers: R-US-BD-FPDI-001, R-US-BD-FPDI-002, R-US-BD-FPDI-003.
+- <a id="v-l-bd-fpdi-001"></a>**V-L-BD-FPDI-001** `[lint]` Given `packages/dangular_fp_di` and `packages/dangular_fp_di_flutter`, when boundary checks and `dart analyze` run, then `dangular_fp_di` has no Flutter dependency, neither package imports `provider`, `temporal_prop`, or cross-package `src/`, core packages remain free of `fp_di`, and analysis reports zero issues. Covers: R-US-BD-FPDI-001, R-US-BD-FPDI-002, R-US-BD-FPDI-003.

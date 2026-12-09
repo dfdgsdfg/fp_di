@@ -1,5 +1,5 @@
 import 'package:dangular_state_machine/view_model_contract.dart';
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Converts [TransitionStatus] values to [TemporalTransitionStatus].
 extension TemporalTransitionStatusMapper on TransitionStatus {

@@ -1,4 +1,4 @@
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Abstract state of the `MembershipEpisode` VM module for compositional
 /// explicit-state model checking alongside `FlutterWidgetModel`,

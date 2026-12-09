@@ -23,7 +23,7 @@ remain in the signal core and listenable topics.
 
 - Package boundary and dependency direction among `fp_signal`, `fp_listenable`,
   the Dart SDK, and the Flutter SDK.
-- Independence from `fp_di`, `fp_di_flutter`, and `fp_temporal`.
+- Independence from `fp_di`, `fp_di_flutter`, and `temporal_prop`.
 - Structural signature alignment between `Signal<T>` and `ValueListenable<T>`,
   plus `base class` inheritance points for zero-duplication adapter reuse.
 - Shared workspace API boundaries: algebraic chaining versus named-argument
@@ -62,9 +62,9 @@ remain in the signal core and listenable topics.
   - Preconditions: workspace checkout
   - Main flow: `packages/fp_signal/` **MUST** depend only on the Dart SDK and
     **MUST NOT** import or depend on Flutter, `fp_di`, `fp_di_flutter`,
-    `fp_listenable`, or `fp_temporal`. `packages/fp_listenable/` **MUST** depend
+    `fp_listenable`, or `temporal_prop`. `packages/fp_listenable/` **MUST** depend
     only on `fp_signal` and the Flutter SDK, and **MUST NOT** depend on `fp_di`,
-    `fp_di_flutter`, or `fp_temporal`.
+    `fp_di_flutter`, or `temporal_prop`.
   - Alternative flows: a host application **MAY** compose `fp_signal`,
     `fp_listenable`, and `fp_di` packages together at the composition root.
   - Postcondition: package dependencies stay acyclic and platform-clean.

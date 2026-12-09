@@ -18,7 +18,7 @@ remain separate artifacts. Developers must restate identical temporal properties
 twice, and no automated mechanism checks whether a concrete ViewModel conforms
 to its abstract `TemporalModel` or reproduces model-checker counterexamples.
 
-This topic specifies a zero-dependency bridge inside `packages/fp_temporal`
+This topic specifies a zero-dependency bridge inside `packages/temporal_prop`
 that shares properties from `TemporalSpec` into `TemporalModel`, verifies
 refinement conformance and recorded traces, replays model counterexamples onto
 concrete ViewModels, and derives model-guided PBT generators with BFS-prefix
@@ -44,7 +44,7 @@ seeding.
   `notReproduced`).
 - Model-guided `TemporalGenerator<VM>` derivation and BFS-prefix seeding for
   reaching guarded deep states before randomized async fuzzing.
-- Pilot integration tests in `packages/fp_temporal/test/` and
+- Pilot integration tests in `packages/temporal_prop/test/` and
   `examples/membership_episode_example/test/`.
 
 ## Out of Scope

@@ -18,4 +18,4 @@ domains:
     priority overlay scheduling.
   dangular: >-
     Enterprise integrated stack architecture and optional binding layers connecting dangular packages with
-    fp_di and fp_temporal.
+    fp_di and temporal_prop.

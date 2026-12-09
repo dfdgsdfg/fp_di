@@ -26,3 +26,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Storing a `TemporalMonitor?` field directly on ViewModel instances retains instance memory and type metadata in release builds even when assertions are disabled.
 - Decision: Attach monitors exclusively through `TemporalRegistry`'s `static final Expando` referenced only inside `assert(...)` blocks, and verify complete removal with an automated `dart compile exe` binary-byte test.
 - Consequences: Release AOT builds contain zero monitor objects, zero extra VM fields, and zero spec string literals, at the cost of one `Expando` lookup per monitored transition in debug and test builds.
+
+## [2026-12-09] decision | Rename fp_temporal and fp_temporal_flutter to temporal_prop and temporal_prop_flutter
+
+- Context: `fp_temporal` and `fp_temporal_flutter` combine temporal logic monitoring, explicit-state model checking, and stateful property-based testing without depending on `fp_di` or `fp_signal`, while the `fp_` prefix implied functional-programming library coupling and `temporal` alone sounded like a date-time API.
+- Decision: Rename `fp_temporal` to `temporal_prop` and `fp_temporal_flutter` to `temporal_prop_flutter` across package directories, entry libraries, workspace manifests, CI, TLA+ bindings, ontology nodes, and active specifications.
+- Consequences: Package names communicate property-based testing and temporal property verification directly and remove `fp_` coupling, while historical `log.md` entries keep their original names as immutable records.

@@ -10,7 +10,7 @@
 (* allowDispose is false.                                                  *)
 (*                                                                         *)
 (* Code correspondence (abstraction map, not a refinement proof), in       *)
-(* packages/fp_temporal/lib/src/runtime/temporal_monitor.dart:           *)
+(* packages/temporal_prop/lib/src/runtime/temporal_monitor.dart:           *)
 (*   Record        _recordStep -> _LeadsToCompiled.evaluate or            *)
 (*                 _EventuallyCompiled.evaluate for one snapshot           *)
 (*   Open          _LivenessCompiled.openObligation (timer?.cancel, then   *)

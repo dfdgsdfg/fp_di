@@ -58,10 +58,10 @@ jobs:
         run: flutter test packages/fp_listenable/test
 
       - name: Temporal core tests
-        run: dart run agents/scripts/test_core.dart packages/fp_temporal/test
+        run: dart run agents/scripts/test_core.dart packages/temporal_prop/test
 
       - name: Temporal Flutter tests
-        run: flutter test packages/fp_temporal_flutter/test
+        run: flutter test packages/temporal_prop_flutter/test
 
       - name: Temporal example tests
         run: dart run agents/scripts/test_core.dart examples/membership_episode_example/test

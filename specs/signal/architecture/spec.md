@@ -14,7 +14,7 @@ tags: [architecture, signal, listenable, dart, flutter]
 The signal domain comprises two packages: `fp_signal` (pure Dart synchronous
 time-axis composition) and `fp_listenable` (Flutter `ValueListenable<T>` and
 widget adapter). Both packages share one rank-ordered push-pull engine owned by
-`fp_signal`, stay independent of `fp_di` and `fp_temporal`, and mirror the
+`fp_signal`, stay independent of `fp_di` and `temporal_prop`, and mirror the
 algebraic conventions of [DI architecture](../../di/architecture/spec.md).
 
 ## Why Two Packages

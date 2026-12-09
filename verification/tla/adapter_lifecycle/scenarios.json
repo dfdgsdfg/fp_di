@@ -1,8 +1,8 @@
 {
   "module": "AdapterLifecycle.tla",
   "source": [
-    "packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart",
-    "packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart"
+    "packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart",
+    "packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart"
   ],
   "scenarios": [
     {

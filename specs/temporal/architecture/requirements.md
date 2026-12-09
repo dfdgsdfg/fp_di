@@ -18,20 +18,20 @@ formal tools separate specification languages from production code, while
 code-generation frameworks add `build_runner` latency, generated files, and
 analyzer dependency conflicts across large monorepos.
 
-`fp_temporal` provides a single `build_runner`-free Dart architecture where
+`temporal_prop` provides a single `build_runner`-free Dart architecture where
 temporal specifications are immutable values that run inside `assert` during
 debug and test execution and disappear completely from release AOT builds.
 
 ## Scope
 
-- Package boundary between the zero-dependency Dart core (`fp_temporal`) and
-  the Flutter adapter (`fp_temporal_flutter`).
+- Package boundary between the zero-dependency Dart core (`temporal_prop`) and
+  the Flutter adapter (`temporal_prop_flutter`).
 - First-class algebraic `TemporalSpec` composition (`+`, `TemporalSpec.all`,
   `without`, `overriddenBy`, `where`) without `build_runner` or generated files.
 - Release AOT zero-cost isolation via `assert` and `Expando`.
 - Flutter widget rendering, `AppLifecycleState`, route visibility, and
   `FakeAsync`-compatible Zone async observation.
-- Read-only specification and model inspection via `package:fp_temporal/tooling.dart`.
+- Read-only specification and model inspection via `package:temporal_prop/tooling.dart`.
 
 ## Out of Scope
 
@@ -54,9 +54,9 @@ debug and test execution and disappear completely from release AOT builds.
 
 - <a id="r-uc-ar-tp-001"></a>**R-UC-AR-TP-001** — Enforce acyclic zero-dependency package boundary
   - Actor: host application or Flutter adapter
-  - Trigger: importing `fp_temporal` or `fp_temporal_flutter`
+  - Trigger: importing `temporal_prop` or `temporal_prop_flutter`
   - Preconditions: Dart SDK >= 3.10.0 workspace
-  - Main flow: `packages/fp_temporal` **MUST** declare zero runtime dependencies and **MUST NOT** import Flutter or `fp_temporal_flutter`. `packages/fp_temporal_flutter` **MUST** depend only on the public entry points of `fp_temporal`, Flutter, and `matcher`.
+  - Main flow: `packages/temporal_prop` **MUST** declare zero runtime dependencies and **MUST NOT** import Flutter or `temporal_prop_flutter`. `packages/temporal_prop_flutter` **MUST** depend only on the public entry points of `temporal_prop`, Flutter, and `matcher`.
   - Alternative flows: Development and test packages **MAY** appear under `dev_dependencies`.
   - Postcondition: Core tests execute directly on the Dart VM without the Flutter test engine.
 
@@ -86,7 +86,7 @@ debug and test execution and disappear completely from release AOT builds.
 
 - <a id="r-uc-ar-tp-005"></a>**R-UC-AR-TP-005** — Inspect specifications and models without runtime execution
   - Actor: developer or CI script
-  - Trigger: calling `temporalSpecToJson`, `temporalSpecToMermaid`, or `temporalModelToMermaid` from `package:fp_temporal/tooling.dart`
+  - Trigger: calling `temporalSpecToJson`, `temporalSpecToMermaid`, or `temporalModelToMermaid` from `package:temporal_prop/tooling.dart`
   - Preconditions: Constructed `TemporalSpec` or `TemporalModel` value
   - Main flow: Tooling functions **MUST** produce valid JSON or Mermaid diagrams without instantiating a ViewModel or Flutter binding.
   - Alternative flows: `temporalModelToMermaid` bounds exploration by `maxStates` to terminate on large graphs.
@@ -94,10 +94,10 @@ debug and test execution and disappear completely from release AOT builds.
 
 ## Verification
 
-- <a id="v-t-ar-tp-001"></a>**V-T-AR-TP-001** `[test]` Given `packages/fp_temporal`, when core tests run on the Dart VM via `agents/scripts/test_core.dart`, then all core tests pass without the Flutter engine. Covers: R-US-AR-TP-001, R-UC-AR-TP-001.
-- <a id="v-l-ar-tp-001"></a>**V-L-AR-TP-001** `[lint]` Given workspace manifests and source files, when `dart analyze` and manifest inspection run, then `packages/fp_temporal/pubspec.yaml` declares zero runtime dependencies, core code has no Flutter imports, and `fp_temporal_flutter` imports no `fp_temporal/lib/src` path. Covers: R-US-AR-TP-001, R-UC-AR-TP-001.
+- <a id="v-t-ar-tp-001"></a>**V-T-AR-TP-001** `[test]` Given `packages/temporal_prop`, when core tests run on the Dart VM via `agents/scripts/test_core.dart`, then all core tests pass without the Flutter engine. Covers: R-US-AR-TP-001, R-UC-AR-TP-001.
+- <a id="v-l-ar-tp-001"></a>**V-L-AR-TP-001** `[lint]` Given workspace manifests and source files, when `dart analyze` and manifest inspection run, then `packages/temporal_prop/pubspec.yaml` declares zero runtime dependencies, core code has no Flutter imports, and `temporal_prop_flutter` imports no `temporal_prop/lib/src` path. Covers: R-US-AR-TP-001, R-UC-AR-TP-001.
 - <a id="v-t-ar-tp-002"></a>**V-T-AR-TP-002** `[test]` Given algebraic `TemporalSpec` values, when combined with `+`, `without`, and `overriddenBy`, then identity, associativity, duplicate rejection, order preservation, and unknown-override rejection hold. Covers: R-US-AR-TP-002, R-UC-AR-TP-002.
 - <a id="v-t-ar-tp-003"></a>**V-T-AR-TP-003** `[test]` Given a Dart entrypoint mixing in `TemporalHostMixin` with a unique sentinel property name, when compiled with `dart compile exe` and executed with an invariant violation, then the binary exits 0 and its raw bytes do not contain the sentinel string. Covers: R-US-AR-TP-003, R-UC-AR-TP-003.
 - <a id="v-t-ar-tp-004"></a>**V-T-AR-TP-004** `[test]` Given `TemporalWidgetScope` and `TemporalAsyncZone` inside `testWidgets`, when a VM emits synchronously during `build`, exceeds `within: Duration` under `tester.pump`, unmounts under strong liveness, or leaks a periodic `Timer` at dispose, then each violation is captured deterministically. Covers: R-US-AR-TP-004, R-UC-AR-TP-004.
-- <a id="v-t-ar-tp-005"></a>**V-T-AR-TP-005** `[test]` Given a `TemporalSpec` and a `TemporalModel`, when exported through `package:fp_temporal/tooling.dart`, then valid JSON and Mermaid (`flowchart TD` and `stateDiagram-v2`) outputs are produced without instantiating a ViewModel. Covers: R-US-AR-TP-005, R-UC-AR-TP-005.
+- <a id="v-t-ar-tp-005"></a>**V-T-AR-TP-005** `[test]` Given a `TemporalSpec` and a `TemporalModel`, when exported through `package:temporal_prop/tooling.dart`, then valid JSON and Mermaid (`flowchart TD` and `stateDiagram-v2`) outputs are produced without instantiating a ViewModel. Covers: R-US-AR-TP-005, R-UC-AR-TP-005.
 - <a id="v-l-ar-tp-002"></a>**V-L-AR-TP-002** `[lint]` Given the repository `specs/` tree, when `dart run agents/scripts/validate_specs.dart --final` executes, then all spec triads, IDs, anchors, diagrams, and cross-links pass with zero errors and zero warnings. Covers: R-UC-AR-TP-001.

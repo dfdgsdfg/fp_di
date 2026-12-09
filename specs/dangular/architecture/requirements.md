@@ -22,7 +22,7 @@ design paradigm.
 `dangular` needs one canonical architecture contract that defines package
 naming, pure-Dart versus Flutter boundaries, acyclic dependency direction, zero
 mandatory code generation, and loose interoperability with sibling repositories
-(`fp_di` and `fp_temporal`).
+(`fp_di` and `temporal_prop`).
 
 ## Scope
 
@@ -35,7 +35,7 @@ mandatory code generation, and loose interoperability with sibling repositories
 - Zero mandatory `build_runner` code generation and zero `provider` or `rxdart`
   runtime dependencies across workspace packages.
 - Non-coupled interoperability boundaries with external `fp_di` and
-  `fp_temporal` repositories.
+  `temporal_prop` repositories.
 - Semantic public `abstract` naming and single-engine ISP contract composition
   across workspace packages.
 
@@ -43,8 +43,8 @@ mandatory code generation, and loose interoperability with sibling repositories
 
 - Internal algorithms of path parsing, state machines, view models, routing, or
   overlay scheduling (owned by their respective domain specs).
-- Publishing pipelines, app-specific business policies, or `fp_temporal`
-  implementation (owned by the sibling `fp_temporal` repository).
+- Publishing pipelines, app-specific business policies, or `temporal_prop`
+  implementation (owned by the sibling `temporal_prop` repository).
 
 ## User Stories
 
@@ -71,9 +71,9 @@ mandatory code generation, and loose interoperability with sibling repositories
 
 - <a id="r-uc-ar-dg-003"></a>**R-UC-AR-DG-003** — Interoperate cleanly with external sibling libraries
   - Actor: host application author
-  - Trigger: integrating `dangular` packages with `fp_di` or `fp_temporal`
+  - Trigger: integrating `dangular` packages with `fp_di` or `temporal_prop`
   - Preconditions: host application depends on the chosen libraries
-  - Main flow: Workspace packages **MUST NOT** require runtime dependencies on `fp_di`, `fp_temporal`, `rxdart`, or `provider`. State machines and view models **MUST** expose constructor-injectable lifecycle hooks (`parentCancelToken`, explicit `init()`/`dispose()`, and `Observer` callbacks) so hosts can bind `fp_di` resources and `fp_temporal` monitors with thin host glue.
+  - Main flow: Workspace packages **MUST NOT** require runtime dependencies on `fp_di`, `temporal_prop`, `rxdart`, or `provider`. State machines and view models **MUST** expose constructor-injectable lifecycle hooks (`parentCancelToken`, explicit `init()`/`dispose()`, and `Observer` callbacks) so hosts can bind `fp_di` resources and `temporal_prop` monitors with thin host glue.
   - Alternative flows: A host **MAY** use any other DI or verification library without modifying workspace packages.
   - Postcondition: Core workspace packages stay standalone and free of lock-in.
 

@@ -289,7 +289,7 @@ String _aotSource(bool temporal, int iterations) =>
     '''
 import 'dart:convert';
 import 'package:dangular_state_machine/view_model.dart';
-${temporal ? "import 'package:fp_temporal/fp_temporal.dart';\nimport 'package:dangular_temporal/dangular_temporal.dart';" : ''}
+${temporal ? "import 'package:temporal_prop/temporal_prop.dart';\nimport 'package:dangular_temporal/dangular_temporal.dart';" : ''}
 final class Step extends Command<int, int> {
   @override
   Type get eventType => int;

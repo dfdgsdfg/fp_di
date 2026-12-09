@@ -1,24 +1,24 @@
 ---
 type: spec
-title: "fp_temporal Binding — Spec"
+title: "temporal_prop Binding — Spec"
 description: "Design of dangular_temporal (assert-only StateMachine/ViewModel observer adapters) and dangular_temporal_flutter (TemporalViewModelScope and TemporalRouterVisibilityObserver)."
 tags: [temporal, binding, verification, monitoring, flutter]
 ---
 
-# fp_temporal Binding — Spec
+# temporal_prop Binding — Spec
 
 [Requirements](requirements.md) · [Decisions](log.md)
 
 ## Overview
 
 `dangular_temporal` and `dangular_temporal_flutter` bind the sibling
-`fp_temporal` / `fp_temporal_flutter` packages to `dangular`'s observer,
+`temporal_prop` / `temporal_prop_flutter` packages to `dangular`'s observer,
 widget scope, and router contracts while keeping the five core `dangular`
 packages free of temporal dependencies. All monitor attachment, recording, and
 widget/router visibility instrumentation execute strictly inside Dart
 `assert(...)` blocks so release AOT builds strip them completely.
 
-This design fulfills [the fp_temporal binding requirements](requirements.md)
+This design fulfills [the temporal_prop binding requirements](requirements.md)
 and records durable choices in [the decision log](log.md).
 
 ## Context & Boundaries
@@ -27,14 +27,14 @@ C4 component view within a **Dart or Flutter application isolate**.
 
 ```mermaid
 flowchart LR
-  subgraph core[Core dangular Suite - Zero fp_temporal deps]
+  subgraph core[Core dangular Suite - Zero temporal_prop deps]
     sm[dangular_state_machine + view_model.dart]
     vm[dangular_view_model - Flutter]
     rtr[dangular_router]
   end
-  subgraph ext[Sibling fp_temporal Suite]
-    dt[fp_temporal - Pure Dart]
-    dtf[fp_temporal_flutter - Flutter]
+  subgraph ext[Sibling temporal_prop Suite]
+    dt[temporal_prop - Pure Dart]
+    dtf[temporal_prop_flutter - Flutter]
   end
   subgraph bind[dangular Temporal Bindings]
     bdt[dangular_temporal - Pure Dart]
@@ -121,7 +121,7 @@ flowchart LR
       only on transition from covered back to top.
     - `dispose()` detaches the `router.state` listener cleanly (idempotent).
 - Re-exports `isTemporalViolation` and `containsTemporalViolation` from
-  `package:fp_temporal_flutter/fp_temporal_flutter.dart`.
+  `package:temporal_prop_flutter/temporal_prop_flutter.dart`.
 
 ## Runtime Behavior
 
@@ -195,7 +195,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** pushing above tracked route emits `covered` once; pushing another route while already covered emits no duplicate; popping back emits `top`; `dispose()` detaches router listener cleanly.
 - **Evidence:** present.
 
-#### <a id="v-l-bd-tmp-001"></a>V-L-BD-TMP-001 — `[lint]` `fp_temporal` binding boundary and static analysis
+#### <a id="v-l-bd-tmp-001"></a>V-L-BD-TMP-001 — `[lint]` `temporal_prop` binding boundary and static analysis
 
 - **Layer:** static-analysis
 - **Target:** `packages/dangular_temporal/`, `packages/dangular_temporal_flutter/`

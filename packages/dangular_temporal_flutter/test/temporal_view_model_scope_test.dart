@@ -3,7 +3,7 @@ import 'package:dangular_temporal_flutter/dangular_temporal_flutter.dart';
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 final class Vm extends CommandViewModel<int, String, String> {
   Vm() : super(initialState: 0);

@@ -89,13 +89,13 @@ split, shared responsibilities, and paper adoption.
   on Flutter or on `fp_di`.
 - `packages/fp_listenable/` owns the Flutter `ValueListenable` adapter over
   `fp_signal` and the selector widget. It MAY depend on `fp_signal`.
-- `packages/fp_temporal/` owns the pure-Dart temporal logic runtime monitor
+- `packages/temporal_prop/` owns the pure-Dart temporal logic runtime monitor
   (`assert` zero-cost), algebraic `TemporalSpec` composition, stateful PBT with
   shrinking, explicit-state BFS/Tarjan-SCC model checker, and spec-to-model
   bridge. It MUST NOT depend on Flutter.
-- `packages/fp_temporal_flutter/` owns the Flutter widget lifecycle observer,
+- `packages/temporal_prop_flutter/` owns the Flutter widget lifecycle observer,
   `Zone` async resource tracker, and `widget_test` matchers over
-  `fp_temporal`. It MAY depend on `fp_temporal` and Flutter.
+  `temporal_prop`. It MAY depend on `temporal_prop` and Flutter.
 - `specs/di/` owns DI specs (`architecture/`, `lifecycle/`, `devtools/`).
 - `specs/signal/` owns signal specs (`architecture/`, `core/`, `listenable/`).
 - `specs/temporal/` owns temporal specs (`architecture/`, `monitor/`,
@@ -141,10 +141,10 @@ split, shared responsibilities, and paper adoption.
   inspection in `packages/fp_signal/lib/tooling.dart`
 - Listenable API: `packages/fp_listenable/lib/fp_listenable.dart`, with the
   graph inspection in `packages/fp_listenable/lib/tooling.dart`
-- Temporal API: `packages/fp_temporal/lib/fp_temporal.dart`, with the spec
-  inspection in `packages/fp_temporal/lib/tooling.dart`
+- Temporal API: `packages/temporal_prop/lib/temporal_prop.dart`, with the spec
+  inspection in `packages/temporal_prop/lib/tooling.dart`
 - Temporal Flutter API:
-  `packages/fp_temporal_flutter/lib/fp_temporal_flutter.dart`
+  `packages/temporal_prop_flutter/lib/temporal_prop_flutter.dart`
 - Runtime examples: `packages/fp_di/example/`
 - Signal examples: `packages/fp_signal/example/`. The Flutter apps in
   `packages/fp_listenable/example/` run in
@@ -163,7 +163,7 @@ split, shared responsibilities, and paper adoption.
 - Tests: `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
   `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
   `packages/fp_signal/test/`, `packages/fp_listenable/test/`,
-  `packages/fp_temporal/test/`, `packages/fp_temporal_flutter/test/`,
+  `packages/temporal_prop/test/`, `packages/temporal_prop_flutter/test/`,
   `packages/fp_path/test/`, `packages/dangular_*/test/`,
   `examples/membership_episode_example/test/`, `benchmark/test/`, and
   `verification/test/`
@@ -208,8 +208,8 @@ flutter test packages/fp_di_flutter/test
 flutter test packages/fp_di_devtools/test
 dart run agents/scripts/test_core.dart packages/fp_signal/test
 flutter test packages/fp_listenable/test
-dart run agents/scripts/test_core.dart packages/fp_temporal/test
-flutter test packages/fp_temporal_flutter/test
+dart run agents/scripts/test_core.dart packages/temporal_prop/test
+flutter test packages/temporal_prop_flutter/test
 dart run agents/scripts/test_core.dart examples/membership_episode_example/test
 dart run agents/scripts/check_boundaries.dart
 dart run agents/scripts/test_core.dart packages/fp_path/test

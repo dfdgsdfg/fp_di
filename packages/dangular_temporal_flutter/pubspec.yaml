@@ -1,5 +1,5 @@
 name: dangular_temporal_flutter
-description: Flutter widget and router lifecycle bindings bridging fp_temporal_flutter with dangular_view_model and dangular_router.
+description: Flutter widget and router lifecycle bindings bridging temporal_prop_flutter with dangular_view_model and dangular_router.
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_temporal_flutter
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
@@ -13,8 +13,8 @@ dependencies:
   dangular_router: ^0.1.0
   dangular_temporal: ^0.1.0
   dangular_view_model: ^0.1.0
-  fp_temporal: ^0.1.0
-  fp_temporal_flutter: ^0.1.0
+  temporal_prop: ^0.1.0
+  temporal_prop_flutter: ^0.1.0
   fp_path: ^0.1.0
   flutter:
     sdk: flutter

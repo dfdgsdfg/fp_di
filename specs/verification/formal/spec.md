@@ -12,7 +12,7 @@ tags: [verification, formal, lifecycle]
 ## Overview
 
 TLA+ with TLC is the workspace-wide primary model-checking approach across
-domain runtimes (`fp_di`, `fp_signal` / `fp_listenable`, and `fp_temporal`).
+domain runtimes (`fp_di`, `fp_signal` / `fp_listenable`, and `temporal_prop`).
 Lean remains optional for algebraic laws with explicit witnesses.
 This workspace meta specification designs the TLA+ verification system, pinned
 TLC runner (`verification/check.dart`), and evidence rules
@@ -381,8 +381,8 @@ distinguishes property violations from evaluation/tool failures.
 | `verification/tla/disposal/Disposal.tla`, `*.cfg`, `scenarios.json` | present | Host callers of `dispose()` and callers of `dispose()` inside a mutation: the disposed mark, the completion of the shared future, and each caller's result, including a failed cleanup; an early completion; a reentrant call that shares or marks before its check |
 | `verification/tla/cancellation/Cancellation.tla`, `*.cfg`, `scenarios.json` | present | Disposal request, episode token, cooperative and uncooperative acquisitions, tree of tokens with failure regions, `awaitingWithdrawal`, withdrawal propagation to in-flight dependents, checkpoints between steps, rollback without commit, and the next queued setup |
 | `verification/tla/listenable/Listenable.tla`, `*.cfg`, `scenarios.json` | present | Signal/listenable two-phase push-pull scheduler, rank ordering, `0->1` / `1->0` attach-detach, mid-flush pulls, next-wave promotion, and batch abort cleanup |
-| `verification/tla/obligation/Obligation.tla`, `*.cfg`, `scenarios.json` | present | `fp_temporal` `TemporalMonitor` liveness obligation, `withinSteps`, `Timer`, `allowDispose`, and `checkQuiescence` model with `Fault` switches |
-| `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`, `*.cfg`, `scenarios.json` | present | `fp_temporal_flutter` `TemporalWidgetObserver` and `TemporalAsyncZone` mount, `build`/`postFrame`, `didUpdateWidget`, timer settle/cancel, and `detach` model with `Fault` switches |
+| `verification/tla/obligation/Obligation.tla`, `*.cfg`, `scenarios.json` | present | `temporal_prop` `TemporalMonitor` liveness obligation, `withinSteps`, `Timer`, `allowDispose`, and `checkQuiescence` model with `Fault` switches |
+| `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`, `*.cfg`, `scenarios.json` | present | `temporal_prop_flutter` `TemporalWidgetObserver` and `TemporalAsyncZone` mount, `build`/`postFrame`, `didUpdateWidget`, timer settle/cancel, and `detach` model with `Fault` switches |
 | `verification/tla/differential/Differential.tla`, `*.cfg`, `scenarios.json` | present | Shared safety, stuttering, `WF`, and `SF` reference scenarios paired with `verification/test/tlc_differential_test.dart` |
 | `verification/tla/state_machine/StateMachine.tla`, `*.cfg`, `scenarios.json` | present | `dangular_state_machine` commands (`restartable`, `sequential`, `droppable`), `parentCancelToken`, `dispose()`, stale-emit guards, and `CompletableEvent` settlement |
 | `verification/tla/router/Router.tla`, `*.cfg`, `scenarios.json` | present | `dangular_router` FIFO queue, `StackNeverEmpty`, top-duplicate suppression, `SessionRouterProxy.detach()`, and queued event settlement |
@@ -474,7 +474,7 @@ initial lifecycle model or current package tests.
 
 - **Layer:** formal (TLC 1.7.4)
 - **Target:** `verification/tla/obligation/Obligation.tla`
-- **Files:** `verification/tla/obligation/scenarios.json`, `verification/check.dart`, [`packages/fp_temporal/lib/src/runtime/temporal_monitor.dart`](../../../packages/fp_temporal/lib/src/runtime/temporal_monitor.dart)
+- **Files:** `verification/tla/obligation/scenarios.json`, `verification/check.dart`, [`packages/temporal_prop/lib/src/runtime/temporal_monitor.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_monitor.dart)
 - **Fixtures:** `ObligationConforming`, `ObligationProgress`, and three `ObligationNeg*` configurations
 - **Pass:** `dart run verification/check.dart --scenario ObligationConforming ...` exits 0 with every positive scenario passing and every negative control triggering its named violation.
 - **Evidence:** present
@@ -483,7 +483,7 @@ initial lifecycle model or current package tests.
 
 - **Layer:** formal (TLC 1.7.4)
 - **Target:** `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`
-- **Files:** `verification/tla/adapter_lifecycle/scenarios.json`, `verification/check.dart`, [`packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart), [`packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart`](../../../packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart)
+- **Files:** `verification/tla/adapter_lifecycle/scenarios.json`, `verification/check.dart`, [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart), [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart)
 - **Fixtures:** `AdapterConforming`, `AdapterProgress`, and three `AdapterNeg*` configurations
 - **Pass:** `dart run verification/check.dart` passes all `Adapter*` scenarios with complete evidence and zero incomplete runs.
 - **Evidence:** present

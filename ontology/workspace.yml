@@ -84,7 +84,7 @@ nodes:
       - pubspec.yaml
       - packages/fp_listenable/pubspec.yaml
       - specs/signal/listenable/spec.md
-  fp_temporal:
+  temporal_prop:
     kind: component
     definition: >-
       Pure-Dart temporal logic runtime monitor, algebraic TemporalSpec composition, explicit-state model
@@ -92,27 +92,27 @@ nodes:
     domain: architecture
     bindings:
       - type: package
-        path: packages/fp_temporal
+        path: packages/temporal_prop
       - type: spec
         path: specs/temporal/architecture/spec.md
     evidence:
       - pubspec.yaml
-      - packages/fp_temporal/pubspec.yaml
+      - packages/temporal_prop/pubspec.yaml
       - specs/temporal/architecture/spec.md
-  fp_temporal_flutter:
+  temporal_prop_flutter:
     kind: component
     definition: >-
       Flutter widget lifecycle observer, Zone async resource tracker, and widget_test matchers for
-      fp_temporal.
+      temporal_prop.
     domain: architecture
     bindings:
       - type: package
-        path: packages/fp_temporal_flutter
+        path: packages/temporal_prop_flutter
       - type: spec
         path: specs/temporal/architecture/spec.md
     evidence:
       - pubspec.yaml
-      - packages/fp_temporal_flutter/pubspec.yaml
+      - packages/temporal_prop_flutter/pubspec.yaml
       - specs/temporal/architecture/spec.md
   fp_path:
     kind: component
@@ -220,7 +220,7 @@ nodes:
   dangular_temporal:
     kind: component
     definition: >-
-      Pure-Dart fp_temporal observer and assert-only monitoring bindings for dangular_state_machine and
+      Pure-Dart temporal_prop observer and assert-only monitoring bindings for dangular_state_machine and
       its view_model sub-library.
     domain: architecture
     bindings:
@@ -235,7 +235,7 @@ nodes:
   dangular_temporal_flutter:
     kind: component
     definition: >-
-      Flutter widget and router lifecycle bindings bridging fp_temporal_flutter with
+      Flutter widget and router lifecycle bindings bridging temporal_prop_flutter with
       dangular_view_model and dangular_router.
     domain: architecture
     bindings:
@@ -307,26 +307,26 @@ relations:
     description: The listenable adapter requires the Flutter SDK to build and run.
     evidence:
       - packages/fp_listenable/pubspec.yaml
-  - from: fp_temporal
+  - from: temporal_prop
     type: runs_on
     to: dart_sdk
     description: The temporal core runs on the Dart VM without Flutter.
     evidence:
-      - packages/fp_temporal/pubspec.yaml
+      - packages/temporal_prop/pubspec.yaml
       - specs/temporal/architecture/spec.md
-  - from: fp_temporal_flutter
+  - from: temporal_prop_flutter
     type: depends_on
-    to: fp_temporal
-    description: The temporal Flutter adapter composes over the public fp_temporal API.
+    to: temporal_prop
+    description: The temporal Flutter adapter composes over the public temporal_prop API.
     evidence:
-      - packages/fp_temporal_flutter/pubspec.yaml
+      - packages/temporal_prop_flutter/pubspec.yaml
       - specs/temporal/architecture/spec.md
-  - from: fp_temporal_flutter
+  - from: temporal_prop_flutter
     type: depends_on
     to: flutter_sdk
     description: The temporal Flutter adapter requires the Flutter SDK to build and run.
     evidence:
-      - packages/fp_temporal_flutter/pubspec.yaml
+      - packages/temporal_prop_flutter/pubspec.yaml
   - from: fp_path
     type: runs_on
     to: dart_sdk
@@ -463,8 +463,8 @@ relations:
       - packages/dangular_temporal/pubspec.yaml
   - from: dangular_temporal
     type: depends_on
-    to: fp_temporal
-    description: dangular_temporal bridges into fp_temporal monitors and registries.
+    to: temporal_prop
+    description: dangular_temporal bridges into temporal_prop monitors and registries.
     evidence:
       - packages/dangular_temporal/pubspec.yaml
   - from: dangular_temporal_flutter
@@ -493,14 +493,14 @@ relations:
       - packages/dangular_temporal_flutter/pubspec.yaml
   - from: dangular_temporal_flutter
     type: depends_on
-    to: fp_temporal
-    description: dangular_temporal_flutter imports fp_temporal specs and snapshots.
+    to: temporal_prop
+    description: dangular_temporal_flutter imports temporal_prop specs and snapshots.
     evidence:
       - packages/dangular_temporal_flutter/pubspec.yaml
   - from: dangular_temporal_flutter
     type: depends_on
-    to: fp_temporal_flutter
-    description: dangular_temporal_flutter delegates to fp_temporal_flutter widget observers.
+    to: temporal_prop_flutter
+    description: dangular_temporal_flutter delegates to temporal_prop_flutter widget observers.
     evidence:
       - packages/dangular_temporal_flutter/pubspec.yaml
   - from: dangular_temporal_flutter

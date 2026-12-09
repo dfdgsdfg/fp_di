@@ -10,9 +10,9 @@
 //    `dependencies:` in pubspec.yaml; `dangular_state_machine` depends only on
 //    `fp_signal`.
 // 3. Core five suite packages MUST NOT depend on or import `fp_di`,
-//    `fp_di_flutter`, `fp_temporal`, or `fp_temporal_flutter`.
+//    `fp_di_flutter`, `temporal_prop`, or `temporal_prop_flutter`.
 // 4. Binding packages MUST stay mutually isolated (`fp_di` bindings MUST NOT
-//    depend on `fp_temporal`, and vice versa) and `provider`-free.
+//    depend on `temporal_prop`, and vice versa) and `provider`-free.
 // 5. No package imports another workspace or sibling package's `src/`
 //    internals.
 // 6. `dangular_router` MUST NOT depend on or import `dangular_overlay`.
@@ -41,8 +41,8 @@ const _siblingPublicPackages = <String>[
   'fp_di_flutter',
   'fp_signal',
   'fp_listenable',
-  'fp_temporal',
-  'fp_temporal_flutter',
+  'temporal_prop',
+  'temporal_prop_flutter',
 ];
 
 const _coreSuitePackages = <String>{
@@ -120,8 +120,8 @@ void main() {
       for (final forbidden in const [
         'fp_di',
         'fp_di_flutter',
-        'fp_temporal',
-        'fp_temporal_flutter',
+        'temporal_prop',
+        'temporal_prop_flutter',
         'dangular_fp_di',
         'dangular_fp_di_flutter',
         'dangular_temporal',
@@ -138,8 +138,8 @@ void main() {
 
     if (_fpDiBindingPackages.contains(pkg)) {
       for (final forbidden in const [
-        'fp_temporal',
-        'fp_temporal_flutter',
+        'temporal_prop',
+        'temporal_prop_flutter',
         'dangular_temporal',
         'dangular_temporal_flutter',
       ]) {
@@ -236,8 +236,8 @@ void main() {
             for (final forbidden in const [
               'fp_di',
               'fp_di_flutter',
-              'fp_temporal',
-              'fp_temporal_flutter',
+              'temporal_prop',
+              'temporal_prop_flutter',
               'dangular_fp_di',
               'dangular_fp_di_flutter',
               'dangular_temporal',
@@ -302,7 +302,7 @@ int _checkContractDag(Directory root, List<String> errors) {
             uri == 'package:fp_di/fp_di.dart' ||
             uri == 'package:fp_signal/fp_signal.dart' ||
             uri == 'package:fp_listenable/fp_listenable.dart' ||
-            uri == 'package:fp_temporal/fp_temporal.dart') {
+            uri == 'package:temporal_prop/temporal_prop.dart') {
           continue;
         }
         if (uri.startsWith('package:')) {

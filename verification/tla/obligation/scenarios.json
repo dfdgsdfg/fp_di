@@ -1,7 +1,7 @@
 {
   "module": "Obligation.tla",
   "source": [
-    "packages/fp_temporal/lib/src/runtime/temporal_monitor.dart"
+    "packages/temporal_prop/lib/src/runtime/temporal_monitor.dart"
   ],
   "scenarios": [
     {

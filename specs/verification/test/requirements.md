@@ -40,8 +40,8 @@ more of these orders and keep each failure reproducible.
 - Random histories that mix callbacks on gates with callbacks that settle synchronously or in a microtask, optional and collection reads, a tree of scopes with shadowed keys, calls into the runtime from callbacks, listeners, and the `errors` stream, and the cause of a lookup without a value.
 - Persistent fuzz run manifests, source provenance, coverage counts, and failure reports.
 - Persistent benchmark manifests, source provenance, operation timings, and sample statistics.
-- Seeded randomized meta-PBT law tests for `fp_temporal` internals (`packages/fp_temporal/test/meta_laws_test.dart`): `PastEvaluator` denotational equivalence, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness graph laws, and DDMin 1-minimality.
-- Reproducible `fp_temporal` performance and AOT zero-cost benchmark suite (`benchmark/temporal_benchmark.dart`) and smoke verification (`packages/fp_temporal/test/benchmark_smoke_test.dart`).
+- Seeded randomized meta-PBT law tests for `temporal_prop` internals (`packages/temporal_prop/test/meta_laws_test.dart`): `PastEvaluator` denotational equivalence, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness graph laws, and DDMin 1-minimality.
+- Reproducible `temporal_prop` performance and AOT zero-cost benchmark suite (`benchmark/temporal_benchmark.dart`) and smoke verification (`packages/temporal_prop/test/benchmark_smoke_test.dart`).
 - Deterministic seeded PBT suites across `fp_path`, `dangular_state_machine`, `dangular_router`, and `dangular_overlay` (`fp_path_pbt_test.dart`, `state_machine_pbt_test.dart`, `router_pbt_test.dart`, `overlay_pbt_test.dart`).
 - Reproducible `dangular` benchmark CLI (`benchmark/dangular_benchmark.dart`), smoke verification (`benchmark/test/benchmark_smoke_test.dart`), and Flutter `ValueListenableSelector` partial-rebuild scaling verification (`listenable_scaling_benchmark_test.dart`).
 
@@ -61,7 +61,7 @@ more of these orders and keep each failure reproducible.
 - <a id="r-us-vr-test-001"></a>**R-US-VR-TEST-001** — As a runtime maintainer, I want lifecycle tests to control asynchronous completion explicitly, so that failures identify a reproducible ordering or ownership violation.
 - <a id="r-us-vr-test-002"></a>**R-US-VR-TEST-002** — As an application author, I want core and Flutter checks to run at their package boundaries, so that adapter regressions and runtime regressions are distinguished.
 - <a id="r-us-vr-test-003"></a>**R-US-VR-TEST-003** — As a reviewer of formal or lifecycle evidence, I want each result to state its fixture bounds and known gaps, so that a passing test is not mistaken for full conformance.
-- <a id="r-us-vr-ql-001"></a>**R-US-VR-QL-001** — As an `fp_temporal` maintainer, I want randomized meta-PBT law tests proving our evaluator, algebra, model checker, and shrinker hold over hundreds of generated ASTs, specs, and graphs, so that corner-case regressions fail immediately.
+- <a id="r-us-vr-ql-001"></a>**R-US-VR-QL-001** — As an `temporal_prop` maintainer, I want randomized meta-PBT law tests proving our evaluator, algebra, model checker, and shrinker hold over hundreds of generated ASTs, specs, and graphs, so that corner-case regressions fail immediately.
 - <a id="r-us-vr-ql-002"></a>**R-US-VR-QL-002** — As a Flutter architect evaluating adoption in production apps, I want reproducible quantitative benchmarks for debug monitor overhead, release AOT binary delta, model-checker scaling, and PBT throughput, so that frame-budget and CI-time safety are verified.
 - <a id="r-us-vr-dql-001"></a>**R-US-VR-DQL-001** — As a library maintainer, I want seeded property-based tests exercising hundreds of randomized schemas and async interleavings across `fp_path`, `dangular_state_machine`, `dangular_router`, and `dangular_overlay`, so that algebraic and concurrency invariants hold beyond hand-picked examples.
 - <a id="r-us-vr-dql-002"></a>**R-US-VR-DQL-002** — As a performance-conscious engineer, I want a reproducible JSON-emitting benchmark runner and Flutter `ValueListenableSelector` scaling check, so that dispatch overhead, AOT release stripping, and partial-rebuild isolation stay measurable over time.
@@ -126,7 +126,7 @@ more of these orders and keep each failure reproducible.
 
 - <a id="r-uc-vr-ql-001"></a>**R-UC-VR-QL-001** — Verify `PastEvaluator` against denotational ptLTL semantics
   - Actor: automated test suite
-  - Trigger: running `packages/fp_temporal/test/meta_laws_test.dart`
+  - Trigger: running `packages/temporal_prop/test/meta_laws_test.dart`
   - Preconditions: Seeded random generator of `TemporalExpr` ASTs (`const`, `atom`, `not`, `and`, `or`, `implies`, `iff`, `once`, `historically`, `previously`, `since`) and boolean traces
   - Main flow: For at least 200 randomly generated nested formulas and traces, the online $O(1)$ `PastEvaluator` output at every index `i` **MUST** equal an independent offline denotational reference function over `trace[0..i]`. Calling `reset()` **MUST** restore exact equivalence on a fresh trace.
   - Alternative flows: Purely propositional implications with guarded throwing predicates on the right branch **MUST** remain short-circuited without throwing.
@@ -134,7 +134,7 @@ more of these orders and keep each failure reproducible.
 
 - <a id="r-uc-vr-ql-002"></a>**R-UC-VR-QL-002** — Verify `TemporalSpec` algebra, `ModelChecker` graph laws, and DDMin 1-minimality
   - Actor: automated test suite
-  - Trigger: running `packages/fp_temporal/test/meta_laws_test.dart`
+  - Trigger: running `packages/temporal_prop/test/meta_laws_test.dart`
   - Preconditions: Seeded random generators for `TemporalSpec` lists, finite directed graphs, and failing PBT step sequences
   - Main flow: Randomized `TemporalSpec` checks **MUST** verify monoid identity, associativity, `without`/`where` order preservation, and `overriddenBy` replacement invariants. Randomized graph checks **MUST** verify that `ModelChecker` safety counterexamples match exact shortest-path length and that adding `WF`/`SF` fairness monotonically preserves or expands passing liveness verdicts (`none => WF => SF`), with every returned Lasso containing valid transitions in the model. Randomized shrinker checks **MUST** verify subsequence preservation, target-property reproduction, and 1-minimality.
   - Alternative flows: Graphs with zero violations pass cleanly without false positives.

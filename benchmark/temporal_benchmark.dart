@@ -1,5 +1,5 @@
 // Reproducible performance and release AOT zero-cost benchmarks for
-// `fp_temporal` (V-T-VR-QL-003, R-UC-VR-QL-003).
+// `temporal_prop` (V-T-VR-QL-003, R-UC-VR-QL-003).
 //
 // Usage (from the workspace root, after `flutter pub get`):
 //
@@ -16,9 +16,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fp_temporal/fp_temporal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
-const _sentinel = '__FP_TEMPORAL_BENCH_SENTINEL_5f3a9c__';
+const _sentinel = '__TEMPORAL_PROP_BENCH_SENTINEL_5f3a9c__';
 
 Future<void> main(List<String> args) async {
   var assertsEnabled = false;
@@ -287,7 +287,7 @@ Map<String, Object?> _benchDebugMonitor({
 /// the temporal variant only adds the mixin, the spec, and record calls.
 String _aotSource({required bool temporal, required int transitions}) {
   final import = temporal
-      ? "import 'package:fp_temporal/fp_temporal.dart';\n"
+      ? "import 'package:temporal_prop/temporal_prop.dart';\n"
       : '';
   final mixin = temporal
       ? ' with TemporalHostMixin<int, void, String, void, void>'
@@ -372,7 +372,7 @@ Future<Map<String, Object?>> _benchReleaseAot({
   required int transitions,
 }) async {
   final packages = '${root.path}/.dart_tool/package_config.json';
-  final temp = await Directory.systemTemp.createTemp('fp_temporal_bench_');
+  final temp = await Directory.systemTemp.createTemp('temporal_prop_bench_');
   try {
     Future<File> compile(String name, bool temporal) async {
       final src = File('${temp.path}/$name.dart');
@@ -682,7 +682,7 @@ Future<Map<String, Object?>> _benchPbt({
 String _formatTable(Map<String, Object?> r) {
   final buf = StringBuffer()
     ..writeln(
-      'fp_temporal benchmark (${r['quick'] == true ? 'quick' : 'full'})',
+      'temporal_prop benchmark (${r['quick'] == true ? 'quick' : 'full'})',
     )
     ..writeln('  ${r['timestampUtc']}  Dart ${r['dartVersion']}')
     ..writeln();

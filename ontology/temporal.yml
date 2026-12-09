@@ -1,8 +1,8 @@
 version: 1
 description: >-
   Domain concepts of temporal logic monitoring, algebraic TemporalSpec composition, explicit-state model
-  checking, stateful property-based testing, and Flutter temporal adapters for fp_temporal and
-  fp_temporal_flutter.
+  checking, stateful property-based testing, and Flutter temporal adapters for temporal_prop and
+  temporal_prop_flutter.
 nodes:
   temporal_spec:
     kind: concept
@@ -16,11 +16,11 @@ nodes:
       - type: spec
         path: specs/temporal/architecture/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/formula/temporal_spec.dart
+        path: packages/temporal_prop/lib/src/formula/temporal_spec.dart
         symbol: TemporalSpec
     evidence:
       - specs/temporal/architecture/spec.md
-      - packages/fp_temporal/lib/src/formula/temporal_spec.dart
+      - packages/temporal_prop/lib/src/formula/temporal_spec.dart
   temporal_expression:
     kind: concept
     term: Temporal expression
@@ -33,11 +33,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/formula/temporal_expr.dart
+        path: packages/temporal_prop/lib/src/formula/temporal_expr.dart
         symbol: TemporalExpr
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/fp_temporal/lib/src/formula/temporal_expr.dart
+      - packages/temporal_prop/lib/src/formula/temporal_expr.dart
   temporal_property:
     kind: concept
     term: Temporal property
@@ -50,11 +50,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/formula/temporal_property.dart
+        path: packages/temporal_prop/lib/src/formula/temporal_property.dart
         symbol: TemporalProperty
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/fp_temporal/lib/src/formula/temporal_property.dart
+      - packages/temporal_prop/lib/src/formula/temporal_property.dart
   temporal_snapshot:
     kind: concept
     term: Temporal snapshot
@@ -67,11 +67,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/trace/temporal_snapshot.dart
+        path: packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
         symbol: TemporalSnapshot
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/fp_temporal/lib/src/trace/temporal_snapshot.dart
+      - packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
   trace_ring_buffer:
     kind: concept
     term: Trace ring buffer
@@ -84,11 +84,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/trace/trace_buffer.dart
+        path: packages/temporal_prop/lib/src/trace/trace_buffer.dart
         symbol: TraceRingBuffer
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/fp_temporal/lib/src/trace/trace_buffer.dart
+      - packages/temporal_prop/lib/src/trace/trace_buffer.dart
   past_evaluator:
     kind: concept
     term: Past evaluator
@@ -101,11 +101,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/runtime/past_evaluator.dart
+        path: packages/temporal_prop/lib/src/runtime/past_evaluator.dart
         symbol: PastEvaluator
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/fp_temporal/lib/src/runtime/past_evaluator.dart
+      - packages/temporal_prop/lib/src/runtime/past_evaluator.dart
   temporal_monitor:
     kind: concept
     term: Temporal monitor
@@ -118,19 +118,19 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/runtime/temporal_monitor.dart
+        path: packages/temporal_prop/lib/src/runtime/temporal_monitor.dart
         symbol: TemporalMonitor
       - type: file
-        path: packages/fp_temporal/lib/src/runtime/temporal_registry.dart
+        path: packages/temporal_prop/lib/src/runtime/temporal_registry.dart
         symbol: TemporalRegistry
       - type: file
-        path: packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart
+        path: packages/temporal_prop/lib/src/runtime/temporal_test_zone.dart
         symbol: TemporalTestZone
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/fp_temporal/lib/src/runtime/temporal_monitor.dart
-      - packages/fp_temporal/lib/src/runtime/temporal_registry.dart
-      - packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart
+      - packages/temporal_prop/lib/src/runtime/temporal_monitor.dart
+      - packages/temporal_prop/lib/src/runtime/temporal_registry.dart
+      - packages/temporal_prop/lib/src/runtime/temporal_test_zone.dart
   temporal_model:
     kind: concept
     term: Temporal model
@@ -143,11 +143,11 @@ nodes:
       - type: spec
         path: specs/temporal/checker/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/model_checker/model_spec.dart
+        path: packages/temporal_prop/lib/src/model_checker/model_spec.dart
         symbol: TemporalModel
     evidence:
       - specs/temporal/checker/spec.md
-      - packages/fp_temporal/lib/src/model_checker/model_spec.dart
+      - packages/temporal_prop/lib/src/model_checker/model_spec.dart
   model_checker:
     kind: concept
     term: Model checker
@@ -160,11 +160,11 @@ nodes:
       - type: spec
         path: specs/temporal/checker/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/model_checker/model_checker.dart
+        path: packages/temporal_prop/lib/src/model_checker/model_checker.dart
         symbol: ModelChecker
     evidence:
       - specs/temporal/checker/spec.md
-      - packages/fp_temporal/lib/src/model_checker/model_checker.dart
+      - packages/temporal_prop/lib/src/model_checker/model_checker.dart
   stdlib_lifecycle_models:
     kind: concept
     term: Composable lifecycle models
@@ -177,23 +177,23 @@ nodes:
       - type: spec
         path: specs/temporal/checker/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/stdlib/composed_system.dart
+        path: packages/temporal_prop/lib/src/stdlib/composed_system.dart
         symbol: ComposedSystem
       - type: file
-        path: packages/fp_temporal/lib/src/stdlib/dart_async_model.dart
+        path: packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
         symbol: DartAsyncModel
       - type: file
-        path: packages/fp_temporal/lib/src/stdlib/flutter_widget_model.dart
+        path: packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
         symbol: FlutterWidgetModel
       - type: file
-        path: packages/fp_temporal/lib/src/stdlib/mediation_channel_model.dart
+        path: packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart
         symbol: MediationChannelModel
     evidence:
       - specs/temporal/checker/spec.md
-      - packages/fp_temporal/lib/src/stdlib/composed_system.dart
-      - packages/fp_temporal/lib/src/stdlib/dart_async_model.dart
-      - packages/fp_temporal/lib/src/stdlib/flutter_widget_model.dart
-      - packages/fp_temporal/lib/src/stdlib/mediation_channel_model.dart
+      - packages/temporal_prop/lib/src/stdlib/composed_system.dart
+      - packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
+      - packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
+      - packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart
   temporal_pbt:
     kind: concept
     term: Temporal property-based testing
@@ -206,15 +206,15 @@ nodes:
       - type: spec
         path: specs/temporal/checker/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/pbt/async_fuzz_controller.dart
+        path: packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart
         symbol: AsyncFuzzController
       - type: file
-        path: packages/fp_temporal/lib/src/pbt/temporal_generator.dart
+        path: packages/temporal_prop/lib/src/pbt/temporal_generator.dart
         symbol: TemporalGenerator
     evidence:
       - specs/temporal/checker/spec.md
-      - packages/fp_temporal/lib/src/pbt/async_fuzz_controller.dart
-      - packages/fp_temporal/lib/src/pbt/temporal_generator.dart
+      - packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart
+      - packages/temporal_prop/lib/src/pbt/temporal_generator.dart
   spec_model_bridge:
     kind: concept
     term: Spec-to-model bridge
@@ -227,11 +227,11 @@ nodes:
       - type: spec
         path: specs/temporal/bridge/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/bridge/spec_model_bridge.dart
+        path: packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart
         symbol: TemporalSpecBridge
     evidence:
       - specs/temporal/bridge/spec.md
-      - packages/fp_temporal/lib/src/bridge/spec_model_bridge.dart
+      - packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart
   temporal_refinement:
     kind: concept
     term: Temporal refinement
@@ -244,45 +244,45 @@ nodes:
       - type: spec
         path: specs/temporal/bridge/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/bridge/temporal_refinement.dart
+        path: packages/temporal_prop/lib/src/bridge/temporal_refinement.dart
         symbol: TemporalRefinement
     evidence:
       - specs/temporal/bridge/spec.md
-      - packages/fp_temporal/lib/src/bridge/temporal_refinement.dart
+      - packages/temporal_prop/lib/src/bridge/temporal_refinement.dart
   spec_inspector:
     kind: concept
     term: Temporal tooling inspector
     identifiers: [inspect]
     definition: >-
       Non-executing JSON and Mermaid inspection utilities for `TemporalSpec` and `TemporalModel` exported
-      by `package:fp_temporal/tooling.dart`.
+      by `package:temporal_prop/tooling.dart`.
     domain: temporal
     bindings:
       - type: spec
         path: specs/temporal/architecture/spec.md
       - type: file
-        path: packages/fp_temporal/lib/src/tooling/spec_inspector.dart
+        path: packages/temporal_prop/lib/src/tooling/spec_inspector.dart
     evidence:
       - specs/temporal/architecture/spec.md
-      - packages/fp_temporal/lib/src/tooling/spec_inspector.dart
+      - packages/temporal_prop/lib/src/tooling/spec_inspector.dart
   temporal_flutter_adapter:
     kind: concept
     term: Temporal Flutter adapter
     identifiers: [observer, unmount, tokens]
     definition: >-
       Flutter widget lifecycle observer (`TemporalWidgetObserver`, `TemporalWidgetScope`), async zone
-      tracker (`TemporalAsyncZone`), and `widget_test` matchers (`fp_temporal_flutter`).
+      tracker (`TemporalAsyncZone`), and `widget_test` matchers (`temporal_prop_flutter`).
     domain: temporal
     bindings:
       - type: spec
         path: specs/temporal/architecture/spec.md
       - type: file
-        path: packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart
+        path: packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart
         symbol: TemporalWidgetObserver
       - type: file
-        path: packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart
+        path: packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart
         symbol: TemporalAsyncZone
     evidence:
       - specs/temporal/architecture/spec.md
-      - packages/fp_temporal_flutter/lib/src/temporal_widget_observer.dart
-      - packages/fp_temporal_flutter/lib/src/temporal_async_zone.dart
+      - packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart
+      - packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart

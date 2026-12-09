@@ -22,17 +22,17 @@ completions and minimizes counterexamples via DDMin shrinking.
 ## Building Blocks
 
 - Explicit-state model specification and checker:
-  [`packages/fp_temporal/lib/src/model_checker/model_spec.dart`](../../../packages/fp_temporal/lib/src/model_checker/model_spec.dart),
-  [`packages/fp_temporal/lib/src/model_checker/model_checker.dart`](../../../packages/fp_temporal/lib/src/model_checker/model_checker.dart)
+  [`packages/temporal_prop/lib/src/model_checker/model_spec.dart`](../../../packages/temporal_prop/lib/src/model_checker/model_spec.dart),
+  [`packages/temporal_prop/lib/src/model_checker/model_checker.dart`](../../../packages/temporal_prop/lib/src/model_checker/model_checker.dart)
 - Built-in composable environment modules:
-  [`packages/fp_temporal/lib/src/stdlib/composed_system.dart`](../../../packages/fp_temporal/lib/src/stdlib/composed_system.dart),
-  [`packages/fp_temporal/lib/src/stdlib/dart_async_model.dart`](../../../packages/fp_temporal/lib/src/stdlib/dart_async_model.dart),
-  [`packages/fp_temporal/lib/src/stdlib/flutter_widget_model.dart`](../../../packages/fp_temporal/lib/src/stdlib/flutter_widget_model.dart),
-  [`packages/fp_temporal/lib/src/stdlib/mediation_channel_model.dart`](../../../packages/fp_temporal/lib/src/stdlib/mediation_channel_model.dart)
+  [`packages/temporal_prop/lib/src/stdlib/composed_system.dart`](../../../packages/temporal_prop/lib/src/stdlib/composed_system.dart),
+  [`packages/temporal_prop/lib/src/stdlib/dart_async_model.dart`](../../../packages/temporal_prop/lib/src/stdlib/dart_async_model.dart),
+  [`packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart`](../../../packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart),
+  [`packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart`](../../../packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart)
 - Stateful PBT, async fuzzing, inductive generator observability, and shrinking:
-  [`packages/fp_temporal/lib/src/pbt/async_fuzz_controller.dart`](../../../packages/fp_temporal/lib/src/pbt/async_fuzz_controller.dart),
-  [`packages/fp_temporal/lib/src/pbt/property_runner.dart`](../../../packages/fp_temporal/lib/src/pbt/property_runner.dart),
-  [`packages/fp_temporal/lib/src/pbt/temporal_generator.dart`](../../../packages/fp_temporal/lib/src/pbt/temporal_generator.dart)
+  [`packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart`](../../../packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart),
+  [`packages/temporal_prop/lib/src/pbt/property_runner.dart`](../../../packages/temporal_prop/lib/src/pbt/property_runner.dart),
+  [`packages/temporal_prop/lib/src/pbt/temporal_generator.dart`](../../../packages/temporal_prop/lib/src/pbt/temporal_generator.dart)
 - Agentic hill-climbing CLI and skill:
   [`agents/scripts/temporal_hunt.dart`](../../../agents/scripts/temporal_hunt.dart),
   [`agents/skills/temporal-hunt/SKILL.md`](../../../agents/skills/temporal-hunt/SKILL.md)
@@ -115,7 +115,7 @@ sequenceDiagram
 
 - **Layer:** unit
 - **Target:** `ModelChecker.verify` BFS safety exploration
-- **Files:** [`packages/fp_temporal/test/model_checker_and_stdlib_test.dart`](../../../packages/fp_temporal/test/model_checker_and_stdlib_test.dart)
+- **Files:** [`packages/temporal_prop/test/model_checker_and_stdlib_test.dart`](../../../packages/temporal_prop/test/model_checker_and_stdlib_test.dart)
 - **Fixtures:** `BoundedCounter` with `inc` and shortcut `jump` (`1 -> 4`)
 - **Pass:** Violating `lessThan4` returns shortest 3-state trace `[0, 1, 4]` rather than `[0, 1, 2, 3, 4]`.
 - **Evidence:** present
@@ -124,7 +124,7 @@ sequenceDiagram
 
 - **Layer:** unit
 - **Target:** `ModelChecker._checkLivenessProperty`, `_findFairScc`, `FairnessConstraint`
-- **Files:** [`packages/fp_temporal/test/model_checker_and_stdlib_test.dart`](../../../packages/fp_temporal/test/model_checker_and_stdlib_test.dart)
+- **Files:** [`packages/temporal_prop/test/model_checker_and_stdlib_test.dart`](../../../packages/temporal_prop/test/model_checker_and_stdlib_test.dart)
 - **Fixtures:** `RequestLifecycle` (`idle <-> busy`) and `StrongVsWeakFairness` oscillator (`ready <-> paused`, `complete` enabled only in `ready`)
 - **Pass:** `RequestLifecycle` fails without fairness and passes with `WF(finish)`; `StrongVsWeakFairness` fails with `WF(complete)` (returning a Lasso) and passes with `SF(complete)`.
 - **Evidence:** present
@@ -133,7 +133,7 @@ sequenceDiagram
 
 - **Layer:** unit
 - **Target:** `ComposedSystem`, `DartAsyncModel`, `FlutterWidgetModel`
-- **Files:** [`packages/fp_temporal/test/model_checker_and_stdlib_test.dart`](../../../packages/fp_temporal/test/model_checker_and_stdlib_test.dart)
+- **Files:** [`packages/temporal_prop/test/model_checker_and_stdlib_test.dart`](../../../packages/temporal_prop/test/model_checker_and_stdlib_test.dart)
 - **Fixtures:** `EventLoopCheck`, `SyncEmitInBuildBug`, `DisposeRace` (buggy and fixed variants)
 - **Pass:** `EventLoopCheck` enforces `drainEvent => microtaskQueue.isEmpty`; `SyncEmitInBuildBug` fails `widget.noSyncEmitDuringBuild`; `DisposeRace` fails `widget.noUpdateAfterDispose` without a mounted check and passes with one.
 - **Evidence:** present
@@ -142,7 +142,7 @@ sequenceDiagram
 
 - **Layer:** unit
 - **Target:** `temporalPropertyTest`, `AsyncFuzzController`, DDMin shrinker, `TemporalVacuityFailure`
-- **Files:** [`packages/fp_temporal/test/pbt_shrinking_test.dart`](../../../packages/fp_temporal/test/pbt_shrinking_test.dart)
+- **Files:** [`packages/temporal_prop/test/pbt_shrinking_test.dart`](../../../packages/temporal_prop/test/pbt_shrinking_test.dart)
 - **Fixtures:** `_BuggyQueueVM` (buggy and fixed variants)
 - **Pass:** Stuck-busy defect shrinks to <= 2 steps (`runAsyncJob`, error completion); fixed VM passes 50 runs with non-zero triggers and resolutions; unexercised `busyResolves` throws `TemporalVacuityFailure`.
 - **Evidence:** present
@@ -160,7 +160,7 @@ sequenceDiagram
 
 - **Layer:** unit + integration (Dart VM)
 - **Target:** `TemporalGenerator`, `PbtContext`, `PbtActionStats`, `TemporalPbtDiff`, `TemporalCounterexampleRecord`, `replayCounterexample`
-- **Files:** [`packages/fp_temporal/test/pbt_shrinking_test.dart`](../../../packages/fp_temporal/test/pbt_shrinking_test.dart), [`examples/membership_episode_example/test/membership_episode_verification_test.dart`](../../../examples/membership_episode_example/test/membership_episode_verification_test.dart)
+- **Files:** [`packages/temporal_prop/test/pbt_shrinking_test.dart`](../../../packages/temporal_prop/test/pbt_shrinking_test.dart), [`examples/membership_episode_example/test/membership_episode_verification_test.dart`](../../../examples/membership_episode_example/test/membership_episode_verification_test.dart)
 - **Fixtures:** shallow vs. improved `MembershipEpisodeVM` generators and JSON counterexample records
 - **Pass:** Shallow generator report flags vacuous properties and guard-blocked actions; `TemporalPbtDiff.compare` shows positive trigger/vacuity/tag improvements; serialized counterexample JSON replays deterministically to reproduce the exact `TemporalViolation`.
 - **Evidence:** present

@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:fp_temporal/fp_temporal.dart';
 import 'package:membership_episode_example/membership_episode_generator.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// CLI target executed by `agents/scripts/temporal_hunt.dart`.
 ///

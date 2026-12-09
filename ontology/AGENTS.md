@@ -15,9 +15,9 @@ identifiers use. One script reads these files: the vocabulary check. CI runs it 
 | [workspace.yml](workspace.yml) | Workspace packages, their platforms, and their edges |
 | [lifecycle.yml](lifecycle.yml) | Lifecycle domain concepts: preferred terms, short definitions, code symbols, identifier words, and edges |
 | [signal.yml](signal.yml) | Signal domain concepts of `fp_signal` and `fp_listenable`: preferred terms, short definitions, code symbols, identifier words, and edges |
-| [temporal.yml](temporal.yml) | Temporal domain concepts of `fp_temporal` and `fp_temporal_flutter`: preferred terms, short definitions, code symbols, identifier words, and edges |
+| [temporal.yml](temporal.yml) | Temporal domain concepts of `temporal_prop` and `temporal_prop_flutter`: preferred terms, short definitions, code symbols, identifier words, and edges |
 | [path.yml](path.yml) | Path domain concepts of `fp_path`: preferred terms, short definitions, code symbols, identifier words, and edges |
-| [dangular.yml](dangular.yml) | Domain concepts of `dangular_*` state machine/view model/router/overlay, and `fp_di`/`fp_temporal` bindings |
+| [dangular.yml](dangular.yml) | Domain concepts of `dangular_*` state machine/view model/router/overlay, and `fp_di`/`temporal_prop` bindings |
 | [vocabulary.yml](vocabulary.yml) | Words of public identifiers with an ordinary meaning from Dart, Flutter, diagnostics, or package prefixes |
 | [log.md](log.md) | Durable decisions that explain ontology changes |
 

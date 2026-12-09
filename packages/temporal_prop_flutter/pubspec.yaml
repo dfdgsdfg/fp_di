@@ -1,0 +1,27 @@
+name: temporal_prop_flutter
+description: Flutter widget lifecycle observer, Zone async tracker, and widget_test matchers for temporal_prop.
+version: 0.1.0
+repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/temporal_prop_flutter
+issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+topics:
+  - temporal-logic
+  - verification
+  - flutter
+  - testing
+
+environment:
+  sdk: ^3.10.0
+  flutter: '>=3.38.1'
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  temporal_prop: ^0.1.0
+  matcher: ^0.12.16
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0

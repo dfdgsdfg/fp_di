@@ -20,15 +20,15 @@ bounded by step count, Zone-aware `Timer`, `dispose`, and quiescence.
 ## Building Blocks
 
 - Formula AST and builders:
-  [`packages/fp_temporal/lib/src/formula/temporal_expr.dart`](../../../packages/fp_temporal/lib/src/formula/temporal_expr.dart),
-  [`packages/fp_temporal/lib/src/formula/temporal_property.dart`](../../../packages/fp_temporal/lib/src/formula/temporal_property.dart)
+  [`packages/temporal_prop/lib/src/formula/temporal_expr.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_expr.dart),
+  [`packages/temporal_prop/lib/src/formula/temporal_property.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_property.dart)
 - Unified snapshot and counterexample buffer:
-  [`packages/fp_temporal/lib/src/trace/temporal_snapshot.dart`](../../../packages/fp_temporal/lib/src/trace/temporal_snapshot.dart),
-  [`packages/fp_temporal/lib/src/trace/trace_buffer.dart`](../../../packages/fp_temporal/lib/src/trace/trace_buffer.dart)
+  [`packages/temporal_prop/lib/src/trace/temporal_snapshot.dart`](../../../packages/temporal_prop/lib/src/trace/temporal_snapshot.dart),
+  [`packages/temporal_prop/lib/src/trace/trace_buffer.dart`](../../../packages/temporal_prop/lib/src/trace/trace_buffer.dart)
 - Online evaluator, monitor, and zone session:
-  [`packages/fp_temporal/lib/src/runtime/past_evaluator.dart`](../../../packages/fp_temporal/lib/src/runtime/past_evaluator.dart),
-  [`packages/fp_temporal/lib/src/runtime/temporal_monitor.dart`](../../../packages/fp_temporal/lib/src/runtime/temporal_monitor.dart),
-  [`packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart`](../../../packages/fp_temporal/lib/src/runtime/temporal_test_zone.dart)
+  [`packages/temporal_prop/lib/src/runtime/past_evaluator.dart`](../../../packages/temporal_prop/lib/src/runtime/past_evaluator.dart),
+  [`packages/temporal_prop/lib/src/runtime/temporal_monitor.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_monitor.dart),
+  [`packages/temporal_prop/lib/src/runtime/temporal_test_zone.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_test_zone.dart)
 
 ## Runtime Behavior
 
@@ -109,7 +109,7 @@ sequenceDiagram
 
 - **Layer:** unit
 - **Target:** `TemporalMonitor`, `PastEvaluator`, `TraceRingBuffer`, `TemporalViolation`
-- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart)
+- **Files:** [`packages/temporal_prop/test/runtime_monitor_test.dart`](../../../packages/temporal_prop/test/runtime_monitor_test.dart)
 - **Fixtures:** inline `TemporalMonitor<int, String, String, String, String>` traces
 - **Pass:** Valid traces with `always`, `transition`, `once`, `historically`, `previously`, and `since` record zero violations; violating traces emit `TemporalViolation` containing monitor name, property name, and `violated here` marker.
 - **Evidence:** present
@@ -118,7 +118,7 @@ sequenceDiagram
 
 - **Layer:** unit
 - **Target:** `PastEvaluator` (`_ImpliesEval`), `_AlwaysCompiled` (`when` guard)
-- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart), [`examples/membership_episode_example/test/membership_episode_verification_test.dart`](../../../examples/membership_episode_example/test/membership_episode_verification_test.dart)
+- **Files:** [`packages/temporal_prop/test/runtime_monitor_test.dart`](../../../packages/temporal_prop/test/runtime_monitor_test.dart), [`examples/membership_episode_example/test/membership_episode_verification_test.dart`](../../../examples/membership_episode_example/test/membership_episode_verification_test.dart)
 - **Fixtures:** `ShortCircuitTest` (`finish => once(start)`) and `mediaMediationSpec` (`when: extNotif is PlayMediaExtNotif`)
 - **Pass:** `once(start)` evaluates true after an earlier `start` step where `finish` was false; `when`-guarded type casts never throw when the guard is false.
 - **Evidence:** present
@@ -127,7 +127,7 @@ sequenceDiagram
 
 - **Layer:** unit + widget
 - **Target:** `_LeadsToCompiled`, `_EventuallyCompiled`, `onDispose`, `Timer` cleanup
-- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart), [`packages/fp_temporal_flutter/test/temporal_flutter_widget_test.dart`](../../../packages/fp_temporal_flutter/test/temporal_flutter_widget_test.dart)
+- **Files:** [`packages/temporal_prop/test/runtime_monitor_test.dart`](../../../packages/temporal_prop/test/runtime_monitor_test.dart), [`packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart`](../../../packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart)
 - **Fixtures:** `StepsVM`, `DisposeLivenessVM`, `TimeoutVM`, `_CounterWidgetVM`
 - **Pass:** `withinSteps=2`, `within=20ms`, `FakeAsync` 6s pump, and `allowDispose=false` each report the expected `TemporalViolation`, while `allowDispose=true` clears without error or dangling timers.
 - **Evidence:** present
@@ -136,7 +136,7 @@ sequenceDiagram
 
 - **Layer:** unit
 - **Target:** `TemporalTestZone.capture`, `TemporalTestZone.runManaged`, `TemporalPropertyCoverage`
-- **Files:** [`packages/fp_temporal/test/runtime_monitor_test.dart`](../../../packages/fp_temporal/test/runtime_monitor_test.dart), [`packages/fp_temporal/test/pbt_shrinking_test.dart`](../../../packages/fp_temporal/test/pbt_shrinking_test.dart)
+- **Files:** [`packages/temporal_prop/test/runtime_monitor_test.dart`](../../../packages/temporal_prop/test/runtime_monitor_test.dart), [`packages/temporal_prop/test/pbt_shrinking_test.dart`](../../../packages/temporal_prop/test/pbt_shrinking_test.dart)
 - **Fixtures:** captured monitor sessions and PBT trials
 - **Pass:** Violations are captured without crashing; `aggregateCoverage()` sums `evaluations`, `triggers`, `resolutions`, and `violations` across all monitors created in the zone.
 - **Evidence:** present

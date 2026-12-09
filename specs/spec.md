@@ -23,14 +23,14 @@ contract.
 | `signal` | [Signal architecture](signal/architecture/spec.md) | Package split (`fp_signal` / `fp_listenable`), engine inheritance, and `tooling.dart` boundary |
 | `signal` | [Signal core](signal/core/spec.md) | Pure-Dart synchronous time-axis type (`Signal<T>`), algebraic composition, batching, and static DAG shape tooling (`fp_signal`) |
 | `signal` | [ValueListenable adapter](signal/listenable/spec.md) | Flutter `ValueListenable<T>` adapter over `fp_signal`, bidirectional bridges, and inline widget selection (`fp_listenable`) |
-| `temporal` | [Temporal architecture](temporal/architecture/spec.md) | Package split (`fp_temporal` / `fp_temporal_flutter`), algebraic `TemporalSpec` values, release AOT zero-cost boundary, and `tooling.dart` |
+| `temporal` | [Temporal architecture](temporal/architecture/spec.md) | Package split (`temporal_prop` / `temporal_prop_flutter`), algebraic `TemporalSpec` values, release AOT zero-cost boundary, and `tooling.dart` |
 | `temporal` | [Runtime monitor](temporal/monitor/spec.md) | Unified 6+2 channel `TemporalSnapshot`, Quint-style formula AST, online ptLTL/LTLf evaluation, bounded liveness, and `TemporalTestZone` |
 | `temporal` | [Verification checker](temporal/checker/spec.md) | Explicit-state BFS, Tarjan SCC `WF`/`SF` fairness, built-in composable lifecycle modules, and stateful PBT with shrinking |
 | `temporal` | [Spec-to-model bridge](temporal/bridge/spec.md) | `TemporalSpec`-to-`TemporalModel` projection with past-time product automata, `TemporalRefinement` conformance, trace validation, counterexample replay, and BFS-prefix PBT |
 | `path` | [Typed path algebra](path/core/spec.md) | Zero-dependency pure-Dart sealed `RouteablePath` ADT (`PatternPath`, `CanonicalPath`), typed codecs, DSL operators, and alias matching (`fp_path`) |
 | `state_machine` | [State machine core](state_machine/core/spec.md) | Pure-Dart contract-first state machine over `fp_signal`, `StateEmitter` replay streams & `StateDerived` cache, commands, policies, cancellation, mixins, and `view_model.dart` (`dangular_state_machine`) |
 | `state_machine` | [View model & Flutter binding](state_machine/view_model/spec.md) | Pure-Dart `view_model.dart` channels (`TransitionStatus`, `FakeViewModel`, `registerSignal`) and Flutter binding over `fp_listenable` (`ViewModelScope`, `StateSource.listenable`, `ValueListenableSelector`, notification listener, event transform builder in `dangular_view_model`) |
-| `state_machine` | [Temporal verification](state_machine/temporal/spec.md) | First-class `fp_temporal` integration in `dangular_state_machine`: spec-bound `CommandStateMachine`/`CommandViewModel`, `ExternalChannelMixin` auto-recording, and `verification.dart` exhaustive `ModelChecker`, refinement, and Stateful PBT pipelines |
+| `state_machine` | [Temporal verification](state_machine/temporal/spec.md) | First-class `temporal_prop` integration in `dangular_state_machine`: spec-bound `CommandStateMachine`/`CommandViewModel`, `ExternalChannelMixin` auto-recording, and `verification.dart` exhaustive `ModelChecker`, refinement, and Stateful PBT pipelines |
 | `router` | [Router](router/core/spec.md) | Event-queued `RouterDelegate`, `Parse -> Resolve -> Apply`, page caching, session detach, exit tracking, stray modal detection, and opt-in web sync (`dangular_router`) |
 | `router` | [Overlay orchestration](router/overlay/spec.md) | Declarative overlay routes, z-order lanes, `allowedRoutes`, priority `OverlayScheduler`, `RouterOverlayMediator`, and page-scoped overlays (`dangular_overlay`) |
 
@@ -38,9 +38,9 @@ contract.
 
 | Domain | Topic | Responsibility |
 |---|---|---|
-| `dangular` | [Enterprise stack architecture](dangular/architecture/spec.md) | Combined package DAG, `fp_*` vs `dangular_*` boundary rules, and full-stack composition with `fp_di` and `fp_temporal` |
+| `dangular` | [Enterprise stack architecture](dangular/architecture/spec.md) | Combined package DAG, `fp_*` vs `dangular_*` boundary rules, and full-stack composition with `fp_di` and `temporal_prop` |
 | `dangular` | [`fp_di` binding](dangular/fp_di_binding/spec.md) | Optional `fp_di` cancellation bridge, managed `StateMachine`/`ViewModel` components, `ScopeKeyStateSource`, `DiViewModelScope`, and session router teardown (`dangular_fp_di`, `dangular_fp_di_flutter`) |
-| `dangular` | [`fp_temporal` binding](dangular/temporal_binding/spec.md) | Optional zero-cost `assert`-only `StateMachine`/`ViewModel` temporal observers, `TemporalViewModelScope`, and router visibility bridge (`dangular_temporal`, `dangular_temporal_flutter`) |
+| `dangular` | [`temporal_prop` binding](dangular/temporal_binding/spec.md) | Optional zero-cost `assert`-only `StateMachine`/`ViewModel` temporal observers, `TemporalViewModelScope`, and router visibility bridge (`dangular_temporal`, `dangular_temporal_flutter`) |
 
 ## Workspace Meta Specifications
 
