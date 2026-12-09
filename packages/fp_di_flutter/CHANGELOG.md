@@ -1,9 +1,12 @@
-## Unreleased
+## 0.3.0
 
+- Requires `fp_di` `^0.3.0`.
 - `ScopeProvider` stops to compare a key when no widget watches the key. A
   watcher that unmounts releases its keys. A watcher that rebuilds with other
   keys of the provider releases the old keys, and a change of an old key no
   longer rebuilds it.
+- `ScopeProvider.debugWatchedKeys` now returns an unmodifiable
+  `Set<DiKey<Object?>>`.
 
 ## 0.2.0
 

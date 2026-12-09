@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.0
 
 - Breaking: `ShapeGraph`, `ShapeEdge`, and `ShapeEdgeKind` in
   `package:fp_di/tooling.dart` are renamed to `DiShapeGraph`, `DiShapeEdge`,
