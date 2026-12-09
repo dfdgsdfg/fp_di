@@ -402,3 +402,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Rename component nodes `fp_temporal` to `temporal_prop` and `fp_temporal_flutter` to `temporal_prop_flutter` in [workspace.yml](workspace.yml), and update bound package paths, edges, and domain references across [temporal.yml](temporal.yml), [dangular.yml](dangular.yml), [domains.yml](domains.yml), and [AGENTS.md](AGENTS.md).
 - Consequences: Package names and ontology bindings reflect property-based and temporal verification directly without implying coupling to the `fp_*` dependency injection or signal libraries.
 - References: [workspace.yml](workspace.yml), [temporal.yml](temporal.yml), [temporal architecture](../specs/temporal/architecture/spec.md).
+
+## [2026-12-09] decision | Add temporal_model_packs concept node and Tier 1/Tier 2 module vocabulary bindings
+
+- Context: Adding `StreamResourceModel` (`temporal_prop/stdlib.dart`), pure-Dart protocol packs (`temporal_prop/packs.dart`), Flutter models (`temporal_prop_flutter/models.dart`), and `TemporalPackDescriptor` metadata introduced new public libraries and domain/SDK terms checked by `agents/scripts/check_vocabulary.dart`.
+- Decision: Add the `temporal_model_packs` concept node (`ontology/temporal.yml`), extend `stdlib_lifecycle_models` with `StreamResourceModel`, register `packs.dart` and `models.dart` in `check_vocabulary.dart`, and record ordinary Dart/Flutter lifecycle words in `ontology/vocabulary.yml`.
+- Consequences: Public API vocabulary checks cover all Tier 1 and Tier 2 pack exports with clear separation between temporal pack concepts and standard Dart/Flutter SDK terminology.
+- References: [temporal.yml](temporal.yml), [vocabulary.yml](vocabulary.yml), [temporal modules spec](../specs/temporal/modules/spec.md).

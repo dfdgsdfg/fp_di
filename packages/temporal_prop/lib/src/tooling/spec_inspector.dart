@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../formula/temporal_property.dart';
 import '../formula/temporal_spec.dart';
 import '../model_checker/model_spec.dart';
+import '../stdlib/pack_descriptor.dart';
 
 /// Inspects a [TemporalSpec] as a structured map without running any VM.
 Map<String, Object?> inspectTemporalSpec<S, N, E, ExtE, ExtN>(
@@ -119,6 +120,55 @@ String temporalModelToMermaid<S>(
   }
   for (final (u, act, v) in edges) {
     buf.writeln('  S$u --> S$v : ${_escapeStateDiagram(act)}');
+  }
+  return buf.toString();
+}
+
+/// Inspects a [TemporalPackDescriptor] as a structured map without running any
+/// target application or Flutter binding.
+Map<String, Object?> inspectTemporalPack(TemporalPackDescriptor pack) =>
+    <String, Object?>{
+      'id': pack.id,
+      'targetPackage': pack.targetPackage,
+      'targetVersionConstraint': pack.targetVersionConstraint,
+      'tier': pack.tier.name,
+      'modules': [
+        for (final m in pack.modules)
+          <String, Object?>{
+            'moduleName': m.moduleName,
+            'stateTypeName': m.stateTypeName,
+            'profiles': m.profiles,
+            'invariantNames': m.invariantNames,
+            'livenessNames': m.livenessNames,
+          },
+      ],
+    };
+
+/// Exports a [TemporalPackDescriptor] to pretty-printed JSON.
+String temporalPackToJson(TemporalPackDescriptor pack) =>
+    const JsonEncoder.withIndent('  ').convert(inspectTemporalPack(pack));
+
+/// Exports a catalog of [TemporalPackDescriptor] entries as a Mermaid
+/// flowchart grouping modules by pack.
+String temporalPacksToMermaid(List<TemporalPackDescriptor> packs) {
+  final buf = StringBuffer()..writeln('flowchart LR');
+  for (var pIdx = 0; pIdx < packs.length; pIdx++) {
+    final pack = packs[pIdx];
+    final packNode = 'Pack$pIdx';
+    buf.writeln(
+      '  $packNode["${_escapeMermaid('${pack.id} (${pack.tier.name})')}"]',
+    );
+    for (var mIdx = 0; mIdx < pack.modules.length; mIdx++) {
+      final mod = pack.modules[mIdx];
+      final modNode = 'Pack${pIdx}_Mod$mIdx';
+      final profiles = mod.profiles.isEmpty
+          ? 'default'
+          : mod.profiles.join(', ');
+      final modLabel = '${mod.moduleName}\\nprofiles: $profiles';
+      buf
+        ..writeln('  $modNode["${_escapeMermaid(modLabel)}"]')
+        ..writeln('  $packNode --> $modNode');
+    }
   }
   return buf.toString();
 }

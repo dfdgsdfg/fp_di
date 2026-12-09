@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:temporal_prop/packs.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop/tooling.dart';
 import 'package:test/test.dart';
@@ -129,6 +130,39 @@ void main() {
         expect(diagram, contains('[*] --> S0'));
         expect(diagram, contains('turnOn'));
         expect(diagram, contains('turnOff'));
+      },
+    );
+
+    test(
+      'exports TemporalPackDescriptor metadata to JSON and Mermaid catalog',
+      () {
+        const packs = [
+          temporalPropStdlibPack,
+          temporalPropNetworkPack,
+          temporalPropMediaPack,
+        ];
+
+        final inspected = inspectTemporalPack(temporalPropStdlibPack);
+        expect(inspected['id'], 'temporal_prop.stdlib');
+        expect(inspected['tier'], 'coreStdlib');
+
+        final decoded =
+            jsonDecode(temporalPackToJson(temporalPropNetworkPack))
+                as Map<String, Object?>;
+        expect(decoded['id'], 'temporal_prop.network');
+        expect(decoded['targetPackage'], 'http_cache_protocol');
+        final modules = decoded['modules']! as List<Object?>;
+        expect(modules, hasLength(1));
+
+        final catalogMermaid = temporalPacksToMermaid(packs);
+        expect(catalogMermaid, contains('flowchart LR'));
+        expect(catalogMermaid, contains('temporal_prop.stdlib (coreStdlib)'));
+        expect(
+          catalogMermaid,
+          contains('temporal_prop.network (externalPack)'),
+        );
+        expect(catalogMermaid, contains('temporal_prop.media (externalPack)'));
+        expect(catalogMermaid, contains('stream'));
       },
     );
   });

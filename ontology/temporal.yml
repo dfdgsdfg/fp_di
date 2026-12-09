@@ -168,20 +168,25 @@ nodes:
   stdlib_lifecycle_models:
     kind: concept
     term: Composable lifecycle models
-    identifiers: [system, composed, compose, suppressed, mediation, channel, fifo, enqueue, event, queue, task, tasks, spawn, subscription, subscriptions, request, requests, reply, replies, consume, activates, generation, flight, retarget, stale, sync, synchronous, profile, concurrent, sequential, mixed, vm]
+    identifiers: [system, composed, compose, suppressed, mediation, channel, fifo, enqueue, event, queue, task, tasks, spawn, subscription, subscriptions, request, requests, reply, replies, consume, activates, generation, flight, retarget, stale, sync, synchronous, profile, concurrent, sequential, mixed, vm, resource, stream, single, buffered, pause, added]
     definition: >-
-      Built-in reusable `TemporalModule` models (`DartAsyncModel`, `FlutterWidgetModel`,
-      `MediationChannelModel`) composed via `ComposedSystem`.
+      Built-in reusable `TemporalModule` models (`DartAsyncModel`, `StreamResourceModel`,
+      `FlutterWidgetModel`, `MediationChannelModel`) composed via `ComposedSystem`.
     domain: temporal
     bindings:
       - type: spec
         path: specs/temporal/checker/spec.md
+      - type: spec
+        path: specs/temporal/modules/spec.md
       - type: file
         path: packages/temporal_prop/lib/src/stdlib/composed_system.dart
         symbol: ComposedSystem
       - type: file
         path: packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
         symbol: DartAsyncModel
+      - type: file
+        path: packages/temporal_prop/lib/src/stdlib/stream_resource_model.dart
+        symbol: StreamResourceModel
       - type: file
         path: packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
         symbol: FlutterWidgetModel
@@ -190,10 +195,53 @@ nodes:
         symbol: MediationChannelModel
     evidence:
       - specs/temporal/checker/spec.md
+      - specs/temporal/modules/spec.md
       - packages/temporal_prop/lib/src/stdlib/composed_system.dart
       - packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
+      - packages/temporal_prop/lib/src/stdlib/stream_resource_model.dart
       - packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
       - packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart
+  temporal_model_packs:
+    kind: concept
+    term: Temporal model packs
+    identifiers: [pack, packs, package, descriptor, tier, profiles, stdlib, core, bundled, party, network, cache, retry, connectivity, online, offline, fresh, freshness, invalidated, generations, optimistic, overwrite, corrupted, media, playback, playing, buffering, audio, basic, gained, ducked, lost]
+    definition: >-
+      Three-tier catalog metadata (`TemporalPackDescriptor`, `TemporalModuleTier`) and Tier 2 protocol and
+      Flutter lifecycle model packs (`temporal_prop/packs.dart`, `temporal_prop_flutter/models.dart`).
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/modules/spec.md
+      - type: file
+        path: packages/temporal_prop/lib/src/stdlib/pack_descriptor.dart
+        symbol: TemporalPackDescriptor
+      - type: file
+        path: packages/temporal_prop/lib/src/packs/network_cache_retry_model.dart
+        symbol: NetworkCacheRetryModel
+      - type: file
+        path: packages/temporal_prop/lib/src/packs/media_playback_session_model.dart
+        symbol: MediaPlaybackSessionModel
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/models/element_tree_lifecycle_model.dart
+        symbol: ElementTreeLifecycleModel
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/models/flutter_frame_scheduler_model.dart
+        symbol: FlutterFrameSchedulerModel
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/models/gesture_pointer_focus_model.dart
+        symbol: GesturePointerFocusModel
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/models/flutter_pack_descriptor.dart
+        symbol: temporalPropFlutterPack
+    evidence:
+      - specs/temporal/modules/spec.md
+      - packages/temporal_prop/lib/src/stdlib/pack_descriptor.dart
+      - packages/temporal_prop/lib/src/packs/network_cache_retry_model.dart
+      - packages/temporal_prop/lib/src/packs/media_playback_session_model.dart
+      - packages/temporal_prop_flutter/lib/src/models/element_tree_lifecycle_model.dart
+      - packages/temporal_prop_flutter/lib/src/models/flutter_frame_scheduler_model.dart
+      - packages/temporal_prop_flutter/lib/src/models/gesture_pointer_focus_model.dart
+      - packages/temporal_prop_flutter/lib/src/models/flutter_pack_descriptor.dart
   temporal_pbt:
     kind: concept
     term: Temporal property-based testing

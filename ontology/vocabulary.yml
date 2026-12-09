@@ -14,16 +14,20 @@ nodes:
       - add
       - alive
       - arguments
+      - applied
+      - apply
       - assert
       - auto
       - await
       - boolean
+      - broadcast
       - call
       - callback
       - cancelled
       - can
       - cause
       - clear
+      - closed
       - compare
       - complete
       - completed
@@ -47,6 +51,7 @@ nodes:
       - exception
       - exit
       - extra
+      - fail
       - first
       - format
       - found
@@ -105,6 +110,7 @@ nodes:
       - pinned
       - pop
       - popped
+      - pre
       - probability
       - process
       - random
@@ -141,6 +147,7 @@ nodes:
       - uri
       - url
       - use
+      - used
       - value
       - version
       - void
@@ -162,22 +169,47 @@ nodes:
       - boundary
       - build
       - builder
+      - callbacks
       - change
       - child
       - context
+      - cover
+      - deactivate
+      - deduplicate
+      - dirty
+      - down
+      - element
       - fixed
       - flutter
+      - focus
+      - gesture
+      - inherited
+      - input
+      - layout
       - listen
       - listenable
       - listenables
+      - mid
       - mount
       - mounted
+      - moving
+      - muted
       - navigator
       - paint
+      - phases
       - placeholder
+      - pointer
       - provider
       - rebuild
+      - reparent
       - snapshot
+      - stopped
+      - subscribe
+      - subscribed
+      - ticker
+      - tickers
+      - transient
+      - tree
       - ui
       - watch
       - widget
