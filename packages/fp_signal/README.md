@@ -171,6 +171,18 @@ Recorded measurements are kept in
 - The [core specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/core/spec.md)
   states the laws, batch phase contract, and memory/cost bounds.
 
+## Agent Skills
+
+`fp_signal` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
+
+- [`fp-signal-reactive`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/skills/fp-signal-reactive/SKILL.md) — `MutableSignal`, `.readOnly` views, combinators, `SignalBatch.run`, ref-counted lifecycle, and `SignalShapeGraph`
+
+Install bundled skills into your workspace with:
+
+```sh
+dart run skills@ get
+```
+
 ## Installation
 
 ```sh

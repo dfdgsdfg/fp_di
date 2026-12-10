@@ -1,0 +1,44 @@
+---
+name: fp-listenable-flutter
+description: >-
+  Use fp_listenable to compose Flutter ValueListenable graphs with
+  BatchValueNotifier, ListenableBatch, bidirectional .asValueListenable() and
+  .asSignal() bridges, ValueListenableSelector, and ValueShapeGraph inspection.
+---
+
+# `fp_listenable` Flutter Reactive Adapters
+
+Follow these patterns when integrating `fp_signal` graphs with Flutter widgets
+and controllers.
+
+## Core Types & Combinators
+
+- **`BatchValueNotifier<T>`**: `ValueNotifier<T>` backed directly by
+  `MutableSignal<T>`. Expose `.readOnly` (`SignalValueListenable<T>`) externally
+  so widgets cannot mutate `.value`.
+- **Derived combinators**: `.map(..., equals: ...)`, `.distinct(equals: ...)`,
+  `(a, b).zip.mapN(...)`, and `ValueListenables.constant` all return non-writable
+  `SignalValueListenable<T>` instances with `0 -> 1` attach and `1 -> 0` detach.
+- **`ListenableBatch.run(() { ... })`**: Coalesces multiple notifier updates into
+  one diamond-glitch-free topological flush (delegating directly to `SignalBatch`).
+  Pass synchronous closures only.
+
+## Bidirectional Signal ↔ `ValueListenable` Bridges
+
+- **Domain to UI**: Call `.asValueListenable()` on a pure-Dart `Signal<T>` to
+  bind domain stores directly into `ValueListenableBuilder` or combinators.
+  Bridging a `ReadOnlySignal` never yields a writable `ValueNotifier`.
+- **UI to Domain**: Call `.asSignal()` on any Flutter `ValueListenable<T>` (such
+  as `TextEditingController` or `Animation<double>`).
+- **Identity & deduplication**: Unwrapping back to the original interface returns
+  the underlying object directly, and covariant `.asSignal()` views of the same
+  external `ValueNotifier` share one `sourceIdentity` via `SignalBridge`.
+
+## Inline Selection & Static Tooling
+
+- Use `ValueListenableSelector<T, R>` inside `build` to select a sub-value,
+  filter rebuilds with custom `equals`, and keep expensive `child` subtrees
+  static.
+- Inspect listenable DAGs without attaching listeners via
+  `package:fp_listenable/tooling.dart` (`ValueShapeGraph.of(...)`,
+  `toMermaid()`, `toJson()`).

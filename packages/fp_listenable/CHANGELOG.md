@@ -14,3 +14,4 @@
   equality and static `child` reuse.
 - Static DAG inspection (`package:fp_listenable/tooling.dart`) with
   `ValueShapeGraph`, `ValueShapeNode`, `nodes`, `toMermaid()`, and `toJson()`.
+- Bundled Dart `package:skills` Agent Skill (`skills/fp-listenable-flutter`).

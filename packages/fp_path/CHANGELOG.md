@@ -18,6 +18,7 @@
 - Replace erased `Object? metadata` on `PathParam` and `QuerySlot` with
   strongly-typed `TaggedPathParam<T, M>`, `TaggedQueryParam<T, M>`, and
   `TaggedOptionalQueryParam<T, M>`.
+- Bundled Dart `package:skills` Agent Skill (`skills/fp-path-routing`).
 
 ## 0.1.0
 

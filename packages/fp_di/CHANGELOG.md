@@ -6,6 +6,8 @@
   component share the same type.
 - Documentation: added the zero-cost opaque `extension type` wrapper pattern for
   typed `DiMapKey` entry ids in `doc/keys.md`.
+- Bundled Dart `package:skills` Agent Skills (`skills/fp-di-architecture`,
+  `skills/fp-di-lifecycle`).
 
 ## 0.3.0
 

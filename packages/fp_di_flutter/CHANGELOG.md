@@ -1,3 +1,7 @@
+## Unreleased
+
+- Bundled Dart `package:skills` Agent Skill (`skills/fp-di-flutter-widgets`).
+
 ## 0.3.0
 
 - Requires `fp_di` `^0.3.0`.

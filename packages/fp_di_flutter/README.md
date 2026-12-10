@@ -278,3 +278,15 @@ ScaffoldMessenger.of(context).showSnackBar(
 
 Widget-local objects such as `AnimationController`, `FocusNode`, and
 `TextEditingController` should remain in ordinary Flutter `State` lifecycles.
+
+## Agent Skills
+
+`fp_di_flutter` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
+
+- [`fp-di-flutter-widgets`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di_flutter/skills/fp-di-flutter-widgets/SKILL.md) — `ScopeProvider`, `ScopeBuilder`, `ScopeBoundary`, `di`/`watchDi` lookups, and popup/navigator rules
+
+Install bundled skills into your workspace with:
+
+```sh
+dart run skills@ get
+```

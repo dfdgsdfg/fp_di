@@ -14,3 +14,4 @@
   callback rejection, and topological diamond glitch-freedom.
 - Static DAG inspection (`package:fp_signal/tooling.dart`) with
   `SignalShapeGraph`, `SignalShapeNode`, `nodes`, `toMermaid()`, and `toJson()`.
+- Bundled Dart `package:skills` Agent Skill (`skills/fp-signal-reactive`).

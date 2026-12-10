@@ -453,6 +453,19 @@ The laws are about `fp_di` itself. They do not import the theorems of the
 - The [specifications](https://github.com/dfdgsdfg/fp_di/blob/main/specs/spec.md) state the requirements, the
   design, and the decisions.
 
+## Agent Skills
+
+`fp_di` ships Dart `package:skills`-compliant Agent Skills under `skills/`:
+
+- [`fp-di-architecture`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/skills/fp-di-architecture/SKILL.md) — `Dependency` pairs, `Component` / collection bindings, immutable `Module` algebra, and `DiShapeGraph` tooling
+- [`fp-di-lifecycle`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/skills/fp-di-lifecycle/SKILL.md) — transactional `Scope.initialize`, rollback, ordered concurrent release, waiting nodes, and disposal holds
+
+Install bundled skills into your workspace with:
+
+```sh
+dart run skills@ get
+```
+
 ## Installation
 
 ```sh

@@ -159,6 +159,18 @@ Recorded measurements are stored alongside the `fp_signal` cost suite in
 - The [listenable specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/listenable/spec.md)
   states the adapter hierarchy, bridge caching, and selector contracts.
 
+## Agent Skills
+
+`fp_listenable` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
+
+- [`fp-listenable-flutter`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/skills/fp-listenable-flutter/SKILL.md) — `BatchValueNotifier`, `ListenableBatch`, `.asValueListenable()`/`.asSignal()` bridges, and `ValueListenableSelector`
+
+Install bundled skills into your workspace with:
+
+```sh
+dart run skills@ get
+```
+
 ## Installation
 
 ```sh

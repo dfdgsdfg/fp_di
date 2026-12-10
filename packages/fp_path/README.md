@@ -177,6 +177,18 @@ dart run example/basic.dart
 - The [core specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/path/core/spec.md)
   states the ADT rules, precedence, and error contracts.
 
+## Agent Skills
+
+`fp_path` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
+
+- [`fp-path-routing`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_path/skills/fp-path-routing/SKILL.md) — sealed `PatternPath`/`CanonicalPath` schemas, `const` slots, codecs, `.imap`, and alias-normalized parsing
+
+Install bundled skills into your workspace with:
+
+```sh
+dart run skills@ get
+```
+
 ## Installation
 
 ```sh
