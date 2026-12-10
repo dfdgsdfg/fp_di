@@ -36,10 +36,9 @@ Track 1 runs deterministically and shrinks oversized inputs toward the minimal c
 
 Measure real CPU throughput or latency locally or on dedicated hardware with a fixed seed corpus and `BenchmarkRunner`:
 
-1. Construct representative structured inputs (`Gen.slug()`, `Gen.jsonObject()`, `Gen.list(...)`) using a fixed `Random(seed)`.
-2. Pre-generate the entire input corpus outside `BenchmarkCase.sync` / `BenchmarkCase.async` so RNG sampling does not skew results.
-3. Supply a `warmup` callback or `defaultWarmupSamples` so the Dart JIT stabilizes before `Stopwatch` timing begins.
-4. Keep the same `seed`, `size`, and corpus length when comparing before/after commits, and optionally pass `artifactDir: temporalArtifactPathFor(...)` to emit `manifest.json`, `report.json`, `report.md`, and `benchmarks.csv`.
+1. Use `BenchmarkCase.withInput<I>` so structured inputs (`Gen.slug()`, `Gen.jsonObject()`, `Gen.list(...)`) are generated deterministically from `runSuite`'s `seed` outside `Stopwatch`, or `BenchmarkCase.withSetup<S>` for explicit per-case resource setup and `teardown`.
+2. Supply a `warmup` callback or `defaultWarmupSamples` so the Dart JIT stabilizes before `Stopwatch` timing begins.
+3. Pass `artifactDir: temporalArtifactPathFor(...)` to emit `manifest.json`, `report.json`, `report.md`, and `benchmarks.csv`, and compare before/after `report.json` runs with `BenchmarkDiff.compare` or `BenchmarkDiff.compareReports`.
 
 ## Pitfalls to Avoid
 

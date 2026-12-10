@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `BenchmarkRunner`, `BenchmarkCase` (`sync`, `async`, `withSetup`, `withInput`, `custom`), `BenchmarkCaseResult`, `BenchmarkSampleStats`, `BenchmarkSuiteReport`, `BenchmarkDiff`, and `benchmarks.csv` / `report.md` artifact bundle support.
+
 ## 0.1.0
 
 - Initial public release of `temporal_prop`.

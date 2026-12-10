@@ -90,7 +90,9 @@ runtime boundaries:
   `TemporalGenerator.withInitialState` and `PbtAction.withInput`.
 - Use stateless `Gen` factories (`enumValue`, `dateTime`, `duration`, `bigInt`,
   `uuid`, `slug`, `email`, `uri`, `jsonObject`) with `forAll` /
-  `forAllParallel`, including deterministic operation-count complexity gates.
+  `forAllParallel`, including deterministic operation-count complexity gates,
+  and pair `BenchmarkCase.withInput` / `BenchmarkCase.withSetup` with
+  `BenchmarkRunner` and `BenchmarkDiff` for `Gen`-seeded microbenchmarks.
 - Enforce non-vacuity on passing PBT suites using `requireTriggered`.
 
 ## Pitfalls & Caveats

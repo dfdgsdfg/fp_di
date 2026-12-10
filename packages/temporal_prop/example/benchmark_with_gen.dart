@@ -48,25 +48,24 @@ Future<void> main() async {
   );
   print(complexityReport.formatSummary().trimRight());
 
-  // Track 2: Deterministic Gen-seeded BenchmarkRunner microbenchmark.
-  final rng = Random(2026);
-  final corpus = <Map<String, Object?>>[
-    for (var i = 0; i < 400; i++)
-      Gen.jsonObject(maxDepth: 2, maxEntries: 5).generate(rng).value,
-  ];
-
+  // Track 2: Deterministic Gen-seeded BenchmarkCase.withInput microbenchmark.
   var bytes = 0;
   const runner = BenchmarkRunner(defaultSamples: 3, defaultWarmupSamples: 1);
   final suite = await runner.runSuite('json_round_trip', [
-    BenchmarkCase.sync(
+    BenchmarkCase.withInput<List<Map<String, Object?>>>(
       name: 'json_round_trip_400',
-      operations: corpus.length,
-      warmup: () {
+      operations: 400,
+      input: Gen.list(
+        Gen.jsonObject(maxDepth: 2, maxEntries: 5),
+        minLength: 400,
+        maxLength: 400,
+      ),
+      warmup: (corpus) {
         for (final doc in corpus.take(40)) {
           jsonDecode(jsonEncode(doc));
         }
       },
-      body: () {
+      body: (corpus) {
         bytes = 0;
         for (final doc in corpus) {
           final encoded = jsonEncode(doc);
@@ -74,7 +73,7 @@ Future<void> main() async {
           jsonDecode(encoded);
         }
       },
-      metrics: () => {'bytes': bytes},
+      metrics: (_) => {'bytes': bytes},
     ),
   ], seed: 2026);
   print(suite.formatTable().trimRight());

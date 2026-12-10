@@ -21,60 +21,50 @@ Future<void> main(List<String> args) async {
 
   stderr.writeln('Running fp_ benchmarks (${quick ? 'quick' : 'full'})');
 
-  // Setup all inputs outside timed BenchmarkCase bodies.
-  final diSetup = _prepareDiDag(diCycles);
-  final signalSetup = _prepareSignalDag(signalBatches);
-  final pathSetup = _preparePathMixed(pathIterations);
-
+  // Each BenchmarkCase owns its setup, warmup, body, metrics, and teardown.
   const runner = BenchmarkRunner(defaultSamples: 3, defaultWarmupSamples: 1);
   final suite = await runner.runSuite(
     'fp_benchmark',
     [
-      BenchmarkCase.async(
+      BenchmarkCase.withSetup<_DiDagSetup>(
         name: 'fpDiDagLifecycle',
         operations: diCycles,
-        warmup: () async {
+        setup: () => _prepareDiDag(diCycles),
+        warmup: (setup) async {
           for (var i = 0; i < 10; i++) {
-            await diSetup.runOne();
+            await setup.runOne();
           }
         },
-        body: () async {
-          await diSetup.runCycles();
-        },
-        metrics: () => {
+        body: (setup) => setup.runCycles(),
+        metrics: (setup) => {
           'cycles': diCycles,
-          'componentsPerCycle': diSetup.componentsPerCycle,
-          'checksum': diSetup.lastChecksum,
+          'componentsPerCycle': setup.componentsPerCycle,
+          'checksum': setup.lastChecksum,
         },
       ),
-      BenchmarkCase.sync(
+      BenchmarkCase.withSetup<_SignalDagSetup>(
         name: 'fpSignalDagBatch',
         operations: signalBatches,
-        warmup: () {
-          signalSetup.warmup();
-        },
-        body: () {
-          signalSetup.runBatches();
-        },
-        metrics: () => {
+        setup: () => _prepareSignalDag(signalBatches),
+        warmup: (setup) => setup.warmup(),
+        body: (setup) => setup.runBatches(),
+        teardown: (setup) => setup.dispose(),
+        metrics: (setup) => {
           'batches': signalBatches,
-          'nodesInGraph': signalSetup.nodesInGraph,
-          'checksum': signalSetup.lastChecksum,
+          'nodesInGraph': setup.nodesInGraph,
+          'checksum': setup.lastChecksum,
         },
       ),
-      BenchmarkCase.sync(
+      BenchmarkCase.withSetup<_PathMixedSetup>(
         name: 'fpPathMixedRoundTrip',
         operations: pathIterations,
-        warmup: () {
-          pathSetup.warmup();
-        },
-        body: () {
-          pathSetup.runIterations();
-        },
-        metrics: () => {
+        setup: () => _preparePathMixed(pathIterations),
+        warmup: (setup) => setup.warmup(),
+        body: (setup) => setup.runIterations(),
+        metrics: (setup) => {
           'iterations': pathIterations,
-          'matched': pathSetup.lastMatched,
-          'missed': pathSetup.lastMissed,
+          'matched': setup.lastMatched,
+          'missed': setup.lastMissed,
         },
       ),
     ],
@@ -82,7 +72,6 @@ Future<void> main(List<String> args) async {
     seed: 0x667001,
     artifactDir: artifactDir,
   );
-  signalSetup.dispose();
 
   final diResult = suite.caseByName('fpDiDagLifecycle');
   final signalResult = suite.caseByName('fpSignalDagBatch');
