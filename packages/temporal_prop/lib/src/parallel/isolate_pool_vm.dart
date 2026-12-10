@@ -47,6 +47,8 @@ final class _VmWorkerHandle implements ParallelWorkerHandle {
   }
 }
 
+const String _workerExitTag = '__temporal_prop_worker_exit__';
+
 final class _WorkerControlDone {
   const _WorkerControlDone();
 }
@@ -79,6 +81,8 @@ Future<void> _workerTrampoline(
     coordinatorPort.send((workerIndex, const _WorkerControlDone()));
   } catch (err, st) {
     coordinatorPort.send((workerIndex, _WorkerControlError('$err', '$st')));
+  } finally {
+    Isolate.exit();
   }
 }
 
@@ -108,8 +112,14 @@ Future<void> runParallelIsolates({
     growable: false,
   );
   final completer = Completer<void>();
+  // Attach an error listener immediately so an early worker failure during
+  // the async spawn loop cannot surface as an unhandled async error.
+  unawaited(completer.future.catchError((Object _, StackTrace _) {}));
 
   void failWith(Object error, [StackTrace? st]) {
+    for (final h in handles) {
+      h.cancel();
+    }
     if (!completer.isCompleted) {
       completer.completeError(error, st ?? StackTrace.current);
     }
@@ -128,6 +138,22 @@ Future<void> runParallelIsolates({
 
   msgSub = messagePort.listen((raw) {
     if (completer.isCompleted) return;
+    if (raw is List && raw.length == 2 && raw[1] == _workerExitTag) {
+      final workerIndex = raw[0] as int;
+      final handle = handles[workerIndex];
+      if (!handle.done && !handle.cancelled) {
+        handle.markDone();
+        failWith(
+          ParallelIsolateError(
+            'Parallel worker isolate #$workerIndex exited without sending a '
+            'terminal result.',
+          ),
+        );
+      } else {
+        checkBatchComplete();
+      }
+      return;
+    }
     if (raw is! (int, Object?)) return;
     final (workerIndex, msg) = raw;
     final handle = handles[workerIndex];
@@ -187,15 +213,28 @@ Future<void> runParallelIsolates({
 
   try {
     for (var i = 0; i < workerCount; i++) {
+      final handle = handles[i];
+      if (completer.isCompleted || handle.cancelled || handle.done) continue;
       final payload = buildPayload(i);
       try {
-        handles[i].isolate = await Isolate.spawn(
+        final isolate = await Isolate.spawn(
           _workerTrampoline,
           (messagePort.sendPort, i, payload, entryPoint),
           onError: errorPort.sendPort,
           errorsAreFatal: true,
+          paused: true,
           debugName: 'temporal_prop_worker_$i',
         );
+        handle.isolate = isolate;
+        if (completer.isCompleted || handle.cancelled || handle.done) {
+          isolate.kill(priority: Isolate.immediate);
+          continue;
+        }
+        isolate.addOnExitListener(
+          messagePort.sendPort,
+          response: <Object>[i, _workerExitTag],
+        );
+        isolate.resume(isolate.pauseCapability!);
       } on ArgumentError catch (err, st) {
         Error.throwWithStackTrace(
           ParallelIsolateError(
@@ -216,8 +255,9 @@ Future<void> runParallelIsolates({
     // Preserve completed isolates intact for `--pause-isolates-on-exit` VM
     // coverage; terminate only still-running cancelled or aborted workers.
     for (final handle in handles) {
-      if (!handle.done && !handle.cancelled) {
+      if (!handle.done) {
         handle.cancel();
+        handle.isolate?.kill(priority: Isolate.immediate);
       }
     }
     await msgSub.cancel();

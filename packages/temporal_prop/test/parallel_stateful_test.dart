@@ -79,6 +79,19 @@ TemporalGenerator<_StatefulParallelVM> _requiredCleanBuilder() =>
       requireTriggered: const ['belowThresholdWhenArmed'],
     );
 
+TemporalGenerator<_StatefulParallelVM> _invalidPrefixBuilder() =>
+    TemporalGenerator<_StatefulParallelVM>(
+      name: 'invalid_prefix',
+      create: (_, _) => _StatefulParallelVM(bugEnabled: false),
+      actions: [PbtAction.sync('arm', (vm) => vm.arm())],
+      dispose: (vm) => vm.dispose(),
+      initialPrefixes: const [
+        [],
+        [],
+        [77],
+      ],
+    );
+
 void main() {
   group('TP-PAR Stateful Parallel Execution', () {
     test('V-T-TP-PAR-003 clean multi-worker run matches single-isolate report '
@@ -173,6 +186,50 @@ void main() {
         );
         expect(replayed, isNotNull);
         expect(replayed!.propertyName, 'belowThresholdWhenArmed');
+      },
+    );
+
+    test(
+      'Astra M14 & M15: merges prior shard diagnostics and checks prefixes',
+      () async {
+        // M14: lowestRunIndex merges completed prefix shards before failure.
+        final parLow = await runTemporalGeneratorParallel<_StatefulParallelVM>(
+          buildGenerator: _buggyBuilder,
+          runs: 60,
+          maxSteps: 10,
+          seed: 2026,
+          workers: 4,
+          failurePolicy: ParallelFailurePolicy.lowestRunIndex,
+        );
+        expect(parLow.passed, isFalse);
+        final failure = parLow.failure!;
+        expect(failure.report, isNotNull);
+        expect(
+          failure.report!.runsCompleted,
+          greaterThanOrEqualTo(failure.runIndex + 1),
+        );
+
+        // M15: invalid initialPrefixes throw RangeError eagerly.
+        await expectLater(
+          temporalPropertyTestParallel<_StatefulParallelVM>(
+            buildGenerator: _invalidPrefixBuilder,
+            runs: 2,
+            maxSteps: 2,
+            seed: 11,
+            workers: 2,
+          ),
+          throwsRangeError,
+        );
+        await expectLater(
+          runTemporalGeneratorParallel<_StatefulParallelVM>(
+            buildGenerator: _invalidPrefixBuilder,
+            runs: 2,
+            maxSteps: 2,
+            seed: 11,
+            workers: 2,
+          ),
+          throwsRangeError,
+        );
       },
     );
   });

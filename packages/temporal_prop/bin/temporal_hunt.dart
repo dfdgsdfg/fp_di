@@ -4,8 +4,9 @@
 // Usage:
 //   dart run temporal_prop:temporal_hunt run \
 //     --target <dart-entrypoint> \
-//     [--coverage] [--scope <path-substring>] \
-//     [--out <report.json>] [--corpus <dir>] [--json] [-- <target-args...>]
+//     [--coverage] [--scope <path-substring>] [--scope-root <dir>] \
+//     [--timeout <seconds>] [--out <report.json>] [--corpus <dir>] \
+//     [--json] [-- <target-args...>]
 //
 //   dart run temporal_prop:temporal_hunt diff before.json after.json [--json]
 import 'dart:async';
@@ -42,13 +43,14 @@ temporal_hunt — Pure-Dart Ephyra-style inductive PBT & coverage CLI
 
 Commands:
   run   --target <script.dart> [--coverage] [--scope <substring>]
-        [--out <report.json>] [--corpus <dir>] [--json] [-- <target-args...>]
+        [--scope-root <dir>] [--timeout <seconds>] [--out <report.json>]
+        [--corpus <dir>] [--json] [-- <target-args...>]
   diff  <before.json> <after.json> [--json]
 ''');
 }
 
-File? _findPackageConfig() {
-  var dir = Directory.current.absolute;
+File? _findPackageConfigFrom(Directory startDir) {
+  var dir = startDir.absolute;
   while (true) {
     final candidate = File('${dir.path}/.dart_tool/package_config.json');
     if (candidate.existsSync()) return candidate;
@@ -58,24 +60,59 @@ File? _findPackageConfig() {
   }
 }
 
+String _resolveDefaultScopeRoot(File targetFile, File configFile) {
+  var dir = targetFile.parent.absolute;
+  while (true) {
+    if (File('${dir.path}/pubspec.yaml').existsSync()) {
+      return dir.path;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  final configParent = configFile.parent.parent;
+  if (configParent.existsSync()) return configParent.path;
+  return Directory.current.absolute.path;
+}
+
+Map<String, Object?> _readJsonObjectFile(String path) {
+  final decoded = jsonDecode(File(path).readAsStringSync());
+  if (decoded is! Map<String, dynamic>) {
+    throw FormatException('Expected a JSON object in $path');
+  }
+  return decoded.cast<String, Object?>();
+}
+
 Future<void> _diffCommand(List<String> args) async {
-  final asJson = args.contains('--json');
-  final paths = [
-    for (final a in args)
-      if (!a.startsWith('--')) a,
-  ];
+  var asJson = false;
+  final paths = <String>[];
+  for (final a in args) {
+    if (a == '--json') {
+      asJson = true;
+    } else if (a.startsWith('-')) {
+      stderr.writeln('ERROR: unknown option "$a"');
+      exitCode = 2;
+      return;
+    } else {
+      paths.add(a);
+    }
+  }
   if (paths.length != 2) {
     stderr.writeln('ERROR: diff requires <before.json> <after.json>');
     exitCode = 2;
     return;
   }
 
-  final before =
-      (jsonDecode(await File(paths[0]).readAsString()) as Map<String, dynamic>)
-          .cast<String, Object?>();
-  final after =
-      (jsonDecode(await File(paths[1]).readAsString()) as Map<String, dynamic>)
-          .cast<String, Object?>();
+  final Map<String, Object?> before;
+  final Map<String, Object?> after;
+  try {
+    before = _readJsonObjectFile(paths[0]);
+    after = _readJsonObjectFile(paths[1]);
+  } on Object catch (e) {
+    stderr.writeln('ERROR: failed to read diff inputs: $e');
+    exitCode = 2;
+    return;
+  }
   final diff = TemporalPbtDiff.compare(before, after);
 
   if (asJson) {
@@ -88,6 +125,7 @@ Future<void> _diffCommand(List<String> args) async {
 Future<void> _runCommand(List<String> args) async {
   String? target;
   String? scope;
+  String? scopeRootArg;
   String? outPath;
   String? corpusDir;
   var withCoverage = false;
@@ -95,21 +133,52 @@ Future<void> _runCommand(List<String> args) async {
   var timeoutSeconds = 120;
   final targetArgs = <String>[];
 
+  String? readFlagValue(String flag, int index) {
+    if (index + 1 >= args.length) {
+      stderr.writeln('ERROR: $flag requires a value');
+      exitCode = 2;
+      return null;
+    }
+    return args[index + 1];
+  }
+
   for (var i = 0; i < args.length; i++) {
     final arg = args[i];
     if (arg == '--') {
       targetArgs.addAll(args.sublist(i + 1));
       break;
-    } else if (arg == '--target' && i + 1 < args.length) {
-      target = args[++i];
-    } else if (arg == '--scope' && i + 1 < args.length) {
-      scope = args[++i];
-    } else if (arg == '--out' && i + 1 < args.length) {
-      outPath = args[++i];
-    } else if (arg == '--corpus' && i + 1 < args.length) {
-      corpusDir = args[++i];
-    } else if (arg == '--timeout' && i + 1 < args.length) {
-      timeoutSeconds = int.parse(args[++i]);
+    } else if (arg == '--target') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      target = val;
+    } else if (arg == '--scope') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      scope = val;
+    } else if (arg == '--scope-root') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      scopeRootArg = val;
+    } else if (arg == '--out') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      outPath = val;
+    } else if (arg == '--corpus') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      corpusDir = val;
+    } else if (arg == '--timeout') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      final parsed = int.tryParse(val);
+      if (parsed == null || parsed <= 0) {
+        stderr.writeln(
+          'ERROR: --timeout must be a positive integer (got "$val")',
+        );
+        exitCode = 2;
+        return;
+      }
+      timeoutSeconds = parsed;
     } else if (arg == '--coverage') {
       withCoverage = true;
     } else if (arg == '--json') {
@@ -127,7 +196,10 @@ Future<void> _runCommand(List<String> args) async {
     return;
   }
 
-  final config = _findPackageConfig();
+  final targetFile = File(target).absolute;
+  final config =
+      _findPackageConfigFrom(targetFile.parent) ??
+      _findPackageConfigFrom(Directory.current.absolute);
   if (config == null) {
     stderr.writeln(
       'ERROR: Missing .dart_tool/package_config.json. '
@@ -137,6 +209,10 @@ Future<void> _runCommand(List<String> args) async {
     return;
   }
 
+  final scopeRoot = scopeRootArg != null
+      ? Directory(scopeRootArg).absolute.path
+      : _resolveDefaultScopeRoot(targetFile, config);
+
   final vmArgs = <String>[
     '--enable-asserts',
     '--packages=${config.path}',
@@ -145,14 +221,23 @@ Future<void> _runCommand(List<String> args) async {
       '--pause-isolates-on-exit',
       '--disable-service-auth-codes',
     ],
-    target,
+    targetFile.path,
     ...targetArgs,
   ];
 
   final process = await Process.start(Platform.resolvedExecutable, vmArgs);
   final stdoutLines = <String>[];
   final stderrBuf = StringBuffer();
-  final vmServiceUriCompleter = Completer<Uri>();
+  final vmServiceUriCompleter = Completer<Uri?>();
+  var processHasExited = false;
+
+  final processExited = process.exitCode.then((code) {
+    processHasExited = true;
+    if (!vmServiceUriCompleter.isCompleted) {
+      vmServiceUriCompleter.complete(null);
+    }
+    return code;
+  });
 
   final vmServicePattern = RegExp(r'listening on (http://[^\s]+)');
 
@@ -172,42 +257,71 @@ Future<void> _runCommand(List<String> args) async {
   final stderrSub = process.stderr
       .transform(utf8.decoder)
       .listen(stderrBuf.write);
+  final stdoutDone = stdoutSub.asFuture<void>();
+  final stderrDone = stderrSub.asFuture<void>();
 
   final timeout = Duration(seconds: timeoutSeconds);
-  final processExited = process.exitCode;
-  var processHasExited = false;
-  unawaited(processExited.then((_) => processHasExited = true));
+  final deadline = DateTime.now().add(timeout);
+
+  Duration remaining() {
+    final left = deadline.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      throw TimeoutException('Timed out after ${timeoutSeconds}s');
+    }
+    return left;
+  }
+
+  Future<void> terminateAndReap() async {
+    process.kill(ProcessSignal.sigkill);
+    try {
+      await processExited.timeout(const Duration(seconds: 2));
+    } on TimeoutException {
+      // Best-effort wait after SIGKILL.
+    }
+    await stdoutSub.cancel();
+    await stderrSub.cancel();
+  }
 
   Map<String, Object?>? coverageJson;
   try {
     if (withCoverage) {
-      final serviceUri = await vmServiceUriCompleter.future.timeout(timeout);
-      coverageJson = await _collectVmLineCoverage(
-        serviceUri,
-        configFile: config,
-        scopeRoot: Directory.current.absolute.path,
-        scopeFilter: scope,
-        timeout: timeout,
-        hasProcessExited: () => processHasExited,
+      final serviceUri = await vmServiceUriCompleter.future.timeout(
+        remaining(),
       );
+      if (serviceUri != null) {
+        coverageJson = await _collectVmLineCoverage(
+          serviceUri,
+          configFile: config,
+          scopeRoot: scopeRoot,
+          scopeFilter: scope,
+          deadline: deadline,
+          timeoutSeconds: timeoutSeconds,
+          processExited: processExited,
+          hasProcessExited: () => processHasExited,
+        );
+      }
     }
   } on TimeoutException catch (e) {
-    process.kill(ProcessSignal.sigkill);
-    await stdoutSub.cancel();
-    await stderrSub.cancel();
+    await terminateAndReap();
     stderr.writeln('ERROR: target timed out after ${timeoutSeconds}s: $e');
     if (stderrBuf.isNotEmpty) stderr.writeln(stderrBuf);
     exitCode = 124;
+    return;
+  } on Object catch (e) {
+    await terminateAndReap();
+    stderr.writeln('ERROR: coverage collection failed: $e');
+    if (stderrBuf.isNotEmpty) stderr.writeln(stderrBuf);
+    exitCode = 1;
     return;
   }
 
   final int procExitCode;
   try {
-    procExitCode = await processExited.timeout(timeout);
+    procExitCode = await processExited.timeout(remaining());
+    await stdoutDone.timeout(const Duration(seconds: 2), onTimeout: () {});
+    await stderrDone.timeout(const Duration(seconds: 2), onTimeout: () {});
   } on TimeoutException {
-    process.kill(ProcessSignal.sigkill);
-    await stdoutSub.cancel();
-    await stderrSub.cancel();
+    await terminateAndReap();
     stderr.writeln(
       'ERROR: target process did not exit within ${timeoutSeconds}s.',
     );
@@ -233,8 +347,11 @@ Future<void> _runCommand(List<String> args) async {
     final payload = (jsonStart >= 0 && jsonEnd > jsonStart)
         ? rawStdout.substring(jsonStart, jsonEnd + 1)
         : rawStdout;
-    report = (jsonDecode(payload) as Map<String, dynamic>)
-        .cast<String, Object?>();
+    final decoded = jsonDecode(payload);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Expected a JSON object from target stdout');
+    }
+    report = decoded.cast<String, Object?>();
   } on FormatException catch (e) {
     stderr.writeln('ERROR: failed to parse target JSON output: $e');
     stderr.writeln(rawStdout);
@@ -323,266 +440,386 @@ String _sanitize(String raw) => raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
 // Zero-dependency Dart VM Service Coverage Collector (JSON-RPC 2.0)
 // ---------------------------------------------------------------------------
 
+typedef _RpcCall =
+    Future<Map<String, Object?>> Function(
+      String method, [
+      Map<String, Object?> params,
+    ]);
+
 Future<Map<String, Object?>> _collectVmLineCoverage(
   Uri httpServiceUri, {
   required File configFile,
   required String scopeRoot,
   String? scopeFilter,
-  required Duration timeout,
+  required DateTime deadline,
+  required int timeoutSeconds,
+  required Future<int> processExited,
   required bool Function() hasProcessExited,
 }) async {
+  Duration remaining([Duration? cap]) {
+    final left = deadline.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      throw TimeoutException('Timed out after ${timeoutSeconds}s');
+    }
+    if (cap != null && left > cap) return cap;
+    return left;
+  }
+
   final wsUri = httpServiceUri.replace(
     scheme: 'ws',
     path: httpServiceUri.path.endsWith('/')
         ? '${httpServiceUri.path}ws'
         : '${httpServiceUri.path}/ws',
   );
-  final socket = await WebSocket.connect(wsUri.toString());
+  final socket = await WebSocket.connect(wsUri.toString()).timeout(remaining());
   var nextId = 1;
+  var socketClosed = false;
   final pending = <int, Completer<Map<String, Object?>>>{};
 
-  final sub = socket.listen((raw) {
-    final msg = (jsonDecode(raw as String) as Map<String, dynamic>)
-        .cast<String, Object?>();
-    final id = msg['id'] as int?;
-    if (id != null && pending.containsKey(id)) {
-      final completer = pending.remove(id)!;
-      if (msg.containsKey('error')) {
-        completer.completeError(
-          StateError('VM service error: ${msg['error']}'),
-        );
-      } else {
-        completer.complete(
-          (msg['result'] as Map<String, dynamic>).cast<String, Object?>(),
-        );
+  void failPending(Object err, [StackTrace? st]) {
+    socketClosed = true;
+    final items = pending.values.toList(growable: false);
+    pending.clear();
+    for (final c in items) {
+      if (!c.isCompleted) {
+        c.completeError(err, st ?? StackTrace.current);
       }
     }
-  });
+  }
+
+  final sub = socket.listen(
+    (raw) {
+      final msg = (jsonDecode(raw as String) as Map<String, dynamic>)
+          .cast<String, Object?>();
+      final id = msg['id'] as int?;
+      if (id != null && pending.containsKey(id)) {
+        final completer = pending.remove(id)!;
+        if (msg.containsKey('error')) {
+          completer.completeError(
+            StateError('VM service error: ${msg['error']}'),
+          );
+        } else {
+          completer.complete(
+            (msg['result'] as Map<String, dynamic>).cast<String, Object?>(),
+          );
+        }
+      }
+    },
+    onError: (Object err, StackTrace st) => failPending(err, st),
+    onDone: () => failPending(StateError('VM service WebSocket disconnected')),
+    cancelOnError: true,
+  );
 
   Future<Map<String, Object?>> rpc(
     String method, [
     Map<String, Object?> params = const {},
   ]) {
+    if (socketClosed) {
+      return Future<Map<String, Object?>>.error(
+        StateError('VM service WebSocket disconnected'),
+      );
+    }
     final id = nextId++;
     final completer = Completer<Map<String, Object?>>();
     pending[id] = completer;
-    socket.add(
-      jsonEncode(<String, Object?>{
-        'jsonrpc': '2.0',
-        'id': id,
-        'method': method,
-        'params': params,
-      }),
+    try {
+      socket.add(
+        jsonEncode(<String, Object?>{
+          'jsonrpc': '2.0',
+          'id': id,
+          'method': method,
+          'params': params,
+        }),
+      );
+    } on Object catch (err, st) {
+      pending.remove(id);
+      return Future<Map<String, Object?>>.error(err, st);
+    }
+    return completer.future.timeout(
+      remaining(),
+      onTimeout: () {
+        pending.remove(id);
+        throw TimeoutException(
+          'VM service RPC "$method" timed out after ${timeoutSeconds}s',
+        );
+      },
     );
-    return completer.future;
   }
 
-  var allPausedAtExit = false;
-  final Map<String, Object?> reportOut;
-  Object? resumeError;
+  final collectedIsolates = <String>{};
+  String? mainIsolateId;
+  final fileHits = <String, Set<int>>{};
+  final fileMisses = <String, Set<int>>{};
+  final canonicalRoot = _canonicalDirPath(Directory(scopeRoot));
+  final packageUriMap = _loadPackageUriMap(configFile);
+
+  Future<bool> confirmExitedOnDisconnect() async {
+    if (collectedIsolates.isEmpty) return false;
+    try {
+      await processExited.timeout(const Duration(milliseconds: 500));
+      return true;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
   try {
-    // Wait until every isolate pauses at exit (bounded by --timeout).
-    final deadline = DateTime.now().add(timeout);
-    final isolateIds = <String>[];
-    while (true) {
-      if (hasProcessExited()) break;
-      final vm = await rpc('getVM');
+    // Poll until every exiting isolate has been collected and resumed so
+    // parent/child isolate teardown never deadlocks on PauseExit, keeping the
+    // main isolate paused until all worker isolates finish exiting.
+    while (!hasProcessExited()) {
+      final Map<String, Object?> vm;
+      try {
+        vm = await rpc('getVM');
+      } on TimeoutException {
+        rethrow;
+      } on Object {
+        if (await confirmExitedOnDisconnect()) break;
+        rethrow;
+      }
+
       final isolates = (vm['isolates'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
-      final currentIds = <String>[];
-      allPausedAtExit = isolates.isNotEmpty;
+      if (isolates.isEmpty) {
+        if (collectedIsolates.isNotEmpty) break;
+        await Future<void>.delayed(remaining(const Duration(milliseconds: 25)));
+        continue;
+      }
+
+      if (mainIsolateId == null) {
+        final namedMain = isolates.where((r) => r['name'] == 'main');
+        mainIsolateId =
+            (namedMain.isNotEmpty ? namedMain.first : isolates.first)['id']
+                as String;
+      }
+
+      var madeProgress = false;
       for (final isoRef in isolates) {
         final isoId = isoRef['id'] as String;
-        currentIds.add(isoId);
-        final iso = await rpc('getIsolate', {'isolateId': isoId});
-        final pauseEvent = iso['pauseEvent'] as Map<String, dynamic>?;
-        final kind = pauseEvent?['kind'] as String?;
-        if (kind != 'PauseExit') {
-          allPausedAtExit = false;
-        }
-      }
-      if (allPausedAtExit) {
-        isolateIds.addAll(currentIds);
-        break;
-      }
-      if (DateTime.now().isAfter(deadline)) {
-        throw TimeoutException(
-          'Target isolate did not reach PauseExit within '
-          '${timeout.inSeconds}s',
-        );
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
+        if (collectedIsolates.contains(isoId)) continue;
 
-    if (isolateIds.isEmpty) {
-      return <String, Object?>{
-        'totalExecutableLines': 0,
-        'hitLines': 0,
-        'lineHitRate': 0.0,
-        'uncoveredHotspots': const <String>[],
-        'files': const <String, Object?>{},
-      };
-    }
-
-    final packageUriMap = _loadPackageUriMap(configFile, scopeRoot);
-    final fileHits = <String, Set<int>>{};
-    final fileMisses = <String, Set<int>>{};
-
-    for (final isoId in isolateIds) {
-      final report = await rpc('getSourceReport', {
-        'isolateId': isoId,
-        'reports': ['Coverage'],
-        'forceCompile': true,
-      });
-
-      final scripts = (report['scripts'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-      final ranges = (report['ranges'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-
-      // Map scriptIndex -> file path if within scopeRoot and matching scope.
-      final resolvedScripts = <int, ({String id, String relPath})>{};
-      for (var idx = 0; idx < scripts.length; idx++) {
-        final script = scripts[idx];
-        final uri = script['uri'] as String;
-        final relPath = _resolveScopePath(uri, scopeRoot, packageUriMap);
-        if (relPath == null) continue;
-        if (scopeFilter != null && !relPath.contains(scopeFilter)) continue;
-        if (scopeFilter == null &&
-            (relPath.startsWith('agents/') ||
-                relPath.contains('/test/') ||
-                relPath.startsWith('test/') ||
-                relPath.contains('/bin/') ||
-                relPath.startsWith('bin/'))) {
+        final Map<String, Object?> iso;
+        try {
+          iso = await rpc('getIsolate', {'isolateId': isoId});
+        } on TimeoutException {
+          rethrow;
+        } on Object {
+          if (socketClosed) {
+            if (await confirmExitedOnDisconnect()) {
+              return _buildCoverageReport(fileHits, fileMisses);
+            }
+            rethrow;
+          }
           continue;
         }
-        resolvedScripts[idx] = (id: script['id'] as String, relPath: relPath);
-      }
 
-      // Fetch tokenPos -> line tables for each matching script in this isolate.
-      final tokenLineMaps = <int, Map<int, int>>{};
-      for (final entry in resolvedScripts.entries) {
-        final obj = await rpc('getObject', {
-          'isolateId': isoId,
-          'objectId': entry.value.id,
-        });
-        final table = obj['tokenPosTable'] as List<dynamic>?;
-        if (table == null) continue;
-        final map = <int, int>{};
-        for (final row in table) {
-          final ints = (row as List<dynamic>).cast<int>();
-          if (ints.length < 2) continue;
-          final line = ints.first;
-          for (var j = 1; j < ints.length; j += 2) {
-            map[ints[j]] = line;
+        final pauseEvent = iso['pauseEvent'] as Map<String, dynamic>?;
+        final kind = pauseEvent?['kind'] as String?;
+        if (kind != 'PauseExit') continue;
+
+        await _recordIsolateCoverage(
+          isoId: isoId,
+          rpc: rpc,
+          canonicalRoot: canonicalRoot,
+          packageUriMap: packageUriMap,
+          scopeFilter: scopeFilter,
+          fileHits: fileHits,
+          fileMisses: fileMisses,
+        );
+        collectedIsolates.add(isoId);
+        madeProgress = true;
+
+        if (isoId != mainIsolateId) {
+          try {
+            await rpc('resume', {'isolateId': isoId});
+          } on TimeoutException {
+            rethrow;
+          } on Object {
+            // Ignore resume error if the worker finished right after step.
           }
         }
-        tokenLineMaps[entry.key] = map;
       }
 
-      for (final range in ranges) {
-        final scriptIndex = range['scriptIndex'] as int;
-        final info = resolvedScripts[scriptIndex];
-        if (info == null) continue;
-        final cov = range['coverage'] as Map<String, dynamic>?;
-        if (cov == null) continue;
-        final lineMap = tokenLineMaps[scriptIndex];
-        if (lineMap == null) continue;
-
-        final hits = fileHits.putIfAbsent(info.relPath, () => <int>{});
-        final misses = fileMisses.putIfAbsent(info.relPath, () => <int>{});
-
-        for (final pos
-            in (cov['hits'] as List<dynamic>? ?? const <dynamic>[])) {
-          final line = lineMap[pos as int];
-          if (line != null) hits.add(line);
+      if (collectedIsolates.contains(mainIsolateId) &&
+          isolates.every((r) => r['id'] == mainIsolateId)) {
+        try {
+          await rpc('resume', {'isolateId': mainIsolateId});
+        } on TimeoutException {
+          rethrow;
+        } on Object {
+          // Ignore resume disconnect race once final isolate resumes.
         }
-        for (final pos
-            in (cov['misses'] as List<dynamic>? ?? const <dynamic>[])) {
-          final line = lineMap[pos as int];
-          if (line != null) misses.add(line);
-        }
+        break;
+      }
+
+      if (hasProcessExited()) break;
+      if (!madeProgress) {
+        await Future<void>.delayed(remaining(const Duration(milliseconds: 30)));
       }
     }
-
-    var totalExec = 0;
-    var totalHit = 0;
-    final filesOut = <String, Object?>{};
-    final uncoveredHotspots = <String>[];
-
-    final sortedFiles = <String>{...fileHits.keys, ...fileMisses.keys}.toList()
-      ..sort();
-    for (final relPath in sortedFiles) {
-      final hits = fileHits[relPath] ?? const <int>{};
-      final rawMisses = fileMisses[relPath] ?? const <int>{};
-      final misses = rawMisses.difference(hits);
-      final exec = hits.length + misses.length;
-      if (exec == 0) continue;
-
-      totalExec += exec;
-      totalHit += hits.length;
-
-      final missRanges = _compressLineRanges(misses);
-      filesOut[relPath] = <String, Object?>{
-        'hitLines': hits.length,
-        'totalExecutableLines': exec,
-        'lineHitRate': double.parse((hits.length / exec).toStringAsFixed(4)),
-        'uncoveredRanges': missRanges,
-      };
-      for (final r in missRanges) {
-        uncoveredHotspots.add('$relPath:$r');
-      }
-    }
-
-    final overallRate = totalExec == 0 ? 0.0 : totalHit / totalExec;
-    reportOut = <String, Object?>{
-      'totalExecutableLines': totalExec,
-      'hitLines': totalHit,
-      'lineHitRate': double.parse(overallRate.toStringAsFixed(4)),
-      'uncoveredHotspots': uncoveredHotspots,
-      'files': filesOut,
-    };
   } finally {
-    // Resume all paused isolates so the child Dart VM exits cleanly.
-    if (!hasProcessExited()) {
+    if (!hasProcessExited() && !socketClosed) {
       try {
-        final vm = await rpc('getVM');
+        final vm = await rpc(
+          'getVM',
+        ).timeout(const Duration(milliseconds: 500));
         final isolates = (vm['isolates'] as List<dynamic>)
             .cast<Map<String, dynamic>>();
         for (final isoRef in isolates) {
           final isoId = isoRef['id'] as String;
-          final iso = await rpc('getIsolate', {'isolateId': isoId});
+          final iso = await rpc('getIsolate', {
+            'isolateId': isoId,
+          }).timeout(const Duration(milliseconds: 500));
           final kind =
               (iso['pauseEvent'] as Map<String, dynamic>?)?['kind'] as String?;
           if (kind == 'PauseExit' || kind == 'PauseStart') {
-            await rpc('resume', {'isolateId': isoId});
+            await rpc('resume', {
+              'isolateId': isoId,
+            }).timeout(const Duration(milliseconds: 500));
           }
         }
-      } catch (e) {
-        if (allPausedAtExit && !hasProcessExited()) {
-          resumeError = e;
-        }
+      } on Object {
+        // Best-effort cleanup resume before closing socket.
       }
     }
     await sub.cancel();
     await socket.close();
   }
-  if (resumeError != null) {
-    throw StateError(
-      'Failed to resume paused target isolate after coverage collection: '
-      '$resumeError',
-    );
-  }
-  return reportOut;
+
+  return _buildCoverageReport(fileHits, fileMisses);
 }
 
-Map<String, String> _loadPackageUriMap(File configFile, String scopeRoot) {
+Map<String, Object?> _buildCoverageReport(
+  Map<String, Set<int>> fileHits,
+  Map<String, Set<int>> fileMisses,
+) {
+  var totalExec = 0;
+  var totalHit = 0;
+  final filesOut = <String, Object?>{};
+  final uncoveredHotspots = <String>[];
+
+  final sortedFiles = <String>{...fileHits.keys, ...fileMisses.keys}.toList()
+    ..sort();
+  for (final relPath in sortedFiles) {
+    final hits = fileHits[relPath] ?? const <int>{};
+    final rawMisses = fileMisses[relPath] ?? const <int>{};
+    final misses = rawMisses.difference(hits);
+    final exec = hits.length + misses.length;
+    if (exec == 0) continue;
+
+    totalExec += exec;
+    totalHit += hits.length;
+
+    final missRanges = _compressLineRanges(misses);
+    filesOut[relPath] = <String, Object?>{
+      'hitLines': hits.length,
+      'totalExecutableLines': exec,
+      'lineHitRate': double.parse((hits.length / exec).toStringAsFixed(4)),
+      'uncoveredRanges': missRanges,
+    };
+    for (final r in missRanges) {
+      uncoveredHotspots.add('$relPath:$r');
+    }
+  }
+
+  final overallRate = totalExec == 0 ? 0.0 : totalHit / totalExec;
+  return <String, Object?>{
+    'totalExecutableLines': totalExec,
+    'hitLines': totalHit,
+    'lineHitRate': double.parse(overallRate.toStringAsFixed(4)),
+    'uncoveredHotspots': uncoveredHotspots,
+    'files': filesOut,
+  };
+}
+
+Future<void> _recordIsolateCoverage({
+  required String isoId,
+  required _RpcCall rpc,
+  required String canonicalRoot,
+  required Map<String, Uri> packageUriMap,
+  required String? scopeFilter,
+  required Map<String, Set<int>> fileHits,
+  required Map<String, Set<int>> fileMisses,
+}) async {
+  final report = await rpc('getSourceReport', {
+    'isolateId': isoId,
+    'reports': ['Coverage'],
+    'forceCompile': true,
+  });
+
+  final scripts = (report['scripts'] as List<dynamic>)
+      .cast<Map<String, dynamic>>();
+  final ranges = (report['ranges'] as List<dynamic>)
+      .cast<Map<String, dynamic>>();
+
+  final resolvedScripts = <int, ({String id, String relPath})>{};
+  for (var idx = 0; idx < scripts.length; idx++) {
+    final script = scripts[idx];
+    final uri = script['uri'] as String;
+    final relPath = _resolveScopePath(uri, canonicalRoot, packageUriMap);
+    if (relPath == null) continue;
+    if (scopeFilter != null && !relPath.contains(scopeFilter)) continue;
+    if (scopeFilter == null &&
+        (relPath.startsWith('agents/') ||
+            relPath.contains('/test/') ||
+            relPath.startsWith('test/') ||
+            relPath.contains('/bin/') ||
+            relPath.startsWith('bin/'))) {
+      continue;
+    }
+    resolvedScripts[idx] = (id: script['id'] as String, relPath: relPath);
+  }
+
+  final tokenLineMaps = <int, Map<int, int>>{};
+  for (final entry in resolvedScripts.entries) {
+    final obj = await rpc('getObject', {
+      'isolateId': isoId,
+      'objectId': entry.value.id,
+    });
+    final table = obj['tokenPosTable'] as List<dynamic>?;
+    if (table == null) continue;
+    final map = <int, int>{};
+    for (final row in table) {
+      final ints = (row as List<dynamic>).cast<int>();
+      if (ints.length < 2) continue;
+      final line = ints.first;
+      for (var j = 1; j < ints.length; j += 2) {
+        map[ints[j]] = line;
+      }
+    }
+    tokenLineMaps[entry.key] = map;
+  }
+
+  for (final range in ranges) {
+    final scriptIndex = range['scriptIndex'] as int;
+    final info = resolvedScripts[scriptIndex];
+    if (info == null) continue;
+    final cov = range['coverage'] as Map<String, dynamic>?;
+    if (cov == null) continue;
+    final lineMap = tokenLineMaps[scriptIndex];
+    if (lineMap == null) continue;
+
+    final hits = fileHits.putIfAbsent(info.relPath, () => <int>{});
+    final misses = fileMisses.putIfAbsent(info.relPath, () => <int>{});
+
+    for (final pos in (cov['hits'] as List<dynamic>? ?? const <dynamic>[])) {
+      final line = lineMap[pos as int];
+      if (line != null) hits.add(line);
+    }
+    for (final pos in (cov['misses'] as List<dynamic>? ?? const <dynamic>[])) {
+      final line = lineMap[pos as int];
+      if (line != null) misses.add(line);
+    }
+  }
+}
+
+Map<String, Uri> _loadPackageUriMap(File configFile) {
   if (!configFile.existsSync()) return const {};
   final json =
       jsonDecode(configFile.readAsStringSync()) as Map<String, dynamic>;
   final packages = (json['packages'] as List<dynamic>)
       .cast<Map<String, dynamic>>();
-  final result = <String, String>{};
+  final result = <String, Uri>{};
   for (final pkg in packages) {
     final name = pkg['name'] as String;
     final rootUri = pkg['rootUri'] as String;
@@ -590,42 +827,76 @@ Map<String, String> _loadPackageUriMap(File configFile, String scopeRoot) {
     final resolvedRoot = configFile.parent.uri.resolve(
       rootUri.endsWith('/') ? rootUri : '$rootUri/',
     );
-    final libDir = resolvedRoot.resolve(
+    result[name] = resolvedRoot.resolve(
       pkgUri.endsWith('/') ? pkgUri : '$pkgUri/',
     );
-    final absPath = libDir.toFilePath();
-    if (absPath.startsWith(scopeRoot)) {
-      var rel = absPath.substring(scopeRoot.length);
-      if (rel.startsWith('/')) rel = rel.substring(1);
-      result[name] = rel;
-    }
   }
   return result;
 }
 
+String _normalizeSeparators(String path) => path.replaceAll('\\', '/');
+
+String _canonicalDirPath(Directory dir) {
+  try {
+    if (dir.existsSync()) {
+      var p = _normalizeSeparators(dir.resolveSymbolicLinksSync());
+      while (p.length > 1 && p.endsWith('/')) {
+        p = p.substring(0, p.length - 1);
+      }
+      return p;
+    }
+  } on FileSystemException {
+    // Fall back to absolute path if link resolution fails.
+  }
+  var p = _normalizeSeparators(dir.absolute.path);
+  while (p.length > 1 && p.endsWith('/')) {
+    p = p.substring(0, p.length - 1);
+  }
+  return p;
+}
+
+String _canonicalFilePath(String rawPath) {
+  final file = File(rawPath).absolute;
+  try {
+    if (file.existsSync()) {
+      return _normalizeSeparators(file.resolveSymbolicLinksSync());
+    }
+    final resolvedParent = _canonicalDirPath(file.parent);
+    final name = _normalizeSeparators(file.uri.pathSegments.last);
+    return resolvedParent == '/' ? '/$name' : '$resolvedParent/$name';
+  } on FileSystemException {
+    return _normalizeSeparators(file.path);
+  }
+}
+
 String? _resolveScopePath(
   String scriptUri,
-  String scopeRoot,
-  Map<String, String> packageMap,
+  String canonicalRoot,
+  Map<String, Uri> packageMap,
 ) {
+  String? absPath;
   if (scriptUri.startsWith('package:')) {
     final body = scriptUri.substring('package:'.length);
     final slash = body.indexOf('/');
     if (slash < 0) return null;
     final pkg = body.substring(0, slash);
     final rest = body.substring(slash + 1);
-    final relLib = packageMap[pkg];
-    if (relLib == null) return null;
-    return '$relLib$rest';
+    final libUri = packageMap[pkg];
+    if (libUri == null) return null;
+    try {
+      final resolved = libUri.resolve(rest);
+      if (!resolved.isScheme('file')) return null;
+      absPath = _canonicalFilePath(resolved.toFilePath());
+    } on FormatException {
+      return null;
+    }
+  } else if (scriptUri.startsWith('file://')) {
+    absPath = _canonicalFilePath(Uri.parse(scriptUri).toFilePath());
   }
-  if (scriptUri.startsWith('file://')) {
-    final abs = Uri.parse(scriptUri).toFilePath();
-    if (!abs.startsWith(scopeRoot)) return null;
-    var rel = abs.substring(scopeRoot.length);
-    if (rel.startsWith('/')) rel = rel.substring(1);
-    return rel;
-  }
-  return null;
+  if (absPath == null) return null;
+  final prefix = canonicalRoot == '/' ? '/' : '$canonicalRoot/';
+  if (!absPath.startsWith(prefix)) return null;
+  return absPath.substring(prefix.length);
 }
 
 List<String> _compressLineRanges(Set<int> lines) {

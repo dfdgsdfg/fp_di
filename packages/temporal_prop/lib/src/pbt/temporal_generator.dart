@@ -373,12 +373,16 @@ final class TemporalPbtDiff {
   /// Classification labels newly observed in `after`.
   final List<String> newClassifications;
 
+  /// Process exit code recorded in the `after` report, if any.
+  final int? afterTargetExitStatus;
+
   /// Creates a diff summary between two PBT reports.
   const TemporalPbtDiff({
     this.afterStatus,
     this.beforeLineHitRate,
     this.afterLineHitRate,
     this.lineHitRateDelta,
+    this.afterTargetExitStatus,
     required this.resolvedVacuousProperties,
     required this.regressedVacuousProperties,
     required this.propertyTriggerDeltas,
@@ -390,6 +394,9 @@ final class TemporalPbtDiff {
   /// vacuous properties, increased property triggers, or hit new classification
   /// buckets without regressing status, coverage, or vacuity.
   bool get improved {
+    if (afterTargetExitStatus != null && afterTargetExitStatus != 0) {
+      return false;
+    }
     if (afterStatus != null && afterStatus != 'passed') return false;
     if (regressedVacuousProperties.isNotEmpty) return false;
     if (lineHitRateDelta != null && lineHitRateDelta! < -1e-9) return false;
@@ -464,6 +471,7 @@ final class TemporalPbtDiff {
       beforeLineHitRate: beforeCov,
       afterLineHitRate: afterCov,
       lineHitRateDelta: covDelta,
+      afterTargetExitStatus: (after['targetExitCode'] as num?)?.toInt(),
       resolvedVacuousProperties: List<String>.unmodifiable(resolvedVacuous),
       regressedVacuousProperties: List<String>.unmodifiable(regressedVacuous),
       propertyTriggerDeltas: Map<String, int>.unmodifiable(triggerDeltas),
@@ -478,6 +486,7 @@ final class TemporalPbtDiff {
     if (beforeLineHitRate != null) 'beforeLineHitRate': beforeLineHitRate,
     if (afterLineHitRate != null) 'afterLineHitRate': afterLineHitRate,
     if (lineHitRateDelta != null) 'lineHitRateDelta': lineHitRateDelta,
+    if (afterTargetExitStatus != null) 'targetExitCode': afterTargetExitStatus,
     'resolvedVacuousProperties': resolvedVacuousProperties,
     'regressedVacuousProperties': regressedVacuousProperties,
     'propertyTriggerDeltas': propertyTriggerDeltas,
@@ -491,6 +500,9 @@ final class TemporalPbtDiff {
   /// Formats a human-readable summary of coverage and property deltas.
   String formatSummary() {
     final buf = StringBuffer()..writeln('[TemporalPbtDiff] improved=$improved');
+    if (afterTargetExitStatus != null && afterTargetExitStatus != 0) {
+      buf.writeln('  Target process failed (exitCode=$afterTargetExitStatus)');
+    }
     if (lineHitRateDelta != null) {
       final sign = lineHitRateDelta! >= 0 ? '+' : '';
       final beforePct = (beforeLineHitRate! * 100).toStringAsFixed(1);

@@ -84,21 +84,32 @@ final class AsyncFuzzController {
   }
 
   /// Completes all remaining pending operations in FIFO order, flushing
-  /// microtasks after each completion.
+  /// microtasks after each completion, stopping early when [stopWhen] returns
+  /// `true`.
   ///
   /// By default, bounds draining by [maxRounds] wave rounds so fan-out VMs
   /// with many non-respawning operations drain cleanly while infinite
   /// re-spawning loops still fail loudly with [StateError]. When
   /// [maxIterations] is explicitly provided, it caps total individual
   /// completions.
-  Future<void> drainAll({int maxRounds = 64, int? maxIterations}) async {
+  Future<void> drainAll({
+    int maxRounds = 64,
+    int? maxIterations,
+    bool Function()? stopWhen,
+  }) async {
+    bool shouldStop() => stopWhen?.call() ?? false;
+    if (shouldStop()) return;
+
     if (maxIterations != null) {
       var count = 0;
       while (_pending.isNotEmpty && count < maxIterations) {
+        if (shouldStop()) return;
         await completeAt(0);
+        if (shouldStop()) return;
         count++;
       }
       await flushMicrotasks();
+      if (shouldStop()) return;
       if (hasPending) {
         throw StateError(
           'Incomplete async drain after $maxIterations completions: '
@@ -112,11 +123,15 @@ final class AsyncFuzzController {
     while (_pending.isNotEmpty && round < maxRounds) {
       final waveSize = _pending.length;
       for (var i = 0; i < waveSize && _pending.isNotEmpty; i++) {
+        if (shouldStop()) return;
         await completeAt(0);
+        if (shouldStop()) return;
       }
       await flushMicrotasks();
+      if (shouldStop()) return;
       round++;
     }
+    if (shouldStop()) return;
     if (hasPending) {
       throw StateError(
         'Incomplete async drain after $maxRounds rounds: '

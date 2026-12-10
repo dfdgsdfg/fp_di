@@ -7,5 +7,6 @@ export 'src/pbt/property_runner.dart'
         TemporalPropertyShardOutcome,
         TemporalPropertyShardPass,
         checkTemporalVacuity,
-        runTemporalPropertyShard;
+        runTemporalPropertyShard,
+        validateTemporalPrefixes;
 export 'src/pbt/temporal_generator.dart';

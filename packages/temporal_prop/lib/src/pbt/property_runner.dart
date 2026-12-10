@@ -92,7 +92,8 @@ final class PbtAction<VM> {
       guard: guard,
       inputSpec: spec,
       run: (vm, ctx) {
-        final value = input.generate(ctx.rng, size: inputSize).value;
+        final inputSeed = ctx.rng.nextInt(0x7fffffff);
+        final value = input.generate(Random(inputSeed), size: inputSize).value;
         return run(vm, value, ctx);
       },
     );
@@ -606,19 +607,7 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
   assert(runs > 0, 'runs must be positive');
   assert(maxSteps > 0, 'maxSteps must be positive');
   assert(actions.isNotEmpty, 'actions must not be empty');
-  for (final prefix in initialPrefixes) {
-    for (final index in prefix) {
-      if (index < 0 || index >= actions.length) {
-        throw RangeError.range(
-          index,
-          0,
-          actions.length - 1,
-          'initialPrefixes',
-          'Prefix action index is out of range',
-        );
-      }
-    }
-  }
+  validateTemporalPrefixes(initialPrefixes, actions.length);
 
   final effectiveSeed =
       seed ?? DateTime.now().microsecondsSinceEpoch & 0x7fffffff;
@@ -816,6 +805,27 @@ final class TemporalPropertyShardFailure extends TemporalPropertyShardOutcome {
   const TemporalPropertyShardFailure(this.failure);
 }
 
+/// Validates that every prefix entry in [initialPrefixes] indexes a valid
+/// action in `[0, actionCount)`.
+void validateTemporalPrefixes(
+  List<List<int>> initialPrefixes,
+  int actionCount,
+) {
+  for (final prefix in initialPrefixes) {
+    for (final index in prefix) {
+      if (index < 0 || index >= actionCount) {
+        throw RangeError.range(
+          index,
+          0,
+          actionCount - 1,
+          'initialPrefixes',
+          'Prefix action index is out of range',
+        );
+      }
+    }
+  }
+}
+
 /// Executes a contiguous shard `[startRunIndex, endRunIndex)` of stateful
 /// temporal PBT trials with exact seed progression and early failure callback.
 Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
@@ -834,6 +844,7 @@ Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
   List<List<int>> initialPrefixes = const [],
   void Function(int runIndex)? onFailureDetected,
 }) async {
+  validateTemporalPrefixes(initialPrefixes, actions.length);
   final masterRng = Random(effectiveSeed);
   for (var i = 0; i < startRunIndex; i++) {
     masterRng.nextInt(0x7fffffff);
@@ -1067,8 +1078,9 @@ Future<_RunResult> _executeRun<VM>({
             PbtAction<VM> resolveAction(
               int actionIndex,
               String? actionName,
-              String description,
-            ) {
+              String description, {
+              bool isInputStep = false,
+            }) {
               if (actionName != null) {
                 final matches = actions
                     .where((a) => a.name == actionName)
@@ -1080,9 +1092,17 @@ Future<_RunResult> _executeRun<VM>({
                 }
                 return matches.single;
               }
-              if (actionIndex < 0 ||
-                  actionIndex >= actions.length ||
-                  actions[actionIndex].name != description) {
+              if (actionIndex < 0 || actionIndex >= actions.length) {
+                throw StateError(
+                  'Incompatible legacy corpus action: '
+                  '$description at $actionIndex',
+                );
+              }
+              final expectedName = actions[actionIndex].name;
+              final matchesLegacy =
+                  description == expectedName ||
+                  (isInputStep && description.startsWith('$expectedName('));
+              if (!matchesLegacy) {
                 throw StateError(
                   'Incompatible legacy corpus action: '
                   '$description at $actionIndex',
@@ -1137,6 +1157,7 @@ Future<_RunResult> _executeRun<VM>({
                     actionIndex,
                     actionName,
                     step.description,
+                    isInputStep: true,
                   );
                   if (!action.isEnabled(instance)) return;
                   final spec = action._inputSpec;
@@ -1147,10 +1168,11 @@ Future<_RunResult> _executeRun<VM>({
                     );
                   }
                   stats[action.name]!.executed++;
+                  final splitSeed = _splitInputStepSeed(stepSeed);
                   await awaitBoundedPbtAction(
                     spec.executeStep(
                       instance,
-                      buildStepContext(stepSeed),
+                      buildStepContext(splitSeed.ctxSeed),
                       stepSeed,
                       inputSize,
                       shrinkPath,
@@ -1263,7 +1285,9 @@ Future<_RunResult> _executeRun<VM>({
             }
 
             if (session.violations.isEmpty && drainBeforeCheck) {
-              await fuzz.drainAll();
+              await fuzz.drainAll(
+                stopWhen: () => session.violations.isNotEmpty,
+              );
             }
             if (session.violations.isEmpty && checkQuiescence) {
               session.checkAllQuiescence();
@@ -1422,43 +1446,68 @@ _shrinkSteps<VM>({
     }
   }
 
-  // Phase 1b: Single-step removal to fixpoint.
-  var changed = true;
-  while (changed && current.isNotEmpty) {
-    changed = false;
-    for (var i = current.length - 1; i >= 0; i--) {
-      final candidate = List<RecordedPbtStep>.of(current)..removeAt(i);
-      if (await reproduces(candidate)) {
-        current = candidate;
-        changed = true;
-        break;
+  Future<List<RecordedPbtStep>> removeRedundantSteps(
+    List<RecordedPbtStep> input,
+  ) async {
+    var result = List<RecordedPbtStep>.of(input);
+    var changed = true;
+    while (changed && result.isNotEmpty) {
+      changed = false;
+      for (var i = result.length - 1; i >= 0; i--) {
+        final candidate = List<RecordedPbtStep>.of(result)..removeAt(i);
+        if (await reproduces(candidate)) {
+          result = candidate;
+          changed = true;
+          break;
+        }
       }
     }
+    return result;
   }
 
-  // Phase 2: Rose-tree payload shrinking for surviving RecordedInputStep items.
+  // Phase 1b + Phase 2 fixpoint loop: removes guard-disabled dead steps after
+  // payload shrinks and shrinks coupled multi-step payloads to 1-minimality.
   const maxValueShrinkSteps = 100;
-  for (var i = 0; i < current.length; i++) {
-    final step = current[i];
-    if (step is! RecordedInputStep) continue;
-    final action = _findActionForStep(
-      actions,
-      step.actionIndex,
-      step.actionName,
-    );
-    final spec = action?._inputSpec;
-    if (action == null || spec == null) continue;
-    final shrunkStep = await spec.shrinkStep(
-      step: step,
-      actionName: action.name,
-      reproduces: (candidateStep) {
-        final candidate = List<RecordedPbtStep>.of(current);
-        candidate[i] = candidateStep;
-        return reproduces(candidate);
-      },
-      maxSteps: maxValueShrinkSteps,
-    );
-    current[i] = shrunkStep;
+  const maxFixpointPasses = 6;
+  var settled = false;
+  for (var pass = 0; pass < maxFixpointPasses; pass++) {
+    current = await removeRedundantSteps(current);
+
+    var shrankPayload = false;
+    for (var i = 0; i < current.length; i++) {
+      final step = current[i];
+      if (step is! RecordedInputStep) continue;
+      final action = _findActionForStep(
+        actions,
+        step.actionIndex,
+        step.actionName,
+      );
+      final spec = action?._inputSpec;
+      if (action == null || spec == null) continue;
+      final shrunkStep = await spec.shrinkStep(
+        step: step,
+        actionName: action.name,
+        reproduces: (candidateStep) {
+          final candidate = List<RecordedPbtStep>.of(current);
+          candidate[i] = candidateStep;
+          return reproduces(candidate);
+        },
+        maxSteps: maxValueShrinkSteps,
+      );
+      if (shrunkStep.shrinkPath.length != step.shrinkPath.length ||
+          shrunkStep.description != step.description) {
+        shrankPayload = true;
+      }
+      current[i] = shrunkStep;
+    }
+
+    if (!shrankPayload) {
+      settled = true;
+      break;
+    }
+  }
+  if (!settled) {
+    current = await removeRedundantSteps(current);
   }
 
   return (steps: current, violation: bestViolation);
@@ -1535,7 +1584,10 @@ final class _TypedInputSpec<VM, A> implements _InputActionSpec<VM> {
   const _TypedInputSpec(this.input, this.run, this.inputSize);
 
   ShrinkTree<A> _resolveTree(int stepSeed, int size, List<int> shrinkPath) {
-    var node = input.generate(Random(stepSeed), size: size);
+    var node = input.generate(
+      Random(_splitInputStepSeed(stepSeed).inputSeed),
+      size: size,
+    );
     for (final idx in shrinkPath) {
       node = node.children.elementAt(idx);
     }
@@ -1593,6 +1645,14 @@ final class _TypedInputSpec<VM, A> implements _InputActionSpec<VM> {
     }
     return currentStep;
   }
+}
+
+({int inputSeed, int ctxSeed}) _splitInputStepSeed(int stepSeed) {
+  final split = Random(stepSeed);
+  return (
+    inputSeed: split.nextInt(0x7fffffff),
+    ctxSeed: split.nextInt(0x7fffffff),
+  );
 }
 
 int _pickWeighted<VM>(

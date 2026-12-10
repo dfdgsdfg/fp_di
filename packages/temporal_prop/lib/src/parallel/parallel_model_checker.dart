@@ -10,6 +10,7 @@ typedef _ModelCheckerWorkerPayload<S> = ({
   List<TemporalModel<S> Function()> builders,
   int maxStates,
   int maxDepth,
+  bool stopOnFailure,
 });
 
 typedef _SuiteWorkerPayload<S> = ({
@@ -34,6 +35,7 @@ void _modelCheckerWorkerEntry<S>(
       'index': task.startIndex + i,
       'result': result,
     });
+    if (task.stopOnFailure && !result.passed) return;
   }
   post(const <String, Object?>{'kind': 'done'});
 }
@@ -177,6 +179,7 @@ extension ModelCheckerParallelExtension on ModelChecker {
           ),
           maxStates: maxStates,
           maxDepth: maxDepth,
+          stopOnFailure: false,
         );
       },
       entryPoint: _modelCheckerWorkerEntry<S>,
@@ -240,6 +243,7 @@ extension ModelCheckerParallelExtension on ModelChecker {
           ),
           maxStates: maxStates,
           maxDepth: maxDepth,
+          stopOnFailure: true,
         );
       },
       entryPoint: _modelCheckerWorkerEntry<S>,

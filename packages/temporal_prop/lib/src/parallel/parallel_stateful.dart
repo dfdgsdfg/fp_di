@@ -7,7 +7,8 @@ import 'package:temporal_prop/src/pbt/property_runner.dart'
         TemporalPropertyShardFailure,
         TemporalPropertyShardPass,
         checkTemporalVacuity,
-        runTemporalPropertyShard;
+        runTemporalPropertyShard,
+        validateTemporalPrefixes;
 import 'package:temporal_prop/trace.dart';
 
 import 'isolate_pool.dart';
@@ -149,6 +150,7 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
   if (requestedWorkers <= 0) {
     throw ArgumentError.value(requestedWorkers, 'workers', 'must be positive');
   }
+  validateTemporalPrefixes(template.initialPrefixes, template.actions.length);
 
   final effectiveSeed =
       seed ?? DateTime.now().microsecondsSinceEpoch & 0x7fffffff;
@@ -172,10 +174,11 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
     );
   }
 
-  final passingShards = <Map<String, Object?>>[];
+  final passingShardsByWorker = <int, Map<String, Object?>>{};
   int? winningWorker;
   int? bestDetectedRun;
   Map<String, Object?>? winningFailurePayload;
+  int? winningFailureWorker;
 
   await runParallelIsolates(
     workerCount: shards.length,
@@ -232,15 +235,18 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
             winningWorker == workerIndex ||
             (bestDetectedRun != null && runIndex <= bestDetectedRun!)) {
           winningFailurePayload = msg;
+          winningFailureWorker = workerIndex;
         }
         return;
       }
 
       if (kind == 'pass') {
-        passingShards.add(msg);
+        passingShardsByWorker[workerIndex] = msg;
       }
     },
   );
+
+  final sortedPassingWorkers = passingShardsByWorker.keys.toList()..sort();
 
   if (winningFailurePayload != null) {
     final payload = winningFailurePayload!;
@@ -255,6 +261,26 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
           )
         : null;
 
+    final priorReports = <TemporalPropertyTestReport>[];
+    for (final workerId in sortedPassingWorkers) {
+      if (failurePolicy == ParallelFailurePolicy.lowestRunIndex &&
+          winningFailureWorker != null &&
+          workerId >= winningFailureWorker!) {
+        continue;
+      }
+      final reportMap = (passingShardsByWorker[workerId]!['report']! as Map)
+          .cast<String, Object?>();
+      priorReports.add(_decodeReport(reportMap, effectiveSeed));
+    }
+    if (partialReport != null) {
+      priorReports.add(partialReport);
+    }
+    final mergedFailureReport = priorReports.isEmpty
+        ? null
+        : priorReports.length == 1
+        ? priorReports.single
+        : _mergePartialReports(effectiveSeed, priorReports);
+
     throw TemporalPropertyFailure(
       seed: record.seed,
       createSeed: record.createSeed,
@@ -264,21 +290,56 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
       violation: violation,
       drainBeforeCheck: record.drainBeforeCheck,
       checkQuiescence: record.checkQuiescence,
-      report: partialReport,
+      report: mergedFailureReport,
     );
   }
 
+  final passingReports = <TemporalPropertyTestReport>[];
+  final mergedRequiredCoverage = <({String monitor, String property}), bool>{};
+
+  for (final workerId in sortedPassingWorkers) {
+    final shard = passingShardsByWorker[workerId]!;
+    final reportMap = (shard['report']! as Map).cast<String, Object?>();
+    passingReports.add(_decodeReport(reportMap, effectiveSeed));
+
+    final reqList = (shard['requiredCoverage']! as List)
+        .cast<Map<Object?, Object?>>();
+    for (final rawReq in reqList) {
+      final req = rawReq.cast<String, Object?>();
+      final key = (
+        monitor: req['monitor']! as String,
+        property: req['property']! as String,
+      );
+      mergedRequiredCoverage[key] =
+          (mergedRequiredCoverage[key] ?? false) || (req['triggered']! as bool);
+    }
+  }
+
+  final finalReport = _mergePartialReports(effectiveSeed, passingReports);
+
+  checkTemporalVacuity(
+    seed: effectiveSeed,
+    requireTriggered: requireTriggered,
+    requiredCoverage: mergedRequiredCoverage,
+    aggregatedCoverage: finalReport.coverage,
+    report: finalReport,
+  );
+
+  return finalReport;
+}
+
+TemporalPropertyTestReport _mergePartialReports(
+  int effectiveSeed,
+  Iterable<TemporalPropertyTestReport> partials,
+) {
   final mergedCoverage = <String, TemporalPropertyCoverage>{};
   final mergedActionStats = <String, PbtActionStats>{};
   final mergedClassifications = <String, int>{};
   final mergedTags = <String, Map<String, int>>{};
-  final mergedRequiredCoverage = <({String monitor, String property}), bool>{};
   var totalRunsCompleted = 0;
   var totalSteps = 0;
 
-  for (final shard in passingShards) {
-    final reportMap = (shard['report']! as Map).cast<String, Object?>();
-    final partial = _decodeReport(reportMap, effectiveSeed);
+  for (final partial in partials) {
     totalRunsCompleted += partial.runsCompleted;
     totalSteps += partial.totalSteps;
 
@@ -308,21 +369,9 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
         bucket[tagEntry.key] = (bucket[tagEntry.key] ?? 0) + tagEntry.value;
       }
     }
-
-    final reqList = (shard['requiredCoverage']! as List)
-        .cast<Map<Object?, Object?>>();
-    for (final rawReq in reqList) {
-      final req = rawReq.cast<String, Object?>();
-      final key = (
-        monitor: req['monitor']! as String,
-        property: req['property']! as String,
-      );
-      mergedRequiredCoverage[key] =
-          (mergedRequiredCoverage[key] ?? false) || (req['triggered']! as bool);
-    }
   }
 
-  final finalReport = TemporalPropertyTestReport(
+  return TemporalPropertyTestReport(
     seed: effectiveSeed,
     runsCompleted: totalRunsCompleted,
     totalSteps: totalSteps,
@@ -336,16 +385,6 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
         entry.key: Map<String, int>.unmodifiable(entry.value),
     }),
   );
-
-  checkTemporalVacuity(
-    seed: effectiveSeed,
-    requireTriggered: requireTriggered,
-    requiredCoverage: mergedRequiredCoverage,
-    aggregatedCoverage: mergedCoverage,
-    report: finalReport,
-  );
-
-  return finalReport;
 }
 
 Map<String, Object?> _encodeViolation(TemporalViolation v) => <String, Object?>{

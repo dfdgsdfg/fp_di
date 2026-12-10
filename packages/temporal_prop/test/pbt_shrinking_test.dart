@@ -309,6 +309,159 @@ void main() {
       },
     );
   });
+
+  group('Wave 2 Neon PBT hardening', () {
+    test(
+      'H3: fixpoint shrink prunes dead steps and shrinks coupled inputs',
+      () async {
+        // Case 1: payload shrink of setLevel(k -> 0) disables trigger(1).
+        final guardGen = TemporalGenerator<_GuardDeadStepVM>(
+          name: 'guard_dead_step',
+          create: (_, _) => _GuardDeadStepVM(),
+          actions: [
+            PbtAction.withInput<_GuardDeadStepVM, int>(
+              name: 'setLevel',
+              input: Gen.integer(min: 0, max: 50),
+              run: (vm, v, _) => vm.setLevel(v),
+            ),
+            PbtAction.withInput<_GuardDeadStepVM, int>(
+              name: 'trigger',
+              input: Gen.integer(min: 1, max: 20),
+              guard: (vm) => vm.level >= 5,
+              run: (vm, x, _) => vm.trigger(x),
+            ),
+          ],
+          dispose: (vm) => vm.dispose(),
+          initialPrefixes: const [
+            [0, 1],
+          ],
+          defaultRuns: 10,
+          defaultMaxSteps: 3,
+        );
+        final guardFail = await runTemporalGenerator(guardGen, seed: 1);
+        expect(guardFail.passed, isFalse);
+        expect(guardFail.failure!.minimalSteps, hasLength(1));
+        expect(
+          guardFail.failure!.minimalSteps.single.description,
+          'setLevel(0)',
+        );
+
+        // Case 2: coupled setDeposit(10..100) and withdraw(10..100).
+        final coupledGen = TemporalGenerator<_CoupledVM>(
+          name: 'coupled_inputs',
+          create: (_, _) => _CoupledVM(),
+          actions: [
+            PbtAction.withInput<_CoupledVM, int>(
+              name: 'setDeposit',
+              input: Gen.integer(min: 10, max: 100),
+              run: (vm, d, _) => vm.setDeposit(d),
+            ),
+            PbtAction.withInput<_CoupledVM, int>(
+              name: 'withdraw',
+              input: Gen.integer(min: 10, max: 100),
+              run: (vm, w, _) => vm.withdraw(w),
+            ),
+          ],
+          dispose: (vm) => vm.dispose(),
+          initialPrefixes: const [
+            [0, 1],
+          ],
+          defaultRuns: 10,
+          defaultMaxSteps: 2,
+        );
+        final coupledFail = await runTemporalGenerator(coupledGen, seed: 42);
+        expect(coupledFail.passed, isFalse);
+        expect(
+          coupledFail.failure!.minimalSteps.map((s) => s.description).toList(),
+          ['setDeposit(10)', 'withdraw(10)'],
+        );
+      },
+    );
+
+    test(
+      'H4: drainAll stops early on violation and preserves shrink',
+      () async {
+        final drainGen = TemporalGenerator<_DrainMaskVM>(
+          name: 'drain_mask',
+          create: (_, fuzz) => _DrainMaskVM(fuzz),
+          actions: [PbtAction.async('kick', (vm, _) => vm.kick())],
+          dispose: (vm) => vm.dispose(),
+          defaultRuns: 3,
+          defaultMaxSteps: 2,
+        );
+        final res = await runTemporalGenerator(drainGen, seed: 5);
+        expect(res.passed, isFalse);
+        expect(res.failure, isNotNull);
+        expect(res.failure!.violation.propertyName, 'neverNegative');
+      },
+    );
+
+    test(
+      'M3 & L1: decorrelates withInput rng and replays legacy input steps',
+      () async {
+        late _DecorrelateVM observedVm;
+        final action = PbtAction.withInput<_DecorrelateVM, int>(
+          name: 'recordPair',
+          input: Gen.integer(min: 0, max: 1000000),
+          run: (vm, inputVal, ctx) {
+            vm.recordPair(inputVal, ctx.rng.nextInt(1000001));
+          },
+        );
+
+        await temporalPropertyTest<_DecorrelateVM>(
+          create: (_, _) => observedVm = _DecorrelateVM(),
+          actions: [action],
+          dispose: (vm) => vm.dispose(),
+          runs: 6,
+          maxSteps: 6,
+          seed: 9,
+          checkQuiescence: false,
+        );
+        expect(observedVm.pairs, isNotEmpty);
+        expect(observedVm.pairs.any((p) => p.$1 != p.$2), isTrue);
+
+        // L1: legacy RecordedInputStep without actionName resolves via prefix.
+        final replayGen = TemporalGenerator<_GuardDeadStepVM>(
+          name: 'legacy_input',
+          create: (_, _) => _GuardDeadStepVM(),
+          actions: [
+            PbtAction.withInput<_GuardDeadStepVM, int>(
+              name: 'setLevel',
+              input: Gen.constant(0),
+              run: (vm, v, _) => vm.setLevel(v),
+            ),
+          ],
+          dispose: (vm) => vm.dispose(),
+        );
+        final legacyRecord = TemporalCounterexampleRecord.fromJson({
+          'generatorName': 'legacy_input',
+          'propertyName': 'noFail',
+          'propertyKind': 'Always',
+          'monitorName': '_GuardDeadStepVM',
+          'seed': 1,
+          'createSeed': 1,
+          'runIndex': 0,
+          'originalStepCount': 1,
+          'drainBeforeCheck': true,
+          'checkQuiescence': true,
+          'steps': [
+            {
+              'kind': 'inputAction',
+              'actionIndex': 0,
+              'stepSeed': 1,
+              'inputSize': 32,
+              'shrinkPath': const <int>[],
+              'description': 'setLevel(0)',
+            },
+          ],
+          'reason': 'failed',
+        });
+        final replayed = await replayCounterexample(replayGen, legacyRecord);
+        expect(replayed, isNotNull);
+        expect(replayed!.propertyName, 'noFail');
+      },
+    );
+  });
 }
 
 final class _PayloadThresholdVM
@@ -335,6 +488,110 @@ final class _PayloadThresholdVM
       recordTemporal((m) => m.onStateChange(amount));
     }
   }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _GuardDeadStepVM
+    with TemporalHostMixin<int, void, void, void, void> {
+  int level = 0;
+
+  _GuardDeadStepVM() {
+    initTemporalMonitor(initialState: 1);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant('noFail', holds: (s) => (s.state ?? 1) > 0);
+
+  void setLevel(int v) {
+    level = v;
+    if (v == 0) {
+      recordTemporal((m) => m.onStateChange(0));
+    }
+  }
+
+  void trigger(int x) {
+    if (level >= 5 && x >= 1) {
+      recordTemporal((m) => m.onStateChange(0));
+    }
+  }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _CoupledVM with TemporalHostMixin<int, void, void, void, void> {
+  int deposit = 0;
+
+  _CoupledVM() {
+    initTemporalMonitor(initialState: 1);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant('noFail', holds: (s) => (s.state ?? 1) > 0);
+
+  void setDeposit(int d) => deposit = d;
+
+  void withdraw(int w) {
+    if (w >= 10 && w <= deposit) {
+      recordTemporal((m) => m.onStateChange(0));
+    }
+  }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _DrainMaskVM with TemporalHostMixin<int, void, void, void, void> {
+  final AsyncFuzzController fuzz;
+  var _rounds = 0;
+
+  _DrainMaskVM(this.fuzz) {
+    initTemporalMonitor(initialState: 0);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'neverNegative',
+        holds: (s) => !s.hasState || s.state! >= 0,
+      );
+
+  Future<void> kick() async {
+    _scheduleRespawn();
+  }
+
+  void _scheduleRespawn() {
+    unawaited(
+      fuzz
+          .schedule<void>('step_$_rounds', () {
+            if (_rounds == 0) {
+              recordTemporal((m) => m.onStateChange(-1));
+            }
+            _rounds++;
+            if (_rounds < 80) {
+              _scheduleRespawn();
+            }
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _DecorrelateVM with TemporalHostMixin<int, void, void, void, void> {
+  final List<(int input, int ctxDraw)> pairs = [];
+
+  _DecorrelateVM() {
+    initTemporalMonitor(initialState: 0);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant('alwaysOk', holds: (_) => true);
+
+  void recordPair(int input, int ctxDraw) => pairs.add((input, ctxDraw));
 
   void dispose() => disposeTemporalMonitor();
 }
