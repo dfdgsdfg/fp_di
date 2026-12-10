@@ -70,6 +70,9 @@ nodes:
       - type: file
         path: packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
         symbol: TemporalSnapshot
+      - type: file
+        path: packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
+        symbol: RouteLifecyclePhase
     evidence:
       - specs/temporal/monitor/spec.md
       - packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
@@ -404,7 +407,7 @@ nodes:
   temporal_flutter_adapter:
     kind: concept
     term: Temporal Flutter adapter
-    identifiers: [observer, unmount, tokens]
+    identifiers: [observer, unmount, tokens, exiting, fired, leaked, popping, specs]
     definition: >-
       Flutter widget lifecycle observer (`TemporalWidgetObserver`, `TemporalWidgetScope`), async zone
       tracker (`TemporalAsyncZone`), and `widget_test` matchers (`temporal_prop_flutter`).
@@ -418,7 +421,41 @@ nodes:
       - type: file
         path: packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart
         symbol: TemporalAsyncZone
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart
+        symbol: FlutterTemporalSpecs
     evidence:
       - specs/temporal/architecture/spec.md
       - packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart
       - packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart
+      - packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart
+  temporal_flutter_visual_pbt:
+    kind: concept
+    term: Flutter visual state-space PBT
+    identifiers: [filmstrip, gallery, harness, hunt, screenshots, visit]
+    definition: >-
+      Widget-tree property testing (`widgetPropertyTest`, `runWidgetPropertyTest`), observed UI state graph
+      with PNG screenshots and HTML filmstrip reports (`ObservedStateGraph`), and interactive `@Preview`
+      replay/gallery widgets (`TemporalReplayPreview`, `TemporalStateGallery`).
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/observed_state_graph.dart
+        symbol: ObservedStateGraph
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
+        symbol: WidgetPropertyRunResult
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
+        symbol: TemporalReplayPreview
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
+        symbol: TemporalStateGallery
+    evidence:
+      - specs/temporal/architecture/spec.md
+      - specs/temporal/monitor/spec.md
+      - packages/temporal_prop_flutter/lib/src/observed_state_graph.dart
+      - packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
+      - packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart

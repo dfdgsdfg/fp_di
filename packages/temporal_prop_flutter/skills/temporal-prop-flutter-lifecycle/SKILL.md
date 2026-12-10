@@ -44,9 +44,17 @@ release builds):
   `noPostFrameAfterDispose`, `noBackgroundTimers`, `standard()`).
 - Schedule UI post-frame callbacks via `TemporalWidgetScope.schedulePostFrame`
   to catch ghost callbacks firing after route exit or widget unmount.
-- Run `widgetPropertyTest` inside `testWidgets` to interleave UI actions,
-  fractional `tester.pump(duration)` advances, and `AsyncFuzzController`
-  completions under `FakeAsync`, shrinking failures automatically.
+- Run `widgetPropertyTest` or `runWidgetPropertyTest` inside `testWidgets` to
+  interleave UI actions, fractional `tester.pump(duration)` advances, and
+  `AsyncFuzzController` completions under `FakeAsync`, shrinking failures
+  automatically.
+- Pass `initialPrefixes` (from `ModelChecker.extractShortestPrefixes`),
+  `observeState`, and `captureFrame` (`captureRepaintBoundaryPng` via
+  `tester.runAsync`) to build `ObservedStateGraph` Mermaid/HTML reports and
+  shrunk counterexample filmstrips.
+- Build interactive developer previews using `TemporalReplayPreview` and
+  `TemporalStateGallery` with `@Preview()`, and drive Flutter line-coverage
+  hill-climbing via `dart run temporal_prop:temporal_hunt run --flutter --coverage`.
 - Run asynchronous operations inside `TemporalAsyncZone.run` so pending timers
   and microtasks populate `AsyncLifecycleSnapshot` (`activeTimers`) and fail
   `NoLeakedTimerOnDispose` immediately if leaked on `dispose()`.

@@ -25,8 +25,9 @@ cases in a Dart ViewModel or state machine guarded by a `TemporalSpec`.
 
 ## CLI Workflow
 
-Run a target that prints `TemporalGeneratorRunResult.toJsonString()` (with
-Dart VM line coverage enabled):
+Run a pure-Dart target printing `TemporalGeneratorRunResult.toJsonString()`, or
+add `--flutter` for a `flutter_test` suite printing
+`WidgetPropertyRunResult.formatHuntOutput()`:
 
 ```sh
 dart run temporal_prop:temporal_hunt run \
@@ -36,6 +37,11 @@ dart run temporal_prop:temporal_hunt run \
   --out build/hunt_baseline.json \
   --corpus build/hunt_corpus \
   --json -- --seed 2026
+
+# Flutter widget test mode (parses LCOV coverage automatically):
+dart run temporal_prop:temporal_hunt run --flutter --coverage \
+  --target test/widget_hunt_test.dart \
+  --out build/flutter_baseline.json --json
 ```
 
 Compare baseline and candidate JSON reports to decide **keep** (`improved: true`)

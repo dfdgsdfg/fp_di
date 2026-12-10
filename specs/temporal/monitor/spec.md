@@ -151,3 +151,12 @@ sequenceDiagram
 - **Fixtures:** stateful navigation/modal harnesses and timer/build harnesses inside `testWidgets`
 - **Pass:** `widgetPropertyTest` catches and shrinks async work during the `popping` transition (`NoWorkAfterRoutePop`) and double modals (`NoDoubleModal`); `TemporalTestZone.capture` catches ghost post-frame callbacks (`NoPostFrameAfterDispose`), build-phase side effects (`NoBuildPhaseSideEffects`), background timers (`NoBackgroundTimers`), and leaked timers (`NoLeakedTimerOnDispose`).
 - **Evidence:** present
+
+### <a id="v-t-rt-fl-002"></a>V-T-RT-FL-002 — `[test]` Visual state graph, PNG screenshots, preview widgets, and `temporal_hunt --flutter`
+
+- **Layer:** widget + cli
+- **Target:** `ObservedStateGraph`, `captureRepaintBoundaryPng`, `runWidgetPropertyTest`, `TemporalReplayPreview`, `TemporalStateGallery`, `temporal_hunt --flutter`
+- **Files:** [`packages/temporal_prop_flutter/test/flutter_visual_and_preview_test.dart`](../../../packages/temporal_prop_flutter/test/flutter_visual_and_preview_test.dart), [`packages/temporal_prop_flutter/test/flutter_temporal_hunt_cli_test.dart`](../../../packages/temporal_prop_flutter/test/flutter_temporal_hunt_cli_test.dart)
+- **Fixtures:** stateful flow harnesses and `test/fixtures/widget_hunt_fixture.dart`
+- **Pass:** `runWidgetPropertyTest` visits all BFS prefixes, captures PNG state screenshots and shrunk counterexample filmstrips into `toHtmlReport()`, renders `TemporalReplayPreview` and `TemporalStateGallery` cleanly, and passes `temporal_hunt run --flutter --coverage` + `diff` (`improved == true`).
+- **Evidence:** present

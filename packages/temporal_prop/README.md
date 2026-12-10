@@ -165,7 +165,8 @@ final report = await temporalPropertyTest<StreamSessionHost>(
 );
 ```
 
-Run `temporal_hunt` to maximize line coverage and clear vacuous properties:
+Run `temporal_hunt` to maximize line coverage and clear vacuous properties (or
+pass `--flutter` to drive `flutter test --coverage` with LCOV parsing):
 
 ```sh
 dart run temporal_prop:temporal_hunt run \

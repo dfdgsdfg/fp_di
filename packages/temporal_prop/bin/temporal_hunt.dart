@@ -39,12 +39,12 @@ Future<void> main(List<String> args) async {
 
 void _printUsage() {
   stdout.writeln('''
-temporal_hunt — Pure-Dart Ephyra-style inductive PBT & coverage CLI
+temporal_hunt — Pure-Dart & Flutter inductive PBT & coverage CLI
 
 Commands:
-  run   --target <script.dart> [--coverage] [--scope <substring>]
-        [--scope-root <dir>] [--timeout <seconds>] [--out <report.json>]
-        [--corpus <dir>] [--json] [-- <target-args...>]
+  run   --target <script_or_test.dart> [--flutter] [--coverage]
+        [--scope <substring>] [--scope-root <dir>] [--timeout <seconds>]
+        [--out <report.json>] [--corpus <dir>] [--json] [-- <target-args...>]
   diff  <before.json> <after.json> [--json]
 ''');
 }
@@ -58,21 +58,6 @@ File? _findPackageConfigFrom(Directory startDir) {
     if (parent.path == dir.path) return null;
     dir = parent;
   }
-}
-
-String _resolveDefaultScopeRoot(File targetFile, File configFile) {
-  var dir = targetFile.parent.absolute;
-  while (true) {
-    if (File('${dir.path}/pubspec.yaml').existsSync()) {
-      return dir.path;
-    }
-    final parent = dir.parent;
-    if (parent.path == dir.path) break;
-    dir = parent;
-  }
-  final configParent = configFile.parent.parent;
-  if (configParent.existsSync()) return configParent.path;
-  return Directory.current.absolute.path;
 }
 
 Map<String, Object?> _readJsonObjectFile(String path) {
@@ -128,6 +113,7 @@ Future<void> _runCommand(List<String> args) async {
   String? scopeRootArg;
   String? outPath;
   String? corpusDir;
+  var isFlutter = false;
   var withCoverage = false;
   var asJson = false;
   var timeoutSeconds = 120;
@@ -179,6 +165,8 @@ Future<void> _runCommand(List<String> args) async {
         return;
       }
       timeoutSeconds = parsed;
+    } else if (arg == '--flutter') {
+      isFlutter = true;
     } else if (arg == '--coverage') {
       withCoverage = true;
     } else if (arg == '--json') {
@@ -200,7 +188,7 @@ Future<void> _runCommand(List<String> args) async {
   final config =
       _findPackageConfigFrom(targetFile.parent) ??
       _findPackageConfigFrom(Directory.current.absolute);
-  if (config == null) {
+  if (!isFlutter && config == null) {
     stderr.writeln(
       'ERROR: Missing .dart_tool/package_config.json. '
       'Run `dart pub get` or `flutter pub get` first.',
@@ -209,13 +197,31 @@ Future<void> _runCommand(List<String> args) async {
     return;
   }
 
+  final packageRoot = _resolvePackageRoot(targetFile, config);
   final scopeRoot = scopeRootArg != null
       ? Directory(scopeRootArg).absolute.path
-      : _resolveDefaultScopeRoot(targetFile, config);
+      : packageRoot;
+
+  if (isFlutter) {
+    await _runFlutterHunt(
+      targetFile: targetFile,
+      packageRoot: packageRoot,
+      scopeRoot: scopeRoot,
+      scope: scope,
+      withCoverage: withCoverage,
+      hasPackageConfig: config != null,
+      timeoutSeconds: timeoutSeconds,
+      outPath: outPath,
+      corpusDir: corpusDir,
+      asJson: asJson,
+      targetArgs: targetArgs,
+    );
+    return;
+  }
 
   final vmArgs = <String>[
     '--enable-asserts',
-    '--packages=${config.path}',
+    '--packages=${config!.path}',
     if (withCoverage) ...[
       '--enable-vm-service=0',
       '--pause-isolates-on-exit',
@@ -333,6 +339,164 @@ Future<void> _runCommand(List<String> args) async {
   await stderrSub.cancel();
 
   final rawStdout = stdoutLines.join('\n').trim();
+  await _finalizeHuntOutput(
+    rawStdout: rawStdout,
+    stderrBuf: stderrBuf,
+    procExitCode: procExitCode,
+    coverageJson: coverageJson,
+    corpusDir: corpusDir,
+    outPath: outPath,
+    asJson: asJson,
+  );
+}
+
+String _resolvePackageRoot(File targetFile, File? config) {
+  var dir = targetFile.parent.absolute;
+  while (true) {
+    if (File('${dir.path}/pubspec.yaml').existsSync()) {
+      return dir.path;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  if (config != null) {
+    final configParent = config.parent.parent;
+    if (configParent.existsSync()) return configParent.path;
+  }
+  return Directory.current.absolute.path;
+}
+
+Future<void> _runFlutterHunt({
+  required File targetFile,
+  required String packageRoot,
+  required String scopeRoot,
+  required String? scope,
+  required bool withCoverage,
+  required bool hasPackageConfig,
+  required int timeoutSeconds,
+  required String? outPath,
+  required String? corpusDir,
+  required bool asJson,
+  required List<String> targetArgs,
+}) async {
+  Directory? tempDir;
+  File? lcovFile;
+  if (withCoverage) {
+    tempDir = await Directory.systemTemp.createTemp('temporal_hunt_lcov_');
+    lcovFile = File('${tempDir.path}/lcov.info');
+  }
+
+  final flutterCmd = Platform.isWindows ? 'flutter.bat' : 'flutter';
+  final flutterArgs = <String>[
+    'test',
+    if (hasPackageConfig && !targetArgs.contains('--no-pub')) '--no-pub',
+    '--reporter',
+    'expanded',
+    if (lcovFile != null) ...['--coverage', '--coverage-path', lcovFile.path],
+    ...targetArgs,
+    targetFile.path,
+  ];
+
+  final process = await Process.start(
+    flutterCmd,
+    flutterArgs,
+    workingDirectory: packageRoot,
+  );
+  final stdoutLines = <String>[];
+  final stderrBuf = StringBuffer();
+  final stdoutDone = process.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .listen(stdoutLines.add)
+      .asFuture<void>();
+  final stderrDone = process.stderr
+      .transform(utf8.decoder)
+      .listen(stderrBuf.write)
+      .asFuture<void>();
+
+  final int procExitCode;
+  try {
+    procExitCode = await process.exitCode.timeout(
+      Duration(seconds: timeoutSeconds),
+    );
+    await stdoutDone.timeout(const Duration(seconds: 2), onTimeout: () {});
+    await stderrDone.timeout(const Duration(seconds: 2), onTimeout: () {});
+
+    Map<String, Object?>? coverageJson;
+    if (lcovFile != null && lcovFile.existsSync()) {
+      coverageJson = _parseLcovCoverage(
+        lcovFile,
+        packageRoot: packageRoot,
+        scopeRoot: scopeRoot,
+        scopeFilter: scope,
+      );
+    }
+
+    await _finalizeHuntOutput(
+      rawStdout: stdoutLines.join('\n').trim(),
+      stderrBuf: stderrBuf,
+      procExitCode: procExitCode,
+      coverageJson: coverageJson,
+      corpusDir: corpusDir,
+      outPath: outPath,
+      asJson: asJson,
+    );
+  } on TimeoutException {
+    process.kill(ProcessSignal.sigkill);
+    await process.exitCode.timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => -1,
+    );
+    stderr.writeln(
+      'ERROR: flutter test did not exit within ${timeoutSeconds}s.',
+    );
+    if (stderrBuf.isNotEmpty) stderr.writeln(stderrBuf);
+    exitCode = 124;
+  } finally {
+    if (tempDir != null && tempDir.existsSync()) {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Best-effort temp directory cleanup.
+      }
+    }
+  }
+}
+
+Map<String, Object?> _extractReportJson(String rawStdout) {
+  const beginMarker = 'TEMPORAL_HUNT_JSON_BEGIN';
+  const endMarker = 'TEMPORAL_HUNT_JSON_END';
+  String payload = rawStdout;
+  final markerStart = rawStdout.lastIndexOf(beginMarker);
+  if (markerStart >= 0) {
+    final afterBegin = markerStart + beginMarker.length;
+    final markerEnd = rawStdout.indexOf(endMarker, afterBegin);
+    if (markerEnd > afterBegin) {
+      payload = rawStdout.substring(afterBegin, markerEnd).trim();
+    }
+  }
+  final jsonStart = payload.indexOf('{');
+  final jsonEnd = payload.lastIndexOf('}');
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
+    payload = payload.substring(jsonStart, jsonEnd + 1);
+  }
+  final decoded = jsonDecode(payload);
+  if (decoded is! Map<String, dynamic>) {
+    throw const FormatException('Expected a JSON object from target stdout');
+  }
+  return decoded.cast<String, Object?>();
+}
+
+Future<void> _finalizeHuntOutput({
+  required String rawStdout,
+  required StringBuffer stderrBuf,
+  required int procExitCode,
+  required Map<String, Object?>? coverageJson,
+  required String? corpusDir,
+  required String? outPath,
+  required bool asJson,
+}) async {
   if (rawStdout.isEmpty) {
     stderr.writeln('ERROR: target exited ($procExitCode) without JSON output.');
     if (stderrBuf.isNotEmpty) stderr.writeln(stderrBuf);
@@ -342,16 +506,7 @@ Future<void> _runCommand(List<String> args) async {
 
   final Map<String, Object?> report;
   try {
-    final jsonStart = rawStdout.indexOf('{');
-    final jsonEnd = rawStdout.lastIndexOf('}');
-    final payload = (jsonStart >= 0 && jsonEnd > jsonStart)
-        ? rawStdout.substring(jsonStart, jsonEnd + 1)
-        : rawStdout;
-    final decoded = jsonDecode(payload);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Expected a JSON object from target stdout');
-    }
-    report = decoded.cast<String, Object?>();
+    report = _extractReportJson(rawStdout);
   } on FormatException catch (e) {
     stderr.writeln('ERROR: failed to parse target JSON output: $e');
     stderr.writeln(rawStdout);
@@ -363,7 +518,6 @@ Future<void> _runCommand(List<String> args) async {
     report['codeCoverage'] = coverageJson;
   }
 
-  // Save shrunk counterexample corpus artifact when a violation occurred.
   if (corpusDir != null && report['counterexample'] is Map) {
     final ce = (report['counterexample']! as Map).cast<String, Object?>();
     final dir = Directory(corpusDir);
@@ -732,6 +886,61 @@ Map<String, Object?> _buildCoverageReport(
   };
 }
 
+bool _matchesScope(String relPath, String? scopeFilter) {
+  if (scopeFilter != null) return relPath.contains(scopeFilter);
+  return !(relPath.startsWith('agents/') ||
+      relPath.contains('/test/') ||
+      relPath.startsWith('test/') ||
+      relPath.contains('/bin/') ||
+      relPath.startsWith('bin/'));
+}
+
+Map<String, Object?> _parseLcovCoverage(
+  File lcovFile, {
+  required String packageRoot,
+  required String scopeRoot,
+  required String? scopeFilter,
+}) {
+  final canonicalScopeRoot = _canonicalDirPath(Directory(scopeRoot));
+  final prefix = canonicalScopeRoot == '/' ? '/' : '$canonicalScopeRoot/';
+  final pkgDir = Directory(packageRoot).absolute;
+
+  final fileHits = <String, Set<int>>{};
+  final fileMisses = <String, Set<int>>{};
+  String? currentRelPath;
+
+  for (final rawLine in lcovFile.readAsLinesSync()) {
+    final line = rawLine.trim();
+    if (line.startsWith('SF:')) {
+      final sfRaw = line.substring(3);
+      final candidate = File(sfRaw).isAbsolute
+          ? _canonicalFilePath(sfRaw)
+          : _canonicalFilePath('${pkgDir.path}/$sfRaw');
+      if (!candidate.startsWith(prefix)) {
+        currentRelPath = null;
+        continue;
+      }
+      final relPath = candidate.substring(prefix.length);
+      currentRelPath = _matchesScope(relPath, scopeFilter) ? relPath : null;
+    } else if (line == 'end_of_record') {
+      currentRelPath = null;
+    } else if (currentRelPath != null && line.startsWith('DA:')) {
+      final parts = line.substring(3).split(',');
+      if (parts.length < 2) continue;
+      final lineNum = int.tryParse(parts[0]);
+      final hits = int.tryParse(parts[1]);
+      if (lineNum == null || hits == null) continue;
+      if (hits > 0) {
+        fileHits.putIfAbsent(currentRelPath, () => <int>{}).add(lineNum);
+      } else {
+        fileMisses.putIfAbsent(currentRelPath, () => <int>{}).add(lineNum);
+      }
+    }
+  }
+
+  return _buildCoverageReport(fileHits, fileMisses);
+}
+
 Future<void> _recordIsolateCoverage({
   required String isoId,
   required _RpcCall rpc,
@@ -757,16 +966,7 @@ Future<void> _recordIsolateCoverage({
     final script = scripts[idx];
     final uri = script['uri'] as String;
     final relPath = _resolveScopePath(uri, canonicalRoot, packageUriMap);
-    if (relPath == null) continue;
-    if (scopeFilter != null && !relPath.contains(scopeFilter)) continue;
-    if (scopeFilter == null &&
-        (relPath.startsWith('agents/') ||
-            relPath.contains('/test/') ||
-            relPath.startsWith('test/') ||
-            relPath.contains('/bin/') ||
-            relPath.startsWith('bin/'))) {
-      continue;
-    }
+    if (relPath == null || !_matchesScope(relPath, scopeFilter)) continue;
     resolvedScripts[idx] = (id: script['id'] as String, relPath: relPath);
   }
 

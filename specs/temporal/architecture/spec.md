@@ -94,6 +94,8 @@ flowchart LR
   [`packages/temporal_prop_flutter/lib/src/temporal_navigator_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_navigator_observer.dart),
   [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart),
   [`packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart`](../../../packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart),
+  [`packages/temporal_prop_flutter/lib/src/observed_state_graph.dart`](../../../packages/temporal_prop_flutter/lib/src/observed_state_graph.dart),
+  [`packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart),
   [`packages/temporal_prop_flutter/lib/src/widget_property_runner.dart`](../../../packages/temporal_prop_flutter/lib/src/widget_property_runner.dart),
   [`packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart)
 
@@ -171,10 +173,15 @@ module and contravariant functor over `SnapshotProperty` items:
   (`noBuildPhaseSideEffects`, `noLeakedTimerOnDispose`, `noDoubleModal`,
   `noWorkAfterRoutePop`, `noPostFrameAfterDispose`, `noPendingPostFrameOnDispose`,
   `noBackgroundTimers`, and `standard`).
-- `widgetPropertyTest` interleaves UI actions, fractional `WidgetTester.pump`
-  advances, and `AsyncFuzzController(flush: ...)` completions under `FakeAsync`,
-  shrinking failures via DDMin without adding `flutter_test` as a runtime
-  dependency of `temporal_prop_flutter`.
+- `widgetPropertyTest` and `runWidgetPropertyTest` interleave UI actions,
+  fractional `WidgetTester.pump` advances, `AsyncFuzzController(flush: ...)`
+  completions, and `ModelChecker.extractShortestPrefixes` BFS prefixes under
+  `FakeAsync`. They record `ObservedStateGraph` diagrams, capture optional
+  `RepaintBoundary` PNG screenshots, shrink failures via DDMin, and emit
+  `TemporalPbtDiff`-compatible JSON for `temporal_hunt --flutter` without
+  adding `flutter_test` as a runtime dependency of `temporal_prop_flutter`.
+- `TemporalReplayPreview` and `TemporalStateGallery` render interactive step
+  replay and reachable-state galleries compatible with Flutter `@Preview`.
 
 ## Trade-offs
 

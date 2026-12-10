@@ -39,6 +39,11 @@ when route animations, modals, frame callbacks, and async tasks interleave.
 - **Zone-tracked async timers and microtasks (`TemporalAsyncZone`).** Capture
   pending timers and microtasks deterministically under `flutter_test` and
   `FakeAsync`, stripping all hooks in release builds via `assert`.
+- **State-space maps, PNG filmstrips, and `@Preview` replay.** Record
+  `ObservedStateGraph` (`toMermaid`, `toHtmlReport`), capture `RepaintBoundary`
+  PNGs on every first state visit and shrunk failure step, inspect live states
+  via `TemporalReplayPreview` / `TemporalStateGallery`, and hill-climb Flutter
+  coverage via `temporal_hunt run --flutter --coverage`.
 - **Batteries-included Flutter native temporal models.** Explore pure-Dart
   models for widget trees, element lifecycles, frame scheduling, and
   gesture/pointer/focus flows (`package:temporal_prop_flutter/models.dart`) with
@@ -111,11 +116,29 @@ When an async callback completes during the pop transition window,
   # 9 [transition] | event=FetchDone | Widget(phase=idle, route=popping) <-- violated here
 ```
 
+### 3. Map UI states visually, capture PNGs, and replay with `@Preview`
+
+Use `initialPrefixes` (from `ModelChecker.extractShortestPrefixes`),
+`observeState`, and `captureFrame: (h) => tester.runAsync<Uint8List?>(() => captureRepaintBoundaryPng(h.boundaryKey))`
+inside `runWidgetPropertyTest` to generate Mermaid diagrams, base64 PNG
+galleries, shrunk counterexample filmstrips (`toHtmlReport()`), and
+`TemporalPbtDiff`-compatible JSON for `temporal_hunt --flutter --coverage`:
+
+```sh
+dart run temporal_prop:temporal_hunt run --flutter --coverage \
+  --target test/widget_hunt_test.dart --out hunt.json --json
+```
+
+Use `TemporalReplayPreview` and `TemporalStateGallery` inside Flutter's
+`@Preview()` (see [preview_replay_and_gallery.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/preview_replay_and_gallery.dart))
+to scrub failures and inspect reachable UI states interactively in the IDE.
+
 ## Examples
 
 | File | Description |
 |---|---|
 | [main.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/main.dart) | Flutter demo wiring `TemporalNavigatorObserver`, `FlutterTemporalSpecs`, `TemporalWidgetScope.schedulePostFrame`, `TemporalAsyncZone`, modal dialog, and detail route |
+| [preview_replay_and_gallery.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/preview_replay_and_gallery.dart) | Flutter `@Preview` showcase using `TemporalReplayPreview` and `TemporalStateGallery` |
 | [widget_frame_ordering.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/widget_frame_ordering.dart) | Pure-Dart verification suite across `ElementTreeLifecycleModel`, `FlutterFrameSchedulerModel`, and `GesturePointerFocusModel` |
 
 ## Documentation

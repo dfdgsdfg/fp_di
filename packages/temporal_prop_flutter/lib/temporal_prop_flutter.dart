@@ -10,8 +10,10 @@
 library;
 
 export 'src/flutter_temporal_specs.dart';
+export 'src/observed_state_graph.dart';
 export 'src/temporal_async_zone.dart';
 export 'src/temporal_navigator_observer.dart';
+export 'src/temporal_preview_widgets.dart';
 export 'src/temporal_test_matchers.dart';
 export 'src/temporal_widget_observer.dart';
 export 'src/widget_property_runner.dart';
