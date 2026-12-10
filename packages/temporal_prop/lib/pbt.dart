@@ -8,5 +8,6 @@ export 'src/pbt/property_runner.dart'
         TemporalPropertyShardPass,
         checkTemporalVacuity,
         runTemporalPropertyShard,
+        runTemporalPropertyTest,
         validateTemporalPrefixes;
-export 'src/pbt/temporal_generator.dart';
+export 'src/pbt/temporal_generator.dart' hide initialStateSpecOf;

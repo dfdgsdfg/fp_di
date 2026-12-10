@@ -462,6 +462,180 @@ void main() {
       },
     );
   });
+
+  group('V-T-TP-GEN-006 TemporalGenerator.withInitialState', () {
+    test(
+      'shrinks zero-step initial state defects and replays JSON corpus',
+      () async {
+        final gen = TemporalGenerator.withInitialState<_InitZeroStepVM, int>(
+          name: 'init_zero_step',
+          initialState: Gen.integer(min: 0, max: 500),
+          create: (initial, _, _) => _InitZeroStepVM(initial),
+          actions: [PbtAction<_InitZeroStepVM>.sync('noop', (vm) => vm.noop())],
+          dispose: (vm) => vm.dispose(),
+          defaultRuns: 40,
+          defaultMaxSteps: 5,
+        );
+
+        expect(gen.hasInitialState, isTrue);
+        final res = await runTemporalGenerator(gen, seed: 2026);
+        expect(res.passed, isFalse);
+        final failure = res.failure!;
+        expect(failure.violation.propertyName, 'belowFiftyAtInit');
+        expect(failure.minimalSteps, isEmpty);
+        expect(failure.initialShrinkPath, isNotEmpty);
+        expect(failure.initialStateSize, 32);
+        expect(failure.initialStateDescription, '50');
+        expect(failure.toString(), contains('Initial State: 50'));
+
+        final record = res.counterexample!;
+        final roundTripped = TemporalCounterexampleRecord.fromJsonString(
+          record.toJsonString(),
+        );
+        expect(roundTripped.initialShrinkPath, failure.initialShrinkPath);
+        expect(roundTripped.initialStateSize, 32);
+        expect(roundTripped.initialStateDescription, '50');
+
+        final replayed = await replayCounterexample(gen, roundTripped);
+        expect(replayed, isNotNull);
+        expect(replayed!.propertyName, 'belowFiftyAtInit');
+      },
+    );
+
+    test('jointly shrinks initialState, steps, and withInput payload across '
+        'fixpoint passes', () async {
+      final initGen = Gen.combine2(
+        Gen.integer(min: 10, max: 200),
+        Gen.identifier(minLength: 1, maxLength: 10),
+      );
+      final gen =
+          TemporalGenerator.withInitialState<
+            _CoupledInitAndActionVM,
+            (int, String)
+          >(
+            name: 'coupled_init_and_input',
+            initialState: initGen,
+            create: (init, _, _) =>
+                _CoupledInitAndActionVM(quota: init.$1, tag: init.$2),
+            actions: [
+              PbtAction<_CoupledInitAndActionVM>.sync(
+                'noop',
+                (vm) => vm.noop(),
+              ),
+              PbtAction<_CoupledInitAndActionVM>.sync('arm', (vm) => vm.arm()),
+              PbtAction.withInput<_CoupledInitAndActionVM, int>(
+                name: 'spend',
+                input: Gen.integer(min: 10, max: 200),
+                run: (vm, amount, _) => vm.spend(amount),
+              ),
+            ],
+            dispose: (vm) => vm.dispose(),
+            defaultRuns: 80,
+            defaultMaxSteps: 10,
+          );
+
+      final res = await runTemporalGenerator(gen, seed: 77);
+      expect(res.passed, isFalse);
+      final failure = res.failure!;
+      expect(failure.violation.propertyName, 'sumUnderHundred');
+      expect(failure.minimalSteps.length, 2);
+      expect(failure.minimalSteps.first.description, 'arm');
+      final spendStep = failure.minimalSteps.last as RecordedInputStep;
+      expect(spendStep.actionName, 'spend');
+      expect(failure.initialShrinkPath, isNotEmpty);
+
+      // Initial quota=10, minimal tag='a', and minimal spend >= 90 -> sum=100.
+      expect(failure.initialStateDescription, '(10, a)');
+      expect(spendStep.description, 'spend(90)');
+
+      final roundTripped = TemporalCounterexampleRecord.fromJsonString(
+        res.counterexample!.toJsonString(),
+      );
+      final replayed = await replayCounterexample(gen, roundTripped);
+      expect(replayed, isNotNull);
+      expect(replayed!.propertyName, 'sumUnderHundred');
+    });
+
+    test(
+      'fixpoint loop prunes steps made redundant after initialState shrinks',
+      () async {
+        final gen =
+            TemporalGenerator.withInitialState<_FixpointPruneByInitVM, int>(
+              name: 'fixpoint_init_prunes_step',
+              initialState: Gen.integer(min: 10, max: 50),
+              initialStateSize: 64,
+              create: (threshold, _, _) => _FixpointPruneByInitVM(threshold),
+              actions: [
+                PbtAction<_FixpointPruneByInitVM>.sync(
+                  'raiseLevel',
+                  (vm) => vm.raiseLevel(),
+                  guard: (vm) => vm.threshold >= 20,
+                ),
+                PbtAction<_FixpointPruneByInitVM>.sync(
+                  'triggerFail',
+                  (vm) => vm.triggerFail(),
+                ),
+              ],
+              dispose: (vm) => vm.dispose(),
+              initialPrefixes: const [
+                [0, 1],
+              ],
+              defaultRuns: 10,
+              defaultMaxSteps: 2,
+            );
+
+        final res = await runTemporalGenerator(gen, seed: 5);
+        expect(res.passed, isFalse);
+        final failure = res.failure!;
+        expect(failure.initialStateDescription, '10');
+        expect(failure.minimalSteps.map((s) => s.description).toList(), [
+          'triggerFail',
+        ]);
+      },
+    );
+
+    test(
+      'temporalPropertyTestWithInitialState, copyWith, and legacy guard work',
+      () async {
+        TemporalPropertyFailure? caught;
+        try {
+          await temporalPropertyTestWithInitialState<_InitZeroStepVM, int>(
+            initialState: Gen.integer(min: 0, max: 500),
+            create: (initial, _, _) => _InitZeroStepVM(initial),
+            actions: [
+              PbtAction<_InitZeroStepVM>.sync('noop', (vm) => vm.noop()),
+            ],
+            dispose: (vm) => vm.dispose(),
+            runs: 40,
+            maxSteps: 3,
+            seed: 2026,
+          );
+        } on TemporalPropertyFailure catch (e) {
+          caught = e;
+        }
+        expect(caught, isNotNull);
+        expect(caught!.initialStateDescription, '50');
+        expect(caught.minimalSteps, isEmpty);
+
+        final base = TemporalGenerator.withInitialState<_InitZeroStepVM, int>(
+          name: 'base',
+          initialState: Gen.integer(min: 0, max: 10),
+          create: (v, _, _) => _InitZeroStepVM(v),
+          actions: [PbtAction<_InitZeroStepVM>.sync('noop', (vm) => vm.noop())],
+        );
+        expect(base.hasInitialState, isTrue);
+        expect(base.copyWith(defaultRuns: 20).hasInitialState, isTrue);
+
+        final plainGen = base.copyWith(create: (_, _) => _InitZeroStepVM(0));
+        expect(plainGen.hasInitialState, isFalse);
+
+        await expectLater(
+          replayCounterexample(plainGen, caught.toCounterexampleRecord()),
+          throwsStateError,
+        );
+      },
+    );
+  });
 }
 
 final class _PayloadThresholdVM
@@ -592,6 +766,83 @@ final class _DecorrelateVM with TemporalHostMixin<int, void, void, void, void> {
       TemporalSpec.invariant('alwaysOk', holds: (_) => true);
 
   void recordPair(int input, int ctxDraw) => pairs.add((input, ctxDraw));
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _InitZeroStepVM
+    with TemporalHostMixin<int, void, void, void, void> {
+  final int initial;
+
+  _InitZeroStepVM(this.initial) {
+    initTemporalMonitor(initialState: initial);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'belowFiftyAtInit',
+        holds: (s) => !s.hasState || s.state! < 50,
+      );
+
+  void noop() => recordTemporal((m) => m.onStateChange(initial));
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _CoupledInitAndActionVM
+    with TemporalHostMixin<int, void, String, void, void> {
+  final int quota;
+  final String tag;
+  bool _armed = false;
+
+  _CoupledInitAndActionVM({required this.quota, required this.tag}) {
+    initTemporalMonitor(initialState: quota);
+  }
+
+  @override
+  TemporalSpec<int, void, String, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'sumUnderHundred',
+        holds: (s) => !s.hasState || s.state! < 100,
+      );
+
+  void noop() {}
+
+  void arm() => _armed = true;
+
+  void spend(int amount) {
+    if (_armed) {
+      recordTemporal((m) => m.onStateChange(quota + amount));
+    }
+  }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _FixpointPruneByInitVM
+    with TemporalHostMixin<int, void, String, void, void> {
+  final int threshold;
+  int level = 0;
+
+  _FixpointPruneByInitVM(this.threshold) {
+    initTemporalMonitor(initialState: level);
+  }
+
+  @override
+  TemporalSpec<int, void, String, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'noFail',
+        holds: (s) => !s.hasState || s.state! >= 0,
+      );
+
+  void raiseLevel() {
+    level++;
+  }
+
+  void triggerFail() {
+    recordTemporal((m) => m.onStateChange(-1));
+  }
 
   void dispose() => disposeTemporalMonitor();
 }

@@ -6,6 +6,7 @@ import '../runtime/temporal_test_zone.dart';
 import '../trace/trace_buffer.dart';
 import 'async_fuzz_controller.dart';
 import 'gen.dart';
+import 'initial_state_spec.dart';
 import 'shrink_tree.dart';
 import 'temporal_generator.dart';
 
@@ -409,6 +410,15 @@ final class TemporalPropertyFailure extends AssertionError {
   /// Temporal property violation observed on [minimalSteps].
   final TemporalViolation violation;
 
+  /// Shrunk Rose-tree child path for the generated initial state, when used.
+  final List<int> initialShrinkPath;
+
+  /// Size budget used to sample the generated initial state, if present.
+  final int? initialStateSize;
+
+  /// Human-readable description of the shrunk initial state, if present.
+  final String? initialStateDescription;
+
   /// Whether pending async operations were drained before final checks.
   final bool drainBeforeCheck;
 
@@ -426,6 +436,9 @@ final class TemporalPropertyFailure extends AssertionError {
     required this.originalStepCount,
     required this.minimalSteps,
     required this.violation,
+    this.initialShrinkPath = const [],
+    this.initialStateSize,
+    this.initialStateDescription,
     this.drainBeforeCheck = true,
     this.checkQuiescence = true,
     this.report,
@@ -436,6 +449,7 @@ final class TemporalPropertyFailure extends AssertionError {
            originalStepCount: originalStepCount,
            minimalSteps: minimalSteps,
            violation: violation,
+           initialStateDescription: initialStateDescription,
          ),
        );
 
@@ -455,6 +469,9 @@ final class TemporalPropertyFailure extends AssertionError {
     reason: violation.reason,
     originalStepCount: originalStepCount,
     steps: minimalSteps,
+    initialShrinkPath: initialShrinkPath,
+    initialStateSize: initialStateSize,
+    initialStateDescription: initialStateDescription,
     formattedTrace: violation.formattedTrace,
   );
 
@@ -464,13 +481,17 @@ final class TemporalPropertyFailure extends AssertionError {
     required int originalStepCount,
     required List<RecordedPbtStep> minimalSteps,
     required TemporalViolation violation,
+    String? initialStateDescription,
   }) {
     final buf = StringBuffer()
       ..writeln(
         '[TemporalPropertyFailure] seed=$seed, run=#$runIndex '
         '(shrunk $originalStepCount steps -> ${minimalSteps.length} steps)',
-      )
-      ..writeln('  Minimal Action Sequence:');
+      );
+    if (initialStateDescription != null) {
+      buf.writeln('  Initial State: $initialStateDescription');
+    }
+    buf.writeln('  Minimal Action Sequence:');
     for (var i = 0; i < minimalSteps.length; i++) {
       buf.writeln('    ${i + 1}. ${minimalSteps[i].description}');
     }
@@ -523,7 +544,7 @@ Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
   bool throwOnFailure = false,
 }) async {
   try {
-    final report = await temporalPropertyTest<VM>(
+    final report = await runTemporalPropertyTest<VM>(
       create: generator.create,
       actions: generator.actions,
       dispose: generator.dispose,
@@ -537,6 +558,7 @@ Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
       shrink: shrink,
       requireTriggered: generator.requireTriggered,
       initialPrefixes: generator.initialPrefixes,
+      initialStateSpec: initialStateSpecOf(generator),
     );
     return TemporalGeneratorRunResult(
       generatorName: generator.name,
@@ -569,15 +591,83 @@ Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
 Future<TemporalViolation?> replayCounterexample<VM>(
   TemporalGenerator<VM> generator,
   TemporalCounterexampleRecord record,
-) => _replaySteps<VM>(
-  steps: record.steps,
-  createSeed: record.createSeed,
-  create: generator.create,
-  actions: generator.actions,
-  dispose: generator.dispose,
-  drainBeforeCheck: record.drainBeforeCheck,
-  checkQuiescence: record.checkQuiescence,
-);
+) async {
+  final spec = initialStateSpecOf(generator);
+  if (spec == null && record.initialShrinkPath.isNotEmpty) {
+    throw StateError(
+      'Counterexample specifies initialShrinkPath, '
+      'but generator has no initialState',
+    );
+  }
+  return _replaySteps<VM>(
+    steps: record.steps,
+    createSeed: record.createSeed,
+    create: generator.create,
+    actions: generator.actions,
+    dispose: generator.dispose,
+    drainBeforeCheck: record.drainBeforeCheck,
+    checkQuiescence: record.checkQuiescence,
+    initialStateSpec: spec,
+    initialStateSize: record.initialStateSize ?? spec?.initialStateSize,
+    initialShrinkPath: record.initialShrinkPath,
+  );
+}
+
+/// Runs a stateful property-based test with a generated [initialState] against
+/// a real VM/state machine whose attached `TemporalMonitor` acts as the
+/// temporal oracle.
+///
+/// The runner samples [initialState] via `Gen<Init>` on every trial and shrinks
+/// it jointly with the action sequence and `PbtAction.withInput` payloads when
+/// a [TemporalViolation] occurs.
+Future<TemporalPropertyTestReport>
+temporalPropertyTestWithInitialState<VM, Init>({
+  required Gen<Init> initialState,
+  required VM Function(Init initial, Random rng, AsyncFuzzController fuzz)
+  create,
+  required List<PbtAction<VM>> actions,
+  FutureOr<void> Function(VM vm)? dispose,
+  int initialStateSize = 32,
+  int runs = 100,
+  int maxSteps = 25,
+  int? seed,
+  AsyncInterleavingMode interleaving = AsyncInterleavingMode.mixed,
+  double asyncErrorProbability = 0.25,
+  bool drainBeforeCheck = true,
+  bool checkQuiescence = true,
+  bool shrink = true,
+  List<String> requireTriggered = const [],
+  List<List<int>> initialPrefixes = const [],
+}) {
+  if (initialStateSize < 0) {
+    throw ArgumentError.value(
+      initialStateSize,
+      'initialStateSize',
+      'Must be non-negative',
+    );
+  }
+  final spec = TypedInitialStateSpec<VM, Init>(
+    initialState,
+    create,
+    initialStateSize,
+  );
+  return runTemporalPropertyTest<VM>(
+    create: spec.createFromRng,
+    actions: actions,
+    dispose: dispose,
+    runs: runs,
+    maxSteps: maxSteps,
+    seed: seed,
+    interleaving: interleaving,
+    asyncErrorProbability: asyncErrorProbability,
+    drainBeforeCheck: drainBeforeCheck,
+    checkQuiescence: checkQuiescence,
+    shrink: shrink,
+    requireTriggered: requireTriggered,
+    initialPrefixes: initialPrefixes,
+    initialStateSpec: spec,
+  );
+}
 
 /// Runs a stateful property-based test against a real VM/state machine whose
 /// attached `TemporalMonitor` acts as the temporal oracle.
@@ -603,6 +693,39 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
   bool shrink = true,
   List<String> requireTriggered = const [],
   List<List<int>> initialPrefixes = const [],
+}) => runTemporalPropertyTest<VM>(
+  create: create,
+  actions: actions,
+  dispose: dispose,
+  runs: runs,
+  maxSteps: maxSteps,
+  seed: seed,
+  interleaving: interleaving,
+  asyncErrorProbability: asyncErrorProbability,
+  drainBeforeCheck: drainBeforeCheck,
+  checkQuiescence: checkQuiescence,
+  shrink: shrink,
+  requireTriggered: requireTriggered,
+  initialPrefixes: initialPrefixes,
+);
+
+/// Package-internal shared stateful PBT entrypoint supporting an optional
+/// [InitialStateSpec].
+Future<TemporalPropertyTestReport> runTemporalPropertyTest<VM>({
+  required VM Function(Random rng, AsyncFuzzController fuzz) create,
+  required List<PbtAction<VM>> actions,
+  FutureOr<void> Function(VM vm)? dispose,
+  int runs = 100,
+  int maxSteps = 25,
+  int? seed,
+  AsyncInterleavingMode interleaving = AsyncInterleavingMode.mixed,
+  double asyncErrorProbability = 0.25,
+  bool drainBeforeCheck = true,
+  bool checkQuiescence = true,
+  bool shrink = true,
+  List<String> requireTriggered = const [],
+  List<List<int>> initialPrefixes = const [],
+  InitialStateSpec<VM>? initialStateSpec,
 }) async {
   assert(runs > 0, 'runs must be positive');
   assert(maxSteps > 0, 'maxSteps must be positive');
@@ -658,6 +781,8 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
       drainBeforeCheck: drainBeforeCheck,
       checkQuiescence: checkQuiescence,
       initialPrefixes: initialPrefixes,
+      initialStateSpec: initialStateSpec,
+      initialStateSize: initialStateSpec?.initialStateSize,
     );
 
     totalSteps += result.steps.length;
@@ -699,6 +824,13 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
       final originalViolation = result.violation!;
       var minimalSteps = result.steps;
       var minimalViolation = originalViolation;
+      final initSize = initialStateSpec?.initialStateSize;
+      var minimalInitialPath = const <int>[];
+      var minimalInitialDesc = initialStateSpec?.describeValue(
+        createSeed,
+        initSize!,
+        const [],
+      );
 
       if (shrink) {
         final shrunk = await _shrinkSteps<VM>(
@@ -711,8 +843,12 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
           dispose: dispose,
           drainBeforeCheck: drainBeforeCheck,
           checkQuiescence: checkQuiescence,
+          initialStateSpec: initialStateSpec,
+          initialStateSize: initSize,
         );
         minimalSteps = shrunk.steps;
+        minimalInitialPath = shrunk.initialShrinkPath;
+        minimalInitialDesc = shrunk.initialStateDescription;
         minimalViolation = shrunk.violation ?? originalViolation;
       }
 
@@ -723,6 +859,9 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
         originalStepCount: result.steps.length,
         minimalSteps: minimalSteps,
         violation: minimalViolation,
+        initialShrinkPath: minimalInitialPath,
+        initialStateSize: initSize,
+        initialStateDescription: minimalInitialDesc,
         drainBeforeCheck: drainBeforeCheck,
         checkQuiescence: checkQuiescence,
         report: buildReport(runIndex + 1),
@@ -842,6 +981,7 @@ Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
   bool checkQuiescence = true,
   bool shrink = true,
   List<List<int>> initialPrefixes = const [],
+  InitialStateSpec<VM>? initialStateSpec,
   void Function(int runIndex)? onFailureDetected,
 }) async {
   validateTemporalPrefixes(initialPrefixes, actions.length);
@@ -896,6 +1036,8 @@ Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
       drainBeforeCheck: drainBeforeCheck,
       checkQuiescence: checkQuiescence,
       initialPrefixes: initialPrefixes,
+      initialStateSpec: initialStateSpec,
+      initialStateSize: initialStateSpec?.initialStateSize,
     );
 
     totalSteps += result.steps.length;
@@ -937,6 +1079,13 @@ Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
       final originalViolation = result.violation!;
       var minimalSteps = result.steps;
       var minimalViolation = originalViolation;
+      final initSize = initialStateSpec?.initialStateSize;
+      var minimalInitialPath = const <int>[];
+      var minimalInitialDesc = initialStateSpec?.describeValue(
+        createSeed,
+        initSize!,
+        const [],
+      );
 
       if (shrink) {
         final shrunk = await _shrinkSteps<VM>(
@@ -949,8 +1098,12 @@ Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
           dispose: dispose,
           drainBeforeCheck: drainBeforeCheck,
           checkQuiescence: checkQuiescence,
+          initialStateSpec: initialStateSpec,
+          initialStateSize: initSize,
         );
         minimalSteps = shrunk.steps;
+        minimalInitialPath = shrunk.initialShrinkPath;
+        minimalInitialDesc = shrunk.initialStateDescription;
         minimalViolation = shrunk.violation ?? originalViolation;
       }
 
@@ -962,6 +1115,9 @@ Future<TemporalPropertyShardOutcome> runTemporalPropertyShard<VM>({
           originalStepCount: result.steps.length,
           minimalSteps: minimalSteps,
           violation: minimalViolation,
+          initialShrinkPath: minimalInitialPath,
+          initialStateSize: initSize,
+          initialStateDescription: minimalInitialDesc,
           drainBeforeCheck: drainBeforeCheck,
           checkQuiescence: checkQuiescence,
           report: buildReport(runIndex - startRunIndex + 1),
@@ -1049,6 +1205,9 @@ Future<_RunResult> _executeRun<VM>({
   required bool drainBeforeCheck,
   required bool checkQuiescence,
   List<List<int>> initialPrefixes = const [],
+  InitialStateSpec<VM>? initialStateSpec,
+  int? initialStateSize,
+  List<int> initialShrinkPath = const [],
 }) async {
   if (actions.map((a) => a.name).toSet().length != actions.length) {
     throw StateError('PBT action names must be unique');
@@ -1070,7 +1229,14 @@ Future<_RunResult> _executeRun<VM>({
           VM? vm;
           var created = false;
           try {
-            final instance = create(Random(createSeed), fuzz);
+            final instance = initialStateSpec != null
+                ? initialStateSpec.createInstance(
+                    createSeed,
+                    initialStateSize ?? initialStateSpec.initialStateSize,
+                    initialShrinkPath,
+                    fuzz,
+                  )
+                : create(Random(createSeed), fuzz);
             vm = instance;
             created = true;
             await AsyncFuzzController.flushMicrotasks();
@@ -1361,6 +1527,9 @@ Future<TemporalViolation?> _replaySteps<VM>({
   required FutureOr<void> Function(VM vm)? dispose,
   required bool drainBeforeCheck,
   required bool checkQuiescence,
+  InitialStateSpec<VM>? initialStateSpec,
+  int? initialStateSize,
+  List<int> initialShrinkPath = const [],
 }) async => (await _executeRun<VM>(
   createSeed: createSeed,
   replaySteps: steps,
@@ -1369,11 +1538,22 @@ Future<TemporalViolation?> _replaySteps<VM>({
   dispose: dispose,
   drainBeforeCheck: drainBeforeCheck,
   checkQuiescence: checkQuiescence,
+  initialStateSpec: initialStateSpec,
+  initialStateSize: initialStateSize,
+  initialShrinkPath: initialShrinkPath,
 )).violation;
 
-/// DDMin + single-step shrinking that minimizes [steps] while preserving the
-/// exact [targetProperty] violation.
-Future<({List<RecordedPbtStep> steps, TemporalViolation? violation})>
+/// DDMin + single-step + fixpoint Rose-tree shrinking that minimizes [steps],
+/// optional generated initial state, and `PbtAction.withInput` payloads while
+/// preserving the exact [targetProperty] violation.
+Future<
+  ({
+    List<RecordedPbtStep> steps,
+    List<int> initialShrinkPath,
+    String? initialStateDescription,
+    TemporalViolation? violation,
+  })
+>
 _shrinkSteps<VM>({
   required List<RecordedPbtStep> steps,
   required String targetProperty,
@@ -1384,12 +1564,23 @@ _shrinkSteps<VM>({
   required FutureOr<void> Function(VM vm)? dispose,
   required bool drainBeforeCheck,
   required bool checkQuiescence,
+  InitialStateSpec<VM>? initialStateSpec,
+  int? initialStateSize,
 }) async {
   var current = List<RecordedPbtStep>.of(steps);
+  var currentInitialPath = const <int>[];
+  final effectiveInitSize =
+      initialStateSize ?? initialStateSpec?.initialStateSize;
+  var currentInitialDesc = initialStateSpec?.describeValue(
+    createSeed,
+    effectiveInitSize!,
+    currentInitialPath,
+  );
   TemporalViolation? bestViolation;
 
   Future<bool> reproduces(
     List<RecordedPbtStep> candidate, {
+    List<int>? candidateInitialPath,
     bool catchErrors = true,
   }) async {
     try {
@@ -1401,6 +1592,9 @@ _shrinkSteps<VM>({
         dispose: dispose,
         drainBeforeCheck: drainBeforeCheck,
         checkQuiescence: checkQuiescence,
+        initialStateSpec: initialStateSpec,
+        initialStateSize: effectiveInitSize,
+        initialShrinkPath: candidateInitialPath ?? currentInitialPath,
       );
       if (v != null &&
           v.propertyName == targetProperty &&
@@ -1465,15 +1659,31 @@ _shrinkSteps<VM>({
     return result;
   }
 
-  // Phase 1b + Phase 2 fixpoint loop: removes guard-disabled dead steps after
-  // payload shrinks and shrinks coupled multi-step payloads to 1-minimality.
+  // Phase 1b + Phase 2 fixpoint loop: shrinks initial state, removes
+  // guard-disabled dead steps, and shrinks coupled payloads jointly.
   const maxValueShrinkSteps = 100;
   const maxFixpointPasses = 6;
   var settled = false;
   for (var pass = 0; pass < maxFixpointPasses; pass++) {
     current = await removeRedundantSteps(current);
 
-    var shrankPayload = false;
+    var shrankAny = false;
+    if (initialStateSpec != null) {
+      final shrunkInit = await initialStateSpec.shrinkInitialState(
+        createSeed: createSeed,
+        size: effectiveInitSize!,
+        currentPath: currentInitialPath,
+        reproduces: (candidatePath) =>
+            reproduces(current, candidateInitialPath: candidatePath),
+        maxSteps: maxValueShrinkSteps,
+      );
+      if (shrunkInit.shrank) {
+        currentInitialPath = shrunkInit.shrinkPath;
+        currentInitialDesc = shrunkInit.description;
+        shrankAny = true;
+      }
+    }
+
     for (var i = 0; i < current.length; i++) {
       final step = current[i];
       if (step is! RecordedInputStep) continue;
@@ -1496,12 +1706,12 @@ _shrinkSteps<VM>({
       );
       if (shrunkStep.shrinkPath.length != step.shrinkPath.length ||
           shrunkStep.description != step.description) {
-        shrankPayload = true;
+        shrankAny = true;
       }
       current[i] = shrunkStep;
     }
 
-    if (!shrankPayload) {
+    if (!shrankAny) {
       settled = true;
       break;
     }
@@ -1510,7 +1720,12 @@ _shrinkSteps<VM>({
     current = await removeRedundantSteps(current);
   }
 
-  return (steps: current, violation: bestViolation);
+  return (
+    steps: current,
+    initialShrinkPath: currentInitialPath,
+    initialStateDescription: currentInitialDesc,
+    violation: bestViolation,
+  );
 }
 
 RecordedPbtStep _recordActionStep<VM>({

@@ -187,6 +187,311 @@ final class Gen<T> {
   static Gen<E> enumValue<E extends Enum>(List<E> values) =>
       constantFrom<E>(values);
 
+  /// Generates [DateTime] values within `[min, max]`, shrinking toward the Unix
+  /// epoch (`1970-01-01T00:00:00Z`) clamped to `[min, max]`.
+  ///
+  /// Uses arbitrary-width [BigInt] microsecond sampling so multi-decade bounds
+  /// distribute uniformly without 32-bit window truncation.
+  static Gen<DateTime> dateTime({
+    DateTime? min,
+    DateTime? max,
+    bool utc = true,
+  }) {
+    final effectiveMin =
+        min ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: utc);
+    final effectiveMax =
+        max ?? DateTime.fromMillisecondsSinceEpoch(4102444800000, isUtc: utc);
+    if (effectiveMin.isAfter(effectiveMax)) {
+      throw ArgumentError(
+        'min ($effectiveMin) must not be after max ($effectiveMax)',
+      );
+    }
+    final minMicros = BigInt.from(effectiveMin.microsecondsSinceEpoch);
+    final maxMicros = BigInt.from(effectiveMax.microsecondsSinceEpoch);
+    final target = BigInt.zero < minMicros
+        ? minMicros
+        : (BigInt.zero > maxMicros ? maxMicros : BigInt.zero);
+    return Gen<DateTime>((rng, size) {
+      final sampled = _sampleBoundedBigInt(
+        rng,
+        minMicros,
+        maxMicros,
+        size,
+        target,
+      );
+      return ShrinkTree.expand<BigInt>(
+        sampled,
+        (current) => _shrinkBigIntToward(current, target),
+      ).map<DateTime>(
+        (us) => DateTime.fromMicrosecondsSinceEpoch(us.toInt(), isUtc: utc),
+      );
+    });
+  }
+
+  /// Generates [Duration] values within `[min, max]`, shrinking toward
+  /// [Duration.zero] (clamped into `[min, max]`).
+  static Gen<Duration> duration({
+    Duration min = Duration.zero,
+    Duration max = const Duration(days: 365),
+  }) {
+    if (min > max) {
+      throw ArgumentError('min ($min) must be <= max ($max)');
+    }
+    final minMicros = BigInt.from(min.inMicroseconds);
+    final maxMicros = BigInt.from(max.inMicroseconds);
+    final target = BigInt.zero < minMicros
+        ? minMicros
+        : (BigInt.zero > maxMicros ? maxMicros : BigInt.zero);
+    return Gen<Duration>((rng, size) {
+      final sampled = _sampleBoundedBigInt(
+        rng,
+        minMicros,
+        maxMicros,
+        size,
+        target,
+      );
+      return ShrinkTree.expand<BigInt>(
+        sampled,
+        (current) => _shrinkBigIntToward(current, target),
+      ).map<Duration>((us) => Duration(microseconds: us.toInt()));
+    });
+  }
+
+  /// Generates arbitrary-precision [BigInt] values within `[min, max]`,
+  /// shrinking toward [BigInt.zero] (clamped into `[min, max]`).
+  ///
+  /// When [min] or [max] is omitted, bounds default around `±(2^64)`.
+  static Gen<BigInt> bigInt({BigInt? min, BigInt? max}) {
+    final defaultSpan = BigInt.one << 64;
+    final effectiveMin =
+        min ??
+        (max != null && max < -defaultSpan ? max - defaultSpan : -defaultSpan);
+    final effectiveMax =
+        max ??
+        (min != null && min > defaultSpan ? min + defaultSpan : defaultSpan);
+    if (effectiveMin > effectiveMax) {
+      throw ArgumentError('min ($effectiveMin) must be <= max ($effectiveMax)');
+    }
+    final target = BigInt.zero < effectiveMin
+        ? effectiveMin
+        : (BigInt.zero > effectiveMax ? effectiveMax : BigInt.zero);
+    return Gen<BigInt>((rng, size) {
+      final sampled = _sampleBoundedBigInt(
+        rng,
+        effectiveMin,
+        effectiveMax,
+        size,
+        target,
+      );
+      return ShrinkTree.expand<BigInt>(
+        sampled,
+        (current) => _shrinkBigIntToward(current, target),
+      );
+    });
+  }
+
+  /// Generates ASCII identifier strings matching `^[A-Za-z_][A-Za-z0-9_]*$`
+  /// with length in `[minLength, maxLength]`.
+  static Gen<String> identifier({int minLength = 1, int maxLength = 24}) {
+    if (minLength < 1 || minLength > maxLength) {
+      throw ArgumentError(
+        'Invalid identifier length bounds [$minLength, $maxLength]',
+      );
+    }
+    final head = constantFrom<String>(_identifierHeadChars);
+    final tail = Gen.string(
+      minLength: minLength - 1,
+      maxLength: maxLength - 1,
+      alphabet: _identifierTailChars,
+    );
+    return combine2(head, tail).map<String>((t) => '${t.$1}${t.$2}');
+  }
+
+  /// Generates lowercase URL-safe slugs matching `^[a-z0-9]+(-[a-z0-9]+)*$`
+  /// with length in `[minLength, maxLength]`.
+  static Gen<String> slug({int minLength = 1, int maxLength = 32}) {
+    if (minLength < 1 || minLength > maxLength) {
+      throw ArgumentError(
+        'Invalid slug length bounds [$minLength, $maxLength]',
+      );
+    }
+    return Gen<String>((rng, size) {
+      final effMax = _effectiveMaxLen(minLength, maxLength, size);
+      final targetLen = size <= 0 || effMax == minLength
+          ? minLength
+          : minLength + rng.nextInt(effMax - minLength + 1);
+      final charTrees = <ShrinkTree<String>>[];
+      var prevWasHyphen = false;
+      for (var i = 0; i < targetLen; i++) {
+        final canHyphen =
+            i > 0 &&
+            i < targetLen - 1 &&
+            !prevWasHyphen &&
+            rng.nextDouble() < 0.2;
+        final ch = canHyphen
+            ? '-'
+            : _slugAlnumChars[rng.nextInt(_slugAlnumChars.length)];
+        prevWasHyphen = ch == '-';
+        charTrees.add(_charShrinkTree(ch, 'a'));
+      }
+      final joined = [for (final c in charTrees) c.value].join();
+      return _listShrinkTree<String>(charTrees, minLength)
+              .map<String>((list) => list.join())
+              .where(
+                (s) =>
+                    s.length >= minLength &&
+                    s.length <= maxLength &&
+                    _isValidSlug(s),
+              ) ??
+          ShrinkTree<String>.singleton(joined);
+    });
+  }
+
+  /// Generates canonical lowercase RFC-4122 v4 UUID strings, shrinking toward
+  /// `00000000-0000-4000-8000-000000000000`.
+  static Gen<String> uuid() => Gen<String>((rng, size) {
+    final nibbles = List<int>.generate(31, (i) {
+      if (size <= 0) return i == 15 ? 8 : 0;
+      return i == 15 ? 8 + rng.nextInt(4) : rng.nextInt(16);
+    });
+    return _uuidShrinkTree(nibbles);
+  });
+
+  /// Generates synthetic `local@domain.tld` email addresses, shrinking toward
+  /// `'a@a.io'`.
+  static Gen<String> email() => combine3(
+    slug(minLength: 1, maxLength: 16),
+    slug(minLength: 1, maxLength: 12),
+    constantFrom<String>(_commonTlds),
+  ).map<String>((t) => '${t.$1}@${t.$2}.${t.$3}');
+
+  /// Generates syntactically valid RFC-3986 [Uri] values using [schemes],
+  /// optional query parameters, and optional fragments.
+  static Gen<Uri> uri({
+    List<String> schemes = const ['https', 'http'],
+    bool includeQuery = true,
+    bool includeFragment = true,
+  }) {
+    if (schemes.isEmpty) {
+      throw ArgumentError.value(schemes, 'schemes', 'Must not be empty');
+    }
+    for (final scheme in schemes) {
+      if (!_uriSchemePattern.hasMatch(scheme)) {
+        throw ArgumentError.value(scheme, 'schemes', 'Invalid URI scheme');
+      }
+    }
+    final schemeGen = constantFrom<String>(List<String>.of(schemes));
+    final hostGen = combine2(
+      slug(minLength: 1, maxLength: 10),
+      constantFrom<String>(_commonTlds),
+    ).map<String>((t) => '${t.$1}.${t.$2}');
+    final portGen = constantFrom<int>(const [
+      8080,
+      3000,
+      8443,
+      9000,
+    ]).nullable(nullProbability: 0.7);
+    final pathGen = Gen.list<String>(
+      slug(minLength: 1, maxLength: 8),
+      minLength: 0,
+      maxLength: 4,
+    );
+    final queryGen = includeQuery
+        ? Gen.mapOf<String, String>(
+            identifier(minLength: 1, maxLength: 8),
+            slug(minLength: 1, maxLength: 8),
+            minLength: 1,
+            maxLength: 3,
+          ).nullable(nullProbability: 0.5)
+        : Gen.constant<Map<String, String>?>(null);
+    final fragmentGen = includeFragment
+        ? slug(minLength: 1, maxLength: 8).nullable(nullProbability: 0.6)
+        : Gen.constant<String?>(null);
+
+    return combine6(
+      schemeGen,
+      hostGen,
+      portGen,
+      pathGen,
+      queryGen,
+      fragmentGen,
+    ).map<Uri>(
+      (t) => Uri(
+        scheme: t.$1,
+        host: t.$2,
+        port: t.$3,
+        pathSegments: t.$4,
+        queryParameters: t.$5,
+        fragment: t.$6,
+      ),
+    );
+  }
+
+  /// Generates JSON-encodable Dart values (`null`, `bool`, `int`, finite
+  /// `double`, `String`, `List`, and `Map<String, Object?>`).
+  static Gen<Object?> jsonValue({
+    int maxDepth = 3,
+    int maxCollectionLength = 5,
+  }) {
+    if (maxDepth < 0) {
+      throw ArgumentError.value(maxDepth, 'maxDepth', 'Must be non-negative');
+    }
+    if (maxCollectionLength < 0) {
+      throw ArgumentError.value(
+        maxCollectionLength,
+        'maxCollectionLength',
+        'Must be non-negative',
+      );
+    }
+    return Gen.recursive<Object?>(
+      base: _jsonScalarGen,
+      maxDepth: maxDepth,
+      step: (self, _) => Gen.frequency<Object?>([
+        (3, _jsonScalarGen),
+        (
+          2,
+          Gen.list<Object?>(self, minLength: 0, maxLength: maxCollectionLength),
+        ),
+        (
+          2,
+          Gen.mapOf<String, Object?>(
+            identifier(minLength: 1, maxLength: 8),
+            self,
+            minLength: 0,
+            maxLength: maxCollectionLength,
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// Generates JSON-encodable object maps (`Map<String, Object?>`) bounded by
+  /// [maxDepth] and [maxEntries].
+  static Gen<Map<String, Object?>> jsonObject({
+    int maxDepth = 3,
+    int maxEntries = 5,
+  }) {
+    if (maxDepth < 0) {
+      throw ArgumentError.value(maxDepth, 'maxDepth', 'Must be non-negative');
+    }
+    if (maxEntries < 0) {
+      throw ArgumentError.value(
+        maxEntries,
+        'maxEntries',
+        'Must be non-negative',
+      );
+    }
+    final valueGen = maxDepth == 0
+        ? _jsonScalarGen
+        : jsonValue(maxDepth: maxDepth - 1, maxCollectionLength: maxEntries);
+    return Gen.mapOf<String, Object?>(
+      identifier(minLength: 1, maxLength: 8),
+      valueGen,
+      minLength: 0,
+      maxLength: maxEntries,
+    );
+  }
+
   /// Chooses one constant from [values], shrinking toward `values.first`.
   static Gen<T> constantFrom<T>(List<T> values) {
     if (values.isEmpty) {
@@ -748,4 +1053,184 @@ final class _SyncChildIterable<T> extends Iterable<T> {
 
   @override
   Iterator<T> get iterator => _factory().iterator;
+}
+
+final List<String> _identifierHeadChars = [
+  'a',
+  ...'bcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'.split(''),
+];
+
+final List<String> _identifierTailChars = [
+  ..._identifierHeadChars,
+  ...'0123456789'.split(''),
+];
+
+final List<String> _slugAlnumChars = 'abcdefghijklmnopqrstuvwxyz0123456789'
+    .split('');
+
+const List<String> _commonTlds = <String>[
+  'io',
+  'com',
+  'org',
+  'net',
+  'dev',
+  'app',
+  'test',
+];
+
+final RegExp _uriSchemePattern = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*$');
+
+final Gen<Object?> _jsonScalarGen = Gen.oneOf<Object?>([
+  Gen.constant<Object?>(null),
+  Gen.boolean(),
+  Gen.integer(min: -10000, max: 10000),
+  Gen.doubleValue(min: -1000.0, max: 1000.0),
+  Gen.string(minLength: 0, maxLength: 16),
+]);
+
+BigInt _nextBigIntInclusive(Random rng, BigInt span) {
+  if (span <= BigInt.zero) return BigInt.zero;
+  final bits = span.bitLength;
+  const chunkBits = 30;
+  const chunkMask = (1 << chunkBits) - 1;
+  while (true) {
+    var acc = BigInt.zero;
+    var remaining = bits;
+    while (remaining > 0) {
+      final take = remaining >= chunkBits ? chunkBits : remaining;
+      final mask = (1 << take) - 1;
+      final draw = rng.nextInt(chunkMask + 1) & mask;
+      acc = (acc << take) | BigInt.from(draw);
+      remaining -= take;
+    }
+    if (acc <= span) return acc;
+  }
+}
+
+BigInt _sampleBoundedBigInt(
+  Random rng,
+  BigInt min,
+  BigInt max,
+  int size,
+  BigInt target,
+) {
+  if (min == max) return min;
+  if (size <= 0) return target;
+  final roll = rng.nextDouble();
+  if (roll < 0.08) {
+    return switch (rng.nextInt(3)) {
+      0 => target,
+      1 => min,
+      _ => max,
+    };
+  }
+  final fullSpan = max - min;
+  if (size >= 64) {
+    return min + _nextBigIntInclusive(rng, fullSpan);
+  }
+  final scaledSpan = (fullSpan * BigInt.from(size)) ~/ BigInt.from(64);
+  final effectiveSpan = scaledSpan < BigInt.one ? BigInt.one : scaledSpan;
+  final halfWindow = effectiveSpan >> 1;
+  final low = (target - halfWindow) < min ? min : target - halfWindow;
+  final high = (target + halfWindow) > max ? max : target + halfWindow;
+  final windowSpan = high - low;
+  if (windowSpan <= BigInt.zero) return low;
+  return low + _nextBigIntInclusive(rng, windowSpan);
+}
+
+Iterable<BigInt> _shrinkBigIntToward(BigInt current, BigInt target) sync* {
+  if (current == target) return;
+  yield target;
+  var diff = current - target;
+  final sign = diff.isNegative ? -BigInt.one : BigInt.one;
+  final seen = <BigInt>{target};
+  while (diff != BigInt.zero) {
+    final step = diff ~/ BigInt.two;
+    if (step == BigInt.zero) break;
+    final candidate = current - step;
+    if (candidate != current && seen.add(candidate)) {
+      yield candidate;
+    }
+    diff = step;
+  }
+  final twoBack = current - sign * BigInt.two;
+  if ((current - target).abs() > BigInt.two &&
+      twoBack != current &&
+      seen.add(twoBack)) {
+    yield twoBack;
+  }
+  final oneBack = current - sign;
+  if ((current - target).abs() > BigInt.one &&
+      oneBack != current &&
+      seen.add(oneBack)) {
+    yield oneBack;
+  }
+}
+
+bool _isValidSlug(String s) {
+  if (s.isEmpty) return false;
+  if (s.startsWith('-') || s.endsWith('-') || s.contains('--')) return false;
+  for (var i = 0; i < s.length; i++) {
+    final code = s.codeUnitAt(i);
+    final isLower = code >= 97 && code <= 122;
+    final isDigit = code >= 48 && code <= 57;
+    if (!isLower && !isDigit && code != 45) return false;
+  }
+  return true;
+}
+
+String _hexNibble(int n) => n.toRadixString(16);
+
+String _formatUuid(List<int> nibbles) {
+  final buf = StringBuffer();
+  for (var i = 0; i < 8; i++) {
+    buf.write(_hexNibble(nibbles[i]));
+  }
+  buf.write('-');
+  for (var i = 8; i < 12; i++) {
+    buf.write(_hexNibble(nibbles[i]));
+  }
+  buf.write('-4');
+  for (var i = 12; i < 15; i++) {
+    buf.write(_hexNibble(nibbles[i]));
+  }
+  buf.write('-');
+  for (var i = 15; i < 19; i++) {
+    buf.write(_hexNibble(nibbles[i]));
+  }
+  buf.write('-');
+  for (var i = 19; i < 31; i++) {
+    buf.write(_hexNibble(nibbles[i]));
+  }
+  return buf.toString();
+}
+
+bool _isMinimalUuid(List<int> nibbles) {
+  for (var i = 0; i < nibbles.length; i++) {
+    final target = i == 15 ? 8 : 0;
+    if (nibbles[i] != target) return false;
+  }
+  return true;
+}
+
+ShrinkTree<String> _uuidShrinkTree(List<int> nibbles) {
+  final formatted = _formatUuid(nibbles);
+  return ShrinkTree<String>(
+    formatted,
+    _SyncChildIterable<ShrinkTree<String>>(() sync* {
+      final isMinimal = _isMinimalUuid(nibbles);
+      if (!isMinimal) {
+        final minNibbles = List<int>.filled(31, 0)..[15] = 8;
+        yield _uuidShrinkTree(minNibbles);
+      }
+      for (var i = 0; i < nibbles.length; i++) {
+        final target = i == 15 ? 8 : 0;
+        for (final shrunk in _shrinkIntToward(nibbles[i], target)) {
+          final next = List<int>.of(nibbles)..[i] = shrunk;
+          if (!isMinimal && _isMinimalUuid(next)) continue;
+          yield _uuidShrinkTree(next);
+        }
+      }
+    }),
+  );
 }

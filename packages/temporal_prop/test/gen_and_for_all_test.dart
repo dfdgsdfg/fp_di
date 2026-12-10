@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:temporal_prop/gen.dart';
@@ -412,6 +413,288 @@ void main() {
           final shrunk = tree.children.take(20).toList();
           expect(shrunk.every((c) => c.value != tree.value), isTrue);
         }
+      },
+    );
+  });
+
+  group('V-T-TP-GEN-005 App-domain built-in Gen set', () {
+    test('validates arguments eagerly across app-domain generators', () {
+      expect(
+        () => Gen.dateTime(
+          min: DateTime.utc(2025, 1, 2),
+          max: DateTime.utc(2025, 1, 1),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => Gen.duration(
+          min: const Duration(seconds: 5),
+          max: const Duration(seconds: 1),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => Gen.bigInt(min: BigInt.from(10), max: BigInt.from(5)),
+        throwsArgumentError,
+      );
+      expect(() => Gen.identifier(minLength: 0), throwsArgumentError);
+      expect(
+        () => Gen.identifier(minLength: 5, maxLength: 3),
+        throwsArgumentError,
+      );
+      expect(() => Gen.slug(minLength: 0), throwsArgumentError);
+      expect(() => Gen.slug(minLength: 6, maxLength: 2), throwsArgumentError);
+      expect(() => Gen.uri(schemes: const []), throwsArgumentError);
+      expect(() => Gen.uri(schemes: const ['1bad']), throwsArgumentError);
+      expect(() => Gen.jsonValue(maxDepth: -1), throwsArgumentError);
+      expect(() => Gen.jsonValue(maxCollectionLength: -1), throwsArgumentError);
+      expect(() => Gen.jsonObject(maxDepth: -1), throwsArgumentError);
+      expect(() => Gen.jsonObject(maxEntries: -1), throwsArgumentError);
+    });
+
+    test('dateTime and duration cover >32-bit ranges and handle size 0', () {
+      final minDt = DateTime.utc(2000);
+      final maxDt = DateTime.utc(2050);
+      final dtGen = Gen.dateTime(min: minDt, max: maxDt);
+      expect(dtGen.generate(Random(1), size: 0).value, minDt);
+
+      final minMicro = minDt.microsecondsSinceEpoch;
+      final maxMicro = maxDt.microsecondsSinceEpoch;
+      var maxDeltaFromMin = 0;
+      for (var i = 0; i < 80; i++) {
+        final v = dtGen.generate(Random(100 + i), size: 64).value;
+        expect(v.isUtc, isTrue);
+        expect(v.microsecondsSinceEpoch, greaterThanOrEqualTo(minMicro));
+        expect(v.microsecondsSinceEpoch, lessThanOrEqualTo(maxMicro));
+        final delta = v.microsecondsSinceEpoch - minMicro;
+        if (delta > maxDeltaFromMin) maxDeltaFromMin = delta;
+      }
+      // Span exceeds 32-bit nextInt limit (~1e15 us vs 1e9 us).
+      expect(maxDeltaFromMin, greaterThan(0x7fffffff));
+
+      final localDt = Gen.dateTime(
+        min: DateTime(2020),
+        max: DateTime(2022),
+        utc: false,
+      ).generate(Random(7), size: 32).value;
+      expect(localDt.isUtc, isFalse);
+
+      final negDurGen = Gen.duration(
+        min: const Duration(days: -10),
+        max: const Duration(days: -2),
+      );
+      expect(
+        negDurGen.generate(Random(3), size: 0).value,
+        const Duration(days: -2),
+      );
+
+      final durGen = Gen.duration(
+        min: const Duration(days: -5),
+        max: const Duration(days: 100),
+      );
+      expect(durGen.generate(Random(5), size: 0).value, Duration.zero);
+    });
+
+    test('bigInt handles >64-bit spans and shrinks toward zero/bound', () {
+      final huge = BigInt.parse('100000000000000000000000000000');
+      final gen = Gen.bigInt(min: -huge, max: huge);
+      expect(gen.generate(Random(1), size: 0).value, BigInt.zero);
+
+      final rng = Random(42);
+      var sawBeyond64Bit = false;
+      for (var i = 0; i < 50; i++) {
+        final v = gen.generate(rng, size: 64).value;
+        expect(v >= -huge && v <= huge, isTrue);
+        if (v.abs() > (BigInt.one << 64)) {
+          sawBeyond64Bit = true;
+        }
+      }
+      expect(sawBeyond64Bit, isTrue);
+
+      final failure = () {
+        try {
+          forAll(
+            Gen.bigInt(min: BigInt.zero, max: huge),
+            (v) => expect(v < BigInt.from(123456), isTrue),
+            runs: 80,
+            seed: 9,
+          );
+          return null;
+        } on StatelessPropertyFailure<BigInt> catch (e) {
+          return e;
+        }
+      }();
+      expect(failure, isNotNull);
+      expect(failure!.shrunkValue, BigInt.from(123456));
+    });
+
+    test(
+      'identifier, slug, uuid, email, and uri keep syntax on all shrink steps',
+      () {
+        final idRegex = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+        final slugRegex = RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*$');
+        final uuidRegex = RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-'
+          r'[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        );
+        final emailRegex = RegExp(
+          r'^[a-z0-9]+(-[a-z0-9]+)*@[a-z0-9]+(-[a-z0-9]+)*\.[a-z]+$',
+        );
+
+        final idTree = Gen.identifier(
+          minLength: 2,
+          maxLength: 10,
+        ).generate(Random(11), size: 48);
+        expect(idRegex.hasMatch(idTree.value), isTrue);
+        for (final c in idTree.children.take(30)) {
+          expect(c.value.length, inInclusiveRange(2, 10));
+          expect(idRegex.hasMatch(c.value), isTrue);
+        }
+
+        final slugGen = Gen.slug(minLength: 3, maxLength: 16);
+        for (var i = 0; i < 40; i++) {
+          final tree = slugGen.generate(Random(200 + i), size: i);
+          expect(tree.value.length, inInclusiveRange(3, 16));
+          expect(slugRegex.hasMatch(tree.value), isTrue);
+          for (final c in tree.children.take(20)) {
+            expect(c.value.length, inInclusiveRange(3, 16));
+            expect(slugRegex.hasMatch(c.value), isTrue);
+          }
+        }
+
+        final uuidGen = Gen.uuid();
+        expect(
+          uuidGen.generate(Random(1), size: 0).value,
+          '00000000-0000-4000-8000-000000000000',
+        );
+        for (var i = 0; i < 30; i++) {
+          final tree = uuidGen.generate(Random(300 + i), size: 48);
+          expect(uuidRegex.hasMatch(tree.value), isTrue);
+          for (final c in tree.children.take(25)) {
+            expect(uuidRegex.hasMatch(c.value), isTrue);
+          }
+        }
+
+        final emailTree = Gen.email().generate(Random(17), size: 48);
+        expect(emailRegex.hasMatch(emailTree.value), isTrue);
+        for (final c in emailTree.children.take(20)) {
+          expect(emailRegex.hasMatch(c.value), isTrue);
+        }
+
+        final uriGen = Gen.uri(
+          schemes: const ['custom'],
+          includeQuery: false,
+          includeFragment: false,
+        );
+        for (var i = 0; i < 30; i++) {
+          final u = uriGen.generate(Random(400 + i), size: i + 10).value;
+          expect(u.scheme, 'custom');
+          expect(u.hasQuery, isFalse);
+          expect(u.hasFragment, isFalse);
+          expect(Uri.parse(u.toString()), u);
+        }
+
+        final fullUriTree = Gen.uri().generate(Random(99), size: 64);
+        expect(Uri.parse(fullUriTree.value.toString()), fullUriTree.value);
+        for (final c in fullUriTree.children.take(20)) {
+          expect(Uri.parse(c.value.toString()), c.value);
+        }
+      },
+    );
+
+    test('jsonValue and jsonObject round-trip jsonEncode/jsonDecode', () {
+      final flatJson = Gen.jsonValue(maxDepth: 0).generate(Random(5), size: 32);
+      expect(flatJson.value is! List && flatJson.value is! Map, isTrue);
+
+      final valGen = Gen.jsonValue(maxDepth: 3, maxCollectionLength: 4);
+      for (var i = 0; i < 50; i++) {
+        final tree = valGen.generate(Random(500 + i), size: i + 1);
+        final decoded = jsonDecode(jsonEncode(tree.value));
+        expect(jsonEncode(decoded), jsonEncode(tree.value));
+        for (final c in tree.children.take(15)) {
+          expect(() => jsonDecode(jsonEncode(c.value)), returnsNormally);
+        }
+      }
+
+      final objFailure = () {
+        try {
+          forAll(
+            Gen.jsonObject(maxDepth: 2, maxEntries: 4),
+            (m) => expect(m.length < 2, isTrue),
+            runs: 100,
+            seed: 14,
+          );
+          return null;
+        } on StatelessPropertyFailure<Map<String, Object?>> catch (e) {
+          return e;
+        }
+      }();
+      expect(objFailure, isNotNull);
+      expect(objFailure!.shrunkValue.length, 2);
+      expect(() => jsonEncode(objFailure.shrunkValue), returnsNormally);
+    });
+
+    test(
+      'forAll shrinks dateTime, duration, uri, and uuid counterexamples',
+      () {
+        StatelessPropertyFailure<DateTime>? dtFail;
+        try {
+          forAll(
+            Gen.dateTime(min: DateTime.utc(2020), max: DateTime.utc(2040)),
+            (dt) => expect(dt.year < 2030, isTrue),
+            runs: 100,
+            seed: 3,
+          );
+        } on StatelessPropertyFailure<DateTime> catch (e) {
+          dtFail = e;
+        }
+        expect(dtFail, isNotNull);
+        expect(dtFail!.shrunkValue.year, 2030);
+        expect(dtFail.shrunkValue.isUtc, isTrue);
+
+        StatelessPropertyFailure<Duration>? durFail;
+        try {
+          forAll(
+            Gen.duration(min: Duration.zero, max: const Duration(hours: 24)),
+            (d) => expect(d < const Duration(minutes: 5), isTrue),
+            runs: 100,
+            seed: 3,
+          );
+        } on StatelessPropertyFailure<Duration> catch (e) {
+          durFail = e;
+        }
+        expect(durFail, isNotNull);
+        expect(durFail!.shrunkValue, const Duration(minutes: 5));
+
+        StatelessPropertyFailure<Uri>? uriFail;
+        try {
+          forAll(
+            Gen.uri(),
+            (u) => expect(u.pathSegments.length < 2, isTrue),
+            runs: 120,
+            seed: 7,
+          );
+        } on StatelessPropertyFailure<Uri> catch (e) {
+          uriFail = e;
+        }
+        expect(uriFail, isNotNull);
+        expect(uriFail!.shrunkValue.pathSegments.length, 2);
+        expect(uriFail.shrunkValue.hasQuery, isFalse);
+        expect(uriFail.shrunkValue.hasFragment, isFalse);
+
+        StatelessPropertyFailure<String>? uuidFail;
+        try {
+          forAll(
+            Gen.uuid(),
+            (id) => expect(id.startsWith('0'), isFalse),
+            runs: 80,
+            seed: 12,
+          );
+        } on StatelessPropertyFailure<String> catch (e) {
+          uuidFail = e;
+        }
+        expect(uuidFail, isNotNull);
+        expect(uuidFail!.shrunkValue, '00000000-0000-4000-8000-000000000000');
       },
     );
   });

@@ -268,11 +268,12 @@ nodes:
   value_generators:
     kind: concept
     term: Value generators and Rose-tree shrinking
-    identifiers: [gen, generate, shrunk, stateless, classified, frequency, sized, recursive, expand, filter, exhausted, alphabet, ascii, combine, flat, singleton]
+    identifiers: [gen, generate, shrunk, stateless, classified, frequency, sized, recursive, expand, filter, exhausted, alphabet, ascii, combine, flat, singleton, date, time, utc, big, int, identifier, slug, uuid, email, schemes, fragment, entries]
     definition: >-
-      Pure-Dart Rose-tree value generators (`Gen<T>`, `ShrinkTree<T>`) with integrated shrinking,
-      stateless property runners (`forAll`, `forAllAsync`, `forAllGuided`), and joint payload
-      shrinking for stateful PBT (`PbtAction.withInput`).
+      Pure-Dart Rose-tree value generators (`Gen<T>`, `ShrinkTree<T>`) with integrated shrinking, built-in
+      app-domain generators (`dateTime`, `duration`, `bigInt`, `uri`, `uuid`, `identifier`, `slug`, `email`,
+      `jsonValue`), stateless property runners (`forAll`, `forAllAsync`, `forAllGuided`), and joint
+      initial-state and payload shrinking (`TemporalGenerator.withInitialState`, `PbtAction.withInput`).
     domain: temporal
     bindings:
       - type: spec

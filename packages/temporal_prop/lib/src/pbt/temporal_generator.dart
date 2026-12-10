@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'async_fuzz_controller.dart';
+import 'gen.dart';
+import 'initial_state_spec.dart';
 import 'property_runner.dart';
 
 /// Execution context passed to [PbtAction.guided] actions, providing seeded
@@ -125,6 +127,12 @@ final class TemporalGenerator<VM> {
   /// seeded prefix before its random steps (see `temporalPropertyTest`).
   final List<List<int>> initialPrefixes;
 
+  final InitialStateSpec<VM>? _initialStateSpec;
+
+  /// Whether this generator samples and shrinks a typed initial state before
+  /// constructing each VM instance.
+  bool get hasInitialState => _initialStateSpec != null;
+
   /// Creates a [TemporalGenerator].
   const TemporalGenerator({
     required this.name,
@@ -139,7 +147,71 @@ final class TemporalGenerator<VM> {
     this.checkQuiescence = true,
     this.requireTriggered = const [],
     this.initialPrefixes = const [],
-  });
+  }) : _initialStateSpec = null;
+
+  const TemporalGenerator._withSpec({
+    required this.name,
+    required this.create,
+    required this.actions,
+    required InitialStateSpec<VM>? initialStateSpec,
+    this.dispose,
+    this.interleaving = AsyncInterleavingMode.mixed,
+    this.asyncErrorProbability = 0.25,
+    this.defaultRuns = 100,
+    this.defaultMaxSteps = 25,
+    this.drainBeforeCheck = true,
+    this.checkQuiescence = true,
+    this.requireTriggered = const [],
+    this.initialPrefixes = const [],
+  }) : _initialStateSpec = initialStateSpec;
+
+  /// Creates a [TemporalGenerator] that samples and jointly shrinks a typed
+  /// [initialState] value before instantiating [VM] on every trial and replay.
+  static TemporalGenerator<VM> withInitialState<VM, Init>({
+    required String name,
+    required Gen<Init> initialState,
+    required VM Function(Init initial, Random rng, AsyncFuzzController fuzz)
+    create,
+    required List<PbtAction<VM>> actions,
+    FutureOr<void> Function(VM vm)? dispose,
+    int initialStateSize = 32,
+    AsyncInterleavingMode interleaving = AsyncInterleavingMode.mixed,
+    double asyncErrorProbability = 0.25,
+    int defaultRuns = 100,
+    int defaultMaxSteps = 25,
+    bool drainBeforeCheck = true,
+    bool checkQuiescence = true,
+    List<String> requireTriggered = const [],
+    List<List<int>> initialPrefixes = const [],
+  }) {
+    if (initialStateSize < 0) {
+      throw ArgumentError.value(
+        initialStateSize,
+        'initialStateSize',
+        'Must be non-negative',
+      );
+    }
+    final spec = TypedInitialStateSpec<VM, Init>(
+      initialState,
+      create,
+      initialStateSize,
+    );
+    return TemporalGenerator<VM>._withSpec(
+      name: name,
+      create: spec.createFromRng,
+      actions: actions,
+      initialStateSpec: spec,
+      dispose: dispose,
+      interleaving: interleaving,
+      asyncErrorProbability: asyncErrorProbability,
+      defaultRuns: defaultRuns,
+      defaultMaxSteps: defaultMaxSteps,
+      drainBeforeCheck: drainBeforeCheck,
+      checkQuiescence: checkQuiescence,
+      requireTriggered: requireTriggered,
+      initialPrefixes: initialPrefixes,
+    );
+  }
 
   /// Returns a copy with the given fields replaced.
   TemporalGenerator<VM> copyWith({
@@ -155,10 +227,11 @@ final class TemporalGenerator<VM> {
     bool? checkQuiescence,
     List<String>? requireTriggered,
     List<List<int>>? initialPrefixes,
-  }) => TemporalGenerator<VM>(
+  }) => TemporalGenerator<VM>._withSpec(
     name: name ?? this.name,
     create: create ?? this.create,
     actions: actions ?? this.actions,
+    initialStateSpec: create != null ? null : _initialStateSpec,
     dispose: dispose ?? this.dispose,
     interleaving: interleaving ?? this.interleaving,
     asyncErrorProbability: asyncErrorProbability ?? this.asyncErrorProbability,
@@ -170,6 +243,11 @@ final class TemporalGenerator<VM> {
     initialPrefixes: initialPrefixes ?? this.initialPrefixes,
   );
 }
+
+/// Package-internal accessor returning the type-erased [InitialStateSpec] for
+/// [generator], if configured via [TemporalGenerator.withInitialState].
+InitialStateSpec<VM>? initialStateSpecOf<VM>(TemporalGenerator<VM> generator) =>
+    generator._initialStateSpec;
 
 /// JSON-serializable corpus entry capturing a deterministic, shrunk
 /// counterexample that can be replayed later via [replayCounterexample].
@@ -210,6 +288,16 @@ final class TemporalCounterexampleRecord {
   /// Shrunk minimal step sequence to replay.
   final List<RecordedPbtStep> steps;
 
+  /// Shrunk child path selecting the initial state when created via
+  /// `TemporalGenerator.withInitialState`.
+  final List<int> initialShrinkPath;
+
+  /// Size parameter used when sampling the initial state, if present.
+  final int? initialStateSize;
+
+  /// Human-readable description of the shrunk initial state, if present.
+  final String? initialStateDescription;
+
   /// Formatted trace lines captured at failure time.
   final List<String> formattedTrace;
 
@@ -227,6 +315,9 @@ final class TemporalCounterexampleRecord {
     required this.reason,
     required this.originalStepCount,
     required this.steps,
+    this.initialShrinkPath = const [],
+    this.initialStateSize,
+    this.initialStateDescription,
     required this.formattedTrace,
   });
 
@@ -245,6 +336,11 @@ final class TemporalCounterexampleRecord {
     'reason': reason,
     'originalStepCount': originalStepCount,
     'shrunkStepCount': steps.length,
+    if (initialShrinkPath.isNotEmpty || initialStateSize != null)
+      'initialShrinkPath': initialShrinkPath,
+    if (initialStateSize != null) 'initialStateSize': initialStateSize,
+    if (initialStateDescription != null)
+      'initialStateDescription': initialStateDescription,
     'steps': [for (final s in steps) s.toJson()],
     'formattedTrace': formattedTrace,
   };
@@ -259,6 +355,9 @@ final class TemporalCounterexampleRecord {
     final rawTrace =
         (json['formattedTrace'] as List<dynamic>? ?? const <dynamic>[])
             .cast<String>();
+    final rawInitialShrinkPath =
+        (json['initialShrinkPath'] as List<dynamic>? ?? const <dynamic>[])
+            .cast<int>();
     return TemporalCounterexampleRecord(
       generatorName: json['generatorName'] as String,
       monitorName: json['monitorName'] as String?,
@@ -275,6 +374,9 @@ final class TemporalCounterexampleRecord {
         for (final s in rawSteps)
           RecordedPbtStep.fromJson(s.cast<String, Object?>()),
       ],
+      initialShrinkPath: List<int>.unmodifiable(rawInitialShrinkPath),
+      initialStateSize: json['initialStateSize'] as int?,
+      initialStateDescription: json['initialStateDescription'] as String?,
       formattedTrace: rawTrace,
     );
   }

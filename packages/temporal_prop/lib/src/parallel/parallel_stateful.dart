@@ -8,7 +8,10 @@ import 'package:temporal_prop/src/pbt/property_runner.dart'
         TemporalPropertyShardPass,
         checkTemporalVacuity,
         runTemporalPropertyShard,
+        runTemporalPropertyTest,
         validateTemporalPrefixes;
+import 'package:temporal_prop/src/pbt/temporal_generator.dart'
+    show initialStateSpecOf;
 import 'package:temporal_prop/trace.dart';
 
 import 'isolate_pool.dart';
@@ -42,6 +45,7 @@ Future<void> _statefulWorkerEntry<VM>(
     checkQuiescence: generator.checkQuiescence,
     shrink: task.shrink,
     initialPrefixes: generator.initialPrefixes,
+    initialStateSpec: initialStateSpecOf(generator),
     onFailureDetected: (runIndex) {
       post(<String, Object?>{'kind': 'failureDetected', 'runIndex': runIndex});
     },
@@ -157,7 +161,7 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
   final shards = partitionRuns(effectiveRuns, requestedWorkers);
 
   if (shards.length == 1 || !supportsParallelIsolates) {
-    return temporalPropertyTest<VM>(
+    return runTemporalPropertyTest<VM>(
       create: template.create,
       actions: template.actions,
       dispose: template.dispose,
@@ -171,6 +175,7 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
       shrink: shrink,
       requireTriggered: requireTriggered,
       initialPrefixes: template.initialPrefixes,
+      initialStateSpec: initialStateSpecOf(template),
     );
   }
 
@@ -288,6 +293,9 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
       originalStepCount: record.originalStepCount,
       minimalSteps: record.steps,
       violation: violation,
+      initialShrinkPath: record.initialShrinkPath,
+      initialStateSize: record.initialStateSize,
+      initialStateDescription: record.initialStateDescription,
       drainBeforeCheck: record.drainBeforeCheck,
       checkQuiescence: record.checkQuiescence,
       report: mergedFailureReport,

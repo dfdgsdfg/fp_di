@@ -92,6 +92,51 @@ TemporalGenerator<_StatefulParallelVM> _invalidPrefixBuilder() =>
       ],
     );
 
+final class _InitStateParallelVM
+    with TemporalHostMixin<int, void, String, void, void> {
+  final int base;
+  bool _armed = false;
+
+  _InitStateParallelVM(this.base) {
+    initTemporalMonitor(initialState: base);
+  }
+
+  @override
+  TemporalSpec<int, void, String, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'combinedUnderForty',
+        holds: (s) => !s.hasState || s.state! < 40,
+      );
+
+  void arm() => _armed = true;
+
+  void add(int delta) {
+    if (_armed) {
+      recordTemporal((m) => m.onStateChange(base + delta));
+    }
+  }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+TemporalGenerator<_InitStateParallelVM> _initParallelBuilder() =>
+    TemporalGenerator.withInitialState<_InitStateParallelVM, int>(
+      name: 'parallel_with_initial_state',
+      initialState: Gen.integer(min: 5, max: 100),
+      create: (initial, _, _) => _InitStateParallelVM(initial),
+      actions: [
+        PbtAction<_InitStateParallelVM>.sync('arm', (vm) => vm.arm()),
+        PbtAction.withInput<_InitStateParallelVM, int>(
+          name: 'add',
+          input: Gen.integer(min: 5, max: 100),
+          run: (vm, delta, _) => vm.add(delta),
+        ),
+      ],
+      dispose: (vm) => vm.dispose(),
+      defaultRuns: 60,
+      defaultMaxSteps: 8,
+    );
+
 void main() {
   group('TP-PAR Stateful Parallel Execution', () {
     test('V-T-TP-PAR-003 clean multi-worker run matches single-isolate report '
@@ -230,6 +275,48 @@ void main() {
           ),
           throwsRangeError,
         );
+      },
+    );
+
+    test(
+      'V-T-TP-GEN-006 parallel initialState shrinking works for workers=1 and '
+      'workers=2 and replays identically',
+      () async {
+        final single = await runTemporalGeneratorParallel<_InitStateParallelVM>(
+          buildGenerator: _initParallelBuilder,
+          runs: 60,
+          maxSteps: 8,
+          seed: 314,
+          workers: 1,
+        );
+        expect(single.passed, isFalse);
+        expect(single.failure!.initialShrinkPath, isNotEmpty);
+        expect(single.failure!.initialStateSize, 32);
+
+        final multi = await runTemporalGeneratorParallel<_InitStateParallelVM>(
+          buildGenerator: _initParallelBuilder,
+          runs: 60,
+          maxSteps: 8,
+          seed: 314,
+          workers: 2,
+          failurePolicy: ParallelFailurePolicy.lowestRunIndex,
+        );
+        expect(multi.passed, isFalse);
+        final multiFailure = multi.failure!;
+        expect(multiFailure.initialShrinkPath, isNotEmpty);
+        expect(multiFailure.initialStateSize, 32);
+        expect(multiFailure.minimalSteps.length, 2);
+        expect(multiFailure.minimalSteps.first.description, 'arm');
+
+        final roundTripped = TemporalCounterexampleRecord.fromJsonString(
+          multi.counterexample!.toJsonString(),
+        );
+        final replayed = await replayCounterexample(
+          _initParallelBuilder(),
+          roundTripped,
+        );
+        expect(replayed, isNotNull);
+        expect(replayed!.propertyName, 'combinedUnderForty');
       },
     );
   });

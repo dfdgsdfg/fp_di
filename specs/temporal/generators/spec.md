@@ -75,6 +75,7 @@ flowchart LR
 | **Collections & Choice** | `Gen.constantFrom<T>(List<T> values)`, `Gen.oneOf<T>(List<Gen<T>> generators)`, `Gen.frequency<T>(List<(int weight, Gen<T> gen)> weighted)`, `nullable()`, `Gen.list<E>(Gen<E> element, {int minLength = 0, int maxLength})`, `Gen.set<E>(Gen<E> element, {int minLength = 0, int maxLength})`, `Gen.mapOf<K, V>(Gen<K> keys, Gen<V> values, {int minLength = 0, int maxLength})` | `nullable` tries `null` first; `list`/`set`/`mapOf` remove chunks and individual elements down to `minLength` and then shrink surviving elements/entries; `set`/`mapOf` preserve uniqueness invariants across element shrinks |
 | **Recursive & Sized** | `Gen.sized<T>(Gen<T> Function(int size) build)`, `Gen.recursive<T>({required Gen<T> base, required Gen<T> Function(Gen<T> self, int depth) step, int maxDepth = 4})` | `recursive` falls back to `base` when `size <= 0` or depth reaches `maxDepth` and shrinks toward base cases first |
 | **Combinators** | `map`, `flatMap`, `where({int maxFilterAttempts = 200})`, `Gen.combine2` through `Gen.combine8` (returning typed Dart 3 records `(A, B, ...)`) | `combineN` shrinks component 1, then component 2, ..., through component N while preserving earlier component values |
+| **App-Domain** | `Gen.dateTime`, `Gen.duration`, `Gen.bigInt`, `Gen.identifier`, `Gen.slug`, `Gen.uuid`, `Gen.email`, `Gen.uri`, `Gen.jsonValue`, `Gen.jsonObject` | Numeric timestamps, durations, and `BigInt` use arbitrary-width `BigInt` uniform window sampling and shrink toward epoch/`0`; identifiers, slugs, UUIDs, emails, URIs, and JSON values shrink length/complexity while keeping valid RFC/JSON invariants |
 
 ### 3. Stateless Runners (`packages/temporal_prop/lib/src/pbt/for_all.dart`)
 
@@ -87,13 +88,18 @@ flowchart LR
   - `PropertyVacuityFailure` (`missingLabels`, `report`) thrown when any `requireClassified` label records zero hits.
   - `GeneratorFilterExhaustedError` (`attempts`) thrown when `Gen.where` exceeds `maxFilterAttempts`.
 
-### 4. Stateful Joint Shrinking (`packages/temporal_prop/lib/src/pbt/property_runner.dart`)
+### 4. Stateful Joint Shrinking and Initial-State Generation (`packages/temporal_prop/lib/src/pbt/`)
 
 - `PbtAction.withInput<VM, A>({required String name, required Gen<A> input, required FutureOr<void> Function(VM vm, A input, PbtContext ctx) run, int weight = 1, bool Function(VM vm)? guard})`:
   - Samples `input` using `ctx.rng` and trial size, and executes `run(vm, value, ctx)`.
 - `RecordedInputStep extends RecordedPbtStep`:
   - Extends `RecordedActionStep` metadata with `final List<int> shrinkPath` (serialized to JSON `'kind': 'inputAction'`, `'shrinkPath': [...]`).
   - During replay, reconstructs `ShrinkTree<A>` from `Gen<A>` using `Random(stepSeed)` and `size`, and follows `shrinkPath` indices (`node = node.children.elementAt(idx)`) to recover the exact shrunk payload `A` without needing a JSON decoder for `A`.
+- `TemporalGenerator.withInitialState<VM, Init>` & `temporalPropertyTestWithInitialState<VM, Init>` (`temporal_generator.dart`, `initial_state_spec.dart`, `property_runner.dart`):
+  - Keep `TemporalGenerator<VM>` single-generic by erasing `Init` behind package-internal `InitialStateSpec<VM>` (`TypedInitialStateSpec<VM, Init>`).
+  - Split each trial's `createSeed` deterministically into `initialSeed` (for `Gen<Init>.generate`) and `vmRngSeed` (for the VM constructor `Random`), preventing PRNG correlation between `initialState` sampling and `create`.
+  - Run bounded fixpoint shrinking in `_shrinkSteps`: Phase 1 DDMin step chunk deletion followed by a bounded fixpoint loop alternating single-step deletion, Phase 2a initial-state `ShrinkTree<Init>` descent (`initialShrinkPath`), and Phase 2b `RecordedInputStep` `ShrinkTree<A>` descent (`shrinkPath`).
+  - Record optional `initialShrinkPath`, `initialStateSize`, and `initialStateDescription` on `TemporalPropertyFailure` and `TemporalCounterexampleRecord` (omitted when absent for full legacy JSON compatibility), supporting `replayCounterexample` and multi-isolate `runTemporalGeneratorParallel`.
 
 ### 5. Public Barrels
 
@@ -122,7 +128,7 @@ flowchart TD
   ChildFail -- no --> Fail["Throw StatelessPropertyFailure (seed, originalValue, shrunkValue)"]
 ```
 
-### Two-Phase Joint Shrinking for `PbtAction.withInput`
+### Two-Phase Joint Shrinking for `PbtAction.withInput` and `Gen<Init>`
 
 ```mermaid
 sequenceDiagram
@@ -131,20 +137,29 @@ sequenceDiagram
   participant Tree as Phase 2 ShrinkTree Walker
   participant VM as Target VM + TemporalMonitor
 
-  Runner->>VM: execute trials with RecordedInputStep (shrinkPath = [])
+  Runner->>VM: execute trials with initialState and RecordedInputStep
   VM-->>Runner: TemporalViolation(propertyName)
   Runner->>DDMin: minimize step sequence preserving propertyName
   DDMin-->>Runner: minimal steps S_min
-  loop For each RecordedInputStep in S_min
-    Runner->>Tree: reconstruct ShrinkTree<A> from stepSeed
-    loop Walk children up to maxValueShrinkSteps
-      Runner->>VM: replay S_min with candidate child index
+  loop Fixpoint passes while steps or values shrink
+    Runner->>DDMin: prune single redundant steps
+    opt Generator has InitialStateSpec
+      Runner->>Tree: descend ShrinkTree<Init> from createSeed
       opt Same TemporalViolation(propertyName) occurs
-        Runner->>Tree: commit child index to shrinkPath
+        Runner->>Tree: commit child index to initialShrinkPath
+      end
+    end
+    loop For each RecordedInputStep in S_min
+      Runner->>Tree: reconstruct ShrinkTree<A> from stepSeed
+      loop Walk children up to maxValueShrinkSteps
+        Runner->>VM: replay S_min with initialShrinkPath and child index
+        opt Same TemporalViolation(propertyName) occurs
+          Runner->>Tree: commit child index to shrinkPath
+        end
       end
     end
   end
-  Runner-->>Runner: emit TemporalPropertyFailure + JSON corpus with shrinkPath
+  Runner-->>Runner: emit TemporalPropertyFailure + JSON corpus with shrink paths
 ```
 
 ## Trade-offs & Risks
@@ -201,3 +216,21 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Fakes / Fixtures:** none
 - **Pass:** `packages/temporal_prop` declares zero runtime dependencies, `lib/` contains zero `package:test` or Flutter imports, and `dart analyze --fatal-infos`, `validate_specs.dart --final`, and `check_vocabulary.dart --prose` exit 0.
 - **Evidence:** present — verified via `dart analyze --fatal-infos`, `validate_specs.dart --final`, and `packages/temporal_prop/pubspec.yaml`.
+
+#### <a id="v-t-tp-gen-005"></a>V-T-TP-GEN-005 — `[test]` Built-in app-domain generators and arbitrary-width sampling
+
+- **Layer:** unit (Dart VM)
+- **Target:** `Gen.dateTime`, `Gen.duration`, `Gen.bigInt`, `Gen.identifier`, `Gen.slug`, `Gen.uuid`, `Gen.email`, `Gen.uri`, `Gen.jsonValue`, `Gen.jsonObject`
+- **Files:** `packages/temporal_prop/test/gen_and_for_all_test.dart`
+- **Fakes / Fixtures:** seeded `Random` instances, boundary args, invalid bounds, `forAll` laws
+- **Pass:** invalid bounds raise `ArgumentError`; `size <= 0` stays in range; wide `dateTime`/`duration`/`bigInt` ranges exceed 32-bit windows; every generated and shrunk sample satisfies RFC/JSON/regex invariants and shrinks toward domain defaults.
+- **Evidence:** present — `packages/temporal_prop/test/gen_and_for_all_test.dart`.
+
+#### <a id="v-t-tp-gen-006"></a>V-T-TP-GEN-006 — `[test]` Joint shrinking and parallel replay for `Gen<Init>` initial state
+
+- **Layer:** integration (Dart VM)
+- **Target:** `TemporalGenerator.withInitialState`, `temporalPropertyTestWithInitialState`, `runTemporalGenerator`, `runTemporalGeneratorParallel`, `replayCounterexample`
+- **Files:** `packages/temporal_prop/test/pbt_shrinking_test.dart`, `packages/temporal_prop/test/parallel_stateful_test.dart`
+- **Fakes / Fixtures:** stateful fake VMs with zero-step initial defects, coupled initial-state + action-payload defects, and top-level isolate builders
+- **Pass:** zero-step and coupled defects shrink initial state (`initialShrinkPath`), steps, and action payloads jointly inside the fixpoint loop while preserving `propertyName`, survive JSON corpus round-trips, and replay deterministically across single and multi-isolate runs.
+- **Evidence:** present — `packages/temporal_prop/test/pbt_shrinking_test.dart`, `packages/temporal_prop/test/parallel_stateful_test.dart`.
