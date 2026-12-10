@@ -1,6 +1,8 @@
 import 'package:temporal_prop/model_checker.dart';
 import 'package:temporal_prop/src/model_checker/model_scenarios.dart'
     show evaluateModelExpectation;
+import 'package:temporal_prop/src/pbt/artifact_bundle.dart';
+import 'package:temporal_prop/src/pbt/artifact_writer.dart';
 
 import 'isolate_pool.dart';
 import 'parallel_config.dart';
@@ -65,14 +67,32 @@ extension ModelCheckerParallelExtension on ModelChecker {
   ///
   /// Each scenario's `buildModel` factory and state type `S` must be sendable
   /// across isolates. On Web or when effective workers equal `1`, delegates to
-  /// [ModelChecker.verifySuite].
+  /// [ModelChecker.verifySuite]. When [artifactDir] is provided on IO
+  /// platforms, writes the standard artifact bundle (`manifest.json`,
+  /// `report.json`, `report.md`, and `scenarios.csv`) before returning.
   Future<ModelSuiteReport<S>> verifySuiteParallel<S>(
     String suiteName,
     List<ModelScenario<S>> scenarios, {
     int? workers,
+    String? artifactDir,
+    Map<String, String> sourceHashes = const {},
   }) async {
+    final startedAt = artifactDir != null ? DateTime.now().toUtc() : null;
     if (scenarios.isEmpty) {
-      return ModelSuiteReport<S>(suiteName: suiteName, outcomes: const []);
+      final empty = ModelSuiteReport<S>(
+        suiteName: suiteName,
+        outcomes: const [],
+      );
+      if (artifactDir != null) {
+        await writeTemporalArtifactBundle(
+          empty.toArtifactBundle(
+            startedAt: startedAt,
+            sourceHashes: sourceHashes,
+          ),
+          directoryPath: artifactDir,
+        );
+      }
+      return empty;
     }
     final requestedWorkers = workers ?? defaultParallelWorkers;
     if (requestedWorkers <= 0) {
@@ -85,7 +105,24 @@ extension ModelCheckerParallelExtension on ModelChecker {
 
     final shards = partitionRuns(scenarios.length, requestedWorkers);
     if (shards.length == 1 || !supportsParallelIsolates) {
-      return verifySuite<S>(suiteName, scenarios);
+      return verifySuite<S>(
+        suiteName,
+        scenarios,
+        artifactDir: artifactDir,
+        sourceHashes: sourceHashes,
+      );
+    }
+
+    if (artifactDir != null) {
+      await writeTemporalArtifactManifest(
+        TemporalArtifactManifest.running(
+          name: suiteName,
+          startedAt: startedAt,
+          provenance: collectDefaultTemporalProvenance(),
+          sourceHashes: sourceHashes,
+        ),
+        directoryPath: artifactDir,
+      );
     }
 
     final rawResults = List<ModelCheckResult<S>?>.filled(
@@ -132,7 +169,20 @@ extension ModelCheckerParallelExtension on ModelChecker {
           result: rawResults[i]!,
         ),
     ];
-    return ModelSuiteReport<S>(suiteName: suiteName, outcomes: outcomes);
+    final report = ModelSuiteReport<S>(
+      suiteName: suiteName,
+      outcomes: outcomes,
+    );
+    if (artifactDir != null) {
+      await writeTemporalArtifactBundle(
+        report.toArtifactBundle(
+          startedAt: startedAt,
+          sourceHashes: sourceHashes,
+        ),
+        directoryPath: artifactDir,
+      );
+    }
+    return report;
   }
 
   /// Verifies all models built by [modelBuilders] concurrently across Dart VM

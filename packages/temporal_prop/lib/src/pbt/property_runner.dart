@@ -4,6 +4,7 @@ import 'dart:math';
 
 import '../runtime/temporal_test_zone.dart';
 import '../trace/trace_buffer.dart';
+import 'artifact_bundle.dart';
 import 'artifact_writer.dart';
 import 'async_fuzz_controller.dart';
 import 'gen.dart';
@@ -533,12 +534,98 @@ final class TemporalVacuityFailure extends AssertionError {
        );
 }
 
+Future<TemporalGeneratorRunResult> _executeGeneratorWithOptionalArtifacts<VM>({
+  required String name,
+  required String? artifactDir,
+  required Map<String, String> sourceHashes,
+  required bool throwOnFailure,
+  required Future<TemporalPropertyTestReport> Function() execute,
+}) async {
+  final startedAt = DateTime.now().toUtc();
+  if (artifactDir != null) {
+    await writeTemporalArtifactManifest(
+      TemporalArtifactManifest.running(
+        name: name,
+        startedAt: startedAt,
+        provenance: collectDefaultTemporalProvenance(),
+        sourceHashes: sourceHashes,
+      ),
+      directoryPath: artifactDir,
+    );
+  }
+  TemporalGeneratorRunResult result;
+  Object? caughtError;
+  StackTrace? caughtStack;
+
+  try {
+    final report = await execute();
+    result = TemporalGeneratorRunResult(
+      generatorName: name,
+      passed: true,
+      report: report,
+    );
+  } on TemporalPropertyFailure catch (failure, st) {
+    result = TemporalGeneratorRunResult(
+      generatorName: name,
+      passed: false,
+      failure: failure,
+      counterexample: failure.toCounterexampleRecord(generatorName: name),
+    );
+    if (throwOnFailure) {
+      caughtError = failure;
+      caughtStack = st;
+    }
+  } on TemporalVacuityFailure catch (vacuity, st) {
+    result = TemporalGeneratorRunResult(
+      generatorName: name,
+      passed: false,
+      vacuityFailure: vacuity,
+    );
+    if (throwOnFailure) {
+      caughtError = vacuity;
+      caughtStack = st;
+    }
+  } on Object catch (error) {
+    if (artifactDir != null) {
+      await writeTemporalArtifactManifest(
+        TemporalArtifactManifest(
+          name: name,
+          status: 'failed',
+          startedAt: startedAt,
+          completedAt: DateTime.now().toUtc(),
+          provenance: <String, Object?>{
+            ...collectDefaultTemporalProvenance(),
+            'error': '$error',
+          },
+          sourceHashes: sourceHashes,
+          files: const <String>['manifest.json'],
+        ),
+        directoryPath: artifactDir,
+      );
+    }
+    rethrow;
+  }
+
+  if (artifactDir != null) {
+    final bundle = result.toArtifactBundle(
+      startedAt: startedAt,
+      sourceHashes: sourceHashes,
+    );
+    await writeTemporalArtifactBundle(bundle, directoryPath: artifactDir);
+  }
+  if (caughtError != null) {
+    Error.throwWithStackTrace(caughtError, caughtStack!);
+  }
+  return result;
+}
+
 /// Runs a [TemporalGenerator] against its paired VM/oracle, returning a
 /// structured [TemporalGeneratorRunResult] (JSON-ready for Ephyra-style
 /// hill-climbing and corpus recording).
 ///
-/// When [artifactDir] is provided on IO platforms, writes the standard artifact
-/// bundle (`manifest.json`, `report.json`, `report.md`, `properties.csv`, and
+/// When [artifactDir] is provided on IO platforms, writes a `running`
+/// `manifest.json` before starting and finalizes the standard artifact bundle
+/// (`manifest.json`, `report.json`, `report.md`, `properties.csv`, and
 /// `counterexample.json` on failures) even when [throwOnFailure] rethrows.
 Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
   TemporalGenerator<VM> generator, {
@@ -548,68 +635,29 @@ Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
   bool shrink = true,
   bool throwOnFailure = false,
   String? artifactDir,
-}) async {
-  final startedAt = DateTime.now().toUtc();
-  TemporalGeneratorRunResult result;
-  Object? caughtError;
-  StackTrace? caughtStack;
-
-  try {
-    final report = await runTemporalPropertyTest<VM>(
-      create: generator.create,
-      actions: generator.actions,
-      dispose: generator.dispose,
-      runs: runs ?? generator.defaultRuns,
-      maxSteps: maxSteps ?? generator.defaultMaxSteps,
-      seed: seed,
-      interleaving: generator.interleaving,
-      asyncErrorProbability: generator.asyncErrorProbability,
-      drainBeforeCheck: generator.drainBeforeCheck,
-      checkQuiescence: generator.checkQuiescence,
-      shrink: shrink,
-      requireTriggered: generator.requireTriggered,
-      initialPrefixes: generator.initialPrefixes,
-      initialStateSpec: initialStateSpecOf(generator),
-    );
-    result = TemporalGeneratorRunResult(
-      generatorName: generator.name,
-      passed: true,
-      report: report,
-    );
-  } on TemporalPropertyFailure catch (failure, st) {
-    result = TemporalGeneratorRunResult(
-      generatorName: generator.name,
-      passed: false,
-      failure: failure,
-      counterexample: failure.toCounterexampleRecord(
-        generatorName: generator.name,
-      ),
-    );
-    if (throwOnFailure) {
-      caughtError = failure;
-      caughtStack = st;
-    }
-  } on TemporalVacuityFailure catch (vacuity, st) {
-    result = TemporalGeneratorRunResult(
-      generatorName: generator.name,
-      passed: false,
-      vacuityFailure: vacuity,
-    );
-    if (throwOnFailure) {
-      caughtError = vacuity;
-      caughtStack = st;
-    }
-  }
-
-  if (artifactDir != null) {
-    final bundle = result.toArtifactBundle(startedAt: startedAt);
-    await writeTemporalArtifactBundle(bundle, directoryPath: artifactDir);
-  }
-  if (caughtError != null) {
-    Error.throwWithStackTrace(caughtError, caughtStack!);
-  }
-  return result;
-}
+  Map<String, String> sourceHashes = const {},
+}) => _executeGeneratorWithOptionalArtifacts<VM>(
+  name: generator.name,
+  artifactDir: artifactDir,
+  sourceHashes: sourceHashes,
+  throwOnFailure: throwOnFailure,
+  execute: () => runTemporalPropertyTest<VM>(
+    create: generator.create,
+    actions: generator.actions,
+    dispose: generator.dispose,
+    runs: runs ?? generator.defaultRuns,
+    maxSteps: maxSteps ?? generator.defaultMaxSteps,
+    seed: seed,
+    interleaving: generator.interleaving,
+    asyncErrorProbability: generator.asyncErrorProbability,
+    drainBeforeCheck: generator.drainBeforeCheck,
+    checkQuiescence: generator.checkQuiescence,
+    shrink: shrink,
+    requireTriggered: generator.requireTriggered,
+    initialPrefixes: generator.initialPrefixes,
+    initialStateSpec: initialStateSpecOf(generator),
+  ),
+);
 
 /// Deterministically replays a saved [TemporalCounterexampleRecord] against
 /// [generator], returning the reproduced [TemporalViolation] or `null` if the
@@ -646,6 +694,10 @@ Future<TemporalViolation?> replayCounterexample<VM>(
 /// The runner samples [initialState] via `Gen<Init>` on every trial and shrinks
 /// it jointly with the action sequence and `PbtAction.withInput` payloads when
 /// a [TemporalViolation] occurs.
+///
+/// When [artifactDir] is provided on IO platforms, writes the standard artifact
+/// bundle (`manifest.json`, `report.json`, `report.md`, `properties.csv`, and
+/// `counterexample.json` on failures) before returning or rethrowing.
 Future<TemporalPropertyTestReport>
 temporalPropertyTestWithInitialState<VM, Init>({
   required Gen<Init> initialState,
@@ -664,7 +716,10 @@ temporalPropertyTestWithInitialState<VM, Init>({
   bool shrink = true,
   List<String> requireTriggered = const [],
   List<List<int>> initialPrefixes = const [],
-}) {
+  String? artifactDir,
+  String artifactName = 'TemporalPBT',
+  Map<String, String> sourceHashes = const {},
+}) async {
   if (initialStateSize < 0) {
     throw ArgumentError.value(
       initialStateSize,
@@ -677,7 +732,7 @@ temporalPropertyTestWithInitialState<VM, Init>({
     create,
     initialStateSize,
   );
-  return runTemporalPropertyTest<VM>(
+  Future<TemporalPropertyTestReport> execute() => runTemporalPropertyTest<VM>(
     create: spec.createFromRng,
     actions: actions,
     dispose: dispose,
@@ -693,6 +748,15 @@ temporalPropertyTestWithInitialState<VM, Init>({
     initialPrefixes: initialPrefixes,
     initialStateSpec: spec,
   );
+  if (artifactDir == null) return execute();
+  final res = await _executeGeneratorWithOptionalArtifacts<VM>(
+    name: artifactName,
+    artifactDir: artifactDir,
+    sourceHashes: sourceHashes,
+    throwOnFailure: true,
+    execute: execute,
+  );
+  return res.report!;
 }
 
 /// Runs a stateful property-based test against a real VM/state machine whose
@@ -705,6 +769,11 @@ temporalPropertyTestWithInitialState<VM, Init>({
 /// when an action guard is disabled. Prefix steps are recorded as ordinary
 /// [RecordedActionStep]s, so shrinking and corpus replay include them. When
 /// [initialPrefixes] is empty, the random sequence is the same as before.
+///
+/// When [artifactDir] is provided on IO platforms, writes a `running`
+/// `manifest.json` before starting and finalizes the standard artifact bundle
+/// (`manifest.json`, `report.json`, `report.md`, `properties.csv`, and
+/// `counterexample.json` on failures) before returning or rethrowing.
 Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
   required VM Function(Random rng, AsyncFuzzController fuzz) create,
   required List<PbtAction<VM>> actions,
@@ -719,21 +788,35 @@ Future<TemporalPropertyTestReport> temporalPropertyTest<VM>({
   bool shrink = true,
   List<String> requireTriggered = const [],
   List<List<int>> initialPrefixes = const [],
-}) => runTemporalPropertyTest<VM>(
-  create: create,
-  actions: actions,
-  dispose: dispose,
-  runs: runs,
-  maxSteps: maxSteps,
-  seed: seed,
-  interleaving: interleaving,
-  asyncErrorProbability: asyncErrorProbability,
-  drainBeforeCheck: drainBeforeCheck,
-  checkQuiescence: checkQuiescence,
-  shrink: shrink,
-  requireTriggered: requireTriggered,
-  initialPrefixes: initialPrefixes,
-);
+  String? artifactDir,
+  String artifactName = 'TemporalPBT',
+  Map<String, String> sourceHashes = const {},
+}) async {
+  Future<TemporalPropertyTestReport> execute() => runTemporalPropertyTest<VM>(
+    create: create,
+    actions: actions,
+    dispose: dispose,
+    runs: runs,
+    maxSteps: maxSteps,
+    seed: seed,
+    interleaving: interleaving,
+    asyncErrorProbability: asyncErrorProbability,
+    drainBeforeCheck: drainBeforeCheck,
+    checkQuiescence: checkQuiescence,
+    shrink: shrink,
+    requireTriggered: requireTriggered,
+    initialPrefixes: initialPrefixes,
+  );
+  if (artifactDir == null) return execute();
+  final res = await _executeGeneratorWithOptionalArtifacts<VM>(
+    name: artifactName,
+    artifactDir: artifactDir,
+    sourceHashes: sourceHashes,
+    throwOnFailure: true,
+    execute: execute,
+  );
+  return res.report!;
+}
 
 /// Package-internal shared stateful PBT entrypoint supporting an optional
 /// [InitialStateSpec].

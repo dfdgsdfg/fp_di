@@ -453,12 +453,14 @@ final class TemporalGeneratorRunResult {
     DateTime? startedAt,
     DateTime? completedAt,
     Map<String, Object?>? provenance,
+    Map<String, String> sourceHashes = const {},
   }) => TemporalArtifactBundle.fromReportJson(
     toJson(),
     name: generatorName,
     startedAt: startedAt,
     completedAt: completedAt,
     provenance: provenance ?? collectDefaultTemporalProvenance(),
+    sourceHashes: sourceHashes,
   );
 }
 

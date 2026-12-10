@@ -78,7 +78,10 @@ Future<void> _statefulWorkerEntry<VM>(
 ///
 /// The [buildGenerator] factory must be sendable across isolates (typically a
 /// top-level or `static` function). On Web or when effective workers equal `1`,
-/// executes sequentially in-process.
+/// executes sequentially in-process. When [artifactDir] is provided on IO
+/// platforms, writes the standard artifact bundle (`manifest.json`,
+/// `report.json`, `report.md`, `properties.csv`, and optional
+/// `counterexample.json`) before returning or rethrowing.
 Future<TemporalGeneratorRunResult> runTemporalGeneratorParallel<VM>({
   required TemporalGenerator<VM> Function() buildGenerator,
   int? runs,
@@ -88,8 +91,26 @@ Future<TemporalGeneratorRunResult> runTemporalGeneratorParallel<VM>({
   bool throwOnFailure = false,
   int? workers,
   ParallelFailurePolicy failurePolicy = ParallelFailurePolicy.failFast,
+  String? artifactDir,
+  Map<String, String> sourceHashes = const {},
 }) async {
+  final startedAt = DateTime.now().toUtc();
   final template = buildGenerator();
+  if (artifactDir != null) {
+    await writeTemporalArtifactManifest(
+      TemporalArtifactManifest.running(
+        name: template.name,
+        startedAt: startedAt,
+        provenance: collectDefaultTemporalProvenance(),
+        sourceHashes: sourceHashes,
+      ),
+      directoryPath: artifactDir,
+    );
+  }
+  TemporalGeneratorRunResult result;
+  Object? caughtError;
+  StackTrace? caughtStack;
+
   try {
     final report = await temporalPropertyTestParallel<VM>(
       buildGenerator: buildGenerator,
@@ -100,14 +121,13 @@ Future<TemporalGeneratorRunResult> runTemporalGeneratorParallel<VM>({
       workers: workers,
       failurePolicy: failurePolicy,
     );
-    return TemporalGeneratorRunResult(
+    result = TemporalGeneratorRunResult(
       generatorName: template.name,
       passed: true,
       report: report,
     );
-  } on TemporalPropertyFailure catch (failure) {
-    if (throwOnFailure) rethrow;
-    return TemporalGeneratorRunResult(
+  } on TemporalPropertyFailure catch (failure, st) {
+    result = TemporalGeneratorRunResult(
       generatorName: template.name,
       passed: false,
       failure: failure,
@@ -115,18 +135,61 @@ Future<TemporalGeneratorRunResult> runTemporalGeneratorParallel<VM>({
         generatorName: template.name,
       ),
     );
-  } on TemporalVacuityFailure catch (vacuity) {
-    if (throwOnFailure) rethrow;
-    return TemporalGeneratorRunResult(
+    if (throwOnFailure) {
+      caughtError = failure;
+      caughtStack = st;
+    }
+  } on TemporalVacuityFailure catch (vacuity, st) {
+    result = TemporalGeneratorRunResult(
       generatorName: template.name,
       passed: false,
       vacuityFailure: vacuity,
     );
+    if (throwOnFailure) {
+      caughtError = vacuity;
+      caughtStack = st;
+    }
+  } on Object catch (error) {
+    if (artifactDir != null) {
+      await writeTemporalArtifactManifest(
+        TemporalArtifactManifest(
+          name: template.name,
+          status: 'failed',
+          startedAt: startedAt,
+          completedAt: DateTime.now().toUtc(),
+          provenance: <String, Object?>{
+            ...collectDefaultTemporalProvenance(),
+            'error': '$error',
+          },
+          sourceHashes: sourceHashes,
+          files: const <String>['manifest.json'],
+        ),
+        directoryPath: artifactDir,
+      );
+    }
+    rethrow;
   }
+
+  if (artifactDir != null) {
+    final bundle = result.toArtifactBundle(
+      startedAt: startedAt,
+      sourceHashes: sourceHashes,
+    );
+    await writeTemporalArtifactBundle(bundle, directoryPath: artifactDir);
+  }
+  if (caughtError != null) {
+    Error.throwWithStackTrace(caughtError, caughtStack!);
+  }
+  return result;
 }
 
 /// Runs a stateful temporal property test across multiple Dart VM isolates
 /// with two-stage sibling cancellation and global vacuity checking.
+///
+/// When [artifactDir] is provided on IO platforms, writes a `running`
+/// `manifest.json` before starting and finalizes the standard artifact bundle
+/// (`manifest.json`, `report.json`, `report.md`, `properties.csv`, and
+/// optional `counterexample.json`) before returning or rethrowing.
 Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
   required TemporalGenerator<VM> Function() buildGenerator,
   int? runs,
@@ -135,7 +198,24 @@ Future<TemporalPropertyTestReport> temporalPropertyTestParallel<VM>({
   bool shrink = true,
   int? workers,
   ParallelFailurePolicy failurePolicy = ParallelFailurePolicy.failFast,
+  String? artifactDir,
+  Map<String, String> sourceHashes = const {},
 }) async {
+  if (artifactDir != null) {
+    final res = await runTemporalGeneratorParallel<VM>(
+      buildGenerator: buildGenerator,
+      runs: runs,
+      maxSteps: maxSteps,
+      seed: seed,
+      shrink: shrink,
+      throwOnFailure: true,
+      workers: workers,
+      failurePolicy: failurePolicy,
+      artifactDir: artifactDir,
+      sourceHashes: sourceHashes,
+    );
+    return res.report!;
+  }
   final template = buildGenerator();
   final effectiveRuns = runs ?? template.defaultRuns;
   final effectiveMaxSteps = maxSteps ?? template.defaultMaxSteps;

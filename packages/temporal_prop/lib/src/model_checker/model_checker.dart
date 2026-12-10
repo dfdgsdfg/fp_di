@@ -1,8 +1,11 @@
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:math';
 
 import '../formula/temporal_expr.dart';
 import '../formula/temporal_property.dart';
+import '../pbt/artifact_bundle.dart';
+import '../pbt/artifact_writer.dart';
 import '../runtime/past_evaluator.dart';
 import 'model_scenarios.dart';
 import 'model_spec.dart';
@@ -137,6 +140,61 @@ final class ModelCheckResult<S> {
     return buf.toString();
   }
 
+  /// Serializes this model-check result to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'modelName': modelName,
+    'status': passed ? 'passed' : 'failed',
+    'passed': passed,
+    'truncated': truncated,
+    'constrained': constrained,
+    'statesExplored': statesExplored,
+    'transitionsExplored': transitionsExplored,
+    'maxDepthReached': maxDepthReached,
+    if (violatedProperty != null) 'violatedProperty': violatedProperty,
+    if (violationKind != null) 'violationKind': violationKind,
+    if (reason != null) 'reason': reason,
+    if (lassoLoopStartIndex != null) 'lassoLoopStartIndex': lassoLoopStartIndex,
+    'witnesses': <String, int>{
+      for (final entry in witnesses.entries) entry.key: entry.value.length,
+    },
+    if (!passed && counterexample.isNotEmpty)
+      'counterexample': <String, Object?>{
+        'violatedProperty': violatedProperty,
+        'violationKind': violationKind,
+        'reason': reason,
+        if (lassoLoopStartIndex != null)
+          'lassoLoopStartIndex': lassoLoopStartIndex,
+        'steps': [
+          for (final step in counterexample)
+            <String, Object?>{
+              'index': step.index,
+              'actionName': step.actionName,
+              'state': '${step.state}',
+            },
+        ],
+      },
+  };
+
+  /// Formats [toJson] as indented JSON.
+  String toJsonString() => const JsonEncoder.withIndent('  ').convert(toJson());
+
+  /// Builds a standard [TemporalArtifactBundle] (`manifest.json`,
+  /// `report.json`, `report.md`, `scenarios.csv`, and `counterexample.json` on
+  /// violations) from this result.
+  TemporalArtifactBundle toArtifactBundle({
+    DateTime? startedAt,
+    DateTime? completedAt,
+    Map<String, Object?>? provenance,
+    Map<String, String> sourceHashes = const {},
+  }) => TemporalArtifactBundle.fromReportJson(
+    toJson(),
+    name: modelName,
+    startedAt: startedAt,
+    completedAt: completedAt,
+    provenance: provenance ?? collectDefaultTemporalProvenance(),
+    sourceHashes: sourceHashes,
+  );
+
   @override
   String toString() => formatReport();
 }
@@ -208,68 +266,175 @@ final class ModelChecker {
   /// these invariants on every explored edge. Counterexample traces always
   /// contain plain `S` states. Without such invariants, exploration is
   /// unchanged and has no extra state-space cost.
-  ModelCheckResult<S> verify<S>(TemporalModel<S> model) {
-    _validateModelControls(model, checkLiveness: true);
-
-    Object? viewOf(S state) => _dedupKeyFor(model, state);
-
-    final bank = _HistoryBank.tryCreate<S>(model);
-    if (bank == null) {
-      return _explore<S>(
-        model: model,
-        statelessInvariants: model.invariants,
-        initial: (state) =>
-            (dedupKey: viewOf(state), historyKey: null, failure: null),
-        advance: (from, fromState, actionName, next) =>
-            (dedupKey: viewOf(next), historyKey: null, failure: null),
+  ///
+  /// When [artifactDir] is provided on IO platforms, synchronously writes the
+  /// standard artifact bundle (`manifest.json`, `report.json`, `report.md`,
+  /// `scenarios.csv`, and `counterexample.json` on violations).
+  ModelCheckResult<S> verify<S>(
+    TemporalModel<S> model, {
+    String? artifactDir,
+    Map<String, String> sourceHashes = const {},
+  }) {
+    final startedAt = artifactDir != null ? DateTime.now().toUtc() : null;
+    if (artifactDir != null) {
+      writeTemporalArtifactManifestSync(
+        TemporalArtifactManifest.running(
+          name: model.name,
+          startedAt: startedAt,
+          provenance: collectDefaultTemporalProvenance(),
+          sourceHashes: sourceHashes,
+        ),
+        directoryPath: artifactDir,
       );
     }
-    return _explore<S>(
-      model: model,
-      statelessInvariants: bank.statelessInvariants,
-      initial: (state) {
-        final failure = bank.start(state);
-        final history = bank.capture();
-        return (
-          dedupKey: _ProductNode<Object?>(viewOf(state), history),
-          historyKey: history,
-          failure: failure,
+    try {
+      _validateModelControls(model, checkLiveness: true);
+
+      Object? viewOf(S state) => _dedupKeyFor(model, state);
+
+      final bank = _HistoryBank.tryCreate<S>(model);
+      final ModelCheckResult<S> result;
+      if (bank == null) {
+        result = _explore<S>(
+          model: model,
+          statelessInvariants: model.invariants,
+          initial: (state) =>
+              (dedupKey: viewOf(state), historyKey: null, failure: null),
+          advance: (from, fromState, actionName, next) =>
+              (dedupKey: viewOf(next), historyKey: null, failure: null),
         );
-      },
-      advance: (from, fromState, actionName, next) {
-        final failure = bank.advance(from!, fromState, actionName, next);
-        final history = bank.capture();
-        return (
-          dedupKey: _ProductNode<Object?>(viewOf(next), history),
-          historyKey: history,
-          failure: failure,
+      } else {
+        result = _explore<S>(
+          model: model,
+          statelessInvariants: bank.statelessInvariants,
+          initial: (state) {
+            final failure = bank.start(state);
+            final history = bank.capture();
+            return (
+              dedupKey: _ProductNode<Object?>(viewOf(state), history),
+              historyKey: history,
+              failure: failure,
+            );
+          },
+          advance: (from, fromState, actionName, next) {
+            final failure = bank.advance(from!, fromState, actionName, next);
+            final history = bank.capture();
+            return (
+              dedupKey: _ProductNode<Object?>(viewOf(next), history),
+              historyKey: history,
+              failure: failure,
+            );
+          },
         );
-      },
-    );
+      }
+
+      if (artifactDir != null) {
+        writeTemporalArtifactBundleSync(
+          result.toArtifactBundle(
+            startedAt: startedAt,
+            sourceHashes: sourceHashes,
+          ),
+          directoryPath: artifactDir,
+        );
+      }
+      return result;
+    } on Object catch (error) {
+      if (artifactDir != null) {
+        writeTemporalArtifactManifestSync(
+          TemporalArtifactManifest(
+            name: model.name,
+            status: 'failed',
+            startedAt: startedAt!,
+            completedAt: DateTime.now().toUtc(),
+            provenance: <String, Object?>{
+              ...collectDefaultTemporalProvenance(),
+              'error': '$error',
+            },
+            sourceHashes: sourceHashes,
+            files: const <String>['manifest.json'],
+          ),
+          directoryPath: artifactDir,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Checks a Pass / Negative-control / Witness verification matrix
   /// sequentially, evaluating every [ModelScenario] against its expectation.
+  ///
+  /// When [artifactDir] is provided on IO platforms, writes a `running`
+  /// `manifest.json` before starting and finalizes the standard artifact bundle
+  /// (`manifest.json`, `report.json`, `report.md`, and `scenarios.csv`) before
+  /// returning.
   ModelSuiteReport<S> verifySuite<S>(
     String suiteName,
-    List<ModelScenario<S>> scenarios,
-  ) {
-    final outcomes = <ModelScenarioOutcome<S>>[];
-    for (final scenario in scenarios) {
-      final checker = ModelChecker(
-        maxStates: scenario.maxStates ?? maxStates,
-        maxDepth: scenario.maxDepth ?? maxDepth,
-      );
-      final result = checker.verify<S>(scenario.buildModel());
-      outcomes.add(
-        evaluateModelExpectation<S>(
-          scenarioName: scenario.name,
-          expectation: scenario.expectation,
-          result: result,
+    List<ModelScenario<S>> scenarios, {
+    String? artifactDir,
+    Map<String, String> sourceHashes = const {},
+  }) {
+    final startedAt = artifactDir != null ? DateTime.now().toUtc() : null;
+    if (artifactDir != null) {
+      writeTemporalArtifactManifestSync(
+        TemporalArtifactManifest.running(
+          name: suiteName,
+          startedAt: startedAt,
+          provenance: collectDefaultTemporalProvenance(),
+          sourceHashes: sourceHashes,
         ),
+        directoryPath: artifactDir,
       );
     }
-    return ModelSuiteReport<S>(suiteName: suiteName, outcomes: outcomes);
+    try {
+      final outcomes = <ModelScenarioOutcome<S>>[];
+      for (final scenario in scenarios) {
+        final checker = ModelChecker(
+          maxStates: scenario.maxStates ?? maxStates,
+          maxDepth: scenario.maxDepth ?? maxDepth,
+        );
+        final result = checker.verify<S>(scenario.buildModel());
+        outcomes.add(
+          evaluateModelExpectation<S>(
+            scenarioName: scenario.name,
+            expectation: scenario.expectation,
+            result: result,
+          ),
+        );
+      }
+      final report = ModelSuiteReport<S>(
+        suiteName: suiteName,
+        outcomes: outcomes,
+      );
+      if (artifactDir != null) {
+        writeTemporalArtifactBundleSync(
+          report.toArtifactBundle(
+            startedAt: startedAt,
+            sourceHashes: sourceHashes,
+          ),
+          directoryPath: artifactDir,
+        );
+      }
+      return report;
+    } on Object catch (error) {
+      if (artifactDir != null) {
+        writeTemporalArtifactManifestSync(
+          TemporalArtifactManifest(
+            name: suiteName,
+            status: 'failed',
+            startedAt: startedAt!,
+            completedAt: DateTime.now().toUtc(),
+            provenance: <String, Object?>{
+              ...collectDefaultTemporalProvenance(),
+              'error': '$error',
+            },
+            sourceHashes: sourceHashes,
+            files: const <String>['manifest.json'],
+          ),
+          directoryPath: artifactDir,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Returns deterministic shortest BFS action-name prefixes that reach

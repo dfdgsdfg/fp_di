@@ -428,6 +428,7 @@ final class WidgetPropertyRunResult {
     DateTime? startedAt,
     DateTime? completedAt,
     Map<String, Object?>? provenance,
+    Map<String, String> sourceHashes = const {},
   }) {
     final graph = report?.stateGraph ?? failure?.stateGraph;
     final filmstrip = failure?.filmstrip ?? const <ObservedFilmstripFrame>[];
@@ -437,6 +438,7 @@ final class WidgetPropertyRunResult {
       startedAt: startedAt,
       completedAt: completedAt,
       provenance: provenance ?? collectDefaultTemporalProvenance(),
+      sourceHashes: sourceHashes,
       stateGraphMermaid: graph?.toMermaid(),
       stateScreenshots: graph?.stateScreenshots ?? const {},
       existingScreenshotPaths: screenshotFiles,
@@ -494,8 +496,20 @@ Future<WidgetPropertyRunResult> runWidgetPropertyTest<H>({
   List<String> requireTriggered = const [],
   bool throwOnFailure = false,
   String? artifactDir,
+  Map<String, String> sourceHashes = const {},
 }) async {
   final startedAt = DateTime.now().toUtc();
+  if (artifactDir != null) {
+    await writeTemporalArtifactManifest(
+      TemporalArtifactManifest.running(
+        name: name,
+        startedAt: startedAt,
+        provenance: collectDefaultTemporalProvenance(),
+        sourceHashes: sourceHashes,
+      ),
+      directoryPath: artifactDir,
+    );
+  }
   WidgetPropertyRunResult result;
   Object? caughtError;
   StackTrace? caughtStack;
@@ -543,11 +557,33 @@ Future<WidgetPropertyRunResult> runWidgetPropertyTest<H>({
       caughtError = vacuity;
       caughtStack = st;
     }
+  } on Object catch (error) {
+    if (artifactDir != null) {
+      await writeTemporalArtifactManifest(
+        TemporalArtifactManifest(
+          name: name,
+          status: 'failed',
+          startedAt: startedAt,
+          completedAt: DateTime.now().toUtc(),
+          provenance: <String, Object?>{
+            ...collectDefaultTemporalProvenance(),
+            'error': '$error',
+          },
+          sourceHashes: sourceHashes,
+          files: const <String>['manifest.json'],
+        ),
+        directoryPath: artifactDir,
+      );
+    }
+    rethrow;
   }
 
   final effectiveDir = artifactDir ?? readTemporalArtifactDirEnv();
   if (effectiveDir != null) {
-    final bundle = result.toArtifactBundle(startedAt: startedAt);
+    final bundle = result.toArtifactBundle(
+      startedAt: startedAt,
+      sourceHashes: sourceHashes,
+    );
     final writtenDir = await writeTemporalArtifactBundle(
       bundle,
       directoryPath: effectiveDir,
@@ -733,6 +769,7 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
   List<String> requireTriggered = const [],
   String? artifactDir,
   String artifactName = 'WidgetPBT',
+  Map<String, String> sourceHashes = const {},
 }) async {
   if (artifactDir != null) {
     final result = await runWidgetPropertyTest<H>(
@@ -758,6 +795,7 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
       requireTriggered: requireTriggered,
       throwOnFailure: true,
       artifactDir: artifactDir,
+      sourceHashes: sourceHashes,
     );
     return result.report!;
   }

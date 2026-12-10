@@ -16,14 +16,36 @@ String? readTemporalArtifactDirEnv() {
   return (raw == null || raw.isEmpty) ? null : raw;
 }
 
-/// Writes every text and screenshot file of [bundle] into [directoryPath].
-///
-/// Uses synchronous filesystem calls so execution succeeds inside both standard
-/// Dart VM isolates and Flutter `FakeAsync` `testWidgets` zones.
-Future<String> writeTemporalArtifactBundle(
+/// Synchronously writes `manifest.json` for [manifest] into [directoryPath]
+/// and returns the resolved path.
+String writeTemporalArtifactManifestSync(
+  TemporalArtifactManifest manifest, {
+  required String directoryPath,
+}) {
+  final dir = Directory(directoryPath);
+  if (!dir.existsSync()) {
+    dir.createSync(recursive: true);
+  }
+  final rootPath = dir.path;
+  File(
+    '$rootPath/manifest.json',
+  ).writeAsStringSync('${manifest.toJsonString()}\n');
+  return rootPath;
+}
+
+/// Writes `manifest.json` for [manifest] into [directoryPath].
+Future<String> writeTemporalArtifactManifest(
+  TemporalArtifactManifest manifest, {
+  required String directoryPath,
+}) async =>
+    writeTemporalArtifactManifestSync(manifest, directoryPath: directoryPath);
+
+/// Synchronously writes every text and screenshot file of [bundle] into
+/// [directoryPath] and returns the resolved path.
+String writeTemporalArtifactBundleSync(
   TemporalArtifactBundle bundle, {
   required String directoryPath,
-}) async {
+}) {
   final dir = Directory(directoryPath);
   if (!dir.existsSync()) {
     dir.createSync(recursive: true);
@@ -48,3 +70,13 @@ Future<String> writeTemporalArtifactBundle(
 
   return rootPath;
 }
+
+/// Writes every text and screenshot file of [bundle] into [directoryPath].
+///
+/// Uses synchronous filesystem calls so execution succeeds inside both standard
+/// Dart VM isolates and Flutter `FakeAsync` `testWidgets` zones.
+Future<String> writeTemporalArtifactBundle(
+  TemporalArtifactBundle bundle, {
+  required String directoryPath,
+}) async =>
+    writeTemporalArtifactBundleSync(bundle, directoryPath: directoryPath);

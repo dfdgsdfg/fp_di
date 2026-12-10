@@ -139,6 +139,7 @@ void main() {
           pump: ([d]) => tester.pump(d),
           teardown: teardownFlow,
           artifactDir: passArtifactDir,
+          sourceHashes: const {'lib/flow.dart': 'sha256:deadbeef'},
           initialPrefixes: prefixes,
           visitAllPrefixes: true,
           observeState: (h) => h.vm.phase,
@@ -231,6 +232,15 @@ void main() {
 
         // Verify pass artifact bundle files (manifest, report.md, CSVs, PNGs).
         expect(File('$passArtifactDir/manifest.json').existsSync(), isTrue);
+        final passManifest =
+            jsonDecode(
+                  File('$passArtifactDir/manifest.json').readAsStringSync(),
+                )
+                as Map<String, dynamic>;
+        expect(
+          passManifest['sourceHashes'],
+          equals(const {'lib/flow.dart': 'sha256:deadbeef'}),
+        );
         expect(File('$passArtifactDir/report.json').existsSync(), isTrue);
         expect(File('$passArtifactDir/properties.csv').existsSync(), isTrue);
         expect(

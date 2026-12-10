@@ -32,7 +32,8 @@ final class TemporalArtifactManifest {
   /// Suite or generator name for this run.
   final String name;
 
-  /// Run status (`passed`, `violation`, `vacuous`, `failed`, or `incomplete`).
+  /// Run status (`running`, `passed`, `violation`, `vacuous`, `failed`, or
+  /// `incomplete`).
   final String status;
 
   /// Master PRNG seed used by the run, if any.
@@ -41,11 +42,14 @@ final class TemporalArtifactManifest {
   /// UTC timestamp recorded when execution started.
   final DateTime startedAt;
 
-  /// UTC timestamp recorded when execution completed.
-  final DateTime completedAt;
+  /// UTC timestamp recorded when execution completed, or `null` while running.
+  final DateTime? completedAt;
 
   /// Toolchain, environment, or source attribution metadata.
   final Map<String, Object?> provenance;
+
+  /// Optional caller-supplied source path -> content digest map.
+  final Map<String, String> sourceHashes;
 
   /// Sorted relative paths of all files contained in the bundle.
   final List<String> files;
@@ -57,13 +61,34 @@ final class TemporalArtifactManifest {
     required this.status,
     this.seed,
     required DateTime startedAt,
-    required DateTime completedAt,
+    DateTime? completedAt,
     Map<String, Object?> provenance = const {},
+    Map<String, String> sourceHashes = const {},
     required List<String> files,
   }) : startedAt = startedAt.toUtc(),
-       completedAt = completedAt.toUtc(),
+       completedAt = completedAt?.toUtc(),
        provenance = Map<String, Object?>.unmodifiable(provenance),
+       sourceHashes = Map<String, String>.unmodifiable(sourceHashes),
        files = List<String>.unmodifiable(files);
+
+  /// Creates an initial `running` manifest written before execution starts so
+  /// an interrupted run retains an observable manifest record.
+  factory TemporalArtifactManifest.running({
+    required String name,
+    int? seed,
+    DateTime? startedAt,
+    Map<String, Object?> provenance = const {},
+    Map<String, String> sourceHashes = const {},
+  }) => TemporalArtifactManifest(
+    name: name,
+    status: 'running',
+    seed: seed,
+    startedAt: (startedAt ?? DateTime.now()).toUtc(),
+    completedAt: null,
+    provenance: provenance,
+    sourceHashes: sourceHashes,
+    files: const <String>['manifest.json'],
+  );
 
   /// Serializes this manifest to a JSON-compatible map.
   Map<String, Object?> toJson() => <String, Object?>{
@@ -72,8 +97,9 @@ final class TemporalArtifactManifest {
     'status': status,
     if (seed != null) 'seed': seed,
     'startedAt': startedAt.toIso8601String(),
-    'completedAt': completedAt.toIso8601String(),
+    if (completedAt != null) 'completedAt': completedAt!.toIso8601String(),
     'provenance': provenance,
+    if (sourceHashes.isNotEmpty) 'sourceHashes': sourceHashes,
     'files': files,
   };
 
@@ -104,6 +130,10 @@ final class TemporalArtifactBundle {
   /// present when `stateGraph` is included.
   final String? transitionsCsv;
 
+  /// RFC 4180 CSV table of `ModelChecker` scenario outcomes (`scenarios.csv`),
+  /// present for model checks and scenario suites.
+  final String? scenariosCsv;
+
   /// Indented JSON counterexample record (`counterexample.json`), present when
   /// a property violation occurred.
   final String? counterexampleJson;
@@ -125,6 +155,7 @@ final class TemporalArtifactBundle {
     required this.reportMarkdown,
     required this.propertiesCsv,
     this.transitionsCsv,
+    this.scenariosCsv,
     this.counterexampleJson,
     Map<String, Uint8List> binaryFiles = const {},
     Map<String, String> stateScreenshotFiles = const {},
@@ -140,8 +171,9 @@ final class TemporalArtifactBundle {
     'manifest.json': '${manifest.toJsonString()}\n',
     'report.json': '$reportJson\n',
     'report.md': '$reportMarkdown\n',
-    'properties.csv': propertiesCsv,
+    if (propertiesCsv.isNotEmpty) 'properties.csv': propertiesCsv,
     'transitions.csv': ?transitionsCsv,
+    'scenarios.csv': ?scenariosCsv,
     if (counterexampleJson != null)
       'counterexample.json': '$counterexampleJson\n',
   });
@@ -154,6 +186,7 @@ final class TemporalArtifactBundle {
     DateTime? startedAt,
     DateTime? completedAt,
     Map<String, Object?> provenance = const {},
+    Map<String, String> sourceHashes = const {},
     String? stateGraphMermaid,
     Map<String, Uint8List> stateScreenshots = const {},
     Map<String, String> existingScreenshotPaths = const {},
@@ -163,9 +196,22 @@ final class TemporalArtifactBundle {
   }) {
     final completedUtc = (completedAt ?? DateTime.now()).toUtc();
     final startedUtc = (startedAt ?? completedUtc).toUtc();
+    final outcomesList = _asMapList(report['outcomes']);
+    final isModelCheck =
+        outcomesList.isNotEmpty || report.containsKey('statesExplored');
     final runName =
-        name ?? (report['generatorName'] as String?) ?? 'TemporalRun';
-    final status = (report['status'] as String?) ?? 'passed';
+        name ??
+        (report['suiteName'] as String?) ??
+        (report['modelName'] as String?) ??
+        (report['generatorName'] as String?) ??
+        'TemporalRun';
+    final status =
+        (report['status'] as String?) ??
+        (isModelCheck
+            ? ((report['allMatched'] == true || report['passed'] == true)
+                  ? 'passed'
+                  : 'failed')
+            : 'passed');
     final seed = (report['seed'] as num?)?.toInt();
 
     final binaryOut = <String, Uint8List>{};
@@ -206,7 +252,12 @@ final class TemporalArtifactBundle {
     }
 
     final rawCoverage = _asMap(report['temporalCoverage']);
-    final propertiesCsv = _buildPropertiesCsv(rawCoverage);
+    final propertiesCsv = (!isModelCheck || rawCoverage.isNotEmpty)
+        ? _buildPropertiesCsv(rawCoverage)
+        : '';
+    final scenariosCsv = isModelCheck
+        ? _buildScenariosCsv(report, outcomesList)
+        : null;
 
     final stateGraphMap = _asMap(
       report['stateGraph'] ?? report['observedStateGraph'],
@@ -235,6 +286,8 @@ final class TemporalArtifactBundle {
       completedAt: completedUtc,
       report: report,
       temporalCoverage: rawCoverage,
+      outcomesList: outcomesList,
+      isModelCheck: isModelCheck,
       stateGraphMap: stateGraphMap,
       stateGraphMermaid: mermaid,
       stateScreenshotFiles: resolvedStateFiles,
@@ -248,7 +301,8 @@ final class TemporalArtifactBundle {
 
     final fileList = <String>[
       'manifest.json',
-      'properties.csv',
+      if (propertiesCsv.isNotEmpty) 'properties.csv',
+      if (scenariosCsv != null) 'scenarios.csv',
       'report.json',
       'report.md',
       if (transitionsCsv != null) 'transitions.csv',
@@ -263,6 +317,7 @@ final class TemporalArtifactBundle {
       startedAt: startedUtc,
       completedAt: completedUtc,
       provenance: provenance,
+      sourceHashes: sourceHashes,
       files: fileList,
     );
 
@@ -272,6 +327,7 @@ final class TemporalArtifactBundle {
       reportMarkdown: reportMd,
       propertiesCsv: propertiesCsv,
       transitionsCsv: transitionsCsv,
+      scenariosCsv: scenariosCsv,
       counterexampleJson: counterexampleJson,
       binaryFiles: binaryOut,
       stateScreenshotFiles: resolvedStateFiles,
@@ -368,6 +424,72 @@ String _buildTransitionsCsv(List<Map<String, Object?>> transitions) {
   return buf.toString();
 }
 
+String _buildScenariosCsv(
+  Map<String, Object?> report,
+  List<Map<String, Object?>> outcomes,
+) {
+  final buf = StringBuffer()
+    ..write(
+      _csvRow(const [
+        'scenario',
+        'model',
+        'expectation',
+        'matched',
+        'passed',
+        'truncated',
+        'constrained',
+        'states',
+        'transitions',
+        'maxDepth',
+        'violatedProperty',
+        'violationKind',
+        'mismatchReason',
+      ]),
+    );
+  if (outcomes.isNotEmpty) {
+    for (final o in outcomes) {
+      buf.write(
+        _csvRow([
+          o['scenarioName'] ?? '',
+          o['modelName'] ?? '',
+          o['expectation'] ?? '',
+          o['matched'] ?? false,
+          o['passed'] ?? false,
+          o['truncated'] ?? false,
+          o['constrained'] ?? false,
+          o['statesExplored'] ?? 0,
+          o['transitionsExplored'] ?? 0,
+          o['maxDepthReached'] ?? 0,
+          o['violatedProperty'] ?? '',
+          o['violationKind'] ?? '',
+          o['mismatchReason'] ?? '',
+        ]),
+      );
+    }
+    return buf.toString();
+  }
+  final modelName = report['modelName'] ?? '';
+  final passed = (report['passed'] as bool?) ?? false;
+  buf.write(
+    _csvRow([
+      modelName,
+      modelName,
+      'pass',
+      passed,
+      passed,
+      report['truncated'] ?? false,
+      report['constrained'] ?? false,
+      report['statesExplored'] ?? 0,
+      report['transitionsExplored'] ?? 0,
+      report['maxDepthReached'] ?? 0,
+      report['violatedProperty'] ?? '',
+      report['violationKind'] ?? '',
+      report['reason'] ?? '',
+    ]),
+  );
+  return buf.toString();
+}
+
 List<Map<String, Object?>> _readCounterexampleFilmstrip(
   Map<String, Object?> report,
 ) {
@@ -413,6 +535,8 @@ String _buildReportMarkdown({
   required DateTime completedAt,
   required Map<String, Object?> report,
   required Map<String, Object?> temporalCoverage,
+  required List<Map<String, Object?>> outcomesList,
+  required bool isModelCheck,
   required Map<String, Object?> stateGraphMap,
   required String? stateGraphMermaid,
   required Map<String, String> stateScreenshotFiles,
@@ -423,11 +547,13 @@ String _buildReportMarkdown({
   final buf = StringBuffer()
     ..writeln('# $name')
     ..writeln()
-    ..writeln('- **Status**: `$status`')
-    ..writeln('- **Seed**: `${seed ?? 'none'}`')
-    ..writeln(
-      '- **Duration**: `${completedAt.difference(startedAt).inMilliseconds}ms`',
-    );
+    ..writeln('- **Status**: `$status`');
+  if (seed != null) {
+    buf.writeln('- **Seed**: `$seed`');
+  }
+  buf.writeln(
+    '- **Duration**: `${completedAt.difference(startedAt).inMilliseconds}ms`',
+  );
 
   final runsCompleted = (report['runsCompleted'] as num?)?.toInt();
   final totalSteps = (report['totalSteps'] as num?)?.toInt();
@@ -435,6 +561,24 @@ String _buildReportMarkdown({
     buf.writeln(
       '- **Runs / Steps**: `$runsCompleted` runs, `$totalSteps` steps',
     );
+  }
+
+  if (isModelCheck) {
+    final statesCount =
+        (report['totalStatesExplored'] ?? report['statesExplored']) as num?;
+    final transitionsCount =
+        (report['totalTransitionsExplored'] ?? report['transitionsExplored'])
+            as num?;
+    if (statesCount != null && transitionsCount != null) {
+      buf.writeln(
+        '- **Model Space**: `$statesCount` states, '
+        '`$transitionsCount` transitions',
+      );
+    }
+    final maxDepth = (report['maxDepthReached'] as num?)?.toInt();
+    if (maxDepth != null) {
+      buf.writeln('- **Max Depth**: `$maxDepth`');
+    }
   }
 
   final codeCov = _asMap(report['codeCoverage']);
@@ -492,20 +636,53 @@ String _buildReportMarkdown({
     }
   }
 
+  if (outcomesList.isNotEmpty) {
+    buf
+      ..writeln()
+      ..writeln('## Scenarios (${outcomesList.length})')
+      ..writeln()
+      ..writeln(
+        '| Scenario | Expectation | Matched | States | Transitions | '
+        'Violation |',
+      )
+      ..writeln('|---|---|---|---:|---:|---|');
+    for (final o in outcomesList) {
+      final sName = _mdEscape('${o['scenarioName'] ?? ''}');
+      final exp = _mdEscape('${o['expectation'] ?? ''}');
+      final matched = (o['matched'] as bool?) ?? false;
+      final states = (o['statesExplored'] as num?)?.toInt() ?? 0;
+      final trans = (o['transitionsExplored'] as num?)?.toInt() ?? 0;
+      final viol = _mdEscape('${o['violatedProperty'] ?? ''}');
+      buf.writeln(
+        '| `$sName` | `$exp` | $matched | $states | $trans | '
+        '${viol.isEmpty ? '' : '`$viol`'} |',
+      );
+    }
+  }
+
   if (counterexampleMap.isNotEmpty) {
-    final prop = counterexampleMap['propertyName'] ?? '';
+    final prop =
+        counterexampleMap['propertyName'] ??
+        counterexampleMap['violatedProperty'] ??
+        '';
     final reason = counterexampleMap['reason'] ?? '';
-    final orig = counterexampleMap['originalStepCount'] ?? '';
+    final orig = counterexampleMap['originalStepCount'];
     final shrunk =
         counterexampleMap['shrunkStepCount'] ??
-        (counterexampleMap['minimalSteps'] as List?)?.length ??
-        '';
+        (counterexampleMap['minimalSteps'] as List?)?.length;
     buf
       ..writeln()
       ..writeln('## Counterexample')
       ..writeln()
-      ..writeln('- **Property**: `$prop` ($reason)')
-      ..writeln('- **Steps**: `$orig` -> `$shrunk`')
+      ..writeln('- **Property**: `$prop` ($reason)');
+    if (orig != null || shrunk != null) {
+      buf.writeln('- **Steps**: `${orig ?? '?'} ` -> `${shrunk ?? '?'}`');
+    } else if (counterexampleMap['steps'] is List) {
+      buf.writeln(
+        '- **Steps**: `${(counterexampleMap['steps']! as List).length}`',
+      );
+    }
+    buf
       ..writeln()
       ..writeln('See `counterexample.json` for the replayable record.');
 

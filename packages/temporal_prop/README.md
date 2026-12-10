@@ -167,9 +167,13 @@ final report = await temporalPropertyTest<StreamSessionHost>(
 
 Run `temporal_hunt` to maximize line coverage, clear vacuous properties, and
 emit standard gitignored artifact bundles under `build/temporal_prop/`
-(`manifest.json`, `report.json`, `report.md`, `properties.csv`, optional
-`counterexample.json`, or pass `--flutter` to drive `flutter test --coverage`
-with LCOV parsing):
+(`manifest.json`, `report.json`, `report.md`, `properties.csv` /
+`scenarios.csv`, optional `counterexample.json`, or pass `--flutter` to drive
+`flutter test --coverage` with LCOV parsing). Programmatic runners
+(`temporalPropertyTest`, `temporalPropertyTestWithInitialState`,
+`runTemporalGenerator`, `ModelChecker.verify`, `verifySuite`, and their
+`*Parallel` variants) accept `artifactDir: temporalArtifactPathFor(...)` to
+emit the same bundle directly from `dart test`:
 
 ```sh
 dart run temporal_prop:temporal_hunt run \

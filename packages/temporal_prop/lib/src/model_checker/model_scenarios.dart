@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../pbt/artifact_bundle.dart';
+import '../pbt/artifact_writer.dart';
 import 'model_checker.dart';
 import 'model_spec.dart';
 
@@ -477,6 +479,22 @@ final class ModelSuiteReport<S> {
 
   /// Returns a formatted JSON evidence report string.
   String toJsonString() => const JsonEncoder.withIndent('  ').convert(toJson());
+
+  /// Builds a standard [TemporalArtifactBundle] (`manifest.json`,
+  /// `report.json`, `report.md`, and `scenarios.csv`) from this suite report.
+  TemporalArtifactBundle toArtifactBundle({
+    DateTime? startedAt,
+    DateTime? completedAt,
+    Map<String, Object?>? provenance,
+    Map<String, String> sourceHashes = const {},
+  }) => TemporalArtifactBundle.fromReportJson(
+    toJson(),
+    name: suiteName,
+    startedAt: startedAt,
+    completedAt: completedAt,
+    provenance: provenance ?? collectDefaultTemporalProvenance(),
+    sourceHashes: sourceHashes,
+  );
 
   /// Formats a human-readable summary table of all scenarios.
   String formatSummary() {

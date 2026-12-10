@@ -462,11 +462,11 @@ nodes:
   temporal_artifact_bundle:
     kind: concept
     term: Temporal artifact bundle
-    identifiers: [artifact, bundle, csv, manifest, markdown, provenance, schema]
+    identifiers: [artifact, bundle, csv, hashes, manifest, markdown, provenance, scenarios, schema]
     definition: >-
       Standard self-contained output bundle (`manifest.json`, `report.json`, `report.md`, `properties.csv`,
-      optional `transitions.csv`, `counterexample.json`, and `screenshots/*.png`) written by `temporal_prop`,
-      `temporal_prop_flutter`, and `temporal_hunt` under gitignored `build/temporal_prop/`.
+      `scenarios.csv`, optional `transitions.csv`, `counterexample.json`, and `screenshots/*.png`) written by
+      `temporal_prop`, `temporal_prop_flutter`, and `temporal_hunt` under gitignored `build/temporal_prop/`.
     domain: temporal
     bindings:
       - type: spec

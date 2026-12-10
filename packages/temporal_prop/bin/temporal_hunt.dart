@@ -6,7 +6,9 @@
 //     --target <dart-entrypoint> \
 //     [--coverage] [--scope <path-substring>] [--scope-root <dir>] \
 //     [--timeout <seconds>] [--out <report.json>] [--out-dir <dir>] \
-//     [--no-artifacts] [--corpus <dir>] [--json] [-- <target-args...>]
+//     [--no-artifacts] [--source-hash <path=hash>] \
+//     [--source-hashes-file <path.json>] [--corpus <dir>] [--json] \
+//     [-- <target-args...>]
 //
 //   dart run temporal_prop:temporal_hunt diff before.json after.json [--json]
 import 'dart:async';
@@ -45,6 +47,7 @@ Commands:
   run   --target <script_or_test.dart> [--flutter] [--coverage]
         [--scope <substring>] [--scope-root <dir>] [--timeout <seconds>]
         [--out <report.json>] [--out-dir <dir>] [--no-artifacts]
+        [--source-hash <path=hash>] [--source-hashes-file <path.json>]
         [--corpus <dir>] [--json] [-- <target-args...>]
   diff  <before.json> <after.json> [--json]
 ''');
@@ -120,6 +123,7 @@ Future<void> _runCommand(List<String> args) async {
   var noArtifacts = false;
   var asJson = false;
   var timeoutSeconds = 120;
+  final sourceHashes = <String, String>{};
   final targetArgs = <String>[];
 
   String? readFlagValue(String flag, int index) {
@@ -158,6 +162,35 @@ Future<void> _runCommand(List<String> args) async {
       outDirArg = val;
     } else if (arg == '--no-artifacts') {
       noArtifacts = true;
+    } else if (arg == '--source-hash') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      final eq = val.indexOf('=');
+      if (eq <= 0 || eq >= val.length - 1) {
+        stderr.writeln('ERROR: --source-hash expects <path=hash> (got "$val")');
+        exitCode = 2;
+        return;
+      }
+      sourceHashes[val.substring(0, eq)] = val.substring(eq + 1);
+    } else if (arg == '--source-hashes-file') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      try {
+        final decoded = _readJsonObjectFile(val);
+        for (final entry in decoded.entries) {
+          if (entry.value is! String) {
+            throw FormatException(
+              'Expected string hash for "${entry.key}", '
+              'got ${entry.value.runtimeType}',
+            );
+          }
+          sourceHashes[entry.key] = entry.value! as String;
+        }
+      } on Object catch (e) {
+        stderr.writeln('ERROR: failed to read --source-hashes-file "$val": $e');
+        exitCode = 2;
+        return;
+      }
     } else if (arg == '--corpus') {
       final val = readFlagValue(arg, i++);
       if (val == null) return;
@@ -215,10 +248,32 @@ Future<void> _runCommand(List<String> args) async {
       ? null
       : (outDirArg ??
             '$packageRoot/${temporalArtifactPathFor(_targetSlug(targetFile))}');
+  final targetSlug = _targetSlug(targetFile);
+  final immutableSourceHashes = Map<String, String>.unmodifiable(sourceHashes);
+  final baseProvenance = <String, Object?>{
+    ...collectDefaultTemporalProvenance(),
+    'target': targetFile.path,
+  };
+  if (resolvedOutDir != null) {
+    final gitHead = await _tryReadGitHead(packageRoot);
+    if (gitHead != null) {
+      baseProvenance['gitHead'] = gitHead;
+    }
+    writeTemporalArtifactManifestSync(
+      TemporalArtifactManifest.running(
+        name: targetSlug,
+        startedAt: startedAt,
+        provenance: baseProvenance,
+        sourceHashes: immutableSourceHashes,
+      ),
+      directoryPath: resolvedOutDir,
+    );
+  }
 
   if (isFlutter) {
     await _runFlutterHunt(
       targetFile: targetFile,
+      targetSlug: targetSlug,
       packageRoot: packageRoot,
       scopeRoot: scopeRoot,
       scope: scope,
@@ -228,6 +283,8 @@ Future<void> _runCommand(List<String> args) async {
       outPath: outPath,
       outDir: resolvedOutDir,
       startedAt: startedAt,
+      baseProvenance: baseProvenance,
+      sourceHashes: immutableSourceHashes,
       corpusDir: corpusDir,
       asJson: asJson,
       targetArgs: targetArgs,
@@ -331,12 +388,34 @@ Future<void> _runCommand(List<String> args) async {
     }
   } on TimeoutException catch (e) {
     await terminateAndReap();
+    if (resolvedOutDir != null) {
+      await _writeTerminalManifest(
+        outDir: resolvedOutDir,
+        name: targetSlug,
+        status: 'incomplete',
+        startedAt: startedAt,
+        baseProvenance: baseProvenance,
+        sourceHashes: immutableSourceHashes,
+        reason: 'Timed out after ${timeoutSeconds}s: $e',
+      );
+    }
     stderr.writeln('ERROR: target timed out after ${timeoutSeconds}s: $e');
     if (stderrBuf.isNotEmpty) stderr.writeln(stderrBuf);
     exitCode = 124;
     return;
   } on Object catch (e) {
     await terminateAndReap();
+    if (resolvedOutDir != null) {
+      await _writeTerminalManifest(
+        outDir: resolvedOutDir,
+        name: targetSlug,
+        status: 'failed',
+        startedAt: startedAt,
+        baseProvenance: baseProvenance,
+        sourceHashes: immutableSourceHashes,
+        reason: 'Coverage collection failed: $e',
+      );
+    }
     stderr.writeln('ERROR: coverage collection failed: $e');
     if (stderrBuf.isNotEmpty) stderr.writeln(stderrBuf);
     exitCode = 1;
@@ -350,6 +429,17 @@ Future<void> _runCommand(List<String> args) async {
     await stderrDone.timeout(const Duration(seconds: 2), onTimeout: () {});
   } on TimeoutException {
     await terminateAndReap();
+    if (resolvedOutDir != null) {
+      await _writeTerminalManifest(
+        outDir: resolvedOutDir,
+        name: targetSlug,
+        status: 'incomplete',
+        startedAt: startedAt,
+        baseProvenance: baseProvenance,
+        sourceHashes: immutableSourceHashes,
+        reason: 'Target process did not exit within ${timeoutSeconds}s',
+      );
+    }
     stderr.writeln(
       'ERROR: target process did not exit within ${timeoutSeconds}s.',
     );
@@ -369,8 +459,9 @@ Future<void> _runCommand(List<String> args) async {
     corpusDir: corpusDir,
     outPath: outPath,
     outDir: resolvedOutDir,
-    packageRoot: packageRoot,
-    targetPath: targetFile.path,
+    targetName: targetSlug,
+    baseProvenance: baseProvenance,
+    sourceHashes: immutableSourceHashes,
     startedAt: startedAt,
     asJson: asJson,
   );
@@ -395,6 +486,7 @@ String _resolvePackageRoot(File targetFile, File? config) {
 
 Future<void> _runFlutterHunt({
   required File targetFile,
+  required String targetSlug,
   required String packageRoot,
   required String scopeRoot,
   required String? scope,
@@ -404,6 +496,8 @@ Future<void> _runFlutterHunt({
   required String? outPath,
   required String? outDir,
   required DateTime startedAt,
+  required Map<String, Object?> baseProvenance,
+  required Map<String, String> sourceHashes,
   required String? corpusDir,
   required bool asJson,
   required List<String> targetArgs,
@@ -470,8 +564,9 @@ Future<void> _runFlutterHunt({
       corpusDir: corpusDir,
       outPath: outPath,
       outDir: outDir,
-      packageRoot: packageRoot,
-      targetPath: targetFile.path,
+      targetName: targetSlug,
+      baseProvenance: baseProvenance,
+      sourceHashes: sourceHashes,
       startedAt: startedAt,
       asJson: asJson,
     );
@@ -481,6 +576,17 @@ Future<void> _runFlutterHunt({
       const Duration(seconds: 2),
       onTimeout: () => -1,
     );
+    if (outDir != null) {
+      await _writeTerminalManifest(
+        outDir: outDir,
+        name: targetSlug,
+        status: 'incomplete',
+        startedAt: startedAt,
+        baseProvenance: baseProvenance,
+        sourceHashes: sourceHashes,
+        reason: 'flutter test did not exit within ${timeoutSeconds}s',
+      );
+    }
     stderr.writeln(
       'ERROR: flutter test did not exit within ${timeoutSeconds}s.',
     );
@@ -521,6 +627,29 @@ Map<String, Object?> _extractReportJson(String rawStdout) {
   return decoded.cast<String, Object?>();
 }
 
+Future<void> _writeTerminalManifest({
+  required String outDir,
+  required String name,
+  required String status,
+  required DateTime startedAt,
+  required Map<String, Object?> baseProvenance,
+  required Map<String, String> sourceHashes,
+  required String reason,
+}) async {
+  await writeTemporalArtifactManifest(
+    TemporalArtifactManifest(
+      name: name,
+      status: status,
+      startedAt: startedAt,
+      completedAt: DateTime.now().toUtc(),
+      provenance: <String, Object?>{...baseProvenance, 'error': reason},
+      sourceHashes: sourceHashes,
+      files: const <String>['manifest.json'],
+    ),
+    directoryPath: outDir,
+  );
+}
+
 Future<void> _finalizeHuntOutput({
   required String rawStdout,
   required StringBuffer stderrBuf,
@@ -529,12 +658,24 @@ Future<void> _finalizeHuntOutput({
   required String? corpusDir,
   required String? outPath,
   required String? outDir,
-  required String packageRoot,
-  required String targetPath,
+  required String targetName,
+  required Map<String, Object?> baseProvenance,
+  required Map<String, String> sourceHashes,
   required DateTime startedAt,
   required bool asJson,
 }) async {
   if (rawStdout.isEmpty) {
+    if (outDir != null) {
+      await _writeTerminalManifest(
+        outDir: outDir,
+        name: targetName,
+        status: 'failed',
+        startedAt: startedAt,
+        baseProvenance: baseProvenance,
+        sourceHashes: sourceHashes,
+        reason: 'Target exited ($procExitCode) without JSON output',
+      );
+    }
     stderr.writeln('ERROR: target exited ($procExitCode) without JSON output.');
     if (stderrBuf.isNotEmpty) stderr.writeln(stderrBuf);
     exitCode = procExitCode == 0 ? 1 : procExitCode;
@@ -545,6 +686,17 @@ Future<void> _finalizeHuntOutput({
   try {
     report = _extractReportJson(rawStdout);
   } on FormatException catch (e) {
+    if (outDir != null) {
+      await _writeTerminalManifest(
+        outDir: outDir,
+        name: targetName,
+        status: 'failed',
+        startedAt: startedAt,
+        baseProvenance: baseProvenance,
+        sourceHashes: sourceHashes,
+        reason: 'Failed to parse target JSON output: $e',
+      );
+    }
     stderr.writeln('ERROR: failed to parse target JSON output: $e');
     stderr.writeln(rawStdout);
     exitCode = 1;
@@ -575,14 +727,6 @@ Future<void> _finalizeHuntOutput({
   }
 
   if (outDir != null) {
-    final provenance = <String, Object?>{
-      ...collectDefaultTemporalProvenance(),
-      'target': targetPath,
-    };
-    final gitHead = await _tryReadGitHead(packageRoot);
-    if (gitHead != null) {
-      provenance['gitHead'] = gitHead;
-    }
     final stateGraphRaw = report['stateGraph'] ?? report['observedStateGraph'];
     final existingScreenshots = stateGraphRaw is Map
         ? ((stateGraphRaw['screenshotFiles'] as Map?)?.cast<String, String>() ??
@@ -604,7 +748,8 @@ Future<void> _finalizeHuntOutput({
     final bundle = TemporalArtifactBundle.fromReportJson(
       report,
       startedAt: startedAt,
-      provenance: provenance,
+      provenance: baseProvenance,
+      sourceHashes: sourceHashes,
       existingScreenshotPaths: existingScreenshots,
       existingFilmstripPaths: existingFilmstrip,
     );

@@ -28,9 +28,12 @@ cases in a Dart ViewModel or state machine guarded by a `TemporalSpec`.
 Run a pure-Dart target printing `TemporalGeneratorRunResult.toJsonString()`, or
 add `--flutter` for a `flutter_test` suite printing
 `WidgetPropertyRunResult.formatHuntOutput()` (by default, `temporal_hunt run`
-writes standard `manifest.json`, `report.json`, `report.md`, CSVs, and optional
-`counterexample.json` / `screenshots/*.png` under gitignored
-`build/temporal_prop/<target>` unless `--out-dir` or `--no-artifacts` is set):
+writes an initial `status: running` `manifest.json` first, finalizes
+`manifest.json` as `incomplete` or `failed` on timeout/crash, accepts optional
+`--source-hash <path=hash>` / `--source-hashes-file <path.json>`, and emits
+`report.json`, `report.md`, CSVs, and optional `counterexample.json` /
+`screenshots/*.png` under gitignored `build/temporal_prop/<target>` unless
+`--out-dir` or `--no-artifacts` is set):
 
 ```sh
 dart run temporal_prop:temporal_hunt run \
