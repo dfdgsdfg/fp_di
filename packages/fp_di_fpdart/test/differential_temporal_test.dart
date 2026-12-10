@@ -232,7 +232,6 @@ final class _RuntimeSide {
   final disposedCounts = <int, int>{};
   final createdUids = <int>[];
   final invocations = <String, int>{};
-  var nextUid = 1;
   String? violation;
 
   void recordViolation(String msg) {
@@ -316,7 +315,10 @@ final class _DiffHarness {
     if (spec.failCreate && call == 1) {
       throw StateError('create ${node.id} $step');
     }
-    final uid = side.nextUid++;
+    // Encode (scope, index, step, call) deterministically so concurrent
+    // activation scheduling of independent siblings cannot flip global IDs,
+    // while every creation/reactivation stays unique for LIFO and parity checks.
+    final uid = (((node.scope * 100) + node.index) * 100 + step) * 1000 + call;
     side.createdUids.add(uid);
     side.liveStack[node.id]!.add(uid);
     return uid;

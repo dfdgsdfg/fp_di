@@ -44,7 +44,7 @@ abstract interface class DiContext {
 
   /// Runs [create] and records [dispose] in the journal so teardown and
   /// rollback undo it.
-  Future<A> acquire<A>(
+  FutureOr<A> acquire<A>(
     FutureOr<A> Function() create, {
     FutureOr<void> Function(A value)? dispose,
   });

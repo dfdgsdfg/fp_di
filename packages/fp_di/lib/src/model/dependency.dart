@@ -114,11 +114,15 @@ final class Dependency<A> {
   ///
   /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key2` to
   /// select a named key. The component waits until every key resolves.
-  static Dependency<(A, B)> require2<A, B>({DiKey<A>? key1, DiKey<B>? key2}) =>
-      _requireAll<(A, B)>(<DiKey<Object?>>[
-        key1 ?? DiKey<A>(),
-        key2 ?? DiKey<B>(),
-      ], (v) => (v[0] as A, v[1] as B));
+  static Dependency<(A, B)> require2<A, B>({DiKey<A>? key1, DiKey<B>? key2}) {
+    final k1 = key1 ?? DiKey<A>();
+    final k2 = key2 ?? DiKey<B>();
+    return Dependency<(A, B)>._(
+      ReadAllStep<(A, B)>(<DiKey<Object?>>[k1, k2], (require) {
+        return (require<A>(key: k1), require<B>(key: k2));
+      }),
+    );
+  }
 
   /// Reads three keys and yields their values as a record, in order.
   ///
@@ -128,11 +132,16 @@ final class Dependency<A> {
     DiKey<A>? key1,
     DiKey<B>? key2,
     DiKey<C>? key3,
-  }) => _requireAll<(A, B, C)>(<DiKey<Object?>>[
-    key1 ?? DiKey<A>(),
-    key2 ?? DiKey<B>(),
-    key3 ?? DiKey<C>(),
-  ], (v) => (v[0] as A, v[1] as B, v[2] as C));
+  }) {
+    final k1 = key1 ?? DiKey<A>();
+    final k2 = key2 ?? DiKey<B>();
+    final k3 = key3 ?? DiKey<C>();
+    return Dependency<(A, B, C)>._(
+      ReadAllStep<(A, B, C)>(<DiKey<Object?>>[k1, k2, k3], (require) {
+        return (require<A>(key: k1), require<B>(key: k2), require<C>(key: k3));
+      }),
+    );
+  }
 
   /// Reads four keys and yields their values as a record, in order.
   ///
@@ -143,12 +152,22 @@ final class Dependency<A> {
     DiKey<B>? key2,
     DiKey<C>? key3,
     DiKey<D>? key4,
-  }) => _requireAll<(A, B, C, D)>(<DiKey<Object?>>[
-    key1 ?? DiKey<A>(),
-    key2 ?? DiKey<B>(),
-    key3 ?? DiKey<C>(),
-    key4 ?? DiKey<D>(),
-  ], (v) => (v[0] as A, v[1] as B, v[2] as C, v[3] as D));
+  }) {
+    final k1 = key1 ?? DiKey<A>();
+    final k2 = key2 ?? DiKey<B>();
+    final k3 = key3 ?? DiKey<C>();
+    final k4 = key4 ?? DiKey<D>();
+    return Dependency<(A, B, C, D)>._(
+      ReadAllStep<(A, B, C, D)>(<DiKey<Object?>>[k1, k2, k3, k4], (require) {
+        return (
+          require<A>(key: k1),
+          require<B>(key: k2),
+          require<C>(key: k3),
+          require<D>(key: k4),
+        );
+      }),
+    );
+  }
 
   /// Reads five keys and yields their values as a record, in order.
   ///
@@ -160,13 +179,26 @@ final class Dependency<A> {
     DiKey<C>? key3,
     DiKey<D>? key4,
     DiKey<E>? key5,
-  }) => _requireAll<(A, B, C, D, E)>(<DiKey<Object?>>[
-    key1 ?? DiKey<A>(),
-    key2 ?? DiKey<B>(),
-    key3 ?? DiKey<C>(),
-    key4 ?? DiKey<D>(),
-    key5 ?? DiKey<E>(),
-  ], (v) => (v[0] as A, v[1] as B, v[2] as C, v[3] as D, v[4] as E));
+  }) {
+    final k1 = key1 ?? DiKey<A>();
+    final k2 = key2 ?? DiKey<B>();
+    final k3 = key3 ?? DiKey<C>();
+    final k4 = key4 ?? DiKey<D>();
+    final k5 = key5 ?? DiKey<E>();
+    return Dependency<(A, B, C, D, E)>._(
+      ReadAllStep<(A, B, C, D, E)>(<DiKey<Object?>>[k1, k2, k3, k4, k5], (
+        require,
+      ) {
+        return (
+          require<A>(key: k1),
+          require<B>(key: k2),
+          require<C>(key: k3),
+          require<D>(key: k4),
+          require<E>(key: k5),
+        );
+      }),
+    );
+  }
 
   /// Reads six keys and yields their values as a record, in order.
   ///
@@ -179,14 +211,29 @@ final class Dependency<A> {
     DiKey<D>? key4,
     DiKey<E>? key5,
     DiKey<F>? key6,
-  }) => _requireAll<(A, B, C, D, E, F)>(<DiKey<Object?>>[
-    key1 ?? DiKey<A>(),
-    key2 ?? DiKey<B>(),
-    key3 ?? DiKey<C>(),
-    key4 ?? DiKey<D>(),
-    key5 ?? DiKey<E>(),
-    key6 ?? DiKey<F>(),
-  ], (v) => (v[0] as A, v[1] as B, v[2] as C, v[3] as D, v[4] as E, v[5] as F));
+  }) {
+    final k1 = key1 ?? DiKey<A>();
+    final k2 = key2 ?? DiKey<B>();
+    final k3 = key3 ?? DiKey<C>();
+    final k4 = key4 ?? DiKey<D>();
+    final k5 = key5 ?? DiKey<E>();
+    final k6 = key6 ?? DiKey<F>();
+    return Dependency<(A, B, C, D, E, F)>._(
+      ReadAllStep<(A, B, C, D, E, F)>(
+        <DiKey<Object?>>[k1, k2, k3, k4, k5, k6],
+        (require) {
+          return (
+            require<A>(key: k1),
+            require<B>(key: k2),
+            require<C>(key: k3),
+            require<D>(key: k4),
+            require<E>(key: k5),
+            require<F>(key: k6),
+          );
+        },
+      ),
+    );
+  }
 
   /// Reads seven keys and yields their values as a record, in order.
   ///
@@ -200,26 +247,31 @@ final class Dependency<A> {
     DiKey<E>? key5,
     DiKey<F>? key6,
     DiKey<G>? key7,
-  }) => _requireAll<(A, B, C, D, E, F, G)>(
-    <DiKey<Object?>>[
-      key1 ?? DiKey<A>(),
-      key2 ?? DiKey<B>(),
-      key3 ?? DiKey<C>(),
-      key4 ?? DiKey<D>(),
-      key5 ?? DiKey<E>(),
-      key6 ?? DiKey<F>(),
-      key7 ?? DiKey<G>(),
-    ],
-    (v) => (
-      v[0] as A,
-      v[1] as B,
-      v[2] as C,
-      v[3] as D,
-      v[4] as E,
-      v[5] as F,
-      v[6] as G,
-    ),
-  );
+  }) {
+    final k1 = key1 ?? DiKey<A>();
+    final k2 = key2 ?? DiKey<B>();
+    final k3 = key3 ?? DiKey<C>();
+    final k4 = key4 ?? DiKey<D>();
+    final k5 = key5 ?? DiKey<E>();
+    final k6 = key6 ?? DiKey<F>();
+    final k7 = key7 ?? DiKey<G>();
+    return Dependency<(A, B, C, D, E, F, G)>._(
+      ReadAllStep<(A, B, C, D, E, F, G)>(
+        <DiKey<Object?>>[k1, k2, k3, k4, k5, k6, k7],
+        (require) {
+          return (
+            require<A>(key: k1),
+            require<B>(key: k2),
+            require<C>(key: k3),
+            require<D>(key: k4),
+            require<E>(key: k5),
+            require<F>(key: k6),
+            require<G>(key: k7),
+          );
+        },
+      ),
+    );
+  }
 
   /// Reads eight keys and yields their values as a record, in order.
   ///
@@ -234,33 +286,33 @@ final class Dependency<A> {
     DiKey<F>? key6,
     DiKey<G>? key7,
     DiKey<H>? key8,
-  }) => _requireAll<(A, B, C, D, E, F, G, H)>(
-    <DiKey<Object?>>[
-      key1 ?? DiKey<A>(),
-      key2 ?? DiKey<B>(),
-      key3 ?? DiKey<C>(),
-      key4 ?? DiKey<D>(),
-      key5 ?? DiKey<E>(),
-      key6 ?? DiKey<F>(),
-      key7 ?? DiKey<G>(),
-      key8 ?? DiKey<H>(),
-    ],
-    (v) => (
-      v[0] as A,
-      v[1] as B,
-      v[2] as C,
-      v[3] as D,
-      v[4] as E,
-      v[5] as F,
-      v[6] as G,
-      v[7] as H,
-    ),
-  );
-
-  static Dependency<R> _requireAll<R>(
-    List<DiKey<Object?>> keys,
-    R Function(List<Object?> values) build,
-  ) => Dependency<R>._(ReadAllStep<R>(keys, build));
+  }) {
+    final k1 = key1 ?? DiKey<A>();
+    final k2 = key2 ?? DiKey<B>();
+    final k3 = key3 ?? DiKey<C>();
+    final k4 = key4 ?? DiKey<D>();
+    final k5 = key5 ?? DiKey<E>();
+    final k6 = key6 ?? DiKey<F>();
+    final k7 = key7 ?? DiKey<G>();
+    final k8 = key8 ?? DiKey<H>();
+    return Dependency<(A, B, C, D, E, F, G, H)>._(
+      ReadAllStep<(A, B, C, D, E, F, G, H)>(
+        <DiKey<Object?>>[k1, k2, k3, k4, k5, k6, k7, k8],
+        (require) {
+          return (
+            require<A>(key: k1),
+            require<B>(key: k2),
+            require<C>(key: k3),
+            require<D>(key: k4),
+            require<E>(key: k5),
+            require<F>(key: k6),
+            require<G>(key: k7),
+            require<H>(key: k8),
+          );
+        },
+      ),
+    );
+  }
 
   /// Creates the next value from this one. The shape is unchanged.
   ///
@@ -371,8 +423,8 @@ final class CreateStep<A> extends DependencyStep<A> {
   bool get hasDispose => dispose != null;
 
   /// Acquires the created value through [acquire] while keeping type [A].
-  Future<A> acquireWith(
-    Future<T> Function<T>(
+  FutureOr<A> acquireWith(
+    FutureOr<T> Function<T>(
       FutureOr<T> Function() create, {
       FutureOr<void> Function(T value)? dispose,
     })
@@ -442,7 +494,8 @@ final class ReadMapStep<A> extends DependencyStep<Map<String, A>> {
   ) => readMap<A>(key, strict: strict);
 }
 
-/// Reads [keys] in order and builds one value from them. Not public API.
+/// Reads [keys] in order and builds one value without allocating an
+/// intermediate list. Not public API.
 final class ReadAllStep<A> extends DependencyStep<A> {
   /// Creates a multi-key read step.
   ReadAllStep(this.keys, this.build);
@@ -450,8 +503,30 @@ final class ReadAllStep<A> extends DependencyStep<A> {
   /// Ordered required keys.
   final List<DiKey<Object?>> keys;
 
-  /// Builder receiving the resolved values in key order.
-  final A Function(List<Object?> values) build;
+  /// Builder reading each required key in order.
+  final A Function(T Function<T>({DiKey<T>? key}) require) build;
+}
+
+/// Fused multi-key read + creation/acquisition step, eliding intermediate
+/// list and record allocations. Not public API.
+final class ReadAllMapStep<R> extends DependencyStep<R> {
+  /// Creates a fused multi-key read-and-build step.
+  ReadAllMapStep(this.keys, this.runWith);
+
+  /// Ordered required keys.
+  final List<DiKey<Object?>> keys;
+
+  /// Executes the reads, cancellation checkpoint, and creation/acquisition.
+  final FutureOr<R> Function(
+    T Function<T>({DiKey<T>? key}) require,
+    void Function() checkpoint,
+    FutureOr<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+  )
+  runWith;
 }
 
 /// Creates the next value from [source], with an optional release. Not public
@@ -477,8 +552,8 @@ final class MapStep<X, A> extends DependencyStep<A> {
 
   /// Acquires the mapped value through [acquire] while keeping types [X]
   /// and [A].
-  Future<A> acquireWith(
-    Future<T> Function<T>(
+  FutureOr<A> acquireWith(
+    FutureOr<T> Function<T>(
       FutureOr<T> Function() create, {
       FutureOr<void> Function(T value)? dispose,
     })
@@ -499,6 +574,82 @@ final class ZipStep<A, B> extends DependencyStep<(A, B)> {
   final DependencyStep<B> right;
 }
 
+/// Fused 2-way zip + mapN step, eliding the intermediate record tuple. Not
+/// public API.
+final class ZipMap2Step<A, B, R> extends DependencyStep<R> {
+  /// Creates a fused 2-way zip-and-map step.
+  ZipMap2Step(this.left, this.right, this.create, this.dispose);
+
+  /// Left step.
+  final DependencyStep<A> left;
+
+  /// Right step.
+  final DependencyStep<B> right;
+
+  /// Transformation callback.
+  final FutureOr<R> Function(A, B) create;
+
+  /// Optional cleanup callback.
+  final FutureOr<void> Function(R value)? dispose;
+
+  /// Whether [dispose] is set.
+  bool get hasDispose => dispose != null;
+
+  /// Applies [create] directly to erased [leftValue] and [rightValue].
+  FutureOr<R> apply(Object? leftValue, Object? rightValue) =>
+      create(leftValue as A, rightValue as B);
+
+  /// Acquires the combined value through [acquire] while keeping types
+  /// [A], [B], and [R].
+  FutureOr<R> acquireWith(
+    FutureOr<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+    Object? leftValue,
+    Object? rightValue,
+  ) => acquire<R>(
+    () => create(leftValue as A, rightValue as B),
+    dispose: dispose,
+  );
+}
+
+/// Flat N-way zip step (when [isFused] is false) or fused N-way zip + mapN
+/// step (when [isFused] is true), avoiding nested tuple and flattening steps.
+/// Not public API.
+final class ZipAllStep<R> extends DependencyStep<R> {
+  /// Creates a flat or fused N-way zip step.
+  ZipAllStep(this.steps, this.build, {this.dispose, required this.isFused});
+
+  /// Ordered input steps (3 to 8 elements).
+  final List<DependencyStep<Object?>> steps;
+
+  /// Builds the record (raw zip) or mapped result (fused zip.mapN).
+  final FutureOr<R> Function(List<Object?> values) build;
+
+  /// Optional cleanup callback (only non-null when [isFused] is true).
+  final FutureOr<void> Function(R value)? dispose;
+
+  /// Whether [build] is a fused user `mapN` transformation rather than raw
+  /// record assembly. Prevents a subsequent `.mapN` from overwriting an
+  /// earlier `.mapN` step whose return type is a record.
+  final bool isFused;
+
+  /// Whether [dispose] is set.
+  bool get hasDispose => dispose != null;
+
+  /// Acquires [build] through [acquire] while keeping type [R].
+  FutureOr<R> acquireWith(
+    FutureOr<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+    List<Object?> values,
+  ) => acquire<R>(() => build(values), dispose: dispose);
+}
+
 /// Reads the keys of [source] at activation and runs [source] on the first
 /// `Lazy.force`. Not public API.
 final class LazyStep<A> extends DependencyStep<Lazy<A>> {
@@ -509,8 +660,8 @@ final class LazyStep<A> extends DependencyStep<Lazy<A>> {
   final DependencyStep<A> source;
 
   /// Starts the lazy holder via [start] preserving the generic parameter [A].
-  Future<Lazy<A>> startWith(
-    Future<Lazy<T>> Function<T>(DependencyStep<T> source) start,
+  FutureOr<Lazy<A>> startWith(
+    FutureOr<Lazy<T>> Function<T>(DependencyStep<T> source) start,
   ) => start<A>(source);
 }
 
@@ -538,10 +689,88 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
     _noCollections,
     _noCollections,
   ),
+  final ReadAllMapStep<Object?> n => _Shape(
+    Set<DiKeyBase>.unmodifiable(n.keys),
+    _noKeys,
+    _noCollections,
+    _noCollections,
+  ),
   final MapStep<Object?, Object?> n => n.source._shape,
   final ZipStep<Object?, Object?> n => _zipShape(n.left._shape, n.right._shape),
+  final ZipMap2Step<Object?, Object?, Object?> n => _zipShape(
+    n.left._shape,
+    n.right._shape,
+  ),
+  final ZipAllStep<Object?> n => _zipAllShape(n.steps),
   final LazyStep<Object?> n => n.source._shape,
 };
+
+_Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
+  Set<DiKeyBase> requires = _noKeys;
+  Set<DiKeyBase> optional = _noKeys;
+  Set<DiCollectionKey<Object?>> collections = _noCollections;
+  Set<DiCollectionKey<Object?>> optCollections = _noCollections;
+  Set<DiKeyBase>? reqBuf;
+  Set<DiKeyBase>? optBuf;
+  Set<DiCollectionKey<Object?>>? colBuf;
+  Set<DiCollectionKey<Object?>>? optColBuf;
+
+  for (final step in steps) {
+    final s = step._shape;
+    if (s.requires.isNotEmpty) {
+      if (reqBuf != null) {
+        reqBuf.addAll(s.requires);
+      } else if (requires.isEmpty) {
+        requires = s.requires;
+      } else if (!identical(requires, s.requires)) {
+        reqBuf = <DiKeyBase>{...requires, ...s.requires};
+      }
+    }
+    if (s.optional.isNotEmpty) {
+      if (optBuf != null) {
+        optBuf.addAll(s.optional);
+      } else if (optional.isEmpty) {
+        optional = s.optional;
+      } else if (!identical(optional, s.optional)) {
+        optBuf = <DiKeyBase>{...optional, ...s.optional};
+      }
+    }
+    if (s.collectionKeys.isNotEmpty) {
+      if (colBuf != null) {
+        colBuf.addAll(s.collectionKeys);
+      } else if (collections.isEmpty) {
+        collections = s.collectionKeys;
+      } else if (!identical(collections, s.collectionKeys)) {
+        colBuf = <DiCollectionKey<Object?>>{
+          ...collections,
+          ...s.collectionKeys,
+        };
+      }
+    }
+    if (s.optionalCollectionKeys.isNotEmpty) {
+      if (optColBuf != null) {
+        optColBuf.addAll(s.optionalCollectionKeys);
+      } else if (optCollections.isEmpty) {
+        optCollections = s.optionalCollectionKeys;
+      } else if (!identical(optCollections, s.optionalCollectionKeys)) {
+        optColBuf = <DiCollectionKey<Object?>>{
+          ...optCollections,
+          ...s.optionalCollectionKeys,
+        };
+      }
+    }
+  }
+  return _Shape(
+    reqBuf != null ? Set<DiKeyBase>.unmodifiable(reqBuf) : requires,
+    optBuf != null ? Set<DiKeyBase>.unmodifiable(optBuf) : optional,
+    colBuf != null
+        ? Set<DiCollectionKey<Object?>>.unmodifiable(colBuf)
+        : collections,
+    optColBuf != null
+        ? Set<DiCollectionKey<Object?>>.unmodifiable(optColBuf)
+        : optCollections,
+  );
+}
 
 _Shape _collectionShape(DiCollectionKey<Object?> key, bool strict) => strict
     ? _Shape(
@@ -576,7 +805,13 @@ extension DependencyOfRecord2<A, B> on Dependency<(A, B)> {
   Dependency<R> mapN<R>(
     FutureOr<R> Function(A, B) create, {
     FutureOr<void> Function(R value)? dispose,
-  }) => map((v) => create(v.$1, v.$2), dispose: dispose);
+  }) => switch (_step) {
+    final ZipStep<A, B> z => Dependency<R>._(
+      ZipMap2Step<A, B, R>(z.left, z.right, create, dispose),
+    ),
+    final ReadAllStep<(A, B)> r => _readMapN2<A, B, R>(r.keys, create, dispose),
+    _ => map((v) => create(v.$1, v.$2), dispose: dispose),
+  };
 }
 
 /// Applies a function to the values of a `Dependency.require3` or `zip` record.
@@ -588,7 +823,22 @@ extension DependencyOfRecord3<A, B, C> on Dependency<(A, B, C)> {
   Dependency<R> mapN<R>(
     FutureOr<R> Function(A, B, C) create, {
     FutureOr<void> Function(R value)? dispose,
-  }) => map((v) => create(v.$1, v.$2, v.$3), dispose: dispose);
+  }) => switch (_step) {
+    final ZipAllStep<(A, B, C)> z when !z.isFused => Dependency<R>._(
+      ZipAllStep<R>(
+        z.steps,
+        (v) => create(v[0] as A, v[1] as B, v[2] as C),
+        dispose: dispose,
+        isFused: true,
+      ),
+    ),
+    final ReadAllStep<(A, B, C)> r => _readMapN3<A, B, C, R>(
+      r.keys,
+      create,
+      dispose,
+    ),
+    _ => map((v) => create(v.$1, v.$2, v.$3), dispose: dispose),
+  };
 }
 
 /// Applies a function to the values of a `Dependency.require4` or `zip` record.
@@ -600,7 +850,22 @@ extension DependencyOfRecord4<A, B, C, D> on Dependency<(A, B, C, D)> {
   Dependency<R> mapN<R>(
     FutureOr<R> Function(A, B, C, D) create, {
     FutureOr<void> Function(R value)? dispose,
-  }) => map((v) => create(v.$1, v.$2, v.$3, v.$4), dispose: dispose);
+  }) => switch (_step) {
+    final ZipAllStep<(A, B, C, D)> z when !z.isFused => Dependency<R>._(
+      ZipAllStep<R>(
+        z.steps,
+        (v) => create(v[0] as A, v[1] as B, v[2] as C, v[3] as D),
+        dispose: dispose,
+        isFused: true,
+      ),
+    ),
+    final ReadAllStep<(A, B, C, D)> r => _readMapN4<A, B, C, D, R>(
+      r.keys,
+      create,
+      dispose,
+    ),
+    _ => map((v) => create(v.$1, v.$2, v.$3, v.$4), dispose: dispose),
+  };
 }
 
 /// Applies a function to the values of a `Dependency.require5` or `zip` record.
@@ -612,7 +877,22 @@ extension DependencyOfRecord5<A, B, C, D, E> on Dependency<(A, B, C, D, E)> {
   Dependency<R> mapN<R>(
     FutureOr<R> Function(A, B, C, D, E) create, {
     FutureOr<void> Function(R value)? dispose,
-  }) => map((v) => create(v.$1, v.$2, v.$3, v.$4, v.$5), dispose: dispose);
+  }) => switch (_step) {
+    final ZipAllStep<(A, B, C, D, E)> z when !z.isFused => Dependency<R>._(
+      ZipAllStep<R>(
+        z.steps,
+        (v) => create(v[0] as A, v[1] as B, v[2] as C, v[3] as D, v[4] as E),
+        dispose: dispose,
+        isFused: true,
+      ),
+    ),
+    final ReadAllStep<(A, B, C, D, E)> r => _readMapN5<A, B, C, D, E, R>(
+      r.keys,
+      create,
+      dispose,
+    ),
+    _ => map((v) => create(v.$1, v.$2, v.$3, v.$4, v.$5), dispose: dispose),
+  };
 }
 
 /// Applies a function to the values of a `Dependency.require6` or `zip` record.
@@ -625,8 +905,32 @@ extension DependencyOfRecord6<A, B, C, D, E, F>
   Dependency<R> mapN<R>(
     FutureOr<R> Function(A, B, C, D, E, F) create, {
     FutureOr<void> Function(R value)? dispose,
-  }) =>
-      map((v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6), dispose: dispose);
+  }) => switch (_step) {
+    final ZipAllStep<(A, B, C, D, E, F)> z when !z.isFused => Dependency<R>._(
+      ZipAllStep<R>(
+        z.steps,
+        (v) => create(
+          v[0] as A,
+          v[1] as B,
+          v[2] as C,
+          v[3] as D,
+          v[4] as E,
+          v[5] as F,
+        ),
+        dispose: dispose,
+        isFused: true,
+      ),
+    ),
+    final ReadAllStep<(A, B, C, D, E, F)> r => _readMapN6<A, B, C, D, E, F, R>(
+      r.keys,
+      create,
+      dispose,
+    ),
+    _ => map(
+      (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6),
+      dispose: dispose,
+    ),
+  };
 }
 
 /// Applies a function to the values of a `Dependency.require7` or `zip` record.
@@ -639,10 +943,31 @@ extension DependencyOfRecord7<A, B, C, D, E, F, G>
   Dependency<R> mapN<R>(
     FutureOr<R> Function(A, B, C, D, E, F, G) create, {
     FutureOr<void> Function(R value)? dispose,
-  }) => map(
-    (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7),
-    dispose: dispose,
-  );
+  }) => switch (_step) {
+    final ZipAllStep<(A, B, C, D, E, F, G)> z when !z.isFused =>
+      Dependency<R>._(
+        ZipAllStep<R>(
+          z.steps,
+          (v) => create(
+            v[0] as A,
+            v[1] as B,
+            v[2] as C,
+            v[3] as D,
+            v[4] as E,
+            v[5] as F,
+            v[6] as G,
+          ),
+          dispose: dispose,
+          isFused: true,
+        ),
+      ),
+    final ReadAllStep<(A, B, C, D, E, F, G)> r =>
+      _readMapN7<A, B, C, D, E, F, G, R>(r.keys, create, dispose),
+    _ => map(
+      (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7),
+      dispose: dispose,
+    ),
+  };
 }
 
 /// Applies a function to the values of a `Dependency.require8` or `zip` record.
@@ -655,10 +980,32 @@ extension DependencyOfRecord8<A, B, C, D, E, F, G, H>
   Dependency<R> mapN<R>(
     FutureOr<R> Function(A, B, C, D, E, F, G, H) create, {
     FutureOr<void> Function(R value)? dispose,
-  }) => map(
-    (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7, v.$8),
-    dispose: dispose,
-  );
+  }) => switch (_step) {
+    final ZipAllStep<(A, B, C, D, E, F, G, H)> z when !z.isFused =>
+      Dependency<R>._(
+        ZipAllStep<R>(
+          z.steps,
+          (v) => create(
+            v[0] as A,
+            v[1] as B,
+            v[2] as C,
+            v[3] as D,
+            v[4] as E,
+            v[5] as F,
+            v[6] as G,
+            v[7] as H,
+          ),
+          dispose: dispose,
+          isFused: true,
+        ),
+      ),
+    final ReadAllStep<(A, B, C, D, E, F, G, H)> r =>
+      _readMapN8<A, B, C, D, E, F, G, H, R>(r.keys, create, dispose),
+    _ => map(
+      (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7, v.$8),
+      dispose: dispose,
+    ),
+  };
 }
 
 /// Combines a record of two [Dependency] values into one [Dependency] of a
@@ -683,10 +1030,13 @@ extension DependencyRecord3<A, B, C>
   ///
   /// The shape is the union of the shapes. The [Dependency] values run left to
   /// right, and their values are disposed right to left.
-  Dependency<(A, B, C)> get zip => _zip2(($1, $2).zip, $3).map((v) {
-    final p = v.$1;
-    return (p.$1, p.$2, v.$2);
-  });
+  Dependency<(A, B, C)> get zip => Dependency<(A, B, C)>._(
+    ZipAllStep<(A, B, C)>(
+      <DependencyStep<Object?>>[$1._step, $2._step, $3._step],
+      (v) => (v[0] as A, v[1] as B, v[2] as C),
+      isFused: false,
+    ),
+  );
 }
 
 /// Combines a record of four [Dependency] values into one [Dependency] of a
@@ -699,10 +1049,13 @@ extension DependencyRecord4<A, B, C, D>
   ///
   /// The shape is the union of the shapes. The [Dependency] values run left to
   /// right, and their values are disposed right to left.
-  Dependency<(A, B, C, D)> get zip => _zip2(($1, $2, $3).zip, $4).map((v) {
-    final p = v.$1;
-    return (p.$1, p.$2, p.$3, v.$2);
-  });
+  Dependency<(A, B, C, D)> get zip => Dependency<(A, B, C, D)>._(
+    ZipAllStep<(A, B, C, D)>(
+      <DependencyStep<Object?>>[$1._step, $2._step, $3._step, $4._step],
+      (v) => (v[0] as A, v[1] as B, v[2] as C, v[3] as D),
+      isFused: false,
+    ),
+  );
 }
 
 /// Combines a record of five [Dependency] values into one [Dependency] of a
@@ -722,11 +1075,19 @@ extension DependencyRecord5<A, B, C, D, E>
   ///
   /// The shape is the union of the shapes. The [Dependency] values run left to
   /// right, and their values are disposed right to left.
-  Dependency<(A, B, C, D, E)> get zip =>
-      _zip2(($1, $2, $3, $4).zip, $5).map((v) {
-        final p = v.$1;
-        return (p.$1, p.$2, p.$3, p.$4, v.$2);
-      });
+  Dependency<(A, B, C, D, E)> get zip => Dependency<(A, B, C, D, E)>._(
+    ZipAllStep<(A, B, C, D, E)>(
+      <DependencyStep<Object?>>[
+        $1._step,
+        $2._step,
+        $3._step,
+        $4._step,
+        $5._step,
+      ],
+      (v) => (v[0] as A, v[1] as B, v[2] as C, v[3] as D, v[4] as E),
+      isFused: false,
+    ),
+  );
 }
 
 /// Combines a record of six [Dependency] values into one [Dependency] of a
@@ -747,11 +1108,20 @@ extension DependencyRecord6<A, B, C, D, E, F>
   ///
   /// The shape is the union of the shapes. The [Dependency] values run left to
   /// right, and their values are disposed right to left.
-  Dependency<(A, B, C, D, E, F)> get zip =>
-      _zip2(($1, $2, $3, $4, $5).zip, $6).map((v) {
-        final p = v.$1;
-        return (p.$1, p.$2, p.$3, p.$4, p.$5, v.$2);
-      });
+  Dependency<(A, B, C, D, E, F)> get zip => Dependency<(A, B, C, D, E, F)>._(
+    ZipAllStep<(A, B, C, D, E, F)>(
+      <DependencyStep<Object?>>[
+        $1._step,
+        $2._step,
+        $3._step,
+        $4._step,
+        $5._step,
+        $6._step,
+      ],
+      (v) => (v[0] as A, v[1] as B, v[2] as C, v[3] as D, v[4] as E, v[5] as F),
+      isFused: false,
+    ),
+  );
 }
 
 /// Combines a record of seven [Dependency] values into one [Dependency] of a
@@ -774,10 +1144,29 @@ extension DependencyRecord7<A, B, C, D, E, F, G>
   /// The shape is the union of the shapes. The [Dependency] values run left to
   /// right, and their values are disposed right to left.
   Dependency<(A, B, C, D, E, F, G)> get zip =>
-      _zip2(($1, $2, $3, $4, $5, $6).zip, $7).map((v) {
-        final p = v.$1;
-        return (p.$1, p.$2, p.$3, p.$4, p.$5, p.$6, v.$2);
-      });
+      Dependency<(A, B, C, D, E, F, G)>._(
+        ZipAllStep<(A, B, C, D, E, F, G)>(
+          <DependencyStep<Object?>>[
+            $1._step,
+            $2._step,
+            $3._step,
+            $4._step,
+            $5._step,
+            $6._step,
+            $7._step,
+          ],
+          (v) => (
+            v[0] as A,
+            v[1] as B,
+            v[2] as C,
+            v[3] as D,
+            v[4] as E,
+            v[5] as F,
+            v[6] as G,
+          ),
+          isFused: false,
+        ),
+      );
 }
 
 /// Combines a record of eight [Dependency] values into one [Dependency] of a
@@ -801,17 +1190,207 @@ extension DependencyRecord8<A, B, C, D, E, F, G, H>
   /// The shape is the union of the shapes. The [Dependency] values run left to
   /// right, and their values are disposed right to left.
   Dependency<(A, B, C, D, E, F, G, H)> get zip =>
-      _zip2(($1, $2, $3, $4, $5, $6, $7).zip, $8).map((v) {
-        final p = v.$1;
-        return (p.$1, p.$2, p.$3, p.$4, p.$5, p.$6, p.$7, v.$2);
-      });
+      Dependency<(A, B, C, D, E, F, G, H)>._(
+        ZipAllStep<(A, B, C, D, E, F, G, H)>(
+          <DependencyStep<Object?>>[
+            $1._step,
+            $2._step,
+            $3._step,
+            $4._step,
+            $5._step,
+            $6._step,
+            $7._step,
+            $8._step,
+          ],
+          (v) => (
+            v[0] as A,
+            v[1] as B,
+            v[2] as C,
+            v[3] as D,
+            v[4] as E,
+            v[5] as F,
+            v[6] as G,
+            v[7] as H,
+          ),
+          isFused: false,
+        ),
+      );
 }
 
-Dependency<R> _built<V, R>(
-  Dependency<V> reads,
-  FutureOr<R> Function(V values) create,
+Dependency<R> _readMapN2<A, B, R>(
+  List<DiKey<Object?>> keys,
+  FutureOr<R> Function(A, B) create,
   FutureOr<void> Function(R value)? dispose,
-) => reads.map(create, dispose: dispose);
+) {
+  final k1 = keys[0] as DiKey<A>;
+  final k2 = keys[1] as DiKey<B>;
+  return Dependency<R>._(
+    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
+      final a = require<A>(key: k1);
+      final b = require<B>(key: k2);
+      checkpoint();
+      return dispose == null
+          ? create(a, b)
+          : acquire<R>(() => create(a, b), dispose: dispose);
+    }),
+  );
+}
+
+Dependency<R> _readMapN3<A, B, C, R>(
+  List<DiKey<Object?>> keys,
+  FutureOr<R> Function(A, B, C) create,
+  FutureOr<void> Function(R value)? dispose,
+) {
+  final k1 = keys[0] as DiKey<A>;
+  final k2 = keys[1] as DiKey<B>;
+  final k3 = keys[2] as DiKey<C>;
+  return Dependency<R>._(
+    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
+      final a = require<A>(key: k1);
+      final b = require<B>(key: k2);
+      final c = require<C>(key: k3);
+      checkpoint();
+      return dispose == null
+          ? create(a, b, c)
+          : acquire<R>(() => create(a, b, c), dispose: dispose);
+    }),
+  );
+}
+
+Dependency<R> _readMapN4<A, B, C, D, R>(
+  List<DiKey<Object?>> keys,
+  FutureOr<R> Function(A, B, C, D) create,
+  FutureOr<void> Function(R value)? dispose,
+) {
+  final k1 = keys[0] as DiKey<A>;
+  final k2 = keys[1] as DiKey<B>;
+  final k3 = keys[2] as DiKey<C>;
+  final k4 = keys[3] as DiKey<D>;
+  return Dependency<R>._(
+    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
+      final a = require<A>(key: k1);
+      final b = require<B>(key: k2);
+      final c = require<C>(key: k3);
+      final d = require<D>(key: k4);
+      checkpoint();
+      return dispose == null
+          ? create(a, b, c, d)
+          : acquire<R>(() => create(a, b, c, d), dispose: dispose);
+    }),
+  );
+}
+
+Dependency<R> _readMapN5<A, B, C, D, E, R>(
+  List<DiKey<Object?>> keys,
+  FutureOr<R> Function(A, B, C, D, E) create,
+  FutureOr<void> Function(R value)? dispose,
+) {
+  final k1 = keys[0] as DiKey<A>;
+  final k2 = keys[1] as DiKey<B>;
+  final k3 = keys[2] as DiKey<C>;
+  final k4 = keys[3] as DiKey<D>;
+  final k5 = keys[4] as DiKey<E>;
+  return Dependency<R>._(
+    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
+      final a = require<A>(key: k1);
+      final b = require<B>(key: k2);
+      final c = require<C>(key: k3);
+      final d = require<D>(key: k4);
+      final e = require<E>(key: k5);
+      checkpoint();
+      return dispose == null
+          ? create(a, b, c, d, e)
+          : acquire<R>(() => create(a, b, c, d, e), dispose: dispose);
+    }),
+  );
+}
+
+Dependency<R> _readMapN6<A, B, C, D, E, F, R>(
+  List<DiKey<Object?>> keys,
+  FutureOr<R> Function(A, B, C, D, E, F) create,
+  FutureOr<void> Function(R value)? dispose,
+) {
+  final k1 = keys[0] as DiKey<A>;
+  final k2 = keys[1] as DiKey<B>;
+  final k3 = keys[2] as DiKey<C>;
+  final k4 = keys[3] as DiKey<D>;
+  final k5 = keys[4] as DiKey<E>;
+  final k6 = keys[5] as DiKey<F>;
+  return Dependency<R>._(
+    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
+      final a = require<A>(key: k1);
+      final b = require<B>(key: k2);
+      final c = require<C>(key: k3);
+      final d = require<D>(key: k4);
+      final e = require<E>(key: k5);
+      final f = require<F>(key: k6);
+      checkpoint();
+      return dispose == null
+          ? create(a, b, c, d, e, f)
+          : acquire<R>(() => create(a, b, c, d, e, f), dispose: dispose);
+    }),
+  );
+}
+
+Dependency<R> _readMapN7<A, B, C, D, E, F, G, R>(
+  List<DiKey<Object?>> keys,
+  FutureOr<R> Function(A, B, C, D, E, F, G) create,
+  FutureOr<void> Function(R value)? dispose,
+) {
+  final k1 = keys[0] as DiKey<A>;
+  final k2 = keys[1] as DiKey<B>;
+  final k3 = keys[2] as DiKey<C>;
+  final k4 = keys[3] as DiKey<D>;
+  final k5 = keys[4] as DiKey<E>;
+  final k6 = keys[5] as DiKey<F>;
+  final k7 = keys[6] as DiKey<G>;
+  return Dependency<R>._(
+    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
+      final a = require<A>(key: k1);
+      final b = require<B>(key: k2);
+      final c = require<C>(key: k3);
+      final d = require<D>(key: k4);
+      final e = require<E>(key: k5);
+      final f = require<F>(key: k6);
+      final g = require<G>(key: k7);
+      checkpoint();
+      return dispose == null
+          ? create(a, b, c, d, e, f, g)
+          : acquire<R>(() => create(a, b, c, d, e, f, g), dispose: dispose);
+    }),
+  );
+}
+
+Dependency<R> _readMapN8<A, B, C, D, E, F, G, H, R>(
+  List<DiKey<Object?>> keys,
+  FutureOr<R> Function(A, B, C, D, E, F, G, H) create,
+  FutureOr<void> Function(R value)? dispose,
+) {
+  final k1 = keys[0] as DiKey<A>;
+  final k2 = keys[1] as DiKey<B>;
+  final k3 = keys[2] as DiKey<C>;
+  final k4 = keys[3] as DiKey<D>;
+  final k5 = keys[4] as DiKey<E>;
+  final k6 = keys[5] as DiKey<F>;
+  final k7 = keys[6] as DiKey<G>;
+  final k8 = keys[7] as DiKey<H>;
+  return Dependency<R>._(
+    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
+      final a = require<A>(key: k1);
+      final b = require<B>(key: k2);
+      final c = require<C>(key: k3);
+      final d = require<D>(key: k4);
+      final e = require<E>(key: k5);
+      final f = require<F>(key: k6);
+      final g = require<G>(key: k7);
+      final h = require<H>(key: k8);
+      checkpoint();
+      return dispose == null
+          ? create(a, b, c, d, e, f, g, h)
+          : acquire<R>(() => create(a, b, c, d, e, f, g, h), dispose: dispose);
+    }),
+  );
+}
 
 /// A [Dependency] that reads one key and builds its value from
 /// it, like Provider's `ProxyProvider`.
@@ -830,7 +1409,7 @@ final class Dependency1<A, R> extends Dependency<R> {
     required FutureOr<R> Function(A) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(Dependency.require<A>(key: key1), (v) => create(v), dispose),
+         Dependency.require<A>(key: key1).map<R>(create, dispose: dispose),
        );
 
   Dependency1._from(Dependency<R> built) : super._(built._step);
@@ -855,9 +1434,9 @@ final class Dependency2<A, B, R> extends Dependency<R> {
     required FutureOr<R> Function(A, B) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(
-           Dependency.require2<A, B>(key1: key1, key2: key2),
-           (v) => create(v.$1, v.$2),
+         _readMapN2<A, B, R>(
+           <DiKey<Object?>>[key1 ?? DiKey<A>(), key2 ?? DiKey<B>()],
+           create,
            dispose,
          ),
        );
@@ -885,9 +1464,13 @@ final class Dependency3<A, B, C, R> extends Dependency<R> {
     required FutureOr<R> Function(A, B, C) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(
-           Dependency.require3<A, B, C>(key1: key1, key2: key2, key3: key3),
-           (v) => create(v.$1, v.$2, v.$3),
+         _readMapN3<A, B, C, R>(
+           <DiKey<Object?>>[
+             key1 ?? DiKey<A>(),
+             key2 ?? DiKey<B>(),
+             key3 ?? DiKey<C>(),
+           ],
+           create,
            dispose,
          ),
        );
@@ -916,14 +1499,14 @@ final class Dependency4<A, B, C, D, R> extends Dependency<R> {
     required FutureOr<R> Function(A, B, C, D) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(
-           Dependency.require4<A, B, C, D>(
-             key1: key1,
-             key2: key2,
-             key3: key3,
-             key4: key4,
-           ),
-           (v) => create(v.$1, v.$2, v.$3, v.$4),
+         _readMapN4<A, B, C, D, R>(
+           <DiKey<Object?>>[
+             key1 ?? DiKey<A>(),
+             key2 ?? DiKey<B>(),
+             key3 ?? DiKey<C>(),
+             key4 ?? DiKey<D>(),
+           ],
+           create,
            dispose,
          ),
        );
@@ -953,15 +1536,15 @@ final class Dependency5<A, B, C, D, E, R> extends Dependency<R> {
     required FutureOr<R> Function(A, B, C, D, E) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(
-           Dependency.require5<A, B, C, D, E>(
-             key1: key1,
-             key2: key2,
-             key3: key3,
-             key4: key4,
-             key5: key5,
-           ),
-           (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5),
+         _readMapN5<A, B, C, D, E, R>(
+           <DiKey<Object?>>[
+             key1 ?? DiKey<A>(),
+             key2 ?? DiKey<B>(),
+             key3 ?? DiKey<C>(),
+             key4 ?? DiKey<D>(),
+             key5 ?? DiKey<E>(),
+           ],
+           create,
            dispose,
          ),
        );
@@ -992,16 +1575,16 @@ final class Dependency6<A, B, C, D, E, F, R> extends Dependency<R> {
     required FutureOr<R> Function(A, B, C, D, E, F) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(
-           Dependency.require6<A, B, C, D, E, F>(
-             key1: key1,
-             key2: key2,
-             key3: key3,
-             key4: key4,
-             key5: key5,
-             key6: key6,
-           ),
-           (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6),
+         _readMapN6<A, B, C, D, E, F, R>(
+           <DiKey<Object?>>[
+             key1 ?? DiKey<A>(),
+             key2 ?? DiKey<B>(),
+             key3 ?? DiKey<C>(),
+             key4 ?? DiKey<D>(),
+             key5 ?? DiKey<E>(),
+             key6 ?? DiKey<F>(),
+           ],
+           create,
            dispose,
          ),
        );
@@ -1033,17 +1616,17 @@ final class Dependency7<A, B, C, D, E, F, G, R> extends Dependency<R> {
     required FutureOr<R> Function(A, B, C, D, E, F, G) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(
-           Dependency.require7<A, B, C, D, E, F, G>(
-             key1: key1,
-             key2: key2,
-             key3: key3,
-             key4: key4,
-             key5: key5,
-             key6: key6,
-             key7: key7,
-           ),
-           (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7),
+         _readMapN7<A, B, C, D, E, F, G, R>(
+           <DiKey<Object?>>[
+             key1 ?? DiKey<A>(),
+             key2 ?? DiKey<B>(),
+             key3 ?? DiKey<C>(),
+             key4 ?? DiKey<D>(),
+             key5 ?? DiKey<E>(),
+             key6 ?? DiKey<F>(),
+             key7 ?? DiKey<G>(),
+           ],
+           create,
            dispose,
          ),
        );
@@ -1076,18 +1659,18 @@ final class Dependency8<A, B, C, D, E, F, G, H, R> extends Dependency<R> {
     required FutureOr<R> Function(A, B, C, D, E, F, G, H) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
-         _built(
-           Dependency.require8<A, B, C, D, E, F, G, H>(
-             key1: key1,
-             key2: key2,
-             key3: key3,
-             key4: key4,
-             key5: key5,
-             key6: key6,
-             key7: key7,
-             key8: key8,
-           ),
-           (v) => create(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7, v.$8),
+         _readMapN8<A, B, C, D, E, F, G, H, R>(
+           <DiKey<Object?>>[
+             key1 ?? DiKey<A>(),
+             key2 ?? DiKey<B>(),
+             key3 ?? DiKey<C>(),
+             key4 ?? DiKey<D>(),
+             key5 ?? DiKey<E>(),
+             key6 ?? DiKey<F>(),
+             key7 ?? DiKey<G>(),
+             key8 ?? DiKey<H>(),
+           ],
+           create,
            dispose,
          ),
        );

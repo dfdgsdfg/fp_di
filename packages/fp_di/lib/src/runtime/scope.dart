@@ -72,7 +72,11 @@ final class Scope {
       onSlowMutation: relay?.report ?? onSlowMutation,
       slowMutationThreshold: slowMutationThreshold,
     );
-    final scope = _RuntimeScope(null, module ?? Module(components: const []));
+    final scope = _RuntimeScope(
+      runtime,
+      null,
+      module ?? Module(components: const []),
+    );
     final public = Scope._(runtime, scope);
     scope.public = public;
     runtime.scopes.add(public);
@@ -502,6 +506,7 @@ final class Scope {
   Scope child({Module? module}) {
     _checkActive();
     final childScope = _RuntimeScope(
+      _runtime,
       _scope,
       module ?? Module(components: const []),
     );
@@ -736,14 +741,14 @@ final class Scope {
   ComponentNode<A> _handleOf<A>(_RuntimeNode node) => createComponentNode<A>(
     dispose: () => _disposeNode(node),
     read: () {
-      if (node.state.phase != NodePhase.active) {
+      if (node._statePhase != NodePhase.active) {
         throw InactiveNodeException(node.state.missing);
       }
       return node.value as A;
     },
-    isActive: () => node.state.phase == NodePhase.active,
+    isActive: () => node._statePhase == NodePhase.active,
     whenActive: () {
-      if (node.state.phase == NodePhase.active) {
+      if (node._statePhase == NodePhase.active) {
         return Future<A>.value(node.value as A);
       }
       if (node.removed) {
@@ -835,7 +840,9 @@ final class _RuntimeHold {
 
 final class _RuntimeScope
     implements CoreScope<_RuntimeScope, _RuntimePublisher, _RuntimeNode> {
-  _RuntimeScope(this.parent, this.declared);
+  _RuntimeScope(this.runtime, this.parent, this.declared);
+
+  final _Runtime runtime;
 
   @override
   final _RuntimeScope? parent;
@@ -875,17 +882,31 @@ final class _RuntimeScope
   // methods `beginInitialize` to `markDisposed` write them, and each method
   // asks the table of `core_transition.dart` first.
 
+  static const int _flagInitialized = 1 << 0;
+  static const int _flagInitializing = 1 << 1;
+  static const int _flagChanged = 1 << 2;
+  static const int _flagDisposing = 1 << 3;
+  static const int _flagDisposed = 1 << 4;
+  static const int _flagDisposeRequested = 1 << 5;
+
+  int _flags = 0;
+
+  bool _hasFlag(int bit) => (_flags & bit) != 0;
+  void _setFlag(int bit, bool value) {
+    _flags = value ? (_flags | bit) : (_flags & ~bit);
+  }
+
   /// `initialize` completed for this scope.
-  bool _initialized = false;
+  set _initialized(bool value) => _setFlag(_flagInitialized, value);
 
   @override
-  bool get initialized => _initialized;
+  bool get initialized => _hasFlag(_flagInitialized);
 
   /// The `initialize` mutation of this scope runs.
-  bool _initializing = false;
+  set _initializing(bool value) => _setFlag(_flagInitializing, value);
 
   @override
-  bool get initializing => _initializing;
+  bool get initializing => _hasFlag(_flagInitializing);
 
   /// The nodes of this scope in declaration order, from their creation by
   /// `initialize`. A disposed node stays at its position. Empty before
@@ -904,7 +925,8 @@ final class _RuntimeScope
 
   /// Whether the value of this scope or of a descendant changed since
   /// [state] was built. Each ancestor of a changed scope is changed.
-  bool changed = false;
+  bool get changed => _hasFlag(_flagChanged);
+  set changed(bool value) => _setFlag(_flagChanged, value);
 
   /// The phase that the fields of this scope give.
   ScopePhase get currentPhase => coreScopePhase(this);
@@ -915,27 +937,31 @@ final class _RuntimeScope
   final Map<DiKeyBase, _RuntimePublisher> bindings =
       <DiKeyBase, _RuntimePublisher>{};
 
+  /// Epoch-validated lookup cache for parent-chain resolution in child scopes.
+  Map<DiKeyBase, _RuntimePublisher>? _resolveCache;
+  int _resolveCacheVersion = -1;
+
   /// The public scope of this state.
   Scope? public;
 
   /// The disposal mutation of this scope or of an ancestor runs.
-  bool _disposing = false;
+  set _disposing(bool value) => _setFlag(_flagDisposing, value);
 
   @override
-  bool get disposing => _disposing;
+  bool get disposing => _hasFlag(_flagDisposing);
 
   /// The disposal mutation released the nodes of this scope.
-  bool _disposed = false;
+  set _disposed(bool value) => _setFlag(_flagDisposed, value);
 
   @override
-  bool get disposed => _disposed;
+  bool get disposed => _hasFlag(_flagDisposed);
 
   /// `dispose` was called, and its mutation has not finished. Set at the
   /// call, before the mutation reaches the queue.
-  bool _disposeRequested = false;
+  set _disposeRequested(bool value) => _setFlag(_flagDisposeRequested, value);
 
   @override
-  bool get disposeRequested => _disposeRequested;
+  bool get disposeRequested => _hasFlag(_flagDisposeRequested);
 
   /// `initialize` creates the nodes and starts to run.
   void beginInitialize() {
@@ -1045,14 +1071,47 @@ final class _RuntimeScope
 
   /// The nearest available publisher of [key], from this scope to the root.
   /// A publisher that [excludeOwner] owns does not count.
-  _RuntimePublisher? resolve(DiKeyBase key, {_RuntimeNode? excludeOwner}) =>
-      coreResolve(
-        this,
-        key,
-        excludeOwner: excludeOwner,
-        // The defect keeps walking and returns the farthest binding.
-        farthest: RuntimeFaults.injects(RuntimeDefect.farthestBinding),
-      );
+  _RuntimePublisher? resolve(DiKeyBase key, {_RuntimeNode? excludeOwner}) {
+    if (RuntimeFaults.injects(RuntimeDefect.farthestBinding)) {
+      return coreResolve(this, key, excludeOwner: excludeOwner, farthest: true);
+    }
+    if (parent == null) {
+      final publisher = bindings[key];
+      return (publisher != null &&
+              publisher.available &&
+              (excludeOwner == null ||
+                  !identical(publisher.owner, excludeOwner)))
+          ? publisher
+          : null;
+    }
+    final version = runtime.bindingVersion;
+    if (_resolveCacheVersion != version) {
+      _resolveCache?.clear();
+      _resolveCacheVersion = version;
+    } else if (_resolveCache != null) {
+      final cached = _resolveCache![key];
+      if (cached != null &&
+          (excludeOwner == null || !identical(cached.owner, excludeOwner))) {
+        return cached;
+      }
+    }
+    for (
+      _RuntimeScope? current = this;
+      current != null;
+      current = current.parent
+    ) {
+      final publisher = current.bindings[key];
+      if (publisher != null &&
+          publisher.available &&
+          (excludeOwner == null || !identical(publisher.owner, excludeOwner))) {
+        if (excludeOwner == null) {
+          (_resolveCache ??= <DiKeyBase, _RuntimePublisher>{})[key] = publisher;
+        }
+        return publisher;
+      }
+    }
+    return null;
+  }
 
   @override
   _RuntimePublisher? bindingOf(DiKeyBase key) => bindings[key];

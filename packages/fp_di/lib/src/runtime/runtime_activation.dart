@@ -12,13 +12,40 @@ final class _RuntimeActivation implements DiContext {
   final _Runtime runtime;
   final _RuntimeNode node;
 
-  final List<_RuntimePublisher> staged = <_RuntimePublisher>[];
-  final _RuntimeJournal cleanups = _RuntimeJournal();
-  final Set<_RuntimePublisher> dependencies = <_RuntimePublisher>{};
-  final Map<DiKeyBase, _RuntimePublisher> committed =
-      <DiKeyBase, _RuntimePublisher>{};
-  final Map<DiCollectionKey<Object?>, List<DiKeyBase>> committedMembership =
-      <DiCollectionKey<Object?>, List<DiKeyBase>>{};
+  List<_RuntimePublisher>? _staged;
+  _RuntimeJournal? _cleanups;
+  Set<_RuntimePublisher>? _dependencies;
+  Map<DiKeyBase, _RuntimePublisher>? _committed;
+  Map<DiCollectionKey<Object?>, List<DiKeyBase>>? _committedMembership;
+
+  bool get hasStaged => _staged != null && _staged!.isNotEmpty;
+  List<_RuntimePublisher> get staged => _staged ?? const <_RuntimePublisher>[];
+
+  bool get hasCleanups => _cleanups != null && _cleanups!.isNotEmpty;
+  _RuntimeJournal get cleanups => _cleanups ?? _RuntimeJournal.empty;
+
+  bool get hasDependencies =>
+      _dependencies != null && _dependencies!.isNotEmpty;
+  Set<_RuntimePublisher> get dependencies =>
+      _dependencies ?? const <_RuntimePublisher>{};
+
+  void recordDependencyPublisher(_RuntimePublisher publisher) {
+    (_dependencies ??= <_RuntimePublisher>{}).add(publisher);
+  }
+
+  bool get hasCommitted => _committed != null && _committed!.isNotEmpty;
+  Map<DiKeyBase, _RuntimePublisher> get committed =>
+      _committed ?? const <DiKeyBase, _RuntimePublisher>{};
+
+  void recordCommitted(DiKeyBase key, _RuntimePublisher publisher) {
+    (_committed ??= <DiKeyBase, _RuntimePublisher>{})[key] = publisher;
+  }
+
+  bool get hasCommittedMembership =>
+      _committedMembership != null && _committedMembership!.isNotEmpty;
+  Map<DiCollectionKey<Object?>, List<DiKeyBase>> get committedMembership =>
+      _committedMembership ??
+      const <DiCollectionKey<Object?>, List<DiKeyBase>>{};
 
   /// Releases that failed after their activation was gone, which the
   /// cleanup list never saw and so cannot report on its own.
@@ -46,13 +73,15 @@ final class _RuntimeActivation implements DiContext {
   /// The node then waits for every such withdrawal to finish.
   void cancelForWithdrawal([Iterable<_RuntimeNode>? roots]) {
     token.cancel(CancelReason.withdrawal);
-    node.awaiting.addAll(
-      roots ??
-          [
-            for (final pending in runtime.pendingWithdrawals)
-              if (pending.reach.any(_reads)) pending.root,
-          ],
-    );
+    final pendingRoots =
+        roots ??
+        [
+          for (final pending in runtime.pendingWithdrawals)
+            if (pending.reach.any(_reads)) pending.root,
+        ];
+    for (final root in pendingRoots) {
+      runtime.recordAwaiting(node, root);
+    }
   }
 
   bool _reads(_RuntimeNode owner) =>
@@ -61,6 +90,7 @@ final class _RuntimeActivation implements DiContext {
   /// A read of a publisher whose withdrawal is pending cancels this
   /// activation, so it never commits against a departing value.
   void _readOf(_RuntimePublisher publisher) {
+    if (runtime.pendingWithdrawals.isEmpty) return;
     final roots = runtime.withdrawalsOf(publisher).toList();
     if (roots.isNotEmpty) cancelForWithdrawal(roots);
   }
@@ -103,10 +133,13 @@ final class _RuntimeActivation implements DiContext {
     _ensureActivating('publish');
     if (key.isUnreachable) throw UnreachableKeyError(key);
     if (node.scope.bindings.containsKey(key) ||
-        staged.any((publisher) => publisher.key == key)) {
+        (_staged != null &&
+            _staged!.any((publisher) => publisher.key == key))) {
       throw DuplicateKeyError(key);
     }
-    staged.add(_RuntimePublisher(key, value, node.scope, node));
+    (_staged ??= <_RuntimePublisher>[]).add(
+      _RuntimePublisher(key, value, node.scope, node),
+    );
     return value;
   }
 
@@ -118,7 +151,9 @@ final class _RuntimeActivation implements DiContext {
       'its shape',
     );
     final keys = node.contributionKeysOf(key);
-    committedMembership[key] = keys;
+    (_committedMembership ??=
+            <DiCollectionKey<Object?>, List<DiKeyBase>>{})[key] =
+        keys;
     final result = <T>{};
     for (final contribution in keys) {
       final value = _readContribution(contribution, key, strict: strict);
@@ -135,7 +170,9 @@ final class _RuntimeActivation implements DiContext {
       'its shape',
     );
     final keys = node.contributionKeysOf(key);
-    committedMembership[key] = keys;
+    (_committedMembership ??=
+            <DiCollectionKey<Object?>, List<DiKeyBase>>{})[key] =
+        keys;
     final result = <String, T>{};
     for (final contribution in keys) {
       final value = _readContribution(contribution, key, strict: strict);
@@ -178,38 +215,56 @@ final class _RuntimeActivation implements DiContext {
     _ensureActivating('contribute');
     final key = node.contributionKey;
     if (key == null) throw OutsideActivationError('contribute');
-    staged.add(_RuntimePublisher(key, value, node.scope, node));
+    (_staged ??= <_RuntimePublisher>[]).add(
+      _RuntimePublisher(key, value, node.scope, node),
+    );
   }
 
   @override
-  Future<A> acquire<A>(
+  FutureOr<A> acquire<A>(
     FutureOr<A> Function() create, {
     FutureOr<void> Function(A value)? dispose,
-  }) async {
+  }) {
     _ensureActivating('acquire');
-    final lease = await createLease(create, dispose);
+    final leaseOrFuture = createLease(create, dispose);
+    if (leaseOrFuture is Future<Lease<A>>) {
+      return _finishAcquireAsync<A>(leaseOrFuture);
+    }
+    return _finishAcquireSync<A>(leaseOrFuture);
+  }
+
+  Future<A> _finishAcquireAsync<A>(Future<Lease<A>> pending) async {
+    final lease = await pending;
+    return _finishAcquireSync<A>(lease);
+  }
+
+  FutureOr<A> _finishAcquireSync<A>(Lease<A> lease) {
     // Every step runs in order, so no public use closes the activation while
     // an acquisition is in flight. The fault closes it and removes the guard.
     if (RuntimeFaults.breaks(RuntimeSelfCheckFault.closedActivation)) {
       tearingDown = true;
     } else if (!_activating) {
-      // The activation is gone; the lease would otherwise leak.
-      try {
-        await lease.dispose();
-      } on Object catch (error, stackTrace) {
-        rollback = rollback.then(
-          CoreDie(DisposeFailure('acquire', error, stackTrace)),
-        );
-      }
-      throw OutsideActivationError('acquire');
+      return _abortClosedAcquire<A>(lease);
     }
     assert(
       RuntimeFaults.selfChecksMuted || _activating,
       'SelfCheck ClosedActivation: an acquisition of ${node.label} joins the '
       'journal of a closed activation',
     );
-    cleanups.record(lease.dispose);
+    (_cleanups ??= _RuntimeJournal()).record(lease.dispose);
     return lease.value;
+  }
+
+  Future<A> _abortClosedAcquire<A>(Lease<A> lease) async {
+    // The activation is gone; the lease would otherwise leak.
+    try {
+      await lease.dispose();
+    } on Object catch (error, stackTrace) {
+      rollback = rollback.then(
+        CoreDie(DisposeFailure('acquire', error, stackTrace)),
+      );
+    }
+    throw OutsideActivationError('acquire');
   }
 
   /// Whether this activation is the open episode of its node. An activation

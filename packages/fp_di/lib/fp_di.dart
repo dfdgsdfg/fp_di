@@ -36,8 +36,11 @@ export 'src/model/dependency.dart'
         ReadSetStep,
         ReadMapStep,
         ReadAllStep,
+        ReadAllMapStep,
         MapStep,
         ZipStep,
+        ZipMap2Step,
+        ZipAllStep,
         LazyStep;
 export 'src/model/error.dart';
 export 'src/model/exception.dart';

@@ -1,11 +1,11 @@
 // Pins the run of a `Dependency` step by step: the calls on the context, their
 // order, and the number of microtasks that the run schedules before each call.
 //
-// A `Dependency` is a program of steps, and one runner interprets it. A step
-// that gains or loses an `await` moves a call to another microtask turn, and
-// a zone that stops running microtasks then sees another history. The trace
-// below was recorded from the closure form of `Dependency` and must not
-// change when the program form changes.
+// A `Dependency` is a program of steps, and the `FutureOr` runner runs
+// synchronous steps inline without scheduling extra microtasks, upgrading to
+// async only when a step returns a `Future`. A zone that counts microtasks
+// observes synchronous steps at tick `@0` and async suspensions incrementing by
+// one turn.
 import 'dart:async';
 import 'dart:io';
 
@@ -16,7 +16,7 @@ import 'package:fp_di/src/runtime/model/context.dart';
 import 'package:fp_di/src/runtime/model/dependency_runner.dart'
     show runDependency;
 import 'package:fp_di/src/runtime/model/lease.dart'
-    show DisposeFunction, createLease;
+    show DisposeFunction, Lease, createLease;
 import 'package:test/test.dart';
 
 const _setKey = DiSetKey<int>(name: 'set');
@@ -95,15 +95,22 @@ final class _TraceContext implements DiContext {
   }
 
   @override
-  Future<A> acquire<A>(
+  FutureOr<A> acquire<A>(
     FutureOr<A> Function() create, {
     FutureOr<void> Function(A value)? dispose,
-  }) async {
+  }) {
     _log('acquire<$A>');
-    final lease = await createLease(create, dispose);
+    final leaseOrFuture = createLease(create, dispose);
+    if (leaseOrFuture is Future<Lease<A>>) {
+      return leaseOrFuture.then((lease) {
+        _log('acquired<$A>');
+        releases.add(lease.dispose);
+        return lease.value;
+      });
+    }
     _log('acquired<$A>');
-    releases.add(lease.dispose);
-    return lease.value;
+    releases.add(leaseOrFuture.dispose);
+    return leaseOrFuture.value;
   }
 }
 
@@ -613,7 +620,7 @@ end@1
 # create dispose
 checkpoint@0
 acquire<int>@0
-acquired<int>@1
+acquired<int>@0
 value int:7@1
 dispose 7
 released@2
@@ -628,8 +635,8 @@ released@2
 end@2
 # create throws
 checkpoint@0
-error _Boom@1
-end@1
+error _Boom@0
+end@0
 # cancellation
 value CancellationSource:Instance of 'CancellationSource'@1
 end@1
@@ -639,8 +646,8 @@ value int:1@1
 end@1
 # require unbound
 require DiKey<int>(unbound)@0
-error UnavailableKeyException@1
-end@1
+error UnavailableKeyException@0
+end@0
 # maybe
 maybeGet DiKey<int>(a)@0
 value int:1@1
@@ -689,142 +696,135 @@ value (int, int, int, int, int, int, int, int):(0, 1, 2, 3, 4, 5, 6, 7)@1
 end@1
 # map
 require DiKey<int>(a)@0
-checkpoint@1
+checkpoint@0
 map 1
 value int:2@1
 end@1
 # map async
 require DiKey<int>(a)@0
-checkpoint@1
+checkpoint@0
 map 1
-value int:2@2
-end@2
+value int:2@1
+end@1
 # map dispose
 require DiKey<int>(a)@0
-checkpoint@1
-acquire<Object?>@1
+checkpoint@0
+acquire<Object?>@0
 map 1
-acquired<Object?>@2
-value int:2@2
+acquired<Object?>@0
+value int:2@1
 dispose 2
-released@3
-end@3
+released@2
+end@2
 # map dispose async
 require DiKey<int>(a)@0
-checkpoint@1
-acquire<Object?>@1
+checkpoint@0
+acquire<Object?>@0
 map 1
-acquired<Object?>@2
-value int:2@2
+acquired<Object?>@1
+value int:2@1
 dispose 2
-released@3
-end@3
+released@2
+end@2
 # map throws
 require DiKey<int>(a)@0
-checkpoint@1
-error _Boom@1
-end@1
+checkpoint@0
+error _Boom@0
+end@0
 # map chain
 require DiKey<int>(a)@0
+checkpoint@0
+checkpoint@0
+acquire<int>@0
+acquired<int>@0
+checkpoint@0
 checkpoint@1
-checkpoint@1
-acquire<int>@1
-acquired<int>@2
-checkpoint@2
-checkpoint@3
-acquire<Object?>@3
-acquired<Object?>@4
-value String:3@4
+acquire<Object?>@1
+acquired<Object?>@1
+value String:3@2
 dispose 3
-released@5
+released@3
 dispose 4
-released@6
-end@6
+released@4
+end@4
 # map chain canceled
 require DiKey<int>(a)@0
-checkpoint@1
-error ActivationCanceledException@1
-end@1
+checkpoint@0
+error ActivationCanceledException@0
+end@0
 # zip2
 require DiKey<int>(a)@0
-checkpoint@1
-require DiKey<String>(b)@1
-value (int, String):(1, two)@2
-end@2
+checkpoint@0
+require DiKey<String>(b)@0
+value (int, String):(1, two)@1
+end@1
 # zip2 canceled
 require DiKey<int>(a)@0
-checkpoint@1
-error ActivationCanceledException@1
-end@1
+checkpoint@0
+error ActivationCanceledException@0
+end@0
 # zip3 mapN
 require DiKey<int>(a)@0
-checkpoint@1
-checkpoint@1
-acquire<String>@1
-acquired<String>@2
-checkpoint@2
-maybeGet DiKey<double>(c)@2
-checkpoint@3
-checkpoint@3
-acquire<Object?>@3
-acquired<Object?>@4
-value String:1x3.0@4
+checkpoint@0
+checkpoint@0
+acquire<String>@0
+acquired<String>@0
+checkpoint@0
+maybeGet DiKey<double>(c)@0
+checkpoint@0
+acquire<Object?>@0
+acquired<Object?>@0
+value String:1x3.0@1
 dispose 1x3.0
-released@5
+released@2
 dispose x
-released@6
-end@6
+released@3
+end@3
 # zip8 mapN
 require DiKey<int>(n0)@0
-checkpoint@1
-require DiKey<int>(n1)@1
-checkpoint@2
-require DiKey<int>(n2)@2
-checkpoint@3
-checkpoint@3
-require DiKey<int>(n3)@3
-checkpoint@4
-checkpoint@4
-require DiKey<int>(n4)@4
-checkpoint@5
-checkpoint@5
-require DiKey<int>(n5)@5
-checkpoint@6
-checkpoint@6
-require DiKey<int>(n6)@6
-checkpoint@7
-checkpoint@7
-require DiKey<int>(n7)@7
-checkpoint@8
-checkpoint@8
-value int:28@8
-end@8
+checkpoint@0
+require DiKey<int>(n1)@0
+checkpoint@0
+require DiKey<int>(n2)@0
+checkpoint@0
+require DiKey<int>(n3)@0
+checkpoint@0
+require DiKey<int>(n4)@0
+checkpoint@0
+require DiKey<int>(n5)@0
+checkpoint@0
+require DiKey<int>(n6)@0
+checkpoint@0
+require DiKey<int>(n7)@0
+checkpoint@0
+value int:28@1
+end@1
 # zip of collections
 readSet DiSetKey<int>(set) strict=true@0
-checkpoint@1
-readMap DiMapKey<int>(map) strict=false@1
-value (_Set<int>, _Map<String, int>):({}, {})@2
-end@2
+checkpoint@0
+readMap DiMapKey<int>(map) strict=false@0
+value (_Set<int>, _Map<String, int>):({}, {})@1
+end@1
 # Dependency1
 require DiKey<int>(a)@0
-checkpoint@1
+checkpoint@0
 value String:1@1
 end@1
 # Dependency2 dispose
 require DiKey<int>(a)@0
 require DiKey<String>(b)@0
-checkpoint@1
-acquire<String>@1
-acquired<String>@2
-value String:1two@2
+checkpoint@0
+acquire<String>@0
+acquired<String>@1
+value String:1two@1
 dispose 1two
-released@3
-end@3
+released@2
+end@2
 # Dependency3
 require DiKey<int>(a)@0
 require DiKey<String>(b)@0
 require DiKey<double>(c)@0
-checkpoint@1
+checkpoint@0
 value String:1two3.0@1
 end@1
 # Dependency8
@@ -836,13 +836,13 @@ require DiKey<int>(n4)@0
 require DiKey<int>(n5)@0
 require DiKey<int>(n6)@0
 require DiKey<int>(n7)@0
-checkpoint@1
+checkpoint@0
 value int:7@1
 end@1
 # lazy not forced
 require DiKey<int>(a)@0
 acquire<Lazy<int>>@0
-acquired<Lazy<int>>@1
+acquired<Lazy<int>>@0
 value Lazy<int>:Lazy@1
 released@2
 end@2
@@ -852,26 +852,26 @@ maybeGet DiKey<String>(b)@0
 readSet DiSetKey<int>(set) strict=true@0
 readMap DiMapKey<int>(map) strict=false@0
 acquire<Lazy<int>>@0
-acquired<Lazy<int>>@1
+acquired<Lazy<int>>@0
 value Lazy<int>:Lazy@1
 force 2
 force again 2
 dispose 2
-released@9
-end@9
+released@5
+end@5
 # lazy forced throws
 require DiKey<int>(a)@0
 acquire<Lazy<int>>@0
-acquired<Lazy<int>>@1
+acquired<Lazy<int>>@0
 value Lazy<int>:Lazy@1
 force error ActivationException
 rollback failures 1
-released@5
-end@5
+released@3
+end@3
 # lazy of lazy
 require DiKey<int>(a)@0
 acquire<Lazy<Lazy<int>>>@0
-acquired<Lazy<Lazy<int>>>@1
+acquired<Lazy<Lazy<int>>>@0
 value Lazy<Lazy<int>>:Lazy@1
 inner 1
 released@6
@@ -879,9 +879,9 @@ end@6
 # lazy with cancellation
 require DiKey<int>(a)@0
 acquire<Lazy<int>>@0
-acquired<Lazy<int>>@1
+acquired<Lazy<int>>@0
 value Lazy<int>:Lazy@1
 force 1
-released@5
-end@5
+released@4
+end@4
 ''';

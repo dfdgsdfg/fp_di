@@ -20,14 +20,22 @@ final class Lease<A> {
 
 /// Runs [create] and pairs its value with [dispose]. Only the runtime calls
 /// it. Without [dispose], the lease disposes nothing.
-Future<Lease<A>> createLease<A>(
+FutureOr<Lease<A>> createLease<A>(
   FutureOr<A> Function() create,
   FutureOr<void> Function(A value)? dispose,
-) async {
-  final value = await create();
+) {
+  final result = create();
+  if (result is Future<A>) {
+    return result.then(
+      (value) => Lease<A>(
+        value: value,
+        dispose: dispose == null ? _releaseNothing : () => dispose(value),
+      ),
+    );
+  }
   return Lease<A>(
-    value: value,
-    dispose: dispose == null ? _releaseNothing : () => dispose(value),
+    value: result,
+    dispose: dispose == null ? _releaseNothing : () => dispose(result),
   );
 }
 

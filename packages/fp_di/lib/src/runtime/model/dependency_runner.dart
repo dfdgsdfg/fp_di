@@ -10,49 +10,98 @@ import 'context.dart';
 import 'lease.dart';
 
 /// Runs [component] in an activation. Only the runtime calls it.
-Future<A> runComponent<A>(Component<A> component, DiContext context) async {
-  final value = await runDependency(dependencyOf(component), context);
+FutureOr<A> runComponent<A>(Component<A> component, DiContext context) {
+  final result = runDependency(dependencyOf(component), context);
+  if (result is Future<A>) {
+    return result.then((value) {
+      final key = component.key;
+      if (key != null) context.publish<A>(value, key: key);
+      if (component.contributesTo != null) context.contribute(value);
+      return value;
+    });
+  }
   final key = component.key;
-  if (key != null) context.publish<A>(value, key: key);
-  if (component.contributesTo != null) context.contribute(value);
-  return value;
+  if (key != null) context.publish<A>(result, key: key);
+  if (component.contributesTo != null) context.contribute(result);
+  return result;
 }
 
 /// Runs [dependency] in an activation. Only the runtime calls it.
-Future<A> runDependency<A>(Dependency<A> dependency, DiContext context) =>
+FutureOr<A> runDependency<A>(Dependency<A> dependency, DiContext context) =>
     _run<A>(dependencyStepOf(dependency), context);
 
-/// The runner interpreter: runs [step] in an activation.
-///
-/// Each step is one `async` frame, and each child is one `await`, as the
-/// closures of the former form were. A change of a suspension, a
-/// `checkpoint`, or an `acquire` here moves a call to another microtask turn;
-/// `dependency_program_test.dart` pins the history.
-Future<A> _run<A>(DependencyStep<A> step, DiContext context) async {
+/// The runner interpreter: runs [step] in an activation cleanly via `FutureOr`
+/// so synchronous steps run inline without extra `async` frames, upgrading
+/// to async only when a step returns a `Future`.
+/// `dependency_program_test.dart` pins the call order and microtask history.
+FutureOr<A> _run<A>(DependencyStep<A> step, DiContext context) {
   switch (step) {
     case final MapStep<Object?, Object?> n:
-      final value = await _run<Object?>(n.source, context);
+      final source = _run<Object?>(n.source, context);
+      if (source is Future<Object?>) {
+        return _finishMapAsync<A>(n, source, context);
+      }
       context.checkpoint();
       return (n.hasDispose
-              ? n.acquireWith(context.acquire, value)
-              : n.apply(value))
+              ? n.acquireWith(context.acquire, source)
+              : n.apply(source))
           as FutureOr<A>;
     case final ZipStep<Object?, Object?> n:
-      final a = await _run<Object?>(n.left, context);
+      final left = _run<Object?>(n.left, context);
+      if (left is Future<Object?>) {
+        return _finishZipLeftAsync<A>(n, left, context);
+      }
       context.checkpoint();
-      final b = await _run<Object?>(n.right, context);
-      return (a, b) as A;
+      final right = _run<Object?>(n.right, context);
+      if (right is Future<Object?>) {
+        return _finishZipRightAsync<A>(left, right);
+      }
+      return (left, right) as A;
+    case final ZipMap2Step<Object?, Object?, Object?> n:
+      final left = _run<Object?>(n.left, context);
+      if (left is Future<Object?>) {
+        return _finishZipMap2LeftAsync<A>(n, left, context);
+      }
+      context.checkpoint();
+      final right = _run<Object?>(n.right, context);
+      if (right is Future<Object?>) {
+        return _finishZipMap2RightAsync<A>(n, left, right, context);
+      }
+      context.checkpoint();
+      return (n.hasDispose
+              ? n.acquireWith(context.acquire, left, right)
+              : n.apply(left, right))
+          as FutureOr<A>;
+    case final ZipAllStep<Object?> n:
+      final steps = n.steps;
+      final values = List<Object?>.filled(steps.length, null);
+      for (var i = 0; i < steps.length; i++) {
+        if (i > 0) context.checkpoint();
+        final res = _run<Object?>(steps[i], context);
+        if (res is Future<Object?>) {
+          return _finishZipAllAsync<A>(n, values, i, res, context);
+        }
+        values[i] = res;
+      }
+      if (n.isFused) {
+        context.checkpoint();
+        return (n.hasDispose
+                ? n.acquireWith(context.acquire, values)
+                : n.build(values))
+            as FutureOr<A>;
+      }
+      return n.build(values) as FutureOr<A>;
     case ReadStep<A>():
       return context.require<A>(key: step.key);
     case CreateStep<A>():
       context.checkpoint();
       return step.hasDispose
           ? step.acquireWith(context.acquire)
-          : await step.create();
+          : step.create();
     case ReadAllStep<A>():
-      return step.build(<Object?>[
-        for (final key in step.keys) context.require<Object?>(key: key),
-      ]);
+      return step.build(context.require);
+    case ReadAllMapStep<A>():
+      return step.runWith(context.require, context.checkpoint, context.acquire);
     case final MaybeStep<Object?> n:
       return n.readWith(context.maybeGet) as A;
     case final ReadSetStep<Object?> n:
@@ -65,13 +114,97 @@ Future<A> _run<A>(DependencyStep<A> step, DiContext context) async {
       return n.startWith(
             <T>(DependencyStep<T> source) => _startLazy<T>(source, context),
           )
-          as Future<A>;
+          as FutureOr<A>;
   }
+}
+
+Future<A> _finishMapAsync<A>(
+  MapStep<Object?, Object?> step,
+  Future<Object?> pending,
+  DiContext context,
+) async {
+  final value = await pending;
+  context.checkpoint();
+  return (step.hasDispose
+          ? await step.acquireWith(context.acquire, value)
+          : await step.apply(value))
+      as A;
+}
+
+Future<A> _finishZipLeftAsync<A>(
+  ZipStep<Object?, Object?> step,
+  Future<Object?> pendingLeft,
+  DiContext context,
+) async {
+  final left = await pendingLeft;
+  context.checkpoint();
+  final right = await _run<Object?>(step.right, context);
+  return (left, right) as A;
+}
+
+Future<A> _finishZipRightAsync<A>(
+  Object? left,
+  Future<Object?> pendingRight,
+) async {
+  final right = await pendingRight;
+  return (left, right) as A;
+}
+
+Future<A> _finishZipMap2LeftAsync<A>(
+  ZipMap2Step<Object?, Object?, Object?> step,
+  Future<Object?> pendingLeft,
+  DiContext context,
+) async {
+  final left = await pendingLeft;
+  context.checkpoint();
+  final right = await _run<Object?>(step.right, context);
+  context.checkpoint();
+  return (step.hasDispose
+          ? await step.acquireWith(context.acquire, left, right)
+          : await step.apply(left, right))
+      as A;
+}
+
+Future<A> _finishZipMap2RightAsync<A>(
+  ZipMap2Step<Object?, Object?, Object?> step,
+  Object? left,
+  Future<Object?> pendingRight,
+  DiContext context,
+) async {
+  final right = await pendingRight;
+  context.checkpoint();
+  return (step.hasDispose
+          ? await step.acquireWith(context.acquire, left, right)
+          : await step.apply(left, right))
+      as A;
+}
+
+Future<A> _finishZipAllAsync<A>(
+  ZipAllStep<Object?> step,
+  List<Object?> values,
+  int index,
+  Future<Object?> pending,
+  DiContext context,
+) async {
+  values[index] = await pending;
+  final steps = step.steps;
+  for (var i = index + 1; i < steps.length; i++) {
+    context.checkpoint();
+    values[i] = await _run<Object?>(steps[i], context);
+  }
+  if (step.isFused) {
+    context.checkpoint();
+    return (step.hasDispose
+            ? await step.acquireWith(context.acquire, values)
+            : await step.build(values))
+        as A;
+  }
+  return await step.build(values) as A;
 }
 
 /// Reads the keys of [source] at activation and acquires a [LazyHolder] that
 /// runs [source] on the first `Lazy.force`.
-Future<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
+FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
   final values = <DiKeyBase, Object?>{
     for (final key in source.requires)
       key: context.require<Object?>(key: key as DiKey<Object?>),
@@ -91,7 +224,8 @@ Future<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
       () => context.ownerDisposalRequested,
     );
     try {
-      final value = await _run<A>(source, snapshot);
+      final result = _run<A>(source, snapshot);
+      final value = result is Future<A> ? await result : result;
       return Lease<A>(value: value, dispose: snapshot.releaseAll);
     } on Object catch (error, stackTrace) {
       snapshot.cancellation.cancel(CancelReason.failure);
@@ -169,13 +303,19 @@ final class _SnapshotContext implements DiContext {
       throw StateError('A Dependency never publishes.');
 
   @override
-  Future<B> acquire<B>(
+  FutureOr<B> acquire<B>(
     FutureOr<B> Function() create, {
     FutureOr<void> Function(B value)? dispose,
-  }) async {
-    final lease = await createLease(create, dispose);
-    _releases.add(lease.dispose);
-    return lease.value;
+  }) {
+    final leaseOrFuture = createLease(create, dispose);
+    if (leaseOrFuture is Future<Lease<B>>) {
+      return leaseOrFuture.then((lease) {
+        _releases.add(lease.dispose);
+        return lease.value;
+      });
+    }
+    _releases.add(leaseOrFuture.dispose);
+    return leaseOrFuture.value;
   }
 
   Future<void> releaseAll() async {

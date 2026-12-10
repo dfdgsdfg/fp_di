@@ -61,6 +61,16 @@ final class _Runtime {
   }) {
     final id = _nextNode++;
     final contributionKey = scope.contributionKeys[declarationIndex];
+    final requires = component.requires;
+    final optional = component.optional;
+    final declaredPlainReads = optional.isEmpty
+        ? requires
+        : requires.isEmpty
+        ? optional
+        : <DiKeyBase>{...requires, ...optional};
+    final declaredPublishes = component.key == null && contributionKey == null
+        ? const <DiKeyBase>{}
+        : <DiKeyBase>{?component.key, ?contributionKey};
     final node = _RuntimeNode(
       id: id,
       scope: scope,
@@ -68,31 +78,38 @@ final class _Runtime {
           component.debugLabel ??
           (component.key == null ? '${component.label}#$id' : component.label),
       run: (context) => runComponent(component, context),
-      declaredRequires: Set<DiKeyBase>.of(component.requires),
-      declaredPlainReads: <DiKeyBase>{
-        ...component.requires,
-        ...component.optional,
-      },
-      declaredPublishes: <DiKeyBase>{?component.key, ?contributionKey},
+      declaredRequires: requires,
+      declaredPlainReads: declaredPlainReads,
+      declaredPublishes: declaredPublishes,
       declarationIndex: declarationIndex,
       publicKey: component.key,
-      collectionKeys: Set<DiCollectionKey<Object?>>.of(
-        component.collectionKeys,
-      ),
-      optionalCollectionKeys: Set<DiCollectionKey<Object?>>.of(
-        component.optionalCollectionKeys,
-      ),
+      collectionKeys: component.collectionKeys,
+      optionalCollectionKeys: component.optionalCollectionKeys,
       contributionKey: contributionKey,
     );
     nodes.add(node);
-    for (final key in node.declaredRequires) {
+    for (final key in requires) {
       (_requirers[key] ??= <_RuntimeNode>{}).add(node);
+    }
+    if (optional.isNotEmpty) {
+      for (final key in optional) {
+        if (!requires.contains(key)) {
+          (_optionalReaders[key] ??= <_RuntimeNode>{}).add(node);
+        }
+      }
     }
     for (final key in node.collectionKeys) {
       (_collectionReaders[key] ??= <_RuntimeNode>{}).add(node);
     }
+    for (final key in node.optionalCollectionKeys) {
+      (_optionalCollectionReaders[key] ??= <_RuntimeNode>{}).add(node);
+    }
+    _dirtyDormant.add(node);
+    if (node.contributesTo case final collection?) {
+      _markCollectionReaders(collection);
+    }
     _track(node);
-    node.state = _stateOf(node, tracked: true);
+    _syncNodeState(node, initial: true);
     return node;
   }
 
@@ -128,14 +145,31 @@ final class _Runtime {
       ..removed = true
       ..activationException = null;
     nodes.remove(node);
-    for (final key in node.declaredRequires) {
+    _dirtyActive.remove(node);
+    _dirtyDormant.remove(node);
+    for (final root in node.awaiting) {
+      _unindex(_awaitingByRoot, root, node);
+    }
+    final requires = node.declaredRequires;
+    for (final key in requires) {
       _unindex(_requirers, key, node);
+    }
+    if (!identical(node.declaredPlainReads, requires)) {
+      for (final key in node.declaredPlainReads) {
+        if (!requires.contains(key)) _unindex(_optionalReaders, key, node);
+      }
     }
     for (final key in node.collectionKeys) {
       _unindex(_collectionReaders, key, node);
     }
+    for (final key in node.optionalCollectionKeys) {
+      _unindex(_optionalCollectionReaders, key, node);
+    }
     // A removed contributor leaves its collection.
-    if (node.contributesTo != null) _membershipVersion++;
+    if (node.contributesTo case final collection?) {
+      _membershipVersion++;
+      _markCollectionReaders(collection);
+    }
     final waiters = node.activationWaiters?.values.toList();
     if (waiters == null) return;
     node.activationWaiters = null;
@@ -148,23 +182,100 @@ final class _Runtime {
   NodePhase phaseOf(_RuntimeNode node) => coreNodePhase(node);
 
   // ---- The state of the runtime (specs/di/lifecycle, "State of the
-  // runtime"). A node holds its `NodeState`, which `refresh` replaces at a
-  // transition. A scope holds its phase, and `stateOf` builds its
-  // `ScopeState` at a read, for the scopes that a transition changed.
+  // runtime"). A node holds cached observable fields updated on transitions
+  // and materializes its `NodeState` lazily when read. A scope holds its
+  // phase, and `stateOf` builds its `ScopeState` at a read, for the scopes
+  // that a transition changed.
+
+  /// Epoch incremented on every binding publication, withdrawal, or removal
+  /// across the runtime, used to validate child-scope resolve caches in O(1).
+  int bindingVersion = 0;
 
   /// The nodes that require each key. A commit or a withdrawal of a key can
   /// change the `missing` keys of these nodes, and of no other node.
   final Map<DiKeyBase, Set<_RuntimeNode>> _requirers =
       <DiKeyBase, Set<_RuntimeNode>>{};
 
+  /// The nodes with an optional plain read of each key (excluding required).
+  final Map<DiKeyBase, Set<_RuntimeNode>> _optionalReaders =
+      <DiKeyBase, Set<_RuntimeNode>>{};
+
   /// The nodes with a strict read of each collection key.
   final Map<DiCollectionKey<Object?>, Set<_RuntimeNode>> _collectionReaders =
       <DiCollectionKey<Object?>, Set<_RuntimeNode>>{};
+
+  /// The nodes with an optional read of each collection key.
+  final Map<DiCollectionKey<Object?>, Set<_RuntimeNode>>
+  _optionalCollectionReaders = <DiCollectionKey<Object?>, Set<_RuntimeNode>>{};
 
   /// The nodes that wait for each contribution key: the values of
   /// `_RuntimeNode.witnesses`, by key.
   final Map<DiKeyBase, Set<_RuntimeNode>> _waiters =
       <DiKeyBase, Set<_RuntimeNode>>{};
+
+  /// Reverse map from pending withdrawal root to waiting dormant nodes.
+  final Map<_RuntimeNode, Set<_RuntimeNode>> _awaitingByRoot =
+      <_RuntimeNode, Set<_RuntimeNode>>{};
+
+  /// Dirty active nodes whose targets may have changed since last reconcile.
+  final Set<_RuntimeNode> _dirtyActive = <_RuntimeNode>{};
+
+  /// Dirty dormant nodes whose eligibility may have changed since last pass.
+  final Set<_RuntimeNode> _dirtyDormant = <_RuntimeNode>{};
+
+  void _markDirty(_RuntimeNode node) {
+    if (node.removed) return;
+    if (node.active) {
+      _dirtyActive.add(node);
+    } else {
+      _dirtyDormant.add(node);
+    }
+  }
+
+  void _markKeyReaders(DiKeyBase key, {bool activeOnly = false}) {
+    final required = _requirers[key];
+    if (required != null) {
+      for (final reader in required) {
+        if (reader.removed) continue;
+        if (reader.active) {
+          _dirtyActive.add(reader);
+        } else if (!activeOnly) {
+          _dirtyDormant.add(reader);
+        }
+      }
+    }
+    final optional = _optionalReaders[key];
+    if (optional != null) {
+      for (final reader in optional) {
+        if (reader.removed || !reader.active) continue;
+        _dirtyActive.add(reader);
+      }
+    }
+  }
+
+  void _markCollectionReaders(
+    DiCollectionKey<Object?> collection, {
+    bool activeOnly = false,
+  }) {
+    final strict = _collectionReaders[collection];
+    if (strict != null) {
+      for (final reader in strict) {
+        if (reader.removed) continue;
+        if (reader.active) {
+          _dirtyActive.add(reader);
+        } else if (!activeOnly) {
+          _dirtyDormant.add(reader);
+        }
+      }
+    }
+    final optional = _optionalCollectionReaders[collection];
+    if (optional != null) {
+      for (final reader in optional) {
+        if (reader.removed || !reader.active) continue;
+        _dirtyActive.add(reader);
+      }
+    }
+  }
 
   /// Removes [node] from the entry of [key] in [index], and the entry when
   /// it holds no other node. A set contribution has an internal key of its
@@ -201,7 +312,7 @@ final class _Runtime {
     if (!node.removed && (!node.active || node.deactivating)) {
       final current = node.membershipVersion == _membershipVersion;
       if (!current) {
-        node.membership.clear();
+        node.clearMembership();
         node.membershipVersion = _membershipVersion;
       }
       next = <DiCollectionKey<Object?>, ({DiKeyBase key, int index})>{};
@@ -237,20 +348,65 @@ final class _Runtime {
     node.witnesses = next;
   }
 
-  /// The `NodeState` of [node], computed from the fields of the node. See
-  /// [coreNodeState] for [tracked].
-  NodeState _stateOf(_RuntimeNode node, {bool tracked = false}) =>
-      coreNodeState(node, tracked: tracked);
+  static bool _sameMissingKeys(List<DiKeyBase> a, List<DiKeyBase> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
-  /// Replaces the `NodeState` of [node] when its fields give another value.
+  /// Synchronizes the cached observable state fields of [node] without
+  /// materializing a [NodeState]. Returns whether any observable field changed.
+  bool _syncNodeState(_RuntimeNode node, {required bool initial}) {
+    final NodePhase nextPhase;
+    var nextMissing = const <DiKeyBase>[];
+    if (node.removed) {
+      nextPhase = NodePhase.disposed;
+    } else if (node.active && !node.deactivating) {
+      nextPhase = NodePhase.active;
+    } else {
+      List<DiKeyBase>? missing;
+      for (final key in node.declaredRequires) {
+        if (node.resolve(key) == null) (missing ??= <DiKeyBase>[]).add(key);
+      }
+      if (node.witnesses.isNotEmpty) {
+        for (final key in node.collectionKeys) {
+          if (node.witnesses.containsKey(key)) {
+            (missing ??= <DiKeyBase>[]).add(key);
+          }
+        }
+      }
+      if (missing != null) nextMissing = missing;
+      nextPhase = coreIdlePhase(node, waits: missing != null);
+    }
+    final nextEx = nextPhase == NodePhase.activationFailed
+        ? node.activationException
+        : null;
+    final nextCommits = node.commits;
+    if (!initial &&
+        nextPhase == node._statePhase &&
+        nextCommits == node._stateCommits &&
+        identical(nextEx, node._stateException) &&
+        _sameMissingKeys(nextMissing, node._stateMissing)) {
+      return false;
+    }
+    node
+      .._statePhase = nextPhase
+      .._stateCommits = nextCommits
+      .._stateException = nextEx
+      .._stateMissing = nextMissing
+      .._state = null;
+    if (!initial) markChanged(node.scope);
+    return true;
+  }
+
+  /// Replaces the cached state fields of [node] when they give another value.
   /// Returns whether it did.
   bool refresh(_RuntimeNode node) {
     _track(node);
-    final next = _stateOf(node, tracked: true);
-    if (next == node.state) return false;
-    node.state = next;
-    markChanged(node.scope);
-    return true;
+    return _syncNodeState(node, initial: false);
   }
 
   /// Records that the value of [scope] changed, so the next read builds the
@@ -307,10 +463,18 @@ final class _Runtime {
     // The fault leaves the waiting nodes as they were.
     if (!RuntimeFaults.breaks(RuntimeSelfCheckFault.stateCurrent)) {
       for (final key in keys) {
+        final reqs = _requirers[key];
+        if (reqs != null) {
+          for (final other in reqs) {
+            if (refresh(other)) changed = true;
+          }
+        }
         // A refresh changes the waiters of a key, so the loop reads a copy.
-        final affected = [...?_requirers[key], ...?_waiters[key]];
-        for (final other in affected) {
-          if (refresh(other)) changed = true;
+        final waiters = _waiters[key];
+        if (waiters != null) {
+          for (final other in waiters.toList()) {
+            if (refresh(other)) changed = true;
+          }
         }
       }
       // A withdrawn contribution makes its collection key missing for a
@@ -366,7 +530,13 @@ final class _Runtime {
   String? _stale() {
     if (nodes.length > 512) return null;
     for (final node in nodes) {
-      if (_stateOf(node) != node.state) {
+      final expected = coreNodeState(node);
+      final cached = node._state;
+      if (expected.phase != node._statePhase ||
+          expected.commits != node._stateCommits ||
+          !identical(expected.activationException, node._stateException) ||
+          !_sameMissingKeys(expected.missing, node._stateMissing) ||
+          (cached != null && cached != expected)) {
         return 'the state of ${node.label} differs from its fields';
       }
     }
@@ -377,7 +547,9 @@ final class _Runtime {
     }
     final indexes = <Map<Object, Set<_RuntimeNode>>>[
       _requirers,
+      _optionalReaders,
       _collectionReaders,
+      _optionalCollectionReaders,
       _waiters,
     ];
     for (final index in indexes) {
@@ -454,12 +626,13 @@ final class _Runtime {
       return const CoreNotStarted(CoreNotStartedReason.unsatisfied);
     }
     // A node whose reads a pending withdrawal removes waits for it.
-    if (node.awaiting.isNotEmpty) {
+    if (node.hasAwaiting) {
       return const CoreNotStarted(CoreNotStartedReason.withdrawalPending);
     }
     final activation = _beginActivation(node);
     try {
-      node.value = await node.run(activation);
+      final result = node.run(activation);
+      node.value = result is Future<Object?> ? await result : result;
       // A canceled activation never commits, even when its last step settled
       // after the cancellation.
       activation.checkpoint();
@@ -471,7 +644,8 @@ final class _Runtime {
       final canceledBy = _cancelFailedActivation(node, activation);
       var rollback = activation.rollback;
       // The defect `DropLease` skips the release of the journal.
-      if (!RuntimeFaults.injects(RuntimeDefect.dropLease)) {
+      if (activation.hasCleanups &&
+          !RuntimeFaults.injects(RuntimeDefect.dropLease)) {
         rollback = rollback.then(
           await runCleanups(
             activation.cleanups,
@@ -509,29 +683,57 @@ final class _Runtime {
   /// The only writer of the committed fields of a node. Throws
   /// [DuplicateKeyError] before it writes anything.
   void _commitActivation(_RuntimeNode node, _RuntimeActivation activation) {
-    final stagedKeys = <DiKeyBase>{};
-    for (final publisher in activation.staged) {
-      if (!stagedKeys.add(publisher.key) ||
-          node.scope.bindings.containsKey(publisher.key)) {
+    final staged = activation.staged;
+    if (staged.length == 1) {
+      final publisher = staged.first;
+      if (node.scope.bindings.containsKey(publisher.key)) {
         throw DuplicateKeyError(publisher.key);
       }
+    } else if (staged.length > 1) {
+      final stagedKeys = <DiKeyBase>{};
+      for (final publisher in staged) {
+        if (!stagedKeys.add(publisher.key) ||
+            node.scope.bindings.containsKey(publisher.key)) {
+          throw DuplicateKeyError(publisher.key);
+        }
+      }
     }
-    for (final publisher in activation.staged) {
+    if (staged.isNotEmpty) bindingVersion++;
+    for (final publisher in staged) {
       node.scope.bindings[publisher.key] = publisher;
-      node.publishers.add(publisher);
     }
     commitDependencies(node, activation.dependencies);
     node
-      ..cleanups = _RuntimeJournal.copyOf(activation.cleanups)
-      ..committed = Map<DiKeyBase, _RuntimePublisher>.of(activation.committed)
-      ..committedMembership = Map.of(activation.committedMembership)
+      ..publishers = staged.isEmpty
+          ? const <_RuntimePublisher>[]
+          : List<_RuntimePublisher>.of(staged)
+      ..cleanups = activation.hasCleanups
+          ? _RuntimeJournal.copyOf(activation.cleanups)
+          : _RuntimeJournal.empty
+      ..committed = activation.hasCommitted
+          ? Map<DiKeyBase, _RuntimePublisher>.of(activation.committed)
+          : const <DiKeyBase, _RuntimePublisher>{}
+      ..committedMembership = activation.hasCommittedMembership
+          ? Map<DiCollectionKey<Object?>, List<DiKeyBase>>.of(
+              activation.committedMembership,
+            )
+          : const <DiCollectionKey<Object?>, List<DiKeyBase>>{}
       ..active = true
       ..reactivationBlocked = false
       ..commits += 1;
+    _dirtyDormant.remove(node);
+    for (final publisher in staged) {
+      _markKeyReaders(publisher.key);
+    }
+    if (node.contributesTo case final collection?) {
+      _markCollectionReaders(collection);
+    }
     // One transition: the keys resolve, and the node is active.
     nodeTransition(
       node,
-      keys: [for (final publisher in activation.staged) publisher.key],
+      keys: staged.isEmpty
+          ? const <DiKeyBase>[]
+          : [for (final publisher in staged) publisher.key],
     );
     final waiters = node.activationWaiters?.values.toList();
     if (waiters != null) {
@@ -573,9 +775,12 @@ final class _Runtime {
       ..value = null
       ..active = false;
     // The fault publishes the staged values of the failed activation.
-    if (RuntimeFaults.breaks(RuntimeSelfCheckFault.atomicPublication)) {
+    if (RuntimeFaults.breaks(RuntimeSelfCheckFault.atomicPublication) &&
+        activation.hasStaged) {
+      bindingVersion++;
       for (final publisher in activation.staged) {
         node.scope.bindings[publisher.key] = publisher;
+        _markKeyReaders(publisher.key);
       }
     }
     assert(
@@ -722,12 +927,26 @@ final class _Runtime {
       if (pending.reaches(publisher.owner)) pending.root,
   ];
 
+  /// Records that [node] awaits the withdrawal of [root].
+  void recordAwaiting(_RuntimeNode node, _RuntimeNode root) {
+    node.addAwaiting(root);
+    (_awaitingByRoot[root] ??= <_RuntimeNode>{}).add(node);
+  }
+
   /// The withdrawal of [root] finished: nodes that waited for it may
   /// activate again in the next reconciliation.
   void finishWithdrawal(_RuntimeNode root) {
     pendingWithdrawals.removeWhere((pending) => identical(pending.root, root));
-    for (final node in nodes) {
-      node.awaiting.remove(root);
+    final waiters = _awaitingByRoot.remove(root);
+    if (waiters == null) return;
+    for (final node in waiters) {
+      if (node.removeAwaiting(root) &&
+          !node.hasAwaiting &&
+          !node.removed &&
+          !node.active &&
+          !node.reactivationBlocked) {
+        _dirtyDormant.add(node);
+      }
     }
   }
 
@@ -872,11 +1091,13 @@ final class _Runtime {
     }());
 
     node.activationContext?.tearingDown = true;
-    final ownCause = await runCleanups(
-      node.cleanups,
-      node.label,
-      episode: node.activationContext,
-    );
+    final ownCause = node.cleanups.isEmpty
+        ? CoreCause.empty
+        : await runCleanups(
+            node.cleanups,
+            node.label,
+            episode: node.activationContext,
+          );
 
     _endRelease(node, ownCause, permanent: permanent);
     return dependentCause.then(ownCause);
@@ -899,6 +1120,15 @@ final class _Runtime {
         withdrawn.add(publisher.key);
       }
     }
+    if (withdrawn.isNotEmpty) {
+      bindingVersion++;
+      for (final key in withdrawn) {
+        _markKeyReaders(key, activeOnly: true);
+      }
+    }
+    if (node.contributesTo case final collection?) {
+      _markCollectionReaders(collection, activeOnly: true);
+    }
     // One transition: the keys do not resolve to the node, and its release
     // runs. The defect `SilentReleaseStart` calls no listener for it.
     nodeTransition(
@@ -917,29 +1147,35 @@ final class _Runtime {
     CoreCause ownCause, {
     required bool permanent,
   }) {
+    var removedBinding = false;
     for (final publisher in node.publishers) {
       if (identical(node.scope.bindings[publisher.key], publisher)) {
         node.scope.bindings.remove(publisher.key);
+        removedBinding = true;
       }
       publisher.dependents.clear();
     }
-    for (final dependency in node.dependencies) {
-      dependency.dependents.remove(node);
-    }
+    if (removedBinding) bindingVersion++;
     clearDependencies(node);
     node
-      ..publishers.clear()
-      ..committed.clear()
-      ..committedMembership.clear()
-      ..cleanups.clear()
+      ..publishers = const <_RuntimePublisher>[]
+      ..committed = const <DiKeyBase, _RuntimePublisher>{}
+      ..committedMembership =
+          const <DiCollectionKey<Object?>, List<DiKeyBase>>{}
+      ..cleanups = _RuntimeJournal.empty
       ..value = null
       ..active = false
       ..reactivationBlocked = !ownCause.isEmpty
       ..deactivating = false
       ..activationContext = null;
+    _dirtyActive.remove(node);
     // One transition for the end of the release, also when it removes the
     // node. A removed contributor leaves its collection.
-    if (permanent) removeNode(node);
+    if (permanent) {
+      removeNode(node);
+    } else if (!node.reactivationBlocked) {
+      _dirtyDormant.add(node);
+    }
     nodeTransition(
       node,
       keys: permanent ? node.declaredPublishes : const <DiKeyBase>[],
@@ -965,12 +1201,46 @@ final class _Runtime {
     for (var pass = 1; ; pass++) {
       await _rebuildChanged();
       await _activateDormant(failed, sink);
-      final stale = [
-        for (final node in nodes)
-          if (!node.removed && node.active && _targetChanged(node)) node,
-      ];
-      if (stale.isEmpty) return;
+      final stale = _dirtyActive.isEmpty
+          ? const <_RuntimeNode>[]
+          : [
+              for (final node in _dirtyActive)
+                if (!node.removed && node.active && _targetChanged(node)) node,
+            ];
+      if (stale.isEmpty) {
+        for (final node in failed) {
+          _markDirty(node);
+        }
+        assert(() {
+          if (nodes.length > 512) return true;
+          for (final node in nodes) {
+            if (node.removed) continue;
+            if (node.active) {
+              if (_targetChanged(node)) {
+                throw AssertionError(
+                  'DirtyWorklist: active node ${node.label} has stale target '
+                  'after reconcile()',
+                );
+              }
+            } else if (!node.reactivationBlocked &&
+                !node.scope.disposed &&
+                !node.scope.disposing &&
+                !_setupRefused(node) &&
+                !node.hasAwaiting &&
+                !failed.contains(node) &&
+                node.satisfied) {
+              throw AssertionError(
+                'DirtyWorklist: dormant node ${node.label} is eligible '
+                'outside worklist after reconcile()',
+              );
+            }
+          }
+          return true;
+        }());
+        return;
+      }
       if (pass >= limit) {
+        stale.sort((left, right) => left.id.compareTo(right.id));
         final error = DependencyCycleError.unsettled([
           for (final node in stale) node.label,
         ], pass);
@@ -985,14 +1255,24 @@ final class _Runtime {
         } else {
           changes.reportCause(CoreFail(error, StackTrace.current));
         }
+        for (final node in failed) {
+          _markDirty(node);
+        }
         return;
       }
     }
   }
 
   Future<void> _rebuildChanged() async {
-    final active = nodes.where((node) => !node.removed && node.active).toList()
-      ..sort((left, right) => right.id.compareTo(left.id));
+    if (_dirtyActive.isEmpty) return;
+    final active = [
+      for (final node in _dirtyActive)
+        if (!node.removed && node.active) node,
+    ];
+    _dirtyActive.clear();
+    if (active.length > 1) {
+      active.sort((left, right) => right.id.compareTo(left.id));
+    }
     for (final node in active) {
       if (_targetChanged(node)) {
         changes.reportCause(await deactivate(node, permanent: false));
@@ -1004,32 +1284,32 @@ final class _Runtime {
     Set<_RuntimeNode> failed,
     _RuntimeFailureSink? sink,
   ) async {
-    var progressed = true;
-    while (progressed) {
-      progressed = false;
-      final dormant =
-          nodes
-              .where(
-                (node) =>
-                    !node.removed &&
-                    !node.active &&
-                    !node.reactivationBlocked &&
-                    !node.scope.disposed &&
-                    !node.scope.disposing &&
-                    !_setupRefused(node) &&
-                    node.awaiting.isEmpty &&
-                    !failed.contains(node) &&
-                    node.satisfied,
-              )
-              .toList()
-            ..sort((left, right) => left.id.compareTo(right.id));
+    while (_dirtyDormant.isNotEmpty) {
+      final batch = _dirtyDormant.toList();
+      _dirtyDormant.clear();
+      final dormant = <_RuntimeNode>[
+        for (final node in batch)
+          if (!node.removed &&
+              !node.active &&
+              !node.reactivationBlocked &&
+              !node.scope.disposed &&
+              !node.scope.disposing &&
+              !_setupRefused(node) &&
+              !node.hasAwaiting &&
+              !failed.contains(node) &&
+              node.satisfied)
+            node,
+      ];
+      if (dormant.isEmpty) break;
+      if (dormant.length > 1) {
+        dormant.sort((left, right) => left.id.compareTo(right.id));
+      }
       for (final node in dormant) {
         final CoreCause cause;
         switch (await activate(node)) {
           // The pass made no failure, so it can make more nodes ready. A node
           // that did not start, or that waits for a withdrawal, counts too.
           case CoreCommitted() || CoreNotStarted() || CoreWithdrawn():
-            progressed = true;
             continue;
           case CoreInterrupted(:final interrupt):
             cause = interrupt;
@@ -1120,7 +1400,11 @@ final class _Runtime {
     }
 
     for (final current in subtree.reversed) {
-      current.bindings.clear();
+      if (current.bindings.isNotEmpty) {
+        bindingVersion++;
+        current.bindings.clear();
+      }
+      current._resolveCache = null;
       current.markDisposed();
       current.parent?.children.remove(current);
       final public = current.public;
@@ -1193,7 +1477,8 @@ final class _Runtime {
             continue;
           }
           try {
-            await cleanup();
+            final res = cleanup();
+            if (res is Future<void>) await res;
           } on Object catch (error, stackTrace) {
             record(error, stackTrace);
           }
@@ -1227,8 +1512,8 @@ final class _Runtime {
         ]);
       }
     }
-    activation.dependencies.add(publisher);
-    activation.committed[publisher.key] = publisher;
+    activation.recordDependencyPublisher(publisher);
+    activation.recordCommitted(publisher.key, publisher);
     publisher.dependents.add(node);
   }
 
@@ -1236,6 +1521,7 @@ final class _Runtime {
   /// the owners of the publishers.
   void commitDependencies(_RuntimeNode node, Set<_RuntimePublisher> reads) {
     clearDependencies(node);
+    if (reads.isEmpty) return;
     node.dependencies = Set<_RuntimePublisher>.of(reads);
     for (final publisher in node.dependencies) {
       publisher.owner.committedReaders++;
@@ -1244,10 +1530,12 @@ final class _Runtime {
 
   /// Removes the committed dependencies of [node] and their counts.
   void clearDependencies(_RuntimeNode node) {
+    if (node.dependencies.isEmpty) return;
     for (final publisher in node.dependencies) {
       publisher.owner.committedReaders--;
+      publisher.dependents.remove(node);
     }
-    node.dependencies.clear();
+    node.dependencies = const <_RuntimePublisher>{};
   }
 
   /// The path of committed reads from [from] to [target], or null.

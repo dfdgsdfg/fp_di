@@ -98,13 +98,14 @@ final class _RuntimeChangeBroadcaster {
   void transition({_RuntimeScope? disposed, bool silent = false}) {
     revision++;
     if (silent) return;
+    if (!_calling && listeners.isEmpty && _rounds.isEmpty) return;
     _rounds.add(disposed);
     if (_calling) return;
     _calling = true;
     try {
       while (_rounds.isNotEmpty) {
         final ended = _rounds.removeFirst();
-        final failures = <DiListenerException>[];
+        List<DiListenerException>? failures;
         for (final entry in List<_RuntimeListener>.of(listeners)) {
           if (entry.removed) continue;
           try {
@@ -114,13 +115,15 @@ final class _RuntimeChangeBroadcaster {
             if (!RuntimeFaults.injects(RuntimeDefect.keepThrowingListener)) {
               _removeWhere((other) => identical(other, entry));
             }
-            failures.add(DiListenerException(error, stackTrace));
+            (failures ??= <DiListenerException>[]).add(
+              DiListenerException(error, stackTrace),
+            );
           }
         }
         if (ended != null) {
           _removeWhere((entry) => identical(entry.scope, ended));
         }
-        failures.forEach(report);
+        if (failures != null) failures.forEach(report);
       }
     } finally {
       _calling = false;
