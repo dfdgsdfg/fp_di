@@ -1,57 +1,54 @@
-# temporal_prop_flutter — Catch Flutter route, modal, frame, and async timing bugs
+# temporal_prop_flutter — The missing piece of agentic Flutter widget verification
 
-`temporal_prop_flutter` brings `temporal_prop`'s temporal specs and shrinking
-property tests into Flutter's widget tree, `Navigator`, `SchedulerBinding`,
-and `FakeAsync`—with zero overhead in release builds via `assert`.
+`temporal_prop_flutter` closes the gap between single-path `testWidgets` checks
+and slow end-to-end tests—bringing `temporal_prop`'s temporal invariants,
+shrinking property tests, state-space PNGs, and `@Preview` replay into Flutter's
+widget tree, `Navigator`, `SchedulerBinding`, and `FakeAsync` with zero
+release overhead via `assert`.
 
 ## Why `temporal_prop_flutter`?
 
-Single-path `testWidgets` checks miss subtle Flutter timing bugs that only fail
-when route animations, modals, frame callbacks, and async tasks interleave.
-`temporal_prop_flutter` observes Flutter's real lifecycle phases and lets
-`widgetPropertyTest` explore and shrink those timing races inside `FakeAsync`:
+Every standard Flutter test layer leaves an agentic verification blind spot:
 
-| Flutter Timing Bug | What Happens in Production | Built-in Preset & Hook |
+| Test Layer | What It Checks | Where It Stops |
 |---|---|---|
-| Route exit 300ms race | `Navigator.pop()` finishes visually later; async reply hits `setState` or dialog before `dispose()` | `FlutterTemporalSpecs.noWorkAfterRoutePop` + `TemporalNavigatorObserver` |
-| Double modal / sheet | Concurrent retries call `showDialog` twice, stacking duplicate overlays | `FlutterTemporalSpecs.noDoubleModal` + `TemporalNavigatorObserver` |
-| Ghost `addPostFrameCallback` | Callback fires after widget unmount or route exit and touches stale `BuildContext` | `FlutterTemporalSpecs.noPostFrameAfterDispose` + `TemporalWidgetScope.schedulePostFrame` |
-| Side effects in `build()` | Sync state change or notification fires during `persistentCallbacks` | `FlutterTemporalSpecs.noBuildPhaseSideEffects` |
-| Leaked or background timers | `Timer` stays alive across `dispose()` or `AppLifecycleState.paused` | `FlutterTemporalSpecs.noLeakedTimerOnDispose` / `noBackgroundTimers` + `TemporalAsyncZone` |
-
-Compared to standard Flutter test tools:
-
-- **Plain `testWidgets`**: checks one hand-written path; rarely triggers route, modal, frame, and async interleavings.
-- **Golden tests**: snapshot manually arranged states; they do not discover unexpected transition paths or shrink temporal failures.
-- **`temporal_prop_flutter`**: explores UI and async interleavings under `FakeAsync`, enforces `TemporalSpec` invariants, shrinks failing sequences, captures per-state PNGs and counterexample filmstrips, and replays traces in `@Preview`.
+| **Plain `testWidgets`** | Hand-written single paths and widget assertions | Misses route, modal, frame-callback, and async interleavings |
+| **Golden tests** | Pixel accuracy of manually arranged single states | Does not discover unexpected transition states or shrink timing failures |
+| **Integration / E2E tests** | Real device and platform flows end-to-end | Too slow and flaky to explore hundreds of timing races or shrink bugs |
+| **`temporal_prop_flutter`** | **Agent-driven temporal specs & UI state-space exploration in `FakeAsync`** | **Closes the gap**: shrinks timing races deterministically, captures per-state PNGs + gitignored `build/temporal_prop/` bundles (`manifest.json`, `report.md`, `*.csv`), hill-climbs LCOV coverage, and replays failures in `@Preview` |
 
 ## Features
 
-- **Stateful `WidgetTester` PBT with shrinking (`widgetPropertyTest`).**
+- **Stateful `WidgetTester` PBT with shrinking (`widgetPropertyTest` / `runWidgetPropertyTest`).**
   Interleave UI actions, partial `tester.pump(duration)` frame advances, route
   transitions, and `AsyncFuzzController` completions inside `FakeAsync`, then
   shrink failing UI sequences automatically via DDMin.
-- **Automatic route pop & modal stack tracking (`TemporalNavigatorObserver`).**
-  Detect state updates during the 300ms `didPop` exit animation before
-  `dispose()` (`RouteLifecyclePhase.popping`) and overlapping dialogs/sheets
-  (`activeModalCount`) via `TemporalWidgetScope(navigatorObserver: ...)`.
-- **Ghost post-frame & `SchedulerBinding` safety.** Track user callbacks via
-  `TemporalWidgetScope.schedulePostFrame` to catch callbacks resolving after
-  route exit or unmount alongside `WidgetRenderPhase` and `AppLifecyclePhase`.
-- **Ready-to-use `FlutterTemporalSpecs` presets.** Compose
-  `noBuildPhaseSideEffects`, `noLeakedTimerOnDispose`, `noDoubleModal`,
-  `noWorkAfterRoutePop`, `noPostFrameAfterDispose`, `noBackgroundTimers`, or
-  `standard()` directly with `+`.
-- **Zone-tracked async timers and microtasks (`TemporalAsyncZone`).** Capture
+- **Route exit 300ms race & double modal guards (`TemporalNavigatorObserver`).**
+  Detect stale state updates or dialogs arriving during the 300ms `didPop` exit
+  transition before `dispose()` (`RouteLifecyclePhase.popping`,
+  `noWorkAfterRoutePop`) and catch concurrent duplicate dialogs/sheets
+  (`activeModalCount`, `noDoubleModal`).
+- **Ghost `addPostFrameCallback` & `build()` side-effect safety (`TemporalWidgetScope`).**
+  Track deferred UI work via `TemporalWidgetScope.schedulePostFrame`
+  (`noPostFrameAfterDispose`) and catch synchronous state changes inside
+  `build()` (`noBuildPhaseSideEffects`) alongside `WidgetRenderPhase` and
+  `AppLifecyclePhase`.
+- **Leaked & background `Timer` tracking (`TemporalAsyncZone`).** Capture
   pending timers and microtasks deterministically under `flutter_test` and
-  `FakeAsync`, stripping all hooks in release builds via `assert`.
-- **State-space maps, PNG filmstrips, standard artifacts, and `@Preview` replay.**
-  Record `ObservedStateGraph` (`toMermaid`, `toJson`), emit standard
-  gitignored bundles under `build/temporal_prop/` (`manifest.json`,
-  `report.json`, `report.md`, `properties.csv`, `transitions.csv`,
-  `counterexample.json`, `screenshots/*.png`), inspect live states via
-  `TemporalReplayPreview` / `TemporalStateGallery`, and hill-climb Flutter
-  coverage via `temporal_hunt run --flutter --coverage`.
+  `FakeAsync` so leaked or background-paused timers fail
+  `noLeakedTimerOnDispose` and `noBackgroundTimers` immediately, with zero
+  overhead in release builds via `assert`.
+- **Composable `FlutterTemporalSpecs` presets.** Combine `noWorkAfterRoutePop`,
+  `noDoubleModal`, `noPostFrameAfterDispose`, `noBuildPhaseSideEffects`,
+  `noLeakedTimerOnDispose`, `noBackgroundTimers`, or `standard()` directly with
+  `+`.
+- **State-space PNGs, standard artifacts, `@Preview` replay, and LCOV hill-climbing.**
+  Record `ObservedStateGraph` (`toMermaid`, `toJson`), emit gitignored
+  `build/temporal_prop/` bundles (`manifest.json`, `report.json`, `report.md`,
+  `properties.csv`, `transitions.csv`, `counterexample.json`,
+  `screenshots/*.png`), scrub traces and reachable states interactively with
+  `TemporalReplayPreview` / `TemporalStateGallery`, and iterate on UI fuzzers
+  via `temporal_hunt run --flutter --coverage`.
 - **Batteries-included Flutter native temporal models.** Explore pure-Dart
   models for widget trees, element lifecycles, frame scheduling, and
   gesture/pointer/focus flows (`package:temporal_prop_flutter/models.dart`) with
