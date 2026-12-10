@@ -652,6 +652,19 @@ can affect the samples. The protocol does not measure AOT, web, Flutter frame
 timing, memory use, or lookup throughput.
 Manual CI dispatch runs the benchmark command and retains its artifacts.
 
+### Two-Track Performance Verification Policy
+
+The workspace separates timed throughput benchmarks from `temporal_prop` property tests.
+
+- **Track 1 — Throughput and latency benchmarks (`benchmark/`, `verification/benchmark_evidence.dart`):** Timed loops **MUST** execute the system under test directly with fixed topologies, warmup iterations, and release AOT or assertion-disabled runs. Benchmarks **MAY** call `Gen.generate(Random(fixedSeed), size: ...).value` during setup to pre-generate realistic fixtures. Timed loops **MUST NOT** invoke `forAll`, `temporalPropertyTest`, `TemporalMonitor`, or `ShrinkTree` shrinking.
+- **Track 2 — Deterministic cost and complexity property tests (`temporal_prop`):** Complexity property tests **SHOULD** assert deterministic operation counters inside `forAll` or `TemporalGenerator` instead of wall-clock `Stopwatch` bounds. Deterministic counters (recomputation counts, visited graph edges, notification counts, or teardown steps) keep CI checks non-flaky and let `ShrinkTree` minimize slow inputs.
+
+| Purpose | Tool or harness | Measured metric |
+|---|---|---|
+| Throughput and latency regression | `benchmark/` loops + release AOT (`Gen` in setup only) | ops/sec, us/op, AOT byte delta |
+| Algorithmic blowup detection | `temporal_prop` (`forAll` / `TemporalGenerator`) | deterministic step, edge, and recomputation counters |
+| Monitor overhead verification | [`temporal_benchmark.dart`](../../../benchmark/temporal_benchmark.dart) | debug assert cost and release AOT zero-cost |
+
 ## Verification
 
 Each block uses this topic's `VR-TEST` criterion and names the canonical

@@ -75,3 +75,10 @@ tags: [verification, testing, decisions]
 - Context: Importing `dangular` added deterministic seeded PBT suites (`fp_path`, `dangular_state_machine`, `dangular_router`, `dangular_overlay`), `benchmark/dangular_benchmark.dart`, and `select_vm_benchmark_test.dart`, whose upstream spec used `VR-QL` identifiers already retained by `fp_temporal`.
 - Decision: Add `VR-DQL` to `legacy_id_prefixes` in `specs/verification/test/requirements.md` and register those suites and benchmarks under `V-T-VR-DQL-001..004`.
 - Consequences: All workspace PBT, fuzz, and benchmark policies stay consolidated in one meta topic with unique traceable IDs.
+
+## [2026-12-10] decision | Separate pure throughput benchmarks from temporal_prop complexity property tests
+
+- Context: `temporal_prop` can generate workloads with `Gen`, but running `forAll`, `temporalPropertyTest`, `TemporalMonitor`, or `ShrinkTree` inside timed loops distorts micro-benchmark latency and depends on debug assertions.
+- Decision: Standardize a two-track performance verification practice in `specs/verification/test/spec.md` and `agents/rules/verification.rules.md`. Use pure SUT loops with warmup and release AOT (optionally pre-seeding fixtures with `Gen.generate` during setup) for throughput benchmarks, and use `temporal_prop` with deterministic cost counters (recomputations, visited edges, teardown steps) instead of wall-clock bounds for algorithmic complexity checks.
+- Consequences: Throughput benchmarks stay uncontaminated by PBT/monitoring overhead, while complexity regressions get reproducible minimal counterexamples without CI timing flakiness.
+- References: [Two-Track Performance Verification Policy](spec.md#two-track-performance-verification-policy), [`temporal_benchmark.dart`](../../../benchmark/temporal_benchmark.dart).

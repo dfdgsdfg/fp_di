@@ -8,6 +8,7 @@ paths:
   - "specs/di/lifecycle/**"
   - "specs/verification/**"
   - "specs/di/architecture/**"
+  - "benchmark/**"
 globs:
   - "packages/fp_di/lib/src/**"
   - "packages/fp_di_flutter/lib/src/**"
@@ -16,6 +17,7 @@ globs:
   - "specs/di/lifecycle/**"
   - "specs/verification/**"
   - "specs/di/architecture/**"
+  - "benchmark/**"
 ---
 
 # Lifecycle Verification Workflow
@@ -147,3 +149,18 @@ until the documented gap closes. Run the scenarios of the model that owns the ch
 - Report finite bounds and assumptions. No package test or future model pass
   proves the whole codebase, every platform lifecycle, or an unconditional
   production guarantee.
+
+## Performance verification
+
+Follow the
+[two-track performance verification policy](../../specs/verification/test/spec.md#two-track-performance-verification-policy)
+when adding benchmarks or performance assertions.
+
+- Run throughput and latency benchmarks directly against the target package with
+  fixed topologies, warmup, and release AOT or assertion-disabled execution.
+- Generate benchmark inputs with `Gen.generate` only during setup before starting
+  timers.
+- Do not place `forAll`, `temporalPropertyTest`, `TemporalMonitor`, or
+  `ShrinkTree` shrinking inside timed `Stopwatch` loops.
+- Assert deterministic operation counters (recomputations, edge visits, step
+  counts) rather than wall-clock limits inside `temporal_prop` property tests.
