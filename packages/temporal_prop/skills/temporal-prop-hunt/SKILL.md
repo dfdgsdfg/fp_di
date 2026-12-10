@@ -3,37 +3,52 @@ name: temporal-prop-hunt
 description: >-
   Run Ephyra-style inductive property-based testing with the temporal_prop
   package. Use when tuning TemporalGenerator strategies, clearing vacuous
-  properties, improving Dart VM line coverage with temporal_hunt, or replaying
-  shrunk JSON counterexamples.
+  properties, improving Dart VM or Flutter LCOV line coverage with
+  temporal_hunt, or replaying shrunk JSON counterexamples.
 ---
 
 # Temporal Hunt (`temporal_prop`)
 
 Use this workflow to uncover async races, lifecycle ordering bugs, and edge
-cases in a Dart ViewModel or state machine guarded by a `TemporalSpec`.
+cases in a Dart ViewModel, state machine, or Flutter widget tree guarded by a
+`TemporalSpec`.
 
 ## Guardrails
 
 - **Never weaken the oracle**: Do not edit `TemporalSpec` rules, delete
-  properties, or hide real bugs in production VM code during a hunt loop.
-- **Evolve only the generator**: Modify `TemporalGenerator<VM>` weights,
-  actions, initial-state generators (`TemporalGenerator.withInitialState`), or
-  interleaving settings between runs.
+  properties, or hide real bugs in production code during a hunt loop.
+- **Evolve only the generator**: Modify `TemporalGenerator<VM>` or
+  `WidgetPbtAction` weights, actions, initial-state `Gen` factories
+  (`TemporalGenerator.withInitialState`), or interleaving settings between runs.
 - **Replay before triaging**: When a violation occurs, replay the saved JSON
   corpus (`replayCounterexample`) to confirm determinism before classifying it
-  as a production bug vs. a generator precondition issue.
+  as a production bug versus a generator precondition issue.
+
+## Generator & Type Idioms
+
+- **Lift `Gen` values into domain `extension type`s and `enum`s**: Map raw
+  primitives directly into strong wrappers
+  (`Gen.integer(min: 1, max: 5).map(RequestId.new)`) so generated inputs stay
+  valid by construction instead of tripping action guards.
+- **Shrink jointly across 3 axes**: Pair `TemporalGenerator.withInitialState`
+  (Rose-tree initial state) with `PbtAction.withInput` (payload `Gen`) and DDMin
+  step elimination to produce minimal failing examples.
+- **Seed deep state transitions**: Supply BFS reachability prefixes from
+  `ModelChecker.extractShortestPrefixes` or
+  `TemporalRefinement.toGenerator(useBfsPrefixes: true)` when random walks
+  rarely pass early setup gates.
 
 ## CLI Workflow
 
 Run a pure-Dart target printing `TemporalGeneratorRunResult.toJsonString()`, or
 add `--flutter` for a `flutter_test` suite printing
-`WidgetPropertyRunResult.formatHuntOutput()` (by default, `temporal_hunt run`
+`WidgetPropertyRunResult.formatHuntOutput()`. By default, `temporal_hunt run`
 writes an initial `status: running` `manifest.json` first, finalizes
-`manifest.json` as `incomplete` or `failed` on timeout/crash, accepts optional
-`--source-hash <path=hash>` / `--source-hashes-file <path.json>`, and emits
-`report.json`, `report.md`, CSVs, and optional `counterexample.json` /
+`manifest.json` as `incomplete` or `failed` on timeout or crash, accepts
+optional `--source-hash <path=hash>` / `--source-hashes-file <path.json>`, and
+emits `report.json`, `report.md`, CSVs, and optional `counterexample.json` /
 `screenshots/*.png` under gitignored `build/temporal_prop/<target>` unless
-`--out-dir` or `--no-artifacts` is set):
+`--out-dir` or `--no-artifacts` is set:
 
 ```sh
 dart run temporal_prop:temporal_hunt run \
@@ -71,7 +86,7 @@ dart run temporal_prop:temporal_hunt diff \
      states via `ModelChecker.extractShortestPrefixes` /
      `TemporalRefinement.toGenerator(useBfsPrefixes: true)`.
    - Listed in `vacuousProperties` -> add `PbtAction.withInput` payloads (`Gen`)
-     or external callbacks that satisfy the property antecedent/trigger.
+     or external callbacks that satisfy the property antecedent or trigger.
    - `uncoveredHotspots` -> adjust `AsyncInterleavingMode` (`concurrent` /
      `mixed`), `asyncErrorProbability`, or error-path generators.
 4. **Update the generator** and re-run with the same seed and step budget.
@@ -80,3 +95,19 @@ dart run temporal_prop:temporal_hunt diff \
 6. **Promote regressions**: Convert confirmed JSON counterexamples
    (`savedCounterexamplePath`) into `dart test` cases using
    `TemporalCounterexampleRecord.fromJsonString` and `replayCounterexample`.
+
+## Pitfalls & Caveats
+
+- **No `async` in `*.sync` actions**: `PbtAction.sync` and
+  `WidgetPbtAction.sync` accept `void Function(H)` and drop returned `Future`s;
+  use `PbtAction` or `WidgetPbtAction` for async callbacks or `tester.*` calls.
+- **No shared state across trials**: Construct a fresh host or harness inside
+  `create` / `setup` with zero shared mutable singletons so DDMin shrinking
+  replays identically.
+- **Enforce `requireTriggered`**: Always pass `requireTriggered` so guard bugs
+  cannot produce misleading vacuous passes.
+- **Scope opt-in monitoring cleanly**: `TemporalRegistry` activates automatically
+  inside `temporalPropertyTest`, `widgetPropertyTest`, and `TemporalTestZone`,
+  while defaulting to off outside them.
+- **Isolate safety in `*Parallel` runners**: Keep generator factories top-level
+  or `static` without capturing unsendable handles across `Isolate` boundaries.

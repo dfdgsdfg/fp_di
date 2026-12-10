@@ -1,15 +1,26 @@
 ---
 name: temporal-prop-flutter-lifecycle
 description: >-
-  Verify Flutter widget lifecycles, element/frame/gesture ordering, and async
-  timer disposal using temporal_prop_flutter. Use when debugging setState
-  during build/dispose, uncancelled timers in widget tests, or phase races.
+  Verify Flutter widget lifecycles, element/frame/gesture ordering, controller
+  disposal, and visual state spaces using temporal_prop_flutter. Use when
+  hunting route exit races, build/dispose bugs, uncancelled timers, or leaked
+  controllers in Flutter tests.
 ---
 
 # Flutter Lifecycle & Phase Verification (`temporal_prop_flutter`)
 
 Use this two-layer workflow to verify Flutter phase ordering quickly in pure
-Dart and enforce lifecycle invariants in live widgets and `flutter_test`.
+Dart and shrink timing, disposal, and visual UI bugs in `flutter_test`.
+
+## Dart 3 & Flutter Harness Idioms
+
+- **Type keys and state tokens with `extension type` or records**: Use
+  `extension type const ScreenKey(String value) {}` or immutable records for
+  `observeState` keys, `TemporalWidgetScope.paramKey` in-place hop keys, and
+  route/modal identifiers to avoid stringly-typed collisions in state graphs.
+- **Alias verbose 5-channel types with `typedef`**: Declare local `typedef`s
+  for `TemporalSpec<S, N, E, ExtE, ExtN>` and `TemporalWidgetScope<...>` so
+  widget harnesses stay concise.
 
 ## 1. Pure-Dart Phase Model Checking (`package:temporal_prop_flutter/models.dart`)
 
@@ -31,13 +42,15 @@ scenarios using `ModelChecker.verifySuite`.
 
 ## 2. Live Widget & `flutter_test` Bindings
 
-Import `package:temporal_prop_flutter/temporal_prop_flutter.dart` for runtime
-verification inside `TemporalTestZone` / `widgetPropertyTest` (or opt in
-outside tests with `TemporalRegistry.enabled = true`):
+Import `package:temporal_prop_flutter/temporal_prop_flutter.dart` inside
+`TemporalTestZone`, `widgetPropertyTest`, or `runWidgetPropertyTest`, where
+monitoring activates automatically (while staying off by default in normal
+debug apps unless opted in with `TemporalRegistry.enabled = true` or
+`--dart-define=TEMPORAL_PROP_ENABLED=true`):
 
 - Attach `TemporalNavigatorObserver` to `MaterialApp.navigatorObservers` and
-  pass it to `TemporalWidgetScope(navigatorObserver: ...)` to automatically
-  track active modals (`activeModalCount`) and the exit animation window
+  pass it to `TemporalWidgetScope(navigatorObserver: ...)` to track active
+  modals (`activeModalCount`) and the exit animation window
   (`RouteLifecyclePhase.popping`).
 - Compose `FlutterTemporalSpecs` presets (`noBuildPhaseSideEffects`,
   `noLeakedTimerOnDispose`, `noDoubleModal`, `noWorkAfterRoutePop`,
@@ -46,9 +59,12 @@ outside tests with `TemporalRegistry.enabled = true`):
   to catch ghost callbacks firing after route exit or widget unmount.
 - Run `widgetPropertyTest` or `runWidgetPropertyTest` inside `testWidgets` to
   interleave UI actions, fractional `tester.pump(duration)` advances, and
-  `AsyncFuzzController` completions under `FakeAsync`, shrinking failures
-  automatically (pass `trackDisposedObjects: true` to catch and shrink
-  `FlutterMemoryAllocations` controller/notifier leaks).
+  `AsyncFuzzController` completions inside `FakeAsync`, shrinking failures
+  automatically.
+- Pass `trackDisposedObjects: true` (or use `TemporalAllocationTracker` built on
+  `FlutterMemoryAllocations`) to catch and shrink controller overwrites in
+  `didUpdateWidget` and create-after-dispose `ValueNotifier` leaks as
+  `NoLeakedDisposables`.
 - Pass `initialPrefixes` (from `ModelChecker.extractShortestPrefixes`),
   `observeState`, `captureFrame` (`captureRepaintBoundaryPng` via
   `tester.runAsync`), and `artifactDir` (`temporalArtifactPathFor(...)` under
@@ -56,8 +72,31 @@ outside tests with `TemporalRegistry.enabled = true`):
   `report.md` (with Mermaid + PNG links), `properties.csv`, `transitions.csv`,
   and `screenshots/*.png` bundles.
 - Build interactive developer previews using `TemporalReplayPreview` and
-  `TemporalStateGallery` with `@Preview()`, and drive Flutter line-coverage
-  hill-climbing via `dart run temporal_prop:temporal_hunt run --flutter --coverage`.
+  `TemporalStateGallery` with `@Preview()`, and drive Flutter LCOV line-coverage
+  hill-climbing via
+  `dart run temporal_prop:temporal_hunt run --flutter --coverage`.
 - Run asynchronous operations inside `TemporalAsyncZone.run` so pending timers
   and microtasks populate `AsyncLifecycleSnapshot` (`activeTimers`) and fail
   `NoLeakedTimerOnDispose` immediately if leaked on `dispose()`.
+
+## Pitfalls & Caveats
+
+- **Never put `async` `tester.*` calls in `WidgetPbtAction.sync`**:
+  `WidgetPbtAction.sync` takes `void Function(H)` and drops returned `Future`s;
+  use `WidgetPbtAction<H>(name: ..., run: (h, _, _) async { ... })` so
+  `pumpWidget` and `tap` complete before the step ends.
+- **Unmounting and leak assertions with `trackDisposedObjects: true`**: Unmount
+  the tree (`await tester.pumpWidget(const SizedBox.shrink());`) and dispose
+  harness-owned `ValueNotifier`s or controllers in `teardown`. Inspect
+  `TemporalLeakedObject.runtimeTypeName` (not `className`, which reports
+  `'ChangeNotifier'` for subclasses).
+- **Capture PNGs inside `tester.runAsync`**: Wrap `captureRepaintBoundaryPng`
+  inside `tester.runAsync(...)` so `ui.Image.toByteData` does not stall under
+  `FakeAsync`, and attach a `RepaintBoundary` key to the captured subtree.
+- **Isolate `TemporalNavigatorObserver` per trial**: Construct a fresh observer
+  inside `setup` (or call `reset()` in `teardown`) so modal counts never leak
+  across shrunk replays.
+- **Keep debug apps lightweight**: Leave `TemporalRegistry.enabled` at its
+  `false` default during general `flutter run` sessions so 4x-per-build
+  snapshots, microtask hooks, 64-step trace buffers, and debugger breakpoint
+  `Duration` timeouts do not interfere with UI work.
