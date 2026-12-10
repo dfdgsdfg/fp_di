@@ -47,7 +47,8 @@ release builds):
 - Run `widgetPropertyTest` or `runWidgetPropertyTest` inside `testWidgets` to
   interleave UI actions, fractional `tester.pump(duration)` advances, and
   `AsyncFuzzController` completions under `FakeAsync`, shrinking failures
-  automatically.
+  automatically (pass `trackDisposedObjects: true` to catch and shrink
+  `FlutterMemoryAllocations` controller/notifier leaks).
 - Pass `initialPrefixes` (from `ModelChecker.extractShortestPrefixes`),
   `observeState`, `captureFrame` (`captureRepaintBoundaryPng` via
   `tester.runAsync`), and `artifactDir` (`temporalArtifactPathFor(...)` under

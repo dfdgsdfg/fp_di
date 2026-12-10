@@ -482,3 +482,26 @@ nodes:
       - specs/temporal/monitor/spec.md
       - packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
       - packages/temporal_prop/lib/src/pbt/artifact_writer.dart
+  temporal_allocation_tracker:
+    kind: concept
+    term: Temporal allocation tracker
+    identifiers: [allocation, leaks]
+    definition: >-
+      Flutter disposal leak tracking (`TemporalAllocationTracker`, `TemporalLeakedObject`) built over
+      `FlutterMemoryAllocations` and wired into `widgetPropertyTest` via `trackDisposedObjects` to shrink
+      controller and notifier leaks.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/monitor/spec.md
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
+        symbol: TemporalAllocationTracker
+      - type: file
+        path: packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
+        symbol: TemporalLeakedObject
+    evidence:
+      - specs/temporal/architecture/spec.md
+      - specs/temporal/monitor/spec.md
+      - packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
+      - packages/temporal_prop_flutter/lib/src/widget_property_runner.dart

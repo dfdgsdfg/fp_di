@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ObjectCreated;
 import 'package:temporal_prop/temporal_prop.dart';
 
 import 'observed_state_graph.dart';
+import 'temporal_allocation_tracker.dart';
 
 /// Execution context passed to [WidgetPbtAction.guided] actions, providing
 /// seeded randomness, [AsyncFuzzController] access, and distribution
@@ -494,6 +496,8 @@ Future<WidgetPropertyRunResult> runWidgetPropertyTest<H>({
   bool drainBeforeCheck = true,
   bool checkQuiescence = true,
   List<String> requireTriggered = const [],
+  bool trackDisposedObjects = false,
+  bool Function(ObjectCreated event)? allocationFilter,
   bool throwOnFailure = false,
   String? artifactDir,
   Map<String, String> sourceHashes = const {},
@@ -535,6 +539,8 @@ Future<WidgetPropertyRunResult> runWidgetPropertyTest<H>({
       drainBeforeCheck: drainBeforeCheck,
       checkQuiescence: checkQuiescence,
       requireTriggered: requireTriggered,
+      trackDisposedObjects: trackDisposedObjects,
+      allocationFilter: allocationFilter,
     );
     result = WidgetPropertyRunResult(name: name, passed: true, report: report);
   } on WidgetPropertyFailure catch (failure, st) {
@@ -767,6 +773,8 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
   bool drainBeforeCheck = true,
   bool checkQuiescence = true,
   List<String> requireTriggered = const [],
+  bool trackDisposedObjects = false,
+  bool Function(ObjectCreated event)? allocationFilter,
   String? artifactDir,
   String artifactName = 'WidgetPBT',
   Map<String, String> sourceHashes = const {},
@@ -793,6 +801,8 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
       drainBeforeCheck: drainBeforeCheck,
       checkQuiescence: checkQuiescence,
       requireTriggered: requireTriggered,
+      trackDisposedObjects: trackDisposedObjects,
+      allocationFilter: allocationFilter,
       throwOnFailure: true,
       artifactDir: artifactDir,
       sourceHashes: sourceHashes,
@@ -878,6 +888,10 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
   }) async {
     final recorded = <_WidgetStep>[];
     final filmstrip = <ObservedFilmstripFrame>[];
+    final allocationTracker = trackDisposedObjects
+        ? (TemporalAllocationTracker(filter: allocationFilter)..start())
+        : null;
+    TemporalViolation? leakViolation;
     final trial = await TemporalTestZone.runManaged<TemporalViolation?>(
       () async {
         final fuzz = AsyncFuzzController(flush: () => pump(Duration.zero));
@@ -914,6 +928,7 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
           Future<void> runAndObserve(_WidgetStep step) async {
             recorded.add(step);
             traceLabels.add(step.description);
+            allocationTracker?.markStep(recorded.length, step.description);
             await _executeStep(
               step: step,
               harness: harness as H,
@@ -1005,12 +1020,18 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
           return session.violations.isEmpty ? null : session.violations.first;
         } finally {
           try {
-            if (initialized && teardown != null) {
-              await teardown(harness as H);
-              await pump(Duration.zero);
+            try {
+              if (initialized && teardown != null) {
+                await teardown(harness as H);
+                await pump(Duration.zero);
+              }
+            } finally {
+              TemporalTestZone.current?.disposeAllMonitors();
             }
           } finally {
-            TemporalTestZone.current?.disposeAllMonitors();
+            leakViolation = allocationTracker?.checkNoLeaks(
+              traceSteps: [for (final s in recorded) s.description],
+            );
           }
         }
       },
@@ -1038,11 +1059,28 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
         );
         existing.mergeFrom(entry.value);
       }
+      if (trackDisposedObjects) {
+        final cov = aggregatedCoverage.putIfAbsent(
+          'NoLeakedDisposables',
+          () => TemporalPropertyCoverage(
+            propertyName: 'NoLeakedDisposables',
+            propertyKind: 'Disposal',
+          ),
+        );
+        cov.evaluations++;
+        cov.triggers++;
+        if (leakViolation == null) {
+          cov.resolutions++;
+        } else {
+          cov.violations++;
+        }
+      }
     }
 
     final violation =
         trial.result ??
-        (session.violations.isEmpty ? null : session.violations.first);
+        (session.violations.isEmpty ? null : session.violations.first) ??
+        leakViolation;
     return (steps: recorded, violation: violation, filmstrip: filmstrip);
   }
 

@@ -11,6 +11,7 @@ library;
 
 export 'src/flutter_temporal_specs.dart';
 export 'src/observed_state_graph.dart';
+export 'src/temporal_allocation_tracker.dart';
 export 'src/temporal_async_zone.dart';
 export 'src/temporal_navigator_observer.dart';
 export 'src/temporal_preview_widgets.dart';

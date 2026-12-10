@@ -160,3 +160,12 @@ sequenceDiagram
 - **Fixtures:** stateful flow harnesses and `test/fixtures/widget_hunt_fixture.dart`
 - **Pass:** `runWidgetPropertyTest` visits all BFS prefixes, captures PNG state screenshots and shrunk counterexample filmstrips into standard gitignored `build/temporal_prop/` bundles (`manifest.json`, `report.json`, `report.md`, `properties.csv`, `transitions.csv`, `counterexample.json`, `screenshots/*.png`), renders `TemporalReplayPreview` and `TemporalStateGallery` cleanly, and passes `temporal_hunt run --flutter --coverage` + `diff` (`improved == true`).
 - **Evidence:** present
+
+### <a id="v-t-rt-fl-003"></a>V-T-RT-FL-003 — `[test]` `FlutterMemoryAllocations` controller/notifier leak shrinking
+
+- **Layer:** widget
+- **Target:** `TemporalAllocationTracker`, `TemporalLeakedObject`, `widgetPropertyTest(trackDisposedObjects: true)`
+- **Files:** [`packages/temporal_prop_flutter/test/flutter_allocation_leak_test.dart`](../../../packages/temporal_prop_flutter/test/flutter_allocation_leak_test.dart), [`packages/temporal_prop_flutter/example/controller_leak_detection.dart`](../../../packages/temporal_prop_flutter/example/controller_leak_detection.dart)
+- **Fixtures:** `LeakyQuerySearchField` (`didUpdateWidget` `TextEditingController` overwrite) and `AsyncNotifierLoader` (`create-after-dispose` `ValueNotifier`)
+- **Pass:** `widgetPropertyTest(trackDisposedObjects: true)` catches and shrinks both controller overwrite and post-unmount allocation leaks into `NoLeakedDisposables`, and passes once fixed (`dispose()` old controller or guard `mounted`).
+- **Evidence:** present

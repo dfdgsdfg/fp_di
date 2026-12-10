@@ -30,6 +30,7 @@ nodes:
       - can
       - cause
       - children
+      - class
       - clear
       - closed
       - collect
@@ -85,12 +86,14 @@ nodes:
       - kind
       - left
       - length
+      - library
       - line
       - list
       - literal
       - local
       - loop
       - m
+      - mark
       - match
       - matched
       - matches
@@ -113,6 +116,7 @@ nodes:
       - "null"
       - nullable
       - object
+      - objects
       - one
       - operation
       - original
@@ -150,6 +154,7 @@ nodes:
       - restore
       - result
       - right
+      - runtime
       - send
       - setup
       - should
@@ -340,6 +345,7 @@ nodes:
       - target
       - test
       - threshold
+      - track
       - traces
       - truncated
       - verify

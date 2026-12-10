@@ -1,10 +1,9 @@
 # temporal_prop_flutter — The missing piece of agentic Flutter widget verification
 
-`temporal_prop_flutter` closes the gap between single-path `testWidgets` checks
-and slow end-to-end tests—bringing `temporal_prop`'s temporal invariants,
-shrinking property tests, state-space PNGs, and `@Preview` replay into Flutter's
-widget tree, `Navigator`, `SchedulerBinding`, and `FakeAsync` with zero
-release overhead via `assert`.
+`temporal_prop_flutter` lets coding agents hunt Flutter widget bugs in seconds
+beyond the happy path—exploring hundreds to thousands of UI states in
+`FakeAsync`, hill-climbing coverage toward untouched edge cases, and shrinking
+every timing, lifecycle, or leak failure into a minimal reproducible trace.
 
 ## Why `temporal_prop_flutter`?
 
@@ -36,8 +35,13 @@ Every standard Flutter test layer leaves an agentic verification blind spot:
 - **Leaked & background `Timer` tracking (`TemporalAsyncZone`).** Capture
   pending timers and microtasks deterministically under `flutter_test` and
   `FakeAsync` so leaked or background-paused timers fail
-  `noLeakedTimerOnDispose` and `noBackgroundTimers` immediately, with zero
-  overhead in release builds via `assert`.
+  `noLeakedTimerOnDispose` and `noBackgroundTimers` immediately.
+- **Controller & disposable leak shrinking (`FlutterMemoryAllocations`).**
+  Enable `trackDisposedObjects: true` on `widgetPropertyTest` /
+  `runWidgetPropertyTest` (or `TemporalAllocationTracker`) to catch and shrink
+  runtime leaks static lints miss—such as overwriting a `TextEditingController`
+  in `didUpdateWidget` without disposing the old instance or creating a
+  `ValueNotifier` after unmount.
 - **Composable `FlutterTemporalSpecs` presets.** Combine `noWorkAfterRoutePop`,
   `noDoubleModal`, `noPostFrameAfterDispose`, `noBuildPhaseSideEffects`,
   `noLeakedTimerOnDispose`, `noBackgroundTimers`, or `standard()` directly with
@@ -179,6 +183,7 @@ Widget previewRoutePopReplay() => TemporalReplayPreview<ReplayHarness>(
 | File | Description |
 |---|---|
 | [main.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/main.dart) | Flutter demo wiring `TemporalNavigatorObserver`, `FlutterTemporalSpecs`, `TemporalWidgetScope.schedulePostFrame`, `TemporalAsyncZone`, modal dialog, and detail route |
+| [controller_leak_detection.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/controller_leak_detection.dart) | Widgets demonstrating `didUpdateWidget` controller overwrite and async `create-after-dispose` leaks caught via `TemporalAllocationTracker` |
 | [preview_replay_and_gallery.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/preview_replay_and_gallery.dart) | Flutter `@Preview` showcase using `TemporalReplayPreview` and `TemporalStateGallery` |
 | [widget_frame_ordering.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/widget_frame_ordering.dart) | Pure-Dart verification suite across `ElementTreeLifecycleModel`, `FlutterFrameSchedulerModel`, and `GesturePointerFocusModel` |
 

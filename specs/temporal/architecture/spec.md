@@ -97,6 +97,7 @@ flowchart LR
   [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart),
   [`packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart`](../../../packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart),
   [`packages/temporal_prop_flutter/lib/src/observed_state_graph.dart`](../../../packages/temporal_prop_flutter/lib/src/observed_state_graph.dart),
+  [`packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart),
   [`packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart),
   [`packages/temporal_prop_flutter/lib/src/widget_property_runner.dart`](../../../packages/temporal_prop_flutter/lib/src/widget_property_runner.dart),
   [`packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart)
