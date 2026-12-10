@@ -374,8 +374,10 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
   Set<String> get propertyNames =>
       Set<String>.unmodifiable({for (final p in properties) p.name});
 
-  int? get _preservedHistory =>
-      _hasExplicitHistory || properties.isNotEmpty ? maxTraceHistory : null;
+  int? _preservedHistoryFor(int count) =>
+      _hasExplicitHistory || count > 0 ? maxTraceHistory : null;
+
+  int? get _preservedHistory => _preservedHistoryFor(properties.length);
 
   /// Algebraic composition: combines [this] and [other], rejecting duplicate
   /// property names.
@@ -441,7 +443,34 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
     project, {
     String? debugLabel,
   }) => TemporalSpec<S2, N2, E2, ExtE2, ExtN2>(
-    properties: [for (final p in properties) p.contramap(project)],
+    properties: [
+      for (final p in properties)
+        switch (p.contramap(project)) {
+          TransitionProperty<TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>>(
+            :final name,
+            :final expr,
+          ) =>
+            () {
+              final innerPred =
+                  p is TransitionProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>>
+                  ? p.isTransition
+                  : null;
+              return TransitionProperty<
+                TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>
+              >(
+                name,
+                expr,
+                isTransition: (outer) {
+                  final inner = project(outer);
+                  return innerPred != null
+                      ? innerPred(inner)
+                      : inner.isStateTransition;
+                },
+              );
+            }(),
+          final projected => projected,
+        },
+    ],
     debugLabel: debugLabel ?? this.debugLabel,
     maxTraceHistory: _preservedHistory,
   );
@@ -521,27 +550,32 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
 
   /// Returns a new spec with properties named in [names] removed, preserving
   /// the order of remaining properties.
-  TemporalSpec<S, N, E, ExtE, ExtN> without(Set<String> names) =>
-      TemporalSpec<S, N, E, ExtE, ExtN>(
-        properties: [
-          for (final p in properties)
-            if (!names.contains(p.name)) p,
-        ],
-        debugLabel: debugLabel,
-        maxTraceHistory: _preservedHistory,
-      );
+  TemporalSpec<S, N, E, ExtE, ExtN> without(Set<String> names) {
+    final kept = [
+      for (final p in properties)
+        if (!names.contains(p.name)) p,
+    ];
+    return TemporalSpec<S, N, E, ExtE, ExtN>(
+      properties: kept,
+      debugLabel: debugLabel,
+      maxTraceHistory: _preservedHistoryFor(kept.length),
+    );
+  }
 
   /// Returns a new spec keeping only properties matching [predicate].
   TemporalSpec<S, N, E, ExtE, ExtN> where(
     bool Function(SnapshotProperty<S, N, E, ExtE, ExtN> property) predicate,
-  ) => TemporalSpec<S, N, E, ExtE, ExtN>(
-    properties: [
+  ) {
+    final kept = [
       for (final p in properties)
         if (predicate(p)) p,
-    ],
-    debugLabel: debugLabel,
-    maxTraceHistory: _preservedHistory,
-  );
+    ];
+    return TemporalSpec<S, N, E, ExtE, ExtN>(
+      properties: kept,
+      debugLabel: debugLabel,
+      maxTraceHistory: _preservedHistoryFor(kept.length),
+    );
+  }
 
   /// Replaces existing properties whose names appear in [overrides] in-place.
   ///

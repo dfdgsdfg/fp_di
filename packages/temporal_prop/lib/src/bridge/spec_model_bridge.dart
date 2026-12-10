@@ -36,8 +36,10 @@ typedef SnapshotProjector<M, S, N, E, ExtE, ExtN> =
 ///   `TemporalMonitor`, the property holds when the projected snapshot is not
 ///   a state transition (`isStateTransition == false`).
 /// - [LeadsToProperty] and [EventuallyProperty] become untimed liveness
-///   properties evaluated on `project(state)`. The checker ignores the
-///   runtime-only bounds `within`, `withinSteps`, and `allowDispose`.
+///   properties evaluated on `project(state)`. Properties with
+///   `allowDispose: true` treat `disposed == true` as satisfying the target
+///   (`target || disposed`). The checker ignores runtime-only `within` and
+///   `withinSteps` bounds.
 abstract final class TemporalSpecBridge {
   /// Returns a copy of [model] that also carries every property of [spec].
   ///
@@ -106,6 +108,7 @@ abstract final class TemporalSpecBridge {
           );
         case TransitionProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
           :final expr,
+          :final isTransition,
         ):
           _rejectPast(p.name, 'Transition', expr);
           transitions.add(
@@ -113,8 +116,15 @@ abstract final class TemporalSpecBridge {
               p.name,
               ImpliesExpr<ModelStepContext<M>>(
                 AtomExpr<ModelStepContext<M>>(
-                  (c) => stepView(c).isStateTransition,
-                  label: 'isStateTransition',
+                  (c) {
+                    final snapshot = stepView(c);
+                    return isTransition != null
+                        ? isTransition(snapshot)
+                        : snapshot.isStateTransition;
+                  },
+                  label: isTransition != null
+                      ? 'isTransition'
+                      : 'isStateTransition',
                 ),
                 mapExpr(expr, stepView.call),
               ),
@@ -123,24 +133,47 @@ abstract final class TemporalSpecBridge {
         case LeadsToProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
           :final trigger,
           :final target,
+          :final allowDispose,
         ):
           _rejectPast(p.name, 'LeadsTo', trigger);
           _rejectPast(p.name, 'LeadsTo', target);
+          final effectiveTarget = allowDispose
+              ? target.or(
+                  AtomExpr<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+                    (snap) => snap.disposed,
+                    label: 'disposed',
+                  ),
+                )
+              : target;
           liveness.add(
             LeadsToProperty<M>(
               p.name,
               trigger: mapExpr(trigger, stateView.call),
-              target: mapExpr(target, stateView.call),
+              target: mapExpr(effectiveTarget, stateView.call),
             ),
           );
         case EventuallyProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
           :final target,
+          when: final guard,
+          :final allowDispose,
         ):
           _rejectPast(p.name, 'Eventually', target);
+          if (guard != null) {
+            _rejectPast(p.name, 'Eventually', guard);
+          }
+          final effectiveTarget = allowDispose
+              ? target.or(
+                  AtomExpr<TemporalSnapshot<S, N, E, ExtE, ExtN>>(
+                    (snap) => snap.disposed,
+                    label: 'disposed',
+                  ),
+                )
+              : target;
           liveness.add(
             EventuallyProperty<M>(
               p.name,
-              target: mapExpr(target, stateView.call),
+              target: mapExpr(effectiveTarget, stateView.call),
+              when: guard == null ? null : mapExpr(guard, stateView.call),
             ),
           );
       }

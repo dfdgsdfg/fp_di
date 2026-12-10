@@ -101,7 +101,7 @@ dart run temporal_prop:temporal_hunt diff before.json after.json
 | `package:temporal_prop/temporal_prop.dart` | Core spec, monitor, PBT, model checker, parallel, stdlib, and bridge APIs |
 | `package:temporal_prop/gen.dart` | Rose-tree `ShrinkTree` and `Gen<T>` combinators |
 | `package:temporal_prop/pbt.dart` | `forAll`, `forAllAsync`, `TemporalGenerator`, `temporalPropertyTest`, `TemporalPbtDiff` |
-| `package:temporal_prop/model_checker.dart` | `TemporalModel`, `ModelChecker`, `ModelScenario`, `ModelCheckSuiteReport` |
+| `package:temporal_prop/model_checker.dart` | `TemporalModel`, `ModelChecker`, `ModelScenario`, `ModelSuiteReport` |
 | `package:temporal_prop/bridge.dart` | `TemporalSpecBridge`, `TemporalRefinement`, `runRefinementCheck` |
 | `package:temporal_prop/parallel.dart` | `verifySuiteParallel`, `forAllParallel`, `runTemporalGeneratorParallel` |
 | `package:temporal_prop/stdlib.dart` | Tier 1 pure-Dart and Flutter abstract models plus `ComposedSystem` |

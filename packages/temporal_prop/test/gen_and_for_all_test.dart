@@ -328,4 +328,91 @@ void main() {
       );
     });
   });
+
+  group('Wave 1 Neon Gen hardening', () {
+    test(
+      'C1: set, mapOf, and where succeed at size 0 and in forAll trial 0',
+      () {
+        final rng = Random(7);
+        expect(
+          Gen.integer().where((n) => n > 0).generate(rng, size: 0).value,
+          greaterThan(0),
+        );
+        expect(
+          Gen.set(
+            Gen.integer(),
+            minLength: 3,
+          ).generate(rng, size: 0).value.length,
+          greaterThanOrEqualTo(3),
+        );
+        expect(
+          Gen.mapOf(
+            Gen.integer(),
+            Gen.boolean(),
+            minLength: 3,
+          ).generate(rng, size: 0).value.length,
+          greaterThanOrEqualTo(3),
+        );
+
+        forAll(
+          Gen.combine3(
+            Gen.integer().where((n) => n > 0),
+            Gen.set(Gen.integer(), minLength: 3),
+            Gen.mapOf(Gen.integer(), Gen.boolean(), minLength: 3),
+          ),
+          (tuple) {
+            expect(tuple.$1, greaterThan(0));
+            expect(tuple.$2.length, greaterThanOrEqualTo(3));
+            expect(tuple.$3.length, greaterThanOrEqualTo(3));
+          },
+          runs: 15,
+          seed: 11,
+        );
+      },
+    );
+
+    test('H1 & L1: rejects NaN probabilities and empty alphabet entries', () {
+      expect(
+        () => Gen.boolean(trueProbability: double.nan),
+        throwsArgumentError,
+      );
+      expect(
+        () => Gen.integer().nullable(nullProbability: double.nan),
+        throwsArgumentError,
+      );
+      expect(() => Gen.string(alphabet: const ['']), throwsArgumentError);
+      expect(() => Gen.string(alphabet: const ['a', '']), throwsArgumentError);
+    });
+
+    test(
+      'H2: doubleValue validates finite bounds and shrinks special doubles',
+      () {
+        expect(
+          () => Gen.doubleValue(min: double.negativeInfinity, max: 1.0),
+          throwsArgumentError,
+        );
+        expect(
+          () => Gen.doubleValue(min: 0.0, max: double.infinity),
+          throwsArgumentError,
+        );
+        expect(
+          () => Gen.doubleValue(min: double.nan, max: 1.0),
+          throwsArgumentError,
+        );
+
+        final gen = Gen.doubleValue(
+          min: -10.0,
+          max: 10.0,
+          allowNan: true,
+          allowInfinity: true,
+        );
+        final rng = Random(3);
+        for (var i = 0; i < 100; i++) {
+          final tree = gen.generate(rng, size: 12);
+          final shrunk = tree.children.take(20).toList();
+          expect(shrunk.every((c) => c.value != tree.value), isTrue);
+        }
+      },
+    );
+  });
 }

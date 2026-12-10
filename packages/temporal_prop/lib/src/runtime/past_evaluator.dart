@@ -15,6 +15,11 @@ abstract class PastEvaluator<Ctx> {
   /// Advances the evaluator by one step over [ctx] and returns the result.
   bool step(Ctx ctx);
 
+  /// Advances past-time operator state over [ctx] without evaluating
+  /// standalone leaf atoms when a branch is short-circuited or skipped by a
+  /// property guard.
+  void observe(Ctx ctx);
+
   /// Resets all past-time operator state back to step 0.
   void reset();
 
@@ -127,6 +132,9 @@ final class _ConstEval<Ctx> extends PastEvaluator<Ctx> {
   bool step(Ctx ctx) => value;
 
   @override
+  void observe(Ctx ctx) {}
+
+  @override
   void reset() {}
 
   @override
@@ -147,6 +155,9 @@ final class _AtomEval<Ctx> extends PastEvaluator<Ctx> {
   bool step(Ctx ctx) => predicate(ctx);
 
   @override
+  void observe(Ctx ctx) {}
+
+  @override
   void reset() {}
 
   @override
@@ -165,6 +176,9 @@ final class _NotEval<Ctx> extends PastEvaluator<Ctx> {
 
   @override
   bool step(Ctx ctx) => !inner.step(ctx);
+
+  @override
+  void observe(Ctx ctx) => inner.observe(ctx);
 
   @override
   void reset() => inner.reset();
@@ -192,9 +206,17 @@ final class _AndEval<Ctx> extends PastEvaluator<Ctx> {
   @override
   bool step(Ctx ctx) {
     final l = left.step(ctx);
-    if (!l && !eagerRight) return false;
-    final r = right.step(ctx);
-    return l && r;
+    if (!l) {
+      if (eagerRight) right.observe(ctx);
+      return false;
+    }
+    return right.step(ctx);
+  }
+
+  @override
+  void observe(Ctx ctx) {
+    left.observe(ctx);
+    if (eagerRight) right.observe(ctx);
   }
 
   @override
@@ -228,9 +250,17 @@ final class _OrEval<Ctx> extends PastEvaluator<Ctx> {
   @override
   bool step(Ctx ctx) {
     final l = left.step(ctx);
-    if (l && !eagerRight) return true;
-    final r = right.step(ctx);
-    return l || r;
+    if (l) {
+      if (eagerRight) right.observe(ctx);
+      return true;
+    }
+    return right.step(ctx);
+  }
+
+  @override
+  void observe(Ctx ctx) {
+    left.observe(ctx);
+    if (eagerRight) right.observe(ctx);
   }
 
   @override
@@ -271,9 +301,18 @@ final class _ImpliesEval<Ctx> extends PastEvaluator<Ctx> {
   bool step(Ctx ctx) {
     final a = antecedent.step(ctx);
     lastAntecedent = a;
-    if (!a && !eagerConsequent) return true;
-    final b = consequent.step(ctx);
-    return !a || b;
+    if (!a) {
+      if (eagerConsequent) consequent.observe(ctx);
+      return true;
+    }
+    return consequent.step(ctx);
+  }
+
+  @override
+  void observe(Ctx ctx) {
+    lastAntecedent = false;
+    antecedent.observe(ctx);
+    if (eagerConsequent) consequent.observe(ctx);
   }
 
   @override
@@ -312,6 +351,12 @@ final class _IffEval<Ctx> extends PastEvaluator<Ctx> {
   }
 
   @override
+  void observe(Ctx ctx) {
+    left.observe(ctx);
+    right.observe(ctx);
+  }
+
+  @override
   void reset() {
     left.reset();
     right.reset();
@@ -343,6 +388,11 @@ final class _OnceEval<Ctx> extends PastEvaluator<Ctx> {
     final now = inner.step(ctx);
     _seen = _seen || now;
     return _seen;
+  }
+
+  @override
+  void observe(Ctx ctx) {
+    step(ctx);
   }
 
   @override
@@ -380,6 +430,11 @@ final class _HistoricallyEval<Ctx> extends PastEvaluator<Ctx> {
   }
 
   @override
+  void observe(Ctx ctx) {
+    step(ctx);
+  }
+
+  @override
   void reset() {
     _all = true;
     inner.reset();
@@ -411,6 +466,11 @@ final class _PreviouslyEval<Ctx> extends PastEvaluator<Ctx> {
     final result = _prev;
     _prev = inner.step(ctx);
     return result;
+  }
+
+  @override
+  void observe(Ctx ctx) {
+    step(ctx);
   }
 
   @override
@@ -447,6 +507,11 @@ final class _SinceEval<Ctx> extends PastEvaluator<Ctx> {
     final q = trigger.step(ctx);
     _holding = q || (p && _holding);
     return _holding;
+  }
+
+  @override
+  void observe(Ctx ctx) {
+    step(ctx);
   }
 
   @override

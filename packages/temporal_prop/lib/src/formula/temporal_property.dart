@@ -41,8 +41,9 @@ sealed class TemporalProperty<Ctx> {
   /// (i.e. both previous and next state are available).
   static TransitionProperty<Ctx> transition<Ctx>(
     String name,
-    TemporalExpr<Ctx> expr,
-  ) => TransitionProperty<Ctx>(name, expr);
+    TemporalExpr<Ctx> expr, {
+    bool Function(Ctx ctx)? isTransition,
+  }) => TransitionProperty<Ctx>(name, expr, isTransition: isTransition);
 
   /// Liveness response property (`trigger ~> target` / `□(trigger => ◇target)`).
   static LeadsToProperty<Ctx> leadsTo<Ctx>(
@@ -65,12 +66,14 @@ sealed class TemporalProperty<Ctx> {
   static EventuallyProperty<Ctx> eventually<Ctx>(
     String name,
     TemporalExpr<Ctx> target, {
+    TemporalExpr<Ctx>? when,
     int? withinSteps,
     Duration? within,
     bool allowDispose = false,
   }) => EventuallyProperty<Ctx>(
     name,
     target: target,
+    when: when,
     withinSteps: withinSteps,
     within: within,
     allowDispose: allowDispose,
@@ -84,10 +87,8 @@ sealed class TemporalProperty<Ctx> {
       expr,
       when: guard,
     ),
-    TransitionProperty<Ctx>(:final expr) => TransitionProperty<Ctx>(
-      newName,
-      expr,
-    ),
+    TransitionProperty<Ctx>(:final expr, :final isTransition) =>
+      TransitionProperty<Ctx>(newName, expr, isTransition: isTransition),
     LeadsToProperty<Ctx>(
       :final trigger,
       :final target,
@@ -105,6 +106,7 @@ sealed class TemporalProperty<Ctx> {
       ),
     EventuallyProperty<Ctx>(
       :final target,
+      when: final guard,
       :final withinSteps,
       :final within,
       :final allowDispose,
@@ -112,6 +114,7 @@ sealed class TemporalProperty<Ctx> {
       EventuallyProperty<Ctx>(
         newName,
         target: target,
+        when: guard,
         withinSteps: withinSteps,
         within: within,
         allowDispose: allowDispose,
@@ -134,8 +137,18 @@ sealed class TemporalProperty<Ctx> {
             expr.contramap(project),
             when: guard?.contramap(project),
           ),
-        TransitionProperty<Ctx>(:final name, :final expr) =>
-          TransitionProperty<Ctx2>(name, expr.contramap(project)),
+        TransitionProperty<Ctx>(
+          :final name,
+          :final expr,
+          :final isTransition,
+        ) =>
+          TransitionProperty<Ctx2>(
+            name,
+            expr.contramap(project),
+            isTransition: isTransition == null
+                ? null
+                : (ctx) => isTransition(project(ctx)),
+          ),
         LeadsToProperty<Ctx>(
           :final name,
           :final trigger,
@@ -155,6 +168,7 @@ sealed class TemporalProperty<Ctx> {
         EventuallyProperty<Ctx>(
           :final name,
           :final target,
+          when: final guard,
           :final withinSteps,
           :final within,
           :final allowDispose,
@@ -162,6 +176,7 @@ sealed class TemporalProperty<Ctx> {
           EventuallyProperty<Ctx2>(
             name,
             target: target.contramap(project),
+            when: guard?.contramap(project),
             withinSteps: withinSteps,
             within: within,
             allowDispose: allowDispose,
@@ -174,9 +189,9 @@ sealed class TemporalProperty<Ctx> {
   /// - [TransitionProperty] weakens to `guard => expr` (or combines
   ///   `(guard && antecedent) => consequent` when already an implication).
   /// - [LeadsToProperty] restricts `trigger` to `guard && trigger`.
-  /// - [EventuallyProperty] lifts into a [LeadsToProperty] (`guard ~> target`,
-  ///   or `□(guard => ◇target)`), preserving double-guard composition:
-  ///   `p.guardedBy(g1).guardedBy(g2) ≡ p.guardedBy(g2 & g1)`.
+  /// - [EventuallyProperty] conjoins [guard] onto `when` (`guard && when`),
+  ///   delaying one-shot activation until the first step where the combined
+  ///   guard holds.
   TemporalProperty<Ctx> guardedBy(TemporalExpr<Ctx> guard) => switch (this) {
     AlwaysProperty<Ctx>(:final name, :final expr, when: final existingGuard) =>
       AlwaysProperty<Ctx>(
@@ -184,14 +199,20 @@ sealed class TemporalProperty<Ctx> {
         expr,
         when: existingGuard == null ? guard : guard.and(existingGuard),
       ),
-    TransitionProperty<Ctx>(:final name, :final expr) => switch (expr) {
-      ImpliesExpr<Ctx>(:final antecedent, :final consequent) =>
-        TransitionProperty<Ctx>(
+    TransitionProperty<Ctx>(:final name, :final expr, :final isTransition) =>
+      switch (expr) {
+        ImpliesExpr<Ctx>(:final antecedent, :final consequent) =>
+          TransitionProperty<Ctx>(
+            name,
+            guard.and(antecedent).implies(consequent),
+            isTransition: isTransition,
+          ),
+        _ => TransitionProperty<Ctx>(
           name,
-          guard.and(antecedent).implies(consequent),
+          guard.implies(expr),
+          isTransition: isTransition,
         ),
-      _ => TransitionProperty<Ctx>(name, guard.implies(expr)),
-    },
+      },
     LeadsToProperty<Ctx>(
       :final name,
       :final trigger,
@@ -211,14 +232,15 @@ sealed class TemporalProperty<Ctx> {
     EventuallyProperty<Ctx>(
       :final name,
       :final target,
+      when: final existingGuard,
       :final withinSteps,
       :final within,
       :final allowDispose,
     ) =>
-      LeadsToProperty<Ctx>(
+      EventuallyProperty<Ctx>(
         name,
-        trigger: guard,
         target: target,
+        when: existingGuard == null ? guard : guard.and(existingGuard),
         withinSteps: withinSteps,
         within: within,
         allowDispose: allowDispose,
@@ -256,8 +278,13 @@ final class TransitionProperty<Ctx> extends TemporalProperty<Ctx> {
   /// Formula evaluated on each state transition step.
   final TemporalExpr<Ctx> expr;
 
+  /// Optional predicate deciding whether a step is an applicable state
+  /// transition. When `null`, callers check whether the step has `prevState`
+  /// and `state` on a state-changing or transition step.
+  final bool Function(Ctx ctx)? isTransition;
+
   /// Creates a transition property.
-  const TransitionProperty(super.name, this.expr);
+  const TransitionProperty(super.name, this.expr, {this.isTransition});
 
   @override
   String get kindLabel => 'Transition';
@@ -313,6 +340,10 @@ final class EventuallyProperty<Ctx> extends TemporalProperty<Ctx> {
   /// Formula that must eventually hold along the trace.
   final TemporalExpr<Ctx> target;
 
+  /// Optional guard delaying obligation activation until the first step where
+  /// [when] holds.
+  final TemporalExpr<Ctx>? when;
+
   /// Optional maximum number of steps allowed before [target] holds.
   final int? withinSteps;
 
@@ -326,6 +357,7 @@ final class EventuallyProperty<Ctx> extends TemporalProperty<Ctx> {
   const EventuallyProperty(
     super.name, {
     required this.target,
+    this.when,
     this.withinSteps,
     this.within,
     this.allowDispose = false,
@@ -337,6 +369,7 @@ final class EventuallyProperty<Ctx> extends TemporalProperty<Ctx> {
   @override
   String describe() {
     final bounds = <String>[
+      if (when != null) 'when: ${when!.describe()}',
       if (withinSteps != null) 'withinSteps: $withinSteps',
       if (within != null) 'within: ${within!.inMilliseconds}ms',
       if (allowDispose) 'allowDispose: true',

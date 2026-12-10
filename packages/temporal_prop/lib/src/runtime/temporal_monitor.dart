@@ -94,6 +94,13 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
          maxTraceHistory,
        ) {
     for (final prop in properties) {
+      if (_coverage.containsKey(prop.name)) {
+        throw ArgumentError.value(
+          prop.name,
+          'properties',
+          'Duplicate temporal property name "${prop.name}"',
+        );
+      }
       final cov = TemporalPropertyCoverage(
         propertyName: prop.name,
         propertyKind: prop.kindLabel,
@@ -217,26 +224,25 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     try {
       _ensureCreated();
       _disposed = true;
-      for (final compiled in _compiled) {
-        if (compiled is _LivenessCompiled<S, N, E, ExtE, ExtN> &&
-            compiled.allowDispose) {
-          compiled.clearObligation();
+      _runCheckingBatch((emit) {
+        for (final compiled in _compiled) {
+          if (compiled is _LivenessCompiled<S, N, E, ExtE, ExtN> &&
+              compiled.allowDispose) {
+            compiled.clearObligation();
+          }
         }
-      }
-      _recordStep(TemporalStepKind.dispose);
+        _recordStep(TemporalStepKind.dispose, emit: emit);
 
-      // Check remaining liveness obligations at dispose boundary.
-      for (final compiled in _compiled) {
-        if (compiled is _LivenessCompiled<S, N, E, ExtE, ExtN>) {
-          if (compiled.hasPendingObligation) {
+        // Check remaining liveness obligations at dispose boundary.
+        for (final compiled in _compiled) {
+          if (compiled is _LivenessCompiled<S, N, E, ExtE, ExtN> &&
+              compiled.hasPendingObligation) {
             final allowDispose = compiled.allowDispose;
             final openedAt = compiled.openedAtStep;
             compiled.cancelTimer();
-            if (allowDispose) {
-              compiled.clearObligation();
-            } else {
-              compiled.clearObligation();
-              _emitViolation(
+            compiled.clearObligation();
+            if (!allowDispose) {
+              emit(
                 compiled.property,
                 compiled.coverage,
                 reason:
@@ -246,7 +252,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
             }
           }
         }
-      }
+      });
     } finally {
       disposeMonitor();
     }
@@ -254,13 +260,14 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
 
   @override
   void checkQuiescence() {
-    for (final compiled in _compiled) {
-      if (compiled is _LivenessCompiled<S, N, E, ExtE, ExtN>) {
-        if (compiled.hasPendingObligation) {
+    _runCheckingBatch((emit) {
+      for (final compiled in _compiled) {
+        if (compiled is _LivenessCompiled<S, N, E, ExtE, ExtN> &&
+            compiled.hasPendingObligation) {
           final openedAt = compiled.openedAtStep;
           compiled.cancelTimer();
           compiled.clearObligation();
-          _emitViolation(
+          emit(
             compiled.property,
             compiled.coverage,
             reason:
@@ -269,7 +276,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
           );
         }
       }
-    }
+    });
   }
 
   @override
@@ -287,6 +294,28 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     }
   }
 
+  void _runCheckingBatch(
+    void Function(_ViolationCallback<S, N, E, ExtE, ExtN> emit) action,
+  ) {
+    TemporalViolation? firstThrown;
+    void batchEmit(
+      SnapshotProperty<S, N, E, ExtE, ExtN> property,
+      TemporalPropertyCoverage cov, {
+      required String reason,
+    }) {
+      try {
+        _emitViolation(property, cov, reason: reason);
+      } on TemporalViolation catch (v) {
+        firstThrown ??= v;
+      }
+    }
+
+    action(batchEmit);
+    if (firstThrown != null) {
+      throw firstThrown!;
+    }
+  }
+
   void _recordStep(
     TemporalStepKind kind, {
     S? prevState,
@@ -297,6 +326,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     ExtN? externalNotification,
     Object? failure,
     String? label,
+    _ViolationCallback<S, N, E, ExtE, ExtN>? emit,
   }) {
     final snapshot = TemporalSnapshot<S, N, E, ExtE, ExtN>(
       stepIndex: _stepIndex++,
@@ -317,8 +347,16 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     );
     _trace.add(snapshot);
 
-    for (final compiled in _compiled) {
-      compiled.evaluate(snapshot, _emitViolation, _scheduleLivenessTimer);
+    void evaluateAll(_ViolationCallback<S, N, E, ExtE, ExtN> sink) {
+      for (final compiled in _compiled) {
+        compiled.evaluate(snapshot, sink, _scheduleLivenessTimer);
+      }
+    }
+
+    if (emit != null) {
+      evaluateAll(emit);
+    } else {
+      _runCheckingBatch(evaluateAll);
     }
   }
 
@@ -330,6 +368,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     return runZoned(
       () => Timer(duration, () {
         if (!compiled.hasPendingObligation) return;
+        compiled.onObligationTimedOut();
         compiled.clearObligation();
         _emitViolation(
           compiled.property,
@@ -438,21 +477,18 @@ final class _AlwaysCompiled<S, N, E, ExtE, ExtN>
   ) {
     coverage.evaluations++;
     final guardHolds = _whenEval?.step(snapshot) ?? true;
-    if (!guardHolds && !_exprHasPast) {
+    if (!guardHolds) {
+      if (_exprHasPast) _exprEval.observe(snapshot);
       return;
     }
 
     final exprHolds = _exprEval.step(snapshot);
 
-    if (_whenEval != null) {
-      if (guardHolds) coverage.triggers++;
-    } else if (_exprIsImplies) {
-      if (impliesAntecedentTriggered(_exprEval)) coverage.triggers++;
-    } else {
+    if (!_exprIsImplies || impliesAntecedentTriggered(_exprEval)) {
       coverage.triggers++;
     }
 
-    if (guardHolds && !exprHolds) {
+    if (!exprHolds) {
       onViolation(
         property,
         coverage,
@@ -465,6 +501,8 @@ final class _AlwaysCompiled<S, N, E, ExtE, ExtN>
 final class _TransitionCompiled<S, N, E, ExtE, ExtN>
     extends _CompiledProperty<S, N, E, ExtE, ExtN> {
   final PastEvaluator<TemporalSnapshot<S, N, E, ExtE, ExtN>> _exprEval;
+  final bool Function(TemporalSnapshot<S, N, E, ExtE, ExtN> snapshot)?
+  _isTransition;
   final bool _exprIsImplies;
   final bool _hasPastOperators;
 
@@ -472,6 +510,7 @@ final class _TransitionCompiled<S, N, E, ExtE, ExtN>
     TransitionProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>> super.property,
     super.coverage,
   ) : _exprEval = PastEvaluator.compile(property.expr),
+      _isTransition = property.isTransition,
       _hasPastOperators = property.expr.hasPastOperators,
       _exprIsImplies = property.expr is ImpliesExpr;
 
@@ -481,9 +520,13 @@ final class _TransitionCompiled<S, N, E, ExtE, ExtN>
     _ViolationCallback<S, N, E, ExtE, ExtN> onViolation,
     _TimerScheduler<S, N, E, ExtE, ExtN> scheduleTimer,
   ) {
-    if (!snapshot.isStateTransition && !_hasPastOperators) return;
+    final isTransitionStep =
+        _isTransition?.call(snapshot) ?? snapshot.isStateTransition;
+    if (!isTransitionStep) {
+      if (_hasPastOperators) _exprEval.observe(snapshot);
+      return;
+    }
     final holds = _exprEval.step(snapshot);
-    if (!snapshot.isStateTransition) return;
     coverage.evaluations++;
     if (_exprIsImplies) {
       if (impliesAntecedentTriggered(_exprEval)) coverage.triggers++;
@@ -553,6 +596,8 @@ abstract class _LivenessCompiled<S, N, E, ExtE, ExtN>
     _timer = null;
   }
 
+  void onObligationTimedOut() {}
+
   bool checkStepBound(
     int currentStep,
     _ViolationCallback<S, N, E, ExtE, ExtN> onViolation,
@@ -561,6 +606,7 @@ abstract class _LivenessCompiled<S, N, E, ExtE, ExtN>
     final elapsed = currentStep - _openedAtStep;
     if (elapsed > withinSteps!) {
       final openedAt = _openedAtStep;
+      onObligationTimedOut();
       clearObligation();
       onViolation(
         property,
@@ -602,7 +648,7 @@ final class _LeadsToCompiled<S, N, E, ExtE, ExtN>
     final reached = _targetEval.step(snapshot);
 
     if (snapshot.disposed && allowDispose) return;
-    final violatedStepBound = checkStepBound(snapshot.stepIndex, onViolation);
+    checkStepBound(snapshot.stepIndex, onViolation);
 
     if (triggered) {
       coverage.triggers++;
@@ -611,7 +657,7 @@ final class _LeadsToCompiled<S, N, E, ExtE, ExtN>
         if (hasPendingObligation) resolveObligation();
         return;
       }
-      if (!snapshot.disposed && !violatedStepBound) {
+      if (!snapshot.disposed) {
         openObligation(snapshot.stepIndex, scheduleTimer);
       }
     } else if (reached && hasPendingObligation) {
@@ -626,17 +672,29 @@ final class _LeadsToCompiled<S, N, E, ExtE, ExtN>
 final class _EventuallyCompiled<S, N, E, ExtE, ExtN>
     extends _LivenessCompiled<S, N, E, ExtE, ExtN> {
   final PastEvaluator<TemporalSnapshot<S, N, E, ExtE, ExtN>> _targetEval;
+  final PastEvaluator<TemporalSnapshot<S, N, E, ExtE, ExtN>>? _whenEval;
+  final bool _targetHasPast;
   bool _satisfiedOnce = false;
+  bool _failed = false;
 
   _EventuallyCompiled(
     EventuallyProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>> super.property,
     super.coverage,
   ) : _targetEval = PastEvaluator.compile(property.target),
+      _whenEval = property.when != null
+          ? PastEvaluator.compile(property.when!)
+          : null,
+      _targetHasPast = property.target.hasPastOperators,
       super(
         withinSteps: property.withinSteps,
         within: property.within,
         allowDispose: property.allowDispose,
       );
+
+  @override
+  void onObligationTimedOut() {
+    _failed = true;
+  }
 
   @override
   void evaluate(
@@ -645,16 +703,21 @@ final class _EventuallyCompiled<S, N, E, ExtE, ExtN>
     _TimerScheduler<S, N, E, ExtE, ExtN> scheduleTimer,
   ) {
     coverage.evaluations++;
-    final reached = _targetEval.step(snapshot);
 
     if (snapshot.disposed && allowDispose) return;
     if (checkStepBound(snapshot.stepIndex, onViolation)) return;
 
-    if (_satisfiedOnce) return;
+    if (_satisfiedOnce || _failed) return;
 
     if (!hasPendingObligation) {
+      final guardHolds = _whenEval?.step(snapshot) ?? true;
+      if (!guardHolds) {
+        if (_targetHasPast) _targetEval.observe(snapshot);
+        return;
+      }
       if (snapshot.disposed) return;
       coverage.triggers++;
+      final reached = _targetEval.step(snapshot);
       if (reached) {
         _satisfiedOnce = true;
         coverage.resolutions++;
@@ -664,6 +727,7 @@ final class _EventuallyCompiled<S, N, E, ExtE, ExtN>
       return;
     }
 
+    final reached = _targetEval.step(snapshot);
     if (reached) {
       _satisfiedOnce = true;
       resolveObligation();

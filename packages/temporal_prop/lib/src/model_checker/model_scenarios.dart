@@ -35,10 +35,10 @@ sealed class ModelExpectation {
       );
 
   /// Expects a liveness violation with a closed Lasso counterexample.
-  factory ModelExpectation.violatesLiveness(
+  const factory ModelExpectation.violatesLiveness(
     String propertyName, {
-    bool requireLasso = true,
-  }) => ExpectViolation(propertyName: propertyName, requireLasso: requireLasso);
+    bool requireLasso,
+  }) = ExpectViolation._liveness;
 
   /// Expects a deadlock violation (`violationKind == 'Deadlock'`).
   const factory ModelExpectation.violatesDeadlock() = ExpectDeadlock;
@@ -92,12 +92,18 @@ final class ExpectViolation extends ModelExpectation {
   /// Whether a valid liveness Lasso loop index is required.
   final bool requireLasso;
 
+  final List<String>? _allowedViolationKinds;
+
   /// Creates an [ExpectViolation] contract.
   const ExpectViolation({
     required this.propertyName,
     this.violationKind,
     this.requireLasso = false,
-  });
+  }) : _allowedViolationKinds = null;
+
+  const ExpectViolation._liveness(this.propertyName, {this.requireLasso = true})
+    : violationKind = null,
+      _allowedViolationKinds = const ['LeadsTo', 'Eventually'];
 
   @override
   String describe() {
@@ -332,6 +338,7 @@ ModelScenarioOutcome<S> evaluateModelExpectation<S>({
     case ExpectViolation(
       :final propertyName,
       :final violationKind,
+      :final _allowedViolationKinds,
       :final requireLasso,
     ):
       if (result.passed) {
@@ -345,6 +352,12 @@ ModelScenarioOutcome<S> evaluateModelExpectation<S>({
           result.violationKind != violationKind) {
         mismatch =
             'Expected violationKind "$violationKind", but got '
+            '"${result.violationKind}"';
+      } else if (_allowedViolationKinds != null &&
+          !_allowedViolationKinds.contains(result.violationKind)) {
+        mismatch =
+            'Expected liveness violationKind '
+            '(${_allowedViolationKinds.join(' or ')}), but got '
             '"${result.violationKind}"';
       } else if (result.counterexample.isEmpty) {
         mismatch = 'Counterexample trace was empty';

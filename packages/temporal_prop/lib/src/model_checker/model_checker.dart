@@ -155,21 +155,16 @@ final class ModelChecker {
   /// Creates a [ModelChecker] bounded by [maxStates] and [maxDepth].
   const ModelChecker({this.maxStates = 50000, this.maxDepth = 100});
 
-  /// Explores [model] exhaustively (within [maxStates] and [maxDepth]) and
-  /// checks its invariants, path invariants, transitions, and liveness.
-  ///
-  /// When [TemporalModel.invariants] use past-time operators or
-  /// [TemporalModel.pathInvariants] is non-empty, the checker explores the
-  /// finite product of `S` and the [PastStateKey] history bits. It evaluates
-  /// these invariants on every explored edge. Counterexample traces always
-  /// contain plain `S` states. Without such invariants, exploration is
-  /// unchanged and has no extra state-space cost.
-  ModelCheckResult<S> verify<S>(TemporalModel<S> model) {
+  void _validateModelControls<S>(
+    TemporalModel<S> model, {
+    required bool checkLiveness,
+  }) {
     if (model.canonicalize != null && model.stateView != null) {
       throw ArgumentError(
         'TemporalModel cannot specify both canonicalize and stateView',
       );
     }
+    if (!checkLiveness) return;
     if (model.canonicalize != null && model.liveness.isNotEmpty) {
       throw ArgumentError(
         'canonicalize (symmetry reduction) is only sound for safety, '
@@ -187,7 +182,7 @@ final class ModelChecker {
           property.withinSteps != null ||
               property.within != null ||
               property.allowDispose,
-        _ => false,
+        AlwaysProperty<S>() || TransitionProperty<S>() => true,
       };
       if (unsupported) {
         throw ArgumentError(
@@ -196,9 +191,27 @@ final class ModelChecker {
         );
       }
     }
+  }
 
-    Object? viewOf(S state) =>
-        model.stateView != null ? model.stateView!(state) : state;
+  Object? _dedupKeyFor<S>(TemporalModel<S> model, S state) {
+    if (model.canonicalize != null) return model.canonicalize!(state);
+    if (model.stateView != null) return model.stateView!(state);
+    return state;
+  }
+
+  /// Explores [model] exhaustively (within [maxStates] and [maxDepth]) and
+  /// checks its invariants, path invariants, transitions, and liveness.
+  ///
+  /// When [TemporalModel.invariants] use past-time operators or
+  /// [TemporalModel.pathInvariants] is non-empty, the checker explores the
+  /// finite product of `S` and the [PastStateKey] history bits. It evaluates
+  /// these invariants on every explored edge. Counterexample traces always
+  /// contain plain `S` states. Without such invariants, exploration is
+  /// unchanged and has no extra state-space cost.
+  ModelCheckResult<S> verify<S>(TemporalModel<S> model) {
+    _validateModelControls(model, checkLiveness: true);
+
+    Object? viewOf(S state) => _dedupKeyFor(model, state);
 
     final bank = _HistoryBank.tryCreate<S>(model);
     if (bank == null) {
@@ -272,11 +285,7 @@ final class ModelChecker {
     bool Function(S state)? target,
     int maxPrefixes = 32,
   }) {
-    if (model.canonicalize != null && model.stateView != null) {
-      throw ArgumentError(
-        'TemporalModel cannot specify both canonicalize and stateView',
-      );
-    }
+    _validateModelControls(model, checkLiveness: false);
     if (maxPrefixes <= 0) return const [];
     final stateToId = <Object?, int>{};
     final idToState = <S>[];
@@ -286,8 +295,7 @@ final class ModelChecker {
     final queue = Queue<int>();
     final result = <List<String>>[];
 
-    S canonOf(S s) => model.canonicalize != null ? model.canonicalize!(s) : s;
-    Object? viewOf(S s) => model.stateView != null ? model.stateView!(s) : s;
+    Object? keyOf(S s) => _dedupKeyFor(model, s);
 
     List<String> prefixOf(int id) {
       final rev = <String>[];
@@ -318,12 +326,11 @@ final class ModelChecker {
       return result.length >= maxPrefixes;
     }
 
-    for (final rawInit in model.initialStates) {
-      final init = canonOf(rawInit);
+    for (final init in model.initialStates) {
       if (model.stateConstraint != null && !model.stateConstraint!(init)) {
         continue;
       }
-      final key = viewOf(init);
+      final key = keyOf(init);
       if (stateToId.containsKey(key)) continue;
       if (idToState.length >= maxStates) break;
       if (register(key, init, 0, null, null)) {
@@ -338,8 +345,7 @@ final class ModelChecker {
       if (depth >= maxDepth) continue;
       for (final action in model.actions) {
         if (!action.isEnabled(state)) continue;
-        for (final rawNext in action.step(state)) {
-          final next = canonOf(rawNext);
+        for (final next in action.step(state)) {
           if (model.actionConstraint != null &&
               !model.actionConstraint!(
                 ModelStepContext<S>(
@@ -353,7 +359,7 @@ final class ModelChecker {
           if (model.stateConstraint != null && !model.stateConstraint!(next)) {
             continue;
           }
-          final key = viewOf(next);
+          final key = keyOf(next);
           if (stateToId.containsKey(key)) continue;
           if (idToState.length >= maxStates) continue;
           if (register(key, next, depth + 1, u, action.name)) {
@@ -393,6 +399,7 @@ final class ModelChecker {
     final enabledActionsOf = <Set<String>>[];
     final initialIds = <int>[];
     final expanded = <int>{};
+    final visitedForExpansion = <int>{};
     final witnessTraces = <String, List<ModelTraceStep<S>>>{};
 
     final queue = Queue<int>();
@@ -400,8 +407,6 @@ final class ModelChecker {
     var maxDepthReached = 0;
     var truncated = false;
     var constrained = false;
-
-    S canonOf(S s) => model.canonicalize != null ? model.canonicalize!(s) : s;
 
     int registerState(
       Object? key,
@@ -441,17 +446,23 @@ final class ModelChecker {
       ];
     }
 
-    void recordWitnesses(S state, int id) {
+    void recordWitnessesWithTrace(
+      S state,
+      List<ModelTraceStep<S>> Function() buildTrace,
+    ) {
       if (model.witnesses.isEmpty) return;
+      List<ModelTraceStep<S>>? cached;
       for (final witness in model.witnesses) {
         if (witnessTraces.containsKey(witness.name)) continue;
         if (witness.predicate(state)) {
-          witnessTraces[witness.name] = List<ModelTraceStep<S>>.unmodifiable(
-            reconstructPath(id),
-          );
+          cached ??= List<ModelTraceStep<S>>.unmodifiable(buildTrace());
+          witnessTraces[witness.name] = cached;
         }
       }
     }
+
+    void recordWitnesses(S state, int id) =>
+        recordWitnessesWithTrace(state, () => reconstructPath(id));
 
     Map<String, List<ModelTraceStep<S>>> snapshotWitnesses() =>
         witnessTraces.isEmpty
@@ -459,8 +470,7 @@ final class ModelChecker {
         : Map<String, List<ModelTraceStep<S>>>.unmodifiable(witnessTraces);
 
     // 1. Seed initial states and check invariants on them.
-    for (final rawInit in model.initialStates) {
-      final init = canonOf(rawInit);
+    for (final init in model.initialStates) {
       if (model.stateConstraint != null && !model.stateConstraint!(init)) {
         constrained = true;
         continue;
@@ -515,6 +525,7 @@ final class ModelChecker {
         truncated = true;
         continue;
       }
+      visitedForExpansion.add(u);
 
       var hasRawSuccessor = false;
       var complete = true;
@@ -525,8 +536,8 @@ final class ModelChecker {
         hasRawSuccessor = true;
 
         final admissible = <S>[];
-        for (final rawNext in rawSuccessors) {
-          final next = canonOf(rawNext);
+        var fairnessEnabled = false;
+        for (final next in rawSuccessors) {
           final stepCtx = ModelStepContext<S>(
             prevState: state,
             state: next,
@@ -538,6 +549,12 @@ final class ModelChecker {
             complete = false;
             continue;
           }
+          // TLA+ <<A>>_s fairness: an action is fairness-enabled at [state]
+          // when an action-constraint-admissible successor changes state,
+          // even if stateConstraint or maxStates later prunes it.
+          if (next != state) {
+            fairnessEnabled = true;
+          }
           if (model.stateConstraint != null && !model.stateConstraint!(next)) {
             constrained = true;
             complete = false;
@@ -545,13 +562,10 @@ final class ModelChecker {
           }
           admissible.add(next);
         }
-        if (admissible.isEmpty) continue;
-
-        // TLA+ <<A>>_s fairness: an action is fairness-enabled at [state] only
-        // when an admissible successor changes the state (next != state).
-        if (admissible.any((next) => next != state)) {
+        if (fairnessEnabled) {
           enabledActionsOf[u].add(action.name);
         }
+        if (admissible.isEmpty) continue;
 
         for (final next in admissible) {
           transitionsExplored++;
@@ -564,14 +578,18 @@ final class ModelChecker {
           );
           final transFailure = _checkTransitions(model.transitions, stepCtx);
           if (transFailure != null) {
-            final prefix = reconstructPath(u).toList(growable: true);
-            prefix.add(
-              ModelTraceStep<S>(
-                index: prefix.length,
-                actionName: action.name,
-                state: next,
-              ),
+            final prefix = reconstructPath(u).toList(growable: true)
+              ..add(
+                ModelTraceStep<S>(
+                  index: depth + 1,
+                  actionName: action.name,
+                  state: next,
+                ),
+              );
+            final unmodifiablePrefix = List<ModelTraceStep<S>>.unmodifiable(
+              prefix,
             );
+            recordWitnessesWithTrace(next, () => unmodifiablePrefix);
             return ModelCheckResult<S>(
               modelName: model.name,
               passed: false,
@@ -579,12 +597,12 @@ final class ModelChecker {
               constrained: constrained,
               statesExplored: idToState.length,
               transitionsExplored: transitionsExplored,
-              maxDepthReached: maxDepthReached,
+              maxDepthReached: max(maxDepthReached, depth + 1),
               violatedProperty: transFailure.name,
               violationKind: 'Transition',
               reason:
                   'Action "${action.name}" violated ${transFailure.describe()}',
-              counterexample: List<ModelTraceStep<S>>.unmodifiable(prefix),
+              counterexample: unmodifiablePrefix,
               witnesses: snapshotWitnesses(),
             );
           }
@@ -592,14 +610,18 @@ final class ModelChecker {
           final stepped = advance(history, state, action.name, next);
           final pathFailure = stepped.failure;
           if (pathFailure != null) {
-            final prefix = reconstructPath(u).toList(growable: true);
-            prefix.add(
-              ModelTraceStep<S>(
-                index: prefix.length,
-                actionName: action.name,
-                state: next,
-              ),
+            final prefix = reconstructPath(u).toList(growable: true)
+              ..add(
+                ModelTraceStep<S>(
+                  index: depth + 1,
+                  actionName: action.name,
+                  state: next,
+                ),
+              );
+            final unmodifiablePrefix = List<ModelTraceStep<S>>.unmodifiable(
+              prefix,
             );
+            recordWitnessesWithTrace(next, () => unmodifiablePrefix);
             return ModelCheckResult<S>(
               modelName: model.name,
               passed: false,
@@ -613,7 +635,7 @@ final class ModelChecker {
               reason:
                   'Action "${action.name}" reached a state that violates '
                   '${pathFailure.describe()}',
-              counterexample: List<ModelTraceStep<S>>.unmodifiable(prefix),
+              counterexample: unmodifiablePrefix,
               witnesses: snapshotWitnesses(),
             );
           }
@@ -655,7 +677,7 @@ final class ModelChecker {
             }
           }
 
-          edges[u].add(_Edge(action.name, v));
+          edges[u].add(_Edge(action.name, v, changesState: next != state));
         }
       }
 
@@ -694,6 +716,7 @@ final class ModelChecker {
         edges: edges,
         enabledActionsOf: enabledActionsOf,
         expanded: expanded,
+        visitedForExpansion: visitedForExpansion,
         reconstructPath: reconstructPath,
         transitionsExplored: transitionsExplored,
         maxDepthReached: maxDepthReached,
@@ -752,6 +775,7 @@ final class ModelChecker {
     required List<List<_Edge>> edges,
     required List<Set<String>> enabledActionsOf,
     required Set<int> expanded,
+    required Set<int> visitedForExpansion,
     required List<ModelTraceStep<S>> Function(int) reconstructPath,
     required int transitionsExplored,
     required int maxDepthReached,
@@ -771,12 +795,37 @@ final class ModelChecker {
                 !evaluateStateExpr(target, idToState[i]))
               i,
         };
-      case EventuallyProperty<S>(:final target):
+      case EventuallyProperty<S>(:final target, when: final guard):
         targetExpr = target;
-        triggerIds = <int>{
-          for (final id in initialIds)
-            if (!evaluateStateExpr(target, idToState[id])) id,
-        };
+        if (guard == null) {
+          triggerIds = <int>{
+            for (final id in initialIds)
+              if (!evaluateStateExpr(target, idToState[id])) id,
+          };
+        } else {
+          final prefixVisited = <int>{};
+          final prefixQueue = Queue<int>();
+          triggerIds = <int>{};
+          for (final id in initialIds) {
+            if (prefixVisited.add(id)) {
+              prefixQueue.add(id);
+            }
+          }
+          while (prefixQueue.isNotEmpty) {
+            final u = prefixQueue.removeFirst();
+            if (evaluateStateExpr(guard, idToState[u])) {
+              if (!evaluateStateExpr(target, idToState[u])) {
+                triggerIds.add(u);
+              }
+              continue;
+            }
+            for (final e in edges[u]) {
+              if (prefixVisited.add(e.to)) {
+                prefixQueue.add(e.to);
+              }
+            }
+          }
+        }
       case AlwaysProperty<S>() || TransitionProperty<S>():
         return null;
     }
@@ -850,11 +899,10 @@ final class ModelChecker {
       }
     }
 
-    // 3b. Search for a Fair Cycle (SCC) inside fully expanded badNodes.
+    // 3b. Search for a Fair Cycle (SCC) inside explored badNodes.
     final fairScc = _findFairScc(
-      nodes: badNodes.intersection(expanded),
+      nodes: badNodes.intersection(visitedForExpansion),
       edges: edges,
-      idToState: idToState,
       enabledActionsOf: enabledActionsOf,
       fairness: model.fairness,
     );
@@ -936,10 +984,9 @@ final class ModelChecker {
 
   /// Iterative Emerson-Lei fair SCC search using iterative Tarjan's algorithm
   /// with TLA+ `<<A>>_s` state-changing fairness semantics.
-  Set<int>? _findFairScc<S>({
+  Set<int>? _findFairScc({
     required Set<int> nodes,
     required List<List<_Edge>> edges,
-    required List<S> idToState,
     required List<Set<String>> enabledActionsOf,
     required List<FairnessConstraint> fairness,
   }) {
@@ -953,9 +1000,8 @@ final class ModelChecker {
       // SCC (TLA+ <<A>>_s excludes stuttering self-loops where state is equal).
       final takenActions = <String>{};
       for (final u in scc) {
-        final fromState = idToState[u];
         for (final e in edges[u]) {
-          if (scc.contains(e.to) && idToState[e.to] != fromState) {
+          if (scc.contains(e.to) && e.changesState) {
             takenActions.add(e.actionName);
           }
         }
@@ -1094,7 +1140,6 @@ final class ModelChecker {
     var cur = entry;
 
     void appendStep(_Edge edge) {
-      final fromState = idToState[cur];
       final toState = idToState[edge.to];
       steps.add(
         ModelTraceStep<S>(
@@ -1105,7 +1150,7 @@ final class ModelChecker {
       );
       cur = edge.to;
       cycleNodes.add(cur);
-      if (toState != fromState) {
+      if (edge.changesState) {
         cycleActions.add(edge.actionName);
       }
     }
@@ -1161,7 +1206,7 @@ final class ModelChecker {
         (u) => edges[u].any(
           (e) =>
               scc.contains(e.to) &&
-              idToState[e.to] != idToState[u] &&
+              e.changesState &&
               f.matchesAction(e.actionName),
         ),
       );
@@ -1172,7 +1217,7 @@ final class ModelChecker {
         final witnessEdge = edges[cur].firstWhere(
           (e) =>
               scc.contains(e.to) &&
-              idToState[e.to] != idToState[cur] &&
+              e.changesState &&
               f.matchesAction(e.actionName),
         );
         appendStep(witnessEdge);
@@ -1251,9 +1296,11 @@ final class _HistoryEntry<Ctx> {
   /// Advances one step and returns `true` when the property holds.
   bool step(Ctx ctx) {
     final guardHolds = whenEval?.step(ctx) ?? true;
-    if (!guardHolds && !exprHasPast) return true;
-    final holds = exprEval.step(ctx);
-    return !guardHolds || holds;
+    if (!guardHolds) {
+      if (exprHasPast) exprEval.observe(ctx);
+      return true;
+    }
+    return exprEval.step(ctx);
   }
 
   void reset() {
@@ -1344,8 +1391,9 @@ final class _HistoryBank<S> {
 final class _Edge {
   final String actionName;
   final int to;
+  final bool changesState;
 
-  const _Edge(this.actionName, this.to);
+  const _Edge(this.actionName, this.to, {required this.changesState});
 }
 
 final class _TarjanFrame {

@@ -279,7 +279,7 @@ void main() {
       );
     });
 
-    test('guards leadsTo and lifts eventually into leadsTo', () {
+    test('guards leadsTo and keeps eventually one-shot with when', () {
       final combined =
           (_Spec.leadsTo(
                     'busySettles',
@@ -300,7 +300,7 @@ void main() {
       unmounted.onTransitionStatus(TemporalTransitionStatus.busy);
       unmounted.checkQuiescence();
 
-      // When guard becomes true, eventually acts as guard ~> target.
+      // When guard becomes true, eventually opens once and fires if unreached.
       final mounted = combined.createMonitor(name: 'MountedEventually');
       mounted.onCreate(
         initialState: 0,
@@ -318,6 +318,40 @@ void main() {
           ),
         ),
       );
+
+      // Once reached, re-entering mounted does NOT re-open one-shot eventually.
+      final oneShot = _Spec.eventually('reachedDone', (s) => s.state == 1)
+          .when((s) => s.widget?.isMounted ?? false)
+          .createMonitor(name: 'OneShot');
+      oneShot.onCreate(
+        initialState: 0,
+        widget: const WidgetLifecycleSnapshot(
+          renderPhase: WidgetRenderPhase.idle,
+        ),
+      );
+      oneShot.onStateChange(1);
+      oneShot.onWidgetLifecycle(
+        const WidgetLifecycleSnapshot(renderPhase: WidgetRenderPhase.unmounted),
+      );
+      oneShot.onWidgetLifecycle(
+        const WidgetLifecycleSnapshot(renderPhase: WidgetRenderPhase.idle),
+      );
+      oneShot.onStateChange(0);
+      oneShot.checkQuiescence();
+      expect(oneShot.coverage['reachedDone']!.triggers, 1);
+      expect(oneShot.coverage['reachedDone']!.resolutions, 1);
+
+      // .when((_) => true) acts as left identity for one-shot eventually.
+      final trueGuarded = _Spec.eventually(
+        'reachedDone',
+        (s) => s.state == 1,
+      ).when((_) => true).createMonitor(name: 'TrueGuarded');
+      trueGuarded.onCreate(initialState: 0);
+      trueGuarded.onStateChange(1);
+      trueGuarded.onStateChange(0);
+      trueGuarded.checkQuiescence();
+      expect(trueGuarded.coverage['reachedDone']!.triggers, 1);
+      expect(trueGuarded.coverage['reachedDone']!.resolutions, 1);
     });
 
     test('distributes over +, preserves empty, and supports past whenExpr', () {

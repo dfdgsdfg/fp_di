@@ -139,13 +139,13 @@ module and contravariant functor over `SnapshotProperty` items:
   throw `ArgumentError` if two specs define the same property name.
 - `spec.prefixed(prefix)` namespaces every property name and distributes over
   `+` so reusable sub-specs compose multiple times without name collisions.
-- `spec.when(guard)` and `spec.whenExpr(guard)` scope every property in `spec`
-  by conjoining `guard` onto safety `when` clauses, guarding transitions,
-  restricting `leadsTo` triggers, and lifting `eventually` into `leadsTo`.
+- `spec.when(guard)` and `spec.whenExpr(guard)` scope every property in `spec`.
+  They conjoin `guard` onto safety `when` clauses, guard transitions, restrict
+  `leadsTo` triggers, and conjoin `guard` onto `eventually` `when` guards.
 - `spec.contramapSnapshot`, `contramap`, `contramapState`, `contramapEvent`,
-  and `contramapNotification` lift reusable sub-specs contravariantly onto
-  parent channel types while preserving omitted channels and skipping transition
-  checks when a mapped optional sub-state is absent (`null`).
+  and `contramapNotification` project sub-specs onto parent channel types.
+  They preserve omitted channels, skip absent (`null`) mapped sub-states, and
+  suppress `prevState` when a parent change leaves mapped state equal.
 - `spec.without(names)` and `spec.where(predicate)` return new immutable specs
   without mutating the receiver.
 - `spec.overriddenBy(overrides)` replaces properties in place and throws

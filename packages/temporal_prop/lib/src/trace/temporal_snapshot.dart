@@ -368,8 +368,12 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
   /// Projects typed channels onto new channel types while preserving timeline
   /// metadata, [status], [failure], [disposed], [widget], and [asyncEnv].
   ///
-  /// Omitted channel mappers produce `null` for that channel (and
-  /// `hasState: false` when [state] is omitted or returns `null`).
+  /// Omitted channel mappers produce `null` for that channel. When [state]
+  /// maps a changed parent state (`prevState != this.state`) onto an equal
+  /// mapped state (`mappedPrev == mappedState`), `prevState` becomes `null`
+  /// so unrelated parent updates do not fire child transition rules.
+  /// `hasState` remains `true` for non-null mapped values or when the source
+  /// state is genuinely `null` and `S2` is nullable.
   TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>
   mapChannels<S2, N2, E2, ExtE2, ExtN2>({
     S2? Function(S state)? state,
@@ -384,13 +388,20 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
     final mappedState = this.state == null || state == null
         ? null
         : state(this.state as S);
+    final suppressParentStutter =
+        state != null && prevState != this.state && mappedPrev == mappedState;
+    final effectivePrev = suppressParentStutter ? null : mappedPrev;
+    final mappedHasState =
+        hasState &&
+        state != null &&
+        (mappedState != null || (this.state == null && null is S2));
     return TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>(
       stepIndex: stepIndex,
       kind: kind,
       label: label,
-      prevState: mappedPrev,
+      prevState: effectivePrev,
       state: mappedState,
-      hasState: hasState && state != null && mappedState != null,
+      hasState: mappedHasState,
       event: this.event == null || event == null
           ? null
           : event(this.event as E),

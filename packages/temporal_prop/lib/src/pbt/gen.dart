@@ -29,7 +29,9 @@ final class Gen<T> {
 
   /// Generates booleans, shrinking `true` toward `false`.
   static Gen<bool> boolean({double trueProbability = 0.5}) {
-    if (trueProbability < 0.0 || trueProbability > 1.0) {
+    if (trueProbability.isNaN ||
+        trueProbability < 0.0 ||
+        trueProbability > 1.0) {
       throw ArgumentError.value(
         trueProbability,
         'trueProbability',
@@ -67,7 +69,7 @@ final class Gen<T> {
     bool allowNan = false,
     bool allowInfinity = false,
   }) {
-    if (min.isNaN || max.isNaN || min > max) {
+    if (!min.isFinite || !max.isFinite || min > max) {
       throw ArgumentError('Invalid double bounds [$min, $max]');
     }
     final target = 0.0 < min ? min : (0.0 > max ? max : 0.0);
@@ -122,8 +124,12 @@ final class Gen<T> {
       );
     }
     final chars = alphabet ?? (asciiOnly ? _asciiAlphabet : _unicodeAlphabet);
-    if (chars.isEmpty) {
-      throw ArgumentError.value(alphabet, 'alphabet', 'Must not be empty');
+    if (chars.isEmpty || chars.any((c) => c.isEmpty)) {
+      throw ArgumentError.value(
+        alphabet,
+        'alphabet',
+        'Must not be empty or contain empty strings',
+      );
     }
     final fallbackChar = chars.contains('a') ? 'a' : chars.first;
     final singleUnitChars = [
@@ -273,8 +279,9 @@ final class Gen<T> {
       final seen = <E>{};
       var attempts = 0;
       while (trees.length < target && attempts < maxAttempts) {
+        final sampleSize = _retrySampleSize(size, attempts);
         attempts++;
-        final tree = element.generate(rng, size: size);
+        final tree = element.generate(rng, size: sampleSize);
         if (seen.add(tree.value)) {
           trees.add(tree);
         }
@@ -309,8 +316,9 @@ final class Gen<T> {
       final seenKeys = <K>{};
       var attempts = 0;
       while (entries.length < target && attempts < maxAttempts) {
+        final sampleSize = _retrySampleSize(size, attempts);
         attempts++;
-        final kTree = keys.generate(rng, size: size);
+        final kTree = keys.generate(rng, size: sampleSize);
         if (!seenKeys.add(kTree.value)) continue;
         final vTree = values.generate(rng, size: size);
         entries.add(_combineEntry(kTree, vTree));
@@ -460,7 +468,10 @@ final class Gen<T> {
     int maxFilterAttempts = 200,
   }) => Gen<T>((rng, size) {
     for (var attempt = 0; attempt < maxFilterAttempts; attempt++) {
-      final tree = generate(rng, size: size).where(predicate);
+      final tree = generate(
+        rng,
+        size: _retrySampleSize(size, attempt),
+      ).where(predicate);
       if (tree != null) return tree;
     }
     throw GeneratorFilterExhaustedError(maxFilterAttempts);
@@ -469,7 +480,9 @@ final class Gen<T> {
   /// Wraps this generator to emit `null` with [nullProbability], shrinking
   /// non-null values to `null` first.
   Gen<T?> nullable({double nullProbability = 0.2}) {
-    if (nullProbability < 0.0 || nullProbability > 1.0) {
+    if (nullProbability.isNaN ||
+        nullProbability < 0.0 ||
+        nullProbability > 1.0) {
       throw ArgumentError.value(
         nullProbability,
         'nullProbability',
@@ -608,14 +621,18 @@ Iterable<int> _shrinkIntToward(int current, int target) sync* {
   }
 }
 
+int _retrySampleSize(int size, int attempt) =>
+    attempt == 0 ? size : max(size, attempt);
+
 Iterable<double> _shrinkDoubleToward(
   double current,
   double target,
   double min,
   double max,
 ) sync* {
+  if ((current.isNaN && target.isNaN) || current == target) return;
   if (current.isNaN || current.isInfinite) {
-    yield target;
+    if (!target.isNaN) yield target;
     return;
   }
   if ((current - target).abs() < 1e-12) return;

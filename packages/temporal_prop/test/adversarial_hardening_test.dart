@@ -1088,4 +1088,579 @@ void main() {
       expect(diff.improved, isFalse);
     });
   });
+
+  group('Wave 1 adversarial hardening (Astra & Fable)', () {
+    test('Astra C1: canonicalize preserves concrete states and prefixes', () {
+      final seenConstraintStates = <({int a, int b})>[];
+      final seenTransitionPairs = <(({int a, int b}), ({int a, int b}))>[];
+      final model = TemporalModel<({int a, int b})>(
+        name: 'SymmetryConcrete',
+        initialStates: const [(a: 2, b: 1)],
+        actions: [
+          ModelAction<({int a, int b})>(
+            name: 'decB',
+            step: (s) => s.b > 0 ? [(a: s.a, b: s.b - 1)] : const [],
+          ),
+        ],
+        stateConstraint: (s) {
+          seenConstraintStates.add(s);
+          return true;
+        },
+        transitions: [
+          TemporalProperty.transition(
+            'keepConcreteOrder',
+            prop<ModelStepContext<({int a, int b})>>((c) {
+              seenTransitionPairs.add((c.prevState, c.state));
+              return c.prevState.a == 2 && c.state.a == 2;
+            }),
+          ),
+        ],
+        witnesses: [
+          ModelWitness<({int a, int b})>(
+            name: 'concreteZero',
+            predicate: (s) => s.a == 2 && s.b == 0,
+          ),
+        ],
+        canonicalize: (s) => s.a <= s.b ? s : (a: s.b, b: s.a),
+        checkDeadlock: false,
+      );
+
+      final res = const ModelChecker().verify(model);
+      expect(res.passed, isTrue);
+      expect(seenConstraintStates.first, (a: 2, b: 1));
+      expect(seenTransitionPairs.single, ((a: 2, b: 1), (a: 2, b: 0)));
+      expect(res.witnesses['concreteZero']!.last.state, (a: 2, b: 0));
+
+      final prefixes = const ModelChecker().extractShortestPrefixes(
+        model,
+        target: (s) => s.a == 2 && s.b == 0,
+      );
+      expect(prefixes, [
+        ['decB'],
+      ]);
+    });
+
+    test('Astra H2 & L20: rejects safety properties inside liveness', () {
+      final badAlways = TemporalModel<int>(
+        name: 'BadLivenessAlways',
+        initialStates: const [0],
+        actions: const [],
+        liveness: [TemporalProperty.always('inv', prop<int>((s) => s >= 0))],
+        checkDeadlock: false,
+      );
+      expect(() => const ModelChecker().verify(badAlways), throwsArgumentError);
+
+      final badTrans = TemporalModel<int>(
+        name: 'BadLivenessTrans',
+        initialStates: const [0],
+        actions: const [],
+        liveness: [TemporalProperty.transition('tr', prop<int>((s) => s >= 0))],
+        checkDeadlock: false,
+      );
+      expect(() => const ModelChecker().verify(badTrans), throwsArgumentError);
+    });
+
+    test(
+      'Astra M12: stateView respects concrete changesState for WF fairness',
+      () {
+        final model = TemporalModel<int>(
+          name: 'QuotientFairness',
+          initialStates: const [0],
+          actions: [
+            ModelAction<int>(
+              name: 'toggleConcrete',
+              step: (s) => [s == 0 ? 1 : 0],
+            ),
+          ],
+          stateView: (_) => 0,
+          fairness: [FairnessConstraint.weakFair('toggleConcrete')],
+          liveness: [
+            TemporalProperty.eventually('neverDone', prop<int>((_) => false)),
+          ],
+          checkDeadlock: false,
+        );
+
+        final res = const ModelChecker().verify(model);
+        expect(res.passed, isFalse);
+        expect(res.violationKind, 'Eventually');
+        expect(res.lassoLoopStartIndex, isNotNull);
+        expect(
+          res.counterexample.any((step) => step.actionName == 'toggleConcrete'),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'Astra H3: pruned escape stays enabled; unfair inner SCC still fails',
+      () {
+        final escapedModel = TemporalModel<int>(
+          name: 'ConstrainedFairEscape',
+          initialStates: const [0],
+          actions: [
+            ModelAction<int>(name: 'toggle', step: (s) => [s == 0 ? 1 : 0]),
+            ModelAction<int>(name: 'escape', step: (s) => [s + 10]),
+          ],
+          stateConstraint: (s) => s < 10,
+          fairness: [FairnessConstraint.weakFair('escape')],
+          liveness: [
+            TemporalProperty.eventually('done', prop<int>((s) => s >= 10)),
+          ],
+          checkDeadlock: false,
+        );
+
+        final ok = const ModelChecker().verify(escapedModel);
+        expect(ok.passed, isTrue);
+        expect(ok.constrained, isTrue);
+
+        final unfairInner = TemporalModel<int>(
+          name: 'ConstrainedUnfairCycle',
+          initialStates: const [0],
+          actions: [
+            ModelAction<int>(name: 'toggle', step: (s) => [s == 0 ? 1 : 0]),
+            ModelAction<int>(name: 'escape', step: (s) => [s + 10]),
+          ],
+          stateConstraint: (s) => s < 10,
+          fairness: [FairnessConstraint.weakFair('toggle')],
+          liveness: [
+            TemporalProperty.eventually('done', prop<int>((s) => s >= 10)),
+          ],
+          checkDeadlock: false,
+        );
+
+        final failed = const ModelChecker().verify(unfairInner);
+        expect(failed.passed, isFalse);
+        expect(failed.violationKind, 'Eventually');
+        expect(failed.lassoLoopStartIndex, isNotNull);
+      },
+    );
+
+    test('Astra H11 & L21: failures record witnesses and maxDepthReached', () {
+      final transModel = TemporalModel<int>(
+        name: 'TransFailWitness',
+        initialStates: const [0],
+        actions: [
+          ModelAction<int>(name: 'go', step: (_) => const [1]),
+        ],
+        transitions: [
+          TemporalProperty.transition(
+            'noOne',
+            prop<ModelStepContext<int>>((c) => c.state != 1),
+          ),
+        ],
+        witnesses: [
+          ModelWitness<int>(name: 'reachedOne', predicate: (s) => s == 1),
+        ],
+        checkDeadlock: false,
+      );
+      final transRes = const ModelChecker().verify(transModel);
+      expect(transRes.passed, isFalse);
+      expect(transRes.maxDepthReached, 1);
+      expect(transRes.witnesses['reachedOne']!.last.state, 1);
+
+      final pathModel = TemporalModel<int>(
+        name: 'PathFailWitness',
+        initialStates: const [0],
+        actions: [
+          ModelAction<int>(name: 'go', step: (_) => const [2]),
+        ],
+        pathInvariants: [
+          TemporalProperty.always(
+            'noTwo',
+            prop<ModelPathContext<int>>((c) => c.state != 2),
+          ),
+        ],
+        witnesses: [
+          ModelWitness<int>(name: 'reachedTwo', predicate: (s) => s == 2),
+        ],
+        checkDeadlock: false,
+      );
+      final pathRes = const ModelChecker().verify(pathModel);
+      expect(pathRes.passed, isFalse);
+      expect(pathRes.maxDepthReached, 1);
+      expect(pathRes.witnesses['reachedTwo']!.last.state, 2);
+    });
+
+    test(
+      'Astra M13: violatesLiveness enforces LeadsTo or Eventually kinds',
+      () {
+        final report = const ModelChecker().verifySuite<int>('LivenessSuite', [
+          ModelScenario.negative(
+            name: 'safetyMismatch',
+            expectation: ModelExpectation.violatesLiveness('p'),
+            buildModel: () => TemporalModel<int>(
+              name: 'safety',
+              initialStates: const [0],
+              actions: const [],
+              invariants: [
+                TemporalProperty.always('p', prop<int>((_) => false)),
+              ],
+              checkDeadlock: false,
+            ),
+          ),
+          ModelScenario.negative(
+            name: 'livenessMatch',
+            expectation: ModelExpectation.violatesLiveness('p'),
+            buildModel: () => TemporalModel<int>(
+              name: 'live',
+              initialStates: const [0],
+              actions: [
+                ModelAction<int>(name: 'loop', step: (s) => [s == 0 ? 1 : 0]),
+              ],
+              liveness: [
+                TemporalProperty.eventually('p', prop<int>((_) => false)),
+              ],
+              checkDeadlock: false,
+            ),
+          ),
+        ]);
+        expect(report.outcomes[0].matched, isFalse);
+        expect(report.outcomes[1].matched, isTrue);
+      },
+    );
+
+    test(
+      'Fable L6 & H1: rejects dup names and finishes batch before throwing',
+      () {
+        expect(
+          () => TemporalMonitor<int, void, void, void, void>(
+            name: 'dup',
+            properties: [
+              TemporalProperty.always('same', prop((_) => true)),
+              TemporalProperty.always('same', prop((_) => false)),
+            ],
+          ),
+          throwsArgumentError,
+        );
+
+        final stepMon = TemporalMonitor<int, void, void, void, void>(
+          name: 'batch-step',
+          properties: [
+            TemporalProperty.always('first', prop((s) => s.state == 0)),
+            TemporalProperty.always('second', prop((s) => s.state == 0)),
+          ],
+        );
+        expect(
+          () => stepMon.onCreate(initialState: 1),
+          throwsA(
+            isA<TemporalViolation>().having(
+              (v) => v.propertyName,
+              'propertyName',
+              'first',
+            ),
+          ),
+        );
+        expect(stepMon.coverage['first']!.violations, 1);
+        expect(stepMon.coverage['second']!.evaluations, 1);
+        expect(stepMon.coverage['second']!.violations, 1);
+
+        final disposeMon = TemporalMonitor<int, void, void, void, void>(
+          name: 'batch-dispose',
+          properties: [
+            TemporalProperty.eventually('liveA', prop((_) => false)),
+            TemporalProperty.eventually('liveB', prop((_) => false)),
+          ],
+        )..onCreate(initialState: 0);
+        expect(
+          disposeMon.onDispose,
+          throwsA(
+            isA<TemporalViolation>().having(
+              (v) => v.propertyName,
+              'propertyName',
+              'liveA',
+            ),
+          ),
+        );
+        expect(disposeMon.coverage['liveA']!.violations, 1);
+        expect(disposeMon.coverage['liveB']!.violations, 1);
+      },
+    );
+
+    test(
+      'Fable M2-M4: observe updates past state on skipped branches safely',
+      () {
+        var unsafeLeafEvaluations = 0;
+        final guardAtom = prop<_Snap>((s) => (s.state ?? 0) >= 10);
+        final unsafePlusPast = prop<_Snap>((s) {
+          unsafeLeafEvaluations++;
+          if (s.state == null || s.state! < 10) {
+            throw StateError('Unguarded leaf evaluated!');
+          }
+          return true;
+        }).and(once(prop<_Snap>((s) => s.state == 1)));
+
+        final mon = TemporalMonitor<int, String, String, String, String>(
+          name: 'observe-past',
+          properties: [
+            TemporalProperty.always(
+              'guardedPast',
+              unsafePlusPast,
+              when: guardAtom,
+            ),
+            TemporalProperty.always(
+              'guardedImplies',
+              prop<_Snap>((s) => s.event == 'go').implies(literal(true)),
+              when: guardAtom,
+            ),
+          ],
+        );
+        mon.onCreate(initialState: 1);
+        expect(unsafeLeafEvaluations, 0);
+        mon.onStateChange(10);
+        expect(unsafeLeafEvaluations, 1);
+        // M4: triggers only when both guardAtom and event == 'go' hold.
+        expect(mon.coverage['guardedImplies']!.triggers, 0);
+        mon.onStateChange(10, event: 'go');
+        expect(mon.coverage['guardedImplies']!.triggers, 1);
+
+        // ModelChecker pathInvariants also observes past state when unguarded.
+        var mcLeafCalls = 0;
+        final mcGuard = prop<ModelPathContext<int>>((c) => c.state >= 10);
+        final mcExpr = prop<ModelPathContext<int>>((c) {
+          mcLeafCalls++;
+          if (c.state < 10) throw StateError('MC unguarded leaf evaluated!');
+          return true;
+        }).and(once(prop<ModelPathContext<int>>((c) => c.state == 1)));
+        final mcRes = const ModelChecker().verify(
+          TemporalModel<int>(
+            name: 'ObservePastMC',
+            initialStates: const [1],
+            actions: [
+              ModelAction<int>(
+                name: 'jump',
+                step: (s) => s == 1 ? const [10] : const [],
+              ),
+            ],
+            pathInvariants: [
+              TemporalProperty.always('obs', mcExpr, when: mcGuard),
+            ],
+            checkDeadlock: false,
+          ),
+        );
+        expect(mcRes.passed, isTrue);
+        expect(mcLeafCalls, 1);
+      },
+    );
+
+    test(
+      'Fable M5 & L2: eventually latches failure; leadsTo re-opens on trigger',
+      () async {
+        final evMon = TemporalMonitor<int, void, void, void, void>(
+          name: 'eventually-latch',
+          properties: [
+            TemporalProperty.eventually(
+              'ev',
+              prop((s) => s.state == 99),
+              withinSteps: 1,
+            ),
+          ],
+        );
+        final evViolations = await TemporalTestZone.capture(() {
+          evMon.onCreate(initialState: 0);
+          evMon.onStateChange(1);
+          evMon.onStateChange(2);
+          evMon.onStateChange(3);
+          evMon.onStateChange(4);
+        });
+        expect(evViolations, hasLength(1));
+        expect(evMon.coverage['ev']!.triggers, 1);
+
+        final ltMon = TemporalMonitor<int, void, void, void, void>(
+          name: 'leadsto-reopen',
+          properties: [
+            TemporalProperty.leadsTo(
+              'lt',
+              prop((s) => s.state == 1),
+              prop((s) => s.state == 2),
+              withinSteps: 1,
+            ),
+          ],
+        );
+        final ltViolations = await TemporalTestZone.capture(() {
+          ltMon.onCreate(initialState: 1); // step 0: trigger opens
+          ltMon.onStateChange(0); // step 1: elapsed 1
+          ltMon.onStateChange(1); // step 2: step 0 times out AND re-opens!
+          ltMon.onStateChange(0); // step 3: elapsed 1 on new obligation
+          ltMon.onStateChange(0); // step 4: second obligation times out!
+        });
+        expect(ltViolations, hasLength(2));
+        expect(ltMon.coverage['lt']!.triggers, 2);
+      },
+    );
+
+    test(
+      'Fable L1 & L5: without history flag and nullable mapChannels state',
+      () {
+        final customHistory =
+            TemporalSpec<int, void, void, void, void>.invariant(
+              'b',
+              holds: (_) => true,
+              maxTraceHistory: 16,
+            );
+        final emptied = TemporalSpec<int, void, void, void, void>.invariant(
+          'a',
+          holds: (_) => true,
+        ).without({'a'});
+        expect((emptied + customHistory).maxTraceHistory, 16);
+
+        const nullSnap = TemporalSnapshot<int?, void, void, void, void>(
+          stepIndex: 0,
+          kind: TemporalStepKind.create,
+          state: null,
+          hasState: true,
+        );
+        final nullableTarget = nullSnap
+            .mapChannels<int?, void, void, void, void>(state: (v) => v);
+        expect(nullableTarget.hasState, isTrue);
+
+        final nonNullTarget = nullSnap.mapChannels<int, void, void, void, void>(
+          state: (v) => v ?? 0,
+        );
+        expect(nonNullTarget.hasState, isFalse);
+      },
+    );
+
+    test('Fable H2, M1, D1 & Bridge: stutter suppression and allowDispose', () {
+      final childSpec =
+          TemporalSpec<int, void, void, void, void>.transition(
+            'strictInc',
+            (prev, next, _) => next > prev,
+          ) +
+          TemporalSpec<int, void, void, void, void>.eventually(
+            'reachesTwo',
+            (s) => s.state == 2,
+            allowDispose: true,
+          );
+
+      final liftedSpec = childSpec
+          .contramapState<
+            ({int child, int unrelated, bool mounted, bool disposed})
+          >((m) => m.child)
+          .when((s) => s.state?.mounted ?? false, label: 'mounted');
+
+      // Runtime: changing only unrelated parent field skips strictInc.
+      final mon = liftedSpec.createMonitor(name: 'ParentChildStutter');
+      mon.onCreate(
+        initialState: (child: 0, unrelated: 0, mounted: true, disposed: false),
+      );
+      mon.onStateChange((
+        child: 0,
+        unrelated: 1,
+        mounted: true,
+        disposed: false,
+      ));
+      expect(mon.coverage['strictInc']!.evaluations, 0);
+
+      // Bridge: stutter suppression, guarded eventually, and allowDispose.
+      final passingModel =
+          TemporalModel<
+            ({int child, int unrelated, bool mounted, bool disposed})
+          >(
+            name: 'BridgeFeaturesPass',
+            initialStates: const [
+              (child: 0, unrelated: 0, mounted: false, disposed: false),
+            ],
+            actions: [
+              ModelAction(
+                name: 'bumpUnrelated',
+                step: (s) => !s.disposed && s.unrelated == 0
+                    ? [
+                        (
+                          child: s.child,
+                          unrelated: 1,
+                          mounted: s.mounted,
+                          disposed: false,
+                        ),
+                      ]
+                    : const [],
+              ),
+              ModelAction(
+                name: 'mount',
+                step: (s) => !s.mounted && !s.disposed
+                    ? [
+                        (
+                          child: s.child,
+                          unrelated: s.unrelated,
+                          mounted: true,
+                          disposed: false,
+                        ),
+                      ]
+                    : const [],
+              ),
+              ModelAction(
+                name: 'disposeEarly',
+                step: (s) => s.mounted && !s.disposed
+                    ? [
+                        (
+                          child: s.child,
+                          unrelated: s.unrelated,
+                          mounted: false,
+                          disposed: true,
+                        ),
+                      ]
+                    : const [],
+              ),
+            ],
+            isTerminalState: (s) => s.disposed,
+            fairness: [
+              FairnessConstraint.weakFair('mount'),
+              FairnessConstraint.weakFair('disposeEarly'),
+            ],
+          );
+
+      TemporalSnapshot<
+        ({int child, int unrelated, bool mounted, bool disposed}),
+        void,
+        void,
+        void,
+        void
+      >
+      project(
+        ({int child, int unrelated, bool mounted, bool disposed}) s, {
+        ({int child, int unrelated, bool mounted, bool disposed})? prevState,
+        String? actionName,
+      }) => TemporalSnapshot(
+        stepIndex: prevState == null ? 0 : 1,
+        kind: prevState == null
+            ? TemporalStepKind.create
+            : TemporalStepKind.transition,
+        prevState: prevState,
+        state: s,
+        hasState: true,
+        disposed: s.disposed,
+      );
+
+      final ok = const ModelChecker().verifyWithSpec(
+        passingModel,
+        liftedSpec,
+        project: project,
+      );
+      expect(ok.passed, isTrue);
+
+      // Past operator inside Eventually.when is rejected on Bridge.lift.
+      final pastGuardedEv =
+          TemporalSpec<int, void, void, void, void>.eventually(
+            'pastWhen',
+            (s) => s.state == 1,
+          ).whenExpr(once(prop((s) => s.state == 0)));
+      expect(
+        () =>
+            TemporalModel<int>(
+              name: 'RejectPastWhen',
+              initialStates: const [0],
+              actions: const [],
+            ).withSpec(
+              pastGuardedEv,
+              project: (s, {prevState, actionName}) =>
+                  TemporalSnapshot<int, void, void, void, void>(
+                    stepIndex: 0,
+                    kind: TemporalStepKind.create,
+                    state: s,
+                    hasState: true,
+                  ),
+            ),
+        throwsUnsupportedError,
+      );
+    });
+  });
 }

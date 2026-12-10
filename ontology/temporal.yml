@@ -93,7 +93,7 @@ nodes:
   past_evaluator:
     kind: concept
     term: Past evaluator
-    identifiers: [evaluator, evaluate, compile, capture, bit, bits, past]
+    identifiers: [evaluator, evaluate, observe, compile, capture, bit, bits, past]
     definition: >-
       An $O(1)$ per-step online compiler and evaluator (`PastEvaluator`) for past-time LTL expressions with
       bit-packed state capture and restore.
