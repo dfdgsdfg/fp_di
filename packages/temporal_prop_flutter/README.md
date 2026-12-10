@@ -1,9 +1,9 @@
 # temporal_prop_flutter — The missing piece of agentic Flutter widget verification
 
 `temporal_prop_flutter` lets coding agents hunt Flutter widget bugs in seconds
-beyond the happy path—exploring hundreds to thousands of UI states in
-`FakeAsync`, hill-climbing coverage toward untouched edge cases, and shrinking
-every timing, lifecycle, or leak failure into a minimal reproducible trace.
+beyond the happy path—exploring hundreds to thousands of UI states,
+hill-climbing coverage toward untouched edge cases, and shrinking every timing,
+lifecycle, or leak failure into a minimal reproducible trace.
 
 ## Why `temporal_prop_flutter`?
 
@@ -14,7 +14,7 @@ Every standard Flutter test layer leaves an agentic verification blind spot:
 | **Plain `testWidgets`** | Hand-written single paths and widget assertions | Misses route, modal, frame-callback, and async interleavings |
 | **Golden tests** | Pixel accuracy of manually arranged single states | Does not discover unexpected transition states or shrink timing failures |
 | **Integration / E2E tests** | Real device and platform flows end-to-end | Too slow and flaky to explore hundreds of timing races or shrink bugs |
-| **`temporal_prop_flutter`** | **Agent-driven temporal specs & UI state-space exploration in `FakeAsync`** | **Closes the gap**: shrinks timing races deterministically, captures per-state PNGs + gitignored `build/temporal_prop/` bundles (`manifest.json`, `report.md`, `*.csv`), hill-climbs LCOV coverage, and replays failures in `@Preview` |
+| **`temporal_prop_flutter`** | **Agent-driven temporal verification & property-based UI testing** | **Closes the gap**: shrinks timing races deterministically, captures per-state PNGs + gitignored `build/temporal_prop/` bundles (`manifest.json`, `report.md`, `*.csv`), hill-climbs LCOV coverage, and replays failures in `@Preview` |
 
 ## Features
 
