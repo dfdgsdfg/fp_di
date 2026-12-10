@@ -232,12 +232,12 @@ void main() {
       expect(shape.hasDiamond, isTrue);
       expect(shape.sources, hasLength(1));
       expect(identical(shape.sources.single, vn), isTrue);
-      // The source, two maps, the zip, and the mapN.
-      expect(shape.nodeCount, 5);
+      // The source, two maps, and the fused zip.mapN combine2.
+      expect(shape.nodeCount, 4);
       final signalShape = SignalShapeGraph.of(diamond);
       expect(signalShape.hasDiamond, isTrue);
       expect(signalShape.sources, hasLength(1));
-      expect(signalShape.nodeCount, 5);
+      expect(signalShape.nodeCount, 4);
 
       final seen = <int>[];
       void onDiamond() => seen.add(diamond.value);

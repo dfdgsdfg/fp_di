@@ -20,6 +20,30 @@ base class MapSignal<TIn, TOut> extends _DerivedSignal<TOut> {
 
   @override
   TOut _compute() => _transform(_source.value);
+
+  @override
+  bool get _supportsSingleParentChain => true;
+
+  @override
+  bool _recomputeFromSingleParent(Object? parentValue, int parentVersion) {
+    final rt = _runtime!;
+    if (rt.hasValue && rt.lastVersions[0] == parentVersion) {
+      rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+      return false;
+    }
+    final next = _transform(parentValue as TIn);
+    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
+    rt.lastVersions[0] = parentVersion;
+    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    rt.validatedGlobalVersion = -1;
+    if (isEqual) {
+      return false;
+    }
+    rt.cachedValue = next;
+    rt.hasValue = true;
+    _version++;
+    return true;
+  }
 }
 
 /// Equality-filtering node suppressing consecutive equal values per [equals].
@@ -36,6 +60,30 @@ base class DistinctSignal<T> extends _DerivedSignal<T> {
 
   @override
   T _compute() => _source.value;
+
+  @override
+  bool get _supportsSingleParentChain => true;
+
+  @override
+  bool _recomputeFromSingleParent(Object? parentValue, int parentVersion) {
+    final rt = _runtime!;
+    if (rt.hasValue && rt.lastVersions[0] == parentVersion) {
+      rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+      return false;
+    }
+    final next = parentValue as T;
+    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as T, next);
+    rt.lastVersions[0] = parentVersion;
+    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    rt.validatedGlobalVersion = -1;
+    if (isEqual) {
+      return false;
+    }
+    rt.cachedValue = next;
+    rt.hasValue = true;
+    _version++;
+    return true;
+  }
 }
 
 /// 2-input combinator (`combineLatest` semantics over synchronous [Signal]s).
@@ -415,4 +463,169 @@ base class CombiningSignal8<
     _source7.value,
     _source8.value,
   );
+}
+
+final class _ZipSignal2<TIn1, TIn2>
+    extends CombiningSignal2<TIn1, TIn2, (TIn1, TIn2)> {
+  _ZipSignal2({required super.source1, required super.source2})
+    : super(combiner: _tuple2);
+
+  static (TIn1, TIn2) _tuple2<TIn1, TIn2>(TIn1 a, TIn2 b) => (a, b);
+}
+
+final class _ZipSignal3<TIn1, TIn2, TIn3>
+    extends CombiningSignal3<TIn1, TIn2, TIn3, (TIn1, TIn2, TIn3)> {
+  _ZipSignal3({
+    required super.source1,
+    required super.source2,
+    required super.source3,
+  }) : super(combiner: _tuple3);
+
+  static (TIn1, TIn2, TIn3) _tuple3<TIn1, TIn2, TIn3>(TIn1 a, TIn2 b, TIn3 c) =>
+      (a, b, c);
+}
+
+final class _ZipSignal4<TIn1, TIn2, TIn3, TIn4>
+    extends CombiningSignal4<TIn1, TIn2, TIn3, TIn4, (TIn1, TIn2, TIn3, TIn4)> {
+  _ZipSignal4({
+    required super.source1,
+    required super.source2,
+    required super.source3,
+    required super.source4,
+  }) : super(combiner: _tuple4);
+
+  static (TIn1, TIn2, TIn3, TIn4) _tuple4<TIn1, TIn2, TIn3, TIn4>(
+    TIn1 a,
+    TIn2 b,
+    TIn3 c,
+    TIn4 d,
+  ) => (a, b, c, d);
+}
+
+final class _ZipSignal5<TIn1, TIn2, TIn3, TIn4, TIn5>
+    extends
+        CombiningSignal5<
+          TIn1,
+          TIn2,
+          TIn3,
+          TIn4,
+          TIn5,
+          (TIn1, TIn2, TIn3, TIn4, TIn5)
+        > {
+  _ZipSignal5({
+    required super.source1,
+    required super.source2,
+    required super.source3,
+    required super.source4,
+    required super.source5,
+  }) : super(combiner: _tuple5);
+
+  static (TIn1, TIn2, TIn3, TIn4, TIn5) _tuple5<TIn1, TIn2, TIn3, TIn4, TIn5>(
+    TIn1 a,
+    TIn2 b,
+    TIn3 c,
+    TIn4 d,
+    TIn5 e,
+  ) => (a, b, c, d, e);
+}
+
+final class _ZipSignal6<TIn1, TIn2, TIn3, TIn4, TIn5, TIn6>
+    extends
+        CombiningSignal6<
+          TIn1,
+          TIn2,
+          TIn3,
+          TIn4,
+          TIn5,
+          TIn6,
+          (TIn1, TIn2, TIn3, TIn4, TIn5, TIn6)
+        > {
+  _ZipSignal6({
+    required super.source1,
+    required super.source2,
+    required super.source3,
+    required super.source4,
+    required super.source5,
+    required super.source6,
+  }) : super(combiner: _tuple6);
+
+  static (TIn1, TIn2, TIn3, TIn4, TIn5, TIn6) _tuple6<
+    TIn1,
+    TIn2,
+    TIn3,
+    TIn4,
+    TIn5,
+    TIn6
+  >(TIn1 a, TIn2 b, TIn3 c, TIn4 d, TIn5 e, TIn6 f) => (a, b, c, d, e, f);
+}
+
+final class _ZipSignal7<TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7>
+    extends
+        CombiningSignal7<
+          TIn1,
+          TIn2,
+          TIn3,
+          TIn4,
+          TIn5,
+          TIn6,
+          TIn7,
+          (TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7)
+        > {
+  _ZipSignal7({
+    required super.source1,
+    required super.source2,
+    required super.source3,
+    required super.source4,
+    required super.source5,
+    required super.source6,
+    required super.source7,
+  }) : super(combiner: _tuple7);
+
+  static (TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7)
+  _tuple7<TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7>(
+    TIn1 a,
+    TIn2 b,
+    TIn3 c,
+    TIn4 d,
+    TIn5 e,
+    TIn6 f,
+    TIn7 g,
+  ) => (a, b, c, d, e, f, g);
+}
+
+final class _ZipSignal8<TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7, TIn8>
+    extends
+        CombiningSignal8<
+          TIn1,
+          TIn2,
+          TIn3,
+          TIn4,
+          TIn5,
+          TIn6,
+          TIn7,
+          TIn8,
+          (TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7, TIn8)
+        > {
+  _ZipSignal8({
+    required super.source1,
+    required super.source2,
+    required super.source3,
+    required super.source4,
+    required super.source5,
+    required super.source6,
+    required super.source7,
+    required super.source8,
+  }) : super(combiner: _tuple8);
+
+  static (TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7, TIn8)
+  _tuple8<TIn1, TIn2, TIn3, TIn4, TIn5, TIn6, TIn7, TIn8>(
+    TIn1 a,
+    TIn2 b,
+    TIn3 c,
+    TIn4 d,
+    TIn5 e,
+    TIn6 f,
+    TIn7 g,
+    TIn8 h,
+  ) => (a, b, c, d, e, f, g, h);
 }

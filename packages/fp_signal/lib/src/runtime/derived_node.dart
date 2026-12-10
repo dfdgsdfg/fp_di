@@ -265,6 +265,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     final rt = _ensureRuntime();
     final wasDetached = rt.listeners.isEmpty;
     rt.listeners.add(listener);
+    rt.singleDerivedChild = null;
     if (!wasDetached) return;
     try {
       _attachCascade();
@@ -272,6 +273,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       rt.listeners.remove(listener);
       if (rt.listeners.isEmpty) {
         rt.pendingNotify = false;
+        rt.singleDerivedChild = null;
         _releaseRuntimeIfIdle();
       }
       rethrow;
@@ -284,6 +286,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     if (rt == null) return;
     final removed = rt.listeners.remove(listener);
     if (removed && rt.listeners.isEmpty) {
+      rt.singleDerivedChild = null;
       _detachCascade();
     }
   }
@@ -312,6 +315,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
             final parentRt = parent._ensureRuntime();
             final newlyAttached = parentRt.listeners.isEmpty;
             parentRt.listeners.add(node._onParentChanged);
+            parentRt.singleDerivedChild = newlyAttached ? node : null;
             edgeChildren.add(node);
             edgeParents.add(parent);
             if (newlyAttached) {
@@ -352,9 +356,14 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
         if (parent is _DerivedSignal<Object?>) {
           final parentRt = parent._runtime;
           if (parentRt != null &&
-              parentRt.listeners.remove(node._onParentChanged) &&
-              parentRt.listeners.isEmpty) {
-            pending.add(parent);
+              parentRt.listeners.remove(node._onParentChanged)) {
+            if (identical(parentRt.singleDerivedChild, node) ||
+                parentRt.listeners.isEmpty) {
+              parentRt.singleDerivedChild = null;
+            }
+            if (parentRt.listeners.isEmpty) {
+              pending.add(parent);
+            }
           }
         } else {
           node._detachSourceParent(parent);
@@ -368,11 +377,15 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   void _detachEdge(Signal<Object?> parent) {
     if (parent is _DerivedSignal<Object?>) {
       final parentRt = parent._runtime;
-      if (parentRt != null &&
-          parentRt.listeners.remove(_onParentChanged) &&
-          parentRt.listeners.isEmpty) {
-        parentRt.pendingNotify = false;
-        parent._releaseRuntimeIfIdle();
+      if (parentRt != null && parentRt.listeners.remove(_onParentChanged)) {
+        if (identical(parentRt.singleDerivedChild, this) ||
+            parentRt.listeners.isEmpty) {
+          parentRt.singleDerivedChild = null;
+        }
+        if (parentRt.listeners.isEmpty) {
+          parentRt.pendingNotify = false;
+          parent._releaseRuntimeIfIdle();
+        }
       }
     } else {
       _detachSourceParent(parent);
@@ -663,16 +676,53 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     }
   }
 
-  void _flushEvaluate() {
-    final rt = _runtime;
+  bool get _supportsSingleParentChain => false;
+
+  bool _recomputeFromSingleParent(Object? parentValue, int parentVersion) =>
+      throw UnsupportedError('_recomputeFromSingleParent not supported');
+
+  void _flushEvaluateWithChain() {
+    _DerivedSignal<Object?> current = this;
+    _DerivedRuntime<Object?>? rt = current._runtime;
     if (rt == null || !rt.isAttached) return;
     if (rt.settledCommitEpoch != _Scheduler.flushCommitEpoch &&
-        _recomputeIfStale()) {
+        current._recomputeIfStale()) {
       rt.pendingNotify = true;
     }
-    if (rt.pendingNotify) {
-      rt.pendingNotify = false;
-      _notifyListeners();
+    if (!rt.pendingNotify) return;
+
+    while (true) {
+      rt!.pendingNotify = false;
+      final next = rt.singleDerivedChild;
+      if (next != null && next._supportsSingleParentChain) {
+        final nextRt = next._runtime;
+        if (nextRt != null &&
+            nextRt.isAttached &&
+            !nextRt.enqueued &&
+            nextRt.settledCommitEpoch != _Scheduler.flushCommitEpoch &&
+            (_Scheduler._dirtyHeap.isEmpty ||
+                _Scheduler._dirtyHeap[0]._rank >= next._rank)) {
+          final changed = next._recomputeFromSingleParent(
+            rt.cachedValue,
+            current._version,
+          );
+          if (!changed) {
+            if (nextRt.pendingNotify && nextRt.isAttached) {
+              current = next;
+              rt = nextRt;
+              continue;
+            }
+            return;
+          }
+          if (!nextRt.isAttached) return;
+          nextRt.pendingNotify = true;
+          current = next;
+          rt = nextRt;
+          continue;
+        }
+      }
+      current._notifyListeners();
+      return;
     }
   }
 

@@ -125,20 +125,25 @@ void main() {
       b.dispose();
     });
 
-    test('zip.mapN has depth 2 while CombiningSignal2 has depth 1', () {
+    test('zip.mapN fuses to depth 1 while non-zip tuple mapN has depth 2', () {
       final a = MutableSignal<int>(1);
       final b = MutableSignal<int>(2);
 
-      final chained = (a, b).zip.mapN((int x, int y) => x + y);
-      final fused = CombiningSignal2<int, int, int>(
+      final zippedFused = (a, b).zip.mapN((int x, int y) => x + y);
+      final nonZipTuple = a.map((int x) => (x, x + 1));
+      final chained = nonZipTuple.mapN((int x, int y) => x + y);
+      final direct = CombiningSignal2<int, int, int>(
         source1: a,
         source2: b,
         combiner: (int x, int y) => x + y,
       );
 
+      expect(SignalShapeGraph.of(zippedFused).depth, 1);
+      expect(SignalShapeGraph.of(zippedFused).nodeCount, 3);
+      expect(SignalShapeGraph.of(zippedFused).hasDiamond, isFalse);
       expect(SignalShapeGraph.of(chained).depth, 2);
-      expect(SignalShapeGraph.of(chained).hasDiamond, isFalse);
-      expect(SignalShapeGraph.of(fused).depth, 1);
+      expect(SignalShapeGraph.of(chained).nodeCount, 3);
+      expect(SignalShapeGraph.of(direct).depth, 1);
       expect(SignalShapeGraph.of(a).depth, 0);
       expect(SignalShapeGraph.of(const ConstantSignal<int>(1)).depth, 0);
 

@@ -319,7 +319,7 @@ abstract final class _Scheduler {
         while (_dirtyHeap.isNotEmpty) {
           final node = _heapPop();
           if (node._isAttached) {
-            node._flushEvaluate();
+            node._flushEvaluateWithChain();
           } else {
             node._runtime?.pendingNotify = false;
             node._releaseRuntimeIfIdle();
@@ -348,9 +348,10 @@ abstract final class _Scheduler {
         }
       }
     } finally {
-      // Abort cleanup (`Listenable.tla`: `hasStaged' = [s \in Sources |->
-      // FALSE]`): a staged value that did not commit must not resurrect in a
-      // later batch. The sets are empty after a completed flush. An error
+      // Abort cleanup (Listenable model in
+      // verification/test/tla_port_listenable_test.dart: staged writes are
+      // discarded so a staged value that did not commit must not resurrect in a
+      // later batch). The sets are empty after a completed flush. An error
       // from `discardStaged` must not replace the error of the abort.
       final single = _singlePending;
       if (single != null) {

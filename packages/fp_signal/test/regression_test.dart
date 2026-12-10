@@ -725,8 +725,8 @@ void main() {
       expect(shape.hasDiamond, isTrue);
       expect(shape.sources, hasLength(1));
       expect(identical(shape.sources.single, asObj), isTrue);
-      // The source, two maps, the zip, and the mapN.
-      expect(shape.nodeCount, 5);
+      // The source, two maps, and the fused zip.mapN combine2.
+      expect(shape.nodeCount, 4);
 
       final seen = <int>[];
       void onDiamond() => seen.add(diamond.value);
@@ -989,6 +989,291 @@ void main() {
 
       dSource.value = 1;
       expect(dLog, <String>['d1:1']);
+
+      source.dispose();
+    });
+  });
+
+  group('runtime fusion regressions', () {
+    test('.zip.mapN fuses arities 2..8, falls back on non-zip tuples, and '
+        'keeps reusable zip signal independent', () {
+      final s = [for (var i = 0; i < 8; i++) MutableSignal<int>(i + 1)];
+
+      final f2 = (s[0], s[1]).zip.mapN((a, b) => a + b);
+      final f3 = (s[0], s[1], s[2]).zip.mapN((a, b, c) => a + b + c);
+      final f4 = (
+        s[0],
+        s[1],
+        s[2],
+        s[3],
+      ).zip.mapN((a, b, c, d) => a + b + c + d);
+      final f5 = (
+        s[0],
+        s[1],
+        s[2],
+        s[3],
+        s[4],
+      ).zip.mapN((a, b, c, d, e) => a + b + c + d + e);
+      final f6 = (
+        s[0],
+        s[1],
+        s[2],
+        s[3],
+        s[4],
+        s[5],
+      ).zip.mapN((a, b, c, d, e, f) => a + b + c + d + e + f);
+      final f7 = (
+        s[0],
+        s[1],
+        s[2],
+        s[3],
+        s[4],
+        s[5],
+        s[6],
+      ).zip.mapN((a, b, c, d, e, f, g) => a + b + c + d + e + f + g);
+      final f8 = (
+        s[0],
+        s[1],
+        s[2],
+        s[3],
+        s[4],
+        s[5],
+        s[6],
+        s[7],
+      ).zip.mapN((a, b, c, d, e, f, g, h) => a + b + c + d + e + f + g + h);
+
+      final fused = [f2, f3, f4, f5, f6, f7, f8];
+      for (var i = 0; i < fused.length; i++) {
+        final arity = i + 2;
+        final shape = SignalShapeGraph.of(fused[i]);
+        expect(shape.depth, 1);
+        expect(shape.nodeCount, arity + 1);
+      }
+      expect(f2.value, 3);
+      expect(f8.value, 36);
+
+      // Non-zip tuple falls back to MapSignal (depth 2).
+      final nonZip = s[0].map((int x) => (x, x * 2));
+      final nonZipMapped = nonZip.mapN((int a, int b) => a + b);
+      expect(SignalShapeGraph.of(nonZipMapped).depth, 2);
+      expect(nonZipMapped.value, 3);
+
+      // Reusing `pair = (a, b).zip` directly and via `pair.mapN` stays valid.
+      final pair = (s[0], s[1]).zip;
+      final sum = pair.mapN((int a, int b) => a + b);
+      expect(pair.value, (1, 2));
+      expect(sum.value, 3);
+      s[0].value = 10;
+      expect(pair.value, (10, 2));
+      expect(sum.value, 12);
+
+      for (final m in s) {
+        m.dispose();
+      }
+    });
+
+    test('unexposed .map/.distinct chain stops at intermediate equality '
+        'barriers', () {
+      final source = MutableSignal<int>(1);
+      var tailEvals = 0;
+      var notifications = 0;
+
+      final parity = source
+          .map((int x) => x * 2)
+          .map<int>(
+            (int x) => x ~/ 4,
+            equals: (int a, int b) => a.isEven == b.isEven,
+          )
+          .distinct()
+          .map((int x) {
+            tailEvals++;
+            return x + 100;
+          });
+
+      void onTail() => notifications++;
+      parity.addListener(onTail);
+      expect(parity.value, 100);
+      expect(tailEvals, 1);
+
+      // 1 -> 2: (2*2)~/4 = 1 (odd), whereas (1*2)~/4 = 0 (even) -> notifies.
+      source.value = 2;
+      expect(parity.value, 101);
+      expect(tailEvals, 2);
+      expect(notifications, 1);
+
+      // 2 -> 3: (3*2)~/4 = 1 (same as 1) -> stops at equality barrier.
+      source.value = 3;
+      expect(parity.value, 101);
+      expect(tailEvals, 2);
+      expect(notifications, 1);
+
+      // 3 -> 7: (7*2)~/4 = 3 (both odd -> parity equals returns true) -> stops.
+      source.value = 7;
+      expect(parity.value, 101);
+      expect(tailEvals, 2);
+      expect(notifications, 1);
+
+      parity.removeListener(onTail);
+      expect(source.hasListeners, isFalse);
+      source.dispose();
+    });
+
+    test('mid-chain attach or branch splits compression without duplicate '
+        'evals', () {
+      final source = MutableSignal<int>(1);
+      var m1Evals = 0;
+      var m2Evals = 0;
+      var m3Evals = 0;
+
+      final m1 = source.map((int x) {
+        m1Evals++;
+        return x + 1;
+      });
+      final m2 = m1.map((int x) {
+        m2Evals++;
+        return x * 2;
+      });
+      final m3 = m2.map((int x) {
+        m3Evals++;
+        return x + 10;
+      });
+
+      var m3Notifies = 0;
+      void onM3() => m3Notifies++;
+      m3.addListener(onM3);
+
+      // Single-consumer chain fast path.
+      m1Evals = m2Evals = m3Evals = 0;
+      source.value = 2;
+      expect((m1Evals, m2Evals, m3Evals), (1, 1, 1));
+      expect(m3Notifies, 1);
+      expect(m3.value, 16);
+
+      // Adding an external listener to m1 splits compression cleanly.
+      var m1Notifies = 0;
+      void onM1() => m1Notifies++;
+      m1.addListener(onM1);
+      m1Evals = m2Evals = m3Evals = 0;
+      source.value = 3;
+      expect((m1Evals, m2Evals, m3Evals), (1, 1, 1));
+      expect((m1Notifies, m3Notifies), (1, 2));
+
+      // Removing external listener on m1 leaves chain single-consumer again?
+      // Even better: adding a second derived branch on m2 splits m2 -> m3,
+      // and removing both cleans up upstream listeners completely.
+      final branch = m2.map((int x) => x - 1);
+      var branchNotifies = 0;
+      void onBranch() => branchNotifies++;
+      branch.addListener(onBranch);
+
+      m1Evals = m2Evals = m3Evals = 0;
+      source.value = 4;
+      expect((m1Evals, m2Evals, m3Evals), (1, 1, 1));
+      expect((m1Notifies, m3Notifies, branchNotifies), (2, 3, 1));
+      expect(branch.value, 9);
+      expect(m3.value, 20);
+
+      m1.removeListener(onM1);
+      branch.removeListener(onBranch);
+      m3.removeListener(onM3);
+      expect(source.hasListeners, isFalse);
+      source.dispose();
+    });
+
+    test('chained propagation yields to lower-rank nodes in dirtyHeap', () {
+      final source = MutableSignal<int>(1);
+      final order = <String>[];
+
+      final x = source.map((int v) {
+        order.add('x_r1');
+        return v + 1;
+      });
+      final y = x.map((int v) {
+        order.add('y_r2');
+        return v + 1;
+      });
+      final z = y.map((int v) {
+        order.add('z_r3');
+        return v + 1;
+      });
+
+      final s1 = source.map((int v) {
+        order.add('s1_r1');
+        return v * 2;
+      });
+      final w = s1.map((int v) {
+        order.add('w_r2');
+        return v * 2;
+      });
+
+      void noop() {}
+      z.addListener(noop);
+      w.addListener(noop);
+
+      order.clear();
+      source.value = 2;
+
+      // Every rank-1 node precedes rank-2, and rank-2 precedes rank-3.
+      final idxX = order.indexOf('x_r1');
+      final idxS1 = order.indexOf('s1_r1');
+      final idxY = order.indexOf('y_r2');
+      final idxW = order.indexOf('w_r2');
+      final idxZ = order.indexOf('z_r3');
+      expect(idxX, lessThan(idxY));
+      expect(idxS1, lessThan(idxW));
+      expect(idxY, lessThan(idxZ));
+      expect(idxW, lessThan(idxZ));
+
+      z.removeListener(noop);
+      w.removeListener(noop);
+      source.dispose();
+    });
+
+    test('re-entrant listener mutation and throw inside chained map '
+        'recover cleanly', () {
+      final source = MutableSignal<int>(2);
+      late final Signal<int> mid;
+      late final Signal<int> tail;
+      var removeDuringMid = false;
+      var throwAtZero = false;
+      var tailNotifies = 0;
+
+      void onTail() => tailNotifies++;
+
+      mid = source.map((int x) {
+        if (removeDuringMid) {
+          tail.removeListener(onTail);
+        }
+        return x * 10;
+      });
+      tail = mid.map((int x) {
+        if (throwAtZero && x == 0) {
+          throw ArgumentError('zero');
+        }
+        return x + 1;
+      });
+
+      tail.addListener(onTail);
+      expect(tail.value, 21);
+
+      // Transform exception inside chained node preserves prior cache and
+      // recovers on next write.
+      throwAtZero = true;
+      expect(() => source.value = 0, throwsArgumentError);
+      expect(tail.value, 21);
+      expect(tailNotifies, 0);
+
+      throwAtZero = false;
+      source.value = 3;
+      expect(tail.value, 31);
+      expect(tailNotifies, 1);
+
+      // Removing last listener on tail from inside mid stops propagation and
+      // detaches upstream cleanly.
+      removeDuringMid = true;
+      source.value = 4;
+      expect(tailNotifies, 1);
+      expect(source.hasListeners, isFalse);
 
       source.dispose();
     });

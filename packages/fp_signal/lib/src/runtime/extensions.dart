@@ -21,67 +21,54 @@ extension SignalAlgebra<T> on Signal<T> {
 
 /// Combines a 2-tuple of [Signal] instances into a tuple signal.
 extension SignalRecord2<A, B> on (Signal<A>, Signal<B>) {
-  /// Constructs a [CombiningSignal2] yielding `(a, b)`.
-  Signal<(A, B)> get zip => CombiningSignal2<A, B, (A, B)>(
-    source1: $1,
-    source2: $2,
-    combiner: (A a, B b) => (a, b),
-  );
+  /// Constructs a tuple [Signal] yielding `(a, b)`.
+  Signal<(A, B)> get zip => _ZipSignal2<A, B>(source1: $1, source2: $2);
 }
 
 /// Combines a 3-tuple of [Signal] instances into a tuple signal.
 extension SignalRecord3<A, B, C> on (Signal<A>, Signal<B>, Signal<C>) {
-  /// Constructs a [CombiningSignal3] yielding `(a, b, c)`.
-  Signal<(A, B, C)> get zip => CombiningSignal3<A, B, C, (A, B, C)>(
-    source1: $1,
-    source2: $2,
-    source3: $3,
-    combiner: (A a, B b, C c) => (a, b, c),
-  );
+  /// Constructs a tuple [Signal] yielding `(a, b, c)`.
+  Signal<(A, B, C)> get zip =>
+      _ZipSignal3<A, B, C>(source1: $1, source2: $2, source3: $3);
 }
 
 /// Combines a 4-tuple of [Signal] instances into a tuple signal.
 extension SignalRecord4<A, B, C, D>
     on (Signal<A>, Signal<B>, Signal<C>, Signal<D>) {
-  /// Constructs a [CombiningSignal4] yielding `(a, b, c, d)`.
-  Signal<(A, B, C, D)> get zip => CombiningSignal4<A, B, C, D, (A, B, C, D)>(
+  /// Constructs a tuple [Signal] yielding `(a, b, c, d)`.
+  Signal<(A, B, C, D)> get zip => _ZipSignal4<A, B, C, D>(
     source1: $1,
     source2: $2,
     source3: $3,
     source4: $4,
-    combiner: (A a, B b, C c, D d) => (a, b, c, d),
   );
 }
 
 /// Combines a 5-tuple of [Signal] instances into a tuple signal.
 extension SignalRecord5<A, B, C, D, E>
     on (Signal<A>, Signal<B>, Signal<C>, Signal<D>, Signal<E>) {
-  /// Constructs a [CombiningSignal5] yielding `(a, b, c, d, e)`.
-  Signal<(A, B, C, D, E)> get zip =>
-      CombiningSignal5<A, B, C, D, E, (A, B, C, D, E)>(
-        source1: $1,
-        source2: $2,
-        source3: $3,
-        source4: $4,
-        source5: $5,
-        combiner: (A a, B b, C c, D d, E e) => (a, b, c, d, e),
-      );
+  /// Constructs a tuple [Signal] yielding `(a, b, c, d, e)`.
+  Signal<(A, B, C, D, E)> get zip => _ZipSignal5<A, B, C, D, E>(
+    source1: $1,
+    source2: $2,
+    source3: $3,
+    source4: $4,
+    source5: $5,
+  );
 }
 
 /// Combines a 6-tuple of [Signal] instances into a tuple signal.
 extension SignalRecord6<A, B, C, D, E, F>
     on (Signal<A>, Signal<B>, Signal<C>, Signal<D>, Signal<E>, Signal<F>) {
-  /// Constructs a [CombiningSignal6] yielding `(a, b, c, d, e, f)`.
-  Signal<(A, B, C, D, E, F)> get zip =>
-      CombiningSignal6<A, B, C, D, E, F, (A, B, C, D, E, F)>(
-        source1: $1,
-        source2: $2,
-        source3: $3,
-        source4: $4,
-        source5: $5,
-        source6: $6,
-        combiner: (A a, B b, C c, D d, E e, F f) => (a, b, c, d, e, f),
-      );
+  /// Constructs a tuple [Signal] yielding `(a, b, c, d, e, f)`.
+  Signal<(A, B, C, D, E, F)> get zip => _ZipSignal6<A, B, C, D, E, F>(
+    source1: $1,
+    source2: $2,
+    source3: $3,
+    source4: $4,
+    source5: $5,
+    source6: $6,
+  );
 }
 
 /// Combines a 7-tuple of [Signal] instances into a tuple signal.
@@ -96,18 +83,16 @@ extension SignalRecord7<A, B, C, D, E, F, G>
           Signal<F>,
           Signal<G>,
         ) {
-  /// Constructs a [CombiningSignal7] yielding `(a, b, c, d, e, f, g)`.
-  Signal<(A, B, C, D, E, F, G)> get zip =>
-      CombiningSignal7<A, B, C, D, E, F, G, (A, B, C, D, E, F, G)>(
-        source1: $1,
-        source2: $2,
-        source3: $3,
-        source4: $4,
-        source5: $5,
-        source6: $6,
-        source7: $7,
-        combiner: (A a, B b, C c, D d, E e, F f, G g) => (a, b, c, d, e, f, g),
-      );
+  /// Constructs a tuple [Signal] yielding `(a, b, c, d, e, f, g)`.
+  Signal<(A, B, C, D, E, F, G)> get zip => _ZipSignal7<A, B, C, D, E, F, G>(
+    source1: $1,
+    source2: $2,
+    source3: $3,
+    source4: $4,
+    source5: $5,
+    source6: $6,
+    source7: $7,
+  );
 }
 
 /// Combines an 8-tuple of [Signal] instances into a tuple signal.
@@ -123,9 +108,9 @@ extension SignalRecord8<A, B, C, D, E, F, G, H>
           Signal<G>,
           Signal<H>,
         ) {
-  /// Constructs a [CombiningSignal8] yielding `(a, b, c, d, e, f, g, h)`.
+  /// Constructs a tuple [Signal] yielding `(a, b, c, d, e, f, g, h)`.
   Signal<(A, B, C, D, E, F, G, H)> get zip =>
-      CombiningSignal8<A, B, C, D, E, F, G, H, (A, B, C, D, E, F, G, H)>(
+      _ZipSignal8<A, B, C, D, E, F, G, H>(
         source1: $1,
         source2: $2,
         source3: $3,
@@ -134,109 +119,233 @@ extension SignalRecord8<A, B, C, D, E, F, G, H>
         source6: $6,
         source7: $7,
         source8: $8,
-        combiner: (A a, B b, C c, D d, E e, F f, G g, H h) =>
-            (a, b, c, d, e, f, g, h),
       );
 }
 
 /// Spreads a 2-tuple [Signal] into positional arguments.
 extension SignalOfRecord2<A, B> on Signal<(A, B)> {
-  /// Spreads the 2-tuple into `(A, B) -> R` via [MapSignal].
+  /// Spreads the 2-tuple into `(A, B) -> R`.
+  ///
+  /// When applied directly to `(a, b).zip`, fuses into a single
+  /// [CombiningSignal2] with zero intermediate tuple allocation.
   Signal<R> mapN<R>(
     R Function(A a, B b) transform, {
     SignalEquals<R>? equals,
     String? debugLabel,
-  }) => map(
-    ((A, B) v) => transform(v.$1, v.$2),
-    equals: equals,
-    debugLabel: debugLabel,
-  );
+  }) {
+    final self = this;
+    if (self is _ZipSignal2<A, B>) {
+      return CombiningSignal2<A, B, R>(
+        source1: self._source1,
+        source2: self._source2,
+        combiner: transform,
+        equals: equals,
+        debugLabel: debugLabel,
+      );
+    }
+    return map(
+      ((A, B) v) => transform(v.$1, v.$2),
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+  }
 }
 
 /// Spreads a 3-tuple [Signal] into positional arguments.
 extension SignalOfRecord3<A, B, C> on Signal<(A, B, C)> {
-  /// Spreads the 3-tuple into `(A, B, C) -> R` via [MapSignal].
+  /// Spreads the 3-tuple into `(A, B, C) -> R`.
+  ///
+  /// When applied directly to `(a, b, c).zip`, fuses into a single
+  /// [CombiningSignal3] with zero intermediate tuple allocation.
   Signal<R> mapN<R>(
     R Function(A a, B b, C c) transform, {
     SignalEquals<R>? equals,
     String? debugLabel,
-  }) => map(
-    ((A, B, C) v) => transform(v.$1, v.$2, v.$3),
-    equals: equals,
-    debugLabel: debugLabel,
-  );
+  }) {
+    final self = this;
+    if (self is _ZipSignal3<A, B, C>) {
+      return CombiningSignal3<A, B, C, R>(
+        source1: self._source1,
+        source2: self._source2,
+        source3: self._source3,
+        combiner: transform,
+        equals: equals,
+        debugLabel: debugLabel,
+      );
+    }
+    return map(
+      ((A, B, C) v) => transform(v.$1, v.$2, v.$3),
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+  }
 }
 
 /// Spreads a 4-tuple [Signal] into positional arguments.
 extension SignalOfRecord4<A, B, C, D> on Signal<(A, B, C, D)> {
-  /// Spreads the 4-tuple into `(A, B, C, D) -> R` via [MapSignal].
+  /// Spreads the 4-tuple into `(A, B, C, D) -> R`.
+  ///
+  /// When applied directly to `(a, b, c, d).zip`, fuses into a single
+  /// [CombiningSignal4] with zero intermediate tuple allocation.
   Signal<R> mapN<R>(
     R Function(A a, B b, C c, D d) transform, {
     SignalEquals<R>? equals,
     String? debugLabel,
-  }) => map(
-    ((A, B, C, D) v) => transform(v.$1, v.$2, v.$3, v.$4),
-    equals: equals,
-    debugLabel: debugLabel,
-  );
+  }) {
+    final self = this;
+    if (self is _ZipSignal4<A, B, C, D>) {
+      return CombiningSignal4<A, B, C, D, R>(
+        source1: self._source1,
+        source2: self._source2,
+        source3: self._source3,
+        source4: self._source4,
+        combiner: transform,
+        equals: equals,
+        debugLabel: debugLabel,
+      );
+    }
+    return map(
+      ((A, B, C, D) v) => transform(v.$1, v.$2, v.$3, v.$4),
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+  }
 }
 
 /// Spreads a 5-tuple [Signal] into positional arguments.
 extension SignalOfRecord5<A, B, C, D, E> on Signal<(A, B, C, D, E)> {
-  /// Spreads the 5-tuple into `(A, B, C, D, E) -> R` via [MapSignal].
+  /// Spreads the 5-tuple into `(A, B, C, D, E) -> R`.
+  ///
+  /// When applied directly to `(a, b, c, d, e).zip`, fuses into a single
+  /// [CombiningSignal5] with zero intermediate tuple allocation.
   Signal<R> mapN<R>(
     R Function(A a, B b, C c, D d, E e) transform, {
     SignalEquals<R>? equals,
     String? debugLabel,
-  }) => map(
-    ((A, B, C, D, E) v) => transform(v.$1, v.$2, v.$3, v.$4, v.$5),
-    equals: equals,
-    debugLabel: debugLabel,
-  );
+  }) {
+    final self = this;
+    if (self is _ZipSignal5<A, B, C, D, E>) {
+      return CombiningSignal5<A, B, C, D, E, R>(
+        source1: self._source1,
+        source2: self._source2,
+        source3: self._source3,
+        source4: self._source4,
+        source5: self._source5,
+        combiner: transform,
+        equals: equals,
+        debugLabel: debugLabel,
+      );
+    }
+    return map(
+      ((A, B, C, D, E) v) => transform(v.$1, v.$2, v.$3, v.$4, v.$5),
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+  }
 }
 
 /// Spreads a 6-tuple [Signal] into positional arguments.
 extension SignalOfRecord6<A, B, C, D, E, F> on Signal<(A, B, C, D, E, F)> {
-  /// Spreads the 6-tuple into `(A, B, C, D, E, F) -> R` via [MapSignal].
+  /// Spreads the 6-tuple into `(A, B, C, D, E, F) -> R`.
+  ///
+  /// When applied directly to `(a, b, c, d, e, f).zip`, fuses into a single
+  /// [CombiningSignal6] with zero intermediate tuple allocation.
   Signal<R> mapN<R>(
     R Function(A a, B b, C c, D d, E e, F f) transform, {
     SignalEquals<R>? equals,
     String? debugLabel,
-  }) => map(
-    ((A, B, C, D, E, F) v) => transform(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6),
-    equals: equals,
-    debugLabel: debugLabel,
-  );
+  }) {
+    final self = this;
+    if (self is _ZipSignal6<A, B, C, D, E, F>) {
+      return CombiningSignal6<A, B, C, D, E, F, R>(
+        source1: self._source1,
+        source2: self._source2,
+        source3: self._source3,
+        source4: self._source4,
+        source5: self._source5,
+        source6: self._source6,
+        combiner: transform,
+        equals: equals,
+        debugLabel: debugLabel,
+      );
+    }
+    return map(
+      ((A, B, C, D, E, F) v) => transform(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6),
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+  }
 }
 
 /// Spreads a 7-tuple [Signal] into positional arguments.
 extension SignalOfRecord7<A, B, C, D, E, F, G>
     on Signal<(A, B, C, D, E, F, G)> {
-  /// Spreads the 7-tuple into `(A, B, C, D, E, F, G) -> R` via [MapSignal].
+  /// Spreads the 7-tuple into `(A, B, C, D, E, F, G) -> R`.
+  ///
+  /// When applied directly to `(a, b, c, d, e, f, g).zip`, fuses into a single
+  /// [CombiningSignal7] with zero intermediate tuple allocation.
   Signal<R> mapN<R>(
     R Function(A a, B b, C c, D d, E e, F f, G g) transform, {
     SignalEquals<R>? equals,
     String? debugLabel,
-  }) => map(
-    ((A, B, C, D, E, F, G) v) =>
-        transform(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7),
-    equals: equals,
-    debugLabel: debugLabel,
-  );
+  }) {
+    final self = this;
+    if (self is _ZipSignal7<A, B, C, D, E, F, G>) {
+      return CombiningSignal7<A, B, C, D, E, F, G, R>(
+        source1: self._source1,
+        source2: self._source2,
+        source3: self._source3,
+        source4: self._source4,
+        source5: self._source5,
+        source6: self._source6,
+        source7: self._source7,
+        combiner: transform,
+        equals: equals,
+        debugLabel: debugLabel,
+      );
+    }
+    return map(
+      ((A, B, C, D, E, F, G) v) =>
+          transform(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7),
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+  }
 }
 
 /// Spreads an 8-tuple [Signal] into positional arguments.
 extension SignalOfRecord8<A, B, C, D, E, F, G, H>
     on Signal<(A, B, C, D, E, F, G, H)> {
-  /// Spreads the 8-tuple into `(A, B, C, D, E, F, G, H) -> R` via [MapSignal].
+  /// Spreads the 8-tuple into `(A, B, C, D, E, F, G, H) -> R`.
+  ///
+  /// When applied directly to `(a, b, c, d, e, f, g, h).zip`, fuses into a
+  /// single [CombiningSignal8] with zero intermediate tuple allocation.
   Signal<R> mapN<R>(
     R Function(A a, B b, C c, D d, E e, F f, G g, H h) transform, {
     SignalEquals<R>? equals,
     String? debugLabel,
-  }) => map(
-    ((A, B, C, D, E, F, G, H) v) =>
-        transform(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7, v.$8),
-    equals: equals,
-    debugLabel: debugLabel,
-  );
+  }) {
+    final self = this;
+    if (self is _ZipSignal8<A, B, C, D, E, F, G, H>) {
+      return CombiningSignal8<A, B, C, D, E, F, G, H, R>(
+        source1: self._source1,
+        source2: self._source2,
+        source3: self._source3,
+        source4: self._source4,
+        source5: self._source5,
+        source6: self._source6,
+        source7: self._source7,
+        source8: self._source8,
+        combiner: transform,
+        equals: equals,
+        debugLabel: debugLabel,
+      );
+    }
+    return map(
+      ((A, B, C, D, E, F, G, H) v) =>
+          transform(v.$1, v.$2, v.$3, v.$4, v.$5, v.$6, v.$7, v.$8),
+      equals: equals,
+      debugLabel: debugLabel,
+    );
+  }
 }

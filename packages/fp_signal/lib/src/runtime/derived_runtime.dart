@@ -14,6 +14,7 @@ final class _DerivedRuntime<TOut> {
   final _ListenerList listeners = _ListenerList();
   final List<int> lastVersions;
   final List<Object?> lastExternalSnapshots;
+  _DerivedSignal<Object?>? singleDerivedChild;
 
   bool hasValue = false;
   TOut? cachedValue;
