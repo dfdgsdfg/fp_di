@@ -21,13 +21,6 @@ monitoring overhead.
 - **Zero-cost in release builds.** Observers and async zones attach inside
   `assert` blocks so release Flutter builds strip monitoring overhead.
 
-## Entry points
-
-| Library | Exports |
-|---|---|
-| `package:temporal_prop_flutter/temporal_prop_flutter.dart` | `TemporalWidgetObserver`, `TemporalWidgetScope`, `TemporalAsyncZone`, and test matchers |
-| `package:temporal_prop_flutter/models.dart` | Pure-Dart models (`FlutterWidgetModel`, `ElementTreeLifecycleModel`, `FlutterFrameSchedulerModel`, `GesturePointerFocusModel`) |
-
 ## Quickstart
 
 Wrap a widget subtree with `TemporalWidgetScope` and run work inside
@@ -59,9 +52,21 @@ immediately.
 | File | Description |
 |---|---|
 | [main.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/main.dart) | Counter widget wired with `TemporalSpec`, `TemporalWidgetScope`, and `TemporalAsyncZone` |
+| [widget_frame_ordering.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/widget_frame_ordering.dart) | Pure-Dart verification suite across `ElementTreeLifecycleModel`, `FlutterFrameSchedulerModel`, and `GesturePointerFocusModel` |
 
 ## Documentation
 
-Read the
-[temporal architecture spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/temporal/architecture/spec.md)
-for adapter contracts and Flutter model boundaries.
+- [When to Use `temporal_prop`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/when_to_use.md) — practical guide covering Flutter render/input ordering, async teardown, and boundary checks
+- [Temporal Architecture Spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/temporal/architecture/spec.md) — adapter contracts and Flutter model boundaries
+
+## Agent Skills
+
+`temporal_prop_flutter` bundles a Dart `package:skills`-compliant skill under `skills/`:
+
+- [`temporal-prop-flutter-lifecycle`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/skills/temporal-prop-flutter-lifecycle/SKILL.md) — pure-Dart Flutter lifecycle model checking and live `TemporalWidgetScope` / `TemporalAsyncZone` testing
+
+Install bundled skills into your workspace with:
+
+```sh
+dart run skills@ get
+```

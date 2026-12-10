@@ -4,6 +4,7 @@
 
 - Initial public release of `temporal_prop`.
 - Added zero-dependency `TemporalSpec` algebra (atomic constructors `invariant`, `never`, `transition`, `always`, `leadsTo`, `eventually`, `property`, composition `+`/`all`/`without`/`where`/`overriddenBy`, and contravariant/scoping combinators `contramap*`, `prefixed`, `when`, `whenExpr`) and past-time LTL runtime monitor (`TemporalMonitor`, `TemporalTestZone`, `assert` zero-cost in release builds).
-- Added Rose-tree `Gen<T>` generators, `forAll` / `forAllAsync` stateless property testing, and `TemporalGenerator` + `temporalPropertyTest` with DDMin shrinking and JSON counterexample replay.
+- Added Rose-tree `Gen<T>` generators (including built-in app-domain `dateTime`, `duration`, `bigInt`, `identifier`, `slug`, `uuid`, `email`, `uri`, `jsonValue`, and `jsonObject` factories), `forAll` / `forAllAsync` stateless property testing, and `TemporalGenerator` (with `withInitialState` / `temporalPropertyTestWithInitialState`), DDMin + Rose-tree joint shrinking, and JSON counterexample replay.
 - Added explicit-state BFS and Tarjan-SCC `ModelChecker` (`WF`/`SF`, `CONSTRAINT`, `VIEW`, `SYMMETRY`, `DEADLOCK`), `ModelScenario` suites, and `verifySuiteParallel` / `forAllParallel` multi-isolate execution.
 - Added `TemporalSpecBridge` (`withSpec`, `verifyWithSpec`) and `TemporalRefinement` (`runRefinementCheck`, `toGenerator`), plus Tier 1/Tier 2 pure-Dart reference models and `temporal_hunt` CLI.
+- Added runnable examples (`example/`), practical usage/benchmarking guides (`doc/`), and Dart `package:skills` Agent Skills (`skills/temporal-prop-hunt`, `skills/temporal-prop-modeling`).

@@ -34,61 +34,106 @@ AOT builds remove monitor overhead.
 
 ## Quickstart
 
-### 1. Define and compose `TemporalSpec` values for runtime monitors and model checking
+### 1. Specify stream dispose ordering
 
 ```dart
 import 'package:temporal_prop/temporal_prop.dart';
 
-typedef JobState = ({bool busy, int completed});
-typedef JobSpec = TemporalSpec<JobState, void, String, void, void>;
+typedef StreamSessionState = ({
+  bool subscribed,
+  bool controllerClosed,
+  bool disposed,
+});
+typedef StreamSessionSpec =
+    TemporalSpec<StreamSessionState, void, String, void, void>;
 
-final jobSpec = TemporalSpec.all([
-  JobSpec.invariant(
-    'CompletedNonNegative',
-    holds: (s) => s.state!.completed >= 0,
+final streamSessionSpec = TemporalSpec.all([
+  StreamSessionSpec.invariant(
+    'CancelSubscriptionBeforeClose',
+    holds: (s) => !s.state!.controllerClosed || !s.state!.subscribed,
   ),
-  JobSpec.transition(
-    'MonotonicCompleted',
-    (prev, next, _) => next.completed >= prev.completed,
+  StreamSessionSpec.invariant(
+    'NoLeakedSubscriptionOnDispose',
+    holds: (s) =>
+        !s.state!.disposed ||
+        (!s.state!.subscribed && s.state!.controllerClosed),
   ),
-  JobSpec.leadsTo(
-    'BusyAlwaysSettles',
-    trigger: (s) => s.state?.busy ?? false,
-    target: (s) => !(s.state?.busy ?? true),
+  StreamSessionSpec.always(
+    'NoEmitAfterClose',
+    (t) => t
+        .once((s) => s.state!.controllerClosed)
+        .implies(t.prop((s) => s.event != 'Emit')),
+  ),
+  StreamSessionSpec.leadsTo(
+    'CloseEventuallyDisposes',
+    trigger: (s) => s.state!.controllerClosed,
+    target: (s) => s.state!.disposed,
   ),
 ]);
-
-// Lift sub-specs onto parent states with contravariant projection, prefixes, and guards.
-final appJobSpec = jobSpec
-    .contramapState<({bool mounted, JobState job})>((app) => app.job)
-    .prefixed('job.')
-    .when((s) => s.state?.mounted ?? false);
 ```
 
-### 2. Run stateless and stateful property tests
+### 2. Model-check in native Dart (custom spec + built-in `StreamResourceModel`)
 
 ```dart
-import 'package:temporal_prop/temporal_prop.dart';
+final suite = const ModelChecker().verifySuite<StreamSessionState>(
+  'StreamDisposeOrdering',
+  [
+    ModelScenario.pass(
+      name: 'OrderedDispose',
+      buildModel: () => buildStreamModel(allowCloseWhileSubscribed: false),
+    ),
+    ModelScenario.negative(
+      name: 'CloseBeforeCancelBug',
+      buildModel: () => buildStreamModel(allowCloseWhileSubscribed: true),
+      expectation: ModelExpectation.violatesInvariant(
+        'CancelSubscriptionBeforeClose',
+      ),
+    ),
+  ],
+)..assertAllMatched();
 
-void runStatelessLaws() {
-  forAll(
-    Gen.combine2(Gen.integer(min: -20, max: 20), Gen.integer(min: -20, max: 20)),
-    (pair) {
-      final (a, b) = pair;
-      if (a + b != b + a) {
-        throw StateError('Addition must commute.');
-      }
-    },
-    runs: 200,
-  );
-}
+// Or verify directly against the built-in Tier 1 Dart Stream model:
+final builtIn = ComposedSystem.compose(
+  name: 'StreamLifecycle',
+  modules: [StreamResourceModel(profile: StreamProfile.bufferedPause)],
+);
+final builtInResult = const ModelChecker().verify(builtIn);
+assert(builtInResult.passed);
 ```
 
-See [example/example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/example.dart)
-for a complete runnable script covering stateless `forAll`, stateful
-`temporalPropertyTest`, and `ModelChecker.verifyWithSpec`.
+### 3. Fuzz live async streams and hill-climb with `temporal_hunt`
 
-### 3. Run the `temporal_hunt` CLI
+```dart
+final report = await temporalPropertyTest<StreamSessionHost>(
+  create: (_, _) => StreamSessionHost(streamSessionSpec),
+  actions: [
+    PbtAction.sync('Subscribe', (h) => h.subscribe()),
+    PbtAction.withInput<StreamSessionHost, String>(
+      name: 'Emit',
+      input: Gen.slug(),
+      guard: (h) => !h.controllerClosed && !h.disposed,
+      run: (h, payload, ctx) {
+        unawaited(
+          ctx.fuzz.schedule<void>('emit:$payload', () {}).then((_) {
+            h.emit(payload);
+          }),
+        );
+      },
+    ),
+    PbtAction.sync('CancelSubscription', (h) => h.cancelSubscription()),
+    PbtAction.sync('Dispose', (h) => h.closeAndDispose()),
+  ],
+  dispose: (h) => h.dispose(),
+  requireTriggered: const [
+    'CancelSubscriptionBeforeClose',
+    'NoLeakedSubscriptionOnDispose',
+    'NoEmitAfterClose',
+    'CloseEventuallyDisposes',
+  ],
+);
+```
+
+Run `temporal_hunt` to maximize line coverage and clear vacuous properties:
 
 ```sh
 dart run temporal_prop:temporal_hunt run \
@@ -99,28 +144,39 @@ dart run temporal_prop:temporal_hunt run \
 dart run temporal_prop:temporal_hunt diff before.json after.json
 ```
 
-## Entry points
-
-| Library | Exports |
-|---|---|
-| `package:temporal_prop/temporal_prop.dart` | Core spec, monitor, PBT, model checker, parallel, stdlib, and bridge APIs |
-| `package:temporal_prop/gen.dart` | Rose-tree `ShrinkTree` and `Gen<T>` combinators (primitives, collections, and app-domain generators) |
-| `package:temporal_prop/pbt.dart` | `forAll`, `forAllAsync`, `TemporalGenerator`, `temporalPropertyTest`, `TemporalPbtDiff` |
-| `package:temporal_prop/model_checker.dart` | `TemporalModel`, `ModelChecker`, `ModelScenario`, `ModelSuiteReport` |
-| `package:temporal_prop/bridge.dart` | `TemporalSpecBridge`, `TemporalRefinement`, `runRefinementCheck` |
-| `package:temporal_prop/parallel.dart` | `verifySuiteParallel`, `forAllParallel`, `runTemporalGeneratorParallel` |
-| `package:temporal_prop/stdlib.dart` | Tier 1 pure-Dart and Flutter abstract models plus `ComposedSystem` |
-| `package:temporal_prop/packs.dart` | Tier 2 protocol packs (`NetworkCacheRetryModel`, `MediaPlaybackSessionModel`) |
-| `package:temporal_prop/tooling.dart` | JSON and Mermaid spec inspection helpers |
+See [example/example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/example.dart)
+for the complete runnable Stream dispose-ordering script covering pass/negative
+model checking, built-in `StreamResourceModel`, and shrunk async PBT failures.
 
 ## Examples
 
 | File | Description |
 |---|---|
-| [example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/example.dart) | Stateless laws, stateful `temporalPropertyTest`, and `verifyWithSpec` demo |
+| [example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/example.dart) | Stream dispose-ordering verification (`TemporalSpec`, `ModelChecker` pass/negative suite + `StreamResourceModel`, and async stateful PBT with shrinking) |
+| [basic_temporal_and_pbt.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/basic_temporal_and_pbt.dart) | Algebraic `TemporalSpec` composition, `assert`-only `TemporalRegistry`, and stateless `forAll` shrinking |
+| [stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/stream_and_async_races.dart) | Composed `DartAsyncModel` + `StreamResourceModel` check and concurrent async race detection |
+| [spec_model_pbt_bridge.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/spec_model_pbt_bridge.dart) | Unified `TemporalModel.withSpec`, `TemporalRefinement`, `extractShortestPrefixes`, and JSON counterexample replay |
+| [pigeon_and_channel_boundary.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/pigeon_and_channel_boundary.dart) | Pigeon / `MethodChannel` stale generation and reordered callback verification with `MediationChannelModel` |
+| [generators_and_initial_state.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/generators_and_initial_state.dart) | Built-in `Gen` factories (`enumValue`, `dateTime`, `duration`, `uuid`, `email`, `uri`, `jsonObject`) and 3-axis `withInitialState` shrinking |
+| [benchmark_with_gen.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/benchmark_with_gen.dart) | Deterministic `forAll` complexity gate plus `Gen`-seeded `Stopwatch` microbenchmark |
 
 ## Documentation
 
-Read the
-[temporal architecture spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/temporal/architecture/spec.md)
-for contracts, module boundaries, and verification methodology.
+- [When to Use `temporal_prop`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/when_to_use.md) — async races, cross-boundary channels, teardown order, and Flutter phase verification
+- [From Model Checking to Live Stateful PBT](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/model_checking_to_pbt.md) — bridging `TemporalSpec`, `ModelChecker`, `TemporalRefinement`, and `temporal_hunt`
+- [Benchmarking and Complexity Verification](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/benchmarking.md) — flaky-free operation bounds and seeded `Stopwatch` benchmarks
+- [Temporal Architecture Spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/temporal/architecture/spec.md) — formal contracts, module boundaries, and verification methodology
+
+## Agent Skills
+
+`temporal_prop` ships Agent Skills under `skills/` following the Dart
+`package:skills` convention:
+
+- [`temporal-prop-hunt`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/skills/temporal-prop-hunt/SKILL.md) — Ephyra-style `temporal_hunt` hill-climbing and corpus replay workflow
+- [`temporal-prop-modeling`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/skills/temporal-prop-modeling/SKILL.md) — `TemporalSpec`, `ModelChecker` suites, composed stdlib models, and `TemporalRefinement`
+
+Install bundled skills into your workspace with:
+
+```sh
+dart run skills@ get
+```

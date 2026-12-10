@@ -1,0 +1,46 @@
+---
+name: temporal-prop-flutter-lifecycle
+description: >-
+  Verify Flutter widget lifecycles, element/frame/gesture ordering, and async
+  timer disposal using temporal_prop_flutter. Use when debugging setState
+  during build/dispose, uncancelled timers in widget tests, or phase races.
+---
+
+# Flutter Lifecycle & Phase Verification (`temporal_prop_flutter`)
+
+Use this two-layer workflow to verify Flutter phase ordering quickly in pure
+Dart and enforce lifecycle invariants in live widgets and `flutter_test`.
+
+## 1. Pure-Dart Phase Model Checking (`package:temporal_prop_flutter/models.dart`)
+
+Import `package:temporal_prop_flutter/models.dart` without initializing Flutter
+bindings to exhaustively model-check framework phase interactions:
+
+- `ElementTreeLifecycleModel`: mount, inherited dependency subscriptions,
+  reparenting, and no-use-after-deactivate checks.
+- `FlutterFrameSchedulerModel`: idle, mid-frame microtasks, persistent
+  callbacks (build/layout/paint), post-frame callbacks, and leaked `Ticker`
+  prevention.
+- `GesturePointerFocusModel`: pointer down/move/up/cancel, route-cover cancel
+  requirements, and focus-after-dispose checks.
+- `FlutterWidgetModel`: widget mount/dispose and async VM update races (paired
+  with `DartAsyncModel`).
+
+Compose modules with `ComposedSystem.compose` and verify pass + negative-control
+scenarios using `ModelChecker.verifySuite`.
+
+## 2. Live Widget & `flutter_test` Bindings
+
+Import `package:temporal_prop_flutter/temporal_prop_flutter.dart` for runtime
+debug verification (all hooks attach inside `assert`, adding zero cost in
+release builds):
+
+- Wrap subtrees with `TemporalWidgetScope` to bind widget mount/dispose
+  transitions to a host's `TemporalMonitor`.
+- Use `TemporalWidgetObserver` to forward `WidgetRenderPhase`,
+  `AppLifecyclePhase`, and route visibility changes.
+- Run asynchronous operations inside `TemporalAsyncZone.run` so pending timers
+  and microtasks populate `AsyncLifecycleSnapshot` (`activeTimers`) and fail
+  `NoPendingTimerOnDispose` immediately if leaked on `dispose()`.
+- Prefer `FakeAsync` / `WidgetTester.pump` in `widget_test` so timer leaks and
+  post-dispose updates surface deterministically without wall-clock sleeps.

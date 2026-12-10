@@ -6,3 +6,4 @@
 - Added `TemporalWidgetObserver` and `TemporalWidgetScope` bridging Flutter build/render phases, `AppLifecycleState`, and route visibility into `TemporalMonitor` inside debug `assert(...)` blocks.
 - Added `TemporalAsyncZone` for `FakeAsync`-compatible active timer and pending microtask tracking.
 - Added `widget_test` matchers (`temporal_prop_flutter.dart`) and pure-Dart Flutter lifecycle models (`package:temporal_prop_flutter/models.dart`).
+- Added pure-Dart Flutter phase ordering example (`example/widget_frame_ordering.dart`) and bundled Dart Agent Skill (`skills/temporal-prop-flutter-lifecycle`).
