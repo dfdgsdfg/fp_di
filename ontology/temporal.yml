@@ -516,30 +516,35 @@ nodes:
       alongside `TemporalArtifactBundle`.
     domain: temporal
     bindings:
+      - type: spec
+        path: specs/temporal/architecture/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
         symbol: BenchmarkRunner
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
         symbol: BenchmarkCase
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
         symbol: BenchmarkCaseResult
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
         symbol: BenchmarkSampleStats
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
         symbol: BenchmarkSuiteReport
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
         symbol: BenchmarkSuiteFailure
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
         symbol: BenchmarkDiff
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
         symbol: BenchmarkCaseDiff
     evidence:
-      - packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+      - specs/temporal/architecture/spec.md
+      - packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
+      - packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
+      - packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
       - packages/temporal_prop/lib/src/pbt/artifact_bundle.dart

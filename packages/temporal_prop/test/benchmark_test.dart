@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -99,6 +100,7 @@ void main() {
         expect(custom.metrics['customMetric'], 42);
 
         final table = report.formatTable();
+        expect(report.formatSummary(), table);
         expect(table, contains('sample_suite (full)'));
         expect(table, contains('sync_work'));
         expect(table, contains('custom_work'));
@@ -136,7 +138,7 @@ void main() {
       expect(report.failures.map((f) => f.name), ['slow_case']);
       expect(
         () => report.assertAllPassed(),
-        throwsA(isA<BenchmarkSuiteFailure>()),
+        throwsA(allOf(isA<BenchmarkSuiteFailure>(), isA<AssertionError>())),
       );
     });
 
@@ -368,6 +370,80 @@ void main() {
         expect(seenA, seenB);
       },
     );
+
+    test('sync and FutureOr fast-path avoid microtask suspension for sync '
+        'bodies while awaiting Future bodies', () async {
+      final events = <String>[];
+      const runner = BenchmarkRunner(
+        defaultSamples: 2,
+        defaultWarmupSamples: 0,
+      );
+
+      await runner.runSuite('fast_path_suite', [
+        BenchmarkCase.sync(
+          name: 'pure_sync',
+          operations: 2,
+          body: () {
+            final idx = events.where((e) => e.startsWith('sync:')).length;
+            events.add('sync:$idx');
+            scheduleMicrotask(() => events.add('sync-micro:$idx'));
+          },
+        ),
+        BenchmarkCase.withSetup<int>(
+          name: 'fast_path_sync_setup',
+          operations: 2,
+          setup: () => 0,
+          body: (_) {
+            final idx = events.where((e) => e.startsWith('setupSync:')).length;
+            events.add('setupSync:$idx');
+            scheduleMicrotask(() => events.add('setupSync-micro:$idx'));
+          },
+        ),
+        BenchmarkCase.withInput<int>(
+          name: 'fast_path_sync_input',
+          operations: 2,
+          input: Gen.constant(1),
+          body: (_) {
+            final idx = events.where((e) => e.startsWith('inputSync:')).length;
+            events.add('inputSync:$idx');
+            scheduleMicrotask(() => events.add('inputSync-micro:$idx'));
+          },
+        ),
+        BenchmarkCase.withSetup<int>(
+          name: 'fast_path_mixed',
+          operations: 2,
+          setup: () => 0,
+          body: (_) {
+            final idx = events.where((e) => e.startsWith('mixed:')).length;
+            events.add('mixed:$idx');
+            if (idx == 0) {
+              return Future<void>.microtask(() => events.add('mixed-awaited'));
+            }
+            return null;
+          },
+        ),
+      ]);
+
+      // Pure sync loops run sample 1 before sample 0's microtask executes.
+      expect(
+        events.indexOf('sync:1'),
+        lessThan(events.indexOf('sync-micro:0')),
+      );
+      expect(
+        events.indexOf('setupSync:1'),
+        lessThan(events.indexOf('setupSync-micro:0')),
+      );
+      expect(
+        events.indexOf('inputSync:1'),
+        lessThan(events.indexOf('inputSync-micro:0')),
+      );
+
+      // Future-returning sample 0 is awaited before sample 1 starts.
+      expect(
+        events.indexOf('mixed-awaited'),
+        lessThan(events.indexOf('mixed:1')),
+      );
+    });
   });
 
   group('BenchmarkDiff', () {

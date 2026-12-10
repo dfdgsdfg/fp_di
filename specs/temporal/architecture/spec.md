@@ -28,8 +28,8 @@ Dart Pub Workspace (`pubspec.yaml`, Dart >= 3.10.0, Flutter 3.47.9 via
 - `packages/temporal_prop` **MUST NOT** depend on Flutter or external runtime
   packages. Its public entry points are `package:temporal_prop/temporal_prop.dart`
   (plus granular barrels `formula.dart`, `trace.dart`, `runtime.dart`,
-  `pbt.dart`, `model_checker.dart`, `stdlib.dart`, `bridge.dart`) and
-  `package:temporal_prop/tooling.dart`.
+  `pbt.dart`, `model_checker.dart`, `stdlib.dart`, `bridge.dart`,
+  `benchmark.dart`) and `package:temporal_prop/tooling.dart`.
 - `packages/temporal_prop_flutter` **MUST** import only public entry points of
   `temporal_prop`, Flutter SDK libraries, and `package:matcher`.
 - `examples/membership_episode_example` demonstrates shared-spec algebraic
@@ -87,6 +87,10 @@ flowchart LR
   [`packages/temporal_prop/lib/src/formula/temporal_property.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_property.dart)
 - Zero-cost attachment:
   [`packages/temporal_prop/lib/src/runtime/temporal_registry.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_registry.dart)
+- Benchmark runner and diff:
+  [`packages/temporal_prop/lib/src/benchmark/benchmark_report.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_report.dart),
+  [`packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart),
+  [`packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart)
 - Non-executing tooling and standard artifacts:
   [`packages/temporal_prop/lib/src/tooling/spec_inspector.dart`](../../../packages/temporal_prop/lib/src/tooling/spec_inspector.dart),
   [`packages/temporal_prop/lib/src/pbt/artifact_bundle.dart`](../../../packages/temporal_prop/lib/src/pbt/artifact_bundle.dart),
