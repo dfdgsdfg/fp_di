@@ -128,6 +128,69 @@ void main() {
       }
     }
   });
+
+  test('TEMPORAL_PROP_ENABLED=false disables monitoring even with '
+      '--enable-asserts', () async {
+    final tempDir = await Directory.systemTemp.createTemp(
+      'temporal_prop_optout_',
+    );
+    try {
+      final scriptFile = File('${tempDir.path}/optout_probe.dart');
+      final workspaceRoot = _findWorkspaceRoot();
+      final packageConfig =
+          '${workspaceRoot.path}/.dart_tool/package_config.json';
+
+      await scriptFile.writeAsString('''
+import 'package:temporal_prop/temporal_prop.dart';
+
+final class OptOutProbeVM
+    with TemporalHostMixin<int, void, String, void, void> {
+  int specReads = 0;
+
+  OptOutProbeVM() {
+    initTemporalMonitor(initialState: 1);
+  }
+
+  @override
+  TemporalSpec<int, void, String, void, void> get temporalSpec {
+    specReads++;
+    return TemporalSpec.invariant(
+      'positive',
+      holds: (s) => !s.hasState || s.state! > 0,
+    );
+  }
+
+  void emitInvalid() => recordTemporal((m) => m.onStateChange(-999));
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+void main() {
+  final vm = OptOutProbeVM();
+  vm.emitInvalid();
+  vm.dispose();
+  print('enabled=\${TemporalRegistry.enabled} specReads=\${vm.specReads}');
+}
+''');
+
+      final run = await Process.run(Platform.resolvedExecutable, [
+        '--enable-asserts',
+        '-DTEMPORAL_PROP_ENABLED=false',
+        '--packages=$packageConfig',
+        scriptFile.path,
+      ]);
+      expect(
+        run.exitCode,
+        0,
+        reason: 'Probe failed:\n${run.stdout}\n${run.stderr}',
+      );
+      expect((run.stdout as String).trim(), 'enabled=false specReads=0');
+    } finally {
+      if (tempDir.existsSync()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
+  });
 }
 
 Directory _findWorkspaceRoot() {

@@ -178,11 +178,19 @@ Widget previewRoutePopReplay() => TemporalReplayPreview<ReplayHarness>(
 );
 ```
 
+### Disabling runtime monitoring in debug builds
+
+Runtime monitoring defaults to `true` in debug and test builds (and is stripped
+in release builds). To turn off `TemporalRegistry`, `TemporalWidgetScope`,
+`TemporalNavigatorObserver`, and `TemporalAsyncZone` during a debug run, set
+`TemporalRegistry.enabled = false` or pass
+`flutter run --dart-define=TEMPORAL_PROP_ENABLED=false`.
+
 ## Examples
 
 | File | Description |
 |---|---|
-| [main.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/main.dart) | Flutter demo wiring `TemporalNavigatorObserver`, `FlutterTemporalSpecs`, `TemporalWidgetScope.schedulePostFrame`, `TemporalAsyncZone`, modal dialog, and detail route |
+| [example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/example.dart) | Flutter demo wiring `TemporalNavigatorObserver`, `FlutterTemporalSpecs`, `TemporalWidgetScope.schedulePostFrame`, `TemporalAsyncZone`, modal dialog, and detail route |
 | [controller_leak_detection.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/controller_leak_detection.dart) | Widgets demonstrating `didUpdateWidget` controller overwrite and async `create-after-dispose` leaks caught via `TemporalAllocationTracker` |
 | [preview_replay_and_gallery.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/preview_replay_and_gallery.dart) | Flutter `@Preview` showcase using `TemporalReplayPreview` and `TemporalStateGallery` |
 | [widget_frame_ordering.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/widget_frame_ordering.dart) | Pure-Dart verification suite across `ElementTreeLifecycleModel`, `FlutterFrameSchedulerModel`, and `GesturePointerFocusModel` |

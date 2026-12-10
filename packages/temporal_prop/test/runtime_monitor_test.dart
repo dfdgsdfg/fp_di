@@ -293,5 +293,97 @@ void main() {
         isNull,
       );
     });
+
+    test('TemporalRegistry.enabled defaults to true and skips monitoring when '
+        'disabled in debug mode', () {
+      expect(TemporalRegistry.enabled, isTrue);
+      addTearDown(() => TemporalRegistry.enabled = true);
+
+      TemporalRegistry.enabled = false;
+      expect(TemporalRegistry.enabled, isFalse);
+
+      var buildCalls = 0;
+      var specCalls = 0;
+      final host = Object();
+      TemporalRegistry.attach<int, String, String, String, String>(
+        host,
+        build: () {
+          buildCalls++;
+          return TemporalMonitor(name: 'SkippedBuild', properties: const []);
+        },
+      );
+      TemporalRegistry.attachSpec<int, String, String, String, String>(
+        host,
+        spec: () {
+          specCalls++;
+          return TemporalSpec.invariant('positive', holds: (s) => s.state! > 0);
+        },
+      );
+      TemporalRegistry.record<int, String, String, String, String>(
+        host,
+        (m) => m.onStateChange(-1),
+      );
+
+      final vm = _OptOutVM();
+      vm.emitInvalid();
+      vm.dispose();
+
+      expect(buildCalls, 0);
+      expect(specCalls, 0);
+      expect(vm.specReads, 0);
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, String, String>(host),
+        isNull,
+      );
+
+      // An already-attached monitor is still cleanly detached if enabled is
+      // turned off afterwards.
+      TemporalRegistry.enabled = true;
+      final attachedHost = Object();
+      TemporalRegistry.attachSpec<int, String, String, String, String>(
+        attachedHost,
+        spec: () => TemporalSpec.invariant(
+          'positive',
+          holds: (s) => !s.hasState || s.state! > 0,
+        ),
+        initialState: 1,
+      );
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, String, String>(
+          attachedHost,
+        ),
+        isNotNull,
+      );
+      TemporalRegistry.enabled = false;
+      TemporalRegistry.detach(attachedHost);
+      TemporalRegistry.enabled = true;
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, String, String>(
+          attachedHost,
+        ),
+        isNull,
+      );
+    });
   });
+}
+
+final class _OptOutVM with TemporalHostMixin<int, void, String, void, void> {
+  int specReads = 0;
+
+  _OptOutVM() {
+    initTemporalMonitor(initialState: 1);
+  }
+
+  @override
+  TemporalSpec<int, void, String, void, void> get temporalSpec {
+    specReads++;
+    return TemporalSpec.invariant(
+      'positive',
+      holds: (s) => !s.hasState || s.state! > 0,
+    );
+  }
+
+  void emitInvalid() => recordTemporal((m) => m.onStateChange(-1));
+
+  void dispose() => disposeTemporalMonitor();
 }

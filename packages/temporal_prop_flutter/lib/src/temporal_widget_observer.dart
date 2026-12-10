@@ -30,6 +30,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   static AppLifecyclePhase _currentAppLifecycle() {
     var phase = AppLifecyclePhase.resumed;
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
       final state = WidgetsBinding.instance.lifecycleState;
       phase = mapAppLifecycleState(state ?? AppLifecycleState.resumed);
       return true;
@@ -51,7 +52,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   /// Registers this observer with [WidgetsBinding] in debug/test mode only.
   void attach() {
     assert(() {
-      if (_attached) return true;
+      if (!TemporalRegistry.enabled || _attached) return true;
       _attached = true;
       WidgetsBinding.instance.addObserver(this);
       try {
@@ -177,6 +178,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   void schedulePostFrame(VoidCallback callback) {
     var tracked = false;
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
       tracked = true;
       if (_attached && !_snapshot.isDisposed) {
         _update(
@@ -317,6 +319,7 @@ class TemporalWidgetScope<S, N, E, ExtE, ExtN> extends StatefulWidget {
   static void schedulePostFrame(BuildContext context, VoidCallback callback) {
     var handled = false;
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
       if (context is StatefulElement && context.state is _PostFrameTarget) {
         (context.state as _PostFrameTarget).schedulePostFrame(callback);
         handled = true;
@@ -355,6 +358,7 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
   void initState() {
     super.initState();
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
       _attachNewObserver();
       return true;
     }());
@@ -417,6 +421,7 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
   void didChangeDependencies() {
     super.didChangeDependencies();
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
       _syncRouteSubscription();
       return true;
     }());
@@ -428,6 +433,14 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
   ) {
     super.didUpdateWidget(oldWidget);
     assert(() {
+      if (!TemporalRegistry.enabled) {
+        _unsubscribeRoute();
+        final oldObserver = _observer;
+        _observer = null;
+        _routeBridge.observer = null;
+        oldObserver?.detach();
+        return true;
+      }
       if (!identical(oldWidget.host, widget.host)) {
         _unsubscribeRoute();
         final oldObserver = _observer;

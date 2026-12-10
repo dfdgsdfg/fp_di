@@ -189,6 +189,12 @@ See [example/stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob
 for the complete runnable Stream dispose-ordering script covering pass/negative
 model checking, built-in `DartAsyncModel` + `StreamResourceModel`, and shrunk async PBT failures.
 
+### Disabling runtime monitoring in debug builds
+
+Runtime monitoring inside `assert(...)` defaults to `true` in debug and test
+builds (and is stripped in release builds). To opt out during debug runs, set
+`TemporalRegistry.enabled = false` or pass `--dart-define=TEMPORAL_PROP_ENABLED=false`.
+
 ## Examples
 
 | File | Description |

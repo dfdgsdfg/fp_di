@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// [RouteObserver] tracking both individual [RouteAware] route visibility
 /// (`didPushNext`, `didPopNext`, `didPop`) and active overlay/modal [PopupRoute]
@@ -21,6 +22,7 @@ final class TemporalNavigatorObserver extends RouteObserver<ModalRoute<void>> {
   /// Registers [listener] for active modal count changes in debug/test builds.
   void addModalListener(void Function(int count) listener) {
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
       _modalListeners.add(listener);
       return true;
     }());
@@ -53,6 +55,7 @@ final class TemporalNavigatorObserver extends RouteObserver<ModalRoute<void>> {
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPush(route, previousRoute);
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
       if (route is PopupRoute<dynamic> && _activeModals.add(route)) {
         _notifyModals();
       }
@@ -64,7 +67,10 @@ final class TemporalNavigatorObserver extends RouteObserver<ModalRoute<void>> {
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPop(route, previousRoute);
     assert(() {
-      if (route is PopupRoute<dynamic> && _activeModals.remove(route)) {
+      if (!TemporalRegistry.enabled && _activeModals.isEmpty) return true;
+      if (route is PopupRoute<dynamic> &&
+          _activeModals.remove(route) &&
+          TemporalRegistry.enabled) {
         _notifyModals();
       }
       return true;
@@ -75,7 +81,10 @@ final class TemporalNavigatorObserver extends RouteObserver<ModalRoute<void>> {
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didRemove(route, previousRoute);
     assert(() {
-      if (route is PopupRoute<dynamic> && _activeModals.remove(route)) {
+      if (!TemporalRegistry.enabled && _activeModals.isEmpty) return true;
+      if (route is PopupRoute<dynamic> &&
+          _activeModals.remove(route) &&
+          TemporalRegistry.enabled) {
         _notifyModals();
       }
       return true;
@@ -86,14 +95,15 @@ final class TemporalNavigatorObserver extends RouteObserver<ModalRoute<void>> {
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
     assert(() {
+      if (!TemporalRegistry.enabled && _activeModals.isEmpty) return true;
       var changed = false;
       if (oldRoute is PopupRoute<dynamic>) {
         changed = _activeModals.remove(oldRoute) || changed;
       }
-      if (newRoute is PopupRoute<dynamic>) {
+      if (TemporalRegistry.enabled && newRoute is PopupRoute<dynamic>) {
         changed = _activeModals.add(newRoute) || changed;
       }
-      if (changed) {
+      if (changed && TemporalRegistry.enabled) {
         _notifyModals();
       }
       return true;

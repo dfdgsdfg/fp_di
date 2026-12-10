@@ -6,7 +6,7 @@ triggers, post-frame callbacks, and async completions.
 `temporal_prop_flutter` catches five common Flutter temporal failure classes and
 shrinks failing UI sequences deterministically inside `FakeAsync`.
 
-See [main.dart](../example/main.dart),
+See [example.dart](../example/example.dart),
 [widget_frame_ordering.dart](../example/widget_frame_ordering.dart), and
 [flutter_temporal_pbt_test.dart](../test/flutter_temporal_pbt_test.dart) for
 complete runnable code.

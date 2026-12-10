@@ -45,6 +45,11 @@ Every call to a `TemporalSink` method constructs an immutable
   `notification`, `externalEvent`, `externalNotification`, `failure`.
 - Bounded history: `TraceRingBuffer` retains the last `maxTraceHistory`
   snapshots (default 64) in $O(1)$ per step for `TemporalViolation` formatting.
+- Debug opt-out toggle: `TemporalRegistry.enabled` defaults to
+  `bool.fromEnvironment('TEMPORAL_PROP_ENABLED', defaultValue: true)` inside
+  `assert(...)`; setting it to `false` (at runtime or via `--dart-define`)
+  skips `TemporalRegistry` attachment/recording and Flutter widget, navigator,
+  and zone hooks in debug builds while remaining stripped in release builds.
 
 ### Online Past-Time LTL Evaluation (`PastEvaluator`)
 

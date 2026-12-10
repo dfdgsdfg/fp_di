@@ -14,15 +14,11 @@ abstract final class TemporalAsyncZone {
   static const _hostsKey = #temporalAsyncHosts;
   static const _publishingKey = #temporalAsyncPublishing;
 
-  /// Runs [body] inside a tracked [Zone] in debug/test builds only.
-  /// In release builds, executes [body] directly without creating a [Zone].
+  /// Runs [body] inside a tracked [Zone] in debug/test builds when
+  /// [TemporalRegistry.enabled] is `true`. Otherwise, executes [body] directly
+  /// without creating a [Zone].
   static R run<R, S, N, E, ExtE, ExtN>(Object host, R Function() body) {
-    var assertsEnabled = false;
-    assert(() {
-      assertsEnabled = true;
-      return true;
-    }());
-    if (!assertsEnabled) {
+    if (!TemporalRegistry.enabled) {
       return body();
     }
 

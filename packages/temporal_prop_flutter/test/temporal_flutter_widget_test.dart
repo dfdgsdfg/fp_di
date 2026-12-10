@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
-import '../example/main.dart' as example_app;
+import '../example/example.dart' as example_app;
 
 final class _CounterWidgetVM
     with TemporalHostMixin<int, String, String, void, void> {
@@ -768,6 +768,98 @@ void main() {
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pumpWidget(const SizedBox.shrink());
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'TemporalRegistry.enabled = false skips Flutter scope, zone, and modal '
+      'overhead in debug builds',
+      (tester) async {
+        TemporalRegistry.enabled = false;
+        addTearDown(() => TemporalRegistry.enabled = true);
+
+        final host = _EqualHost('optout');
+        final navObserver = TemporalNavigatorObserver();
+        var postFrameRan = false;
+        late Zone asyncZoneResult;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorObservers: [navObserver],
+            home: Builder(
+              builder: (context) =>
+                  TemporalWidgetScope<int, void, void, void, void>(
+                    host: host,
+                    navigatorObserver: navObserver,
+                    disposeHostMonitorOnUnmount: true,
+                    builder: (scopeContext) {
+                      return Column(
+                        children: [
+                          ElevatedButton(
+                            onPressed: () {
+                              TemporalWidgetScope.schedulePostFrame(
+                                scopeContext,
+                                () {
+                                  postFrameRan = true;
+                                },
+                              );
+                            },
+                            child: const Text('PostFrame'),
+                          ),
+                          ElevatedButton(
+                            onPressed: () {
+                              final callerZone = Zone.current;
+                              TemporalAsyncZone.run<
+                                void,
+                                int,
+                                void,
+                                void,
+                                void,
+                                void
+                              >(host, () {
+                                asyncZoneResult = Zone.current;
+                              });
+                              expect(
+                                identical(asyncZoneResult, callerZone),
+                                isTrue,
+                              );
+                            },
+                            child: const Text('CheckZone'),
+                          ),
+                          ElevatedButton(
+                            onPressed: () {
+                              showDialog<void>(
+                                context: context,
+                                builder: (_) => const SizedBox.shrink(),
+                              );
+                            },
+                            child: const Text('OpenModal'),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+            ),
+          ),
+        );
+
+        expect(
+          TemporalRegistry.monitorOf<int, void, void, void, void>(host),
+          isNull,
+        );
+
+        await tester.tap(find.text('PostFrame'));
+        await tester.pump();
+        expect(postFrameRan, isTrue);
+
+        await tester.tap(find.text('CheckZone'));
+        await tester.tap(find.text('OpenModal'));
+        await tester.pump();
+        expect(navObserver.activeModalCount, 0);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+        host.dispose();
       },
     );
   });

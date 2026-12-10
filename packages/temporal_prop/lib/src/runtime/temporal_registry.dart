@@ -8,6 +8,12 @@ import 'temporal_monitor.dart';
 /// the [Expando], monitors, formulas, and trace buffers with zero runtime cost
 /// and zero extra fields on host VM instances.
 abstract final class TemporalRegistry {
+  static const bool _defaultEnabled = bool.fromEnvironment(
+    'TEMPORAL_PROP_ENABLED',
+    defaultValue: true,
+  );
+  static bool _enabled = _defaultEnabled;
+
   static final Expando<
     TemporalMonitor<dynamic, dynamic, dynamic, dynamic, dynamic>
   >
@@ -16,15 +22,46 @@ abstract final class TemporalRegistry {
         'temporal_prop_registry',
       );
 
+  /// Whether `assert`-based runtime monitoring is active in debug/test builds.
+  ///
+  /// Defaults to
+  /// `bool.fromEnvironment('TEMPORAL_PROP_ENABLED', defaultValue: true)`.
+  /// Set to `false` at runtime (for example in `main()`) or pass
+  /// `--dart-define=TEMPORAL_PROP_ENABLED=false` to skip monitor attachment,
+  /// recording, and Flutter observer/zone overhead during debug runs.
+  /// Always returns `false` when Dart assertions are disabled (release builds).
+  @pragma('vm:prefer-inline')
+  static bool get enabled {
+    var active = false;
+    assert(() {
+      active = _enabled;
+      return true;
+    }());
+    return active;
+  }
+
+  /// Enables or disables `assert`-based runtime monitoring in debug/test builds.
+  ///
+  /// Has no effect in release builds.
+  @pragma('vm:prefer-inline')
+  static set enabled(bool value) {
+    assert(() {
+      _enabled = value;
+      return true;
+    }());
+  }
+
   /// Attaches a monitor to [host] in debug/test builds only.
   ///
-  /// The [build] factory is never invoked in release builds.
+  /// The [build] factory is never invoked when [enabled] is `false` or in
+  /// release builds.
   @pragma('vm:prefer-inline')
   static void attach<S, N, E, ExtE, ExtN>(
     Object host, {
     required TemporalMonitor<S, N, E, ExtE, ExtN> Function() build,
   }) {
     assert(() {
+      if (!_enabled) return true;
       final previous = _monitors[host];
       final monitor = build();
       if (!identical(previous, monitor)) {
@@ -36,8 +73,8 @@ abstract final class TemporalRegistry {
   }
 
   /// Attaches a monitor from an algebraic [TemporalSpec] in debug/test builds
-  /// only. In release AOT builds the [spec] closure is never evaluated and the
-  /// spec object/formulas are tree-shaken away.
+  /// only. When [enabled] is `false` or in release AOT builds, the [spec]
+  /// closure is never evaluated and the spec object/formulas are tree-shaken away.
   @pragma('vm:prefer-inline')
   static void attachSpec<S, N, E, ExtE, ExtN>(
     Object host, {
@@ -46,6 +83,7 @@ abstract final class TemporalRegistry {
     S? initialState,
   }) {
     assert(() {
+      if (!_enabled) return true;
       final previous = _monitors[host];
       final resolved = spec();
       final monitor = resolved.createMonitor(
@@ -58,14 +96,15 @@ abstract final class TemporalRegistry {
     }());
   }
 
-  /// Invokes [action] on the monitor attached to [host] in debug/test builds
-  /// only. In release builds this entire call is stripped.
+  /// Invokes [action] on the monitor attached to [host] when [enabled] is
+  /// `true` in debug/test builds. In release builds this entire call is stripped.
   @pragma('vm:prefer-inline')
   static void record<S, N, E, ExtE, ExtN>(
     Object host,
     void Function(TemporalMonitor<S, N, E, ExtE, ExtN> monitor) action,
   ) {
     assert(() {
+      if (!_enabled) return true;
       final monitor = _monitors[host] as TemporalMonitor<S, N, E, ExtE, ExtN>?;
       if (monitor != null) {
         action(monitor);
@@ -74,14 +113,15 @@ abstract final class TemporalRegistry {
     }());
   }
 
-  /// Returns the monitor attached to [host] (debug/test only; always `null` in
-  /// release builds).
+  /// Returns the monitor attached to [host] when [enabled] is `true`
+  /// (debug/test only; always `null` when disabled or in release builds).
   @pragma('vm:prefer-inline')
   static TemporalMonitor<S, N, E, ExtE, ExtN>? monitorOf<S, N, E, ExtE, ExtN>(
     Object host,
   ) {
     TemporalMonitor<S, N, E, ExtE, ExtN>? found;
     assert(() {
+      if (!_enabled) return true;
       found = _monitors[host] as TemporalMonitor<S, N, E, ExtE, ExtN>?;
       return true;
     }());
