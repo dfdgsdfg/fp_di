@@ -166,6 +166,8 @@ void main() {
     }
 
     test('disposeTemporalMonitor detaches host even when onDispose throws', () {
+      TemporalRegistry.enabled = true;
+      addTearDown(() => TemporalRegistry.enabled = false);
       final host = _DisposalHost()..initTemporalMonitor();
       try {
         expect(host.disposeTemporalMonitor, throwsA(isA<TemporalViolation>()));

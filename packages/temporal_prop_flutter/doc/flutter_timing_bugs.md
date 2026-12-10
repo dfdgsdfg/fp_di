@@ -53,8 +53,9 @@ Emitting notifications or state transitions synchronously inside `build()` risks
 re-entrant `setState` / `markNeedsBuild` errors.
 
 - Compose `FlutterTemporalSpecs.noBuildPhaseSideEffects()`.
-- In release builds, `TemporalWidgetScope` removes the `build` observer via
-  `assert(...)`, adding zero overhead.
+- Both `TemporalWidgetScope` and `TemporalAsyncZone` stay off by default in
+  debug apps and activate automatically inside `TemporalTestZone` /
+  `widgetPropertyTest` (or when `TemporalRegistry.enabled = true`).
 
 ## 5. Leaked and Background `Timer` Instances
 

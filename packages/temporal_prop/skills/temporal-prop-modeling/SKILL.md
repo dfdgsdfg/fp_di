@@ -23,8 +23,8 @@ Combine focused properties with `+` or `TemporalSpec.all`:
   for ordering checks (for example, no `Emit` after `close()` or `dispose()`).
 - **Liveness**: `TemporalSpec.leadsTo('Name', trigger: ..., target: ...)` and
   `TemporalSpec.eventually(...)`.
-- Attach runtime monitors inside Dart `assert` blocks (`TemporalRegistry.attachSpec`
-  or `spec.createMonitor`) so release AOT builds strip all monitor overhead.
+- Attach runtime monitors via `TemporalRegistry.attachSpec` or `TemporalHostMixin`
+  (active inside `TemporalTestZone` / PBT runners or when opted in).
 
 ## 2. Model-Check with `ModelChecker.verifySuite`
 

@@ -143,116 +143,182 @@ final class _InitThrowVM
 }
 
 void main() {
-  testWidgets('microtask tracking distinguishes queued work at disposal', (
-    tester,
-  ) async {
-    for (final drain in [false, true]) {
-      final violations = await TemporalTestZone.capture(() async {
-        final vm = _CounterWidgetVM();
-        final observer =
-            TemporalWidgetObserver<int, String, String, void, void>(host: vm)
-              ..attach();
-        TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
-          scheduleMicrotask(() {});
+  group('temporal_prop_flutter core observers (opted-in)', () {
+    setUp(() => TemporalRegistry.enabled = true);
+    tearDown(() => TemporalRegistry.enabled = false);
+
+    testWidgets('microtask tracking distinguishes queued work at disposal', (
+      tester,
+    ) async {
+      for (final drain in [false, true]) {
+        final violations = await TemporalTestZone.capture(() async {
+          final vm = _CounterWidgetVM();
+          final observer =
+              TemporalWidgetObserver<int, String, String, void, void>(host: vm)
+                ..attach();
+          TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+            scheduleMicrotask(() {});
+          });
+          if (drain) await tester.pump();
+          observer.detach();
+          await tester.pump();
+          vm.dispose();
         });
-        if (drain) await tester.pump();
-        observer.detach();
-        await tester.pump();
-        vm.dispose();
-      });
-      if (drain) {
-        expect(violations, isEmpty);
-      } else {
-        expect(
-          violations,
-          containsTemporalViolation(
-            propertyName: 'noPendingMicrotasksOnDispose',
-          ),
-        );
+        if (drain) {
+          expect(violations, isEmpty);
+        } else {
+          expect(
+            violations,
+            containsTemporalViolation(
+              propertyName: 'noPendingMicrotasksOnDispose',
+            ),
+          );
+        }
       }
-    }
-  });
-
-  testWidgets('periodic callbacks cancel the tracked timer', (tester) async {
-    final vm = _CounterWidgetVM();
-    TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
-      Timer.periodic(const Duration(seconds: 1), (timer) => timer.cancel());
     });
-    await tester.pump(const Duration(seconds: 1));
-    expect(
-      TemporalRegistry.monitorOf<int, String, String, void, void>(
-        vm,
-      )!.trace.last.asyncEnv!.activeTimers,
-      0,
-    );
-    vm.dispose();
-  });
 
-  testWidgets('microtasks publish positive and idle counts', (tester) async {
-    final vm = _CounterWidgetVM();
-    final monitor = TemporalRegistry.monitorOf<int, String, String, void, void>(
-      vm,
-    )!;
-    TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
-      scheduleMicrotask(() {});
-    });
-    expect(monitor.trace.last.asyncEnv?.pendingMicrotasks, 1);
-    await tester.pump();
-    expect(monitor.trace.last.asyncEnv?.pendingMicrotasks, 0);
-    vm.dispose();
-  });
-
-  testWidgets('overlapping and nested zones aggregate resources once', (
-    tester,
-  ) async {
-    final vm = _CounterWidgetVM();
-    final monitor = TemporalRegistry.monitorOf<int, String, String, void, void>(
-      vm,
-    )!;
-    late Timer first;
-    TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
-      first = Timer(const Duration(days: 1), () {});
-    });
-    TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+    testWidgets('periodic callbacks cancel the tracked timer', (tester) async {
+      final vm = _CounterWidgetVM();
       TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
-        final second = Timer(const Duration(days: 1), () {});
-        expect(monitor.trace.last.asyncEnv!.activeTimers, 2);
-        second.cancel();
+        Timer.periodic(const Duration(seconds: 1), (timer) => timer.cancel());
       });
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, void, void>(
+          vm,
+        )!.trace.last.asyncEnv!.activeTimers,
+        0,
+      );
+      vm.dispose();
     });
-    expect(monitor.trace.last.asyncEnv!.activeTimers, 1);
-    first.cancel();
-    expect(monitor.trace.last.asyncEnv!.activeTimers, 0);
-    vm.dispose();
-  });
 
-  testWidgets('widget parameter clears to null', (tester) async {
-    final vm = _CounterWidgetVM();
-    Widget scope(Object? key) =>
-        TemporalWidgetScope<int, String, String, void, void>(
-          host: vm,
-          paramKey: key,
-          builder: (_) => const SizedBox(),
-        );
-    await tester.pumpWidget(scope('old'));
-    await tester.pumpWidget(scope(null));
-    expect(
-      TemporalRegistry.monitorOf<int, String, String, void, void>(
-        vm,
-      )!.trace.last.widget!.paramKey,
-      isNull,
+    testWidgets('microtasks publish positive and idle counts', (tester) async {
+      final vm = _CounterWidgetVM();
+      final monitor =
+          TemporalRegistry.monitorOf<int, String, String, void, void>(vm)!;
+      TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+        scheduleMicrotask(() {});
+      });
+      expect(monitor.trace.last.asyncEnv?.pendingMicrotasks, 1);
+      await tester.pump();
+      expect(monitor.trace.last.asyncEnv?.pendingMicrotasks, 0);
+      vm.dispose();
+    });
+
+    testWidgets('overlapping and nested zones aggregate resources once', (
+      tester,
+    ) async {
+      final vm = _CounterWidgetVM();
+      final monitor =
+          TemporalRegistry.monitorOf<int, String, String, void, void>(vm)!;
+      late Timer first;
+      TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+        first = Timer(const Duration(days: 1), () {});
+      });
+      TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+        TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+          final second = Timer(const Duration(days: 1), () {});
+          expect(monitor.trace.last.asyncEnv!.activeTimers, 2);
+          second.cancel();
+        });
+      });
+      expect(monitor.trace.last.asyncEnv!.activeTimers, 1);
+      first.cancel();
+      expect(monitor.trace.last.asyncEnv!.activeTimers, 0);
+      vm.dispose();
+    });
+
+    testWidgets('widget parameter clears to null', (tester) async {
+      final vm = _CounterWidgetVM();
+      Widget scope(Object? key) =>
+          TemporalWidgetScope<int, String, String, void, void>(
+            host: vm,
+            paramKey: key,
+            builder: (_) => const SizedBox(),
+          );
+      await tester.pumpWidget(scope('old'));
+      await tester.pumpWidget(scope(null));
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, void, void>(
+          vm,
+        )!.trace.last.widget!.paramKey,
+        isNull,
+      );
+      await tester.pumpWidget(const SizedBox());
+      vm.dispose();
+    });
+
+    testWidgets(
+      'Neon F1: TemporalAsyncZone ignores TemporalMonitor internal within '
+      'timers and preserves step order',
+      (tester) async {
+        final observedSteps = <int>[];
+        final vm = _OrderProbeVM(observedSteps: observedSteps);
+        final violations = await TemporalTestZone.capture(() async {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: TemporalWidgetScope<int, String, String, void, void>(
+                host: vm,
+                builder: (_) => const SizedBox.shrink(),
+              ),
+            ),
+          );
+          TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+            vm.startBusy();
+          });
+          await tester.pumpWidget(const SizedBox.shrink());
+          vm.dispose();
+        });
+        expect(violations, isEmpty);
+        for (var i = 1; i < observedSteps.length; i++) {
+          expect(observedSteps[i], greaterThan(observedSteps[i - 1]));
+        }
+      },
     );
-    await tester.pumpWidget(const SizedBox());
-    vm.dispose();
-  });
 
-  testWidgets(
-    'Neon F1: TemporalAsyncZone ignores TemporalMonitor internal within '
-    'timers and preserves step order',
-    (tester) async {
-      final observedSteps = <int>[];
-      final vm = _OrderProbeVM(observedSteps: observedSteps);
-      final violations = await TemporalTestZone.capture(() async {
+    testWidgets(
+      'Neon F2: throwing publish rolls back counters and cancels underlying '
+      'periodic timer',
+      (tester) async {
+        final vm = _ThrowingAsyncVM();
+        late Timer timer;
+        var ticks = 0;
+
+        // 1. Creation publish throws: counter must roll back to 0.
+        vm.forbidCreate = true;
+        expect(
+          () => TemporalAsyncZone.run<void, int, String, String, void, void>(
+            vm,
+            () {
+              Timer(const Duration(seconds: 1), () {});
+            },
+          ),
+          throwsA(isA<TemporalViolation>()),
+        );
+        vm.forbidCreate = false;
+
+        // 2. Cancel publish throws: the periodic timer must still cancel.
+        TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
+          timer = Timer.periodic(
+            const Duration(milliseconds: 100),
+            (_) => ticks++,
+          );
+        });
+        vm.forbidCancel = true;
+        expect(() => timer.cancel(), throwsA(isA<TemporalViolation>()));
+        expect(timer.isActive, isFalse);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(ticks, 0);
+        vm.dispose();
+      },
+    );
+
+    testWidgets(
+      'Neon F3: TemporalWidgetScope does not leak observer when attach() '
+      'throws',
+      (tester) async {
+        final vm = _InitThrowVM();
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
@@ -262,83 +328,24 @@ void main() {
             ),
           ),
         );
-        TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
-          vm.startBusy();
-        });
+        expect(tester.takeException(), isA<TemporalViolation>());
+
+        // Unmount widget completely; lifecycle events must not reach the host.
         await tester.pumpWidget(const SizedBox.shrink());
+        final monitor =
+            TemporalRegistry.monitorOf<int, String, String, void, void>(vm)!;
+        final stepsAfterUnmount = monitor.currentStepIndex;
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        expect(monitor.currentStepIndex, stepsAfterUnmount);
         vm.dispose();
-      });
-      expect(violations, isEmpty);
-      for (var i = 1; i < observedSteps.length; i++) {
-        expect(observedSteps[i], greaterThan(observedSteps[i - 1]));
-      }
-    },
-  );
-
-  testWidgets(
-    'Neon F2: throwing publish rolls back counters and cancels underlying '
-    'periodic timer',
-    (tester) async {
-      final vm = _ThrowingAsyncVM();
-      late Timer timer;
-      var ticks = 0;
-
-      // 1. Creation publish throws: counter must roll back to 0.
-      vm.forbidCreate = true;
-      expect(
-        () => TemporalAsyncZone.run<void, int, String, String, void, void>(
-          vm,
-          () {
-            Timer(const Duration(seconds: 1), () {});
-          },
-        ),
-        throwsA(isA<TemporalViolation>()),
-      );
-      vm.forbidCreate = false;
-
-      // 2. Cancel publish throws: underlying periodic timer must still cancel.
-      TemporalAsyncZone.run<void, int, String, String, void, void>(vm, () {
-        timer = Timer.periodic(
-          const Duration(milliseconds: 100),
-          (_) => ticks++,
-        );
-      });
-      vm.forbidCancel = true;
-      expect(() => timer.cancel(), throwsA(isA<TemporalViolation>()));
-      expect(timer.isActive, isFalse);
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(ticks, 0);
-      vm.dispose();
-    },
-  );
-
-  testWidgets(
-    'Neon F3: TemporalWidgetScope does not leak observer when attach() throws',
-    (tester) async {
-      final vm = _InitThrowVM();
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: TemporalWidgetScope<int, String, String, void, void>(
-            host: vm,
-            builder: (_) => const SizedBox.shrink(),
-          ),
-        ),
-      );
-      expect(tester.takeException(), isA<TemporalViolation>());
-
-      // Unmount widget completely; lifecycle events must not reach the host.
-      await tester.pumpWidget(const SizedBox.shrink());
-      final monitor =
-          TemporalRegistry.monitorOf<int, String, String, void, void>(vm)!;
-      final stepsAfterUnmount = monitor.currentStepIndex;
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      expect(monitor.currentStepIndex, stepsAfterUnmount);
-      vm.dispose();
-    },
-  );
+      },
+    );
+  });
 
   group('temporal_prop_flutter widget_test integration', () {
+    setUp(() => TemporalRegistry.enabled = true);
+    tearDown(() => TemporalRegistry.enabled = false);
+
     testWidgets('tracks full widget lifecycle and passes clean flow', (
       tester,
     ) async {
@@ -501,6 +508,9 @@ void main() {
   });
 
   group('Wave 3 Neon Flutter hardening', () {
+    setUp(() => TemporalRegistry.enabled = true);
+    tearDown(() => TemporalRegistry.enabled = false);
+
     testWidgets(
       'H5: TemporalAsyncZone preserves inner TemporalTestZone.capture',
       (tester) async {
@@ -770,99 +780,132 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
-
-    testWidgets(
-      'TemporalRegistry.enabled = false skips Flutter scope, zone, and modal '
-      'overhead in debug builds',
-      (tester) async {
-        TemporalRegistry.enabled = false;
-        addTearDown(() => TemporalRegistry.enabled = true);
-
-        final host = _EqualHost('optout');
-        final navObserver = TemporalNavigatorObserver();
-        var postFrameRan = false;
-        late Zone asyncZoneResult;
-
-        await tester.pumpWidget(
-          MaterialApp(
-            navigatorObservers: [navObserver],
-            home: Builder(
-              builder: (context) =>
-                  TemporalWidgetScope<int, void, void, void, void>(
-                    host: host,
-                    navigatorObserver: navObserver,
-                    disposeHostMonitorOnUnmount: true,
-                    builder: (scopeContext) {
-                      return Column(
-                        children: [
-                          ElevatedButton(
-                            onPressed: () {
-                              TemporalWidgetScope.schedulePostFrame(
-                                scopeContext,
-                                () {
-                                  postFrameRan = true;
-                                },
-                              );
-                            },
-                            child: const Text('PostFrame'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () {
-                              final callerZone = Zone.current;
-                              TemporalAsyncZone.run<
-                                void,
-                                int,
-                                void,
-                                void,
-                                void,
-                                void
-                              >(host, () {
-                                asyncZoneResult = Zone.current;
-                              });
-                              expect(
-                                identical(asyncZoneResult, callerZone),
-                                isTrue,
-                              );
-                            },
-                            child: const Text('CheckZone'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () {
-                              showDialog<void>(
-                                context: context,
-                                builder: (_) => const SizedBox.shrink(),
-                              );
-                            },
-                            child: const Text('OpenModal'),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-            ),
-          ),
-        );
-
-        expect(
-          TemporalRegistry.monitorOf<int, void, void, void, void>(host),
-          isNull,
-        );
-
-        await tester.tap(find.text('PostFrame'));
-        await tester.pump();
-        expect(postFrameRan, isTrue);
-
-        await tester.tap(find.text('CheckZone'));
-        await tester.tap(find.text('OpenModal'));
-        await tester.pump();
-        expect(navObserver.activeModalCount, 0);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        expect(tester.takeException(), isNull);
-        host.dispose();
-      },
-    );
   });
+
+  group(
+    'temporal_prop_flutter default opt-in & TemporalTestZone activation',
+    () {
+      testWidgets(
+        'TemporalRegistry.enabled defaults to false outside TemporalTestZone '
+        'and activates automatically inside TemporalTestZone',
+        (tester) async {
+          expect(TemporalRegistry.enabled, isFalse);
+
+          final host = _EqualHost('optout');
+          final navObserver = TemporalNavigatorObserver();
+          var postFrameRan = false;
+          late Zone asyncZoneResult;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              navigatorObservers: [navObserver],
+              home: Builder(
+                builder: (context) =>
+                    TemporalWidgetScope<int, void, void, void, void>(
+                      host: host,
+                      navigatorObserver: navObserver,
+                      disposeHostMonitorOnUnmount: true,
+                      builder: (scopeContext) {
+                        return Column(
+                          children: [
+                            ElevatedButton(
+                              onPressed: () {
+                                TemporalWidgetScope.schedulePostFrame(
+                                  scopeContext,
+                                  () {
+                                    postFrameRan = true;
+                                  },
+                                );
+                              },
+                              child: const Text('PostFrame'),
+                            ),
+                            ElevatedButton(
+                              onPressed: () {
+                                final callerZone = Zone.current;
+                                TemporalAsyncZone.run<
+                                  void,
+                                  int,
+                                  void,
+                                  void,
+                                  void,
+                                  void
+                                >(host, () {
+                                  asyncZoneResult = Zone.current;
+                                });
+                                expect(
+                                  identical(asyncZoneResult, callerZone),
+                                  isTrue,
+                                );
+                              },
+                              child: const Text('CheckZone'),
+                            ),
+                            ElevatedButton(
+                              onPressed: () {
+                                showDialog<void>(
+                                  context: context,
+                                  builder: (_) => const SizedBox.shrink(),
+                                );
+                              },
+                              child: const Text('OpenModal'),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+              ),
+            ),
+          );
+
+          expect(
+            TemporalRegistry.monitorOf<int, void, void, void, void>(host),
+            isNull,
+          );
+
+          await tester.tap(find.text('PostFrame'));
+          await tester.pump();
+          expect(postFrameRan, isTrue);
+
+          await tester.tap(find.text('CheckZone'));
+          await tester.tap(find.text('OpenModal'));
+          await tester.pump();
+          expect(navObserver.activeModalCount, 0);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect(tester.takeException(), isNull);
+          host.dispose();
+
+          // Inside TemporalTestZone, monitoring activates automatically without
+          // toggling TemporalRegistry.enabled globally.
+          final violations = await TemporalTestZone.capture(() async {
+            expect(TemporalRegistry.enabled, isTrue);
+            final zoneHost = _EqualHost('auto-zone');
+            await tester.pumpWidget(
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: TemporalWidgetScope<int, void, void, void, void>(
+                  host: zoneHost,
+                  disposeHostMonitorOnUnmount: true,
+                  builder: (_) => const SizedBox.shrink(),
+                ),
+              ),
+            );
+            final mon = TemporalRegistry.monitorOf<int, void, void, void, void>(
+              zoneHost,
+            );
+            expect(mon, isNotNull);
+            expect(
+              mon!.trace.any((s) => s.label == 'widget.initState'),
+              isTrue,
+            );
+            await tester.pumpWidget(const SizedBox.shrink());
+            zoneHost.dispose();
+          });
+          expect(violations, isEmpty);
+          expect(TemporalRegistry.enabled, isFalse);
+        },
+      );
+    },
+  );
 }
 
 final class _EqualHost with TemporalHostMixin<int, void, void, void, void> {

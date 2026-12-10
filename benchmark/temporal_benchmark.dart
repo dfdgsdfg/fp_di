@@ -222,60 +222,66 @@ Map<String, Object?> _benchDebugMonitor({
   required int steps,
   required int warmupSteps,
 }) {
-  // Round steps to whole 4-step cycles so every obligation closes.
-  final measured = (steps ~/ 4) * 4;
-  final warm = (warmupSteps ~/ 4) * 4;
+  final wasEnabled = TemporalRegistry.enabled;
+  TemporalRegistry.enabled = true;
+  try {
+    // Round steps to whole 4-step cycles so every obligation closes.
+    final measured = (steps ~/ 4) * 4;
+    final warm = (warmupSteps ~/ 4) * 4;
 
-  final warmHost = _attachDebugHost();
-  _driveDebugHost(warmHost, warm);
-  TemporalRegistry.record<int, void, String, void, void>(
-    warmHost,
-    (m) => m.onDispose(),
-  );
-  TemporalRegistry.detach(warmHost);
-
-  final host = _attachDebugHost();
-  final monitor = TemporalRegistry.monitorOf<int, void, String, void, void>(
-    host,
-  );
-  if (monitor == null) {
-    throw StateError(
-      'TemporalRegistry did not attach a monitor (asserts off?)',
+    final warmHost = _attachDebugHost();
+    _driveDebugHost(warmHost, warm);
+    TemporalRegistry.record<int, void, String, void, void>(
+      warmHost,
+      (m) => m.onDispose(),
     );
-  }
-  final startIndex = monitor.currentStepIndex;
+    TemporalRegistry.detach(warmHost);
 
-  final sw = Stopwatch()..start();
-  _driveDebugHost(host, measured);
-  sw.stop();
+    final host = _attachDebugHost();
+    final monitor = TemporalRegistry.monitorOf<int, void, String, void, void>(
+      host,
+    );
+    if (monitor == null) {
+      throw StateError(
+        'TemporalRegistry did not attach a monitor (asserts off?)',
+      );
+    }
+    final startIndex = monitor.currentStepIndex;
 
-  final recorded = monitor.currentStepIndex - startIndex;
-  if (recorded != measured) {
-    throw StateError('Monitor recorded $recorded of $measured steps');
-  }
-  final coverage = monitor.coverage;
-  final vacuous = [
-    for (final c in coverage.values)
-      if (!c.wasTriggered) c.propertyName,
-  ];
-  if (vacuous.isNotEmpty) {
-    throw StateError('Vacuous debugMonitor properties: $vacuous');
-  }
-  TemporalRegistry.record<int, void, String, void, void>(
-    host,
-    (m) => m.onDispose(),
-  );
-  TemporalRegistry.detach(host);
+    final sw = Stopwatch()..start();
+    _driveDebugHost(host, measured);
+    sw.stop();
 
-  final us = sw.elapsedMicroseconds;
-  return <String, Object?>{
-    'steps': measured,
-    'warmupSteps': warm,
-    'properties': coverage.length,
-    'elapsedMs': _round(us / 1000),
-    'usPerStep': _round(us / measured, 4),
-    'stepsPerSec': _perSec(measured, us),
-  };
+    final recorded = monitor.currentStepIndex - startIndex;
+    if (recorded != measured) {
+      throw StateError('Monitor recorded $recorded of $measured steps');
+    }
+    final coverage = monitor.coverage;
+    final vacuous = [
+      for (final c in coverage.values)
+        if (!c.wasTriggered) c.propertyName,
+    ];
+    if (vacuous.isNotEmpty) {
+      throw StateError('Vacuous debugMonitor properties: $vacuous');
+    }
+    TemporalRegistry.record<int, void, String, void, void>(
+      host,
+      (m) => m.onDispose(),
+    );
+    TemporalRegistry.detach(host);
+
+    final us = sw.elapsedMicroseconds;
+    return <String, Object?>{
+      'steps': measured,
+      'warmupSteps': warm,
+      'properties': coverage.length,
+      'elapsedMs': _round(us / 1000),
+      'usPerStep': _round(us / measured, 4),
+      'stepsPerSec': _perSec(measured, us),
+    };
+  } finally {
+    TemporalRegistry.enabled = wasEnabled;
+  }
 }
 
 // ---------------------------------------------------------------------------

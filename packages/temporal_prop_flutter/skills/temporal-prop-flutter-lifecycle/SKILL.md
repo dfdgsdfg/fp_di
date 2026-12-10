@@ -32,8 +32,8 @@ scenarios using `ModelChecker.verifySuite`.
 ## 2. Live Widget & `flutter_test` Bindings
 
 Import `package:temporal_prop_flutter/temporal_prop_flutter.dart` for runtime
-debug verification (all hooks attach inside `assert`, adding zero cost in
-release builds):
+verification inside `TemporalTestZone` / `widgetPropertyTest` (or opt in
+outside tests with `TemporalRegistry.enabled = true`):
 
 - Attach `TemporalNavigatorObserver` to `MaterialApp.navigatorObservers` and
   pass it to `TemporalWidgetScope(navigatorObserver: ...)` to automatically

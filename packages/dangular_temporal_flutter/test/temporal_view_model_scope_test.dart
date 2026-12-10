@@ -41,6 +41,9 @@ Monitor monitorOf(Vm vm) =>
     temporalMonitorOf<int, String, String, int, bool>(vm)!;
 
 void main() {
+  setUp(() => TemporalRegistry.enabled = true);
+  tearDown(() => TemporalRegistry.enabled = false);
+
   testWidgets(
     'owned scope attaches before init and unifies widget and VM lifecycle',
     (tester) async {

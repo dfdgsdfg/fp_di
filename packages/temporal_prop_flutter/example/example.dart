@@ -64,7 +64,10 @@ final class _CounterHost {
   }
 }
 
-void main() => runApp(const TemporalCounterApp());
+void main() {
+  TemporalRegistry.enabled = true;
+  runApp(const TemporalCounterApp());
+}
 
 /// Minimal Flutter application demonstrating [TemporalNavigatorObserver],
 /// [FlutterTemporalSpecs], [TemporalWidgetScope],

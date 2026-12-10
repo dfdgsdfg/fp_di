@@ -129,13 +129,13 @@ void main() {
     }
   });
 
-  test('TEMPORAL_PROP_ENABLED=false disables monitoring even with '
-      '--enable-asserts', () async {
+  test('TEMPORAL_PROP_ENABLED defaults to false outside TemporalTestZone and '
+      'opts in with -DTEMPORAL_PROP_ENABLED=true', () async {
     final tempDir = await Directory.systemTemp.createTemp(
-      'temporal_prop_optout_',
+      'temporal_prop_optin_',
     );
     try {
-      final scriptFile = File('${tempDir.path}/optout_probe.dart');
+      final scriptFile = File('${tempDir.path}/optin_probe.dart');
       final workspaceRoot = _findWorkspaceRoot();
       final packageConfig =
           '${workspaceRoot.path}/.dart_tool/package_config.json';
@@ -143,11 +143,11 @@ void main() {
       await scriptFile.writeAsString('''
 import 'package:temporal_prop/temporal_prop.dart';
 
-final class OptOutProbeVM
+final class OptInProbeVM
     with TemporalHostMixin<int, void, String, void, void> {
   int specReads = 0;
 
-  OptOutProbeVM() {
+  OptInProbeVM() {
     initTemporalMonitor(initialState: 1);
   }
 
@@ -166,25 +166,54 @@ final class OptOutProbeVM
 }
 
 void main() {
-  final vm = OptOutProbeVM();
-  vm.emitInvalid();
-  vm.dispose();
-  print('enabled=\${TemporalRegistry.enabled} specReads=\${vm.specReads}');
+  final vm = OptInProbeVM();
+  var violated = false;
+  try {
+    vm.emitInvalid();
+  } on TemporalViolation {
+    violated = true;
+  } finally {
+    TemporalRegistry.detach(vm);
+  }
+  print(
+    'enabled=\${TemporalRegistry.enabled} '
+    'specReads=\${vm.specReads} '
+    'violated=\$violated',
+  );
 }
 ''');
 
-      final run = await Process.run(Platform.resolvedExecutable, [
+      final defaultRun = await Process.run(Platform.resolvedExecutable, [
         '--enable-asserts',
-        '-DTEMPORAL_PROP_ENABLED=false',
         '--packages=$packageConfig',
         scriptFile.path,
       ]);
       expect(
-        run.exitCode,
+        defaultRun.exitCode,
         0,
-        reason: 'Probe failed:\n${run.stdout}\n${run.stderr}',
+        reason:
+            'Default probe failed:\n${defaultRun.stdout}\n${defaultRun.stderr}',
       );
-      expect((run.stdout as String).trim(), 'enabled=false specReads=0');
+      expect(
+        (defaultRun.stdout as String).trim(),
+        'enabled=false specReads=0 violated=false',
+      );
+
+      final optInRun = await Process.run(Platform.resolvedExecutable, [
+        '--enable-asserts',
+        '-DTEMPORAL_PROP_ENABLED=true',
+        '--packages=$packageConfig',
+        scriptFile.path,
+      ]);
+      expect(
+        optInRun.exitCode,
+        0,
+        reason: 'Opt-in probe failed:\n${optInRun.stdout}\n${optInRun.stderr}',
+      );
+      expect(
+        (optInRun.stdout as String).trim(),
+        'enabled=true specReads=1 violated=true',
+      );
     } finally {
       if (tempDir.existsSync()) {
         await tempDir.delete(recursive: true);

@@ -57,7 +57,7 @@ your tests.
   lifecycles (`temporal_prop_flutter`).
 - **One algebraic spec for runtime, PBT, and model checking.** Compose immutable
   `TemporalSpec` rules (`+`, `contramap`, `prefixed`, `when`, `overriddenBy`)
-  that enforce invariants inside `assert` (zero-cost in release AOT builds) and
+  that enforce invariants inside `assert` and
   lift onto `TemporalModel` via `withSpec` and `TemporalRefinement`.
 - **Zero runtime dependencies & multi-isolate parallelism.** Pure Dart
   (`dependencies: {}`) with deterministic JSON counterexample replay and
@@ -189,11 +189,13 @@ See [example/stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob
 for the complete runnable Stream dispose-ordering script covering pass/negative
 model checking, built-in `DartAsyncModel` + `StreamResourceModel`, and shrunk async PBT failures.
 
-### Disabling runtime monitoring in debug builds
+### Opt-in runtime monitoring in debug builds
 
-Runtime monitoring inside `assert(...)` defaults to `true` in debug and test
-builds (and is stripped in release builds). To opt out during debug runs, set
-`TemporalRegistry.enabled = false` or pass `--dart-define=TEMPORAL_PROP_ENABLED=false`.
+Runtime monitoring via `TemporalRegistry` and `TemporalHostMixin` defaults to
+`false` in debug apps, and activates automatically inside `TemporalTestZone`,
+`temporalPropertyTest`, and `widgetPropertyTest`. To enable runtime checks
+outside a test zone, set `TemporalRegistry.enabled = true` or pass
+`--dart-define=TEMPORAL_PROP_ENABLED=true`.
 
 ## Examples
 

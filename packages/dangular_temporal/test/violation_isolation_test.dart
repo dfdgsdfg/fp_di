@@ -11,6 +11,9 @@ TemporalSpec<int, String, String, int, bool> spec() =>
     TemporalSpec.invariant('zero', holds: (s) => s.state == 0);
 
 void main() {
+  setUp(() => TemporalRegistry.enabled = true);
+  tearDown(() => TemporalRegistry.enabled = false);
+
   test(
     'explicit suppression keeps violations out of the failure channel',
     () async {

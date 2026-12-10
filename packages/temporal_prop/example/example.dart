@@ -78,7 +78,10 @@ final class _BudgetAccount {
 }
 
 void main() {
-  // 1. Algebraic TemporalSpec composition & zero-cost assert-attached monitor.
+  // Enable runtime monitoring outside TemporalTestZone for this CLI example.
+  TemporalRegistry.enabled = true;
+
+  // 1. Algebraic TemporalSpec composition & opt-in runtime monitor.
   final account = _BudgetAccount(initial: 100);
   account.spend(40);
   account.freeze();

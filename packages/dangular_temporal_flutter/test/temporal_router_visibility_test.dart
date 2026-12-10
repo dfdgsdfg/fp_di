@@ -19,6 +19,9 @@ class TestRoute extends AppRoute {
 }
 
 void main() {
+  setUp(() => TemporalRegistry.enabled = true);
+  tearDown(() => TemporalRegistry.enabled = false);
+
   testWidgets(
     'push/pop visibility emits once and dispose removes the listener',
     (tester) async {

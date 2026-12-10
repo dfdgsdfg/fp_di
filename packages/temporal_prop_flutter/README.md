@@ -178,13 +178,14 @@ Widget previewRoutePopReplay() => TemporalReplayPreview<ReplayHarness>(
 );
 ```
 
-### Disabling runtime monitoring in debug builds
+### Opt-in runtime monitoring in debug builds
 
-Runtime monitoring defaults to `true` in debug and test builds (and is stripped
-in release builds). To turn off `TemporalRegistry`, `TemporalWidgetScope`,
-`TemporalNavigatorObserver`, and `TemporalAsyncZone` during a debug run, set
-`TemporalRegistry.enabled = false` or pass
-`flutter run --dart-define=TEMPORAL_PROP_ENABLED=false`.
+`TemporalWidgetScope`, `TemporalNavigatorObserver`, and `TemporalAsyncZone`
+stay off by default in debug apps so heavy rebuilds and microtasks add no
+continuous tracing overhead, and activate automatically inside
+`TemporalTestZone`, `widgetPropertyTest`, and `runWidgetPropertyTest`. To opt in
+during `flutter run`, set `TemporalRegistry.enabled = true` or pass
+`flutter run --dart-define=TEMPORAL_PROP_ENABLED=true`.
 
 ## Examples
 

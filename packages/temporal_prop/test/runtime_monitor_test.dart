@@ -254,52 +254,53 @@ void main() {
       expect(violations.first.reason, contains('within=20ms'));
     });
 
-    test('TemporalRegistry attaches via Expando in debug/test mode', () {
-      final host = Object();
-      TemporalRegistry.attach<int, String, String, String, String>(
-        host,
-        build: () => TemporalMonitor(
-          name: 'ExpandoHost',
-          properties: [
-            TemporalProperty.always(
-              'positive',
-              prop<_Snap>((s) => !s.hasState || s.state! > 0, label: 's > 0'),
-            ),
-          ],
-        ),
-      );
-
-      expect(
-        TemporalRegistry.monitorOf<int, String, String, String, String>(host),
-        isNotNull,
-      );
-
-      TemporalRegistry.record<int, String, String, String, String>(
-        host,
-        (m) => m.onCreate(initialState: 1),
-      );
-
-      expect(
-        () => TemporalRegistry.record<int, String, String, String, String>(
+    test(
+      'TemporalRegistry attaches via Expando when enabled in debug mode',
+      () {
+        TemporalRegistry.enabled = true;
+        addTearDown(() => TemporalRegistry.enabled = false);
+        final host = Object();
+        TemporalRegistry.attach<int, String, String, String, String>(
           host,
-          (m) => m.onStateChange(-1),
-        ),
-        throwsA(isA<TemporalViolation>()),
-      );
+          build: () => TemporalMonitor(
+            name: 'ExpandoHost',
+            properties: [
+              TemporalProperty.always(
+                'positive',
+                prop<_Snap>((s) => !s.hasState || s.state! > 0, label: 's > 0'),
+              ),
+            ],
+          ),
+        );
 
-      TemporalRegistry.detach(host);
-      expect(
-        TemporalRegistry.monitorOf<int, String, String, String, String>(host),
-        isNull,
-      );
-    });
+        expect(
+          TemporalRegistry.monitorOf<int, String, String, String, String>(host),
+          isNotNull,
+        );
 
-    test('TemporalRegistry.enabled defaults to true and skips monitoring when '
-        'disabled in debug mode', () {
-      expect(TemporalRegistry.enabled, isTrue);
-      addTearDown(() => TemporalRegistry.enabled = true);
+        TemporalRegistry.record<int, String, String, String, String>(
+          host,
+          (m) => m.onCreate(initialState: 1),
+        );
 
-      TemporalRegistry.enabled = false;
+        expect(
+          () => TemporalRegistry.record<int, String, String, String, String>(
+            host,
+            (m) => m.onStateChange(-1),
+          ),
+          throwsA(isA<TemporalViolation>()),
+        );
+
+        TemporalRegistry.detach(host);
+        expect(
+          TemporalRegistry.monitorOf<int, String, String, String, String>(host),
+          isNull,
+        );
+      },
+    );
+
+    test('TemporalRegistry.enabled defaults to false outside TemporalTestZone '
+        'and auto-enables inside TemporalTestZone', () async {
       expect(TemporalRegistry.enabled, isFalse);
 
       var buildCalls = 0;
@@ -336,9 +337,23 @@ void main() {
         isNull,
       );
 
-      // An already-attached monitor is still cleanly detached if enabled is
-      // turned off afterwards.
+      // Inside TemporalTestZone, monitoring activates automatically even when
+      // TemporalRegistry.enabled was left at its false default.
+      final captured = await TemporalTestZone.capture(() {
+        expect(TemporalRegistry.enabled, isTrue);
+        final zoneVm = _OptOutVM();
+        expect(zoneVm.specReads, 1);
+        zoneVm.emitInvalid();
+        zoneVm.dispose();
+      });
+      expect(captured, hasLength(2));
+      expect(captured.every((v) => v.propertyName == 'positive'), isTrue);
+      expect(TemporalRegistry.enabled, isFalse);
+
+      // Explicit opt-in outside TemporalTestZone attaches and detaches cleanly.
+      addTearDown(() => TemporalRegistry.enabled = false);
       TemporalRegistry.enabled = true;
+      expect(TemporalRegistry.enabled, isTrue);
       final attachedHost = Object();
       TemporalRegistry.attachSpec<int, String, String, String, String>(
         attachedHost,
