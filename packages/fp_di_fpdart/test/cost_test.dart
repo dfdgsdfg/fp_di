@@ -1,6 +1,10 @@
 // The cost of a run with many nodes and many observers. The bounds are the
 // bounds of fp_di.
+import 'dart:math';
+
 import 'package:fp_di_fpdart/fp_di_fpdart.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:temporal_prop/gen.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -98,5 +102,84 @@ void main() {
         rightOf(await root.dispose());
       });
     }
+
+    test('runs Gen-seeded 120-node shuffled DAG across 15 cycles', () async {
+      // Setup only: generate a 120-node acyclic DAG + set contributors.
+      const memberCount = 120;
+      const setKey = DiSetKey<int>(name: 'gen_fpdart_set');
+      final rng = Random(0xF0FD01);
+      final keys = [
+        for (var i = 0; i < memberCount; i++) DiKey<int>(name: 'fd$i'),
+      ];
+      final predGen = Gen.list<int>(
+        Gen.integer(min: 0, max: memberCount - 1),
+        minLength: 1,
+        maxLength: 3,
+      );
+      final kindGen = Gen.integer(min: 0, max: 1);
+
+      final components = <Component<int>>[];
+      for (var i = 0; i < memberCount; i++) {
+        var dep = Dependency<int>.of(i + 1);
+        if (i > 0) {
+          final preds = <int>{
+            for (final p in predGen.generate(rng, size: 32).value)
+              if (p < i) p,
+          };
+          for (final p in preds) {
+            if (kindGen.generate(rng, size: 16).value == 0) {
+              dep = (
+                dep,
+                Dependency.require<int>(key: keys[p]),
+              ).zip.map((r) => r.$1 + r.$2);
+            } else {
+              dep = (
+                dep,
+                Dependency.option<int>(key: keys[p]),
+              ).zip.map((r) => r.$1 + r.$2.getOrElse(() => 0));
+            }
+          }
+        }
+        if (i == memberCount - 1) {
+          dep = (
+            dep,
+            Dependency.requireSet<int>(key: setKey),
+          ).zip.map((r) => r.$1 + r.$2.length);
+        }
+        components.add(
+          Component<int>(
+            key: keys[i],
+            dependency: dep.map<int>((v) => v, dispose: (_) {}),
+          ),
+        );
+      }
+      components.addAll([
+        Component<int>.into(
+          key: setKey,
+          dependency: Dependency<int>.of(1).map((v) => v, dispose: (_) {}),
+        ),
+        Component<int>.into(
+          key: setKey,
+          dependency: Dependency<int>.of(2).map((v) => v, dispose: (_) {}),
+        ),
+      ]);
+      components.shuffle(rng);
+
+      var checksum = 0;
+      final watch = Stopwatch()..start();
+      for (var c = 0; c < 15; c++) {
+        final scope = Scope(components: components);
+        rightOf(await scope.run());
+        checksum += rightOf(scope.get<int>(key: keys.last));
+        rightOf(await scope.dispose());
+      }
+      watch.stop();
+
+      print(
+        'fp_di_fpdart.gen_dag_120: ${watch.elapsedMicroseconds / 1000.0} ms',
+      );
+      expect(checksum, isNonZero);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+    });
   });
 }

@@ -1,5 +1,8 @@
+import 'dart:math';
+
 import 'package:fp_signal/fp_signal.dart';
 import 'package:fp_signal/tooling.dart';
+import 'package:temporal_prop/gen.dart';
 import 'package:test/test.dart';
 
 Signal<int> _buildBalancedTree(List<Signal<int>> leaves) {
@@ -439,5 +442,93 @@ void main() {
       expect(sw.elapsed, lessThan(bound));
       root.dispose();
     });
+
+    test('gen.random_dag_64_2000_batches within 1 s', () {
+      // Setup only: generate 60 derived diamond topology + 256 write tuples.
+      const rootCount = 4;
+      const derivedCount = 60;
+      const batches = 2000;
+      final rng = Random(0xF05101);
+
+      final tupleGen = Gen.list<int>(
+        Gen.integer(min: -1000, max: 1000),
+        minLength: rootCount,
+        maxLength: rootCount,
+      );
+      final nodeSpecGen = Gen.combine4(
+        Gen.boolean(),
+        Gen.integer(min: 0, max: rootCount + derivedCount),
+        Gen.integer(min: 0, max: rootCount + derivedCount),
+        Gen.integer(min: 1, max: 9),
+      );
+      final pool = List<List<int>>.generate(
+        256,
+        (_) => tupleGen.generate(rng, size: 48).value,
+        growable: false,
+      );
+
+      final roots = [for (var i = 0; i < rootCount; i++) MutableSignal<int>(i)];
+      final signals = <Signal<int>>[...roots];
+      for (var i = 0; i < derivedCount; i++) {
+        final spec = nodeSpecGen.generate(rng, size: 48).value;
+        final poolLen = signals.length;
+        if (spec.$1 && poolLen >= 2) {
+          final a = signals[spec.$2 % poolLen];
+          final b = signals[spec.$3 % poolLen];
+          signals.add(
+            CombiningSignal2<int, int, int>(
+              source1: a,
+              source2: b,
+              combiner: (x, y) => (x * 3 + y) & 0x3fffffff,
+            ),
+          );
+        } else {
+          final src = signals[spec.$2 % poolLen];
+          signals.add(src.map((x) => (x + spec.$4) & 0x3fffffff));
+        }
+      }
+
+      final sink = signals.last;
+      var checksum = 0;
+      void onSink() => checksum = (checksum + sink.value) & 0x3fffffff;
+      sink.addListener(onSink);
+
+      for (var i = 0; i < 50; i++) {
+        final row = pool[i & 255];
+        SignalBatch.run(() {
+          for (var r = 0; r < rootCount; r++) {
+            roots[r].value = row[r];
+          }
+        });
+      }
+      checksum = 0;
+
+      final sw = Stopwatch()..start();
+      for (var i = 0; i < batches; i++) {
+        final row = pool[i & 255];
+        SignalBatch.run(() {
+          for (var r = 0; r < rootCount; r++) {
+            roots[r].value = row[r];
+          }
+        });
+      }
+      final shape = SignalShapeGraph.of(sink);
+      sw.stop();
+
+      print(
+        'gen.random_dag_64_2000_batches: ${sw.elapsedMicroseconds / 1000.0} ms',
+      );
+      expect(shape.nodeCount, lessThanOrEqualTo(rootCount + derivedCount));
+      expect(checksum, isNonZero);
+      expect(sw.elapsed, lessThan(bound));
+      sink.removeListener(onSink);
+      rootDisposeAll(roots);
+    });
   });
+}
+
+void rootDisposeAll(List<MutableSignal<int>> roots) {
+  for (final r in roots) {
+    r.dispose();
+  }
 }

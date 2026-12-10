@@ -1,4 +1,8 @@
+import 'dart:math';
+
 import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/tooling.dart';
+import 'package:temporal_prop/gen.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -165,5 +169,100 @@ void main() {
       expect(named.key, isNull);
       expect(named.debugLabel, 'label');
     });
+
+    test(
+      'Gen-seeded 200-node DAG computes shape and runs lifecycle within bounds',
+      () async {
+        // Setup only: build a 200-component shuffled acyclic DAG using Gen.
+        const memberCount = 200;
+        const setKey = DiSetKey<int>(name: 'gen_tags');
+        final rng = Random(0xF0D101);
+        final keys = [
+          for (var i = 0; i < memberCount; i++) DiKey<int>(name: 'g$i'),
+        ];
+        final predGen = Gen.list<int>(
+          Gen.integer(min: 0, max: memberCount - 1),
+          minLength: 1,
+          maxLength: 3,
+        );
+        final kindGen = Gen.integer(min: 0, max: 1);
+
+        final ordered = <ComponentBase>[];
+        for (var i = 0; i < memberCount; i++) {
+          var dep = Dependency<int>(create: () => i + 1);
+          if (i > 0) {
+            final preds = <int>{
+              for (final raw in predGen.generate(rng, size: 32).value)
+                if (raw < i) raw,
+            };
+            for (final p in preds) {
+              if (kindGen.generate(rng, size: 16).value == 0) {
+                dep = (
+                  dep,
+                  Dependency.require<int>(key: keys[p]),
+                ).zip.map((r) => r.$1 + r.$2);
+              } else {
+                dep = (
+                  dep,
+                  Dependency.maybe<int>(key: keys[p]),
+                ).zip.map((r) => r.$1 + (r.$2 ?? 0));
+              }
+            }
+          }
+          if (i == memberCount - 1) {
+            dep = (
+              dep,
+              Dependency.requireSet<int>(key: setKey),
+            ).zip.map((r) => r.$1 + r.$2.length);
+          }
+          ordered.add(
+            Component<int>(
+              key: keys[i],
+              dependency: dep.map((v) => v, dispose: (_) {}),
+            ),
+          );
+        }
+        ordered.addAll([
+          Component<int>.into(
+            key: setKey,
+            dependency: Dependency<int>(create: () => 1, dispose: (_) {}),
+          ),
+          Component<int>.into(
+            key: setKey,
+            dependency: Dependency<int>(create: () => 2, dispose: (_) {}),
+          ),
+        ]);
+        final shuffled = List<ComponentBase>.of(ordered)..shuffle(rng);
+        final module = Module(components: shuffled);
+
+        final shapeSw = Stopwatch()..start();
+        late DiShapeGraph graph;
+        for (var i = 0; i < 50; i++) {
+          graph = DiShapeGraph.of(module);
+        }
+        shapeSw.stop();
+        expect(graph.cycles, isEmpty);
+        expect(graph.module.components.length, ordered.length);
+        expect(shapeSw.elapsed, lessThan(const Duration(seconds: 2)));
+
+        var checksum = 0;
+        final lifeSw = Stopwatch()..start();
+        for (var c = 0; c < 20; c++) {
+          final scope = Scope(module: module);
+          await scope.initialize();
+          checksum += scope.get<int>(key: keys.last);
+          await scope.dispose();
+        }
+        lifeSw.stop();
+
+        print(
+          'di.gen_dag_200: '
+          'shape_50=${shapeSw.elapsedMicroseconds / 1000.0} ms, '
+          'lifecycle_20=${lifeSw.elapsedMicroseconds / 1000.0} ms',
+        );
+        expect(checksum, isNonZero);
+        expect(lifeSw.elapsed, lessThan(const Duration(seconds: 3)));
+      },
+    );
   });
 }

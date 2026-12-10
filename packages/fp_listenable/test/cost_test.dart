@@ -1,8 +1,11 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 import 'package:fp_signal/fp_signal.dart';
+import 'package:temporal_prop/gen.dart';
 
 int _measureMicroseconds(void Function() fn) {
   final sw = Stopwatch()..start();
@@ -219,6 +222,159 @@ void main() {
           '(extraRebuilds=$extraRebuilds)',
         );
         expect(extraRebuilds, 50);
+        expect(sw.elapsed, lessThan(widgetBound));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(listNotifier.hasListeners, isFalse);
+        listNotifier.dispose();
+      },
+    );
+
+    test('adapter.gen_random_dag_32_1000_batches within 1 s', () {
+      const rootCount = 4;
+      const derivedCount = 28;
+      const batches = 1000;
+      final rng = Random(0xF01101);
+
+      final tupleGen = Gen.list<int>(
+        Gen.integer(min: -1000, max: 1000),
+        minLength: rootCount,
+        maxLength: rootCount,
+      );
+      final nodeSpecGen = Gen.combine4(
+        Gen.boolean(),
+        Gen.integer(min: 0, max: rootCount + derivedCount),
+        Gen.integer(min: 0, max: rootCount + derivedCount),
+        Gen.integer(min: 1, max: 9),
+      );
+      final pool = List<List<int>>.generate(
+        128,
+        (_) => tupleGen.generate(rng, size: 48).value,
+        growable: false,
+      );
+
+      final roots = [
+        for (var i = 0; i < rootCount; i++) BatchValueNotifier<int>(i),
+      ];
+      final nodes = <ValueListenable<int>>[...roots];
+      for (var i = 0; i < derivedCount; i++) {
+        final spec = nodeSpecGen.generate(rng, size: 48).value;
+        final poolLen = nodes.length;
+        if (spec.$1 && poolLen >= 2) {
+          final a = nodes[spec.$2 % poolLen];
+          final b = nodes[spec.$3 % poolLen];
+          nodes.add(
+            CombiningValueListenable2<int, int, int>(
+              source1: a,
+              source2: b,
+              combiner: (x, y) => (x * 3 + y) & 0x3fffffff,
+            ),
+          );
+        } else {
+          final src = nodes[spec.$2 % poolLen];
+          nodes.add(src.map((x) => (x + spec.$4) & 0x3fffffff));
+        }
+      }
+
+      final sink = nodes.last;
+      var checksum = 0;
+      void onSink() => checksum = (checksum + sink.value) & 0x3fffffff;
+      sink.addListener(onSink);
+
+      for (var i = 0; i < 40; i++) {
+        final row = pool[i & 127];
+        ListenableBatch.run(() {
+          for (var r = 0; r < rootCount; r++) {
+            roots[r].value = row[r];
+          }
+        });
+      }
+      checksum = 0;
+
+      final us = _measureMicroseconds(() {
+        for (var i = 0; i < batches; i++) {
+          final row = pool[i & 127];
+          ListenableBatch.run(() {
+            for (var r = 0; r < rootCount; r++) {
+              roots[r].value = row[r];
+            }
+          });
+        }
+      });
+
+      print('adapter.gen_random_dag_32_1000_batches: ${us / 1000.0} ms');
+      expect(checksum, isNonZero);
+      expect(Duration(microseconds: us), lessThan(bound));
+
+      sink.removeListener(onSink);
+      for (final r in roots) {
+        expect(r.hasListeners, isFalse);
+        r.dispose();
+      }
+    });
+
+    testWidgets(
+      'adapter.gen_widget_selector_64_rows_40_updates isolates rebuilds',
+      (WidgetTester tester) async {
+        // Setup only: pre-generate 40 (rowIndex, delta) mutations with Gen.
+        final rng = Random(0xF01102);
+        final mutationGen = Gen.combine2(
+          Gen.integer(min: 0, max: 63),
+          Gen.integer(min: 1, max: 500),
+        );
+        final mutations = List<(int, int)>.generate(
+          40,
+          (_) => mutationGen.generate(rng, size: 32).value,
+          growable: false,
+        );
+
+        final listNotifier = BatchValueNotifier<List<int>>(
+          List<int>.generate(64, (int i) => i),
+        );
+        final rowRebuilds = List<int>.filled(64, 0);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SingleChildScrollView(
+              child: Column(
+                children: <Widget>[
+                  for (var i = 0; i < 64; i++)
+                    ValueListenableSelector<List<int>, int>(
+                      valueListenable: listNotifier.readOnly,
+                      selector: (List<int> list) => list[i],
+                      builder: (BuildContext context, int val, Widget? child) {
+                        rowRebuilds[i]++;
+                        return Text('$i:$val');
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        expect(rowRebuilds.every((int c) => c == 1), isTrue);
+
+        final sw = Stopwatch()..start();
+        for (final (rowIdx, delta) in mutations) {
+          final next = List<int>.of(listNotifier.value);
+          next[rowIdx] = next[rowIdx] + delta;
+          listNotifier.value = next;
+          await tester.pump();
+        }
+        sw.stop();
+
+        final extraRebuilds = rowRebuilds.fold<int>(
+          0,
+          (int acc, int c) => acc + (c - 1),
+        );
+        print(
+          'adapter.gen_widget_selector_64_rows_40_updates: '
+          '${sw.elapsedMicroseconds / 1000.0} ms '
+          '(extraRebuilds=$extraRebuilds)',
+        );
+        expect(extraRebuilds, mutations.length);
         expect(sw.elapsed, lessThan(widgetBound));
 
         await tester.pumpWidget(const SizedBox.shrink());
