@@ -7,25 +7,30 @@ AOT builds remove monitor overhead.
 
 ## Features
 
-- **Algebraic `TemporalSpec` and runtime monitor.** Build atomic rules with
-  `TemporalSpec.invariant`, `never`, `transition`, `always`, `leadsTo`, and
-  `eventually`, then compose them with `+`, `TemporalSpec.all`,
-  `contramapState` / `contramap`, `prefixed`, `when`, `without`, `where`, and
-  `overriddenBy`.
-- **Stateless and stateful PBT with shrinking.** Sample values through Rose-tree
-  `Gen<T>` combinators and `forAll`. Drive state machines through
-  `TemporalGenerator`, `temporalPropertyTest`, DDMin step reduction, and JSON
-  counterexample replay.
-- **Explicit-state model checker.** Explore finite state graphs with BFS safety,
-  deadlock checking, Tarjan SCC liveness under weak (`WF`) and strong (`SF`)
-  fairness, state/action constraints, symmetry reduction, `ModelScenario`
-  pass/negative/witness matrices, and multi-isolate parallel execution.
-- **Spec-to-model bridge and refinement.** Lift one `TemporalSpec` onto a
-  `TemporalModel` through `withSpec`, then check conformance against a live
-  host through `TemporalRefinement` and `runRefinementCheck`.
-- **Standard library models and CLI runner.** Reuse Tier 1 Dart models, Tier 2
-  protocol packs, and the `temporal_hunt` CLI for coverage-guided
-  hill-climbing.
+- **TLA+-style model checking in native Dart (no JVM required).** Explore finite
+  state graphs with BFS safety, deadlock detection, Tarjan SCC liveness under
+  weak (`WF`) and strong (`SF`) fairness, state/action constraints, symmetry
+  reduction, and `ModelScenario` pass/negative/witness matrices—differential-tested
+  against TLC.
+- **Property-based testing with hill-climbing optimization for AI agents.**
+  Sample primitives, collections, and app-domain types (`DateTime`, `Duration`,
+  `BigInt`, `Uri`, `UUID`, `email`, `slug`, `JSON`) with integrated Rose-tree
+  shrinking. Minimize stateful failures jointly across initial state
+  (`TemporalGenerator.withInitialState`), action sequences (DDMin), and payloads
+  (`PbtAction.withInput`), then drive coverage- and vacuity-guided
+  hill-climbing via the `temporal_hunt` CLI.
+- **Batteries included: Dart & Flutter native temporal models.** Compose
+  reusable abstract models for the Dart async event loop, streams, mediation
+  channels, network cache/retry, media playback sessions, and Flutter widget
+  lifecycles (`temporal_prop_flutter`).
+- **One algebraic spec for runtime, PBT, and model checking.** Compose immutable
+  `TemporalSpec` rules (`+`, `contramap`, `prefixed`, `when`, `overriddenBy`)
+  that enforce invariants inside `assert` (zero-cost in release AOT builds) and
+  lift onto `TemporalModel` via `withSpec` and `TemporalRefinement`.
+- **Zero runtime dependencies & multi-isolate parallelism.** Pure Dart
+  (`dependencies: {}`) with deterministic JSON counterexample replay and
+  multi-isolate runners (`verifySuiteParallel`, `forAllParallel`,
+  `runTemporalGeneratorParallel`).
 
 ## Quickstart
 
@@ -99,7 +104,7 @@ dart run temporal_prop:temporal_hunt diff before.json after.json
 | Library | Exports |
 |---|---|
 | `package:temporal_prop/temporal_prop.dart` | Core spec, monitor, PBT, model checker, parallel, stdlib, and bridge APIs |
-| `package:temporal_prop/gen.dart` | Rose-tree `ShrinkTree` and `Gen<T>` combinators |
+| `package:temporal_prop/gen.dart` | Rose-tree `ShrinkTree` and `Gen<T>` combinators (primitives, collections, and app-domain generators) |
 | `package:temporal_prop/pbt.dart` | `forAll`, `forAllAsync`, `TemporalGenerator`, `temporalPropertyTest`, `TemporalPbtDiff` |
 | `package:temporal_prop/model_checker.dart` | `TemporalModel`, `ModelChecker`, `ModelScenario`, `ModelSuiteReport` |
 | `package:temporal_prop/bridge.dart` | `TemporalSpecBridge`, `TemporalRefinement`, `runRefinementCheck` |

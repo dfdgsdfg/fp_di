@@ -5,6 +5,22 @@ timers and microtasks, and `flutter_test` matchers to `TemporalSpec` monitors.
 All observers and zones attach inside `assert` blocks, so release builds strip
 monitoring overhead.
 
+## Features
+
+- **Batteries-included Flutter native temporal models.** Explore pure-Dart
+  models for widget trees, element lifecycles, frame scheduling, and
+  gesture/pointer/focus flows (`package:temporal_prop_flutter/models.dart`) with
+  `ModelChecker` without launching the Flutter engine.
+- **Live widget and app-lifecycle temporal bindings.** Feed
+  `WidgetRenderPhase`, `AppLifecyclePhase`, and route visibility from widgets
+  into host `TemporalMonitor` instances through `TemporalWidgetScope` and
+  `TemporalWidgetObserver`.
+- **Zone-tracked async timers and microtasks.** Capture pending timers and
+  microtasks with `TemporalAsyncZone` so leaked timers and `within` timeouts fail
+  deterministically under `flutter_test` and `FakeAsync`.
+- **Zero-cost in release builds.** Observers and async zones attach inside
+  `assert` blocks so release Flutter builds strip monitoring overhead.
+
 ## Entry points
 
 | Library | Exports |
