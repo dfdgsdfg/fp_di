@@ -144,6 +144,8 @@ to scrub failures and inspect reachable UI states interactively in the IDE.
 ## Documentation
 
 - [Catching Real Flutter Timing Bugs](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/flutter_timing_bugs.md) — recipes for route pop gaps, double modals, ghost post-frame callbacks, build-phase side effects, and timer leaks
+- [Visual State Screenshots and `@Preview` Replay](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/visual_state_verification.md) — per-state PNG sweeps, shrunk counterexample filmstrips, capture checklist, and IDE `@Preview` widgets
+- [Flutter UI Hill-Climbing with `temporal_hunt`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/flutter_hill_climbing.md) — `runWidgetPropertyTest` + `temporal_hunt --flutter --coverage` + LCOV diff loop
 - [When to Use `temporal_prop`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/when_to_use.md) — cross-boundary async teardown, channels, and ordering overview
 - [Temporal Architecture Spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/temporal/architecture/spec.md) — adapter contracts and Flutter model boundaries
 
