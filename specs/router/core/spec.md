@@ -48,16 +48,17 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Unified `RouteDefinition` & `AppRoute` (`lib/src/route/`)
+### 1. Unified `RouteDefinition<P>` & `AppRoute` (`lib/src/route/`)
 
-- Simplifies route declaration into one value (`RouteDefinition`) instead of
+- Simplifies route declaration into one value (`RouteDefinition<P>`) instead of
   separate Spec + Factory + path-list boilerplate:
-  - `final PatternPath pattern;`
+  - `final PatternPath<P> pattern;`
   - `final String name;`
-  - `final List<AppRoute> Function(CanonicalPath path) builder;`
+  - `final List<AppRoute> Function(CanonicalPath<P> path) builder;`
+  - `List<AppRoute>? buildIfMatched(CanonicalPath<Object?> path)`
 - `abstract class AppRoute`:
-  - `PatternPath get patternPath;`
-  - `CanonicalPath get path;`
+  - `PatternPath<Object?> get patternPath;`
+  - `CanonicalPath<Object?> get path;`
   - `String get key;` (deterministic identity key for `Page` cache & remount)
   - `Page<dynamic> buildPage(LocalKey pageKey);`
 - `class RouterModalPage<T> extends Page<T>` (marker base for URL-addressable
@@ -91,7 +92,7 @@ flowchart LR
   - `RouteParseResult parseResult(Uri uri);`
 
 - `sealed class RouteParseResult`:
-  - `RouteParseSuccess(CanonicalPath path, List<AppRoute> routes)`
+  - `RouteParseSuccess(CanonicalPath<Object?> path, List<AppRoute> routes)`
   - `RouteParseFailure(Uri uri, RouteParseFailureReason reason)`
 - `enum RouteStackMutationType { none, push, pop, popUntil, setStack, replaceTop }`
 - `sealed class RouteResolveResult`:

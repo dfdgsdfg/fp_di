@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:fp_path/fp_path.dart';
 
 /// Declarative mapping between a URL [pattern] and its resulting route stack.
-final class RouteDefinition {
+final class RouteDefinition<P> {
   /// Creates a [RouteDefinition].
   const RouteDefinition({
     required this.pattern,
@@ -11,13 +11,19 @@ final class RouteDefinition {
   });
 
   /// URL pattern matched against inbound URIs.
-  final PatternPath pattern;
+  final PatternPath<P> pattern;
 
   /// Human-readable name identifying this route definition.
   final String name;
 
   /// Builds the stack of [AppRoute]s produced for a matched canonical [path].
-  final List<AppRoute> Function(CanonicalPath path) builder;
+  final List<AppRoute> Function(CanonicalPath<P> path) builder;
+
+  /// Builds routes via [builder] when [path] matches [pattern], or `null`.
+  List<AppRoute>? buildIfMatched(CanonicalPath<Object?> path) {
+    final matched = path.match(pattern);
+    return matched == null ? null : builder(matched);
+  }
 }
 
 /// Base abstraction for a typed navigation entry in a router stack.
@@ -26,10 +32,10 @@ abstract class AppRoute {
   const AppRoute();
 
   /// Pattern path matched by this route, used for route-level filtering.
-  PatternPath get patternPath;
+  PatternPath<Object?> get patternPath;
 
   /// Concrete canonical path represented by this route instance.
-  CanonicalPath get path;
+  CanonicalPath<Object?> get path;
 
   /// Logical key identifying this route in the navigator page cache.
   String get key;

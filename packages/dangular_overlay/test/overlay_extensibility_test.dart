@@ -126,7 +126,7 @@ class FakeOverlayNavigator implements OverlayNavigator {
   }
 
   @override
-  Future<void> setCurrentPatternPath(PatternPath? patternPath) =>
+  Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath) =>
       addCompletable(RouteChangedOverlayEvent(patternPath));
   void close() => _emitter.close();
 }

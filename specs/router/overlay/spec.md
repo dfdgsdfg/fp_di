@@ -56,7 +56,7 @@ flowchart LR
   - `String get id;`
   - `OverlayLayer get layer;`
   - `int get priority => 0;` (smaller promotes/renders higher within a layer)
-  - `Set<PatternPath>? get allowedRoutes => null;` (`null` = all routes; `{}` = none; exact `PatternPath` match)
+  - `Set<PatternPath<Object?>>? get allowedRoutes => null;` (`null` = all routes; `{}` = none; exact `PatternPath` match)
   - `bool get isPinned => false;`
   - `WidgetBuilder get builder;`
   - Lazy internal `Completer<T?>` exposed as `Future<T?> get future;`
@@ -70,7 +70,7 @@ flowchart LR
 
 ### 2. App-Global Navigator & Host Renderer (`lib/src/navigator/`)
 
-- `OverlayNavigatorState`: immutable `{List<OverlayRoute<dynamic>> stack, PatternPath? currentPatternPath}`
+- `OverlayNavigatorState`: immutable `{List<OverlayRoute<dynamic>> stack, PatternPath<Object?>? currentPatternPath}`
   with computed `visibleStack` (filtered by exact `allowedRoutes` match and
   sorted by `layer.index`, then `priority`, then insertion order) and `topVisible`.
 - `abstract interface class OverlayNavigator implements EventSink<OverlayNavigatorEvent>`:
@@ -80,12 +80,12 @@ flowchart LR
   - `Future<void> push(OverlayRoute<dynamic> route);`
   - `Future<void> pop(String id, [Object? result]);`
   - `Future<void> popAll({bool includePinned = false, bool includePersistent = false});`
-  - `Future<void> setCurrentPatternPath(PatternPath? patternPath);`
+  - `Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);`
 - `abstract class OverlayNavigatorEvent`: open base event class so external
   applications can declare custom overlay events handled via `extraCommands`.
   Built-in subtypes: `PushOverlayEvent`, `PopOverlayEvent(id:, result:)`,
   `PopAllOverlayEvent({includePinned: false, includePersistent: false})`,
-  `RouteChangedOverlayEvent(PatternPath?)`.
+  `RouteChangedOverlayEvent(PatternPath<Object?>?)`.
 - `class OverlayNavigatorStateMachine extends CommandStateMachine<OverlayNavigatorState, OverlayNavigatorEvent> implements OverlayNavigator`:
   - Open `class` (not `base`) accepting optional
     `List<Command<OverlayNavigatorState, dynamic>> extraCommands = const []`.

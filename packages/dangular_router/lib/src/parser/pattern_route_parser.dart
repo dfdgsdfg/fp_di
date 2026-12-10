@@ -6,12 +6,12 @@ import 'contract.dart';
 /// Converts inbound URLs to route stacks using registered [RouteDefinition]s.
 class PatternRouteParser implements RouteParser {
   /// Creates a [PatternRouteParser] from [definitions].
-  PatternRouteParser(List<RouteDefinition> definitions)
+  PatternRouteParser(List<RouteDefinition<Object?>> definitions)
     : definitions = List.unmodifiable(definitions),
       _parser = PatternPathParser(definitions.map((d) => d.pattern).toList());
 
   /// Registered route definitions used to match and build route stacks.
-  final List<RouteDefinition> definitions;
+  final List<RouteDefinition<Object?>> definitions;
   final PatternPathParser _parser;
 
   @override
@@ -28,8 +28,8 @@ class PatternRouteParser implements RouteParser {
     final definition = definitions.firstWhere(
       (d) => d.pattern == path.boundPattern,
     );
-    final routes = definition.builder(path);
-    if (routes.isEmpty) {
+    final routes = definition.buildIfMatched(path);
+    if (routes == null || routes.isEmpty) {
       return RouteParseFailure(uri, RouteParseFailureReason.emptyRoutes);
     }
     return RouteParseSuccess(path, routes);

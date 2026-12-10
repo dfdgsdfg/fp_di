@@ -11,9 +11,9 @@ class TestRoute extends AppRoute {
   @override
   final String key;
   @override
-  PatternPath get patternPath => PatternPath.root / key;
+  PatternPath<()> get patternPath => PatternPath.root / key;
   @override
-  CanonicalPath get path => patternPath.toCanonical();
+  CanonicalPath<()> get path => patternPath.toCanonical();
   @override
   Page<dynamic> buildPage(LocalKey pageKey) => throw UnimplementedError();
 }

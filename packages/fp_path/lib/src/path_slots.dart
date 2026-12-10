@@ -37,6 +37,7 @@ final class _FunctionPathCodec<T> extends PathCodec<T> {
   @override
   bool operator ==(Object other) =>
       other is _FunctionPathCodec<T> &&
+      runtimeType == other.runtimeType &&
       _encode == other._encode &&
       _decode == other._decode;
 
@@ -72,6 +73,7 @@ final class MappedPathCodec<S, T> extends PathCodec<T> {
   @override
   bool operator ==(Object other) =>
       other is MappedPathCodec<S, T> &&
+      runtimeType == other.runtimeType &&
       source == other.source &&
       _decode == other._decode &&
       _encode == other._encode;
@@ -142,88 +144,64 @@ abstract final class PathCodecs {
   }
 }
 
-/// Type-safe bound value for a [PathParam].
-final class PathParamValue<T> {
-  /// Creates a [PathParamValue] pairing [param] with [value].
-  const PathParamValue(this.param, this.value);
-
-  /// Path parameter declaration.
-  final PathParam<T> param;
-
-  /// Typed value bound to [param].
-  final T value;
-
-  String _encode() => param.codec.encode(value);
-
-  @override
-  bool operator ==(Object other) =>
-      other is PathParamValue<T> &&
-      param == other.param &&
-      value == other.value;
-
-  @override
-  int get hashCode => Object.hash(PathParamValue, T, param, value);
-}
-
-/// Type-safe bound value for a [QuerySlot].
-final class QuerySlotValue<T> {
-  /// Creates a [QuerySlotValue] pairing [slot] with [value].
-  const QuerySlotValue(this.slot, this.value);
-
-  /// Query parameter declaration.
-  final QuerySlot<T> slot;
-
-  /// Typed value bound to [slot].
-  final T value;
-
-  String _encode() => slot.codec.encode(value);
-
-  @override
-  bool operator ==(Object other) =>
-      other is QuerySlotValue<T> && slot == other.slot && value == other.value;
-
-  @override
-  int get hashCode => Object.hash(QuerySlotValue, T, slot, value);
-}
-
 /// Typed named segment parameter in a [PatternPath].
-final class PathParam<T> {
-  /// Creates a [PathParam] with [name], [codec], and optional [metadata].
-  const PathParam({required this.name, required this.codec, this.metadata});
+sealed class PathParam<T> {
+  /// Creates a [PathParam] with [name] and [codec].
+  const factory PathParam({required String name, required PathCodec<T> codec}) =
+      _PlainPathParam<T>;
+
+  const PathParam._({required this.name, required this.codec});
 
   /// Unique parameter name within a route pattern.
   final String name;
 
   /// Codec used to serialize and parse this segment.
   final PathCodec<T> codec;
+}
 
-  /// Optional application metadata attached to this slot.
-  final Object? metadata;
-
-  /// Pairs this parameter with a typed [value] for [PatternPath.toCanonical].
-  PathParamValue<T> withValue(T value) => PathParamValue<T>(this, value);
-
-  PathParamValue<T>? _decodeValue(String raw) {
-    final decoded = codec.decode(raw);
-    return decoded == null ? null : PathParamValue<T>(this, decoded);
-  }
+final class _PlainPathParam<T> extends PathParam<T> {
+  const _PlainPathParam({required super.name, required super.codec})
+    : super._();
 
   @override
   bool operator ==(Object other) =>
-      other is PathParam<T> &&
+      other is _PlainPathParam<T> &&
+      runtimeType == other.runtimeType &&
+      name == other.name &&
+      codec == other.codec;
+
+  @override
+  int get hashCode => Object.hash(_PlainPathParam, T, name, codec);
+}
+
+/// [PathParam] carrying strongly-typed application [metadata] of type [M].
+final class TaggedPathParam<T, M> extends PathParam<T> {
+  /// Creates a [TaggedPathParam] with [name], [codec], and typed [metadata].
+  const TaggedPathParam({
+    required super.name,
+    required super.codec,
+    required this.metadata,
+  }) : super._();
+
+  /// Typed application metadata attached to this parameter.
+  final M metadata;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaggedPathParam<T, M> &&
       runtimeType == other.runtimeType &&
       name == other.name &&
       codec == other.codec &&
       metadata == other.metadata;
 
   @override
-  int get hashCode => Object.hash(T, name, codec, metadata);
+  int get hashCode => Object.hash(TaggedPathParam, T, M, name, codec, metadata);
 }
 
 /// Base class for typed query parameter slots on a [PatternPath].
 sealed class QuerySlot<T> {
-  /// Creates a [QuerySlot] with [name], [codec], and optional [metadata].
-  const QuerySlot({required this.name, required this.codec, this.metadata});
+  /// Creates a [QuerySlot] with [name] and [codec].
+  const QuerySlot._({required this.name, required this.codec});
 
   /// Query parameter key.
   final String name;
@@ -231,44 +209,110 @@ sealed class QuerySlot<T> {
   /// Codec used to serialize and parse this query parameter.
   final PathCodec<T> codec;
 
-  /// Optional application metadata attached to this slot.
-  final Object? metadata;
-
   /// Whether this query parameter is required when binding or parsing.
   bool get isRequired => this is QueryParam<T>;
+}
 
-  /// Pairs this slot with a typed [value] for [PatternPath.toCanonical].
-  QuerySlotValue<T> withValue(T value) => QuerySlotValue<T>(this, value);
+/// Required typed query parameter slot.
+sealed class QueryParam<T> extends QuerySlot<T> {
+  /// Creates a required [QueryParam].
+  const factory QueryParam({
+    required String name,
+    required PathCodec<T> codec,
+  }) = _PlainQueryParam<T>;
 
-  QuerySlotValue<T>? _decodeValue(String raw) {
-    final decoded = codec.decode(raw);
-    return decoded == null ? null : QuerySlotValue<T>(this, decoded);
-  }
+  const QueryParam._({required super.name, required super.codec}) : super._();
+}
+
+final class _PlainQueryParam<T> extends QueryParam<T> {
+  const _PlainQueryParam({required super.name, required super.codec})
+    : super._();
 
   @override
   bool operator ==(Object other) =>
-      other is QuerySlot<T> &&
+      other is _PlainQueryParam<T> &&
+      runtimeType == other.runtimeType &&
+      name == other.name &&
+      codec == other.codec;
+
+  @override
+  int get hashCode => Object.hash(_PlainQueryParam, T, name, codec);
+}
+
+/// Required [QueryParam] carrying strongly-typed [metadata] of type [M].
+final class TaggedQueryParam<T, M> extends QueryParam<T> {
+  /// Creates a [TaggedQueryParam] with [name], [codec], and typed [metadata].
+  const TaggedQueryParam({
+    required super.name,
+    required super.codec,
+    required this.metadata,
+  }) : super._();
+
+  /// Typed application metadata attached to this query parameter.
+  final M metadata;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaggedQueryParam<T, M> &&
       runtimeType == other.runtimeType &&
       name == other.name &&
       codec == other.codec &&
       metadata == other.metadata;
 
   @override
-  int get hashCode => Object.hash(runtimeType, name, codec, metadata);
-}
-
-/// Required typed query parameter slot.
-final class QueryParam<T> extends QuerySlot<T> {
-  /// Creates a required [QueryParam].
-  const QueryParam({required super.name, required super.codec, super.metadata});
+  int get hashCode =>
+      Object.hash(TaggedQueryParam, T, M, name, codec, metadata);
 }
 
 /// Optional typed query parameter slot.
-final class OptionalQueryParam<T> extends QuerySlot<T> {
+sealed class OptionalQueryParam<T> extends QuerySlot<T> {
   /// Creates an [OptionalQueryParam].
-  const OptionalQueryParam({
+  const factory OptionalQueryParam({
+    required String name,
+    required PathCodec<T> codec,
+  }) = _PlainOptionalQueryParam<T>;
+
+  const OptionalQueryParam._({required super.name, required super.codec})
+    : super._();
+}
+
+final class _PlainOptionalQueryParam<T> extends OptionalQueryParam<T> {
+  const _PlainOptionalQueryParam({required super.name, required super.codec})
+    : super._();
+
+  @override
+  bool operator ==(Object other) =>
+      other is _PlainOptionalQueryParam<T> &&
+      runtimeType == other.runtimeType &&
+      name == other.name &&
+      codec == other.codec;
+
+  @override
+  int get hashCode => Object.hash(_PlainOptionalQueryParam, T, name, codec);
+}
+
+/// Optional [OptionalQueryParam] carrying strongly-typed [metadata] of [M].
+final class TaggedOptionalQueryParam<T, M> extends OptionalQueryParam<T> {
+  /// Creates a [TaggedOptionalQueryParam] with [name], [codec], and
+  /// [metadata].
+  const TaggedOptionalQueryParam({
     required super.name,
     required super.codec,
-    super.metadata,
-  });
+    required this.metadata,
+  }) : super._();
+
+  /// Typed application metadata attached to this optional query parameter.
+  final M metadata;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaggedOptionalQueryParam<T, M> &&
+      runtimeType == other.runtimeType &&
+      name == other.name &&
+      codec == other.codec &&
+      metadata == other.metadata;
+
+  @override
+  int get hashCode =>
+      Object.hash(TaggedOptionalQueryParam, T, M, name, codec, metadata);
 }

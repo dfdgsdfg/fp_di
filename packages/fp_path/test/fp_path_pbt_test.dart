@@ -11,6 +11,19 @@ extension type const _PositiveId(int value) {
   static int unwrap(_PositiveId id) => id.value;
 }
 
+typedef _RouteArgs = ({
+  _PositiveId id,
+  String text,
+  _Mode mode,
+  String? filter,
+});
+
+_RouteArgs _toRouteArgs((_PositiveId, String, _Mode, String?) raw) =>
+    (id: raw.$1, text: raw.$2, mode: raw.$3, filter: raw.$4);
+
+(_PositiveId, String, _Mode, String?) _fromRouteArgs(_RouteArgs args) =>
+    (args.id, args.text, args.mode, args.filter);
+
 const _seed = 0x6b001;
 const _strings = ['/', '?', '#', '%', '+', ' ', '한글', '😀', 'a/b?c#%+ 한😀'];
 final _enumCodec = PathCodecs.enumByName(_Mode.values);
@@ -78,115 +91,215 @@ void _checkIdentityLaw<T>(PathCodec<T> codec, T value, String rawInput) {
   expect(idMapped.decode(rawInput), codec.decode(rawInput));
 }
 
+void _extendRandomSchema<P>(
+  Random random,
+  PatternPath<P> primary,
+  PatternPath<P> twin,
+  PatternPath<P> alias,
+  P params,
+  int remainingSegments,
+  int remainingQueries,
+  int index,
+  void Function<Q>(
+    PatternPath<Q> primary,
+    PatternPath<Q> twin,
+    PatternPath<Q> alias,
+    Q params,
+  )
+  onBuilt,
+) {
+  if (remainingSegments > 0) {
+    if (random.nextInt(3) == 0) {
+      final lit = 'literal${random.nextInt(10)}';
+      _extendRandomSchema<P>(
+        random,
+        primary.literal(lit),
+        twin.literal(lit),
+        alias.literal(lit),
+        params,
+        remainingSegments - 1,
+        remainingQueries,
+        index + 1,
+        onBuilt,
+      );
+    } else {
+      _typed(random, <T>(codec, value) {
+        final slot = PathParam<T>(name: 'p$index', codec: codec);
+        _extendRandomSchema<(P, T)>(
+          random,
+          primary.param(slot),
+          twin.param(slot),
+          alias.param(slot),
+          (params, value),
+          remainingSegments - 1,
+          remainingQueries,
+          index + 1,
+          onBuilt,
+        );
+      });
+    }
+    return;
+  }
+  if (remainingQueries > 0) {
+    _typed(random, <T>(codec, value) {
+      final required = random.nextBool();
+      final name = 'q$index';
+      if (required) {
+        final slot = QueryParam<T>(name: name, codec: codec);
+        _extendRandomSchema<(P, T)>(
+          random,
+          primary.query(slot),
+          twin.query(slot),
+          alias.query(slot),
+          (params, value),
+          0,
+          remainingQueries - 1,
+          index + 1,
+          onBuilt,
+        );
+      } else {
+        final slot = OptionalQueryParam<T>(name: name, codec: codec);
+        final present = random.nextBool();
+        _extendRandomSchema<(P, T?)>(
+          random,
+          primary.optionalQuery(slot),
+          twin.optionalQuery(slot),
+          alias.optionalQuery(slot),
+          (params, present ? value : null),
+          0,
+          remainingQueries - 1,
+          index + 1,
+          onBuilt,
+        );
+      }
+    });
+    return;
+  }
+  onBuilt<P>(primary, twin, alias, params);
+}
+
+void _startRandomSchema(
+  Random random,
+  int totalSegments,
+  int totalQueries,
+  void Function<Q>(
+    PatternPath<Q> primary,
+    PatternPath<Q> twin,
+    PatternPath<Q> alias,
+    Q params,
+  )
+  onBuilt,
+) {
+  final rootAlias = PatternPath.root.literal('legacy');
+  // Start with a typed slot when available to exercise PatternPath0 -> 1 too.
+  if (totalSegments > 0 && random.nextInt(3) != 0) {
+    _typed(random, <T>(codec, value) {
+      final slot = PathParam<T>(name: 'p0', codec: codec);
+      _extendRandomSchema<T>(
+        random,
+        PatternPath.root.param(slot),
+        PatternPath.root.param(slot),
+        rootAlias.param(slot),
+        value,
+        totalSegments - 1,
+        totalQueries,
+        1,
+        onBuilt,
+      );
+    });
+    return;
+  }
+  _extendRandomSchema<()>(
+    random,
+    PatternPath.root,
+    PatternPath.root,
+    rootAlias,
+    (),
+    totalSegments,
+    totalQueries,
+    0,
+    onBuilt,
+  );
+}
+
 void main() {
   for (var trial = 0; trial < 240; trial++) {
     final seed = _seed + trial;
     test('V-T-VR-DQL-001 path laws seed=$seed trial=$trial', () {
       final random = Random(seed);
-      final segments = <Object>[];
-      final path = <PathParamValue<Object?>>[];
-      final query = <QuerySlotValue<Object?>>[];
-      final readers = <void Function(CanonicalPath)>[];
-      final queries = <QuerySlot<dynamic>>[];
-      for (var i = 0, count = 1 + random.nextInt(4); i < count; i++) {
-        if (random.nextInt(3) == 0) {
-          segments.add('literal${random.nextInt(10)}');
-        } else {
-          _typed(random, <T>(codec, value) {
-            final slot = PathParam<T>(name: 'p$i', codec: codec);
-            segments.add(slot);
-            path.add(slot.withValue(value));
-            readers.add((bound) => expect(bound.pathOf(slot), value));
-          });
-        }
-      }
-      for (var i = 0, count = random.nextInt(4); i < count; i++) {
-        _typed(random, <T>(codec, value) {
-          final required = random.nextBool();
-          final QuerySlot<T> slot = required
-              ? QueryParam<T>(name: 'q$i', codec: codec)
-              : OptionalQueryParam<T>(name: 'q$i', codec: codec);
-          queries.add(slot);
-          final present = required || random.nextBool();
-          if (present) query.add(slot.withValue(value));
-          readers.add(
-            (bound) => expect(bound.queryOf(slot), present ? value : null),
-          );
-        });
-      }
-      PatternPath schema({bool alias = false}) {
-        var result = PatternPath.root;
-        if (alias) result = result / 'legacy';
-        for (final segment in segments) {
-          result = result / segment;
-        }
-        for (final slot in queries) {
-          result = result & slot;
-        }
-        return result;
-      }
+      final segmentCount = 1 + random.nextInt(4);
+      final queryCount = random.nextInt(4);
+      _startRandomSchema(random, segmentCount, queryCount, <Q>(
+        basePrimary,
+        baseTwin,
+        alias,
+        expectedParams,
+      ) {
+        final primary = basePrimary.withAliases([alias]);
+        final parser = PatternPathParser([primary]);
+        final bound = primary.toCanonical(expectedParams);
+        final parsed = parser.toCanonicalPath(Uri.parse(bound.toString()))!;
+        expect(parsed, isA<CanonicalPath<Q>>());
+        expect(parsed.boundPattern, same(primary));
+        expect(parsed.match(primary)?.params, expectedParams);
+        expect(primary.parseUri(bound.toUri()), bound);
 
-      final alias = schema(alias: true);
-      final primary = schema().withAliases([alias]);
-      final parser = PatternPathParser([primary]);
-      final bound = primary.toCanonical(path: path, query: query);
-      final parsed = parser.toCanonicalPath(Uri.parse(bound.toString()))!;
-      expect(parsed.boundPattern, same(primary));
-      for (final read in readers) {
-        read(parsed);
-      }
-      final aliased = parser.toCanonicalPath(
-        alias.toCanonical(path: path, query: query).toUri(),
-      )!;
-      expect(aliased.boundPattern, same(primary));
-      expect(aliased.toString(), bound.toString());
-      for (final read in readers) {
-        read(aliased);
-      }
-      _equalityLaw(
-        primary,
-        schema().withAliases([alias]),
-        schema().withAliases([alias]),
-      );
-      _equalityLaw(
-        bound,
-        parsed,
-        primary.toCanonical(path: path, query: query),
-      );
+        final aliased = parser.toCanonicalPath(
+          alias.toCanonical(expectedParams).toUri(),
+        )!;
+        expect(aliased, isA<CanonicalPath<Q>>());
+        expect(aliased.boundPattern, same(primary));
+        expect(aliased.toString(), bound.toString());
+        expect(aliased.match(primary)?.params, expectedParams);
 
-      final slot = PathParam(name: 'sibling', codec: PathCodecs.string);
-      final prefix = PatternPath.root / 'group${random.nextInt(20)}';
-      final literal = prefix / 'new';
-      final parameterized = prefix / slot;
-      final registrations = [literal, parameterized]..shuffle(random);
-      expect(
-        PatternPathParser(
-          registrations,
-        ).toPatternPath(Uri.parse(literal.toUri().toString())),
-        same(literal),
-      );
-      expect(
-        PatternPathParser(
-          registrations.reversed.toList(),
-        ).toPatternPath(literal.toUri()),
-        same(literal),
-      );
+        _equalityLaw(
+          primary,
+          baseTwin.withAliases([alias]),
+          baseTwin.withAliases([alias]),
+        );
+        _equalityLaw(bound, parsed, primary.toCanonical(expectedParams));
 
-      // Invalid inputs leave the generated schema and valid binding intact.
-      final integer = PathParam(name: 'number', codec: PathCodecs.integer);
-      final required = QueryParam(name: 'required', codec: PathCodecs.boolean);
-      final strict = PatternPath.root / integer & required;
-      expect(
-        PatternPathParser([
-          strict,
-        ]).toCanonicalPath(Uri.parse('/invalid?required=true')),
-        isNull,
-      );
-      expect(
-        () => strict.toCanonical(path: [integer.withValue(1)]),
-        throwsStateError,
-      );
-      expect(parser.toCanonicalPath(bound.toUri()), bound);
+        const slot = PathParam<String>(
+          name: 'sibling',
+          codec: PathCodecs.string,
+        );
+        final prefix = PatternPath.root / 'group${random.nextInt(20)}';
+        final literal = prefix / 'new';
+        final parameterized = prefix.param(slot);
+        final registrations = <AnyPatternPath>[literal, parameterized]
+          ..shuffle(random);
+        expect(
+          PatternPathParser(
+            registrations,
+          ).toPatternPath(Uri.parse(literal.toUri().toString())),
+          same(literal),
+        );
+        expect(
+          PatternPathParser(
+            registrations.reversed.toList(),
+          ).toPatternPath(literal.toUri()),
+          same(literal),
+        );
+
+        // Invalid inputs leave the generated schema and valid binding intact.
+        const integer = PathParam<int>(
+          name: 'number',
+          codec: PathCodecs.integer,
+        );
+        const required = QueryParam<bool>(
+          name: 'required',
+          codec: PathCodecs.boolean,
+        );
+        final strict = PatternPath.root.param(integer).query(required);
+        expect(
+          PatternPathParser([
+            strict,
+          ]).toCanonicalPath(Uri.parse('/invalid?required=true')),
+          isNull,
+        );
+        expect(strict.parseUri(Uri.parse('/1')), isNull);
+        expect(parser.toCanonicalPath(bound.toUri()), bound);
+      });
     });
   }
 
@@ -331,12 +444,18 @@ void main() {
       );
       final modeQuery = QueryParam<_Mode>(name: 'mode', codec: _enumCodec);
 
-      final alias = PatternPath.root / 'legacy' / idParam / textParam;
-      final primary =
-          (PatternPath.root / 'items' / idParam / textParam &
-                  modeQuery &
-                  filterQuery)
-              .withAliases([alias]);
+      final aliasBase = PatternPath.root
+          .literal('legacy')
+          .param(idParam)
+          .param(textParam);
+      final primary = PatternPath.root
+          .literal('items')
+          .param(idParam)
+          .param(textParam)
+          .withAliases([aliasBase])
+          .query(modeQuery)
+          .optionalQuery(filterQuery)
+          .imap<_RouteArgs>(decode: _toRouteArgs, encode: _fromRouteArgs);
       final parser = PatternPathParser([primary]);
 
       final segmentString =
@@ -365,26 +484,15 @@ void main() {
         ((int rawId, String text, _Mode mode, String? filter) input) {
           final (rawId, text, mode, filter) = input;
           final idValue = _PositiveId(rawId);
-          final queryValues = <QuerySlotValue<Object?>>[
-            modeQuery.withValue(mode),
-            if (filter != null) filterQuery.withValue(filter),
-          ];
-          final bound = primary.toCanonical(
-            path: [idParam.withValue(idValue), textParam.withValue(text)],
-            query: queryValues,
-          );
+          final args = (id: idValue, text: text, mode: mode, filter: filter);
+          final bound = primary.toCanonical(args);
           final parsed = parser.toCanonicalPath(bound.toUri());
           expect(parsed, bound);
           expect(parsed?.boundPattern, same(primary));
-          expect(parsed?.pathOf(idParam), idValue);
-          expect(parsed?.pathOf(textParam), text);
-          expect(parsed?.queryOf(modeQuery), mode);
-          expect(parsed?.queryOf(filterQuery), filter);
+          expect(parsed?.match(primary)?.params, args);
 
-          final aliasedUri = alias
-              .toCanonical(
-                path: [idParam.withValue(idValue), textParam.withValue(text)],
-              )
+          final aliasedUri = aliasBase
+              .toCanonical((idValue, text))
               .toUri()
               .replace(
                 queryParameters: {
@@ -394,6 +502,7 @@ void main() {
               );
           final parsedAlias = parser.toCanonicalPath(aliasedUri);
           expect(parsedAlias, bound);
+          expect(parsedAlias?.match(primary)?.params, args);
         },
         runs: 200,
       );

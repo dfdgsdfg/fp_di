@@ -27,7 +27,7 @@ final class RouteParseSuccess extends RouteParseResult {
     : routes = List.unmodifiable(routes);
 
   /// Canonicalized path matched from the inbound URI.
-  final CanonicalPath path;
+  final CanonicalPath<Object?> path;
 
   /// Route stack produced by the matched [RouteDefinition].
   final List<AppRoute> routes;

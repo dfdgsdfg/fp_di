@@ -7,15 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
 
 class TestRoute extends AppRoute {
-  TestRoute(this.key, {CanonicalPath? path, this.child})
+  TestRoute(this.key, {CanonicalPath<Object?>? path, this.child})
     : path = path ?? (PatternPath.root / key).toCanonical();
   @override
   final String key;
   @override
-  final CanonicalPath path;
+  final CanonicalPath<Object?> path;
   final Widget? child;
   @override
-  PatternPath get patternPath => path.toPattern();
+  PatternPath<Object?> get patternPath => path.toPattern();
   @override
   Page<dynamic> buildPage(LocalKey pageKey) => PageRouteBuilderPage(
     key: pageKey,

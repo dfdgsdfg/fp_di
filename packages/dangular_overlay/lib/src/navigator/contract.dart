@@ -15,7 +15,7 @@ final class OverlayNavigatorState {
   final List<OverlayRoute<dynamic>> stack;
 
   /// Active router pattern path used to filter [OverlayRoute.allowedRoutes].
-  final PatternPath? currentPatternPath;
+  final PatternPath<Object?>? currentPatternPath;
 
   /// Lane order, ascending priority, then original insertion order.
   List<OverlayRoute<dynamic>> get visibleStack => _sorted(false);
@@ -72,7 +72,7 @@ abstract interface class OverlayNavigator
   });
 
   /// Updates the active route pattern path for route-filtered overlays.
-  Future<void> setCurrentPatternPath(PatternPath? patternPath);
+  Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);
 }
 
 /// Base class for events dispatched to an [OverlayNavigator].
@@ -123,5 +123,5 @@ final class RouteChangedOverlayEvent extends OverlayNavigatorEvent {
   const RouteChangedOverlayEvent(this.patternPath);
 
   /// Active router pattern path, or `null` if unknown.
-  final PatternPath? patternPath;
+  final PatternPath<Object?>? patternPath;
 }

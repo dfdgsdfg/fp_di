@@ -30,7 +30,7 @@ abstract class OverlayRoute<T> {
   int get priority => 0;
 
   /// Optional set of router pattern paths where this overlay is visible.
-  Set<PatternPath>? get allowedRoutes => null;
+  Set<PatternPath<Object?>>? get allowedRoutes => null;
 
   /// Whether this overlay is preserved during default `popAll` calls.
   bool get isPinned => false;

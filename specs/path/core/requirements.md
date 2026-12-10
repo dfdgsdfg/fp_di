@@ -25,18 +25,20 @@ supports legacy URL aliases without polluting fallback policies.
 
 ## Scope
 
-- Sealed path algebra separating route pattern templates from bound concrete
-  canonical paths.
-- Typed path parameter slots, required query slots, and optional query slots
-  with `const` and algebraic `PathCodec` conversion (`MappedPathCodec`,
-  `.imap`) and optional metadata tags (for analytics or inspection).
-- Composable DSL operators for building path segments and query schemas, plus
-  type-safe slot value bindings (`PathParamValue`, `QuerySlotValue`, `.withValue`).
-- Strict conversion from pattern to concrete path (failing fast on missing
-  required slots) and reverse projection from concrete path back to its bound
-  pattern.
-- Legacy URL alias matching that resolves inbound URIs to their canonical
-  pattern and bound parameter values.
+- Sealed generic path algebra separating `PatternPath<P>` schemas from bound
+  `CanonicalPath<P>` URLs under `RouteablePath<P>`.
+- Typed path parameter slots, required query slots, optional query slots, and
+  `Tagged*<T, M>` metadata subtypes with `const` and algebraic `PathCodec<T>`
+  (`MappedPathCodec`, `.imap`).
+- Composable DSL operators (`/` and `.literal` for static `String` segments,
+  `.param`, `.query`, and `.optionalQuery` for flat Dart 3 Record payloads up to
+  8 slots with nested fallback beyond 8, and `.imap` for domain projection).
+- Compile-time binding (`PatternPath<()>.toCanonical()` / `toUri()` and
+  `PatternPath<P>.toCanonical(P)`), direct typed payload access (`params`),
+  safe narrowing (`CanonicalPath.match<R>`), and compile-time typed aliases
+  (`withAliases(List<PatternPath<P>>)`).
+- Legacy URL alias matching that resolves inbound URIs to their primary pattern
+  and bound payload.
 - App-agnostic path parser contract for inbound URI matching and round-trip
   serialization.
 
@@ -56,31 +58,31 @@ supports legacy URL aliases without polluting fallback policies.
 
 - <a id="r-uc-fp-pth-001"></a>**R-UC-FP-PTH-001** — Compose typed pattern schemas and enforce strict type equality
   - Actor: route author
-  - Trigger: composing static literals, typed path slots, and required or optional query slots
+  - Trigger: composing static literals, typed path slots, query slots, and `.imap` projections
   - Preconditions: none
-  - Main flow: A pattern **MUST** be immutable and composable with `/` for path segments and `&` for query slots. A pattern and a concrete path with identical URL strings **MUST NOT** compare equal via `==`. Calling `toUri()` on a pattern with unfilled parameter slots **MUST** throw `StateError`.
-  - Alternative flows: A static pattern with no parameter or required query slots **MAY** convert to a concrete path with empty arguments.
-  - Postcondition: Pattern schemas remain statically distinguishable from concrete URLs.
+  - Main flow: A pattern **MUST** be immutable. It **MUST** compose `String` literals with `/` or `.literal`, typed slots with `.param`, `.query`, and `.optionalQuery`, and domain projections with `.imap`. A pattern and a canonical path with identical URL strings **MUST NOT** compare equal via `==`. Only a parameter-free `PatternPath<()>` **MUST** expose zero-argument `toCanonical()` and `toUri()`. Calling `toUri()` on a parameterized `PatternPath<P>` **MUST** fail at compile time.
+  - Alternative flows: A parameter-free pattern with no parameter or required query slots **MAY** convert to a canonical path without arguments.
+  - Postcondition: Pattern schemas remain statically distinguishable from concrete URLs, and incomplete routes cannot invoke `toUri()`.
 
-- <a id="r-uc-fp-pth-002"></a>**R-UC-FP-PTH-002** — Bind patterns into canonical paths with eager validation
+- <a id="r-uc-fp-pth-002"></a>**R-UC-FP-PTH-002** — Bind patterns into canonical paths with compile-time validation
   - Actor: caller constructing a concrete URL
-  - Trigger: binding path and query values onto a pattern
+  - Trigger: binding a typed payload onto a pattern
   - Preconditions: pattern schema declared
-  - Main flow: Binding **MUST** take type-safe slot value pairs (`PathParamValue<T>` and `QuerySlotValue<T>` via `.withValue(T)`) and **MUST** validate that every required path slot and required query slot receives a value, throwing `StateError` if any required slot is missing and `ArgumentError` on duplicate slot values. Optional query slots with absent values **MUST** be omitted cleanly. Extra undeclared slot values **MUST** be ignored without polluting the canonical path. A bound canonical path **MUST** preserve its originating pattern so `toPattern()` recovers the pattern identity and typed readers extract decoded values.
-  - Alternative flows: Callers **MAY** format any canonical path to a normalized URL string or `Uri` with proper percent-encoding, and **MAY** format a `PatternPath` template with `toString()`. Debug builds **MUST** assert that every alias declares every path parameter required by its primary pattern.
-  - Postcondition: Incomplete URLs fail at construction time rather than at deep-link emission time.
+  - Main flow: Binding **MUST** accept the pattern's strongly-typed payload `P` via `toCanonical(P)`. Missing required slots, duplicate slot bindings, and foreign slot mixing **MUST** be rejected at compile time. Optional query slots **MUST** map to nullable `T?` fields in `P` and omit cleanly when `null`. Codec or projection encode errors **MUST** throw `StateError`. A bound `CanonicalPath<P>` **MUST** preserve its originating `boundPattern` so `toPattern()` recovers it, expose `P params` without casts, and support safe existential narrowing via `match<R>(PatternPath<R>)`.
+  - Alternative flows: Callers **MAY** format any `CanonicalPath<P>` to a normalized URL string or `Uri` with percent-encoding, and **MAY** format a `PatternPath<P>` template with `toString()`. Literal fixture helpers (`/` and `withQuery`) **MUST** apply only to `CanonicalPath<()>`. Aliases **MUST** match the primary pattern's payload type `P` at compile time via `withAliases(List<PatternPath<P>>)` and propagate subsequent combinators.
+  - Postcondition: Incomplete URLs fail at compile time rather than at deep-link emission time.
 
 - <a id="r-uc-fp-pth-003"></a>**R-UC-FP-PTH-003** — Parse inbound URIs with typed slot decoding and aliases
   - Actor: router parser or JSON deserializer
   - Trigger: matching an inbound `Uri` or URL string against registered patterns
   - Preconditions: parser configured with one or more patterns (with optional aliases)
-  - Main flow: The parser **MUST** match static segments and decode typed path and query slots using each slot's codec, dropping undeclared query keys. When a URI matches an alias declared on a pattern, the parser **MUST** return a canonical path bound to the primary canonical pattern. If a required slot fails decoding or no pattern matches, matching **MUST** fail cleanly (returning `null` or a typed failure result) without throwing uncaught format errors.
+  - Main flow: Both `PatternPath<P>.parseUri(Uri)` and `RouteablePathParser` **MUST** match static segments ahead of parameterized segments. Both **MUST** decode typed path slots, query slots, and `.imap` projections, and drop undeclared query keys. When a URI matches an alias, parsing **MUST** return a `CanonicalPath<P>` bound to the primary pattern with its reified type `P` preserved. If a required slot is absent, a codec or projection returns `null`, or no pattern matches, parsing **MUST** return `null` without throwing uncaught format errors.
   - Alternative flows: Literal-only concrete paths built for tests **MUST** report that they lack named parameter bindings.
-  - Postcondition: Inbound URIs round-trip cleanly to canonical paths and typed slot values.
+  - Postcondition: Inbound URIs round-trip cleanly to canonical paths and typed payloads.
 
 ## Verification
 
-- <a id="v-t-fp-pth-001"></a>**V-T-FP-PTH-001** `[test]` Given `const` slots with built-in and `MappedPathCodec`/`.imap` codecs, patterns built with `/`, `&`, required slots, and optional query slots, and `.withValue` bindings, when compared against canonical paths, formatted with `toString()`, and converted via `toCanonical`/`toUri`, then `PatternPath == CanonicalPath` is false, duplicate slot bindings throw `ArgumentError`, missing required slots throw `StateError`, optional missing slots drop cleanly, extra undeclared slot values are ignored, and debug builds assert alias parameter completeness. Covers: R-US-FP-PTH-001, R-US-FP-PTH-002, R-UC-FP-PTH-001, R-UC-FP-PTH-002.
-- <a id="v-t-fp-pth-002"></a>**V-T-FP-PTH-002** `[test]` Given a parser with primary patterns, typed path/query codecs, and legacy aliases, when matching valid URIs, alias URIs, invalid codec values, and unknown paths, then valid and alias URIs resolve to canonical paths bound to the primary pattern with decoded typed values while invalid or unknown URIs return null without throwing. Covers: R-US-FP-PTH-002, R-UC-FP-PTH-003.
+- <a id="v-t-fp-pth-001"></a>**V-T-FP-PTH-001** `[test]` Given `const` plain and `Tagged*` slots with built-in and `MappedPathCodec`/`.imap` codecs, patterns built with `/`, `.literal`, `.param`, `.query`, `.optionalQuery`, and `.imap` across arities 0..9+, when compared against canonical paths, formatted with `toString()`, and bound via `toCanonical`, then `PatternPath == CanonicalPath` is false, `params` returns exact typed payloads, optional `null` slots omit cleanly, `match` narrows safely, encode errors throw `StateError`, and aliases propagate downstream combinators. Covers: R-US-FP-PTH-001, R-US-FP-PTH-002, R-UC-FP-PTH-001, R-UC-FP-PTH-002.
+- <a id="v-t-fp-pth-002"></a>**V-T-FP-PTH-002** `[test]` Given `PatternPath.parseUri` and a `PatternPathParser` with primary patterns, typed path/query codecs, `.imap` projections, and legacy aliases, when matching valid URIs, alias URIs, invalid codec or projection values, and unknown paths, then valid and alias URIs resolve to reified `CanonicalPath<P>` instances bound to the primary pattern while invalid or unknown URIs return null without throwing. Covers: R-US-FP-PTH-002, R-UC-FP-PTH-003.
 - <a id="v-t-fp-pth-003"></a>**V-T-FP-PTH-003** `[test]` Given percent-encoded path/query values and test-only literal canonical paths, when round-tripped through `toUri()` and parsed back, then encoded values survive losslessly and `hasNamedParams` distinguishes bound paths from literal-only paths. Covers: R-US-FP-PTH-001, R-UC-FP-PTH-002, R-UC-FP-PTH-003.
 - <a id="v-l-fp-pth-001"></a>**V-L-FP-PTH-001** `[lint]` Given `packages/fp_path`, when boundary checks and `dart analyze` run, then `fp_path` declares zero runtime dependencies, imports no Flutter library, and passes analysis cleanly. Covers: R-US-FP-PTH-001.

@@ -15,9 +15,9 @@ class _Route extends AppRoute {
   @override
   final String key;
   @override
-  final CanonicalPath path;
+  final CanonicalPath<Object?> path;
   @override
-  PatternPath get patternPath => path.toPattern();
+  PatternPath<Object?> get patternPath => path.toPattern();
   @override
   Page<dynamic> buildPage(LocalKey pageKey) =>
       RouterModalPage<void>(key: pageKey);
@@ -47,7 +47,7 @@ void main() {
       final completed = <OverlayRoute<dynamic>>{};
       final futures = <Future<dynamic>>[];
       var model = <OverlayRoute<dynamic>>[];
-      PatternPath? current = paths.first;
+      PatternPath<Object?>? current = paths.first;
       void track(OverlayRoute<dynamic> route) {
         created.add(route);
         futures.add(
@@ -96,9 +96,11 @@ void main() {
           if (op < 4) {
             final id = 'id${random.nextInt(6)}';
             final priority = random.nextInt(9) - 4;
-            final Set<PatternPath>? allowed = switch (random.nextInt(4)) {
+            final Set<PatternPath<Object?>>? allowed = switch (random.nextInt(
+              4,
+            )) {
               0 => null,
-              1 => <PatternPath>{},
+              1 => <PatternPath<Object?>>{},
               2 => {paths[random.nextInt(paths.length)]},
               _ => {paths[0], paths[2]},
             };

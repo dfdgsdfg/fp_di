@@ -112,7 +112,7 @@ flowchart LR
 - `TemporalRouterVisibilityObserver` (`lib/src/temporal_router_visibility_observer.dart`):
   - Constructor takes `AppRouter router`, `TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic> widgetObserver`,
     and `bool Function(AppRoute route) matchesRoute` (plus convenience factory
-    `.forPattern(PatternPath patternPath, ...)` matching `route.patternPath == patternPath`).
+    `.forPattern(PatternPath<Object?> patternPath, ...)` matching `route.patternPath == patternPath`).
   - Inside `assert(...)`:
     - Subscribes to `router.state` and inspects `router.currentState.stack`.
     - Computes whether a matching route is present and topmost (`stack.isNotEmpty && matchesRoute(stack.last)`).

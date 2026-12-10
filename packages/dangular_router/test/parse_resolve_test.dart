@@ -38,16 +38,19 @@ final class _StubParser implements RouteParser {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const id = PathParam<int>(name: 'id', codec: PathCodecs.integer);
-  final pattern = (PatternPath.root / 'item' / id).withAliases([
-    PatternPath.root / 'legacy' / id,
+  final pattern = PatternPath.root.literal('item').param(id).withAliases([
+    PatternPath.root.literal('legacy').param(id),
   ]);
   PatternRouteParser parser() => PatternRouteParser([
-    RouteDefinition(
+    RouteDefinition<int>(
       pattern: pattern,
       name: 'item',
-      builder: (path) => [TestRoute('root'), TestRoute('item', path: path)],
+      builder: (path) => [
+        TestRoute('root'),
+        TestRoute('item:${path.params}', path: path),
+      ],
     ),
-    RouteDefinition(
+    RouteDefinition<()>(
       pattern: PatternPath.root / 'empty',
       name: 'empty',
       builder: (_) => [],
@@ -61,8 +64,9 @@ void main() {
       expect(result, isA<RouteParseSuccess>());
       final success = result as RouteParseSuccess;
       expect(success.path.toString(), '/item/42');
-      expect(success.path.pathOf(id), 42);
+      expect(success.path.match(pattern)?.params, 42);
       expect(success.routes.length, 2);
+      expect(success.routes.last.key, 'item:42');
       expect(() => success.routes.clear(), throwsUnsupportedError);
     }
     expect(
@@ -82,10 +86,10 @@ void main() {
   test('V-T-NV-RTR-002 required query validation has no fallback policy', () {
     const page = QueryParam<int>(name: 'page', codec: PathCodecs.integer);
     final routes = PatternRouteParser([
-      RouteDefinition(
-        pattern: (PatternPath.root / 'search') & page,
+      RouteDefinition<int>(
+        pattern: (PatternPath.root / 'search').query(page),
         name: 'search',
-        builder: (path) => [TestRoute('search', path: path)],
+        builder: (path) => [TestRoute('search:${path.params}', path: path)],
       ),
     ]);
     expect(

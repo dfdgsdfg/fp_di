@@ -68,21 +68,22 @@ Map<String, Object?> _metrics(int n, Stopwatch watch) => {
 };
 
 Map<String, Object?> _paths(int n) {
-  final name = PathParam(name: 'name', codec: PathCodecs.string);
-  final primary = (PatternPath.root / 'items' / name).withAliases([
-    PatternPath.root / 'legacy' / name,
+  const name = PathParam<String>(name: 'name', codec: PathCodecs.string);
+  final primary = PatternPath.root.literal('items').param(name).withAliases([
+    PatternPath.root.literal('legacy').param(name),
   ]);
   final parser = PatternPathParser([primary]);
   const values = ['ordinary', 'a/b?c#d%+ space', '한글 🦊'];
   void step(int i) {
     final value = values[i % values.length];
-    // Public binding and parsing APIs are toCanonical and toCanonicalPath.
-    final bound = primary.toCanonical(path: [name.withValue(value)]);
+    final bound = primary.toCanonical(value);
     final uri = i.isEven
         ? bound.toUri()
         : Uri(pathSegments: ['', 'legacy', value]);
     final parsed = parser.toCanonicalPath(uri);
-    if (parsed == null || parsed.pathOf(name) != value || parsed != bound) {
+    if (parsed == null ||
+        parsed.match(primary)?.params != value ||
+        parsed != bound) {
       throw StateError('Path round trip failed: $uri');
     }
   }

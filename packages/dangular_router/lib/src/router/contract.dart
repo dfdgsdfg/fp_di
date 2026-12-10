@@ -73,10 +73,10 @@ final class RouterState {
   AppRoute get currentRoute => stack.last;
 
   /// Canonical path of [currentRoute].
-  CanonicalPath get currentPath => currentRoute.path;
+  CanonicalPath<Object?> get currentPath => currentRoute.path;
 
   /// Pattern path of [currentRoute].
-  PatternPath get currentPatternPath => currentRoute.patternPath;
+  PatternPath<Object?> get currentPatternPath => currentRoute.patternPath;
 
   /// Whether popping is permitted (more than one route on [stack]).
   bool get canPop => stack.length > 1;

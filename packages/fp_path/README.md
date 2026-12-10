@@ -1,12 +1,13 @@
 # fp_path - Algebraic typed URL routing for Dart
 
-**Typed route schemas. Total and partial codecs. Sealed schemas and concrete URLs.**
+**Strongly-typed route schemas. Flat Dart 3 Records. Sealed schemas and concrete URLs.**
 
-`fp_path` splits route definitions (`PatternPath`) from concrete bound URLs
-(`CanonicalPath`) under a sealed `RouteablePath` ADT. You declare path segments
-and query slots once, derive custom domain codecs with `MappedPathCodec` or
-`.imap`, bind values in a type-safe list with `.withValue`, and parse incoming
-URIs through `PatternPathParser`.
+`fp_path` splits route definitions (`PatternPath<P>`) from concrete bound URLs
+(`CanonicalPath<P>`) under a sealed `RouteablePath<P>` ADT. You declare path
+segments and query slots once, derive custom domain codecs with `MappedPathCodec`
+or `.imap`, compose flat Dart 3 Record payloads with `.param`, `.query`, and
+`.optionalQuery`, project into domain records with `.imap<R>`, and parse incoming
+URIs through `PatternPath.parseUri` or `PatternPathParser`.
 
 ```dart
 import 'package:fp_path/fp_path.dart';
@@ -14,46 +15,52 @@ import 'package:fp_path/fp_path.dart';
 const clubId = PathParam<int>(name: 'clubId', codec: PathCodecs.integer);
 const page = OptionalQueryParam<int>(name: 'page', codec: PathCodecs.integer);
 
-final clubPattern = (PatternPath.root / 'clubs' / clubId & page).withAliases([
-  PatternPath.root / 'legacy' / 'club' / clubId,
-]);
+final clubPattern = PatternPath.root
+    .literal('clubs')
+    .param(clubId)
+    .withAliases([
+      PatternPath.root.literal('legacy').literal('club').param(clubId),
+    ])
+    .optionalQuery(page);
 
-final bound = clubPattern.toCanonical(
-  path: [clubId.withValue(42)],
-  query: [page.withValue(2)],
-); // CanonicalPath('/clubs/42?page=2')
+final CanonicalPath<(int, int?)> bound = clubPattern.toCanonical((42, 2));
+// CanonicalPath('/clubs/42?page=2'), bound.params == (42, 2)
 
 final parser = PatternPathParser([clubPattern]);
-final parsed = parser.toCanonicalPath(Uri.parse('/legacy/club/42?page=2'))!;
+final parsed = parser
+    .toCanonicalPath(Uri.parse('/legacy/club/42?page=2'))!
+    .match(clubPattern)!;
 // parsed.boundPattern == clubPattern
-// parsed.pathOf(clubId) == 42
-// parsed.queryOf(page) == 2
+// parsed.params == (42, 2)
 ```
 
 The core package has zero dependencies and does not import Flutter.
 
 ## Why fp_path
 
-- **Schemas and concrete URLs never mix.** `RouteablePath` is a sealed class
-  with two subtypes: `PatternPath` (schema template) and `CanonicalPath`
+- **Schemas and concrete URLs never mix.** `RouteablePath<P>` is a sealed class
+  with two subtypes: `PatternPath<P>` (schema template) and `CanonicalPath<P>`
   (concrete bound URL). Templates and concrete URLs never compare equal.
-- **Type-safe binding at compile time.** `toCanonical` takes
-  `Iterable<PathParamValue<Object?>>` and `Iterable<QuerySlotValue<Object?>>`
-  created via `slot.withValue(T)`, instead of untyped `Map<String, dynamic>`
-  bags.
-- **`const` slots and codecs.** Built-in slots (`PathParam`, `QueryParam`,
-  `OptionalQueryParam`), built-in codecs (`PathCodecs`), and `MappedPathCodec`
-  support `const` top-level route declarations.
-- **Invariant codec derivation.** `MappedPathCodec<S, T>` and `.imap` derive
-  validated domain-type codecs without parsing strings by hand.
-- **Deterministic precedence and alias normalization.** `PatternPathParser`
-  matches static segments ahead of parameter segments and resolves aliases back
-  to the primary `PatternPath`.
+- **Compile-time complete binding.** `PatternPath<P>.toCanonical(P)` takes the
+  exact payload `P` (or zero arguments on `PatternPath<()>`), preventing
+  missing required slots, duplicates, and foreign slot mixing at compile time.
+- **Parameterized patterns cannot call `toUri()`.** Only `PatternPath<()>`
+  exposes `toUri()`, so forgetting to bind parameters fails at compile time.
+- **`const` slots, typed metadata, and codecs.** `PathParam<T>`,
+  `QueryParam<T>`, `OptionalQueryParam<T>`, `Tagged*<T, M>`, built-in
+  `PathCodecs`, and `MappedPathCodec` support `const` top-level declarations.
+- **Invariant codec and payload derivation.** `MappedPathCodec<S, T>` and
+  `PathCodecAlgebra.imap` derive validated slot codecs, while
+  `PatternPath<P>.imap<R>` projects entire route payloads into domain models.
+- **Deterministic precedence and alias normalization.** `PatternPathParser` and
+  `PatternPath.parseUri` match static segments ahead of parameter segments and
+  resolve aliases back to the primary `PatternPath<P>` with reified `CanonicalPath<P>`.
 
 ## Slots and codecs
 
 A slot declares a named parameter and the `PathCodec<T>` that converts between
-URL text and Dart values:
+URL text and Dart values. Use `TaggedPathParam<T, M>`, `TaggedQueryParam<T, M>`,
+or `TaggedOptionalQueryParam<T, M>` when attaching typed metadata:
 
 ```dart
 extension type const ClubId(int value) {
@@ -63,14 +70,15 @@ extension type const ClubId(int value) {
 
 enum ViewMode { read, edit }
 
-// Partial codec: decodes positive ints only.
-const clubId = PathParam<ClubId>(
+// Partial codec with typed String metadata: decodes positive ints only.
+const clubId = TaggedPathParam<ClubId, String>(
   name: 'clubId',
   codec: MappedPathCodec<int, ClubId>(
     source: PathCodecs.integer,
     decode: ClubId.tryParse,
     encode: ClubId.unwrap,
   ),
+  metadata: 'analytics:club_id',
 );
 
 // Runtime derivation with .imap works on any PathCodec<S>.
@@ -88,56 +96,68 @@ Built-in codecs on `PathCodecs`:
 
 | Codec | Type | Decode behavior |
 |---|---|---|
-| `PathCodecs.string` | `String` | Non-empty string (empty rejected) |
+| `PathCodecs.string` | `String` | Identity string codec |
 | `PathCodecs.integer` | `int` | `int.tryParse` (decimal integers only) |
-| `PathCodecs.doubleValue` | `double` | Finite values only (`NaN` and infinities rejected) |
+| `PathCodecs.doubleValue` | `double` | `double.tryParse` |
 | `PathCodecs.boolean` | `bool` | Accepts `'true'` and `'false'` only |
 | `PathCodecs.enumByName(values)` | `E extends Enum` | Exact match against `value.name` |
 
 ## Building and reading paths
 
-Build `PatternPath` schemas with `/` for segments and `&` for query slots.
-`PatternPath.toString()` renders the route template, such as
-`/clubs/:clubId?mode&page?`:
+Build `PatternPath<()>` static schemas with `/` or `.literal`, accumulate slots
+with `.param`, `.query`, and `.optionalQuery` (flat Records up to 8 slots, nested
+tuples beyond 8), and project payloads with `.imap<R>`. `PatternPath.toString()`
+renders the route template, such as `/clubs/:clubId?mode&page?`:
 
 ```dart
-final club = PatternPath.root / 'clubs' / clubId & viewMode & pageQuery;
+typedef ClubArgs = ({ClubId clubId, ViewMode mode, int? page});
 
-// Bind values with `.withValue`.
-final url = club.toCanonical(
-  path: [clubId.withValue(const ClubId(42))],
-  query: [viewMode.withValue(ViewMode.edit)],
-);
+ClubArgs _toArgs((ClubId, ViewMode, int?) r) =>
+    (clubId: r.$1, mode: r.$2, page: r.$3);
+(ClubId, ViewMode, int?) _fromArgs(ClubArgs a) => (a.clubId, a.mode, a.page);
 
-final id = url.pathOf(clubId);         // ClubId(42)
-final mode = url.queryOf(viewMode);    // ViewMode.edit
-final page = url.queryOf(pageQuery);   // null (optional and omitted)
-final uri = url.toUri();               // Uri('/clubs/42?mode=edit')
+final club = PatternPath.root
+    .literal('clubs')
+    .param(clubId)
+    .query(viewMode)
+    .optionalQuery(pageQuery)
+    .imap<ClubArgs>(decode: _toArgs, encode: _fromArgs);
+
+// Compile-time checked payload binding.
+final url = club.toCanonical((
+  clubId: const ClubId(42),
+  mode: ViewMode.edit,
+  page: null,
+));
+
+final id = url.params.clubId;    // ClubId(42)
+final mode = url.params.mode;    // ViewMode.edit
+final page = url.params.page;    // null (optional and omitted in URI)
+final uri = url.toUri();         // Uri('/clubs/42?mode=edit')
 ```
 
 Error contracts:
 
 - `PatternPath` rejects duplicate parameter names or duplicate query slot names
   with `ArgumentError`.
-- `toCanonical` throws `ArgumentError` on duplicate slot bindings and
-  `StateError` on missing required slots or encode failures.
-- `pathOf` and `queryOf` throw `StateError` when a slot is unbound or a required
-  query slot has no value.
+- `toCanonical` throws `StateError` if a slot codec or `.imap` encoder throws.
+- `CanonicalPath.match(pattern)` narrows `AnyCanonicalPath` to
+  `CanonicalPath<R>?` safely without casts.
 
 ## Parsing and aliases
 
-`PatternPathParser` accepts primary `PatternPath` schemas and resolves inbound
-URIs into the normalized primary `CanonicalPath`:
+`PatternPath.parseUri` and `PatternPathParser` resolve inbound URIs into the
+normalized primary `CanonicalPath<P>`:
 
 - **Static-first precedence.** Static literal segments match before parameter
   segments when both could match a URI, regardless of list order.
-- **Alias normalization.** When an alias URI matches, `toCanonicalPath` decodes
-  parameters from the incoming URI and produces a `CanonicalPath` whose
-  `boundPattern` and rendered segments belong to the primary pattern.
-- **Fail-fast declarations.** `PatternPathParser` throws `ArgumentError` on
-  duplicate route templates (including across aliases). In debug builds,
-  `withAliases` and `PatternPathParser` assert that every alias declares every
-  `PathParam` of the primary pattern.
+- **Alias normalization.** When an alias URI matches, parsing decodes
+  parameters from the incoming URI and produces a reified `CanonicalPath<P>`
+  whose `boundPattern` and rendered segments belong to the primary pattern.
+- **Fail-fast declarations.** `PatternPath.withAliases(List<PatternPath<P>>)`
+  enforces payload type parity at compile time and propagates downstream
+  combinators. `PatternPathParser` throws `ArgumentError` on duplicate route
+  templates (including across aliases).
 
 ## Examples
 
@@ -146,7 +166,7 @@ runs directly on the Dart VM with zero Flutter dependencies:
 
 | Example | Shows |
 |---|---|
-| [`basic.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_path/example/basic.dart) | `const` slots, `MappedPathCodec`, `PatternPath.toString()`, `.withAliases`, `.withValue`, and `PatternPathParser` round-trip |
+| [`basic.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_path/example/basic.dart) | `TaggedPathParam`, `MappedPathCodec`, `.withAliases`, `.imap`, `parseUri`, and `PatternPathParser` + `.match` |
 
 ```sh
 dart run example/basic.dart

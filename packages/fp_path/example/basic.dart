@@ -1,4 +1,5 @@
-// Typed URL schemas, const MappedPathCodec, .withValue, and alias parsing.
+// Strongly-typed URL schemas, Tagged* metadata, flat Records, .imap, and
+// alias parsing.
 //
 //   dart run packages/fp_path/example/basic.dart
 import 'package:fp_path/fp_path.dart';
@@ -10,13 +11,16 @@ extension type const ClubId(int value) {
 
 enum ViewMode { read, edit }
 
-const clubId = PathParam<ClubId>(
+typedef ClubArgs = ({ClubId clubId, ViewMode mode, int? page});
+
+const clubId = TaggedPathParam<ClubId, String>(
   name: 'clubId',
   codec: MappedPathCodec<int, ClubId>(
     source: PathCodecs.integer,
     decode: ClubId.tryParse,
     encode: ClubId.unwrap,
   ),
+  metadata: 'analytics:club_id',
 );
 
 final viewMode = QueryParam<ViewMode>(
@@ -29,27 +33,43 @@ const pageQuery = OptionalQueryParam<int>(
   codec: PathCodecs.integer,
 );
 
+ClubArgs _toClubArgs((ClubId, ViewMode, int?) raw) =>
+    (clubId: raw.$1, mode: raw.$2, page: raw.$3);
+
+(ClubId, ViewMode, int?) _fromClubArgs(ClubArgs args) =>
+    (args.clubId, args.mode, args.page);
+
 void main() {
-  final clubPattern =
-      (PatternPath.root / 'clubs' / clubId & viewMode & pageQuery).withAliases([
-        PatternPath.root / 'legacy' / 'club' / clubId,
-      ]);
+  final clubPattern = PatternPath.root
+      .literal('clubs')
+      .param(clubId)
+      .withAliases([
+        PatternPath.root.literal('legacy').literal('club').param(clubId),
+      ])
+      .query(viewMode)
+      .optionalQuery(pageQuery)
+      .imap<ClubArgs>(decode: _toClubArgs, encode: _fromClubArgs);
 
-  print('template: $clubPattern');
+  print('template: $clubPattern (${clubId.metadata})');
 
-  final bound = clubPattern.toCanonical(
-    path: [clubId.withValue(const ClubId(42))],
-    query: [viewMode.withValue(ViewMode.edit), pageQuery.withValue(2)],
-  );
+  final CanonicalPath<ClubArgs> bound = clubPattern.toCanonical((
+    clubId: const ClubId(42),
+    mode: ViewMode.edit,
+    page: 2,
+  ));
   print('canonical: $bound');
 
+  final direct = clubPattern.parseUri(Uri.parse('/clubs/42?mode=read'))!;
+  print('direct parse -> ${direct.params}');
+
   final parser = PatternPathParser([clubPattern]);
-  final parsed = parser.toCanonicalPath(
-    Uri.parse('/legacy/club/42?mode=read'),
-  )!;
+  final parsed = parser
+      .toCanonicalPath(Uri.parse('/legacy/club/42?mode=read'))!
+      .match(clubPattern)!;
   print(
     'parsed alias -> $parsed, '
-    'clubId=${parsed.pathOf(clubId)}, '
-    'mode=${parsed.queryOf(viewMode)}',
+    'clubId=${parsed.params.clubId}, '
+    'mode=${parsed.params.mode}, '
+    'page=${parsed.params.page}',
   );
 }

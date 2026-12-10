@@ -15,9 +15,9 @@ class _Route extends AppRoute {
   @override
   final String key;
   @override
-  final CanonicalPath path;
+  final CanonicalPath<Object?> path;
   @override
-  PatternPath get patternPath => path.toPattern();
+  PatternPath<Object?> get patternPath => path.toPattern();
   @override
   Page<dynamic> buildPage(LocalKey pageKey) =>
       RouterModalPage<void>(key: pageKey);

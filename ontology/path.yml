@@ -9,8 +9,8 @@ nodes:
     term: Routeable path
     identifiers: [routeable]
     definition: >-
-      A sealed path value (`RouteablePath`) separating an abstract URL schema (`PatternPath`) from a concrete
-      bound URL (`CanonicalPath`).
+      A sealed typed path value (`RouteablePath<P>`) separating an abstract URL schema (`PatternPath<P>`) from a
+      concrete bound URL (`CanonicalPath<P>`).
     domain: path
     bindings:
       - type: spec
@@ -18,6 +18,9 @@ nodes:
       - type: file
         path: packages/fp_path/lib/src/routeable_path.dart
         symbol: RouteablePath
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: AnyRouteablePath
     evidence:
       - specs/path/core/spec.md
       - packages/fp_path/lib/src/routeable_path.dart
@@ -26,7 +29,8 @@ nodes:
     term: Pattern path
     identifiers: [pattern, patterns, aliases]
     definition: >-
-      An immutable URL template (`PatternPath`) built from segments, query slots, and optional legacy aliases.
+      An immutable typed URL template (`PatternPath<P>`) built from segments, query slots, `.imap` projections,
+      and optional legacy aliases.
     domain: path
     bindings:
       - type: spec
@@ -34,6 +38,15 @@ nodes:
       - type: file
         path: packages/fp_path/lib/src/routeable_path.dart
         symbol: PatternPath
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: AnyPatternPath
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: EmptyPatternPath
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: BoundPatternPath
     evidence:
       - specs/path/core/spec.md
       - packages/fp_path/lib/src/routeable_path.dart
@@ -42,8 +55,8 @@ nodes:
     term: Canonical path
     identifiers: [canonical, bind]
     definition: >-
-      An immutable bound URL value (`CanonicalPath`) carrying encoded segments, query parameters, typed slot
-      values, and an optional originating pattern.
+      An immutable bound URL value (`CanonicalPath<P>`) carrying encoded segments, query parameters, a typed
+      payload `P`, and an optional originating pattern.
     domain: path
     bindings:
       - type: spec
@@ -51,6 +64,12 @@ nodes:
       - type: file
         path: packages/fp_path/lib/src/routeable_path.dart
         symbol: CanonicalPath
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: AnyCanonicalPath
+      - type: file
+        path: packages/fp_path/lib/src/routeable_path.dart
+        symbol: EmptyCanonicalPath
     evidence:
       - specs/path/core/spec.md
       - packages/fp_path/lib/src/routeable_path.dart
@@ -105,10 +124,10 @@ nodes:
   path_slot:
     kind: concept
     term: Path slot
-    identifiers: [slot, slots, query]
+    identifiers: [slot, slots, query, tagged]
     definition: >-
       A named typed parameter declaration (`PathParam`, `QuerySlot`, `QueryParam`, `OptionalQueryParam`) and
-      its type-safe bound value (`PathParamValue`, `QuerySlotValue`).
+      its typed metadata subtypes (`TaggedPathParam`, `TaggedQueryParam`, `TaggedOptionalQueryParam`).
     domain: path
     bindings:
       - type: spec
@@ -118,19 +137,22 @@ nodes:
         symbol: PathParam
       - type: file
         path: packages/fp_path/lib/src/path_slots.dart
+        symbol: TaggedPathParam
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
         symbol: QuerySlot
       - type: file
         path: packages/fp_path/lib/src/path_slots.dart
         symbol: QueryParam
       - type: file
         path: packages/fp_path/lib/src/path_slots.dart
+        symbol: TaggedQueryParam
+      - type: file
+        path: packages/fp_path/lib/src/path_slots.dart
         symbol: OptionalQueryParam
       - type: file
         path: packages/fp_path/lib/src/path_slots.dart
-        symbol: PathParamValue
-      - type: file
-        path: packages/fp_path/lib/src/path_slots.dart
-        symbol: QuerySlotValue
+        symbol: TaggedOptionalQueryParam
     evidence:
       - specs/path/core/spec.md
       - packages/fp_path/lib/src/path_slots.dart

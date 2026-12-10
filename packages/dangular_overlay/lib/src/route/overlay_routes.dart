@@ -22,7 +22,7 @@ class DialogOverlayRoute<T> extends OverlayRoute<T> {
   @override
   final int priority;
   @override
-  final Set<PatternPath>? allowedRoutes;
+  final Set<PatternPath<Object?>>? allowedRoutes;
   @override
   final bool isPinned;
 
@@ -54,7 +54,7 @@ class BottomSheetOverlayRoute<T> extends OverlayRoute<T> {
   @override
   final int priority;
   @override
-  final Set<PatternPath>? allowedRoutes;
+  final Set<PatternPath<Object?>>? allowedRoutes;
   @override
   final bool isPinned;
 
@@ -83,7 +83,7 @@ class PersistentOverlayRoute extends OverlayRoute<void> {
   @override
   final int priority;
   @override
-  final Set<PatternPath>? allowedRoutes;
+  final Set<PatternPath<Object?>>? allowedRoutes;
   @override
   bool get isPinned => true;
   @override
@@ -106,7 +106,7 @@ class DebugOverlayRoute extends OverlayRoute<void> {
   @override
   final int priority;
   @override
-  final Set<PatternPath>? allowedRoutes;
+  final Set<PatternPath<Object?>>? allowedRoutes;
   @override
   bool get isPinned => true;
   @override

@@ -40,7 +40,7 @@ class OverlayNavigatorStateMachine
     ),
   );
   @override
-  Future<void> setCurrentPatternPath(PatternPath? patternPath) =>
+  Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath) =>
       addCompletable(RouteChangedOverlayEvent(patternPath));
 
   // Overrides are confined to assertion-enabled builds, including tests.

@@ -1,3 +1,24 @@
+## Unreleased
+
+- Upgrade `RouteablePath<P>`, `PatternPath<P>`, and `CanonicalPath<P>` to
+  strongly-typed generics with existential aliases (`AnyRouteablePath`,
+  `AnyPatternPath`, `AnyCanonicalPath`).
+- Replace `Object` `/` concatenation, `&`, `PathParamValue`, `QuerySlotValue`,
+  `.withValue`, `pathOf`, and `queryOf` with compile-time-safe `operator /(String)`,
+  `.literal(String)`, `.param`, `.query`, `.optionalQuery` (flat Record
+  accumulation for arities 0..8 and nested fallback beyond 8), `.imap<R>`,
+  `PatternPath<P>.parseUri`, `CanonicalPath<P>.params`, and
+  `CanonicalPath.match<R>`.
+- Restrict zero-argument `toCanonical()` and `toUri()` to `PatternPath<()>`
+  (`EmptyPatternPath`) and literal fixture mutation (`/`, `withQuery`) to
+  `CanonicalPath<()>` (`EmptyCanonicalPath`).
+- Enforce compile-time payload type equivalence in
+  `PatternPath<P>.withAliases(List<PatternPath<P>>)` with downstream combinator
+  propagation.
+- Replace erased `Object? metadata` on `PathParam` and `QuerySlot` with
+  strongly-typed `TaggedPathParam<T, M>`, `TaggedQueryParam<T, M>`, and
+  `TaggedOptionalQueryParam<T, M>`.
+
 ## 0.1.0
 
 - Initial release with sealed `RouteablePath` ADT (`PatternPath` and

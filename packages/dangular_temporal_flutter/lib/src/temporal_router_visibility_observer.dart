@@ -43,7 +43,7 @@ class TemporalRouterVisibilityObserver {
     required AppRouter router,
     required TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic>
     widgetObserver,
-    required PatternPath patternPath,
+    required PatternPath<Object?> patternPath,
   }) => TemporalRouterVisibilityObserver(
     router: router,
     widgetObserver: widgetObserver,

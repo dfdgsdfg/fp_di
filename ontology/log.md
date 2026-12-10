@@ -437,3 +437,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Record `contramap` and `prefixed` under `temporal_spec` and `guarded` and `renamed` under `temporal_property` in [temporal.yml](temporal.yml).
 - Consequences: Public API vocabulary checks cover all algebraic `TemporalSpec`, `TemporalProperty`, and `TemporalExpr` combinators with zero unknown temporal_prop words.
 - References: [temporal.yml](temporal.yml), [temporal architecture](../specs/temporal/architecture/spec.md).
+
+## [2026-12-10] decision | Bind generic fp_path symbols and typed metadata slots in ontology/path.yml
+
+- Context: `fp_path` upgraded `RouteablePath<P>`, `PatternPath<P>`, and `CanonicalPath<P>` to strongly-typed generics with `Any*` existential aliases, `EmptyPatternPath`/`BoundPatternPath`/`EmptyCanonicalPath` extensions, and `TaggedPathParam`/`TaggedQueryParam`/`TaggedOptionalQueryParam` metadata subtypes, retiring `PathParamValue` and `QuerySlotValue`.
+- Decision: Update `routeable_path`, `pattern_path`, `canonical_path`, and `path_slot` in [path.yml](path.yml) to bind the new generic and `Tagged*` symbols, add `tagged` to `path_slot.identifiers`, and remove `PathParamValue` and `QuerySlotValue`.
+- Consequences: Public API identifiers for strongly-typed path schemas, metadata slots, and existential typedefs resolve cleanly in `check_vocabulary.dart`.
+- References: [path.yml](path.yml), [typed path spec](../specs/path/core/spec.md), [typed path log](../specs/path/core/log.md).
