@@ -21,7 +21,7 @@ This document compares both designs across four axes:
 
 | Concept | `fp_di` | `fp_di_fpdart` |
 |---|---|---|
-| Dependency AST | Sealed `DependencyStep<A>` with memoized shape fields and one runtime interpreter | Sealed free applicative `DependencyNode<A>` with `fold<G>(DependencyAlgebra<G>)` over `HKT<G, A>` |
+| Dependency AST | Sealed `DependencyStep<A>` with memoized shape fields, fused multi-arity steps (`ZipMap2Step`, `ZipAllStep`, `ReadAllMapStep`), and one runtime interpreter | Sealed free applicative `DependencyNode<A>` with `fold<G>(DependencyAlgebra<G>)` over `HKT<G, A>` |
 | Interpreters | Shape extraction in constructors; execution in `dependency_runner.dart` | Two independent algebras: `_ReadsAlgebra` and `_ProgramAlgebra` |
 | Failure tree | Internal `CoreCause` (`CoreEmpty`, `CoreFail`, `CoreDie`, `CoreInterrupt`, `CoreThen`, `CoreBoth`); projected to thrown exceptions at API boundaries | Public `Cause<E>` (`Empty`, `Fail`, `Die`, `Interrupt`, `Then`, `Both`) with `Functor`, `Foldable`, `Eq`, `thenMonoid`, `bothMonoid` |
 | Typed errors | `DiException` / `DiError` hierarchies thrown from operations | Public `sealed class DiFailure` with exhaustive final subclasses inside `Exit<E, A>` (`Either<Cause<E>, A>`) |
@@ -55,17 +55,17 @@ Measured on Dart `3.13.7` (`macos_arm64`) via [`compare_benchmark.dart`](../benc
 
 | Workload | Iterations | `fp_di` (ms) | `fp_di_fpdart` (ms) | `fp_di` (us/op) | `fp_di_fpdart` (us/op) | Ratio (`fpdart` / `fp_di`) |
 |---|---:|---:|---:|---:|---:|---:|
-| `dagLifecycle16` | 300 | 169.76 | 556.89 | 565.87 | 1856.29 | 3.28x |
-| `chainScale500` | 10 | 397.81 | 1470.73 | 39780.80 | 147073.00 | 3.70x |
-| `hotLookup` | 100000 | 17.67 | 166.75 | 0.18 | 1.67 | 9.44x |
-| `reactiveReconcile` | 200 | 49.16 | 95.88 | 245.79 | 479.40 | 1.95x |
+| `dagLifecycle16` | 300 | 139.70 | 342.34 | 465.67 | 1141.13 | 2.45x |
+| `chainScale500` | 10 | 142.42 | 352.47 | 14241.60 | 35246.90 | 2.47x |
+| `hotLookup` | 100000 | 5.95 | 25.46 | 0.06 | 0.25 | 4.28x |
+| `reactiveReconcile` | 200 | 12.80 | 42.40 | 63.98 | 212.02 | 3.31x |
 
 ### Root causes of the performance gap
 
-1. **Persistent data structures ($O(\log n)$ vs. $O(1)$)**: `fp_di_fpdart` stores scopes, nodes, and reader indexes in persistent hash tries (`PMap` in [persistent_map.dart](../lib/src/core/persistent_map.dart)). Every transition copies a trie path instead of mutating a field or `HashMap` in place.
-2. **Functional wrapper allocations**: Every step in `fp_di_fpdart` chains `Task`, `TaskEither`, `ReaderTaskEither`, and `Either` closures. In `hotLookup`, `fp_di_fpdart` traverses `PMap` and allocates `Right<DiFailure, T>` per read, whereas `fp_di` reads a mutable field directly (`0.18 us` vs. `1.67 us`).
-3. **Synchronous fast-path vs. `Task` scheduling**: `fp_di` runs synchronous `FutureOr` callbacks inline without `async` thunk wrapping when no `Future` is returned. `fp_di_fpdart` lifts steps uniformly into `ReaderTaskEither`.
-4. **`IORef` cell indirection**: The shell in [runtime.dart](../lib/src/runtime/runtime.dart) reads and updates state through `IORef` cells (`read().run()`, `modify(...).run()`), adding closure calls around state updates.
+1. **Persistent data structures vs. in-place state and caches**: `fp_di_fpdart` stores scopes, nodes, and reader indexes in persistent hash tries (`PMap` in [persistent_map.dart](../lib/src/core/persistent_map.dart)). Each transition copies a trie path, whereas `fp_di` mutates bitmask-packed `_RuntimeNode` fields in place and resolves child keys via an epoch-validated `_resolveCache` (`0.06 us` vs. `0.25 us` in `hotLookup`).
+2. **Wrapper and tuple allocations vs. elision**: `fp_di_fpdart` chains `Task`, `TaskEither`, `ReaderTaskEither`, and `Either` closures and allocates `Right<DiFailure, T>` per read. `fp_di` fuses `.zip.mapN` and `Dependency2..8` to elide intermediate tuples and materializes `NodeState` lazily on read.
+3. **Synchronous `FutureOr` fast-path vs. uniform `Task` lifting**: `fp_di` runs synchronous `DependencyStep` trees inline via `FutureOr` and skips empty broadcaster rounds. `fp_di_fpdart` lifts every step uniformly into `ReaderTaskEither`.
+4. **Dirty-worklist reconciliation vs. `IORef` state transitions**: `fp_di` reconciles only dirty active and dormant subgraphs tracked by reverse indexes. The shell in [runtime.dart](../lib/src/runtime/runtime.dart) updates immutable state through `IORef` cells (`read().run()`, `modify(...).run()`).
 
 ---
 
@@ -94,7 +94,7 @@ flowchart LR
 |---|---|---|
 | Core representation | Read-only interfaces (`CoreScope`, `CorePublisher`, `CoreNode`) over mutable runtime objects | One immutable `RuntimeState` value containing `ScopeRecord`, `NodeRecord`, and `PMap` indexes |
 | State transition | Pure planner computes targets; runtime mutates fields in place | Pure function `(RuntimeState, ...) -> RuntimeState` returns a new snapshot |
-| Snapshot sharing | Builds immutable `ScopeState` / `NodeState` snapshots on read when dirty | Structural sharing on `RuntimeState` and `Snapshots` memo keeps unchanged `ScopeState` / `NodeState` instances |
+| Snapshot sharing | Caches scalar fields per `_RuntimeNode` and materializes immutable `NodeState` / `ScopeState` lazily on read when changed | Structural sharing on `RuntimeState` and `Snapshots` memo keeps unchanged `ScopeState` / `NodeState` instances |
 | Core testability | Pure rules test against lightweight fake `CoreScope` implementations | Pure rules test directly on `RuntimeState` values without a runtime or `Future` |
 | Memory profile | Low allocation churn; constant-time updates | Higher short-lived allocation from persistent trie nodes and state records |
 
@@ -110,7 +110,7 @@ flowchart LR
 | Scope declaration | `Scope(module: Module(components: [...]))` | `Scope(components: <Component<Object?>>[...])` |
 | Startup and teardown | `await scope.initialize()`, `await scope.dispose()` | `await scope.run()`, `await scope.dispose()` |
 | Scoped bracket | Manual `try { await scope.initialize(); ... } finally { await scope.dispose(); }` | `scope.use(ReaderTaskEither<Scope, E, A>)` returns lazy `TaskEither` and disposes on every path |
-| Sync lookup | `scope.get<T>()` returns `T` or throws `UnavailableKeyException` / `DisposedScopeError`; `scope.maybe<T>()` returns `T?` | `scope.get<T>()` returns `Either<DiFailure, T>`; `scope.getOption<T>()` returns `Option<T>` |
+| Sync lookup | `scope.get<T>()` returns `T` or throws `UnavailableKeyException` / `DisposedScopeError`; `scope.maybeGet<T>()` returns `T?` | `scope.get<T>()` returns `Either<DiFailure, T>`; `scope.getOption<T>()` returns `Option<T>` |
 | Async lookup | `scope.getWhenAvailable<T>()` returns `Future<T>`; `node.whenActive` returns `Future<T>` | `scope.getWhenAvailable<T>()` returns `TaskEither<DiFailure, T>`; `node.whenActive` returns `TaskEither<DiFailure, T>` |
 | Optional read | `Dependency.maybe<T>()` (`T?`) | `Dependency.option<T>()` (`Option<T>`) |
 | Key validation | Duplicate keys, unnamed core keys, and `Future` keys throw at `Module` / `Component` construction | Constructors never throw; `run()` accumulates every check error into `Cause<DiFailure>` |
