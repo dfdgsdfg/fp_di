@@ -25,9 +25,8 @@ correctness of unrestricted Dart callbacks.
 - Safety properties, conditional liveness, negative controls, and model-to-code mapping.
 - Reproducible evidence and translation of counterexamples into regression fixtures.
 - Conditions for optional algebraic proofs.
-- Bounded TLA+ self-verification of `temporal_prop` (`Obligation.tla` for runtime liveness obligations, `AdapterLifecycle.tla` for Flutter observer/zone cleanup) and differential validation (`Differential.tla`) comparing `temporal_prop`'s pure-Dart `ModelChecker` against TLC on safety, stuttering, `WF`, and `SF` liveness.
-- Bounded TLA+ verification of the `fp_signal` / `fp_listenable` push-pull scheduler (`Listenable.tla`).
-- Bounded TLA+ verification of `dangular` stateful protocols (`StateMachine.tla`, `Router.tla`, `Overlay.tla`, `FpDiSession.tla`) with conforming, progress, and fault-injected negative controls.
+- Bounded TLA+ differential validation (`Differential.tla`) comparing `temporal_prop`'s pure-Dart `ModelChecker` against TLC on safety, stuttering, `WF`, and `SF` liveness.
+- Pure-Dart `temporal_prop` `ModelScenario` suites covering `temporal_prop` (`Obligation`, `AdapterLifecycle`), `fp_signal`/`fp_listenable` (`Listenable`), `fp_di` (nine lifecycle models), and `dangular` (`StateMachine`, `Router`, `Overlay`, `FpDiSession`) with conforming, progress, and fault-injected negative controls.
 
 ## Out of Scope
 
@@ -39,9 +38,9 @@ correctness of unrestricted Dart callbacks.
 ## User Stories
 
 - <a id="r-us-vr-form-001"></a>**R-US-VR-FORM-001** — As a runtime maintainer, I want lifecycle counterexamples tied to code boundaries, so that model findings can detect implementation defects.
-- <a id="r-us-vr-fm-001"></a>**R-US-VR-FM-001** — As a maintainer of `temporal_prop`, I want bounded TLA+ models with pinned TLC execution and negative controls for obligation and Flutter adapter lifecycles, so that timer leaks, double-reports, and listener leaks are caught before release.
+- <a id="r-us-vr-fm-001"></a>**R-US-VR-FM-001** — As a maintainer of `temporal_prop`, I want bounded pure-Dart models with negative controls for obligation and Flutter adapter lifecycles, so that timer leaks, double-reports, and listener leaks are caught before release.
 - <a id="r-us-vr-fm-002"></a>**R-US-VR-FM-002** — As a user of the pure-Dart `ModelChecker`, I want a differential check against TLC on shared safety and `WF`/`SF` liveness models, so that Tarjan SCC fairness pruning matches standard TLA+ semantics.
-- <a id="r-us-vr-dfm-001"></a>**R-US-VR-DFM-001** — As a maintainer of `dangular`, I want bounded TLA+ verification with fault-injected negative controls for state-machine cancellation, FIFO router stacks, priority overlay scheduling, and `fp_di` session teardown, so that subtle race conditions are caught before release.
+- <a id="r-us-vr-dfm-001"></a>**R-US-VR-DFM-001** — As a maintainer of `dangular`, I want bounded pure-Dart model verification with fault-injected negative controls for state-machine cancellation, FIFO router stacks, priority overlay scheduling, and `fp_di` session teardown, so that subtle race conditions are caught before release.
 
 ## Use Cases
 
@@ -69,44 +68,44 @@ correctness of unrestricted Dart callbacks.
   - Alternative flows: a Lean proof MAY support algebraic claims only with explicit hypotheses and an audited axiom set; unproved placeholders MUST NOT close a claim.
   - Postcondition: another checkout can reproduce the stated result and its limits.
 
-- <a id="r-uc-vr-fm-001"></a>**R-UC-VR-FM-001** — Run pinned TLC scenarios with complete evidence validation
+- <a id="r-uc-vr-fm-001"></a>**R-UC-VR-FM-001** — Run pinned TLC differential smoke scenarios with complete evidence validation
   - Actor: maintainer or CI runner
   - Trigger: running `dart run verification/check.dart` (with optional `--fetch` and `--scenario NAME`)
-  - Preconditions: Java 11+ on `PATH` and `verification/toolchain.lock.json`
-  - Main flow: The runner **MUST** verify the TLC jar SHA-256 against `verification/toolchain.lock.json`, execute each selected conforming, progress, and negative configuration, classify TLC logs strictly (`pass`, `invariant`, `temporal`, `incomplete`), reject tool/parse errors or truncated traces as `incomplete`, verify report completeness via `verification/evidence.dart`, and emit `output/verification/<runId>/report.json`.
+  - Preconditions: Java 11+ on `PATH`, `verification/toolchain.lock.json`, and `verification/tla/differential/`
+  - Main flow: The runner **MUST** verify the TLC jar SHA-256 against `verification/toolchain.lock.json`, execute each selected conforming, violation, and witness differential scenario, classify TLC logs strictly (`pass`, `invariant`, `temporal`, `incomplete`), reject tool/parse errors or truncated traces as `incomplete`, verify report completeness via `verification/evidence.dart`, and emit `output/verification/<runId>/report.json`.
   - Alternative flows: A missing or mismatched jar or unknown `--scenario` **MUST** exit with code 2. Any incomplete or unexpected outcome **MUST** exit with code 1.
-  - Postcondition: Passing runs produce reproducible, checksum-verified evidence manifests.
+  - Postcondition: Passing runs produce reproducible, checksum-verified differential evidence manifests.
 
-- <a id="r-uc-vr-fm-002"></a>**R-UC-VR-FM-002** — Verify `TemporalMonitor` obligation lifecycle in `Obligation.tla`
-  - Actor: TLC model checker
-  - Trigger: running `Obligation*` scenarios
-  - Preconditions: `verification/tla/obligation/Obligation.tla` and `scenarios.json`
-  - Main flow: Conforming configurations **MUST** prove `TypeOK`, `NoDanglingTimerAfterResolveOrDispose`, `AtMostOneActiveTimer`, `NoFalsePositiveOnWeakDispose`, and `StrongDisposeDetectsOpenObligation`, plus liveness `ObligationEventuallySettles` under weak fairness. Negative controls (deliberate `Fault` switches such as forgetting to cancel the timer on resolve/dispose or ignoring `allowDispose`) **MUST** fail with their exact expected invariant or temporal violation.
-  - Alternative flows: Bounds remain finite and explicit in `.cfg` files.
+- <a id="r-uc-vr-fm-002"></a>**R-UC-VR-FM-002** — Verify `TemporalMonitor` obligation lifecycle in the `Obligation` model
+  - Actor: pure-Dart `ModelChecker`
+  - Trigger: running `Obligation*` scenarios in `verification/test/tla_port_small_models_test.dart`
+  - Preconditions: `Obligation` `ModelScenario` suite in `verification/test/tla_port_small_models_test.dart`
+  - Main flow: Conforming configurations **MUST** prove `TypeOK`, `NoDanglingTimerAfterResolveOrDispose`, `AtMostOneActiveTimer`, `NoFalsePositiveOnWeakDispose`, and `StrongDisposeDetectsOpenObligation`, plus liveness `ObligationEventuallySettles` under weak fairness. Negative controls (deliberate fault switches such as forgetting to cancel the timer on resolve/dispose or ignoring `allowDispose`) **MUST** fail with their exact expected invariant or temporal violation.
+  - Alternative flows: Bounds remain finite and explicit in the scenario suite.
   - Postcondition: Core obligation and timer state transitions are exhaustively checked within bounds.
 
-- <a id="r-uc-vr-fm-003"></a>**R-UC-VR-FM-003** — Verify Flutter adapter lifecycle in `AdapterLifecycle.tla`
-  - Actor: TLC model checker
-  - Trigger: running `Adapter*` scenarios
-  - Preconditions: `verification/tla/adapter_lifecycle/AdapterLifecycle.tla` and `scenarios.json`
-  - Main flow: Conforming configurations **MUST** prove `TypeOK`, `NoObserverLeakAfterDetach`, `NoPostFrameUpdateAfterDispose`, and `TimerCountNonNegativeAndAccurate` across `attach`, `buildStart`/`postFrame`/`idle`, `didUpdateWidget`, `timerCreate`/`fire`/`cancel`, and `detach`. Negative controls (e.g. omitting the post-frame `_attached`/disposed guard or double-decrementing a canceled timer) **MUST** violate the matching invariant.
+- <a id="r-uc-vr-fm-003"></a>**R-UC-VR-FM-003** — Verify Flutter adapter lifecycle in the `AdapterLifecycle` model
+  - Actor: pure-Dart `ModelChecker`
+  - Trigger: running `Adapter*` scenarios in `verification/test/tla_port_small_models_test.dart`
+  - Preconditions: `AdapterLifecycle` `ModelScenario` suite in `verification/test/tla_port_small_models_test.dart`
+  - Main flow: Conforming configurations **MUST** prove `TypeOK`, `NoObserverLeakAfterDetach`, `NoPostFrameUpdateAfterDispose`, and `TimerCountNonNegativeAndAccurate` across `attach`, `buildStart`/`postFrame`/`idle`, `didUpdateWidget`, `timerCreate`/`fire`/`cancel`, and `detach`. Negative controls (for example omitting the post-frame `_attached`/disposed guard or double-decrementing a canceled timer) **MUST** violate the matching invariant.
   - Alternative flows: Flutter engine scheduling stays abstracted to explicit `build`/`postFrame`/`detach` transitions.
   - Postcondition: Flutter observer and async-zone lifecycle invariants are formally checked.
 
 - <a id="r-uc-vr-fm-004"></a>**R-UC-VR-FM-004** — Differentially validate Dart `ModelChecker` against TLC
   - Actor: verification test suite
   - Trigger: running the differential checker script or test
-  - Preconditions: Shared finite protocol models (`Oscillator` for `WF` vs `SF` fairness, `BoundedCounter` for safety, `RequestLifecycle` for stuttering) defined in both TLA+ and Dart `TemporalModel`
+  - Preconditions: Shared finite protocol models (`Oscillator` for `WF` vs `SF` fairness, `BoundedCounter` for safety, `RequestLifecycle` for stuttering) defined in both `verification/tla/differential/Differential.tla` and Dart `TemporalModel`
   - Main flow: For every shared scenario (conforming, stuttering without fairness, `WF` vs `SF` contrast, self-loop `<<A>>_s` fairness, and safety violation), `temporal_prop`'s `ModelChecker` **MUST** produce the exact same verdict (`pass`, `invariant`, or `temporal`) as TLC's scenario specification.
   - Alternative flows: When TLC is available locally, the check runs both TLC and Dart `ModelChecker` live and compares outcomes directly.
   - Postcondition: Semantic agreement between `ModelChecker` and TLC is verified automatically.
 
 - <a id="r-uc-vr-dfm-001"></a>**R-UC-VR-DFM-001** — Model-check `dangular` concurrency, routing, overlay, and `fp_di` session protocols
-  - Actor: TLC model checker
-  - Trigger: checking `StateMachine.tla`, `Router.tla`, `Overlay.tla`, and `FpDiSession.tla`
-  - Preconditions: finite state bounds declared in each scenario `.cfg`
+  - Actor: pure-Dart `ModelChecker`
+  - Trigger: checking `StateMachine`, `Router`, `Overlay`, and `FpDiSession` suites in `verification/test/tla_port_small_models_test.dart`
+  - Preconditions: finite state bounds declared in each scenario builder
   - Main flow: Every positive `Conforming` and `Progress` scenario **MUST** pass with zero invariant or temporal violations. Every negative `Neg*` scenario **MUST** fail with its exact named invariant or single-property temporal violation and a complete counterexample trace.
-  - Alternative flows: If a negative control passes unexpectedly or triggers a different violation than expected, `check.dart` **MUST** fail the run.
+  - Alternative flows: If a negative control passes unexpectedly or triggers a different violation than expected, `assertAllMatched()` **MUST** fail the run.
   - Postcondition: Safety invariants and liveness obligations are verified within stated finite bounds and proven sensitive to real faults.
 
 ## Verification
@@ -116,10 +115,10 @@ correctness of unrestricted Dart callbacks.
 - <a id="v-t-vr-form-003"></a>**V-T-VR-FORM-003** `[test]` Given retained counterexample scenarios, when corresponding Dart regressions execute, then their observable assertions match the mapped lifecycle criteria. Covers: R-US-VR-FORM-001, R-UC-VR-FORM-002.
 - <a id="v-t-vr-form-004"></a>**V-T-VR-FORM-004** `[test]` Given a verification report, when the evidence harness checks it, then required metadata is present and absent/partial runs cannot be classified as passed. Covers: R-UC-VR-FORM-003.
 - <a id="v-t-vr-fm-001"></a>**V-T-VR-FM-001** `[test]` Given `verification/evidence.dart` and its fixture suite, when `dart run agents/scripts/test_core.dart verification/test` executes, then complete, missing-field, tool-error, cut-trace, and unexpected-negative evidence fixtures classify accurately. Covers: R-US-VR-FM-001, R-UC-VR-FM-001.
-- <a id="v-t-vr-fm-002"></a>**V-T-VR-FM-002** `[test]` Given `Obligation.tla` conforming, progress, and negative configurations, when `dart run verification/check.dart --scenario ...` runs with pinned TLC 1.7.4, then conforming and progress scenarios pass and every negative control triggers its exact expected violation with a complete trace. Covers: R-US-VR-FM-001, R-UC-VR-FM-001, R-UC-VR-FM-002.
-- <a id="v-t-vr-fm-003"></a>**V-T-VR-FM-003** `[test]` Given `AdapterLifecycle.tla` conforming, progress, and negative configurations, when `dart run verification/check.dart --scenario ...` runs with pinned TLC 1.7.4, then conforming and progress scenarios pass and every negative control triggers its exact expected violation. Covers: R-US-VR-FM-001, R-UC-VR-FM-001, R-UC-VR-FM-003.
-- <a id="v-t-vr-fm-004"></a>**V-T-VR-FM-004** `[test]` Given shared finite safety, stuttering, `WF`, and `SF` scenarios, when both TLC and `temporal_prop`'s `ModelChecker` run via the differential test, then every scenario yields identical pass/violation verdicts. Covers: R-US-VR-FM-002, R-UC-VR-FM-004.
-- <a id="v-t-vr-dfm-001"></a>**V-T-VR-DFM-001** `[test]` Given `StateMachine.tla` and its scenarios (`StateMachineConforming`, `StateMachineProgress`, `StateMachineNegStaleEmit`, `StateMachineNegDropHangsCompleter`), when checked by pinned TLC 1.7.4, then positive scenarios pass and negative fault switches trigger their exact expected invariant and temporal violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
-- <a id="v-t-vr-dfm-002"></a>**V-T-VR-DFM-002** `[test]` Given `Router.tla` and its scenarios (`RouterConforming`, `RouterProgress`, `RouterNegEmptyPop`, `RouterNegDetachedMutates`), when checked by pinned TLC 1.7.4, then stack non-emptiness, detached-proxy isolation, and FIFO queue settlement pass and fault switches trigger their exact expected violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
-- <a id="v-t-vr-dfm-003"></a>**V-T-VR-DFM-003** `[test]` Given `Overlay.tla` and its scenarios (`OverlayConforming`, `OverlayProgress`, `OverlayNegPersistentConsumesBack`, `OverlayNegDeadTargetStalls`), when checked by pinned TLC 1.7.4, then single-active scheduling, back-button precedence, and dead-target drain liveness pass and fault switches trigger their exact expected violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
-- <a id="v-t-vr-dfm-004"></a>**V-T-VR-DFM-004** `[test]` Given `FpDiSession.tla` and its scenarios (`FpDiSessionConforming`, `FpDiSessionProgress`, `FpDiSessionNegDisposeBeforeSwitch`, `FpDiSessionNegNoDetach`), when checked by pinned TLC 1.7.4, then teardown ordering invariants pass and fault switches trigger `WidgetNeverReadsDisposingScope` and `NoRouterMutationAfterSessionClose`. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
+- <a id="v-t-vr-fm-002"></a>**V-T-VR-FM-002** `[test]` Given `Obligation` conforming, progress, and negative scenarios in `verification/test/tla_port_small_models_test.dart`, when `ModelChecker.verifySuiteParallel` runs, then conforming and progress scenarios pass and every negative control triggers its exact expected violation with a complete trace. Covers: R-US-VR-FM-001, R-UC-VR-FM-002.
+- <a id="v-t-vr-fm-003"></a>**V-T-VR-FM-003** `[test]` Given `AdapterLifecycle` conforming, progress, and negative scenarios in `verification/test/tla_port_small_models_test.dart`, when `ModelChecker.verifySuiteParallel` runs, then conforming and progress scenarios pass and every negative control triggers its exact expected violation. Covers: R-US-VR-FM-001, R-UC-VR-FM-003.
+- <a id="v-t-vr-fm-004"></a>**V-T-VR-FM-004** `[test]` Given shared finite safety, stuttering, `WF`, and `SF` scenarios, when both TLC (`verification/check.dart` over `verification/tla/differential/Differential.tla`) and `temporal_prop`'s `ModelChecker` run via the differential test, then every scenario yields identical pass/violation verdicts. Covers: R-US-VR-FM-002, R-UC-VR-FM-001, R-UC-VR-FM-004.
+- <a id="v-t-vr-dfm-001"></a>**V-T-VR-DFM-001** `[test]` Given `StateMachine` scenarios (`StateMachineConforming`, `StateMachineProgress`, `StateMachineNegStaleEmit`, `StateMachineNegDropHangsCompleter`) in `verification/test/tla_port_small_models_test.dart`, when checked by `ModelChecker`, then positive scenarios pass and negative fault switches trigger their exact expected invariant and temporal violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
+- <a id="v-t-vr-dfm-002"></a>**V-T-VR-DFM-002** `[test]` Given `Router` scenarios (`RouterConforming`, `RouterProgress`, `RouterNegEmptyPop`, `RouterNegDetachedMutates`) in `verification/test/tla_port_small_models_test.dart`, when checked by `ModelChecker`, then stack non-emptiness, detached-proxy isolation, and FIFO queue settlement pass and fault switches trigger their exact expected violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
+- <a id="v-t-vr-dfm-003"></a>**V-T-VR-DFM-003** `[test]` Given `Overlay` scenarios (`OverlayConforming`, `OverlayProgress`, `OverlayNegPersistentConsumesBack`, `OverlayNegDeadTargetStalls`) in `verification/test/tla_port_small_models_test.dart`, when checked by `ModelChecker`, then single-active scheduling, back-button precedence, and dead-target drain liveness pass and fault switches trigger their exact expected violations. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.
+- <a id="v-t-vr-dfm-004"></a>**V-T-VR-DFM-004** `[test]` Given `FpDiSession` scenarios (`FpDiSessionConforming`, `FpDiSessionProgress`, `FpDiSessionNegDisposeBeforeSwitch`, `FpDiSessionNegNoDetach`) in `verification/test/tla_port_small_models_test.dart`, when checked by `ModelChecker`, then teardown ordering invariants pass and fault switches trigger `WidgetNeverReadsDisposingScope` and `NoRouterMutationAfterSessionClose`. Covers: R-US-VR-DFM-001, R-UC-VR-DFM-001.

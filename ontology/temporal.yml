@@ -505,3 +505,34 @@ nodes:
       - specs/temporal/monitor/spec.md
       - packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
       - packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
+  temporal_benchmark:
+    kind: concept
+    term: Temporal benchmark
+    identifiers: [benchmark, benchmarks, body, case, cases, custom, elapsed, mean, median, metrics, ms, op, operations, ops, p, per, quick, results, runner, sample, samples, sec, stats, table, unit, us, warmup]
+    definition: >-
+      Pure-Dart sequential benchmark runner and artifact bundle model (`BenchmarkRunner`, `BenchmarkCase`,
+      `BenchmarkCaseResult`, `BenchmarkSampleStats`, `BenchmarkSuiteReport`, `BenchmarkSuiteFailure`) emitting
+      `benchmarks.csv`, `report.json`, and `report.md` alongside `TemporalArtifactBundle`.
+    domain: temporal
+    bindings:
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        symbol: BenchmarkRunner
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        symbol: BenchmarkCase
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        symbol: BenchmarkCaseResult
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        symbol: BenchmarkSampleStats
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        symbol: BenchmarkSuiteReport
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+        symbol: BenchmarkSuiteFailure
+    evidence:
+      - packages/temporal_prop/lib/src/benchmark/temporal_benchmark.dart
+      - packages/temporal_prop/lib/src/pbt/artifact_bundle.dart

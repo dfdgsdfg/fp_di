@@ -11,31 +11,10 @@ tags: [verification, formal, lifecycle]
 
 ## Overview
 
-TLA+ with TLC is the workspace-wide primary model-checking approach across
-domain runtimes (`fp_di`, `fp_signal` / `fp_listenable`, and `temporal_prop`).
+Pure-Dart explicit-state model checking in `temporal_prop` (`ModelChecker` / `ModelScenario`) is the workspace-wide primary model-checking approach across domain runtimes (`fp_di`, `fp_signal` / `fp_listenable`, `dangular`, and `temporal_prop`).
+TLA+ with pinned TLC (`verification/check.dart` over `verification/tla/differential/Differential.tla`) stays active solely as the Layer 1 external differential smoke oracle for `temporal_prop`.
 Lean remains optional for algebraic laws with explicit witnesses.
-This workspace meta specification designs the TLA+ verification system, pinned
-TLC runner (`verification/check.dart`), and evidence rules
-(`verification/evidence.dart`). For the DI lifecycle, eight focused models, one
-integration model, and their runner are executable: `Lazy.tla` (memoized resources), `Teardown.tla`
-(concurrent release of a disposed scope), `Disposal.tla`
-(callers of `dispose`), `Reentrancy.tla` (mutation identity in callback
-zones), `Reporting.tla` (delivery of failures), `Reconcile.tla`
-(reconciliation and withdrawal), `Initialize.tla` (one `initialize` call), and
-`Cancellation.tla` (the planned cancellation design), and `Integration.tla`
-(histories that cross the cancellation, disposal, and reporting models). For the
-signal scheduler, `Listenable.tla` checks push-pull rank ordering, automatic
-attach/detach, mid-flush pulls, and batch flush integrity. Each
-focused model owns a part of
-the lifecycle instead of one whole-runtime model, so each stays small enough
-to explore exhaustively. `verification/evidence.dart` holds the pure evidence
-rules of the runner, and its tests check them. Lean proofs remain absent. The topic
-has no open gap; the model boundaries below state what each model leaves to
-tests. DI runtime semantics remain owned
-by [lifecycle](../../di/lifecycle/spec.md), DI package placement by
-[DI architecture](../../di/architecture/spec.md), signal architecture by
-[signal architecture](../../signal/architecture/spec.md), and concrete test methods
-by [automated tests](../test/spec.md).
+This workspace meta specification designs the formal verification system, pure-Dart `ModelScenario` suites under `verification/test/`, pinned TLC differential runner (`verification/check.dart`), and evidence rules (`verification/evidence.dart`). For the DI lifecycle, eight focused models, one integration model, and their suites are executable: `Lazy` (memoized resources), `Teardown` (concurrent release of a disposed scope), `Disposal` (callers of `dispose`), `Reentrancy` (mutation identity in callback zones), `Reporting` (delivery of failures), `Reconcile` (reconciliation and withdrawal), `Initialize` (one `initialize` call), `Cancellation` (the planned cancellation design), and `Integration` (histories that cross the cancellation, disposal, and reporting models). For the signal scheduler, the `Listenable` model checks push-pull rank ordering, automatic attach/detach, mid-flush pulls, and batch flush integrity. Each focused model owns a part of the lifecycle instead of one whole-runtime model, so each stays small enough to explore exhaustively. `verification/evidence.dart` holds the pure evidence rules of the TLC differential runner, and its tests check them. Lean proofs remain absent. The topic has no open gap; the model boundaries below state what each model leaves to tests. DI runtime semantics remain owned by [lifecycle](../../di/lifecycle/spec.md), DI package placement by [DI architecture](../../di/architecture/spec.md), signal architecture by [signal architecture](../../signal/architecture/spec.md), and concrete test methods by [automated tests](../test/spec.md).
 
 ## Verification Boundary
 
@@ -149,7 +128,7 @@ Names below designate planned model operators; they are not new runtime requirem
 | `DisposalAfterRollback` | A disposal mutation never overlaps the mutation of the activation that it canceled | [R-UC-RT-LC-003](../../di/lifecycle/requirements.md#r-uc-rt-lc-003), [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
 | `NoReactivateBeforeWithdrawal` | A reader that a withdrawal canceled activates again only after the publisher's release and the end of the withdrawal | [R-UC-RT-LC-008](../../di/lifecycle/requirements.md#r-uc-rt-lc-008) |
 | `DependentsFirst`, `ValuesAlive` (Teardown) | A node of a disposed scope starts its release only after every dependent outside its read cycle finished, so its release runs while the values it read are alive | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021), [R-UC-RT-LC-003](../../di/lifecycle/requirements.md#r-uc-rt-lc-003) |
-| `OneStepPerNode`, `EachStepOnce` (Teardown) | The dispose functions of one node without a `zipPar` run one at a time, and a released node finished as many as it registered. The model counts them and has no identity of a dispose function, so it checks neither their order nor that each one runs once; `ReverseAcquisition` of `Initialize.tla` and the Dart tests check the order | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021) |
+| `OneStepPerNode`, `EachStepOnce` (Teardown) | The dispose functions of one node without a `zipPar` run one at a time, and a released node finished as many as it registered. The model counts them and has no identity of a dispose function, so it checks neither their order nor that each one runs once; `ReverseAcquisition` of `Initialize` and the Dart tests check the order | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021) |
 | `ReportOrder`, `CycleSchedule` (Teardown) | The dispose failures list the started calls in descending id, each with the nodes it released in release order, whatever order concurrent releases finished in; the Cycle graph releases 3, 2, 1, 4 and reports the dispose failures of 1 and 4 as 1, 4 | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021) |
 | `TeardownCompletes` (Teardown) | Every node releases under fairness, also with a read cycle | [R-UC-RT-LC-021](../../di/lifecycle/requirements.md#r-uc-rt-lc-021) |
 | `LeaseAccounted` (Lazy), `ReleaseCompletes` | A finished release attempted every acquired lease exactly once; a started release finishes under fairness | [R-UC-RT-LC-002](../../di/lifecycle/requirements.md#r-uc-rt-lc-002), [R-UC-RT-LC-007](../../di/lifecycle/requirements.md#r-uc-rt-lc-007) |
@@ -184,60 +163,60 @@ report the limit and rerun with a sufficient larger bound.
 
 | Scenarios | Model | Required exercised history |
 |---|---|---|
-| `Reconcile{G002,Shadow,Chain,Feedback,Collection}` | `reconcile/Reconcile.tla` | Scope initialization in either order, missing required and optional keys, a nearer child publisher and its fallback, member and recursive scope disposal, dependents-first withdrawal, a release failure that blocks reactivation, an automatic activation failure, and optional feedback that stops at the pass bound and fails the `initialize` of its members; a collection read whose membership shrinks: the disposal of a contributor, a dormant contributor that stays a member, the strict reader that deactivates before the contributor and activates again with fewer members, an optional reader, a reader that also contributes, and a root reader that does not see a child contribution |
-| `Init{Conforming,ConformingWake,ConformingRebuild}` and their `Retry` and `Wide` variants, `InitConformingRebuildLate`, `InitConformingClosed` | `initialize/Initialize.tla` | Either independent member commits first, a forward reference, a failed member with a sibling in flight, settlement before rollback, reverse declaration rollback with dependents first, the closing reconcile waking a descendant node, and a retry after failure; a stale descendant node rebuilt in the closing reconcile, rolled back by a failing member, and restored against the ancestor; escaped acquire and publish requests after commit, failure, rollback, and rebuild |
-| `Integration{Own,Withdraw}{Initialize,Reconcile}`, `IntegrationWitness*` | `integration/Integration.tla` | A disposal request with two callers during an uncooperative activation whose late lease release fails; the same during a withdrawal whose publisher release also fails, with the reader reactivating after the withdrawal; each through `initialize` and through an automatic activation |
-| `Reporting{Members,Lazy}` and their `Progress` variants | `reporting/Reporting.tla` | Three independent members that may each fail and whose releases may each fail; a `Lazy` creation that may fail while its owner's release begins at any time. Each recipient's record must equal the expected one for the fixed outcome (`RecipientsExact`), and every result is eventually delivered (`ReportingCompletes`) |
-| `ReentrancyConforming`, `ReentrancyWitnessDuring` | `reentrancy/Reentrancy.tla` | Three mutations; a callback that fires in its own mutation, after it while the queue is idle, and during a later mutation; a mutation that awaits the request of its own callback |
-| `Teardown{Diamond,Cycle,LowReadsHigh}`, `TeardownProgress{Diamond,Cycle}`, `TeardownWitness{Overlap,CycleDisposeFailures}` | `teardown/Teardown.tla` | Committed read graphs of a disposed scope: a diamond with an independent node (28,633 distinct states, depth 31), an optional-read cycle that reads a publisher (178, depth 28), and a reader created before its publisher (1,161, depth 19); two dispose functions per node, each a begin and an end step, and up to two failures. The fallback walks dependents depth first from the node created last, as `deactivate` does, and collects their dispose failures under that call. The witnesses reach two overlapping releases and a Cycle run with the dispose failures of 1 and 4 |
-| `Disposal{Conforming,Progress,HeldIgnoreProgress}` | `disposal/Disposal.tla` | Two host callers of one disposal, repeated calls, a dispose function that calls `dispose()` on its own target and on another target; two open holds of the target and one of its child, a call that ignores the holds, a waiting disposal of the child, and a call of the child that joins the disposal of the target. `Progress` assumes that each hold closes; `HeldIgnoreProgress` assumes only that a call ignores the holds |
-| `CancelHeld{Conforming,Progress}` | `cancellation/Cancellation.tla` | A disposal request of a held target during its setup, a setup of another owner that enqueues and runs during the wait, and the close of the hold; `NoSetupAfterCancel`, `NoCommitAfterCancel`, `CancelPrompt`, and `CleanupBeforeNextSetup` for the setups that enter the queue after the disposal |
-| `LazyRequest{Conforming,Progress}` | `lifecycle/Lazy.tla` | A force before and after the request of the owner disposal, an acquisition in flight at the request, and the release after it |
-| `ReconcileHeld{Conforming,Progress}` | `reconcile/Reconcile.tla` | A held disposal request of a child scope, the withdrawal and the return of a publisher of its parent during the wait, and the scope disposal after the close |
-| `CancelConforming*` | `cancellation/Cancellation.tla` | A disposal request during setup, cooperative and uncooperative acquisitions, caught and propagated composite failures, withdrawal reaching in-flight dependents transitively, and the next queued setup |
+| `Reconcile{G002,Shadow,Chain,Feedback,Collection}` | `Reconcile` (`fp_di_large_models_pilot_test.dart`) | Scope initialization in either order, missing required and optional keys, a nearer child publisher and its fallback, member and recursive scope disposal, dependents-first withdrawal, a release failure that blocks reactivation, an automatic activation failure, and optional feedback that stops at the pass bound and fails the `initialize` of its members; a collection read whose membership shrinks: the disposal of a contributor, a dormant contributor that stays a member, the strict reader that deactivates before the contributor and activates again with fewer members, an optional reader, a reader that also contributes, and a root reader that does not see a child contribution |
+| `Init{Conforming,ConformingWake,ConformingRebuild}` and their `Retry` and `Wide` variants, `InitConformingRebuildLate`, `InitConformingClosed` | `Initialize` (`tla_port_initialize_test.dart`) | Either independent member commits first, a forward reference, a failed member with a sibling in flight, settlement before rollback, reverse declaration rollback with dependents first, the closing reconcile waking a descendant node, and a retry after failure; a stale descendant node rebuilt in the closing reconcile, rolled back by a failing member, and restored against the ancestor; escaped acquire and publish requests after commit, failure, rollback, and rebuild |
+| `Integration{Own,Withdraw}{Initialize,Reconcile}`, `IntegrationWitness*` | `Integration` (`fp_di_large_models_pilot_test.dart`) | A disposal request with two callers during an uncooperative activation whose late lease release fails; the same during a withdrawal whose publisher release also fails, with the reader reactivating after the withdrawal; each through `initialize` and through an automatic activation |
+| `Reporting{Members,Lazy}` and their `Progress` variants | `Reporting` (`tla_port_di_core_models_test.dart`) | Three independent members that may each fail and whose releases may each fail; a `Lazy` creation that may fail while its owner's release begins at any time. Each recipient's record must equal the expected one for the fixed outcome (`RecipientsExact`), and every result is eventually delivered (`ReportingCompletes`) |
+| `ReentrancyConforming`, `ReentrancyWitnessDuring` | `Reentrancy` (`fp_di_temporal_pilot_test.dart`) | Three mutations; a callback that fires in its own mutation, after it while the queue is idle, and during a later mutation; a mutation that awaits the request of its own callback |
+| `Teardown{Diamond,Cycle,LowReadsHigh}`, `TeardownProgress{Diamond,Cycle}`, `TeardownWitness{Overlap,CycleDisposeFailures}` | `Teardown` (`fp_di_temporal_pilot_test.dart`) | Committed read graphs of a disposed scope: a diamond with an independent node (28,633 distinct states, depth 31), an optional-read cycle that reads a publisher (178, depth 28), and a reader created before its publisher (1,161, depth 19); two dispose functions per node, each a begin and an end step, and up to two failures. The fallback walks dependents depth first from the node created last, as `deactivate` does, and collects their dispose failures under that call. The witnesses reach two overlapping releases and a Cycle run with the dispose failures of 1 and 4 |
+| `Disposal{Conforming,Progress,HeldIgnoreProgress}` | `Disposal` (`tla_port_di_core_models_test.dart`) | Two host callers of one disposal, repeated calls, a dispose function that calls `dispose()` on its own target and on another target; two open holds of the target and one of its child, a call that ignores the holds, a waiting disposal of the child, and a call of the child that joins the disposal of the target. `Progress` assumes that each hold closes; `HeldIgnoreProgress` assumes only that a call ignores the holds |
+| `CancelHeld{Conforming,Progress}` | `Cancellation` (`tla_port_cancellation_test.dart`) | A disposal request of a held target during its setup, a setup of another owner that enqueues and runs during the wait, and the close of the hold; `NoSetupAfterCancel`, `NoCommitAfterCancel`, `CancelPrompt`, and `CleanupBeforeNextSetup` for the setups that enter the queue after the disposal |
+| `LazyRequest{Conforming,Progress}` | `Lazy` (`tla_port_di_core_models_test.dart`) | A force before and after the request of the owner disposal, an acquisition in flight at the request, and the release after it |
+| `ReconcileHeld{Conforming,Progress}` | `Reconcile` (`fp_di_large_models_pilot_test.dart`) | A held disposal request of a child scope, the withdrawal and the return of a publisher of its parent during the wait, and the scope disposal after the close |
+| `CancelConforming*` | `Cancellation` (`tla_port_cancellation_test.dart`) | A disposal request during setup, cooperative and uncooperative acquisitions, caught and propagated composite failures, withdrawal reaching in-flight dependents transitively, and the next queued setup |
 | `LazyProgress`, `ReconcileProgress`, `ReconcileFeedbackProgress`, `ReconcileCollectionProgress`, `InitProgress*`, `CancelProgress*`, `Integration*Progress`, `TeardownProgress*` | each model | Finite host input, then draining under the fairness assumptions of each `FairSpec`; each lists exactly one property |
 | `*Neg*` | each model | One deliberate defect per property, in the table below |
-| `CancelWitness*`, `IntegrationWitness*`, `TeardownWitness*` | `cancellation/Cancellation.tla`, `integration/Integration.tla`, `teardown/Teardown.tla` | Reachability witnesses: each invariant states that a behavior never happens, and the expected violation shows that a conforming configuration reaches it |
+| `CancelWitness*`, `IntegrationWitness*`, `TeardownWitness*` | `Cancellation`, `Integration`, `Teardown` | Reachability witnesses: each invariant states that a behavior never happens, and the expected violation shows that a conforming configuration reaches it |
 
-**Model boundaries.** `Disposal.tla` takes the reentrancy decision as given
-(a host call or a call inside the running mutation); `Reentrancy.tla`
+**Model boundaries.** `Disposal` takes the reentrancy decision as given
+(a host call or a call inside the running mutation); `Reentrancy`
 checks that decision from the mutation identity that a callback keeps.
 It models the holds as counts that close in any order and the disposal of the
 child as one step. A hold that closes inside a mutation, the zone that queues
 the waiting disposal, and the closing of `Lazy` holders at the request are
-outside it; [V-T-RT-LC-041](../../di/lifecycle/requirements.md#v-t-rt-lc-041) covers them. `Cancellation.tla` gives a held request its transaction id when its holds
+outside it; [V-T-RT-LC-041](../../di/lifecycle/requirements.md#v-t-rt-lc-041) covers them. `Cancellation` gives a held request its transaction id when its holds
 close, so the queue order and `CleanupBeforeNextSetup` hold for the setups
 that enter the queue after it, and it reserves the ids of the waiting requests.
-`Reconcile.tla` takes a held request only between transactions and has no
-request of the root while a hold of the child is open; `Cancellation.tla`
-owns a request inside a transaction, and `Disposal.tla` owns the join of an
+`Reconcile` takes a held request only between transactions and has no
+request of the root while a hold of the child is open; `Cancellation`
+owns a request inside a transaction, and `Disposal` owns the join of an
 ancestor.
 Release attempts and their order are checked by
-`Lazy.tla`, `Initialize.tla`, and `Cancellation.tla`, whose releases succeed;
-`Teardown.tla` checks the order of the concurrent releases of a disposed
+`Lazy`, `Initialize`, and `Cancellation`, whose releases succeed;
+`Teardown` checks the order of the concurrent releases of a disposed
 scope and of the dispose failures it reports, with releases as steps that interleave,
 and treats the read graph as fixed. A committed read cycle is not reachable
 through the public API, so its Dart counterpart drives the scheduler of
-`runtime_teardown.dart` directly; what each node read comes from `Reconcile.tla`, which keeps one release
+`runtime_teardown.dart` directly; what each node read comes from `Reconcile`, which keeps one release
 as one atomic step;
-the delivery of release failures is checked by `Reporting.tla`, which tracks
+the delivery of release failures is checked by `Reporting`, which tracks
 dispose failure identities, causes, and the errors that reach each caller.
-`Reconcile.tla` treats the activations inside an
-`initialize` call as successful; `Initialize.tla` owns their failure and
-rollback. `Initialize.tla` rebuilds a stale descendant node in the closing
+`Reconcile` treats the activations inside an
+`initialize` call as successful; `Initialize` owns their failure and
+rollback. `Initialize` rebuilds a stale descendant node in the closing
 reconcile and in the reconcile after a rollback, and combines that rebuild with
 the rollback. It does not rebuild stale members; their feedback belongs to
-`Reconcile.tla`. It also models an escaped activation context as environment
-requests that the runtime must reject (`ClosedActivation`). `Reconcile.tla`
+`Reconcile`. It also models an escaped activation context as environment
+requests that the runtime must reject (`ClosedActivation`). `Reconcile`
 computes collection membership from the current state at every use, so a
 disposal that shrinks a membership changes the reads of its readers; the set
 and map values, their order, and key identity stay with the Dart tests.
-`Integration.tla` composes `Cancellation.tla`, `Disposal.tla`, and
-`Reporting.tla` for two histories: a late release that fails after a disposal
+`Integration` composes `Cancellation`, `Disposal`, and
+`Reporting` for two histories: a late release that fails after a disposal
 request and reaches the caller of the activation, and a withdrawal whose
 publisher release fails and reaches every dispose caller while the reader's
 dispose failure goes to `Scope.errors`. Its releases may fail; it does not model `Lazy`
-or reentrancy. `Cancellation.tla` checks
+or reentrancy. `Cancellation` checks
 the accepted design, which is more general than the runtime: fp_di has no
 combinator that catches a failure inside one activation, so its failure
 regions are the episode root and each `Lazy` creation. Its `NoSignal` defect is
@@ -370,44 +349,26 @@ distinguishes property violations from evaluation/tool failures.
 
 | Path | Status | Responsibility |
 |---|---|---|
-| `verification/tla/lifecycle/Lazy.tla` | present | Memoized-resource holder, owner release, `Fault` switch for negative controls |
-| `verification/tla/lifecycle/*.cfg`, `scenarios.json` | present | Lazy conforming, liveness, and negative configurations with expected outcomes |
-| `verification/tla/reconcile/Reconcile.tla`, `*.cfg`, `scenarios.json` | present | Reconciliation and withdrawal over five topologies, one with collection membership; the `SkipRecheck` defect reproduced G-RT-LC-002 |
-| `verification/tla/initialize/Initialize.tla`, `*.cfg`, `scenarios.json` | present | One `initialize` call: scheduling by keys, failure, settlement, rollback, the closing reconcile with a rebuild of a stale descendant node, escaped activation contexts, and retry |
-| `verification/tla/integration/Integration.tla`, `*.cfg`, `scenarios.json` | present | Cross-model histories: a canceled activation whose late release fails, several dispose callers, a withdrawal whose publisher release fails, and the recipient of each dispose failure |
-| `verification/tla/reporting/Reporting.tla`, `*.cfg`, `scenarios.json` | present | Delivery of failures: each failed release as a dispose failure with an identity, each failure with its cause, and the errors that reach the `initialize`, `force`, and `dispose` callers |
-| `verification/tla/reentrancy/Reentrancy.tla`, `*.cfg`, `scenarios.json` | present | Several mutations, callbacks that keep the identity of the mutation they were registered in, and the reentrancy decision of `_Runtime.inTransaction` |
-| `verification/tla/teardown/Teardown.tla`, `*.cfg`, `scenarios.json` | present | Concurrent teardown of a disposed scope along the reverse of its committed reads: readiness, the cycle fallback, LIFO dispose functions per node, and the order of the reported dispose failures |
-| `verification/tla/disposal/Disposal.tla`, `*.cfg`, `scenarios.json` | present | Host callers of `dispose()` and callers of `dispose()` inside a mutation: the disposed mark, the completion of the shared future, and each caller's result, including a failed cleanup; an early completion; a reentrant call that shares or marks before its check |
-| `verification/tla/cancellation/Cancellation.tla`, `*.cfg`, `scenarios.json` | present | Disposal request, episode token, cooperative and uncooperative acquisitions, tree of tokens with failure regions, `awaitingWithdrawal`, withdrawal propagation to in-flight dependents, checkpoints between steps, rollback without commit, and the next queued setup |
-| `verification/tla/listenable/Listenable.tla`, `*.cfg`, `scenarios.json` | present | Signal/listenable two-phase push-pull scheduler, rank ordering, `0->1` / `1->0` attach-detach, mid-flush pulls, next-wave promotion, and batch abort cleanup |
-| `verification/tla/obligation/Obligation.tla`, `*.cfg`, `scenarios.json` | present | `temporal_prop` `TemporalMonitor` liveness obligation, `withinSteps`, `Timer`, `allowDispose`, and `checkQuiescence` model with `Fault` switches |
-| `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`, `*.cfg`, `scenarios.json` | present | `temporal_prop_flutter` `TemporalWidgetObserver` and `TemporalAsyncZone` mount, `build`/`postFrame`, `didUpdateWidget`, timer settle/cancel, and `detach` model with `Fault` switches |
-| `verification/tla/differential/Differential.tla`, `*.cfg`, `scenarios.json` | present | Shared safety, stuttering, `WF`, and `SF` reference scenarios paired with `verification/test/tlc_differential_test.dart` |
-| `verification/tla/state_machine/StateMachine.tla`, `*.cfg`, `scenarios.json` | present | `dangular_state_machine` commands (`restartable`, `sequential`, `droppable`), `parentCancelToken`, `dispose()`, stale-emit guards, and `CompletableEvent` settlement |
-| `verification/tla/router/Router.tla`, `*.cfg`, `scenarios.json` | present | `dangular_router` FIFO queue, `StackNeverEmpty`, top-duplicate suppression, `SessionRouterProxy.detach()`, and queued event settlement |
-| `verification/tla/overlay/Overlay.tla`, `*.cfg`, `scenarios.json` | present | `dangular_overlay` `OverlayScheduler` priority promotion, dead page target skipping, `route.future` completion, and `RouterOverlayMediator.handleSystemBack()` precedence |
-| `verification/tla/fp_di_session/FpDiSession.tla`, `*.cfg`, `scenarios.json` | present | `dangular_fp_di_flutter` `FpDiSessionRouterController` ordering across `SessionRouterProxy`, `scopeListenable`, widget reads, and `sessionScope.dispose()` |
+| `verification/test/tla_port_di_core_models_test.dart` | present | Pure-Dart `ModelScenario` suites for `Lazy` (14), `Disposal` (10), and `Reporting` (10) conforming, progress, and negative controls |
+| `verification/test/tla_port_initialize_test.dart` | present | Pure-Dart `ModelScenario` suite (32) for one `initialize` call: scheduling by keys, failure, settlement, rollback, the closing reconcile rebuild, escaped activation contexts, and retry |
+| `verification/test/tla_port_cancellation_test.dart` | present | Pure-Dart `ModelScenario` suite (35) for disposal request, episode token tree, cooperative/uncooperative acquisitions, `awaitingWithdrawal`, checkpoints, rollback, and queued setups |
+| `verification/test/fp_di_large_models_pilot_test.dart` | present | Pure-Dart `ModelScenario` suites for `Integration` (16) and `Reconcile` (21), including collection membership and the `SkipRecheck` defect for G-RT-LC-002 |
+| `verification/test/fp_di_temporal_pilot_test.dart` | present | Pure-Dart `ModelScenario` suites for `Reentrancy` (5) and `Teardown` (12), plus algebraic `Gen` laws and live `Scope` + `DisposeHold` PBT |
+| `verification/test/tla_port_listenable_test.dart` | present | Pure-Dart `ModelScenario` suite (12) for `Listenable`: two-phase push-pull scheduler, rank ordering, `0->1` / `1->0` attach-detach, mid-flush pulls, next-wave promotion, and abort cleanup |
+| `verification/test/tla_port_small_models_test.dart` | present | Pure-Dart `ModelScenario` suites (32) for `Obligation` (5), `AdapterLifecycle` (5), `Differential` (6), `StateMachine` (4), `Router` (4), `Overlay` (4), and `FpDiSession` (4) |
+| `verification/tla/differential/Differential.tla`, `*.cfg`, `scenarios.json` | present | Shared safety, stuttering, `WF`, and `SF` TLC smoke reference scenarios paired with `verification/test/tlc_differential_test.dart` |
 | `verification/toolchain.lock.json` | present | TLC 1.7.4 source URL and SHA-256, minimum Java; no floating latest download |
-| `verification/check.dart` | present | Verifies the pinned jar, runs named scenarios, classifies pass/violation/incomplete, writes evidence; nonzero on incomplete or unexpected outcome |
+| `verification/check.dart` | present | Verifies the pinned jar, runs the differential TLC smoke scenarios, classifies pass/violation/incomplete, and writes evidence; nonzero on incomplete or unexpected outcome |
 | `verification/evidence.dart` | present | Pure evidence rules: log classification, configuration sections, scenario status, and report completeness, which `check.dart` applies to its own report before it writes it |
 | `verification/test/evidence_test.dart` | present | Complete, missing-field, interrupted, inconsistent, and unexpected-negative report fixtures; run with `dart run agents/scripts/test_core.dart verification/test` |
-| `output/verification/<run>/` | generated | Logs, model/config/source hashes, bounds, enabled properties, state counts, status |
+| `verification/test/tlc_differential_test.dart` | present | Layer 1 differential smoke test comparing `ModelChecker` against `verification/tla/differential/Differential.tla` and live TLC |
+| `output/verification/<run>/` | generated | Differential TLC logs, model/config/source hashes, bounds, enabled properties, state counts, status |
 
-The `source` list of each `scenarios.json` MUST name every file that
-implements an action of its model, so the source hashes in a report change
-whenever that code changes. A model header MUST name the code it maps to and
-MUST say whether it checks the current code or a design.
+The `source` list of `verification/tla/differential/scenarios.json` MUST name every file that implements or drives the differential oracle, so the source hashes in a report change whenever that code changes. Each pure-Dart model suite header MUST name the model it implements.
 
-The entry command is `dart run verification/check.dart` (`--fetch` downloads the
-pinned jar; `--scenario NAME` selects). It exits 2 when a requested scenario does not exist, or when the toolchain is missing
-or its checksum differs, and 1 when any scenario is incomplete or unexpected.
-TLC does not name a violated temporal property, so a temporal expectation is
-attributed only when the configuration checks exactly one property. CI MAY call the same runner; it MUST NOT
-replace a full run with syntax-only validation while retaining a passed status.
-Retained evidence MUST include model/config checksums, Dart revision or source
-hashes, tool versions, assumptions, scenario bounds, enabled properties, completion
-and exploration statistics, expected negative outcomes, and trace-to-test mapping.
+The differential smoke entry command is `dart run verification/check.dart` (`--fetch` downloads the pinned jar; `--scenario NAME` selects). It exits 2 when a requested scenario does not exist, or when the toolchain is missing or its checksum differs, and 1 when any scenario is incomplete or unexpected.
+TLC does not name a violated temporal property, so a temporal expectation is attributed only when the configuration checks exactly one property. CI MAY call the same runner; it MUST NOT replace a full run with syntax-only validation while retaining a passed status.
+Retained evidence MUST include model/config checksums, Dart revision or source hashes, tool versions, assumptions, scenario bounds, enabled properties, completion and exploration statistics, expected negative outcomes, and trace-to-test mapping.
 Generated reports belong in output artifacts, not chronological entries in the spec.
 
 ## Lean Boundary
@@ -441,20 +402,20 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 ### <a id="v-t-vr-form-001"></a>V-T-VR-FORM-001 — `[test]` Conforming model checks
 
-- **Layer:** Model
-- **Target:** the nine models via the runner
-- **Files:** `verification/tla/*/*.tla`
-- **Fixtures:** Conforming safety configs plus separate Progress configs, with the bounds in each cfg.
+- **Layer:** Model (`temporal_prop`)
+- **Target:** the nine DI lifecycle models via `ModelChecker.verifySuiteParallel`
+- **Files:** `verification/test/tla_port_di_core_models_test.dart`, `verification/test/tla_port_initialize_test.dart`, `verification/test/tla_port_cancellation_test.dart`, `verification/test/fp_di_large_models_pilot_test.dart`, `verification/test/fp_di_temporal_pilot_test.dart`
+- **Fixtures:** Conforming safety configs plus separate Progress configs, with the bounds in each scenario builder.
 - **Pass:** Completed checks with all named properties passing and disclosed bounds: Lazy 5, Reconcile 10, Initialize 15, Cancellation 14, Disposal 3, Teardown 5, Reentrancy 1, Reporting 4, and Integration 6 conforming or progress scenarios.
 - **Evidence:** present
 
 ### <a id="v-t-vr-form-002"></a>V-T-VR-FORM-002 — `[test]` Negative controls
 
-- **Layer:** Model harness
-- **Target:** negative configs
-- **Files:** `verification/tla/*/*.cfg`, `verification/tla/*/scenarios.json`
+- **Layer:** Model harness (`temporal_prop`)
+- **Target:** negative scenario controls
+- **Files:** `verification/test/tla_port_di_core_models_test.dart`, `verification/test/tla_port_initialize_test.dart`, `verification/test/tla_port_cancellation_test.dart`, `verification/test/fp_di_large_models_pilot_test.dart`, `verification/test/fp_di_temporal_pilot_test.dart`
 - **Fixtures:** Each fault scenario above, with paired positive configs.
-- **Pass:** Each fault scenario above produces its expected property violation, paired positive passes, tool errors fail: Lazy 9, Reconcile 11, Initialize 17, Cancellation 12, Disposal 7, Teardown 5, Reentrancy 3, Reporting 6, and Integration 7 negative configurations, plus 9 Cancellation, 2 Teardown, 1 Reentrancy, and 3 Integration reachability witnesses; 155 scenarios in all.
+- **Pass:** Each fault scenario above produces its expected property violation, paired positive passes, and unexpected outcomes fail: Lazy 9, Reconcile 11, Initialize 17, Cancellation 12, Disposal 7, Teardown 5, Reentrancy 3, Reporting 6, and Integration 7 negative configurations, plus 9 Cancellation, 2 Teardown, 1 Reentrancy, and 3 Integration reachability witnesses; 155 scenarios in all.
 - **Evidence:** present
 
 ### <a id="v-t-vr-form-003"></a>V-T-VR-FORM-003 — `[test]` Counterexample regressions
@@ -463,7 +424,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 - **Target:** retained counterexample cases
 - **Files:** `packages/fp_di/test/regression_test.dart`, `packages/fp_di/test/cancellation_test.dart`
 - **Fixtures:** Translate retained cases using controlled completions and release counters.
-- **Pass:** Exact domain assertions from [V-T-RT-LC-002](../../di/lifecycle/requirements.md#v-t-rt-lc-002), [V-T-RT-LC-003](../../di/lifecycle/requirements.md#v-t-rt-lc-003), [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004), and [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008). `regression_test.dart` bridges the `SkipRecheck` counterexample of `Reconcile.tla`; `cancellation_test.dart` bridges the owner-disposal (`NoSignal`, `CommitAfterCancel`, `SetupAfterCancel`, `SkipCheckpoint`, `OverlapSetup`, `AbandonUncoop`), withdrawal (`OnlyOwnEpisode`, `KeepEligible`), and failure-region (`RootRollbackFirst`, `CaughtLeaksParent`) counterexamples of `Cancellation.tla`.
+- **Pass:** Exact domain assertions from [V-T-RT-LC-002](../../di/lifecycle/requirements.md#v-t-rt-lc-002), [V-T-RT-LC-003](../../di/lifecycle/requirements.md#v-t-rt-lc-003), [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004), and [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008). `regression_test.dart` bridges the `SkipRecheck` counterexample of `Reconcile`; `cancellation_test.dart` bridges the owner-disposal (`NoSignal`, `CommitAfterCancel`, `SetupAfterCancel`, `SkipCheckpoint`, `OverlapSetup`, `AbandonUncoop`), withdrawal (`OnlyOwnEpisode`, `KeepEligible`), and failure-region (`RootRollbackFirst`, `CaughtLeaksParent`) counterexamples of `Cancellation`.
 - **Evidence:** present
 
 ### <a id="v-t-vr-form-004"></a>V-T-VR-FORM-004 — `[test]` Evidence harness
@@ -484,22 +445,22 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test` exits 0 with all evidence classification tests passing.
 - **Evidence:** present
 
-### <a id="v-t-vr-fm-002"></a>V-T-VR-FM-002 — `[test]` `Obligation.tla` conforming, progress, and negative controls
+### <a id="v-t-vr-fm-002"></a>V-T-VR-FM-002 — `[test]` `Obligation` conforming, progress, and negative controls
 
-- **Layer:** formal (TLC 1.7.4)
-- **Target:** `verification/tla/obligation/Obligation.tla`
-- **Files:** `verification/tla/obligation/scenarios.json`, `verification/check.dart`, [`packages/temporal_prop/lib/src/runtime/temporal_monitor.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_monitor.dart)
+- **Layer:** formal (`temporal_prop`)
+- **Target:** `Obligation` model suite
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop/lib/src/runtime/temporal_monitor.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_monitor.dart)
 - **Fixtures:** `ObligationConforming`, `ObligationProgress`, and three `ObligationNeg*` configurations
-- **Pass:** `dart run verification/check.dart --scenario ObligationConforming ...` exits 0 with every positive scenario passing and every negative control triggering its named violation.
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` exits 0 with every positive scenario passing and every negative control triggering its named violation.
 - **Evidence:** present
 
-### <a id="v-t-vr-fm-003"></a>V-T-VR-FM-003 — `[test]` `AdapterLifecycle.tla` conforming, progress, and negative controls
+### <a id="v-t-vr-fm-003"></a>V-T-VR-FM-003 — `[test]` `AdapterLifecycle` conforming, progress, and negative controls
 
-- **Layer:** formal (TLC 1.7.4)
-- **Target:** `verification/tla/adapter_lifecycle/AdapterLifecycle.tla`
-- **Files:** `verification/tla/adapter_lifecycle/scenarios.json`, `verification/check.dart`, [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart), [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart)
+- **Layer:** formal (`temporal_prop`)
+- **Target:** `AdapterLifecycle` model suite
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart), [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart)
 - **Fixtures:** `AdapterConforming`, `AdapterProgress`, and three `AdapterNeg*` configurations
-- **Pass:** `dart run verification/check.dart` passes all `Adapter*` scenarios with complete evidence and zero incomplete runs.
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all `Adapter*` scenarios with exact match against expectations.
 - **Evidence:** present
 
 ### <a id="v-t-vr-fm-004"></a>V-T-VR-FM-004 — `[test]` TLC vs. Dart `ModelChecker` differential verification
@@ -507,44 +468,44 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 - **Layer:** integration (Dart VM + TLC 1.7.4)
 - **Target:** `ModelChecker` vs. `verification/tla/differential/Differential.tla`
 - **Files:** `verification/test/tlc_differential_test.dart`, `verification/tla/differential/scenarios.json`
-- **Fixtures:** shared `BoundedCounter`, `RequestLifecycle`, `StrongVsWeakFairness`, and `RetrySelfLoop` models
+- **Fixtures:** shared `BoundedCounter`, `RequestLifecycle`, `StrongVsWeakFairness`, `RetrySelfLoop`, `Deadlock`, `Constraints`, `View`, `Symmetry`, and `Witness` scenarios
 - **Pass:** `dart run verification/check.dart` passes all `Diff*` scenarios and `dart run agents/scripts/test_core.dart verification/test` confirms 100% verdict agreement between TLC and `ModelChecker`.
 - **Evidence:** present
 
-### <a id="v-t-vr-dfm-001"></a>V-T-VR-DFM-001 — `[test]` `StateMachine.tla` conforming, progress, and negative controls
+### <a id="v-t-vr-dfm-001"></a>V-T-VR-DFM-001 — `[test]` `StateMachine` conforming, progress, and negative controls
 
-- **Layer:** formal (TLC 1.7.4)
-- **Target:** `verification/tla/state_machine/StateMachine.tla`
-- **Files:** `verification/tla/state_machine/scenarios.json`, `verification/check.dart`, [`packages/dangular_state_machine/lib/src/machine/command_state_machine.dart`](../../../packages/dangular_state_machine/lib/src/machine/command_state_machine.dart), [`packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart`](../../../packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart)
+- **Layer:** formal (`temporal_prop`)
+- **Target:** `StateMachine` model suite
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_state_machine/lib/src/machine/command_state_machine.dart`](../../../packages/dangular_state_machine/lib/src/machine/command_state_machine.dart), [`packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart`](../../../packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart)
 - **Fixtures:** `StateMachineConforming`, `StateMachineProgress`, `StateMachineNegStaleEmit`, `StateMachineNegDropHangsCompleter`
-- **Pass:** `dart run verification/check.dart` passes all four `StateMachine*` scenarios with complete evidence.
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all four `StateMachine*` scenarios.
 - **Evidence:** present
 
-### <a id="v-t-vr-dfm-002"></a>V-T-VR-DFM-002 — `[test]` `Router.tla` conforming, progress, and negative controls
+### <a id="v-t-vr-dfm-002"></a>V-T-VR-DFM-002 — `[test]` `Router` conforming, progress, and negative controls
 
-- **Layer:** formal (TLC 1.7.4)
-- **Target:** `verification/tla/router/Router.tla`
-- **Files:** `verification/tla/router/scenarios.json`, `verification/check.dart`, [`packages/dangular_router/lib/src/router/router_state_machine.dart`](../../../packages/dangular_router/lib/src/router/router_state_machine.dart), [`packages/dangular_router/lib/src/router/session_router_proxy.dart`](../../../packages/dangular_router/lib/src/router/session_router_proxy.dart)
+- **Layer:** formal (`temporal_prop`)
+- **Target:** `Router` model suite
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_router/lib/src/router/router_state_machine.dart`](../../../packages/dangular_router/lib/src/router/router_state_machine.dart), [`packages/dangular_router/lib/src/router/session_router_proxy.dart`](../../../packages/dangular_router/lib/src/router/session_router_proxy.dart)
 - **Fixtures:** `RouterConforming`, `RouterProgress`, `RouterNegEmptyPop`, `RouterNegDetachedMutates`
-- **Pass:** `dart run verification/check.dart` passes all four `Router*` scenarios with complete evidence.
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all four `Router*` scenarios.
 - **Evidence:** present
 
-### <a id="v-t-vr-dfm-003"></a>V-T-VR-DFM-003 — `[test]` `Overlay.tla` conforming, progress, and negative controls
+### <a id="v-t-vr-dfm-003"></a>V-T-VR-DFM-003 — `[test]` `Overlay` conforming, progress, and negative controls
 
-- **Layer:** formal (TLC 1.7.4)
-- **Target:** `verification/tla/overlay/Overlay.tla`
-- **Files:** `verification/tla/overlay/scenarios.json`, `verification/check.dart`, [`packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart`](../../../packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart), [`packages/dangular_overlay/lib/src/navigator/overlay_navigator_state_machine.dart`](../../../packages/dangular_overlay/lib/src/navigator/overlay_navigator_state_machine.dart), [`packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart`](../../../packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart)
+- **Layer:** formal (`temporal_prop`)
+- **Target:** `Overlay` model suite
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart`](../../../packages/dangular_overlay/lib/src/scheduler/priority_overlay_scheduler.dart), [`packages/dangular_overlay/lib/src/navigator/overlay_navigator_state_machine.dart`](../../../packages/dangular_overlay/lib/src/navigator/overlay_navigator_state_machine.dart), [`packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart`](../../../packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart)
 - **Fixtures:** `OverlayConforming`, `OverlayProgress`, `OverlayNegPersistentConsumesBack`, `OverlayNegDeadTargetStalls`
-- **Pass:** `dart run verification/check.dart` passes all four `Overlay*` scenarios with complete evidence.
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all four `Overlay*` scenarios.
 - **Evidence:** present
 
-### <a id="v-t-vr-dfm-004"></a>V-T-VR-DFM-004 — `[test]` `FpDiSession.tla` conforming, progress, and negative controls
+### <a id="v-t-vr-dfm-004"></a>V-T-VR-DFM-004 — `[test]` `FpDiSession` conforming, progress, and negative controls
 
-- **Layer:** formal (TLC 1.7.4)
-- **Target:** `verification/tla/fp_di_session/FpDiSession.tla`
-- **Files:** `verification/tla/fp_di_session/scenarios.json`, `verification/check.dart`, [`packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart`](../../../packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart)
+- **Layer:** formal (`temporal_prop`)
+- **Target:** `FpDiSession` model suite
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart`](../../../packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart)
 - **Fixtures:** `FpDiSessionConforming`, `FpDiSessionProgress`, `FpDiSessionNegDisposeBeforeSwitch`, `FpDiSessionNegNoDetach`
-- **Pass:** `dart run verification/check.dart` passes all four `FpDiSession*` scenarios with complete evidence.
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all four `FpDiSession*` scenarios.
 - **Evidence:** present
 
 The documentation validator checks this topic's shape and references only. It

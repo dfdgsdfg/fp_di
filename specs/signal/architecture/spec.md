@@ -93,7 +93,7 @@ flowchart LR
 | This topic | Package split, dependency direction, engine inheritance, API conventions, and tooling boundaries (`AR-SG`) |
 | [Signal core](../core/spec.md) | `Signal<T>` semantics, push-pull scheduler, `SignalBatch`, memoization, ref-counting, `SignalShapeGraph`, and cost bounds (`RT-SG`) |
 | [ValueListenable adapter](../listenable/spec.md) | `*ValueListenable` types, `BatchValueNotifier`, `ListenableBatch`, bridges, `ValueShapeGraph`, and `ValueListenableSelector` (`RT-VL`) |
-| [Formal verification](../../verification/formal/spec.md) | TLA+ model `Listenable.tla` and TLC evidence rules |
+| [Formal verification](../../verification/formal/spec.md) | Pure-Dart `Listenable` model suite (`tla_port_listenable_test.dart`) and formal evidence rules |
 | [Automated tests](../../verification/test/spec.md) | Workspace test, property-based law, and evidence policy |
 
 ## Verification

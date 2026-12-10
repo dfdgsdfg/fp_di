@@ -134,6 +134,10 @@ final class TemporalArtifactBundle {
   /// present for model checks and scenario suites.
   final String? scenariosCsv;
 
+  /// RFC 4180 CSV table of benchmark case metrics (`benchmarks.csv`), present
+  /// for benchmark suite reports.
+  final String? benchmarksCsv;
+
   /// Indented JSON counterexample record (`counterexample.json`), present when
   /// a property violation occurred.
   final String? counterexampleJson;
@@ -156,6 +160,7 @@ final class TemporalArtifactBundle {
     required this.propertiesCsv,
     this.transitionsCsv,
     this.scenariosCsv,
+    this.benchmarksCsv,
     this.counterexampleJson,
     Map<String, Uint8List> binaryFiles = const {},
     Map<String, String> stateScreenshotFiles = const {},
@@ -174,6 +179,7 @@ final class TemporalArtifactBundle {
     if (propertiesCsv.isNotEmpty) 'properties.csv': propertiesCsv,
     'transitions.csv': ?transitionsCsv,
     'scenarios.csv': ?scenariosCsv,
+    'benchmarks.csv': ?benchmarksCsv,
     if (counterexampleJson != null)
       'counterexample.json': '$counterexampleJson\n',
   });
@@ -197,8 +203,10 @@ final class TemporalArtifactBundle {
     final completedUtc = (completedAt ?? DateTime.now()).toUtc();
     final startedUtc = (startedAt ?? completedUtc).toUtc();
     final outcomesList = _asMapList(report['outcomes']);
+    final benchmarksList = _asMapList(report['benchmarks']);
     final isModelCheck =
         outcomesList.isNotEmpty || report.containsKey('statesExplored');
+    final isBenchmark = benchmarksList.isNotEmpty;
     final runName =
         name ??
         (report['suiteName'] as String?) ??
@@ -211,6 +219,8 @@ final class TemporalArtifactBundle {
             ? ((report['allMatched'] == true || report['passed'] == true)
                   ? 'passed'
                   : 'failed')
+            : isBenchmark
+            ? (report['allPassed'] == true ? 'passed' : 'failed')
             : 'passed');
     final seed = (report['seed'] as num?)?.toInt();
 
@@ -252,11 +262,15 @@ final class TemporalArtifactBundle {
     }
 
     final rawCoverage = _asMap(report['temporalCoverage']);
-    final propertiesCsv = (!isModelCheck || rawCoverage.isNotEmpty)
+    final propertiesCsv =
+        (!(isModelCheck || isBenchmark) || rawCoverage.isNotEmpty)
         ? _buildPropertiesCsv(rawCoverage)
         : '';
     final scenariosCsv = isModelCheck
         ? _buildScenariosCsv(report, outcomesList)
+        : null;
+    final benchmarksCsv = isBenchmark
+        ? _buildBenchmarksCsv(benchmarksList)
         : null;
 
     final stateGraphMap = _asMap(
@@ -287,6 +301,7 @@ final class TemporalArtifactBundle {
       report: report,
       temporalCoverage: rawCoverage,
       outcomesList: outcomesList,
+      benchmarksList: benchmarksList,
       isModelCheck: isModelCheck,
       stateGraphMap: stateGraphMap,
       stateGraphMermaid: mermaid,
@@ -303,6 +318,7 @@ final class TemporalArtifactBundle {
       'manifest.json',
       if (propertiesCsv.isNotEmpty) 'properties.csv',
       if (scenariosCsv != null) 'scenarios.csv',
+      if (benchmarksCsv != null) 'benchmarks.csv',
       'report.json',
       'report.md',
       if (transitionsCsv != null) 'transitions.csv',
@@ -328,6 +344,7 @@ final class TemporalArtifactBundle {
       propertiesCsv: propertiesCsv,
       transitionsCsv: transitionsCsv,
       scenariosCsv: scenariosCsv,
+      benchmarksCsv: benchmarksCsv,
       counterexampleJson: counterexampleJson,
       binaryFiles: binaryOut,
       stateScreenshotFiles: resolvedStateFiles,
@@ -403,6 +420,46 @@ String _buildPropertiesCsv(Map<String, Object?> coverage) {
     final vacuous = (entry['vacuous'] as bool?) ?? (triggers == 0);
     buf.write(
       _csvRow([name, evaluations, triggers, resolutions, violations, vacuous]),
+    );
+  }
+  return buf.toString();
+}
+
+String _buildBenchmarksCsv(List<Map<String, Object?>> benchmarks) {
+  final buf = StringBuffer()
+    ..write(
+      _csvRow(const [
+        'case',
+        'operations',
+        'samples',
+        'medianMs',
+        'minMs',
+        'maxMs',
+        'meanMs',
+        'p95Ms',
+        'usPerOp',
+        'opsPerSec',
+        'passed',
+      ]),
+    );
+  for (final b in benchmarks) {
+    final elapsed = _asMap(b['elapsedMs']);
+    final rawSamples = elapsed['samples'];
+    final sampleCount = rawSamples is List ? rawSamples.length : 0;
+    buf.write(
+      _csvRow([
+        b['name'] ?? '',
+        b['operations'] ?? 0,
+        sampleCount,
+        elapsed['median'] ?? '',
+        elapsed['min'] ?? '',
+        elapsed['max'] ?? '',
+        elapsed['mean'] ?? '',
+        elapsed['p95'] ?? '',
+        b['usPerOp'] ?? '',
+        b['opsPerSec'] ?? '',
+        b['passed'] ?? true,
+      ]),
     );
   }
   return buf.toString();
@@ -536,6 +593,7 @@ String _buildReportMarkdown({
   required Map<String, Object?> report,
   required Map<String, Object?> temporalCoverage,
   required List<Map<String, Object?>> outcomesList,
+  required List<Map<String, Object?>> benchmarksList,
   required bool isModelCheck,
   required Map<String, Object?> stateGraphMap,
   required String? stateGraphMermaid,
@@ -656,6 +714,34 @@ String _buildReportMarkdown({
       buf.writeln(
         '| `$sName` | `$exp` | $matched | $states | $trans | '
         '${viol.isEmpty ? '' : '`$viol`'} |',
+      );
+    }
+  }
+
+  if (benchmarksList.isNotEmpty) {
+    buf
+      ..writeln()
+      ..writeln('## Benchmarks (${benchmarksList.length})')
+      ..writeln()
+      ..writeln(
+        '| Case | Ops | Median (ms) | Min-Max (ms) | us/op | ops/s | Passed |',
+      )
+      ..writeln('|---|---:|---:|---:|---:|---:|---|');
+    for (final b in benchmarksList) {
+      final bName = _mdEscape('${b['name'] ?? ''}');
+      final ops = (b['operations'] as num?)?.toInt() ?? 0;
+      final elapsed = _asMap(b['elapsedMs']);
+      final median = (elapsed['median'] as num?)?.toDouble() ?? 0;
+      final min = (elapsed['min'] as num?)?.toDouble() ?? 0;
+      final max = (elapsed['max'] as num?)?.toDouble() ?? 0;
+      final usPerOp = (b['usPerOp'] as num?)?.toDouble() ?? 0;
+      final opsPerSec = (b['opsPerSec'] as num?)?.toDouble() ?? 0;
+      final passed = (b['passed'] as bool?) ?? true;
+      buf.writeln(
+        '| `$bName` | $ops | ${median.toStringAsFixed(3)} | '
+        '${min.toStringAsFixed(3)}-${max.toStringAsFixed(3)} | '
+        '${usPerOp.toStringAsFixed(3)} | ${opsPerSec.toStringAsFixed(1)} | '
+        '$passed |',
       );
     }
   }

@@ -34,12 +34,11 @@ assumptions.
 This rule adapts the formal-verification workflow of the reference repository.
 `fp_di` has no native modules. [CI](../../.github/workflows/ci.yml) runs the
 checks below and every formal scenario on each push to `main` and each pull
-request. The formal runner, eight
-focused models, and one integration model exist under `verification/tla/`:
-`lifecycle/Lazy.tla`, `reconcile/Reconcile.tla`, `initialize/Initialize.tla`,
-`cancellation/Cancellation.tla`, `disposal/Disposal.tla`,
-`reentrancy/Reentrancy.tla`, `reporting/Reporting.tla`,
-`teardown/Teardown.tla`, and `integration/Integration.tla`. Preserve
+request. The eight focused DI models (`Lazy`, `Reconcile`, `Initialize`,
+`Cancellation`, `Disposal`, `Reentrancy`, `Reporting`, `Teardown`) and one
+integration model (`Integration`) run in pure Dart under `verification/test/`,
+while the pinned TLC differential smoke suite lives under
+`verification/tla/differential/`. Preserve
 lifecycle IDs in the action-to-code mapping.
 
 ## Select the boundary
@@ -80,12 +79,12 @@ when shared lifecycle code changes. The standalone spec validator is:
 dart run agents/scripts/validate_specs.dart --final
 ```
 
-Formal checks need Java 11+ and the pinned TLC jar:
+Domain formal models run via pure-Dart `temporal_prop` suites, and TLC
+differential smoke checks need Java 11+ and the pinned TLC jar:
 
 ```sh
-dart run verification/check.dart --fetch   # first run downloads and verifies the jar
-dart run verification/check.dart --scenario LazyConforming
-dart run agents/scripts/test_core.dart verification/test   # the runner's evidence rules
+dart run agents/scripts/test_core.dart verification/test
+dart run verification/check.dart --fetch   # runs differential smoke scenarios
 ```
 
 The validator checks the canonical requirements/spec/log triad, stable IDs,

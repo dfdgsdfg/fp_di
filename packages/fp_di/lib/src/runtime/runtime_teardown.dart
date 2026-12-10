@@ -1,4 +1,5 @@
-// The scheduler of a scope teardown (Teardown.tla). Not exported: the
+// The scheduler of a scope teardown (Teardown model in
+// verification/test/fp_di_temporal_pilot_test.dart). Not exported: the
 // runtime calls it from `_Runtime._releaseOwned`, and its tests drive it
 // with read graphs that the public API cannot build, such as a committed
 // read cycle.

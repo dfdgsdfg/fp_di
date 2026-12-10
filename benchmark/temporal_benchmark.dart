@@ -27,53 +27,115 @@ Future<void> main(List<String> args) async {
     exit(await _reexecWithAsserts(args));
   }
 
-  final quick = args.contains('--quick');
-  final json = args.contains('--json');
-  final unknown = args.where((a) => a != '--quick' && a != '--json');
-  if (unknown.isNotEmpty) {
-    stderr.writeln('Unknown arguments: ${unknown.join(' ')}');
-    stderr.writeln('Usage: temporal_benchmark.dart [--quick] [--json]');
-    exit(64);
+  final parsed = _parseArgs(args);
+  if (parsed == null) {
+    exitCode = 64;
+    return;
   }
+  final (:quick, :json, :artifactDir) = parsed;
 
   final root = _findWorkspaceRoot();
-  final total = Stopwatch()..start();
+  final debugSteps = quick ? 5000 : 50000;
+  final debugWarmup = quick ? 1000 : 10000;
+  final aotTransitions = quick ? 50000 : 200000;
+  final mcTargets = quick ? const [1000, 5000] : const [1000, 10000, 50000];
+  final pbtRuns = quick ? 20 : 100;
+  final pbtMaxSteps = quick ? 15 : 25;
 
-  _progress('debugMonitor');
-  final debugMonitor = _benchDebugMonitor(
-    steps: quick ? 5000 : 50000,
-    warmupSteps: quick ? 1000 : 10000,
+  late Map<String, Object?> debugMonitor;
+  late Map<String, Object?> releaseAot;
+  late List<Map<String, Object?>> modelChecker;
+  late Map<String, Object?> pbt;
+
+  const runner = BenchmarkRunner(defaultSamples: 1, defaultWarmupSamples: 0);
+  final suite = await runner.runSuite(
+    'temporal_prop_benchmark',
+    [
+      BenchmarkCase.custom(
+        name: 'debugMonitor',
+        operations: (debugSteps ~/ 4) * 4,
+        run: () {
+          debugMonitor = _benchDebugMonitor(
+            steps: debugSteps,
+            warmupSteps: debugWarmup,
+          );
+          return BenchmarkCaseResult.fromElapsedMs(
+            name: 'debugMonitor',
+            operations: (debugMonitor['steps']! as num).toInt(),
+            sampleElapsedMs: [(debugMonitor['elapsedMs']! as num).toDouble()],
+            warmupSamples: 1,
+            metrics: debugMonitor,
+          );
+        },
+      ),
+      BenchmarkCase.custom(
+        name: 'releaseAot',
+        operations: aotTransitions,
+        run: () async {
+          releaseAot = await _benchReleaseAot(
+            root: root,
+            transitions: aotTransitions,
+          );
+          return BenchmarkCaseResult.fromElapsedMs(
+            name: 'releaseAot',
+            operations: aotTransitions,
+            sampleElapsedMs: [(releaseAot['temporalMs']! as num).toDouble()],
+            metrics: releaseAot,
+          );
+        },
+      ),
+      BenchmarkCase.custom(
+        name: 'modelCheckerScaling',
+        operations: mcTargets.last,
+        run: () {
+          modelChecker = [for (final n in mcTargets) _benchModelChecker(n)];
+          final totalStates = modelChecker.fold<int>(
+            0,
+            (s, m) => s + (m['statesExplored']! as num).toInt(),
+          );
+          final totalMs = modelChecker.fold<double>(
+            0.0,
+            (s, m) => s + (m['elapsedMs']! as num).toDouble(),
+          );
+          return BenchmarkCaseResult.fromElapsedMs(
+            name: 'modelCheckerScaling',
+            operations: totalStates,
+            sampleElapsedMs: [totalMs],
+            metrics: {'targets': mcTargets, 'results': modelChecker},
+          );
+        },
+      ),
+      BenchmarkCase.custom(
+        name: 'pbtThroughput',
+        operations: pbtRuns * pbtMaxSteps,
+        run: () async {
+          pbt = await _benchPbt(runs: pbtRuns, maxSteps: pbtMaxSteps);
+          return BenchmarkCaseResult.fromElapsedMs(
+            name: 'pbtThroughput',
+            operations: (pbt['totalSteps']! as num).toInt(),
+            sampleElapsedMs: [(pbt['elapsedMs']! as num).toDouble()],
+            metrics: pbt,
+          );
+        },
+      ),
+    ],
+    quick: quick,
+    seed: 20261205,
+    artifactDir: artifactDir,
+    onCaseStart: _progress,
   );
 
-  _progress('releaseAot');
-  final releaseAot = await _benchReleaseAot(
-    root: root,
-    transitions: quick ? 50000 : 200000,
-  );
-
-  _progress('modelCheckerScaling');
-  final modelChecker = [
-    for (final n in quick ? const [1000, 5000] : const [1000, 10000, 50000])
-      _benchModelChecker(n),
-  ];
-
-  _progress('pbtThroughput');
-  final pbt = await _benchPbt(
-    runs: quick ? 20 : 100,
-    maxSteps: quick ? 15 : 25,
-  );
-
-  total.stop();
   final report = <String, Object?>{
-    'timestampUtc': DateTime.now().toUtc().toIso8601String(),
+    'timestampUtc': suite.completedAt.toIso8601String(),
     'quick': quick,
     'dartVersion': Platform.version,
     'assertsEnabled': assertsEnabled,
-    'totalElapsedMs': total.elapsedMilliseconds,
+    'totalElapsedMs': suite.totalElapsedMs.round(),
     'debugMonitor': debugMonitor,
     'releaseAot': releaseAot,
     'modelCheckerScaling': modelChecker,
     'pbtThroughput': pbt,
+    'benchmarks': suite.toJson(),
   };
 
   if (json) {
@@ -81,6 +143,37 @@ Future<void> main(List<String> args) async {
   } else {
     stdout.write(_formatTable(report));
   }
+}
+
+({bool quick, bool json, String? artifactDir})? _parseArgs(List<String> args) {
+  var quick = false;
+  var json = false;
+  String? artifactDir;
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--quick') {
+      quick = true;
+    } else if (arg == '--json') {
+      json = true;
+    } else if (arg == '--artifact-dir') {
+      if (i + 1 >= args.length || args[i + 1].startsWith('--')) {
+        stderr.writeln(
+          'Usage: temporal_benchmark.dart [--quick] [--json] '
+          '[--artifact-dir PATH]',
+        );
+        return null;
+      }
+      artifactDir = args[++i];
+    } else {
+      stderr.writeln('Unknown argument: $arg');
+      stderr.writeln(
+        'Usage: temporal_benchmark.dart [--quick] [--json] '
+        '[--artifact-dir PATH]',
+      );
+      return null;
+    }
+  }
+  return (quick: quick, json: json, artifactDir: artifactDir);
 }
 
 // ---------------------------------------------------------------------------

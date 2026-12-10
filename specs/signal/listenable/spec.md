@@ -618,11 +618,11 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Target:** interleaved lifecycle, batching, coalescing, mid-flush pulls, re-entrancy, disposal, and static shape over generated DAGs
   - **Files:** `packages/fp_listenable/test/stateful_property_test.dart`
   - **Pass:** all generated command sequences satisfy reference-model equivalence, at-most-once evaluation/notification per wave, exact listener ref-counting, and all coverage floors.
-- <a id="v-t-rt-vl-008"></a>**V-T-RT-VL-008** — `[test]` TLA+ formal model verification (`Listenable.tla`)
-  - **Layer:** formal (`TLC`)
+- <a id="v-t-rt-vl-008"></a>**V-T-RT-VL-008** — `[test]` Pure-Dart formal model verification (`Listenable`)
+  - **Layer:** formal (`temporal_prop`)
   - **Target:** shared two-phase rank-ordered scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, mid-flush pull, next-wave promotion, and flush abort cleanup (shared with [`V-T-RT-SG-007`](../core/requirements.md#v-t-rt-sg-007))
-  - **Files:** `verification/tla/listenable/Listenable.tla`, `verification/tla/listenable/scenarios.json`
-  - **Pass:** `ListenableConforming`, `ListenableAbortConforming`, `ListenableProgress`, all 3 witness scenarios, and all 6 negative controls exit `0` with `ok` under `verification/check.dart`.
+  - **Files:** `verification/test/tla_port_listenable_test.dart`
+  - **Pass:** `ListenableConforming`, `ListenableAbortConforming`, `ListenableProgress`, all 3 witness scenarios, and all 6 negative controls pass under `dart run agents/scripts/test_core.dart verification/test/tla_port_listenable_test.dart`.
 - <a id="v-t-rt-vl-009"></a>**V-T-RT-VL-009** — `[test]` Adapter overhead comparison and widget selector cost suite
   - **Layer:** Flutter unit + widget cost test
   - **Target:** `BatchValueNotifier`, plain `ValueNotifier`, `.asValueListenable()`, `CombiningValueListenable2`, and `ValueListenableSelector`

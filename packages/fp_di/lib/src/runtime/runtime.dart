@@ -1054,7 +1054,8 @@ final class _Runtime {
 
   /// Releases [owned], ordered by descending id, along the reverse of their
   /// committed read graph, through `RuntimeTeardownScheduler`
-  /// (runtime_teardown.dart, Teardown.tla).
+  /// (runtime_teardown.dart, Teardown model in
+  /// verification/test/fp_di_temporal_pilot_test.dart).
   ///
   /// A node starts once every node that read one of its values has finished
   /// its release, so it releases while the values it read are alive. Nodes

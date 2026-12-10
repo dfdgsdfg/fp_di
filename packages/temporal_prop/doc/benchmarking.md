@@ -32,14 +32,14 @@ final report = forAll<(List<int>, int)>(
 
 Track 1 runs deterministically and shrinks oversized inputs toward the minimal counterexample if a refactor introduces quadratic behavior.
 
-## Track 2: `Gen`-Seeded `Stopwatch` Microbenchmarks
+## Track 2: `Gen`-Seeded `BenchmarkRunner` Microbenchmarks
 
-Measure real CPU throughput or latency locally or on dedicated hardware with a fixed seed corpus:
+Measure real CPU throughput or latency locally or on dedicated hardware with a fixed seed corpus and `BenchmarkRunner`:
 
 1. Construct representative structured inputs (`Gen.slug()`, `Gen.jsonObject()`, `Gen.list(...)`) using a fixed `Random(seed)`.
-2. Pre-generate the entire input corpus outside the timed loop so RNG sampling does not skew results.
-3. Run a warmup pass so the Dart JIT stabilizes before calling `Stopwatch().start()`.
-4. Keep the same `seed`, `size`, and corpus length when comparing before/after commits.
+2. Pre-generate the entire input corpus outside `BenchmarkCase.sync` / `BenchmarkCase.async` so RNG sampling does not skew results.
+3. Supply a `warmup` callback or `defaultWarmupSamples` so the Dart JIT stabilizes before `Stopwatch` timing begins.
+4. Keep the same `seed`, `size`, and corpus length when comparing before/after commits, and optionally pass `artifactDir: temporalArtifactPathFor(...)` to emit `manifest.json`, `report.json`, `report.md`, and `benchmarks.csv`.
 
 ## Pitfalls to Avoid
 

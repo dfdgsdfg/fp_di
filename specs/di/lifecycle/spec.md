@@ -688,7 +688,7 @@ Arbitrary release order needs pairwise independence (Theorem 43), which
 concurrent activation already assumes; across nodes the reads carry the order
 (p. 30, §4.2.2). Even the sequential teardown released concurrently activated
 members out of their completion order, so it relied on the same independence.
-[Teardown.tla](../../../verification/test/fp_di_temporal_pilot_test.dart) checks the
+[The `Teardown` model](../../../verification/test/fp_di_temporal_pilot_test.dart) checks the
 ordering.
 
 #### Independence contract
@@ -2149,16 +2149,16 @@ The [formal verification specification](../../verification/formal/spec.md) owns
 model state, actions, bounds, safety/liveness properties, negative controls,
 and evidence requirements. This lifecycle topic owns the runtime contract and
 its RT-LC IDs. The action-to-code mapping links those responsibilities. Eight
-bounded models are executable through `verification/check.dart`; no
+bounded models are executable through `verification/test/` (`temporal_prop`); no
 machine-checked refinement of this Dart implementation is available.
 
-No model covers the branches of a `zipPar`. `Cancellation.tla` runs the steps
-of one episode in order, and `Teardown.tla` runs the dispose functions of one
+No model covers the branches of a `zipPar`. `Cancellation` runs the steps
+of one episode in order, and `Teardown` runs the dispose functions of one
 node one at a time (`OneStepPerNode`). Both properties hold for a node without
 a `zipPar`. V-T-RT-LC-024 owns the evidence for the branches until a model
 extension covers them.
 
-`Reconcile.tla` models collection reads. A contributor publishes a unique
+`Reconcile` models collection reads. A contributor publishes a unique
 contribution key, and a reader has strict and optional collection reads. The model
 computes the membership from the current state at every use: the contributors
 in the reader's scope or an ancestor, without the reader, that are not
@@ -2176,14 +2176,14 @@ No model covers `Scope.state` or the listeners. The value is a function of
 the state that the models hold, and no decision of the runtime reads the
 value, a listener, or `revision`. A listener is a new place from which a
 caller reaches the runtime. Inside a mutation, its mutation requests fail as
-the requests of `Reentrancy.tla` do. In the accepted `dispose` call, the
+the requests of `Reentrancy` do. In the accepted `dispose` call, the
 disposal is recorded before the listener runs, so its `dispose` call is a
-joining caller of `Disposal.tla`. The models do not state these two cases
+joining caller of `Disposal`. The models do not state these two cases
 for a listener. V-T-RT-LC-031 and V-T-RT-LC-032 own the evidence for the
 [state of the runtime](#state-of-the-runtime).
 
 The holds of a disposal add a wait before the disposal mutation enters the
-queue. `Disposal.tla` MUST model it: a hold that opens before the request and
+queue. `Disposal` MUST model it: a hold that opens before the request and
 closes later, a hold of a descendant, a call with `ignoreHolds`, and callers
 that join the waiting disposal. The
 [formal verification specification](../../verification/formal/spec.md) owns
@@ -2409,7 +2409,7 @@ conforms.
 - **Layer:** Unit
 - **Target:** `Scope.dispose` through `_Runtime._releaseOwned`
 - **Files:** `packages/fp_di/test/concurrent_teardown_test.dart`, `packages/fp_di/test/teardown_scheduler_test.dart` (the scheduler on a committed read cycle, which the public API cannot keep)
-- **Fixtures:** members whose dispose functions log start and end and wait on a delay or a gate; five independent members with 100 ms; publishers `p1`, `p2` and a dependent `d`; a chain `a ← b ← c`; a reader declared before its publisher; a child reader of a root member; two failing members with swapped delays; a slow-mutation listener with a 30 ms threshold; a feedback pair woken in a child, whose committed reads form no cycle; fake nodes of the `Teardown.tla` Cycle and Diamond graphs, whose release walks dependents depth first like `deactivate`.
+- **Fixtures:** members whose dispose functions log start and end and wait on a delay or a gate; five independent members with 100 ms; publishers `p1`, `p2` and a dependent `d`; a chain `a ← b ← c`; a reader declared before its publisher; a child reader of a root member; two failing members with swapped delays; a slow-mutation listener with a 30 ms threshold; a feedback pair woken in a child, whose committed reads form no cycle; fake nodes of the `Teardown` Cycle and Diamond graphs, whose release walks dependents depth first like `deactivate`.
 - **Pass:** five releases finish in under 350 ms and all start before any ends; while `d` waits, the log is `[start d]`; the chain logs `c`, `b`, `a`; the reader ends before the publisher starts; the child ends before the root member starts; the dispose failure owners are `[second, first]` in both timings; the last report has `releasing` `{a, b}`; each node of the feedback pair releases once; the Cycle graph releases `[3, 2, 1, 4]` and reports the dispose failures of 1 and 4 as `[1, 4]`, and it and a three-node cycle time out without the fallback.
 - **Evidence:** present
 

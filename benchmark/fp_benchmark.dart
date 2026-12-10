@@ -6,57 +6,179 @@ import 'dart:math';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_path/fp_path.dart';
 import 'package:fp_signal/fp_signal.dart';
-import 'package:temporal_prop/gen.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 Future<void> main(List<String> args) async {
-  if (args.any((arg) => arg != '--quick' && arg != '--json')) {
-    stderr.writeln(
-      'Usage: dart run benchmark/fp_benchmark.dart [--quick] [--json]',
-    );
+  final parsed = _parseArgs(args);
+  if (parsed == null) {
     exitCode = 64;
     return;
   }
-  final quick = args.contains('--quick');
-  final total = Stopwatch()..start();
+  final (:quick, :json, :artifactDir) = parsed;
+  final diCycles = quick ? 30 : 400;
+  final signalBatches = quick ? 1000 : 40000;
+  final pathIterations = quick ? 2000 : 80000;
+
   stderr.writeln('Running fp_ benchmarks (${quick ? 'quick' : 'full'})');
+
+  // Setup all inputs outside timed BenchmarkCase bodies.
+  final diSetup = _prepareDiDag(diCycles);
+  final signalSetup = _prepareSignalDag(signalBatches);
+  final pathSetup = _preparePathMixed(pathIterations);
+
+  const runner = BenchmarkRunner(defaultSamples: 3, defaultWarmupSamples: 1);
+  final suite = await runner.runSuite(
+    'fp_benchmark',
+    [
+      BenchmarkCase.async(
+        name: 'fpDiDagLifecycle',
+        operations: diCycles,
+        warmup: () async {
+          for (var i = 0; i < 10; i++) {
+            await diSetup.runOne();
+          }
+        },
+        body: () async {
+          await diSetup.runCycles();
+        },
+        metrics: () => {
+          'cycles': diCycles,
+          'componentsPerCycle': diSetup.componentsPerCycle,
+          'checksum': diSetup.lastChecksum,
+        },
+      ),
+      BenchmarkCase.sync(
+        name: 'fpSignalDagBatch',
+        operations: signalBatches,
+        warmup: () {
+          signalSetup.warmup();
+        },
+        body: () {
+          signalSetup.runBatches();
+        },
+        metrics: () => {
+          'batches': signalBatches,
+          'nodesInGraph': signalSetup.nodesInGraph,
+          'checksum': signalSetup.lastChecksum,
+        },
+      ),
+      BenchmarkCase.sync(
+        name: 'fpPathMixedRoundTrip',
+        operations: pathIterations,
+        warmup: () {
+          pathSetup.warmup();
+        },
+        body: () {
+          pathSetup.runIterations();
+        },
+        metrics: () => {
+          'iterations': pathIterations,
+          'matched': pathSetup.lastMatched,
+          'missed': pathSetup.lastMissed,
+        },
+      ),
+    ],
+    quick: quick,
+    seed: 0x667001,
+    artifactDir: artifactDir,
+  );
+  signalSetup.dispose();
+
+  final diResult = suite.caseByName('fpDiDagLifecycle');
+  final signalResult = suite.caseByName('fpSignalDagBatch');
+  final pathResult = suite.caseByName('fpPathMixedRoundTrip');
+
   final report = <String, Object?>{
     'quick': quick,
-    'timestampUtc': DateTime.now().toUtc().toIso8601String(),
+    'timestampUtc': suite.completedAt.toIso8601String(),
     'dartVersion': Platform.version,
-    'fpDiDagLifecycle': await _benchDiDag(quick ? 30 : 400),
-    'fpSignalDagBatch': _benchSignalDag(quick ? 1000 : 40000),
-    'fpPathMixedRoundTrip': _benchPathMixed(quick ? 2000 : 80000),
+    'fpDiDagLifecycle': {
+      'cycles': diCycles,
+      'componentsPerCycle': diResult.metrics['componentsPerCycle'],
+      'elapsedMs': diResult.elapsedMs.median,
+      'cyclesPerSec': diResult.opsPerSec,
+      'usPerCycle': diResult.usPerOp,
+      'checksum': diResult.metrics['checksum'],
+    },
+    'fpSignalDagBatch': {
+      'batches': signalBatches,
+      'nodesInGraph': signalResult.metrics['nodesInGraph'],
+      'elapsedMs': signalResult.elapsedMs.median,
+      'batchesPerSec': signalResult.opsPerSec,
+      'usPerBatch': signalResult.usPerOp,
+      'checksum': signalResult.metrics['checksum'],
+    },
+    'fpPathMixedRoundTrip': {
+      'iterations': pathIterations,
+      'elapsedMs': pathResult.elapsedMs.median,
+      'opsPerSec': pathResult.opsPerSec,
+      'usPerOp': pathResult.usPerOp,
+      'matched': pathResult.metrics['matched'],
+      'missed': pathResult.metrics['missed'],
+    },
+    'totalElapsedMs': suite.totalElapsedMs,
+    'benchmarks': suite.toJson(),
   };
-  total.stop();
-  report['totalElapsedMs'] = total.elapsedMicroseconds / 1000;
 
-  if (args.contains('--json')) {
+  if (json) {
     stdout.writeln(const JsonEncoder.withIndent('  ').convert(report));
   } else {
-    stdout.writeln('fp_ benchmark (${quick ? 'quick' : 'full'})');
-    stdout.writeln(
-      'Section                   Metric                     Value',
-    );
-    for (final entry in report.entries) {
-      if (entry.value is! Map) continue;
-      for (final metric in (entry.value! as Map).entries) {
-        stdout.writeln(
-          '${entry.key.padRight(26)}'
-          '${metric.key.toString().padRight(27)}'
-          '${metric.value}',
-        );
-      }
-    }
-    stdout.writeln('Total: ${report['totalElapsedMs']} ms');
+    stdout.write(suite.formatTable());
   }
 }
 
-double _rate(int count, Stopwatch watch) =>
-    count *
-    1000000 /
-    (watch.elapsedMicroseconds == 0 ? 1 : watch.elapsedMicroseconds);
+({bool quick, bool json, String? artifactDir})? _parseArgs(List<String> args) {
+  var quick = false;
+  var json = false;
+  String? artifactDir;
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--quick') {
+      quick = true;
+    } else if (arg == '--json') {
+      json = true;
+    } else if (arg == '--artifact-dir') {
+      if (i + 1 >= args.length || args[i + 1].startsWith('--')) {
+        stderr.writeln(
+          'Usage: dart run benchmark/fp_benchmark.dart '
+          '[--quick] [--json] [--artifact-dir PATH]',
+        );
+        return null;
+      }
+      artifactDir = args[++i];
+    } else {
+      stderr.writeln(
+        'Usage: dart run benchmark/fp_benchmark.dart '
+        '[--quick] [--json] [--artifact-dir PATH]',
+      );
+      return null;
+    }
+  }
+  return (quick: quick, json: json, artifactDir: artifactDir);
+}
 
-Future<Map<String, Object?>> _benchDiDag(int cycles) async {
+final class _DiDagSetup {
+  _DiDagSetup({
+    required this.cycles,
+    required this.componentsPerCycle,
+    required this.runOne,
+  });
+
+  final int cycles;
+  final int componentsPerCycle;
+  final Future<int> Function() runOne;
+  int lastChecksum = 0;
+
+  Future<void> runCycles() async {
+    var checksum = 0;
+    for (var i = 0; i < cycles; i++) {
+      checksum += await runOne();
+    }
+    lastChecksum = checksum;
+  }
+}
+
+_DiDagSetup _prepareDiDag(int cycles) {
   // Setup only: build a 16-component shuffled acyclic DAG using Gen.
   const memberCount = 16;
   final rng = Random(0x667001);
@@ -137,28 +259,68 @@ Future<Map<String, Object?>> _benchDiDag(int cycles) async {
     return sum;
   }
 
-  for (var i = 0; i < 10; i++) {
-    await runOne();
-  }
-
-  var checksum = 0;
-  final watch = Stopwatch()..start();
-  for (var i = 0; i < cycles; i++) {
-    checksum += await runOne();
-  }
-  watch.stop();
-
-  return {
-    'cycles': cycles,
-    'componentsPerCycle': shuffled.length,
-    'elapsedMs': watch.elapsedMicroseconds / 1000,
-    'cyclesPerSec': _rate(cycles, watch),
-    'usPerCycle': watch.elapsedMicroseconds / cycles,
-    'checksum': checksum,
-  };
+  return _DiDagSetup(
+    cycles: cycles,
+    componentsPerCycle: shuffled.length,
+    runOne: runOne,
+  );
 }
 
-Map<String, Object?> _benchSignalDag(int batches) {
+final class _SignalDagSetup {
+  _SignalDagSetup({
+    required this.batches,
+    required this.pool,
+    required this.roots,
+    required this.sink,
+    required this.nodesInGraph,
+  }) {
+    _onSink = () => _checksum = (_checksum + sink.value) & 0x3fffffff;
+    sink.addListener(_onSink);
+  }
+
+  final int batches;
+  final List<List<int>> pool;
+  final List<MutableSignal<int>> roots;
+  final Signal<int> sink;
+  final int nodesInGraph;
+  late final void Function() _onSink;
+  int _checksum = 0;
+  int lastChecksum = 0;
+
+  void warmup() {
+    for (var i = 0; i < 200; i++) {
+      final row = pool[i & 255];
+      SignalBatch.run(() {
+        for (var r = 0; r < 4; r++) {
+          roots[r].value = row[r];
+        }
+      });
+    }
+    _checksum = 0;
+  }
+
+  void runBatches() {
+    _checksum = 0;
+    for (var i = 0; i < batches; i++) {
+      final row = pool[i & 255];
+      SignalBatch.run(() {
+        for (var r = 0; r < 4; r++) {
+          roots[r].value = row[r];
+        }
+      });
+    }
+    lastChecksum = _checksum;
+  }
+
+  void dispose() {
+    sink.removeListener(_onSink);
+    for (final r in roots) {
+      r.dispose();
+    }
+  }
+}
+
+_SignalDagSetup _prepareSignalDag(int batches) {
   // Setup only: pre-generate 256 root update tuples using Gen.
   final rng = Random(0x667002);
   final tupleGen = Gen.list<int>(
@@ -180,48 +342,66 @@ Map<String, Object?> _benchSignalDag(int batches) {
     final right = nodes[(i + 2) % nodes.length];
     nodes.add((left, right).zip.mapN<int>((a, b) => (a * 3 + b) & 0x3fffffff));
   }
-  final sink = nodes.last;
-  var checksum = 0;
-  void onSink() => checksum = (checksum + sink.value) & 0x3fffffff;
-  sink.addListener(onSink);
-
-  for (var i = 0; i < 200; i++) {
-    final row = pool[i & 255];
-    SignalBatch.run(() {
-      for (var r = 0; r < 4; r++) {
-        roots[r].value = row[r];
-      }
-    });
-  }
-  checksum = 0;
-
-  final watch = Stopwatch()..start();
-  for (var i = 0; i < batches; i++) {
-    final row = pool[i & 255];
-    SignalBatch.run(() {
-      for (var r = 0; r < 4; r++) {
-        roots[r].value = row[r];
-      }
-    });
-  }
-  watch.stop();
-
-  sink.removeListener(onSink);
-  for (final r in roots) {
-    r.dispose();
-  }
-
-  return {
-    'batches': batches,
-    'nodesInGraph': roots.length + nodes.length,
-    'elapsedMs': watch.elapsedMicroseconds / 1000,
-    'batchesPerSec': _rate(batches, watch),
-    'usPerBatch': watch.elapsedMicroseconds / batches,
-    'checksum': checksum,
-  };
+  return _SignalDagSetup(
+    batches: batches,
+    pool: pool,
+    roots: roots,
+    sink: nodes.last,
+    nodesInGraph: roots.length + nodes.length,
+  );
 }
 
-Map<String, Object?> _benchPathMixed(int iterations) {
+final class _PathMixedSetup {
+  _PathMixedSetup({
+    required this.iterations,
+    required this.parser,
+    required this.validBindings,
+    required this.missUris,
+  });
+
+  final int iterations;
+  final PatternPathParser parser;
+  final List<CanonicalPath<Object?>> validBindings;
+  final List<Uri> missUris;
+  int lastMatched = 0;
+  int lastMissed = 0;
+
+  void warmup() {
+    for (var i = 0; i < 200; i++) {
+      if ((i & 7) == 0) {
+        parser.toCanonicalPath(missUris[(i >> 3) & 63]);
+      } else {
+        final bound = validBindings[i & 255];
+        parser.toCanonicalPath(bound.toUri());
+      }
+    }
+  }
+
+  void runIterations() {
+    var matched = 0;
+    var missed = 0;
+    for (var i = 0; i < iterations; i++) {
+      if ((i & 7) == 0) {
+        if (parser.toCanonicalPath(missUris[(i >> 3) & 63]) == null) {
+          missed++;
+        }
+      } else {
+        final bound = validBindings[i & 255];
+        final parsed = parser.toCanonicalPath(bound.toUri());
+        if (parsed == bound) {
+          matched++;
+        }
+      }
+    }
+    if (matched + missed != iterations) {
+      throw StateError('Path benchmark invariant mismatch: $matched / $missed');
+    }
+    lastMatched = matched;
+    lastMissed = missed;
+  }
+}
+
+_PathMixedSetup _preparePathMixed(int iterations) {
   const slugParam = PathParam<String>(name: 'slug', codec: PathCodecs.string);
   const idParam = PathParam<int>(name: 'id', codec: PathCodecs.integer);
   const filterParam = OptionalQueryParam<String>(
@@ -274,47 +454,10 @@ Map<String, Object?> _benchPathMixed(int iterations) {
     );
   }, growable: false);
 
-  void runWarmup(int i) {
-    if ((i & 7) == 0) {
-      parser.toCanonicalPath(missUris[(i >> 3) & 63]);
-    } else {
-      final bound = validBindings[i & 255];
-      parser.toCanonicalPath(bound.toUri());
-    }
-  }
-
-  for (var i = 0; i < 200; i++) {
-    runWarmup(i);
-  }
-
-  var matched = 0;
-  var missed = 0;
-  final watch = Stopwatch()..start();
-  for (var i = 0; i < iterations; i++) {
-    if ((i & 7) == 0) {
-      if (parser.toCanonicalPath(missUris[(i >> 3) & 63]) == null) {
-        missed++;
-      }
-    } else {
-      final bound = validBindings[i & 255];
-      final parsed = parser.toCanonicalPath(bound.toUri());
-      if (parsed == bound) {
-        matched++;
-      }
-    }
-  }
-  watch.stop();
-
-  if (matched + missed != iterations) {
-    throw StateError('Path benchmark invariant mismatch: $matched / $missed');
-  }
-
-  return {
-    'iterations': iterations,
-    'elapsedMs': watch.elapsedMicroseconds / 1000,
-    'opsPerSec': _rate(iterations, watch),
-    'usPerOp': watch.elapsedMicroseconds / iterations,
-    'matched': matched,
-    'missed': missed,
-  };
+  return _PathMixedSetup(
+    iterations: iterations,
+    parser: parser,
+    validBindings: validBindings,
+    missUris: missUris,
+  );
 }

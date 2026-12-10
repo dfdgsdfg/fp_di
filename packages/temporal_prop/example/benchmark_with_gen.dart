@@ -24,7 +24,7 @@ import 'package:temporal_prop/temporal_prop.dart';
   return (index: -1, comparisons: comparisons);
 }
 
-void main() {
+Future<void> main() async {
   // Track 1: Flaky-free complexity PBT asserting bounded comparisons.
   final complexityReport = forAll<(List<int>, int)>(
     Gen.combine2(
@@ -48,31 +48,34 @@ void main() {
   );
   print(complexityReport.formatSummary().trimRight());
 
-  // Track 2: Deterministic Gen-seeded Stopwatch benchmark.
+  // Track 2: Deterministic Gen-seeded BenchmarkRunner microbenchmark.
   final rng = Random(2026);
   final corpus = <Map<String, Object?>>[
     for (var i = 0; i < 400; i++)
       Gen.jsonObject(maxDepth: 2, maxEntries: 5).generate(rng).value,
   ];
 
-  // Warm up JIT before starting Stopwatch.
-  for (final doc in corpus.take(40)) {
-    jsonDecode(jsonEncode(doc));
-  }
-
-  final sw = Stopwatch()..start();
   var bytes = 0;
-  for (final doc in corpus) {
-    final encoded = jsonEncode(doc);
-    bytes += encoded.length;
-    jsonDecode(encoded);
-  }
-  sw.stop();
-
-  final elapsedUs = sw.elapsedMicroseconds == 0 ? 1 : sw.elapsedMicroseconds;
-  final opsPerSec = (corpus.length * 1000000 / elapsedUs).round();
-  print(
-    'Gen-seeded JSON round-trip benchmark: ${corpus.length} docs, '
-    '$bytes bytes in ${sw.elapsedMicroseconds} us ($opsPerSec docs/sec).',
-  );
+  const runner = BenchmarkRunner(defaultSamples: 3, defaultWarmupSamples: 1);
+  final suite = await runner.runSuite('json_round_trip', [
+    BenchmarkCase.sync(
+      name: 'json_round_trip_400',
+      operations: corpus.length,
+      warmup: () {
+        for (final doc in corpus.take(40)) {
+          jsonDecode(jsonEncode(doc));
+        }
+      },
+      body: () {
+        bytes = 0;
+        for (final doc in corpus) {
+          final encoded = jsonEncode(doc);
+          bytes += encoded.length;
+          jsonDecode(encoded);
+        }
+      },
+      metrics: () => {'bytes': bytes},
+    ),
+  ], seed: 2026);
+  print(suite.formatTable().trimRight());
 }

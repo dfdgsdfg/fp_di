@@ -6,68 +6,167 @@ import 'package:dangular_fp_di/dangular_fp_di.dart';
 import 'package:dangular_state_machine/view_model.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_path/fp_path.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 const _sentinel = 'DANGULAR_BENCH_TEMPORAL_SPEC_SENTINEL_6C_20261206';
 
 Future<void> main(List<String> args) async {
-  if (args.any((arg) => arg != '--quick' && arg != '--json')) {
-    stderr.writeln(
-      'Usage: dart run benchmark/dangular_benchmark.dart [--quick] [--json]',
-    );
+  final parsed = _parseArgs(args);
+  if (parsed == null) {
     exitCode = 64;
     return;
   }
-  final quick = args.contains('--quick');
+  final (:quick, :json, :artifactDir) = parsed;
   final n = quick ? 2000 : 100000;
+  final diCycles = quick ? 30 : 1000;
+  final aotN = quick ? 20000 : 1000000;
   final root = File.fromUri(Platform.script).absolute.parent.parent;
-  final total = Stopwatch()..start();
   stderr.writeln('Running dangular benchmarks (${quick ? 'quick' : 'full'})');
+
+  final pathSetup = _preparePaths(n);
+  const runner = BenchmarkRunner(defaultSamples: 1, defaultWarmupSamples: 0);
+  final suite = await runner.runSuite(
+    'dangular_benchmark',
+    [
+      BenchmarkCase.sync(
+        name: 'fpPathThroughput',
+        operations: n,
+        warmup: pathSetup.warmup,
+        body: pathSetup.run,
+      ),
+      BenchmarkCase.custom(
+        name: 'stateMachineDispatch',
+        operations: n,
+        run: () async {
+          final sw = Stopwatch()..start();
+          final metrics = await _dispatch(n);
+          sw.stop();
+          return BenchmarkCaseResult.fromElapsedMs(
+            name: 'stateMachineDispatch',
+            operations: n,
+            sampleElapsedMs: [sw.elapsedMicroseconds / 1000.0],
+            metrics: metrics,
+          );
+        },
+      ),
+      BenchmarkCase.custom(
+        name: 'viewModelChannels',
+        operations: n,
+        run: () async {
+          final metrics = await _channels(n);
+          return BenchmarkCaseResult.fromElapsedMs(
+            name: 'viewModelChannels',
+            operations: n,
+            sampleElapsedMs: [(metrics['elapsedMs']! as num).toDouble()],
+            metrics: metrics,
+          );
+        },
+      ),
+      BenchmarkCase.async(
+        name: 'fpDiLifecycle',
+        operations: diCycles,
+        body: () => _lifecycle(diCycles),
+        metrics: () => {'cycles': diCycles},
+      ),
+      BenchmarkCase.custom(
+        name: 'temporalAotZeroCost',
+        operations: aotN,
+        run: () async {
+          final metrics = await _aot(root, aotN);
+          final elapsedMs = (metrics['temporalMs']! as num).toDouble();
+          return BenchmarkCaseResult.fromElapsedMs(
+            name: 'temporalAotZeroCost',
+            operations: aotN,
+            sampleElapsedMs: [elapsedMs],
+            metrics: metrics,
+          );
+        },
+      ),
+    ],
+    quick: quick,
+    artifactDir: artifactDir,
+  );
+
+  final pathResult = suite.caseByName('fpPathThroughput');
+  final diResult = suite.caseByName('fpDiLifecycle');
+
   final report = <String, Object?>{
     'quick': quick,
-    'timestampUtc': DateTime.now().toUtc().toIso8601String(),
+    'timestampUtc': suite.completedAt.toIso8601String(),
     'dartVersion': Platform.version,
-    'fpPathThroughput': _paths(n),
-    'stateMachineDispatch': await _dispatch(n),
-    'viewModelChannels': await _channels(n),
-    'fpDiLifecycle': await _lifecycle(quick ? 30 : 1000),
-    'temporalAotZeroCost': await _aot(root, quick ? 20000 : 1000000),
+    'fpPathThroughput': {
+      'iterations': n,
+      'elapsedMs': pathResult.elapsedMs.median,
+      'opsPerSec': pathResult.opsPerSec,
+      'usPerOp': pathResult.usPerOp,
+    },
+    'stateMachineDispatch': suite.caseByName('stateMachineDispatch').metrics,
+    'viewModelChannels': suite.caseByName('viewModelChannels').metrics,
+    'fpDiLifecycle': {
+      'cycles': diCycles,
+      'elapsedMs': diResult.elapsedMs.median,
+      'cyclesPerSec': diResult.opsPerSec,
+    },
+    'temporalAotZeroCost': suite.caseByName('temporalAotZeroCost').metrics,
+    'totalElapsedMs': suite.totalElapsedMs,
+    'benchmarks': suite.toJson(),
   };
-  total.stop();
-  report['totalElapsedMs'] = total.elapsedMicroseconds / 1000;
-  if (args.contains('--json')) {
+
+  if (json) {
     stdout.writeln(const JsonEncoder.withIndent('  ').convert(report));
   } else {
-    stdout.writeln('dangular benchmark (${quick ? 'quick' : 'full'})');
-    stdout.writeln(
-      'Section                   Metric                     Value',
-    );
-    for (final entry in report.entries) {
-      if (entry.value is! Map) continue;
-      for (final metric in (entry.value! as Map).entries) {
-        stdout.writeln(
-          '${entry.key.padRight(26)}'
-          '${metric.key.toString().padRight(27)}'
-          '${metric.value}',
-        );
-      }
-    }
-    stdout.writeln('Total: ${report['totalElapsedMs']} ms');
+    stdout.write(suite.formatTable());
   }
 }
 
-double _rate(int count, Stopwatch watch) =>
-    count *
-    1000000 /
-    (watch.elapsedMicroseconds == 0 ? 1 : watch.elapsedMicroseconds);
+({bool quick, bool json, String? artifactDir})? _parseArgs(List<String> args) {
+  var quick = false;
+  var json = false;
+  String? artifactDir;
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--quick') {
+      quick = true;
+    } else if (arg == '--json') {
+      json = true;
+    } else if (arg == '--artifact-dir') {
+      if (i + 1 >= args.length || args[i + 1].startsWith('--')) {
+        stderr.writeln(
+          'Usage: dart run benchmark/dangular_benchmark.dart '
+          '[--quick] [--json] [--artifact-dir PATH]',
+        );
+        return null;
+      }
+      artifactDir = args[++i];
+    } else {
+      stderr.writeln(
+        'Usage: dart run benchmark/dangular_benchmark.dart '
+        '[--quick] [--json] [--artifact-dir PATH]',
+      );
+      return null;
+    }
+  }
+  return (quick: quick, json: json, artifactDir: artifactDir);
+}
 
-Map<String, Object?> _metrics(int n, Stopwatch watch) => {
-  'iterations': n,
-  'elapsedMs': watch.elapsedMicroseconds / 1000,
-  'opsPerSec': _rate(n, watch),
-  'usPerOp': watch.elapsedMicroseconds / n,
-};
+final class _PathSetup {
+  _PathSetup(this.n, this.step);
+  final int n;
+  final void Function(int i) step;
+  void warmup() {
+    for (var i = 0; i < 200; i++) {
+      step(i);
+    }
+  }
 
-Map<String, Object?> _paths(int n) {
+  void run() {
+    for (var i = 0; i < n; i++) {
+      step(i);
+    }
+  }
+}
+
+_PathSetup _preparePaths(int n) {
   const name = PathParam<String>(name: 'name', codec: PathCodecs.string);
   final primary = PatternPath.root.literal('items').param(name).withAliases([
     PatternPath.root.literal('legacy').param(name),
@@ -88,16 +187,20 @@ Map<String, Object?> _paths(int n) {
     }
   }
 
-  for (var i = 0; i < 200; i++) {
-    step(i);
-  }
-  final watch = Stopwatch()..start();
-  for (var i = 0; i < n; i++) {
-    step(i);
-  }
-  watch.stop();
-  return _metrics(n, watch);
+  return _PathSetup(n, step);
 }
+
+double _rate(int count, Stopwatch watch) =>
+    count *
+    1000000 /
+    (watch.elapsedMicroseconds == 0 ? 1 : watch.elapsedMicroseconds);
+
+Map<String, Object?> _metrics(int n, Stopwatch watch) => {
+  'iterations': n,
+  'elapsedMs': watch.elapsedMicroseconds / 1000,
+  'opsPerSec': _rate(n, watch),
+  'usPerOp': watch.elapsedMicroseconds / n,
+};
 
 final class _Emit extends Command<int, int> {
   _Emit(this.policy, {this.asynchronous = false});

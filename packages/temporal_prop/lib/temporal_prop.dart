@@ -1,3 +1,4 @@
+export 'benchmark.dart';
 export 'bridge.dart';
 export 'formula.dart';
 export 'model_checker.dart';

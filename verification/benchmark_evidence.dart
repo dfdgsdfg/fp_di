@@ -2,6 +2,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:temporal_prop/temporal_prop.dart';
+
 import 'run_provenance.dart';
 
 /// Fixed suite arguments used by the reproducible performance runner.
@@ -226,7 +228,38 @@ class BenchmarkEvidence {
       ..['problems'] = problems
       ..['summary'] = complete ? aggregates : null;
     await _writeManifest();
-    if (complete) await _writeJson('summary.json', aggregates);
+    if (complete) {
+      await _writeJson('summary.json', aggregates);
+      final bundle = TemporalArtifactBundle.fromReportJson(
+        {
+          'suiteName': 'fp_di_lifecycle_cost',
+          'status': 'passed',
+          'allPassed': true,
+          'benchmarks': [
+            for (final agg in aggregates)
+              BenchmarkCaseResult.fromElapsedMs(
+                name: agg['id']! as String,
+                operations: 1,
+                sampleElapsedMs: [
+                  for (final v in (agg['samples']! as List).cast<num>())
+                    v.toDouble(),
+                ],
+                metrics: {'sampleMetadata': agg['sampleMetadata']},
+              ).toJson(),
+          ],
+        },
+        name: 'fp_di_lifecycle_cost',
+        provenance: _provenance ?? collectDefaultTemporalProvenance(),
+      );
+      await File(
+        '${directory.path}/report.md',
+      ).writeAsString('${bundle.reportMarkdown}\n');
+      if (bundle.benchmarksCsv != null) {
+        await File(
+          '${directory.path}/benchmarks.csv',
+        ).writeAsString(bundle.benchmarksCsv!);
+      }
+    }
     return status == 'passed';
   }
 
@@ -716,18 +749,16 @@ Map<String, Object?> _aggregate(
   List<int> values,
   List<Object?> sampleMetadata,
 ) {
-  final ordered = [...values]..sort();
-  final middle = ordered.length ~/ 2;
-  final median = ordered.length.isOdd
-      ? ordered[middle].toDouble()
-      : (ordered[middle - 1] + ordered[middle]) / 2;
+  final stats = BenchmarkSampleStats.fromSamples(values, unit: 'ms');
   return {
     'id': id,
     'unit': 'ms',
     'samples': values,
     'sampleMetadata': sampleMetadata,
-    'median': median,
-    'min': ordered.first,
-    'max': ordered.last,
+    'median': stats.median,
+    'min': stats.min.toInt(),
+    'max': stats.max.toInt(),
+    'mean': stats.mean,
+    'p95': stats.p95,
   };
 }
