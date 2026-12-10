@@ -22,9 +22,6 @@ Component<String> label() => Component<String>(
   ).map<String>((value) => 'v$value'),
 );
 
-/// The text of `describe`, or a test failure.
-String described(Scope scope) => rightOf(scope.describe());
-
 void main() {
   group('structural sharing', () {
     test('two reads with no transition between them are one object', () async {
@@ -441,7 +438,7 @@ void main() {
     });
   });
 
-  group('describe', () {
+  group('observation node and scope states', () {
     test('labels a node by its key unless it has a debugLabel', () async {
       // from: observation_test.dart: labels a node by its key unless it has a
       // debugLabel
@@ -457,113 +454,11 @@ void main() {
         ],
       );
       rightOf(await di.run());
-      final lines = described(di).split('\n');
-      expect(lines[1], '  - DiKey<int>(port): active');
-      expect(lines[2], matches(RegExp(r'^  - effect<int>#\d+: active$')));
-      expect(lines[3], '  - flag (DiKey<bool>(enabled)): active');
+      final labels = [for (final n in di.state.nodeStates) n.label];
+      expect(labels[0], 'DiKey<int>(port)');
+      expect(labels[1], matches(RegExp(r'^effect<int>#\d+$')));
+      expect(labels[2], 'flag');
       expect(di.nodes.first.toString(), isNotEmpty);
-      rightOf(await di.dispose());
-    });
-
-    test('lists nodes and child scopes with their state', () async {
-      // The outer scope declares the bool key but never runs, so `flagged`
-      // waits.
-      // from: observation_test.dart: lists nodes and child scopes with their
-      // state
-      const enabled = DiKey<bool>(name: 'enabled');
-      const flag = DiKey<String>(name: 'flag');
-      final outer = Scope(
-        components: [Component<bool>.value(value: true, key: enabled)],
-      );
-      final di = outer.kid(
-        components: [
-          Component<String>.value(
-            value: 'hi',
-            debugLabel: 'greeting',
-            key: const DiKey<String>(name: 'greeting'),
-          ),
-          number(1),
-        ],
-      );
-      final child = di.kid(
-        components: [
-          Component<String>(
-            key: flag,
-            debugLabel: 'flagged',
-            dependency: Dependency.require<bool>(
-              key: enabled,
-            ).map<String>((flag) => '$flag'),
-          ),
-          Component<int>.effect(
-            debugLabel: 'twice',
-            dependency: Dependency.require<int>(
-              key: count,
-            ).map<int>((v) => v * 2),
-          ),
-        ],
-      );
-      rightOf(await di.run());
-      rightOf(await child.run());
-
-      expect(
-        described(di),
-        [
-          'scope',
-          '  - greeting (DiKey<String>(greeting)): active',
-          '  - number (DiKey<int>(count)): active',
-          '  child scope 1',
-          ('    - flagged (DiKey<String>(flag)): waiting; '
-              'missing DiKey<bool>(enabled)'),
-          '    - twice: active',
-        ].join('\n'),
-      );
-      expect(
-        described(child),
-        startsWith('scope\n  - flagged (DiKey<String>(flag)): waiting'),
-      );
-      rightOf(await outer.dispose());
-    });
-
-    test('numbers the children with a path', () async {
-      final root = Scope(components: []);
-      final one = root.kid();
-      root.kid();
-      one.kid();
-      one.kid();
-      expect(
-        described(root),
-        [
-          'scope (not initialized)',
-          '  child scope 1 (not initialized)',
-          '    child scope 1.1 (not initialized)',
-          '    child scope 1.2 (not initialized)',
-          '  child scope 2 (not initialized)',
-        ].join('\n'),
-      );
-    });
-
-    test('lists declared components before the run', () async {
-      // from: observation_test.dart: lists declared components before
-      // initialize
-      final di = Scope(components: [number(1), label()]);
-      expect(
-        described(di),
-        [
-          'scope (not initialized)',
-          '  - number (DiKey<int>(count)): declared',
-          '  - text (DiKey<String>(text)): declared',
-        ].join('\n'),
-      );
-
-      rightOf(await di.run());
-      expect(
-        described(di),
-        [
-          'scope',
-          '  - number (DiKey<int>(count)): active',
-          '  - text (DiKey<String>(text)): active',
-        ].join('\n'),
-      );
       rightOf(await di.dispose());
     });
 
@@ -573,13 +468,9 @@ void main() {
       final di = Scope(components: [number(1)]);
       final errors = <Cause<DiFailure>>[];
       final subscription = di.errors.listen(errors.add);
-      // `later` sits between the publisher and the leaf. It runs after the
-      // publisher is withdrawn.
       final later = di.kid(components: [number(2)]);
       final leaf = later.kid(
         components: [
-          // Dormant until the first number appears, so its activation fails
-          // automatically.
           Component<int>.effect(
             debugLabel: 'failing',
             dependency: Dependency.require<int>(
@@ -599,9 +490,6 @@ void main() {
       expect(leftOf(await di.nodes.single.dispose()).defects, hasLength(1));
       rightOf(await later.run());
 
-      final report = described(leaf);
-      expect(report, contains('  - brittle: dispose failed'));
-      expect(report, contains('  - failing: activation failed'));
       expect(leaf.nodes.map((node) => node.state.phase), [
         NodePhase.activationFailed,
         NodePhase.disposeFailed,
@@ -611,49 +499,6 @@ void main() {
         everyElement(isA<ActivationFailure>()),
       );
       await subscription.cancel();
-      rightOf(await di.dispose());
-    });
-
-    test('lists each component once while the run runs', () async {
-      // from: observation_test.dart: lists each component once while
-      // initialize runs
-      final gate = Completer<void>();
-      final di = Scope(
-        components: [
-          number(1),
-          Component<int>.effect(
-            debugLabel: 'slow',
-            dependency: Dependency.require<int>(key: count).mapTask<int>(
-              (v) => Task(() async {
-                await gate.future;
-                return v;
-              }),
-            ),
-          ),
-        ],
-      );
-      final pending = di.run();
-      await pause(1);
-      // The nodes exist, so no component is also listed as `declared`.
-      expect(
-        described(di),
-        [
-          'scope (not initialized)',
-          '  - number (DiKey<int>(count)): active',
-          '  - slow: activating',
-        ].join('\n'),
-      );
-
-      gate.complete();
-      rightOf(await pending);
-      expect(
-        described(di),
-        [
-          'scope',
-          '  - number (DiKey<int>(count)): active',
-          '  - slow: active',
-        ].join('\n'),
-      );
       rightOf(await di.dispose());
     });
 
@@ -677,27 +522,22 @@ void main() {
           ),
         ],
       );
-      // The reader waits, because the publisher is not run.
       rightOf(await child.run());
-      expect(described(child), contains('  - slow: waiting'));
       final slow = child.nodes.single;
       expect(slow.state.phase, NodePhase.waiting);
 
       final setup = di.run();
       await pause(1);
       expect(started, isTrue);
-      expect(described(child), contains('  - slow: activating'));
       expect(slow.state.phase, NodePhase.activating);
 
       gate.complete();
       rightOf(await setup);
-      expect(described(child), contains('  - slow: active'));
       expect(slow.state.phase, NodePhase.active);
       rightOf(await di.dispose());
     });
 
     group('after a failed automatic activation', () {
-      /// A child scope with a reader that throws while [nextFailure] is not 0.
       Scope failingChild(Scope parent, int Function() nextFailure) =>
           parent.kid(
             components: [
@@ -711,8 +551,6 @@ void main() {
           );
 
       test('a later successful attempt clears the failure', () async {
-        // from: observation_test.dart: a later successful attempt clears the
-        // failure
         var attempts = 0;
         final di = Scope(components: [number(1)]);
         final errors = <Cause<DiFailure>>[];
@@ -721,32 +559,27 @@ void main() {
         rightOf(await child.run());
         rightOf(await di.run());
         expect(errors, hasLength(1));
-        expect(described(child), contains('  - flaky: activation failed'));
+        expect(child.nodes.single.state.phase, NodePhase.activationFailed);
 
-        // A later mutation that reconciles makes the runtime try again.
         rightOf(await rightOf(di.child(components: [label()])).run());
         expect(attempts, 2);
-        expect(described(child), contains('  - flaky: active'));
+        expect(child.nodes.single.state.phase, NodePhase.active);
         await subscription.cancel();
         rightOf(await di.dispose());
       });
 
       test('a missing key outranks the past failure', () async {
-        // from: observation_test.dart: a missing key outranks the past failure
         final di = Scope(components: [number(1)]);
         final subscription = di.errors.listen((_) {});
         final child = failingChild(di, () => 1);
         rightOf(await child.run());
         rightOf(await di.run());
-        expect(described(child), contains('  - flaky: activation failed'));
+        expect(child.nodes.single.state.phase, NodePhase.activationFailed);
 
         rightOf(await rightOf(di.node<int>(key: count)).dispose());
-        final report = described(child);
-        expect(
-          report,
-          contains('  - flaky: waiting; missing DiKey<int>(count)'),
-        );
-        expect(report, isNot(contains('activation failed')));
+        final nodeState = child.nodes.single.state;
+        expect(nodeState.phase, NodePhase.waiting);
+        expect(nodeState.missing, [count]);
         await subscription.cancel();
         rightOf(await di.dispose());
       });
@@ -764,7 +597,8 @@ void main() {
       rightOf(await node.dispose());
       expect(node.state.phase, NodePhase.disposed);
       expect(node.isActive, isFalse);
-      expect(described(di), 'scope');
+      expect(di.state.nodeStates.single.phase, NodePhase.disposed);
+      expect(di.getOption<int>(key: count), isA<None>());
       rightOf(await di.dispose());
       // The node of a disposed scope is disposed, and the read does not fail.
       expect(node.state.phase, NodePhase.disposed);
@@ -776,11 +610,11 @@ void main() {
       final child = di.kid();
       rightOf(await child.dispose());
       expect(
-        leftOf(child.describe()),
+        leftOf(child.get<int>(key: count)),
         isA<DisposedScopeFailure>().having(
           (f) => f.operation,
           'operation',
-          'describe',
+          'get',
         ),
       );
       rightOf(await di.dispose());
@@ -1115,7 +949,6 @@ void main() {
     rightOf(await di.run());
     final node = di.nodes.single;
     final before = di.revision;
-    di.describe();
     node.missing;
     node.state;
     node.activationFailure;

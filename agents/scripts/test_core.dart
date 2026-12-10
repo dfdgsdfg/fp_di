@@ -72,15 +72,16 @@ List<String> _fuzzSuites(List<String> args) {
         'lifecycle_fuzz_test.dart',
         'lifecycle_fuzz_defect_test.dart',
       ])
-        if (targets.any((target) {
-          final suite = File('packages/$package/test/$file').absolute.uri;
-          if (Directory(target).existsSync()) {
-            return suite.path.startsWith(
-              Directory(target).absolute.uri.normalizePath().path,
-            );
-          }
-          return suite == File(target).absolute.uri.normalizePath();
-        }))
+        if (File('packages/$package/test/$file').existsSync() &&
+            targets.any((target) {
+              final suite = File('packages/$package/test/$file').absolute.uri;
+              if (Directory(target).existsSync()) {
+                return suite.path.startsWith(
+                  Directory(target).absolute.uri.normalizePath().path,
+                );
+              }
+              return suite == File(target).absolute.uri.normalizePath();
+            }))
           'packages/$package/test/$file',
   ];
 }

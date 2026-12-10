@@ -321,25 +321,6 @@ List<ScopeId> subtree(RuntimeState s, ScopeId id) {
   return result;
 }
 
-/// The path of the scope [id], as `describeScope` names it: `scope` for the
-/// root, and `child scope 1.2` for the second child of the first child.
-///
-/// A scope has the index of its position among the children of its parent,
-/// counted from 1.
-String scopePath(RuntimeState s, ScopeId id) {
-  final indexes = <int>[];
-  var at = id;
-  var parent = scopeRecord(s, at).parent.toNullable();
-  while (parent != null) {
-    indexes.add(scopeRecord(s, parent).children.indexOf(at) + 1);
-    at = parent;
-    parent = scopeRecord(s, at).parent.toNullable();
-  }
-  return indexes.isEmpty
-      ? 'scope'
-      : 'child scope ${indexes.reversed.join('.')}';
-}
-
 /// The first key of the node [n] that its scope binds already, or `None`.
 ///
 /// A commit of the node fails when its scope binds one of its keys.

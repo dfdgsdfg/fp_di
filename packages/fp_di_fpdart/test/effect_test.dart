@@ -32,7 +32,13 @@ void main() {
       logged<int>('a', 1, log, key: intKey),
       effect('hook', log),
     ];
-    expect(components.publishes, {intKey});
+    expect(
+      {
+        for (final c in components)
+          if (c.hasKey) c.key,
+      },
+      {intKey},
+    );
     final scope = Scope(components: components);
     rightOf(await scope.run());
     expect(log, containsAll(['create a', 'create hook']));
@@ -48,12 +54,14 @@ void main() {
     );
   });
 
-  test('requires counts the reads of an effect', () {
-    final components = [
-      effect('hook', <String>[], reads: Dependency.require<int>(key: intKey)),
-    ];
-    expect(components.publishes, isEmpty);
-    expect(components.requires, {intKey});
+  test('requires on an effect component holds its required reads', () {
+    final hook = effect(
+      'hook',
+      <String>[],
+      reads: Dependency.require<int>(key: intKey),
+    );
+    expect(hook.hasKey, isFalse);
+    expect(hook.requires, {intKey});
   });
 
   test('an effect runs after its reads and releases before them', () async {

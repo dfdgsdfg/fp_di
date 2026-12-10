@@ -6,13 +6,9 @@ import 'cause.dart';
 import 'component.dart';
 import 'core/core.dart';
 import 'failure.dart';
-import 'faults.dart';
-import 'hold.dart';
 import 'key.dart';
 import 'node.dart';
-import 'runtime/inspector.dart';
 import 'runtime/runtime.dart';
-import 'slow_mutation.dart';
 
 export 'core/ids.dart' show NodeId;
 export 'core/phases.dart' show NodePhase, ScopePhase;
@@ -46,81 +42,21 @@ final class Scope {
   ///
   /// The scope keeps a copy of the list. The scope owns a new runtime, which
   /// its children share.
-  ///
-  /// A lifecycle operation of the runtime that runs longer than
-  /// [slowMutationThreshold] gives a [SlowMutation] to [onSlowMutation], and
-  /// again after each further threshold, until the operation ends. A disposal
-  /// that waits for holds reports in the same way. Without [onSlowMutation]
-  /// the runtime starts no timer. The listener runs outside the operation, so
-  /// it can request an operation, which queues. A listener that throws leaves
-  /// a [ListenerFailure] in [errors].
-  ///
-  /// The [debugLabel] names the scope for the tools: the DevTools inspector
-  /// and the shape graph show it. It has no other effect.
-  ///
-  /// A debug build, one that runs with assertions, registers the DevTools
-  /// inspector for the root only when [debugInspector] is true. See the
-  /// README.
-  factory Scope({
-    required List<Component<Object?>> components,
-    String? debugLabel,
-    SlowMutationListener? onSlowMutation,
-    Duration slowMutationThreshold = const Duration(seconds: 2),
-  }) {
-    // The inspector wraps the listener, so it can post the report first. A root
-    // without a listener has no relay, so it starts no timer. The assert
-    // keeps the inspector out of a build without assertions, and the switch
-    // keeps it out of a debug build that did not opt in.
-    InspectorSlowRelay? relay;
-    var listener = onSlowMutation;
-    assert(() {
-      if (debugInspector) {
-        relay = InspectorSlowRelay.of(onSlowMutation);
-        listener = relay?.report ?? onSlowMutation;
-      }
-      return true;
-    }());
-    final runtime = Runtime.create(
-      onSlowMutation: listener,
-      slowMutationThreshold: slowMutationThreshold,
-    );
+  factory Scope({required List<Component<Object?>> components}) {
+    final runtime = Runtime.create();
     late final ScopeId id;
     runtime.write((state) {
       final (next, created) = declareScope(state, const None(), components);
       id = created;
       return next;
     });
-    runtime.labelScope(id, debugLabel);
-    assert(() {
-      if (debugInspector) Inspector.rootCreated(runtime, id, relay);
-      return true;
-    }());
     return Scope._(runtime, id);
   }
-
-  /// Whether a root scope created from now on serves the DevTools inspector.
-  ///
-  /// The default is false. Set it to true before the first root, for example
-  /// at the start of `main`, to inspect the app in the `fp_di` tab of
-  /// DevTools. The runtime reads the switch only inside an `assert`, so a
-  /// build without assertions, such as a release build, never serves the
-  /// inspector.
-  ///
-  /// The first root created while the switch is true registers the service
-  /// extensions of the isolate. A root created while it is false never joins
-  /// the inspector. A later change of the switch does not remove a root that
-  /// joined, and the service extensions stay registered.
-  static bool debugInspector = false;
 
   final Runtime _runtime;
   final ScopeId _id;
 
   ScopeRecord get _record => scopeRecord(_runtime.state, _id);
-
-  /// The label that the tools show for the scope, or `null`.
-  ///
-  /// The label has no effect on the scope.
-  String? get debugLabel => _runtime.scopeLabel(_id);
 
   /// The components that the scope declares.
   ///
@@ -202,26 +138,6 @@ final class Scope {
     return controller.stream;
   }
 
-  /// A text that lists each node of this scope and of its descendants, for
-  /// diagnostics.
-  ///
-  /// Each node entry states its label, its state (`active`, `activating`,
-  /// `deactivating`, `waiting`, `activation failed`, `dispose failed`,
-  /// `inactive`), and the required keys that do not resolve. A scope that is
-  /// not initialized has `(not initialized)` in its heading, and lists each
-  /// component once: the entry of its node, or the state `declared` when the
-  /// component has no live node. A child scope is indented below its parent,
-  /// with its path. The read changes no state.
-  ///
-  /// The format is for people and can change. Do not parse it. The result is
-  /// a `Left` when the scope is disposing or disposed.
-  Either<DiFailure, String> describe() {
-    if (_gone) return Left(const DisposedScopeFailure('describe'));
-    return Right(
-      describeScope(_runtime.state, _id, waiting: _runtime.waitingLabels()),
-    );
-  }
-
   /// The failures that no caller receives, for the whole tree of scopes.
   ///
   /// The stream is a broadcast stream. A failure without a subscriber is lost.
@@ -237,8 +153,7 @@ final class Scope {
   /// and the `dispose` of a node return to their callers.
   Stream<Cause<DiFailure>> get errors => _runtime.errors;
 
-  /// Creates a child scope of [components]. The [debugLabel] names the child
-  /// for the tools, as it does for a root.
+  /// Creates a child scope of [components].
   ///
   /// The child reads the values of this scope and of its ancestors. The child
   /// can run before this scope runs: its nodes then wait for the publishers.
@@ -248,7 +163,6 @@ final class Scope {
   /// `disposeRequested`.
   Either<DiFailure, Scope> child({
     List<Component<Object?>> components = const [],
-    String? debugLabel,
   }) {
     if (_gone) return Left(const DisposedScopeFailure('child'));
     late final ScopeId id;
@@ -257,7 +171,6 @@ final class Scope {
       id = created;
       return next;
     });
-    _runtime.labelScope(id, debugLabel);
     return Right(Scope._(_runtime, id));
   }
 
@@ -321,43 +234,7 @@ final class Scope {
   /// the result of that disposal. A call after the disposal ended gives
   /// `Right`. A call inside a lifecycle operation gives a
   /// [ReentrantMutationFailure].
-  ///
-  /// The disposal waits while a hold of this scope or of a descendant is open
-  /// ([disposeHold]). The phase is `disposeRequested` in that time: the
-  /// lookups answer, no node starts an activation, and `Lazy.force` fails with
-  /// a [DisposedLazyFailure]. A wait does not block the queue of the other
-  /// lifecycle operations. The disposal starts when the last hold closes.
-  ///
-  /// With [ignoreHolds], the disposal starts at once, also when an earlier
-  /// call waits. That call then shares the result of this disposal. The root
-  /// reports an [IgnoredHoldsFailure] to [errors] after the transition that
-  /// starts the disposal, when the call ignored an open hold. Do not wait for
-  /// the result before you close the holds of this scope: the disposal waits
-  /// for them.
-  Future<Exit<DiFailure, Unit>> dispose({bool ignoreHolds = false}) =>
-      _runtime.disposeScopeCall(_id, ignoreHolds: ignoreHolds);
-
-  /// Delays the disposal of this scope until the returned hold closes.
-  ///
-  /// A consumer that reads this scope from outside the runtime, such as a page
-  /// of a widget tree, takes a hold and closes it when it leaves. A [dispose]
-  /// call then marks the scope disposed at once and cancels its activations,
-  /// but it releases the nodes only after every hold of this scope and of its
-  /// descendants closed, or after a call with `ignoreHolds`.
-  ///
-  /// The result is a `Left` with a [DisposedScopeFailure] when this scope or
-  /// an ancestor accepted a disposal. The call is valid inside a lifecycle
-  /// operation. [debugLabel] names the holder in [openHolds], in [describe],
-  /// and in the reports of a slow wait and of a disposal that ignored the
-  /// hold.
-  Either<DiFailure, DisposeHold> disposeHold({String? debugLabel}) =>
-      _runtime.disposeHold(_id, debugLabel);
-
-  /// The open holds of the disposal of this scope and of its descendants.
-  ///
-  /// The read answers in every phase and changes no state.
-  List<HoldState> get openHolds =>
-      List.unmodifiable(_runtime.holdStatesOf(_id));
+  Future<Exit<DiFailure, Unit>> dispose() => _runtime.disposeScopeCall(_id);
 
   /// Runs [program] against the scope and always disposes the scope.
   ///
@@ -463,39 +340,11 @@ final class Scope {
     final read = key ?? DiKey<T>();
     if (_gone) return Left(const DisposedScopeFailure('get'));
     final s = _runtime.state;
-    // The defect `FarthestBinding` selects the binding of the farthest scope.
-    final found = RuntimeFaults.injects(Defect.farthestBinding)
-        ? _farthest(s, read)
-        : resolve(s, _id, read);
-    return found.match(
-      () {
-        final failure = unavailableKey(s, _id, read);
-        // The defect `DropFailedNodes` leaves the failed nodes out.
-        return Left(
-          RuntimeFaults.injects(Defect.dropFailedNodes)
-              ? UnavailableKeyFailure(read, message: failure.message)
-              : failure,
-        );
-      },
+    return resolve(s, _id, read).match(
+      () => Left(unavailableKey(s, _id, read)),
       (publisher) =>
           Right(nodeRecord(s, publisher.node).value.toNullable() as T),
     );
-  }
-
-  Option<PublisherRef> _farthest(RuntimeState s, DiKey<Object?> key) {
-    final chain = <ScopeId>[];
-    for (
-      ScopeId? at = _id;
-      at != null;
-      at = scopeRecord(s, at).parent.toNullable()
-    ) {
-      chain.add(at);
-    }
-    for (final at in chain.reversed) {
-      final found = resolve(s, at, key);
-      if (found.isSome()) return found;
-    }
-    return const None();
   }
 
   /// Like [get], with an `Option`: `None` for every failure.

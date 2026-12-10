@@ -7,9 +7,9 @@
 // each component, and the steps of each component. Each `create` and `dispose`
 // callback has a mode: it waits on a gate that the harness owns, it settles at
 // once, or it settles in a microtask. A history is a sequence of commands over
-// the tree: create, run, and dispose scopes, dispose one node, open and close
-// holds of a disposal, and complete or fail one gate. The terminal phase closes
-// the holds, completes the gates, and waits for every call.
+// the tree: create, run, and dispose scopes, dispose one node, and complete or
+// fail one gate. The terminal phase completes the gates and waits for every
+// call.
 //
 // Each check has a prefix that a violation carries.
 //
@@ -24,12 +24,10 @@
 //   rejected and records nothing.
 // - `UnavailableCause`: `get` of a key behind a failed node lists that node.
 // - `ReadsCurrent`: `get` answers the value of the nearest active publisher.
-// - `NoDisposalWhileHeld`: no scope reaches `disposing` while a hold of its
-//   subtree is open, unless a call ignored the holds.
-// - `IgnoredHoldsReported`: a call that ignores open holds reports them once.
-// - `HeldCallersComplete`: every call of `dispose` completes.
 // - `NoSetupAfterRequest`: no `create` starts after the disposal of its scope
 //   was requested.
+// - `SnapshotConsistent`: `Scope.state` is idempotent and agrees with node
+//   states and `Scope.phase`.
 import 'dart:async';
 import 'dart:math';
 
@@ -260,8 +258,6 @@ final class FuzzStats {
   static int lateCalls = 0;
   static int createFailures = 0;
   static int disposeFailures = 0;
-  static int holdsOpened = 0;
-  static int ignoringWithHolds = 0;
   static int nestedCalls = 0;
   static int shadowReads = 0;
   static int failedBehind = 0;
@@ -270,8 +266,7 @@ final class FuzzStats {
       'cycles=$cycles initialized=$initialized creates=$creates '
       'teardowns=$teardowns transitions=$transitions joins=$joins '
       'lateCalls=$lateCalls createFailures=$createFailures '
-      'disposeFailures=$disposeFailures holds=$holdsOpened '
-      'ignoringWithHolds=$ignoringWithHolds nested=$nestedCalls '
+      'disposeFailures=$disposeFailures nested=$nestedCalls '
       'shadowReads=$shadowReads failedBehind=$failedBehind';
 
   /// The events that a run of many cycles must reach.
@@ -280,8 +275,6 @@ final class FuzzStats {
     if (lateCalls == 0) 'late dispose call',
     if (createFailures == 0) 'failed create',
     if (disposeFailures == 0) 'failed dispose',
-    if (holdsOpened == 0) 'opened hold',
-    if (ignoringWithHolds == 0) 'dispose call that ignores open holds',
     if (nestedCalls == 0) 'nested dispose call',
     if (shadowReads == 0) 'read of a shadowed key',
     if (failedBehind == 0) 'key behind a failed node',
@@ -356,13 +349,6 @@ final class Harness {
 
   // The model that the checks use.
   final requested = <int, bool>{};
-  final ignoredChain = <int, bool>{};
-  final _holds = <int, List<DisposeHold>>{};
-  final _holdOrder = <(int, DisposeHold)>[];
-  var expectedIgnoredReports = 0;
-
-  /// The holds that a disposal call without `ignoreHolds` waits for.
-  final guarded = <int, List<DisposeHold>>{};
 
   Scope get root => scopes[0]!;
 
@@ -374,15 +360,15 @@ final class Harness {
       if (phase == ScopePhase.disposing) disposing++;
       if (phase == ScopePhase.disposed) disposed++;
     }
-    var openHolds = 0;
-    for (final list in _holds.values) {
-      openHolds += list.length;
+    var activeLeases = 0;
+    for (final stack in _liveStack.values) {
+      activeLeases += stack.length;
     }
     return DiFpdartObs(
       liveScopeCount: scopes.length,
       disposingScopeCount: disposing,
       disposedScopeCount: disposed,
-      openHoldCount: openHolds,
+      activeLeaseCount: activeLeases,
       hasViolation: _violated != null,
     );
   }
@@ -530,10 +516,7 @@ final class Harness {
   void createChild(int s) {
     final parent = graph.scopes[s].parent;
     scopes[s] = rightOrThrow(
-      scopes[parent]!.child(
-        components: _componentsOf(s),
-        debugLabel: graph.scopeName(s),
-      ),
+      scopes[parent]!.child(components: _componentsOf(s)),
     );
     _attachObserver(s);
   }
@@ -542,10 +525,7 @@ final class Harness {
       either.getOrElse((failure) => throw StateError('$failure'));
 
   void createRoot() {
-    scopes[0] = Scope(
-      components: _componentsOf(0),
-      debugLabel: graph.scopeName(0),
-    );
+    scopes[0] = Scope(components: _componentsOf(0));
     _errorSubscription = scopes[0]!.errors.listen(errors.add);
     _attachObserver(0);
   }
@@ -590,35 +570,11 @@ final class Harness {
     assert(scopes[parent] != null);
   }
 
-  void startDispose(int s, {required bool ignoreHolds}) {
+  void startDispose(int s) {
     final scope = scopes[s]!;
     final first = !_requestedAt(s);
-    if (ignoreHolds) {
-      // The disposal of the nearest scope that was requested, or of this
-      // scope, ends its wait, and so for the whole subtree of that scope.
-      final owner = graph
-          .chain(s)
-          .firstWhere((a) => requested[a] == true, orElse: () => s);
-      final already = graph.chain(owner).any((a) => ignoredChain[a] == true);
-      if (_heldIn(owner) > 0 && !already) {
-        expectedIgnoredReports++;
-        FuzzStats.ignoringWithHolds++;
-      }
-      for (var d = 0; d < graph.scopes.length; d++) {
-        if (graph.inSubtree(d, owner)) ignoredChain[d] = true;
-      }
-    }
-    if (first && !ignoreHolds) {
-      // These holds delay the disposal of the scope until they close.
-      guarded[s] = [
-        for (var d = 0; d < graph.scopes.length; d++)
-          if (graph.inSubtree(d, s) &&
-              scopes[d]?.state.phase != ScopePhase.disposed)
-            ...?_holds[d],
-      ];
-    }
     requested[s] = true;
-    _record(s, scope.dispose(ignoreHolds: ignoreHolds), first: first);
+    _record(s, scope.dispose(), first: first);
   }
 
   void disposeAgain(int s) {
@@ -676,39 +632,6 @@ final class Harness {
     }
   }
 
-  void openHold(int s) {
-    final hold = scopes[s]!.disposeHold(debugLabel: 'hold$s');
-    hold.match((_) {}, (value) {
-      (_holds[s] ??= []).add(value);
-      _holdOrder.add((s, value));
-      FuzzStats.holdsOpened++;
-    });
-  }
-
-  void closeHold(int pick) {
-    final open = [
-      for (final (s, hold) in _holdOrder)
-        if (_holds[s]!.contains(hold)) (s, hold),
-    ];
-    if (open.isEmpty) return;
-    final (s, hold) = open[pick % open.length];
-    hold.close();
-    _holds[s]!.remove(hold);
-  }
-
-  /// The open holds in the subtree of [s]. The holds of a scope whose disposal
-  /// ended do not count: the scope left the tree.
-  int _heldIn(int s) {
-    var total = 0;
-    for (var d = 0; d < graph.scopes.length; d++) {
-      if (!graph.inSubtree(d, s)) continue;
-      final scope = scopes[d];
-      if (scope != null && scope.state.phase == ScopePhase.disposed) continue;
-      total += _holds[d]?.length ?? 0;
-    }
-    return total;
-  }
-
   Future<void> pump([int turns = 6]) async {
     for (var i = 0; i < turns; i++) {
       await Future<void>.delayed(Duration.zero);
@@ -719,37 +642,51 @@ final class Harness {
 
   Future<void> check() async {
     await pump(2);
-    _checkHolds();
+    _checkSnapshots();
     _checkReads();
     _checkUnavailable();
     _throwIfViolated();
   }
 
-  void _checkHolds() {
-    for (final MapEntry(key: s, value: waits) in guarded.entries) {
-      final scope = scopes[s];
-      if (scope == null) continue;
-      final phase = scope.state.phase;
-      if (phase != ScopePhase.disposing && phase != ScopePhase.disposed) {
-        continue;
-      }
-      final ignored = graph.chain(s).any((a) => ignoredChain[a] == true);
-      // A hold of a scope whose disposal a call with `ignoreHolds` ended no
-      // longer counts: the scope left the tree.
-      final open = [
-        for (final hold in waits)
-          for (final entry in _holds.entries)
-            if (entry.value.contains(hold) &&
-                !(ignoredChain[entry.key] == true &&
-                    scopes[entry.key]?.state.phase == ScopePhase.disposed))
-              hold,
-      ];
-      if (!ignored && open.isNotEmpty) {
+  void _checkSnapshots() {
+    for (final entry in scopes.entries) {
+      final scope = entry.value;
+      final first = scope.state;
+      final second = scope.state;
+      if (!identical(first, second)) {
         _violation(
-          'NoDisposalWhileHeld',
-          '${graph.scopeName(s)} is ${phase.name} while ${open.length} holds '
-              'of its subtree are open',
+          'SnapshotConsistent',
+          'two consecutive state reads of ${graph.scopeName(entry.key)} '
+              'differed without transition',
         );
+        return;
+      }
+      if (first.phase != scope.phase) {
+        _violation(
+          'SnapshotConsistent',
+          '${graph.scopeName(entry.key)} state.phase=${first.phase} != '
+              'scope.phase=${scope.phase}',
+        );
+        return;
+      }
+      if (first.changedSince(first).isNotEmpty) {
+        _violation(
+          'SnapshotConsistent',
+          '${graph.scopeName(entry.key)} state.changedSince(self) '
+              'was non-empty',
+        );
+        return;
+      }
+      final nodes = scope.nodes;
+      for (var i = 0; i < nodes.length; i++) {
+        if (!identical(nodes[i].state, first.nodeStates[i])) {
+          _violation(
+            'SnapshotConsistent',
+            '${graph.scopeName(entry.key)} node[$i].state differs from '
+                'scope.state.nodeStates[$i]',
+          );
+          return;
+        }
       }
     }
   }
@@ -849,15 +786,8 @@ final class Harness {
 
   // ---- The terminal phase.
 
-  /// Closes the holds, completes the gates, waits for every call, and checks
-  /// the accounts.
+  /// Completes the gates, waits for every call, and checks the accounts.
   Future<void> terminal() async {
-    for (final (s, hold) in _holdOrder) {
-      if (_holds[s]?.contains(hold) ?? false) {
-        hold.close();
-        _holds[s]!.remove(hold);
-      }
-    }
     await _quiesce();
     if (scopes[0] != null && !_requestedAt(0)) {
       requested[0] = true;
@@ -867,7 +797,7 @@ final class Harness {
     for (final call in calls) {
       if (!call.done) {
         _violation(
-          'HeldCallersComplete',
+          'CallersAgree',
           'a dispose call of ${graph.scopeName(call.scope)} did not complete',
         );
       }
@@ -884,16 +814,6 @@ final class Harness {
           'value $uid of ${_uidNode[uid]!.id} was released $times times',
         );
       }
-    }
-    final reports = errors
-        .where((c) => c.failures.any((f) => f is IgnoredHoldsFailure))
-        .length;
-    if (reports != expectedIgnoredReports) {
-      _violation(
-        'IgnoredHoldsReported',
-        'the harness expected $expectedIgnoredReports reports and got '
-            '$reports',
-      );
     }
     _checkNoSetupLeak();
     _checkCallers();
@@ -974,11 +894,9 @@ final class Harness {
   Future<void> close() async {
     for (final scope in scopes.values) {
       unawaited(
-        scope
-            .dispose(ignoreHolds: true)
-            .catchError(
-              (Object _) => const Right<Cause<DiFailure>, Unit>(unit),
-            ),
+        scope.dispose().catchError(
+          (Object _) => const Right<Cause<DiFailure>, Unit>(unit),
+        ),
       );
     }
     while (gates.isNotEmpty) {
@@ -994,13 +912,12 @@ final class Harness {
 // ---------------------------------------------------------------------------
 
 /// The model of a history: which scopes exist, ran, and have a disposal
-/// request, and how many holds are open.
+/// request.
 final class FuzzModel {
   FuzzModel(this.graph)
     : exists = [for (var s = 0; s < graph.scopes.length; s++) s == 0],
       ran = List<bool>.filled(graph.scopes.length, false),
-      requested = List<bool>.filled(graph.scopes.length, false),
-      openOrder = [];
+      requested = List<bool>.filled(graph.scopes.length, false);
 
   final GraphDesc graph;
   final List<bool> exists;
@@ -1010,20 +927,7 @@ final class FuzzModel {
   /// Whether the terminal phase ran. No command follows it.
   bool ended = false;
 
-  /// The scope of each open hold, in the order of opening.
-  final List<int> openOrder;
-
-  int holdsOf(int s) => openOrder.where((a) => a == s).length;
-
   bool isRequested(int s) => graph.chain(s).any((a) => requested[a]);
-
-  int heldIn(int s) {
-    var total = 0;
-    for (var d = 0; d < graph.scopes.length; d++) {
-      if (graph.inSubtree(d, s)) total += holdsOf(d);
-    }
-    return total;
-  }
 }
 
 final class DiFpdartObs {
@@ -1031,14 +935,14 @@ final class DiFpdartObs {
     required this.liveScopeCount,
     required this.disposingScopeCount,
     required this.disposedScopeCount,
-    required this.openHoldCount,
+    required this.activeLeaseCount,
     required this.hasViolation,
   });
 
   final int liveScopeCount;
   final int disposingScopeCount;
   final int disposedScopeCount;
-  final int openHoldCount;
+  final int activeLeaseCount;
   final bool hasViolation;
 }
 
@@ -1046,15 +950,15 @@ final TemporalSpec<DiFpdartObs, void, String, void, void>
 fpDiFpdartLifecycleSpec =
     TemporalSpec<DiFpdartObs, void, String, void, void>.all([
       TemporalSpec.invariant(
-        'NoDisposalWhileHeld',
-        when: (s) => s.hasState && s.state!.openHoldCount > 0,
+        'NoInvariantViolation',
+        when: (s) => s.hasState,
         holds: (s) => !s.state!.hasViolation,
       ),
       TemporalSpec.invariant(
         'TerminalSettlesDisposed',
         when: (s) => s.event == 'Terminal',
         holds: (s) =>
-            s.state!.openHoldCount == 0 && s.state!.disposedScopeCount >= 1,
+            s.state!.activeLeaseCount == 0 && s.state!.disposedScopeCount >= 1,
       ),
       TemporalSpec.transition(
         'DisposedCountMonotonic',
@@ -1066,7 +970,7 @@ fpDiFpdartLifecycleSpec =
             .prop((s) => s.event != null && s.event!.startsWith('DisposeAgain'))
             .implies(
               f.once(
-                (s) => s.event != null && (s.event!.startsWith('StartDispose')),
+                (s) => s.event != null && s.event!.startsWith('StartDispose'),
               ),
             ),
       ),
@@ -1173,16 +1077,7 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           'StartDispose($name)',
           precondition: (m) => m.exists[s] && !m.isRequested(s),
           nextState: (m) => m.requested[s] = true,
-          run: (h) => h.startDispose(s, ignoreHolds: false),
-        ),
-      )
-      ..add(
-        action(
-          'StartDisposeIgnoringHolds($name)',
-          precondition: (m) =>
-              m.exists[s] && (!m.isRequested(s) || m.heldIn(s) > 0),
-          nextState: (m) => m.requested[s] = true,
-          run: (h) => h.startDispose(s, ignoreHolds: true),
+          run: (h) => h.startDispose(s),
         ),
       )
       ..add(
@@ -1191,14 +1086,6 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
           precondition: (m) => m.exists[s] && m.isRequested(s),
           nextState: (m) {},
           run: (h) => h.disposeAgain(s),
-        ),
-      )
-      ..add(
-        action(
-          'OpenHold($name)',
-          precondition: (m) => m.exists[s] && !m.isRequested(s),
-          nextState: (m) => m.openOrder.add(s),
-          run: (h) => h.openHold(s),
         ),
       )
       ..add(
@@ -1217,22 +1104,6 @@ List<PbtAction<FuzzVm>> _fuzzActions(GraphDesc graph) {
   }
 
   actions
-    ..add(
-      PbtAction.withInput<FuzzVm, int>(
-        name: 'CloseHold',
-        input: Gen.integer(min: 0, max: 20),
-        guard: (vm) => !vm.model.ended && vm.model.openOrder.isNotEmpty,
-        run: (vm, pick, ctx) {
-          // The model closes the same hold as the harness: the one at the
-          // position `pick` of the open holds, in the order of opening.
-          vm.model.openOrder.removeAt(pick % vm.model.openOrder.length);
-          return _guardFuzzViolation(vm, 'CloseHold', ctx, () async {
-            vm.harness.closeHold(pick);
-            await vm.harness.check();
-          });
-        },
-      ),
-    )
     ..add(
       PbtAction.withInput<FuzzVm, (int, bool)>(
         name: 'Resolve',

@@ -152,18 +152,10 @@ extension RuntimeKernel on Runtime {
     // released is a future of the zone that created it, and a listener on a
     // completed future runs in that zone. That zone can be dead by now, and
     // then the waiting mutation never starts.
-    // The fault `SerialMutations` removes the wait.
-    final previous =
-        _open.now > 0 && !RuntimeFaults.breaks(SelfCheckFault.serialMutations)
-        ? _queueTail.now
-        : null;
+    final previous = _open.now > 0 ? _queueTail.now : null;
     final gate = Completer<void>();
     _queueTail.set(gate.future);
     _open.update((open) => open + 1);
-    _queued.update((queued) => queued + 1);
-    // The closure runs in the zone of the caller, so each wait below resumes
-    // there. The caller's zone is never a running mutation of this runtime.
-    final callerZone = Zone.current;
     return () async {
       try {
         // One asynchronous hop in either branch: the action never starts
@@ -173,15 +165,11 @@ extension RuntimeKernel on Runtime {
       } on Object {
         // Each mutation reports through its own result. The queue stays live.
       }
-      _queued.update((queued) => queued - 1);
       final marker = _Mutation();
-      // The timer runs in the zone of the caller, outside the mutation, so a
-      // listener of a slow report can request a mutation, which queues.
-      final slow = _watchSlow(operation, callerZone);
       var counted = false;
       try {
         assert(
-          !RuntimeFaults.checking || _running.now == 0,
+          _running.now == 0,
           'SelfCheck SerialMutations: $operation starts while another '
           'operation of the runtime still runs',
         );
@@ -191,7 +179,6 @@ extension RuntimeKernel on Runtime {
             .fork(zoneValues: {_zoneKey: marker})
             .run<Future<Exit<DiFailure, A>>>(action);
       } finally {
-        slow?.cancel();
         if (counted) _running.update((running) => running - 1);
         marker.running.set(false);
         _open.update((open) => open - 1);
@@ -203,21 +190,8 @@ extension RuntimeKernel on Runtime {
   /// The state of the scope [id], which shares its objects with the states
   /// that earlier reads returned.
   ScopeState scopeStateOf(ScopeId id) {
-    // The fault `SnapshotsCurrent` finds no changed node.
-    final (value, next) = scopeStateShared(
-      state,
-      id,
-      _snapshots.now,
-      findChanges: !RuntimeFaults.breaks(SelfCheckFault.snapshotsCurrent),
-    );
+    final (value, next) = scopeStateShared(state, id, _snapshots.now);
     _snapshots.set(next);
-    assert(
-      !RuntimeFaults.verifySnapshots ||
-          !RuntimeFaults.checking ||
-          value == scopeState(state, id),
-      'SelfCheck SnapshotsCurrent: the state of the scope differs from the '
-      'state that the runtime builds from its records',
-    );
     return value;
   }
 
@@ -226,13 +200,6 @@ extension RuntimeKernel on Runtime {
   NodeState nodeStateOf(NodeId n) {
     final (value, next) = nodeStateShared(state, n, _snapshots.now);
     _snapshots.set(next);
-    assert(
-      !RuntimeFaults.verifySnapshots ||
-          !RuntimeFaults.checking ||
-          value == nodeState(state, n),
-      'SelfCheck SnapshotsCurrent: the state of the node differs from the '
-      'state that the runtime builds from its records',
-    );
     return value;
   }
 

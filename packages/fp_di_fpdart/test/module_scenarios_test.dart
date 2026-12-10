@@ -936,7 +936,7 @@ void main() {
       // The list holds the declarations of its scope only.
       expect(child.components.any(root.components.contains), isFalse);
       // `requires` states a declared key, not a key that does not resolve.
-      expect(child.components.requires, contains(_k('a')));
+      expect(child.components.single.requires, contains(_k('a')));
       expect(child.nodes.single.state.phase, NodePhase.active);
       expect(child.nodes.single.state.missing, isEmpty);
 
@@ -980,9 +980,7 @@ void main() {
       // scope
       final components = [_node('a', [])];
       final first = Scope(components: components);
-      final edited = rightOf(
-        components.replacing(key: _k('a'), component: _node('a', [])),
-      );
+      final edited = [_node('a', [])];
       final second = Scope(components: edited);
       expect(identical(edited, components), isFalse);
       expect(second.components, edited);

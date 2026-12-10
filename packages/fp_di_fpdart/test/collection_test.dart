@@ -347,10 +347,7 @@ void main() {
           isA<UnavailableKeyFailure>(),
         );
         expect(scope.findNode<AppScope>(), isA<None>());
-        expect(
-          described(scope),
-          'scope\n  - a: active; contributes to $features',
-        );
+        expect(node.state.label, 'a');
         rightOf(await scope.dispose());
       },
     );
@@ -888,7 +885,15 @@ void main() {
       entry('admin', 13),
       optionalAudit,
     ];
-    final testing = rightOf(mobile.overriddenBy([entry('home', 99)]));
+
+    test('replacing an entry by key preserves list length', () {
+      final replacement = entry('home', 99);
+      final replaced = [
+        for (final c in mobile)
+          if (c.hasKey && c.key == replacement.key) replacement else c,
+      ];
+      expect(replaced, hasLength(mobile.length));
+    });
 
     test('a reader keeps its strict and optional collection reads apart', () {
       // from: module_test.dart: a reader keeps its strict and optional
@@ -926,114 +931,16 @@ void main() {
       expect(strictShell.contributesTo, isNull);
     });
 
-    test('entry keys are in publishes and contributes counts the set '
-        'contributors', () {
-      // from: module_test.dart: entry keys are in publishes and contributes
-      // counts the set contributors
-      expect(mobile.publishes, {
-        routes.entryKey('home'),
-        routes.entryKey('search'),
-        shell,
-      });
-      expect(web.publishes, {
-        routes.entryKey('home'),
-        routes.entryKey('admin'),
-        audit,
-      });
-      expect(mobile.contributes, {features: 2, tabs: 1});
-      expect(web.contributes, {features: 1});
-      expect(testing.contributes, mobile.contributes);
-      expect(<Component<Object?>>[strictShell].contributes, isEmpty);
-    });
-
-    test('a collection read is in reads and not in requires', () {
-      // from: module_test.dart: a collection read is in reads and not in
-      // requires
-      for (final components in [mobile, web, testing]) {
-        expect(components.reads, {features, routes});
-        expect(components.requires, isEmpty);
-        expect(components.reads, isNot(contains(tabs)));
-      }
-    });
-
-    test('reads and requires leave out a key that another member publishes, '
-        'and a member does not satisfy itself', () {
-      // from: module_test.dart: derives publishes, requires, and reads
-      const a = DiKey<int>(name: 'a');
-      const b = DiKey<int>(name: 'b');
-      const x = DiKey<int>(name: 'x');
-      final components = <Component<Object?>>[
-        Component<int>(
-          key: a,
-          dependency: (
-            Dependency.require<int>(key: b),
-            Dependency.option<int>(key: x),
-          ).zip.map<int>((_) => 0),
-        ),
-        Component<int>(
-          key: b,
-          dependency: Dependency.require<int>(key: b).map<int>((v) => v),
-        ),
-      ];
-      // `a` reads `b`, which `b` publishes. `b` reads its own key.
-      expect(components.requires, {b});
-      expect(components.reads, {b, x});
-    });
-
-    test('overriddenBy replaces one entry by its entry key', () {
-      // from: module_test.dart: overriddenBy replaces one entry by its entry
-      // key
-      final keys = [
-        for (final component in testing)
-          if (component.hasKey) component.key,
-      ];
-      expect(keys, [routes.entryKey('home'), routes.entryKey('search'), shell]);
-      expect(identical(testing[3], mobile[3]), isFalse);
-      expect(identical(testing[4], mobile[4]), isTrue);
-      expect(testing.publishes, mobile.publishes);
-      expect(mobile, hasLength(6), reason: 'the source is intact');
-      expect(
-        leftOf(mobile.overriddenBy([entry('missing', 1)])).only,
-        isA<UnmatchedOverrideFailure>(),
-      );
-    });
-
-    test('a contribution is selected by where only', () {
-      // from: module_test.dart: only where selects a set contribution
-      expect(
-        leftOf(mobile.overriddenBy([into(features, 5)])).only,
-        isA<UnmatchedOverrideFailure>(),
-      );
-      final fewer = mobile
-          .where((component) => component.contributesTo != features)
-          .toList();
-      expect(fewer.contributes, {tabs: 1});
-      expect(fewer, hasLength(4));
-      expect(fewer.publishes, mobile.publishes);
-      final none = mobile
-          .where((component) => component.contributesTo == null)
-          .toList();
-      expect(none.contributes, isEmpty);
-      expect(none.reads, {features, routes});
-      expect(mobile.contributes, {features: 2, tabs: 1}, reason: 'unchanged');
-    });
-
-    test('a list join sums the contributors of each set key', () {
+    test('a list join keeps every contribution', () {
       // from: module_test.dart: Module.all and + sum the contributors of each
       // set key
       final both = [...mobile, ...web];
-      expect(both.contributes, {features: 3, tabs: 1});
-      expect(both.reads, {features, routes});
-      expect(both.requires, isEmpty);
+      expect(both.where((c) => c.contributesTo == features), hasLength(3));
+      expect(both.where((c) => c.contributesTo == tabs), hasLength(1));
     });
 
-    test('the derived sets reject mutation', () {
+    test('the derived sets on a component and dependency reject mutation', () {
       // from: module_test.dart: the derived sets reject mutation
-      expect(() => mobile.contributes[tabs] = 9, throwsUnsupportedError);
-      expect(() => mobile.contributes.remove(tabs), throwsUnsupportedError);
-      expect(() => mobile.publishes.add(shell), throwsUnsupportedError);
-      expect(() => mobile.reads.add(tabs), throwsUnsupportedError);
-      expect(() => mobile.requires.add(shell), throwsUnsupportedError);
       expect(
         () => strictShell.collectionKeys.add(tabs),
         throwsUnsupportedError,
@@ -1147,8 +1054,12 @@ void main() {
       expect(rightOf(scope.get<String>(key: plain)), 'P');
       rightOf(await scope.dispose());
 
+      final replacedEntry = entry(left, 'L2');
       final overridden = Scope(
-        components: rightOf(components.overriddenBy([entry(left, 'L2')])),
+        components: [
+          for (final c in components)
+            if (c.hasKey && c.key == replacedEntry.key) replacedEntry else c,
+        ],
       );
       rightOf(await overridden.run());
       expect(read(overridden, 'left'), ['default=L2']);
@@ -1186,8 +1097,7 @@ void main() {
       },
     );
 
-    test('the keys of a group: publishes holds entry keys, contributes counts '
-        'the contributions, and a contribution cannot override', () {
+    test('a contribution has no plain key and an entry has its entry key', () {
       final log = <String>[];
       final group = <Component<Object?>>[
         contributor('a', log),
@@ -1195,17 +1105,14 @@ void main() {
         contributor('b', log),
         Component<int>.value(value: 1, key: const DiKey<int>(name: 'n')),
       ];
-      expect(group.publishes, {
-        routes.entryKey('x'),
-        const DiKey<int>(name: 'n'),
-      });
-      expect(group.contributes, {features: 2});
-      final failure = leftOf(group.overriddenBy([contributor('c', log)]));
-      expect(failure.only, isA<UnmatchedOverrideFailure>());
-      // An entry is replaced like any key.
-      final replaced = rightOf(group.overriddenBy([entry('x', 'y', log)]));
-      expect(replaced, hasLength(4));
-      expect(replaced[1], isNot(same(group[1])));
+      expect(
+        {
+          for (final c in group)
+            if (c.hasKey) c.key,
+        },
+        {routes.entryKey('x'), const DiKey<int>(name: 'n')},
+      );
+      expect(group.where((c) => c.contributesTo == features), hasLength(2));
     });
   });
 
@@ -1227,7 +1134,6 @@ void main() {
           contribution,
           setReader('all', []),
         ];
-        expect(components.contributes, {features: 2});
         final scope = Scope(components: components);
         rightOf(await scope.run());
         expect(read(scope, 'all'), ['f0', 'f1']);
@@ -1410,6 +1316,3 @@ void main() {
     );
   });
 }
-
-/// The text of `describe`, or a test failure.
-String described(Scope scope) => rightOf(scope.describe());

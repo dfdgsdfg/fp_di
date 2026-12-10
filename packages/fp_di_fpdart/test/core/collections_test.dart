@@ -342,15 +342,11 @@ void main() {
     });
   });
 
-  group('describeScope with a contribution', () {
+  group('contribution labels', () {
     test('names the set of a contribution', () {
       final (s, top) = root([into('a')]);
-      expect(describeScope(s, top), 'scope (not initialized)\n  - a: declared');
-      final (init, _) = initialize(s, top);
-      expect(
-        describeScope(init, top),
-        'scope\n  - a: active; contributes to $set',
-      );
+      final (created, [n]) = createNodes(s, top);
+      expect(labelOf(created, n), 'a');
     });
 
     test('numbers an unnamed contribution like an effect', () {

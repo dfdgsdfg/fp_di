@@ -5,7 +5,6 @@ import 'package:fpdart/fpdart.dart';
 
 import 'cause.dart';
 import 'failure.dart';
-import 'faults.dart';
 
 /// An immutable stack of the dispose functions of the values that an owner
 /// holds.
@@ -56,24 +55,22 @@ final class Finalizers {
   /// The entries release from the newest to the oldest, one after the other.
   /// Every entry runs. The cause is `Empty` when no dispose function failed.
   Task<Cause<DiFailure>> release() => Task(() async {
-    // The newest entry starts at once, without a wait before it.
+    assert(_markReleased(this), 'Finalizers stack was released more than once');
     var cause = const Empty<DiFailure>() as Cause<DiFailure>;
-    // The defect `AcqOrder` releases the oldest entry first.
-    final ordered = RuntimeFaults.injects(Defect.acqOrder)
-        ? _entries
-        : _entries.reversed.toList();
-    // The defect `ParallelSteps` starts every entry before it awaits one.
-    if (RuntimeFaults.injects(Defect.parallelSteps)) {
-      final all = await Future.wait<Cause<DiFailure>>([
-        for (final entry in ordered) entry.release().run(),
-      ]);
-      return all.fold<Cause<DiFailure>>(cause, (sum, next) => sum + next);
-    }
-    for (final entry in ordered) {
+    for (final entry in _entries.reversed) {
       cause += await entry.release().run();
     }
     return cause;
   });
+}
+
+final Expando<bool> _released = Expando<bool>('released stacks');
+
+bool _markReleased(Finalizers finalizers) {
+  if (finalizers.isEmpty) return true;
+  if (_released[finalizers] == true) return false;
+  _released[finalizers] = true;
+  return true;
 }
 
 sealed class _Entry {

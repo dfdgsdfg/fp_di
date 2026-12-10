@@ -60,10 +60,7 @@ extension RuntimeActivation on Runtime {
       readOption: (key) => _readOption(n, ticket, activation, key),
       readCollection: (key, {required strict}) =>
           _readCollection(n, ticket, activation, key, strict: strict),
-      checkpoint: () =>
-          // The defect `SkipCheckpoint` does not stop a canceled activation.
-          activation.token.isCanceled &&
-              !RuntimeFaults.injects(Defect.skipCheckpoint)
+      checkpoint: () => activation.token.isCanceled
           ? Left<Cause<DiFailure>, Unit>(
               Interrupt<DiFailure>(StackTrace.current),
             )
@@ -90,9 +87,7 @@ extension RuntimeActivation on Runtime {
     Activation activation,
     Object? value,
   ) {
-    // The fault `NoCommitAfterCancel` lets a canceled activation commit.
-    if (activation.token.isCanceled &&
-        !RuntimeFaults.breaks(SelfCheckFault.noCommitAfterCancel)) {
+    if (activation.token.isCanceled) {
       return Left(Interrupt<DiFailure>(StackTrace.current));
     }
     final s = state;
@@ -116,7 +111,7 @@ extension RuntimeActivation on Runtime {
     Object? value,
   ) {
     assert(
-      !RuntimeFaults.checking || !activation.token.isCanceled,
+      !activation.token.isCanceled,
       'SelfCheck NoCommitAfterCancel: the node ${labelOf(state, n)} commits '
       'after its activation was canceled',
     );
@@ -150,14 +145,7 @@ extension RuntimeActivation on Runtime {
     // first dispose function runs.
     final reason = activation.token.reason;
     activation.token.cancel(CancelReason.failure);
-    // The defect `DropLease` skips the release of the stack of a failed
-    // activation.
-    final rollback = RuntimeFaults.injects(Defect.dropLease)
-        ? const Empty<DiFailure>()
-        : await releaseFor(
-            '${labelOf(state, n)} activation rollback',
-            owned.now,
-          ).run();
+    final rollback = await owned.now.release().run();
     void end({
       required Option<Cause<DiFailure>> failure,
       required Set<NodeId> awaiting,
@@ -386,30 +374,17 @@ extension RuntimeActivation on Runtime {
         // transition that starts the release, so a listener of that transition
         // sees it canceled. The keys leave in the same transition.
         _committed.now[n]?.token.cancel(CancelReason.deactivation);
-        // The defect `SilentReleaseStart` replaces the state without a call of
-        // the listeners.
-        if (RuntimeFaults.injects(Defect.silentReleaseStart)) {
-          write((s) => beginRelease(s, n));
-        } else {
-          apply((s) => beginRelease(s, n));
-        }
+        apply((s) => beginRelease(s, n));
         var failures = const Empty<DiFailure>() as Cause<DiFailure>;
-        // The fault `DependentFirst` starts the release without the release of
-        // the dependents.
-        if (!RuntimeFaults.breaks(SelfCheckFault.dependentFirst)) {
-          for (final dependent in dependentsOf(state, n)) {
-            failures += await deactivate(dependent, permanent: false).run();
-          }
+        for (final dependent in dependentsOf(state, n)) {
+          failures += await deactivate(dependent, permanent: false).run();
         }
         assert(
-          !RuntimeFaults.checking || _dependentsReleasing(n),
+          _dependentsReleasing(n),
           'SelfCheck DependentFirst: the node ${labelOf(state, n)} releases '
           'while a dependent is active',
         );
-        final own = await releaseFor(
-          labelOf(state, n),
-          nodeRecord(state, n).finalizers,
-        ).run();
+        final own = await nodeRecord(state, n).finalizers.release().run();
         apply(
           (s) =>
               endRelease(s, n, ownFailed: !own.isEmpty, permanent: permanent),
@@ -432,20 +407,16 @@ extension RuntimeActivationChecks on Runtime {
     n,
   ).every((dependent) => nodeRecord(state, dependent).deactivating);
 
-  /// Checks inside an `assert` that the node reads a key of its shape. The
-  /// fault `ReadsWithinShape` compares with an empty shape.
+  /// Checks inside an `assert` that the node reads a key of its shape.
   void _checkReadWithinShape(
     RuntimeState s,
     NodeRecord node,
     DiKey<Object?> key,
   ) {
     assert(() {
-      if (!RuntimeFaults.checking) return true;
       final component = componentOf(s, node);
       final within =
-          !RuntimeFaults.breaks(SelfCheckFault.readsWithinShape) &&
-          (component.requires.contains(key) ||
-              component.optional.contains(key));
+          component.requires.contains(key) || component.optional.contains(key);
       if (!within) {
         throw AssertionError(
           'SelfCheck ReadsWithinShape: ${component.label} reads $key, which '

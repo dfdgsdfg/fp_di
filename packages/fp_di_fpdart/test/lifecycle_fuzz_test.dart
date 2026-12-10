@@ -13,7 +13,6 @@
 //   FP_DI_FUZZ_STEPS   maximum commands in a sequence (default 40)
 import 'dart:io';
 
-import 'package:fp_di_fpdart/src/faults.dart';
 import 'package:test/test.dart';
 
 import 'support/lifecycle_fuzz_harness.dart';
@@ -44,15 +43,11 @@ void main() {
     'FP_DI_FUZZ_STEPS)',
   );
 
-  // The snapshots of the runtime are compared with a state that the runtime
-  // builds from its records at every read.
-  setUpAll(() => RuntimeFaults.verifySnapshots = true);
   final temporalTriggers = <String, int>{
     for (final p in fpDiFpdartLifecycleSpec.properties) p.name: 0,
   };
 
   tearDownAll(() {
-    RuntimeFaults.reset();
     print('lifecycle fuzz coverage: ${FuzzStats.summary()}');
     // A run without these events checks no invariant.
     final missing = [

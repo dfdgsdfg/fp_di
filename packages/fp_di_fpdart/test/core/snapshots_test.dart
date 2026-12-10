@@ -105,50 +105,6 @@ void main() {
     });
   });
 
-  group('describeScope', () {
-    test('lists declared components, in the order of the list', () {
-      final (s, top) = root([
-        comp('A', key: a),
-        comp('B', key: b, requires: [c]),
-        effect('E'),
-      ]);
-      expect(
-        describeScope(s, top),
-        [
-          'scope (not initialized)',
-          '  - A (DiKey<int>(a)): declared',
-          '  - B (DiKey<int>(b)): declared',
-          '  - E: declared',
-        ].join('\n'),
-      );
-    });
-
-    test('the heading has no suffix for an initialized scope', () {
-      final (s, top) = root([comp('A', key: a)]);
-      final (init, _) = initialize(s, top);
-      expect(describeScope(init, top), 'scope\n  - A (DiKey<int>(a)): active');
-    });
-
-    test('does not list a removed node', () {
-      final (s, top) = root([comp('A', key: a), comp('B', key: b)]);
-      final (init, [na, _]) = initialize(s, top);
-      final gone = release(init, na, permanent: true);
-      expect(describeScope(gone, top), 'scope\n  - B (DiKey<int>(b)): active');
-    });
-
-    test('lists a waiting node with its missing keys, in order', () {
-      final (s, top) = root([
-        comp('B', key: b, requires: [c, a]),
-      ]);
-      final (init, _) = initialize(s, top);
-      expect(
-        describeScope(init, top),
-        'scope\n  - B (DiKey<int>(b)): waiting; '
-        'missing DiKey<int>(c), DiKey<int>(a)',
-      );
-    });
-  });
-
   group('unavailableKey', () {
     test('names a key that no scope declares', () {
       final (s, top) = root([comp('A', key: a)]);

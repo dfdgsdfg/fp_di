@@ -420,36 +420,33 @@ void main() {
           ),
         ],
       );
-      // The entry of the reader.
-      String state() => rightOf(
-        child.describe(),
-      ).split('\n').lastWhere((line) => line.contains('- reader:'));
+      NodePhase phase() => child.state.nodeStates.single.phase;
       var setupDone = false;
 
       rightOf(await root.run());
       rightOf(await mid.run());
       final setup = child.run().whenComplete(() => setupDone = true);
       await pause(1);
-      expect(state(), '  - reader: activating');
+      expect(phase(), NodePhase.activating);
 
       final withdrawal = rightOf(mid.node<int>(key: value)).dispose();
       await pause(1);
       // The token is canceled, and the rollback waits for its dispose
       // function.
       expect(setupDone, isFalse);
-      expect(state(), '  - reader: activating');
+      expect(phase(), NodePhase.activating);
 
       rollbackGate.complete();
       rightOf(await setup);
       await pause(1);
       // The node waits for the withdrawal to end. Nothing failed.
-      expect(state(), '  - reader: inactive');
+      expect(phase(), NodePhase.inactive);
       expect(child.nodes.single.state.phase, NodePhase.inactive);
 
       readerGate.complete();
       withdrawalGate.complete();
       rightOf(await withdrawal);
-      expect(state(), '  - reader: active');
+      expect(phase(), NodePhase.active);
       expect(child.nodes.single.state.phase, NodePhase.active);
       expect(errors, isEmpty);
       await subscription.cancel();

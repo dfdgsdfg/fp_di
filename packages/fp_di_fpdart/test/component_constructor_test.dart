@@ -373,7 +373,10 @@ void main() {
       expect(component.key, DiKey<Database>());
       expect(component.reads, isEmpty);
       final components = <Component<Object?>>[component, _dsnReader()];
-      expect(components.publishes, contains(DiKey<Database>()));
+      expect(
+        components.where((c) => c.hasKey).map((c) => c.key),
+        contains(DiKey<Database>()),
+      );
 
       final di = Scope(components: components);
       rightOf(await di.run());
@@ -392,7 +395,10 @@ void main() {
       final component = Component<Database>.value(value: PgDatabase('value'));
       expect(component.key, DiKey<Database>());
       final components = <Component<Object?>>[component, _dsnReader()];
-      expect(components.publishes, contains(DiKey<Database>()));
+      expect(
+        components.where((c) => c.hasKey).map((c) => c.key),
+        contains(DiKey<Database>()),
+      );
     });
 
     test('a Component.value without a key activates its consumer', () async {
@@ -425,10 +431,14 @@ void main() {
       expect(created.key, primary);
       expect(valued.key, const DiKey<Database>(name: 'replica'));
       final components = <Component<Object?>>[created, valued];
-      expect(components.publishes, {
-        primary,
-        const DiKey<Database>(name: 'replica'),
-      }, reason: 'the default key DiKey<Database>() is not published');
+      expect(
+        {
+          for (final c in components)
+            if (c.hasKey) c.key,
+        },
+        {primary, const DiKey<Database>(name: 'replica')},
+        reason: 'the default key DiKey<Database>() is not published',
+      );
 
       final di = Scope(components: components);
       rightOf(await di.run());
@@ -457,8 +467,7 @@ void main() {
       expect(effect.hasKey, isFalse);
       expect(effect.reads, isEmpty);
       final components = <Component<Object?>>[effect];
-      expect(components.publishes, isEmpty);
-      expect(components.publishes, isNot(contains(DiKey<Database>())));
+      expect(components.where((c) => c.hasKey), isEmpty);
 
       final di = Scope(components: components);
       expect(log, isEmpty, reason: 'building acquires nothing');
@@ -504,26 +513,6 @@ void main() {
       expect(log, ['create', 'dispose']);
       expect(rightOf(parent.get<Database>()).dsn, 'parent');
       rightOf(await parent.dispose());
-    });
-
-    test('overriddenBy cannot select an effect', () {
-      // from: component_constructor_test.dart: replacing, without, and
-      // overriddenBy cannot select an effect
-      final effect = Component<Database>.effect(
-        dependency: Dependency(create: () => PgDatabase('effect')),
-      );
-      final fake = Component<Database>.value(value: PgDatabase('fake'));
-      expect(
-        leftOf([effect].overriddenBy([fake])).only,
-        isA<UnmatchedOverrideFailure>(),
-        reason: 'the fake replaces nothing',
-      );
-      expect(
-        leftOf([fake].overriddenBy([effect])).only,
-        isA<UnmatchedOverrideFailure>(),
-        reason: 'an effect among the overrides has no key',
-      );
-      expect([effect].where((member) => member != effect), isEmpty);
     });
 
     test(

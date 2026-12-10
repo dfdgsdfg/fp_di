@@ -378,17 +378,12 @@ Set<NodeId> _dirtyNodes(RuntimeState basis, RuntimeState s) {
 (ScopeState, Snapshots) scopeStateShared(
   RuntimeState s,
   ScopeId id,
-  Snapshots memo, {
-  bool findChanges = true,
-}) {
+  Snapshots memo,
+) {
   final known = memo._scopes[id];
   if (known != null && known.revision == s.revision) return (known.state, memo);
   final basis = memo._basis;
-  // A read that finds no change keeps every node state of the memo. Only a
-  // test of the self-check sets the flag to false.
-  final dirty = basis == null
-      ? null
-      : (findChanges ? _dirtyNodes(basis, s) : <NodeId>{});
+  final dirty = basis == null ? null : _dirtyNodes(basis, s);
   final dirtyByScope = <ScopeId, List<NodeId>>{};
   for (final n in dirty ?? const <NodeId>{}) {
     final record = s.nodes[n];
@@ -473,7 +468,7 @@ Set<NodeId> _dirtyNodes(RuntimeState basis, RuntimeState s) {
 
 // ---- The cause of an unavailable key.
 
-/// The word that `describe` uses for [phase].
+/// A human-readable word for [phase].
 String stateWord(NodePhase phase) => switch (phase) {
   NodePhase.active => 'active',
   NodePhase.activating => 'activating',

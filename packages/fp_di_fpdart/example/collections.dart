@@ -239,9 +239,6 @@ final brokenEntry = <Component<Object?>>[
 
 Future<void> run(String label, List<Component<Object?>> components) async {
   print(label);
-  // A collection key is in no `requires`, and `contributes` counts the set
-  // contributions of the variant.
-  log('requires ${components.requires}, contributes ${components.contributes}');
   final scope = Scope(components: components);
   (await scope.run()).match(
     (cause) => log('run failed: ${cause.failures}'),
@@ -263,12 +260,13 @@ Future<void> main() async {
     'web: another deep link, no foreground scope',
     appComponents(Platform.web),
   );
-  switch (appComponents(Platform.mobile).overriddenBy(testFakes)) {
-    case Left(value: final cause):
-      print('the override failed: ${cause.prettyPrint()}');
-    case Right(value: final components):
-      await run('test: one entry replaced by its key', components);
-  }
+  final mobile = appComponents(Platform.mobile);
+  final replacement = testFakes.single;
+  final overridden = [
+    for (final c in mobile)
+      if (c.hasKey && c.key == replacement.key) replacement else c,
+  ];
+  await run('test: one entry replaced by its key', overridden);
 
   print('a scope fails to start: the scopes that started stop');
   final broken = Scope(

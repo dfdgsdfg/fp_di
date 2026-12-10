@@ -1,6 +1,5 @@
 import 'core/phases.dart';
 import 'core/snapshots.dart' show NodeState;
-import 'hold.dart';
 import 'key.dart';
 
 /// One dispose function that failed.
@@ -77,26 +76,6 @@ final class DuplicateKeyFailure extends DiFailure {
 
   @override
   String get message => '$key is provided by ${labels.join(', ')}';
-}
-
-/// An override has no single component to replace.
-///
-/// Either no component publishes the key of the override, or the override is
-/// an effect component, which publishes no key.
-final class UnmatchedOverrideFailure extends DiFailure {
-  /// Creates the failure for [key], which the override with the label
-  /// [owner] names.
-  const UnmatchedOverrideFailure(this.key, {required this.owner});
-
-  /// The key that the override names.
-  final DiKey<Object?> key;
-
-  /// The label of the override.
-  final String owner;
-
-  @override
-  String get message =>
-      '$owner overrides $key, which no single component publishes';
 }
 
 /// A read inside an activation would close a cycle of committed reads.
@@ -279,26 +258,6 @@ final class DisposedLazyFailure extends DiFailure {
       'Lazy.force ran after its owning component was disposed';
 }
 
-/// A disposal ignored open holds.
-///
-/// The root reports this failure to `errors` after the transition that starts
-/// the disposal, so each disposal that did not wait leaves a record, whatever
-/// code set the time limit.
-final class IgnoredHoldsFailure extends DiFailure {
-  /// Creates the report of a disposal that ignored [holds].
-  IgnoredHoldsFailure(Iterable<HoldState> holds)
-    : holds = List.unmodifiable(holds);
-
-  /// The open holds that the disposal ignored.
-  final List<HoldState> holds;
-
-  @override
-  String get message =>
-      'a disposal ignored ${holds.length} open '
-      '${holds.length == 1 ? 'hold' : 'holds'}: '
-      '${holds.map((hold) => hold.name).join(', ')}';
-}
-
 /// A component publishes or reads a key that has no name, and its type is a
 /// core value type.
 ///
@@ -341,10 +300,9 @@ final class UnreachableKeyFailure extends DiFailure {
 
 /// A component does not fit its declaration.
 ///
-/// Three cases give this failure. The type argument of the component is `void`,
-/// `dynamic`, or `Null`, so no other component can read the value. The type of
-/// the key is not the type argument. Or `ComponentsOps.replacing` got a
-/// component that does not publish the key that it replaces.
+/// Two cases give this failure: the type argument of the component is `void`,
+/// `dynamic`, or `Null`, so no other component can read the value, or the type
+/// of the key is not the type argument.
 final class InvalidComponentFailure extends DiFailure {
   /// Creates the failure of the component with the label [owner].
   const InvalidComponentFailure(this.owner, this.reason);
