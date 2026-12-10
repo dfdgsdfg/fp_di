@@ -9,7 +9,7 @@ Use `temporal_prop` when correctness depends on event order, lifecycle state, or
 | Problem Area | Failure Mode | Primary Primitive | Runnable Example |
 |---|---|---|---|
 | Async interleavings | Stale `Future` overwrites newer request; microtask/timer race | `AsyncFuzzController` (`concurrent` / `mixed`) + `DartAsyncModel` | [stream_and_async_races.dart](../example/stream_and_async_races.dart) |
-| Lifecycle & teardown ordering | `StreamController.close()` before `StreamSubscription.cancel()` | `TemporalSpec` (`always` with `once`, `invariant`, `leadsTo`) + `StreamResourceModel` | [example.dart](../example/example.dart) |
+| Lifecycle & teardown ordering | `StreamController.close()` before `StreamSubscription.cancel()` | `TemporalSpec` (`always` with `once`, `invariant`, `leadsTo`) + `StreamResourceModel` | [stream_and_async_races.dart](../example/stream_and_async_races.dart) |
 | Cross-boundary protocols | Reordered Pigeon / `MethodChannel` callbacks, `Isolate` replies, retries | `MediationChannelModel`, `NetworkCacheRetryModel`, generation checks | [pigeon_and_channel_boundary.dart](../example/pigeon_and_channel_boundary.dart) |
 | Multi-input state machines | Failure appears only for one `enum` tier + action sequence + payload | `TemporalGenerator.withInitialState` + `PbtAction.withInput` | [generators_and_initial_state.dart](../example/generators_and_initial_state.dart) |
 | Flutter render & input order | `setState` during persistent frame, use after `deactivate`, uncancelled pointer | `ElementTreeLifecycleModel`, `FlutterFrameSchedulerModel`, `GesturePointerFocusModel` | [widget_frame_ordering.dart](../../temporal_prop_flutter/example/widget_frame_ordering.dart) |

@@ -1,9 +1,41 @@
-# temporal_prop — Temporal specs, PBT, and model checking for Dart
+# temporal_prop — Temporal formal verification and agent-driven property testing
 
 `temporal_prop` unifies runtime temporal logic monitoring, property-based testing
 with shrinking, and explicit-state model checking in pure Dart with zero
 external dependencies. Debug monitors attach inside `assert` blocks, so release
 AOT builds remove monitor overhead.
+
+## What Is It?
+
+### Temporal formal verification
+
+Unit tests check one input at one point in time. Many hard Dart and Flutter bugs
+depend on **order over time**: closing a `StreamController` before canceling its
+`StreamSubscription`, applying a stale native callback after a newer request, or
+calling `setState` after `dispose`.
+
+Temporal formal verification lets you write those ordering rules once—such as
+*"never emit after `close()`"* or *"every closed controller eventually
+disposes"*—and exhaustively explore **every reachable state sequence** (like
+TLA+, directly in Dart). It either proves the rule holds across all paths or
+prints the shortest failing sequence.
+
+### Property-based testing (PBT)
+
+Instead of hand-writing a few fixed examples, property-based testing generates
+hundreds of randomized inputs, initial states, and concurrent action sequences
+against your live Dart code. When an invariant breaks, the engine automatically
+**shrinks** the failure to the smallest reproducer (for example,
+`6 -> 2 steps: Emit(a) -> Dispose`).
+
+#### Agent-driven property testing
+
+Random generators often stall on guards or miss deep branches. With
+**agent-driven PBT (`temporal_hunt`)**, your `TemporalSpec` rules stay locked as
+an immutable oracle while a developer or AI coding agent iteratively improves
+the generator using Dart VM line coverage, vacuous-property diagnostics, and
+blocked-guard stats—reaching deep edge cases systematically without weakening
+your tests.
 
 ## Features
 
@@ -144,17 +176,16 @@ dart run temporal_prop:temporal_hunt run \
 dart run temporal_prop:temporal_hunt diff before.json after.json
 ```
 
-See [example/example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/example.dart)
+See [example/stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/stream_and_async_races.dart)
 for the complete runnable Stream dispose-ordering script covering pass/negative
-model checking, built-in `StreamResourceModel`, and shrunk async PBT failures.
+model checking, built-in `DartAsyncModel` + `StreamResourceModel`, and shrunk async PBT failures.
 
 ## Examples
 
 | File | Description |
 |---|---|
-| [example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/example.dart) | Stream dispose-ordering verification (`TemporalSpec`, `ModelChecker` pass/negative suite + `StreamResourceModel`, and async stateful PBT with shrinking) |
-| [basic_temporal_and_pbt.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/basic_temporal_and_pbt.dart) | Algebraic `TemporalSpec` composition, `assert`-only `TemporalRegistry`, and stateless `forAll` shrinking |
-| [stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/stream_and_async_races.dart) | Composed `DartAsyncModel` + `StreamResourceModel` check and concurrent async race detection |
+| [example.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/example.dart) | Basic quickstart: algebraic `TemporalSpec` composition, `assert`-only `TemporalRegistry`, and stateless `forAll` shrinking |
+| [stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/stream_and_async_races.dart) | Stream dispose-ordering verification (`verifySuite`), composed `DartAsyncModel` + `StreamResourceModel`, and async stateful PBT with shrinking |
 | [spec_model_pbt_bridge.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/spec_model_pbt_bridge.dart) | Unified `TemporalModel.withSpec`, `TemporalRefinement`, `extractShortestPrefixes`, and JSON counterexample replay |
 | [pigeon_and_channel_boundary.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/pigeon_and_channel_boundary.dart) | Pigeon / `MethodChannel` stale generation and reordered callback verification with `MediationChannelModel` |
 | [generators_and_initial_state.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/generators_and_initial_state.dart) | Built-in `Gen` factories (`enumValue`, `dateTime`, `duration`, `uuid`, `email`, `uri`, `jsonObject`) and 3-axis `withInitialState` shrinking |

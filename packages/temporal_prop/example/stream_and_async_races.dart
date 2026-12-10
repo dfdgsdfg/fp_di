@@ -2,116 +2,254 @@ import 'dart:async';
 
 import 'package:temporal_prop/temporal_prop.dart';
 
-typedef _FeedState = ({
-  int activeGeneration,
-  int? lastEmittedGeneration,
+typedef _StreamSessionState = ({
+  bool subscribed,
+  bool controllerClosed,
   bool disposed,
-  bool emittedAfterDispose,
 });
-typedef _FeedSpec = TemporalSpec<_FeedState, void, String, void, void>;
+typedef _StreamSpec =
+    TemporalSpec<_StreamSessionState, void, String, void, void>;
 
-final _FeedSpec _feedSpec = TemporalSpec.all([
-  _FeedSpec.invariant(
-    'OnlyLatestGenerationEmits',
-    holds: (s) =>
-        s.state!.lastEmittedGeneration == null ||
-        s.state!.lastEmittedGeneration == s.state!.activeGeneration,
+final _StreamSpec _streamSpec = TemporalSpec.all([
+  _StreamSpec.invariant(
+    'CancelSubscriptionBeforeClose',
+    holds: (s) => !s.state!.controllerClosed || !s.state!.subscribed,
   ),
-  _FeedSpec.invariant(
-    'NoEmitAfterDispose',
-    holds: (s) => !s.state!.emittedAfterDispose,
+  _StreamSpec.invariant(
+    'NoLeakedSubscriptionOnDispose',
+    holds: (s) =>
+        !s.state!.disposed ||
+        (!s.state!.subscribed && s.state!.controllerClosed),
+  ),
+  _StreamSpec.always(
+    'NoEmitAfterClose',
+    (t) => t
+        .once((s) => s.state!.controllerClosed)
+        .implies(t.prop((s) => s.event != 'Emit')),
+  ),
+  _StreamSpec.leadsTo(
+    'CloseEventuallyDisposes',
+    trigger: (s) => s.state!.controllerClosed,
+    target: (s) => s.state!.disposed,
   ),
 ]);
 
-final class _AsyncFeedHost {
-  _AsyncFeedHost({required this.checkGeneration}) {
-    monitor = _feedSpec.createMonitor(name: 'AsyncFeedHost')
+TemporalSnapshot<_StreamSessionState, void, String, void, void> _projectStream(
+  _StreamSessionState state, {
+  _StreamSessionState? prevState,
+  String? actionName,
+}) => TemporalSnapshot<_StreamSessionState, void, String, void, void>(
+  stepIndex: prevState == null ? 0 : 1,
+  kind: prevState == null
+      ? TemporalStepKind.create
+      : TemporalStepKind.transition,
+  prevState: prevState,
+  state: state,
+  hasState: true,
+  event: actionName,
+  status: TemporalTransitionStatus.init,
+);
+
+TemporalModel<_StreamSessionState> _buildStreamModel({
+  bool allowCloseWhileSubscribed = false,
+}) => TemporalModel<_StreamSessionState>(
+  name: allowCloseWhileSubscribed
+      ? 'StreamCloseBeforeCancelBug'
+      : 'StreamDisposeOrdered',
+  initialStates: const [
+    (subscribed: false, controllerClosed: false, disposed: false),
+  ],
+  isTerminalState: (s) => s.disposed,
+  actions: [
+    ModelAction<_StreamSessionState>.deterministic(
+      name: 'Subscribe',
+      guard: (s) => !s.subscribed && !s.controllerClosed && !s.disposed,
+      step: (s) => (
+        subscribed: true,
+        controllerClosed: s.controllerClosed,
+        disposed: s.disposed,
+      ),
+    ),
+    ModelAction<_StreamSessionState>.deterministic(
+      name: 'Emit',
+      guard: (s) => s.subscribed && !s.controllerClosed && !s.disposed,
+      step: (s) => s,
+    ),
+    ModelAction<_StreamSessionState>.deterministic(
+      name: 'CancelSubscription',
+      guard: (s) => s.subscribed && !s.disposed,
+      step: (s) => (
+        subscribed: false,
+        controllerClosed: s.controllerClosed,
+        disposed: s.disposed,
+      ),
+    ),
+    ModelAction<_StreamSessionState>.deterministic(
+      name: 'CloseController',
+      guard: (s) =>
+          !s.controllerClosed &&
+          !s.disposed &&
+          (allowCloseWhileSubscribed || !s.subscribed),
+      step: (s) => (
+        subscribed: s.subscribed,
+        controllerClosed: true,
+        disposed: s.disposed,
+      ),
+    ),
+    ModelAction<_StreamSessionState>.deterministic(
+      name: 'DisposeHost',
+      guard: (s) => s.controllerClosed && !s.disposed,
+      step: (s) => (
+        subscribed: s.subscribed,
+        controllerClosed: s.controllerClosed,
+        disposed: true,
+      ),
+    ),
+  ],
+  fairness: [FairnessConstraint.weakFair('DisposeHost')],
+).withSpec(_streamSpec, project: _projectStream);
+
+final class _StreamSessionHost {
+  _StreamSessionHost({required this.buggyLateEmit}) {
+    monitor = _streamSpec.createMonitor(name: 'StreamSessionHost')
       ..onCreate(initialState: state);
   }
 
-  final bool checkGeneration;
+  final bool buggyLateEmit;
   final StreamController<String> _controller =
       StreamController<String>.broadcast();
-  final List<String> emitted = <String>[];
-  late final TemporalMonitor<_FeedState, void, String, void, void> monitor;
+  final List<String> received = <String>[];
+  late final TemporalMonitor<_StreamSessionState, void, String, void, void>
+  monitor;
 
-  int _activeGeneration = 0;
-  int? _lastEmittedGeneration;
+  StreamSubscription<String>? _sub;
+  bool _subscribed = false;
+  bool _controllerClosed = false;
   bool _disposed = false;
-  bool _emittedAfterDispose = false;
 
-  _FeedState get state => (
-    activeGeneration: _activeGeneration,
-    lastEmittedGeneration: _lastEmittedGeneration,
+  bool get subscribed => _subscribed;
+  bool get controllerClosed => _controllerClosed;
+  bool get disposed => _disposed;
+
+  _StreamSessionState get state => (
+    subscribed: _subscribed,
+    controllerClosed: _controllerClosed,
     disposed: _disposed,
-    emittedAfterDispose: _emittedAfterDispose,
   );
 
-  int startRequest() {
-    if (_disposed) return _activeGeneration;
-    _activeGeneration++;
-    _lastEmittedGeneration = null;
-    monitor.onStateChange(state, event: 'Request#$_activeGeneration');
-    return _activeGeneration;
+  void subscribe() {
+    if (_subscribed || _controllerClosed || _disposed) return;
+    _sub = _controller.stream.listen(received.add);
+    _subscribed = true;
+    monitor.onStateChange(state, event: 'Subscribe');
   }
 
-  void completeRequest(int generation, String payload) {
-    if (checkGeneration && (_disposed || generation != _activeGeneration)) {
-      return;
-    }
-    if (_disposed) {
-      _emittedAfterDispose = true;
-    } else {
-      _lastEmittedGeneration = generation;
-      emitted.add(payload);
+  void emit(String payload) {
+    if (!buggyLateEmit && (_controllerClosed || _disposed)) return;
+    monitor.onStateChange(state, event: 'Emit');
+    if (!_controllerClosed) {
       _controller.add(payload);
     }
-    monitor.onStateChange(state, event: 'Complete#$generation');
+  }
+
+  void cancelSubscription() {
+    if (!_subscribed || _disposed) return;
+    unawaited(_sub?.cancel());
+    _sub = null;
+    _subscribed = false;
+    monitor.onStateChange(state, event: 'CancelSubscription');
+  }
+
+  void closeAndDispose() {
+    if (_disposed) return;
+    if (_subscribed) {
+      cancelSubscription();
+    }
+    if (!_controllerClosed) {
+      unawaited(_controller.close());
+      _controllerClosed = true;
+      monitor.onStateChange(state, event: 'CloseController');
+    }
+    _disposed = true;
+    monitor.onStateChange(state, event: 'DisposeHost');
   }
 
   void dispose() {
-    if (_disposed) return;
-    _disposed = true;
-    unawaited(_controller.close());
-    monitor.onStateChange(state, event: 'Dispose');
+    closeAndDispose();
     monitor.onDispose();
   }
 }
 
-TemporalGenerator<_AsyncFeedHost> _buildAsyncGenerator({
-  required bool checkGeneration,
-}) => TemporalGenerator<_AsyncFeedHost>(
-  name: checkGeneration ? 'SafeAsyncFeed' : 'BuggyStaleAsyncFeed',
-  create: (_, _) => _AsyncFeedHost(checkGeneration: checkGeneration),
+TemporalGenerator<_StreamSessionHost> _buildGenerator({
+  required bool buggyLateEmit,
+}) => TemporalGenerator<_StreamSessionHost>(
+  name: buggyLateEmit ? 'BuggyLateEmitStream' : 'SafeStreamSession',
+  create: (_, _) => _StreamSessionHost(buggyLateEmit: buggyLateEmit),
   actions: [
-    PbtAction.withInput<_AsyncFeedHost, String>(
-      name: 'FetchItem',
+    PbtAction<_StreamSessionHost>.sync(
+      'Subscribe',
+      (h) => h.subscribe(),
+      guard: (h) => !h.subscribed && !h.controllerClosed && !h.disposed,
+    ),
+    PbtAction.withInput<_StreamSessionHost, String>(
+      name: 'Emit',
       input: Gen.slug(),
-      guard: (h) => !h._disposed,
-      run: (h, slug, ctx) {
-        final gen = h.startRequest();
+      guard: (h) => !h.controllerClosed && !h.disposed,
+      run: (h, payload, ctx) {
         unawaited(
           ctx.fuzz
-              .schedule<void>('fetch:$slug@g$gen', () {})
-              .then((_) => h.completeRequest(gen, slug), onError: (_) {}),
+              .schedule<void>('emit:$payload', () {})
+              .then((_) => h.emit(payload), onError: (_) {}),
         );
       },
     ),
-    PbtAction<_AsyncFeedHost>.sync(
+    PbtAction<_StreamSessionHost>.sync(
+      'CancelSubscription',
+      (h) => h.cancelSubscription(),
+      guard: (h) => h.subscribed && !h.disposed,
+    ),
+    PbtAction<_StreamSessionHost>.sync(
       'Dispose',
-      (h) => h.dispose(),
-      guard: (h) => !h._disposed,
+      (h) => h.closeAndDispose(),
+      guard: (h) => !h.disposed,
     ),
   ],
   dispose: (h) => h.dispose(),
   interleaving: AsyncInterleavingMode.concurrent,
   asyncErrorProbability: 0.0,
   drainBeforeCheck: true,
-  requireTriggered: const ['OnlyLatestGenerationEmits', 'NoEmitAfterDispose'],
+  checkQuiescence: true,
+  requireTriggered: const [
+    'CancelSubscriptionBeforeClose',
+    'NoLeakedSubscriptionOnDispose',
+    'NoEmitAfterClose',
+    'CloseEventuallyDisposes',
+  ],
 );
 
 Future<void> main() async {
-  // 1. Model-check composed built-in DartAsyncModel + StreamResourceModel.
+  // 1. Stream dispose-ordering Pass/Negative ModelChecker suite.
+  final suite = const ModelChecker().verifySuite<_StreamSessionState>(
+    'StreamDisposeOrdering',
+    [
+      ModelScenario.pass(name: 'OrderedDispose', buildModel: _buildStreamModel),
+      ModelScenario.negative(
+        name: 'CloseBeforeCancelBug',
+        buildModel: () => _buildStreamModel(allowCloseWhileSubscribed: true),
+        expectation: ModelExpectation.violatesInvariant(
+          'CancelSubscriptionBeforeClose',
+        ),
+      ),
+    ],
+  );
+  suite.assertAllMatched();
+  print(suite.formatSummary().trimRight());
+  print('Shortest counterexample for CloseBeforeCancelBug:');
+  for (final step in suite.outcomes[1].result.counterexample) {
+    print('  $step');
+  }
+
+  // 2. Composed built-in DartAsyncModel + StreamResourceModel check.
   final asyncStreamModel = ComposedSystem.compose(
     name: 'AsyncEventLoopAndStream',
     modules: [
@@ -146,36 +284,40 @@ Future<void> main() async {
       ),
     ],
   );
-  final modelResult = const ModelChecker().verify(asyncStreamModel);
-  if (!modelResult.passed) {
-    throw StateError(modelResult.formatReport());
+  final asyncResult = const ModelChecker().verify(asyncStreamModel);
+  if (!asyncResult.passed) {
+    throw StateError(asyncResult.formatReport());
   }
-  print(modelResult.formatReport().trimRight());
+  print(asyncResult.formatReport().trimRight());
 
-  // 2. Concurrent async race PBT: safe generation guard passes.
-  final safeResult = await runTemporalGenerator(
-    _buildAsyncGenerator(checkGeneration: true),
-    runs: 50,
-    maxSteps: 14,
+  // 3. Live async stream PBT under concurrent interleaving.
+  final safeRun = await runTemporalGenerator(
+    _buildGenerator(buggyLateEmit: false),
+    runs: 40,
+    maxSteps: 12,
     seed: 2026,
     throwOnFailure: true,
   );
-  print(safeResult.report!.formatSummary().trimRight());
+  print(safeRun.report!.formatSummary().trimRight());
 
-  // 3. Buggy host without generation guard hits out-of-order async race.
-  final buggyResult = await runTemporalGenerator(
-    _buildAsyncGenerator(checkGeneration: false),
-    runs: 50,
-    maxSteps: 14,
+  final buggyRun = await runTemporalGenerator(
+    _buildGenerator(buggyLateEmit: true),
+    runs: 40,
+    maxSteps: 12,
     seed: 2026,
     throwOnFailure: false,
   );
-  final failure = buggyResult.failure;
-  if (buggyResult.passed || failure == null) {
-    throw StateError('Expected out-of-order race failure on buggy host.');
+  final failure = buggyRun.failure;
+  if (buggyRun.passed ||
+      failure == null ||
+      failure.violation.propertyName != 'NoEmitAfterClose') {
+    throw StateError(
+      'Expected NoEmitAfterClose failure on buggy stream host, got: '
+      'passed=${buggyRun.passed}, violation=${failure?.violation.propertyName}',
+    );
   }
   print(
-    'Caught ${failure.violation.propertyName}: '
+    'Caught & shrank ${failure.violation.propertyName}: '
     '${failure.originalStepCount} -> ${failure.minimalSteps.length} steps',
   );
   print(

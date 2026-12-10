@@ -1,296 +1,131 @@
-import 'dart:async';
-
 import 'package:temporal_prop/temporal_prop.dart';
 
-typedef _StreamSessionState = ({
-  bool subscribed,
-  bool controllerClosed,
-  bool disposed,
-});
-typedef _StreamSpec =
-    TemporalSpec<_StreamSessionState, void, String, void, void>;
+typedef _BudgetState = ({int remaining, bool frozen});
+typedef _BudgetSpec = TemporalSpec<_BudgetState, void, String, void, void>;
 
-final _StreamSpec _streamSpec = TemporalSpec.all([
-  _StreamSpec.invariant(
-    'CancelSubscriptionBeforeClose',
-    holds: (s) => !s.state!.controllerClosed || !s.state!.subscribed,
+final _BudgetSpec _coreBudgetSpec = _BudgetSpec.all([
+  _BudgetSpec.invariant(
+    'NonNegativeRemaining',
+    holds: (s) => s.state!.remaining >= 0,
   ),
-  _StreamSpec.invariant(
-    'NoLeakedSubscriptionOnDispose',
-    holds: (s) =>
-        !s.state!.disposed ||
-        (!s.state!.subscribed && s.state!.controllerClosed),
-  ),
-  _StreamSpec.always(
-    'NoEmitAfterClose',
-    (t) => t
-        .once((s) => s.state!.controllerClosed)
-        .implies(t.prop((s) => s.event != 'Emit')),
-  ),
-  _StreamSpec.leadsTo(
-    'CloseEventuallyDisposes',
-    trigger: (s) => s.state!.controllerClosed,
-    target: (s) => s.state!.disposed,
+  _BudgetSpec.transition(
+    'FrozenNeverSpends',
+    (prev, next, _) => !prev.frozen || next.remaining == prev.remaining,
   ),
 ]);
 
-TemporalSnapshot<_StreamSessionState, void, String, void, void> _projectStream(
-  _StreamSessionState state, {
-  _StreamSessionState? prevState,
-  String? actionName,
-}) => TemporalSnapshot<_StreamSessionState, void, String, void, void>(
-  stepIndex: prevState == null ? 0 : 1,
-  kind: prevState == null
-      ? TemporalStepKind.create
-      : TemporalStepKind.transition,
-  prevState: prevState,
-  state: state,
-  hasState: true,
-  event: actionName,
-  status: TemporalTransitionStatus.init,
+// Override a rule cleanly without mutating the original spec.
+final _BudgetSpec _vipBudgetSpec = _coreBudgetSpec.overriddenBy(
+  _BudgetSpec.invariant(
+    'NonNegativeRemaining',
+    holds: (s) => s.state!.remaining >= -10,
+  ),
 );
 
-TemporalModel<_StreamSessionState> _buildStreamModel({
-  bool allowCloseWhileSubscribed = false,
-}) => TemporalModel<_StreamSessionState>(
-  name: allowCloseWhileSubscribed
-      ? 'StreamCloseBeforeCancelBug'
-      : 'StreamDisposeOrdered',
-  initialStates: const [
-    (subscribed: false, controllerClosed: false, disposed: false),
-  ],
-  isTerminalState: (s) => s.disposed,
-  actions: [
-    ModelAction<_StreamSessionState>.deterministic(
-      name: 'Subscribe',
-      guard: (s) => !s.subscribed && !s.controllerClosed && !s.disposed,
-      step: (s) => (
-        subscribed: true,
-        controllerClosed: s.controllerClosed,
-        disposed: s.disposed,
-      ),
-    ),
-    ModelAction<_StreamSessionState>.deterministic(
-      name: 'Emit',
-      guard: (s) => s.subscribed && !s.controllerClosed && !s.disposed,
-      step: (s) => s,
-    ),
-    ModelAction<_StreamSessionState>.deterministic(
-      name: 'CancelSubscription',
-      guard: (s) => s.subscribed && !s.disposed,
-      step: (s) => (
-        subscribed: false,
-        controllerClosed: s.controllerClosed,
-        disposed: s.disposed,
-      ),
-    ),
-    ModelAction<_StreamSessionState>.deterministic(
-      name: 'CloseController',
-      guard: (s) =>
-          !s.controllerClosed &&
-          !s.disposed &&
-          (allowCloseWhileSubscribed || !s.subscribed),
-      step: (s) => (
-        subscribed: s.subscribed,
-        controllerClosed: true,
-        disposed: s.disposed,
-      ),
-    ),
-    ModelAction<_StreamSessionState>.deterministic(
-      name: 'DisposeHost',
-      guard: (s) => s.controllerClosed && !s.disposed,
-      step: (s) => (
-        subscribed: s.subscribed,
-        controllerClosed: s.controllerClosed,
-        disposed: true,
-      ),
-    ),
-  ],
-  fairness: [FairnessConstraint.weakFair('DisposeHost')],
-).withSpec(_streamSpec, project: _projectStream);
+typedef _AccountState = ({bool active, _BudgetState budget});
 
-final class _StreamSessionHost {
-  _StreamSessionHost({required this.buggyLateEmit}) {
-    monitor = _streamSpec.createMonitor(name: 'StreamSessionHost')
-      ..onCreate(initialState: state);
+// Lift sub-component spec onto parent state with contravariant mapping + guard.
+final TemporalSpec<_AccountState, void, String, void, void> _accountSpec =
+    _coreBudgetSpec
+        .contramapState<_AccountState>((account) => account.budget)
+        .prefixed('budget.')
+        .when((s) => s.state?.active ?? false);
+
+final class _BudgetAccount {
+  _BudgetAccount({required int initial})
+    : _state = (active: true, budget: (remaining: initial, frozen: false)) {
+    TemporalRegistry.attachSpec<_AccountState, void, String, void, void>(
+      this,
+      name: 'BudgetAccount',
+      spec: () => _accountSpec,
+      initialState: _state,
+    );
   }
 
-  final bool buggyLateEmit;
-  final StreamController<String> _controller =
-      StreamController<String>.broadcast();
-  final List<String> received = <String>[];
-  late final TemporalMonitor<_StreamSessionState, void, String, void, void>
-  monitor;
+  _AccountState _state;
 
-  StreamSubscription<String>? _sub;
-  bool _subscribed = false;
-  bool _controllerClosed = false;
-  bool _disposed = false;
-
-  bool get subscribed => _subscribed;
-  bool get controllerClosed => _controllerClosed;
-  bool get disposed => _disposed;
-
-  _StreamSessionState get state => (
-    subscribed: _subscribed,
-    controllerClosed: _controllerClosed,
-    disposed: _disposed,
-  );
-
-  void subscribe() {
-    if (_subscribed || _controllerClosed || _disposed) return;
-    _sub = _controller.stream.listen(received.add);
-    _subscribed = true;
-    monitor.onStateChange(state, event: 'Subscribe');
+  void spend(int amount) {
+    _state = (
+      active: _state.active,
+      budget: (
+        remaining: _state.budget.remaining - amount,
+        frozen: _state.budget.frozen,
+      ),
+    );
+    TemporalRegistry.record<_AccountState, void, String, void, void>(
+      this,
+      (m) => m.onStateChange(_state, event: 'Spend'),
+    );
   }
 
-  void emit(String payload) {
-    if (!buggyLateEmit && (_controllerClosed || _disposed)) return;
-    monitor.onStateChange(state, event: 'Emit');
-    if (!_controllerClosed) {
-      _controller.add(payload);
-    }
-  }
-
-  void cancelSubscription() {
-    if (!_subscribed || _disposed) return;
-    unawaited(_sub?.cancel());
-    _sub = null;
-    _subscribed = false;
-    monitor.onStateChange(state, event: 'CancelSubscription');
-  }
-
-  void closeAndDispose() {
-    if (_disposed) return;
-    if (_subscribed) {
-      cancelSubscription();
-    }
-    if (!_controllerClosed) {
-      unawaited(_controller.close());
-      _controllerClosed = true;
-      monitor.onStateChange(state, event: 'CloseController');
-    }
-    _disposed = true;
-    monitor.onStateChange(state, event: 'DisposeHost');
+  void freeze() {
+    _state = (
+      active: _state.active,
+      budget: (remaining: _state.budget.remaining, frozen: true),
+    );
+    TemporalRegistry.record<_AccountState, void, String, void, void>(
+      this,
+      (m) => m.onStateChange(_state, event: 'Freeze'),
+    );
   }
 
   void dispose() {
-    closeAndDispose();
-    monitor.onDispose();
+    TemporalRegistry.record<_AccountState, void, String, void, void>(
+      this,
+      (m) => m.onDispose(),
+    );
   }
 }
 
-TemporalGenerator<_StreamSessionHost> _buildGenerator({
-  required bool buggyLateEmit,
-}) => TemporalGenerator<_StreamSessionHost>(
-  name: buggyLateEmit ? 'BuggyLateEmitStream' : 'SafeStreamSession',
-  create: (_, _) => _StreamSessionHost(buggyLateEmit: buggyLateEmit),
-  actions: [
-    PbtAction<_StreamSessionHost>.sync(
-      'Subscribe',
-      (h) => h.subscribe(),
-      guard: (h) => !h.subscribed && !h.controllerClosed && !h.disposed,
-    ),
-    PbtAction.withInput<_StreamSessionHost, String>(
-      name: 'Emit',
-      input: Gen.slug(),
-      guard: (h) => !h.controllerClosed && !h.disposed,
-      run: (h, payload, ctx) {
-        unawaited(
-          ctx.fuzz
-              .schedule<void>('emit:$payload', () {})
-              .then((_) => h.emit(payload), onError: (_) {}),
-        );
+void main() {
+  // 1. Algebraic TemporalSpec composition & zero-cost assert-attached monitor.
+  final account = _BudgetAccount(initial: 100);
+  account.spend(40);
+  account.freeze();
+  account.spend(0);
+  account.dispose();
+  print(
+    'Composed spec names=${_accountSpec.propertyNames.toList()..sort()}, '
+    'VIP rules=${_vipBudgetSpec.length}',
+  );
+
+  // 2. Stateless PBT: list reversal is an involution.
+  final reverseReport = forAll<List<int>>(
+    Gen.list(Gen.integer(min: -100, max: 100), maxLength: 30),
+    (xs) {
+      final twice = xs.reversed.toList().reversed.toList();
+      if (twice.length != xs.length) {
+        throw StateError('Length changed after double reverse.');
+      }
+      for (var i = 0; i < xs.length; i++) {
+        if (twice[i] != xs[i]) {
+          throw StateError('Element mismatch at index $i.');
+        }
+      }
+    },
+    runs: 150,
+    seed: 2026,
+  );
+  print(reverseReport.formatSummary().trimRight());
+
+  // 3. Stateless PBT negative control showing Rose-tree shrinking.
+  try {
+    forAll<List<int>>(
+      Gen.list(Gen.integer(min: 0, max: 100), maxLength: 20),
+      (xs) {
+        if (xs.any((x) => x > 42)) {
+          throw StateError('Found element > 42');
+        }
       },
-    ),
-    PbtAction<_StreamSessionHost>.sync(
-      'CancelSubscription',
-      (h) => h.cancelSubscription(),
-      guard: (h) => h.subscribed && !h.disposed,
-    ),
-    PbtAction<_StreamSessionHost>.sync(
-      'Dispose',
-      (h) => h.closeAndDispose(),
-      guard: (h) => !h.disposed,
-    ),
-  ],
-  dispose: (h) => h.dispose(),
-  asyncErrorProbability: 0.0,
-  drainBeforeCheck: true,
-  checkQuiescence: true,
-  requireTriggered: const [
-    'CancelSubscriptionBeforeClose',
-    'NoLeakedSubscriptionOnDispose',
-    'NoEmitAfterClose',
-    'CloseEventuallyDisposes',
-  ],
-);
-
-Future<void> main() async {
-  // 1. Exhaustive Model Checking: Pass/Negative matrix + built-in StreamResourceModel.
-  final suite = const ModelChecker().verifySuite<_StreamSessionState>(
-    'StreamDisposeOrdering',
-    [
-      ModelScenario.pass(name: 'OrderedDispose', buildModel: _buildStreamModel),
-      ModelScenario.negative(
-        name: 'CloseBeforeCancelBug',
-        buildModel: () => _buildStreamModel(allowCloseWhileSubscribed: true),
-        expectation: ModelExpectation.violatesInvariant(
-          'CancelSubscriptionBeforeClose',
-        ),
-      ),
-    ],
-  );
-  suite.assertAllMatched();
-  print(suite.formatSummary().trimRight());
-  print('Shortest counterexample for CloseBeforeCancelBug:');
-  for (final step in suite.outcomes[1].result.counterexample) {
-    print('  $step');
-  }
-
-  final builtIn = ComposedSystem.compose(
-    name: 'StreamLifecycle',
-    modules: [StreamResourceModel(profile: StreamProfile.bufferedPause)],
-  );
-  final builtInResult = const ModelChecker().verify(builtIn);
-  if (!builtInResult.passed) {
-    throw StateError(builtInResult.formatReport());
-  }
-  print(builtInResult.formatReport().trimRight());
-
-  // 2. Stateful async PBT: safe dispose ordering passes with full coverage.
-  final safeRun = await runTemporalGenerator(
-    _buildGenerator(buggyLateEmit: false),
-    runs: 40,
-    maxSteps: 12,
-    seed: 2026,
-    throwOnFailure: true,
-  );
-  print(safeRun.report!.formatSummary().trimRight());
-
-  // 3. Negative-control async PBT: catches and shrinks late Emit after close().
-  final buggyRun = await runTemporalGenerator(
-    _buildGenerator(buggyLateEmit: true),
-    runs: 40,
-    maxSteps: 12,
-    seed: 2026,
-    throwOnFailure: false,
-  );
-  final failure = buggyRun.failure;
-  if (buggyRun.passed ||
-      failure == null ||
-      failure.violation.propertyName != 'NoEmitAfterClose') {
-    throw StateError(
-      'Expected NoEmitAfterClose failure on buggy stream host, got: '
-      'passed=${buggyRun.passed}, violation=${failure?.violation.propertyName}',
+      runs: 150,
+      seed: 2026,
+    );
+    throw StateError('Expected StatelessPropertyFailure');
+  } on StatelessPropertyFailure<List<int>> catch (failure) {
+    print(
+      'Rose-tree shrank list failure: '
+      '${failure.originalValue} -> ${failure.shrunkValue} '
+      '(${failure.shrinkSteps} shrink steps)',
     );
   }
-  print(
-    'Caught & shrank ${failure.violation.propertyName}: '
-    '${failure.originalStepCount} -> ${failure.minimalSteps.length} steps',
-  );
-  print(
-    'Minimized trace: '
-    '${[for (final s in failure.minimalSteps) s.description].join(' -> ')}',
-  );
 }
