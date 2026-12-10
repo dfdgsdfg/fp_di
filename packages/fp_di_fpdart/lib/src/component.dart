@@ -297,14 +297,20 @@ extension ComponentsOps on Iterable<Component<Object?>> {
   /// A list in which [component] replaces the one component that publishes
   /// [key]. The replacement keeps the place of the replaced component.
   ///
+  /// Both [key] and [component] share the type argument [T], so collection keys
+  /// are rejected at compile time and explicit `replacing<T>` calls check that
+  /// [component] has the same type as [key]. Because Dart generics are
+  /// covariant, an unannotated call with mismatched types widens [T] to a
+  /// common supertype at compile time and fails at run time.
+  ///
   /// The result is a `Left` when [component] does not publish [key]
   /// ([InvalidComponentFailure]), when no component publishes [key]
   /// ([UnmatchedOverrideFailure]), and when more than one component publishes
   /// [key] ([DuplicateKeyFailure]). An effect component and a contribution
   /// publish no key, so no key selects them.
-  Exit<DiFailure, List<Component<Object?>>> replacing({
-    required DiKey<Object?> key,
-    required Component<Object?> component,
+  Exit<DiFailure, List<Component<Object?>>> replacing<T>({
+    required DiKey<T> key,
+    required Component<T> component,
   }) {
     if (!component.hasKey || component.key != key) {
       return Left(

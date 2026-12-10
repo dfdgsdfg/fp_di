@@ -1,3 +1,12 @@
+## Unreleased
+
+- Breaking: `Module.replacing<T>` now requires `DiKey<T>` and `Component<T>`,
+  and `Module.without<T>` now requires `DiKey<T>`. Collection keys fail at
+  compile time, and explicit `replacing<T>` calls check that the key and the
+  component share the same type.
+- Documentation: added the zero-cost opaque `extension type` wrapper pattern for
+  typed `DiMapKey` entry ids in `doc/keys.md`.
+
 ## 0.3.0
 
 - Breaking: `ShapeGraph`, `ShapeEdge`, and `ShapeEdgeKind` in

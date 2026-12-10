@@ -105,9 +105,10 @@ sessionModule(id).requires;   // {DiKey<HttpClient>}: an ancestor must publish i
 sessionModule(id).reads;      // requires plus the keys read optionally
 ```
 
-`replacing` and `without` throw an `ArgumentError` when no member or more
-than one member publishes the key, and `replacing` throws when the new
-component does not publish it. `where(test)` keeps the members for which
+`replacing<T>` and `without<T>` take `DiKey<T>` (and `Component<T>` for
+`replacing<T>`), so collection keys fail at compile time. Both throw an
+`ArgumentError` when no member or more than one member publishes the key, and
+`replacing<T>` throws when the new component does not publish it. `where(test)` keeps the members for which
 `test` returns true. `overriddenBy(overrides)` replaces, for each member of
 `overrides`, the one member that publishes the same key. It throws an
 `ArgumentError` for an override that replaces nothing: an effect, one

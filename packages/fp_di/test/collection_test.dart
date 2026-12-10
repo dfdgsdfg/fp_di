@@ -30,6 +30,22 @@ final class Feature implements AppScope {
 const features = DiSetKey<AppScope>(name: 'features');
 const routes = DiMapKey<AppScope>(name: 'routes');
 
+extension type const _RouteId._(String _raw) {
+  static const home = _RouteId._('home');
+  static const settings = _RouteId._('settings');
+}
+
+extension type const _RouteMap(Map<String, AppScope> _raw) {
+  AppScope? operator [](_RouteId id) => _raw[id._raw];
+  Iterable<_RouteId> get keys => _raw.keys.map(_RouteId._);
+  Iterable<AppScope> get values => _raw.values;
+}
+
+const _typedRoutes = DiMapKey<AppScope>(name: 'typedRoutes');
+
+DiMapEntryKey<AppScope> _routeKey(_RouteId id) =>
+    _typedRoutes.entryKey(id._raw);
+
 /// A set contribution that logs its creation and release.
 Component<AppScope> _contributor(String id, List<String> log) =>
     Component<AppScope>.into(
@@ -1014,5 +1030,61 @@ void main() {
 
       await scope.dispose();
     });
+
+    test(
+      'supports opaque extension type wrappers over DiMapKey without map copy',
+      () async {
+        final module = Module(
+          components: [
+            Component<AppScope>(
+              key: _routeKey(_RouteId.home),
+              dependency: Dependency<AppScope>(create: () => Feature('home')),
+            ),
+            Component<AppScope>(
+              key: _routeKey(_RouteId.settings),
+              dependency: Dependency<AppScope>(
+                create: () => Feature('settings'),
+              ),
+            ),
+            Component<_RouteMap>(
+              key: const DiKey<_RouteMap>(name: 'routeMap'),
+              dependency: Dependency.requireMap<AppScope>(
+                key: _typedRoutes,
+              ).map(_RouteMap.new),
+            ),
+            Component<String>(
+              key: const DiKey<String>(name: 'homeId'),
+              dependency: Dependency.require<AppScope>(
+                key: _routeKey(_RouteId.home),
+              ).map((scope) => scope.id),
+            ),
+          ],
+        );
+
+        final replaced = module.replacing<AppScope>(
+          key: _routeKey(_RouteId.home),
+          component: Component<AppScope>.value(
+            value: Feature('home-v2'),
+            key: _routeKey(_RouteId.home),
+          ),
+        );
+
+        final scope = Scope(module: replaced);
+        await scope.initialize();
+
+        final routeMap = scope.get<_RouteMap>(
+          key: const DiKey<_RouteMap>(name: 'routeMap'),
+        );
+        expect(routeMap[_RouteId.home]?.id, 'home-v2');
+        expect(routeMap[_RouteId.settings]?.id, 'settings');
+        expect(routeMap.keys.toList(), [_RouteId.home, _RouteId.settings]);
+        expect(
+          scope.get<String>(key: const DiKey<String>(name: 'homeId')),
+          'home-v2',
+        );
+
+        await scope.dispose();
+      },
+    );
   });
 }

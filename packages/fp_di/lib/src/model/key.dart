@@ -181,8 +181,12 @@ final class DiSetKey<T> extends DiCollectionKey<T> {
 /// Another member reads one entry with `Dependency.require(key:
 /// map.entryKey(id))`, and a reader reads all of them with
 /// `Dependency.requireMap(key: ...)` or `Dependency.maybeMap(key: ...)`. An
-/// entry of a
-/// nearer scope shadows an entry of an ancestor with the same id.
+/// entry of a nearer scope shadows an entry of an ancestor with the same id.
+///
+/// To enforce typed entry ids at compile time without copying the map at run
+/// time, keep the `DiMapKey<T>` private and wrap its entry key and lookup
+/// helpers with an opaque `extension type` (or `enum` via `.name`). See
+/// `doc/keys.md`.
 ///
 /// {@category Keys}
 final class DiMapKey<T> extends DiCollectionKey<T> {

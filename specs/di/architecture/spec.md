@@ -144,7 +144,7 @@ functions or variables.
 | `Component`, `ComponentBase` | The unnamed constructor `Component<A>(dependency:, key:, debugLabel:)` for a `Dependency` and the constructor `Component.value(value:, key:, debugLabel:)`; the key type must equal `A`. `ComponentBase` is the sealed, non-generic element type of a list of components |
 | `Dependency1` to `Dependency8` | Classes that read N keys and create the value with `create` and an optional `dispose`, like Provider's `ProxyProvider2`; each is a `Dependency` of its value type |
 | `Dependency` | The unnamed constructor `Dependency(create:, dispose:)` for zero inputs; the constructors `require`, `require2` to `require8`, and `maybe`; the instance methods `map(create, dispose:)` and `lazy()`; the `mapN(create, dispose:)` extension for record values, and a `zip` extension on records of 2 to 8 `Dependency` values |
-| `Module` | Constructors `Module`, `Module.all`; operator `+`; edits `replacing`, `without`, and `where`; derived shape `publishes`, `requires`, and `reads`; `origins`, the label of the module that listed each member; independent members activate concurrently; the contents of a scope, created by `Scope.initialize` |
+| `Module` | Constructors `Module`, `Module.all`; operator `+`; edits `replacing<T>`, `without<T>`, and `where`; derived shape `publishes`, `requires`, and `reads`; `origins`, the label of the module that listed each member; independent members activate concurrently; the contents of a scope, created by `Scope.initialize` |
 | `Scope` | The unnamed constructor `Scope({module})` for a root scope and `child({module})`, which declare the contents; `initialize`, `isInitialized`, `module`, `node`, `nodes`, `findNode`, `get`, `maybeGet`, `describe`, and `dispose`. A `ComponentNode` from `node` or `nodes` exposes `whenActive` and `missing` |
 | `ScopeProvider` | The constructors `ScopeProvider.listenable(scope:)` for a `ValueListenable<Scope>` and `ScopeProvider.fixed(scope:)` for one `Scope`, and no unnamed constructor; `of` for the current scope of the closest provider, with `key:`, `nodeKey:`, or `listenToScope:` for the rebuild, and `maybeOf` with the same arguments, which returns null when no provider is above |
 | `BuildContext` extension | `di`, `maybeDi`, `watchDi`, `watchMaybeDi`, `maybeDiNode`, `watchMaybeDiNode` |
@@ -252,11 +252,16 @@ Dart infers one type argument from all the arguments of a call. A call that
 takes a value and a key can therefore widen the type to a common supertype,
 such as `Object`, and a mismatch compiles. The `Component` constructors check
 at run time that the key type equals the type argument, so the mismatch fails
-where the component is built. A list of components MUST use the non-generic
-element type `ComponentBase`: a generic element type such as
-`Component<Object?>` becomes the inference context of each component in the
-list and fixes its type argument to `Object?`. Provider's `SingleChildWidget`
-does the same for `MultiProvider`.
+where the component is built. `Module.replacing<T>` and `Module.without<T>`
+take `DiKey<T>` (and `Component<T>` for `replacing<T>`), so collection keys
+fail to compile. `Module.replacing<T>` keeps its runtime `component.key != key`
+check because Dart generics stay covariant until declaration-site variance
+arrives. A list of components MUST use the non-generic element type
+`ComponentBase`: a generic element type such as `Component<Object?>` becomes
+the inference context of each component in the list and fixes its type argument
+to `Object?`. `ComponentBase` and `DiKeyBase` also remain the non-generic
+supertypes for heterogeneous collections and future invariant key and component
+types. Provider's `SingleChildWidget` does the same for `MultiProvider`.
 
 ## Flutter Integration
 

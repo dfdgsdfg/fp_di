@@ -60,15 +60,26 @@ final class DiKey<T> implements DiKeyBase {
   /// [UnnamedKeyFailure].
   bool get needsName => name == null && _coreValueTypes.contains(type);
 
-  /// Whether the key names a type that no lookup can produce.
+  /// Whether this key names a type that no lookup can produce: `Future<X>`,
+  /// `FutureOr<X>`, or a nullable form of them, from `dart:async`.
   ///
-  /// `FutureOr<X>` and `Future<X>` arise from the inference of a return type,
-  /// never from a deliberate binding. A scope refuses a component that
-  /// publishes such a key: `run` fails with an [UnreachableKeyFailure].
-  bool get isUnreachable {
-    final text = type.toString();
-    return text.startsWith('FutureOr<') || text.startsWith('Future<');
-  }
+  /// Such a type arises from return-type inference at a `publish` call site,
+  /// never from a deliberate binding. The check is a subtype test, so a
+  /// class of the application called `Future` and top types (`Object`,
+  /// `Object?`, `dynamic`, `void`, and `FutureOr<Object?>`) stay reachable. A
+  /// scope refuses a component that publishes an unreachable key: `run` fails
+  /// with an [UnreachableKeyFailure].
+  bool get isUnreachable =>
+      T != _objectType &&
+      T != _nullableObjectType &&
+      T != _dynamicType &&
+      T != _voidType &&
+      <Future<Never>>[] is List<T>;
+
+  static final Type _objectType = _typeOf<Object>();
+  static final Type _nullableObjectType = _typeOf<Object?>();
+  static final Type _dynamicType = _typeOf<dynamic>();
+  static final Type _voidType = _typeOf<void>();
 
   @override
   String toString() => name == null ? 'DiKey<$T>' : 'DiKey<$T>($name)';
@@ -234,6 +245,8 @@ final Set<Type> _coreValueTypes = {
   _typeOf<Uri?>(),
   _typeOf<Symbol>(),
   _typeOf<Symbol?>(),
+  _typeOf<RegExp>(),
+  _typeOf<RegExp?>(),
   _typeOf<Object>(),
   _typeOf<Object?>(),
 };

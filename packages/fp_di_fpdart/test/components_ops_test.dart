@@ -94,6 +94,41 @@ void main() {
         isA<InvalidComponentFailure>(),
         reason: 'an effect publishes no key',
       );
+      expect(
+        leftOf(
+          [p].replacing(
+            key: _k('p'),
+            component: Component<String>.value(
+              value: 'x',
+              key: const DiKey<String>(name: 'p'),
+            ),
+          ),
+        ).only,
+        isA<InvalidComponentFailure>(),
+        reason: 'widened type mismatches still fail at run time',
+      );
+    });
+
+    test('replacing<T> supports explicit inference and DiMapEntryKey<T>', () {
+      const mapKey = DiMapKey<int>(name: 'counts');
+      final entryKey = mapKey.entryKey('primary');
+      final original = Component<int>(
+        dependency: Dependency<int>(create: () => 1),
+        key: entryKey,
+      );
+      final group = [_node('p', []), original];
+      final edited = rightOf(
+        group.replacing<int>(
+          key: entryKey,
+          component: Component(
+            dependency: Dependency(create: () => 42),
+            key: entryKey,
+            debugLabel: 'replaced',
+          ),
+        ),
+      );
+      expect(edited[1], isA<Component<int>>());
+      expect(edited[1].label, 'replaced');
     });
 
     test('a replaced component is what the scope creates', () async {

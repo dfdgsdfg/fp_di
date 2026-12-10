@@ -544,7 +544,7 @@ a value that `run` reports with the other checks, in the cause of the `Left`.
 
 | Failure | Meaning |
 |---|---|
-| `UnnamedKeyFailure(key, owner)` | a published key or a read key has no name, and its type is a core value type: `bool`, `int`, `double`, `num`, `String`, `BigInt`, `DateTime`, `Duration`, `Uri`, `Symbol`, `Object`, or the nullable form of one |
+| `UnnamedKeyFailure(key, owner)` | a published key or a read key has no name, and its type is a core value type: `bool`, `int`, `double`, `num`, `String`, `BigInt`, `DateTime`, `Duration`, `Uri`, `Symbol`, `RegExp`, `Object`, or the nullable form of one |
 | `UnreachableKeyFailure(key)` | a published key has the type `Future<X>` or `FutureOr<X>`; no read can produce such a type |
 | `InvalidComponentFailure(owner, reason)` | the type argument is `void`, `dynamic`, or `Null`, or the type of the key is not the type argument |
 

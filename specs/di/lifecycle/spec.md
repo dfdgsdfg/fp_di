@@ -796,11 +796,13 @@ declared ──initialize()──▶ initialized ──dispose()──▶ dispos
 ```
 
 A `Module` is an immutable list of components with an optional `debugLabel`.
-`Module.all` and `+` concatenate modules and keep the order. `replacing`,
-`without`, `where`, and `overriddenBy` return a new module and keep the
-position of each remaining member. `overriddenBy` only replaces: an override
-whose key no member publishes is rejected, so a fake for a moved or misspelled
-key fails instead of being added. `publishes`, `requires`, and `reads` are the derived shape of
+`Module.all` and `+` concatenate modules and keep the order. `replacing<T>`,
+`without<T>`, `where`, and `overriddenBy` return a new module and keep the
+position of each remaining member. `replacing<T>` takes `DiKey<T>` and
+`Component<T>`, and `without<T>` takes `DiKey<T>`, so collection keys fail to
+compile. `overriddenBy` only replaces: an override whose key no member publishes
+is rejected, so a fake for a moved or misspelled key fails instead of being
+added. `publishes`, `requires`, and `reads` are the derived shape of
 a module, as [Shape Algebra](#shape-algebra) states. `requires` is what an
 ancestor scope must publish for the members that require those keys to activate.
 The application chooses members with plain Dart conditionals; the runtime has no
@@ -1230,7 +1232,7 @@ single one would serve every reader of `int` without an error. No runtime
 check can tell the types apart, so the name carries the identity.
 
 The core value types are `bool`, `int`, `double`, `num`, `String`, `BigInt`,
-`DateTime`, `Duration`, `Uri`, `Symbol`, and `Object`, each also in its
+`DateTime`, `Duration`, `Uri`, `Symbol`, `RegExp`, and `Object`, each also in its
 nullable form. The `Component` constructor checks its key and every `DiKey`
 in `requires` and `optional` (R-UC-RT-LC-025). A `DiKey` without a name of a
 core value type MUST fail there with an `ArgumentError`, as a key of the wrong
@@ -1263,7 +1265,10 @@ id. The equality of a `DiMapEntryKey` MUST compare the map key, and the
 equality of a plain `DiKey` MUST reject a `DiMapEntryKey`. An entry therefore
 equals no plain `DiKey` and no entry of another map key.
 `DiKey.==` MUST accept only a `DiKey`: a structural match against another
-`DiKeyBase` would make a collection key equal a plain key.
+`DiKeyBase` would make a collection key equal a plain key. `DiMapKey<T>` keeps
+`String` entry ids. A caller that needs typed entry ids wraps a private
+`DiMapKey<T>` with an opaque `extension type` or `enum` without runtime map
+copies.
 
 **Contributions.** `Component<T>.into(key: setKey, dependency: d)` builds a
 component that publishes no key and contributes its value to `setKey`. The runtime gives

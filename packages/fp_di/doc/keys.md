@@ -129,3 +129,34 @@ set for leaves that nothing refers to.
 `example/collections.dart` runs both kinds with a
 platform-only element, a fake entry, a child scope that adds an entry, and a
 disposed contribution.
+
+### Typed map entry ids
+
+Dart erases an `extension type` to `String` at run time, so `DiMapKey.entryKey`
+cannot reject a raw `String` at run time. Keep the `DiMapKey` private and wrap
+its entry keys and reads with an opaque `extension type` (or an `enum` via
+`.name`). Because `RouteMap` is an `extension type` over `Map<String, AppScope>`,
+wrapping the map adds no runtime allocation or copy:
+
+```dart
+extension type const RouteId._(String _raw) {
+  static const home = RouteId._('home');
+  static const search = RouteId._('search');
+}
+
+extension type const RouteMap(Map<String, AppScope> _raw) {
+  AppScope? operator [](RouteId id) => _raw[id._raw];
+  Iterable<RouteId> get keys => _raw.keys.map(RouteId._);
+  Iterable<AppScope> get values => _raw.values;
+}
+
+const _routes = DiMapKey<AppScope>(name: 'routes');
+
+DiMapEntryKey<AppScope> routeKey(RouteId id) => _routes.entryKey(id._raw);
+
+Dependency<RouteMap> requireRoutes() =>
+    Dependency.requireMap<AppScope>(key: _routes).map(RouteMap.new);
+```
+
+An `enum` that passes `id.name` to `_routes.entryKey(id.name)` follows the same
+pattern.

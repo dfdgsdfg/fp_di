@@ -9,6 +9,7 @@ import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
+import 'support/domain_future.dart' as domain;
 
 extension type const PoolSize(int value) implements int {
   static const key = DiKey<PoolSize>(name: 'PoolSize');
@@ -47,6 +48,8 @@ void forEachCoreType(void Function<T>() f) {
   f<Uri?>();
   f<Symbol>();
   f<Symbol?>();
+  f<RegExp>();
+  f<RegExp?>();
   f<Object>();
   f<Object?>();
 }
@@ -141,6 +144,8 @@ Future<void> forEachCoreTypeAsync(Future<void> Function<T>() f) async {
     f<Uri?>,
     f<Symbol>,
     f<Symbol?>,
+    f<RegExp>,
+    f<RegExp?>,
     f<Object>,
     f<Object?>,
   ];
@@ -411,14 +416,53 @@ void main() {
       rightOf(await di.dispose());
     });
 
-    test('isUnreachable and needsName state the rule on the key', () {
+    test('isUnreachable and needsName state the rule on the key', () async {
       expect(const DiKey<Future<int>>().isUnreachable, isTrue);
-      expect(const DiKey<FutureOr<int>>(name: 'x').isUnreachable, isTrue);
+      expect(const DiKey<Future<int>?>().isUnreachable, isTrue);
+      expect(const DiKey<Future<void>>().isUnreachable, isTrue);
+      expect(const DiKey<Future<Object?>>().isUnreachable, isTrue);
+      expect(const DiKey<Future<dynamic>>().isUnreachable, isTrue);
+      expect(const DiKey<FutureOr<int>>().isUnreachable, isTrue);
+      expect(const DiKey<FutureOr<String>?>().isUnreachable, isTrue);
+      expect(const DiKey<FutureOr<Never>>().isUnreachable, isTrue);
+      expect(const DiKey<FutureOr<Null>>().isUnreachable, isTrue);
+      expect(const DiKey<Future<int>>(name: 'x').isUnreachable, isTrue);
+
+      expect(const DiKey<domain.Future<int>>().isUnreachable, isFalse);
+      expect(const DiKey<domain.Future<int>?>().isUnreachable, isFalse);
+
+      expect(const DiKey<Object>().isUnreachable, isFalse);
+      expect(const DiKey<Object?>().isUnreachable, isFalse);
+      expect(const DiKey<dynamic>().isUnreachable, isFalse);
+      expect(const DiKey<void>().isUnreachable, isFalse);
+      expect(const DiKey<FutureOr<Object?>>().isUnreachable, isFalse);
+      expect(const DiKey<FutureOr<Object>>().isUnreachable, isFalse);
+      expect(const DiKey<FutureOr<void>>().isUnreachable, isFalse);
+      expect(const DiKey<Null>().isUnreachable, isFalse);
+      expect(const DiKey<Never>().isUnreachable, isFalse);
       expect(const DiKey<int>().isUnreachable, isFalse);
+      expect(const DiKey<Service>().isUnreachable, isFalse);
+      expect(const DiKey<Stream<int>>().isUnreachable, isFalse);
+
       expect(const DiKey<int>().needsName, isTrue);
       expect(const DiKey<int>(name: 'x').needsName, isFalse);
       expect(const DiKey<List<int>>().needsName, isFalse);
       expect(DiKey<Service>().needsName, isFalse);
+
+      const domainKey = DiKey<domain.Future<int>>();
+      final di = Scope(
+        components: [
+          Component<domain.Future<int>>(
+            dependency: Dependency<domain.Future<int>>(
+              create: () => const domain.Future(7),
+            ),
+            key: domainKey,
+          ),
+        ],
+      );
+      rightOf(await di.run());
+      expect(rightOf(di.get<domain.Future<int>>()).value, 7);
+      rightOf(await di.dispose());
     });
   });
 }

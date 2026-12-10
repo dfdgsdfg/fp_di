@@ -202,6 +202,53 @@ void main() {
         throwsArgumentError,
         reason: 'the replacement must publish the key',
       );
+      expect(
+        () => Module(components: [p]).replacing(
+          key: _k('p'),
+          component: Component<String>.value(
+            value: 'x',
+            key: const DiKey<String>(name: 'p'),
+          ),
+        ),
+        throwsArgumentError,
+        reason: 'widened type mismatches are still rejected at run time',
+      );
+      final effect = Component<int>.effect(
+        dependency: Dependency<int>(create: () => 1),
+      );
+      expect(
+        () => Module(
+          components: [effect],
+        ).replacing(key: _k('p'), component: effect),
+        throwsArgumentError,
+        reason: 'an effect publishes no key',
+      );
+    });
+
+    test('replacing<T> and without<T> enforce explicit type inference and '
+        'work on DiMapEntryKey<T>', () {
+      const mapKey = DiMapKey<int>(name: 'counts');
+      final entryKey = mapKey.entryKey('primary');
+      final original = Component<int>(
+        dependency: Dependency<int>(create: () => 1),
+        key: entryKey,
+      );
+      final module = Module(components: [_node('p', []), original]);
+
+      // Explicit <int> provides downward type context to inline Component(...).
+      final replaced = module.replacing<int>(
+        key: entryKey,
+        component: Component(
+          dependency: Dependency(create: () => 42),
+          key: entryKey,
+          debugLabel: 'replaced',
+        ),
+      );
+      expect(replaced.components[1], isA<Component<int>>());
+      expect(replaced.components[1].label, 'replaced');
+      expect(replaced.without<int>(key: entryKey).components, [
+        module.components[0],
+      ]);
     });
 
     test('without and where keep the declaration order', () {
@@ -1313,11 +1360,8 @@ void main() {
     });
 
     test('only where selects a set contribution', () {
-      expect(
-        () => mobile.replacing(key: features, component: into(features, 5)),
-        throwsArgumentError,
-      );
-      expect(() => mobile.without(key: features), throwsArgumentError);
+      // `replacing<T>` and `without<T>` accept DiKey<T> only, so DiSetKey
+      // contributions are rejected at compile time.
       expect(
         () => mobile.overriddenBy(Module(components: [into(features, 5)])),
         throwsArgumentError,

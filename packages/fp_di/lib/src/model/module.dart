@@ -152,10 +152,21 @@ final class Module {
   /// A module in which [component] takes the place of the one member that
   /// publishes [key].
   ///
+  /// Both [key] and [component] share the type argument [T], so collection keys
+  /// are rejected at compile time and explicit `replacing<T>` calls check that
+  /// [component] has the same type as [key]. Because Dart generics are
+  /// covariant, an unannotated call with mismatched types widens [T] to a
+  /// common supertype at compile time and fails at run time.
+  ///
   /// The replacement keeps the position of that member.
   /// Throws an [ArgumentError] when no member or more than one member
-  /// publishes [key], or when [component] does not publish [key].
-  Module replacing({required DiKeyBase key, required ComponentBase component}) {
+  /// publishes [key], or when [component] does not publish [key] (such as a
+  /// name mismatch, a `Component.effect`, a `Component.into`, or a widened
+  /// type mismatch).
+  Module replacing<T>({
+    required DiKey<T> key,
+    required Component<T> component,
+  }) {
     if (component.key != key) {
       throw ArgumentError.value(
         component,
@@ -232,9 +243,10 @@ final class Module {
 
   /// A module without the one member that publishes [key].
   ///
-  /// Throws an [ArgumentError] when no member or more than one member
-  /// publishes [key].
-  Module without({required DiKeyBase key}) {
+  /// Only a [DiKey] can be removed by key, so collection keys are rejected at
+  /// compile time. Throws an [ArgumentError] when no member or more than one
+  /// member publishes [key].
+  Module without<T>({required DiKey<T> key}) {
     final index = _indexOf(key);
     var position = 0;
     return where((_) => position++ != index);
