@@ -41,24 +41,29 @@ Execute the target widget test through `temporal_hunt run --flutter`:
 dart run temporal_prop:temporal_hunt run --flutter --coverage \
   --scope checkout_page.dart \
   --target test/checkout_hunt_test.dart \
-  --out build/hunt_baseline.json --json
+  --json
 ```
 
 What `--flutter --coverage` does:
 
 1. Runs `flutter test --coverage --coverage-path <tempLcov>` cleanly without
-   leaving stale `coverage/` artifacts.
+   leaving stale `coverage/` artifacts, while setting `TEMPORAL_HUNT_OUT_DIR`
+   to `build/temporal_prop/<target>` (or `--out-dir`, disabled via
+   `--no-artifacts`) so `runWidgetPropertyTest` writes screenshots too.
 2. Parses the LCOV hit counts in pure Dart, filtered by `--scope` (and optional
    `--scope-root`).
-3. Extracts the JSON block from `result.formatHuntOutput()` and merges
-   `codeCoverage`, `temporalCoverage`, action guard statistics, and `stateGraph`
-   metrics.
+3. Extracts the JSON block from `result.formatHuntOutput()`, merges
+   `codeCoverage`, and writes the standard artifact bundle (`manifest.json`,
+   `report.json`, `report.md`, `properties.csv`, `transitions.csv`,
+   `counterexample.json`, `screenshots/*.png`) under gitignored
+   `build/temporal_prop/`.
 
-Compare two candidate runs with `temporal_hunt diff`:
+Compare two candidate `report.json` files with `temporal_hunt diff`:
 
 ```sh
 dart run temporal_prop:temporal_hunt diff \
-  build/hunt_baseline.json build/hunt_candidate.json --json
+  build/temporal_prop/baseline/report.json \
+  build/temporal_prop/candidate/report.json --json
 ```
 
 Pass `--dart-define=...` flags to `flutter test` after `--` when comparing

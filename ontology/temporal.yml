@@ -435,7 +435,7 @@ nodes:
     identifiers: [filmstrip, gallery, harness, hunt, screenshots, visit]
     definition: >-
       Widget-tree property testing (`widgetPropertyTest`, `runWidgetPropertyTest`), observed UI state graph
-      with PNG screenshots and HTML filmstrip reports (`ObservedStateGraph`), and interactive `@Preview`
+      with PNG screenshots and filmstrip artifacts (`ObservedStateGraph`), and interactive `@Preview`
       replay/gallery widgets (`TemporalReplayPreview`, `TemporalStateGallery`).
     domain: temporal
     bindings:
@@ -459,3 +459,26 @@ nodes:
       - packages/temporal_prop_flutter/lib/src/observed_state_graph.dart
       - packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
       - packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
+  temporal_artifact_bundle:
+    kind: concept
+    term: Temporal artifact bundle
+    identifiers: [artifact, bundle, csv, manifest, markdown, provenance, schema]
+    definition: >-
+      Standard self-contained output bundle (`manifest.json`, `report.json`, `report.md`, `properties.csv`,
+      optional `transitions.csv`, `counterexample.json`, and `screenshots/*.png`) written by `temporal_prop`,
+      `temporal_prop_flutter`, and `temporal_hunt` under gitignored `build/temporal_prop/`.
+    domain: temporal
+    bindings:
+      - type: spec
+        path: specs/temporal/architecture/spec.md
+      - type: file
+        path: packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
+        symbol: TemporalArtifactBundle
+      - type: file
+        path: packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
+        symbol: TemporalArtifactManifest
+    evidence:
+      - specs/temporal/architecture/spec.md
+      - specs/temporal/monitor/spec.md
+      - packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
+      - packages/temporal_prop/lib/src/pbt/artifact_writer.dart

@@ -165,16 +165,20 @@ final report = await temporalPropertyTest<StreamSessionHost>(
 );
 ```
 
-Run `temporal_hunt` to maximize line coverage and clear vacuous properties (or
-pass `--flutter` to drive `flutter test --coverage` with LCOV parsing):
+Run `temporal_hunt` to maximize line coverage, clear vacuous properties, and
+emit standard gitignored artifact bundles under `build/temporal_prop/`
+(`manifest.json`, `report.json`, `report.md`, `properties.csv`, optional
+`counterexample.json`, or pass `--flutter` to drive `flutter test --coverage`
+with LCOV parsing):
 
 ```sh
 dart run temporal_prop:temporal_hunt run \
   --target path/to/hunt_target.dart \
   --coverage \
-  --out run.json \
   --json
-dart run temporal_prop:temporal_hunt diff before.json after.json
+dart run temporal_prop:temporal_hunt diff \
+  build/temporal_prop/before/report.json \
+  build/temporal_prop/after/report.json
 ```
 
 See [example/stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/stream_and_async_races.dart)

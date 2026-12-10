@@ -312,6 +312,15 @@ final class WidgetPropertyRunResult {
   /// Vacuity details when required properties never triggered.
   final TemporalVacuityFailure? vacuityFailure;
 
+  /// Output directory where the standard artifact bundle was written, if any.
+  final String? artifactDir;
+
+  /// Relative PNG paths per observed state written inside [artifactDir].
+  final Map<String, String> screenshotFiles;
+
+  /// Relative PNG paths per counterexample step written inside [artifactDir].
+  final Map<int, String> filmstripFiles;
+
   /// Creates a [WidgetPropertyRunResult].
   const WidgetPropertyRunResult({
     required this.name,
@@ -319,12 +328,70 @@ final class WidgetPropertyRunResult {
     this.report,
     this.failure,
     this.vacuityFailure,
+    this.artifactDir,
+    this.screenshotFiles = const {},
+    this.filmstripFiles = const {},
   });
+
+  /// Returns a copy of this result with recorded artifact paths.
+  WidgetPropertyRunResult withArtifactPaths({
+    required String artifactDir,
+    required Map<String, String> screenshotFiles,
+    required Map<int, String> filmstripFiles,
+  }) => WidgetPropertyRunResult(
+    name: name,
+    passed: passed,
+    report: report,
+    failure: failure,
+    vacuityFailure: vacuityFailure,
+    artifactDir: artifactDir,
+    screenshotFiles: screenshotFiles,
+    filmstripFiles: filmstripFiles,
+  );
 
   /// Serializes this result to `TemporalPbtDiff`-compatible JSON.
   Map<String, Object?> toJson() {
+    Map<String, Object?> withAttachedFiles(Map<String, Object?> raw) {
+      final out = Map<String, Object?>.of(raw);
+      final graphKey = out.containsKey('observedStateGraph')
+          ? 'observedStateGraph'
+          : 'stateGraph';
+      if (screenshotFiles.isNotEmpty && out[graphKey] is Map) {
+        final sg = Map<String, Object?>.of(
+          (out[graphKey]! as Map).cast<String, Object?>(),
+        );
+        sg['screenshotFiles'] = screenshotFiles;
+        out[graphKey] = sg;
+      }
+      if (filmstripFiles.isNotEmpty && out['counterexample'] is Map) {
+        final ce = Map<String, Object?>.of(
+          (out['counterexample']! as Map).cast<String, Object?>(),
+        );
+        if (ce['filmstrip'] is List) {
+          final frames = <Map<String, Object?>>[];
+          for (final item in ce['filmstrip']! as List) {
+            if (item is Map) {
+              final frame = Map<String, Object?>.of(
+                item.cast<String, Object?>(),
+              );
+              final idx = (frame['stepIndex'] as num?)?.toInt();
+              final path = idx != null ? filmstripFiles[idx] : null;
+              if (path != null) frame['file'] = path;
+              frames.add(frame);
+            }
+          }
+          ce['filmstrip'] = frames;
+        }
+        out['counterexample'] = ce;
+      }
+      if (artifactDir != null) {
+        out['artifactDir'] = artifactDir;
+      }
+      return out;
+    }
+
     if (report != null) {
-      return report!.toJson(generatorName: name);
+      return withAttachedFiles(report!.toJson(generatorName: name));
     }
     if (vacuityFailure != null) {
       final vacReport = WidgetPropertyTestReport(
@@ -334,24 +401,52 @@ final class WidgetPropertyRunResult {
         coverage: vacuityFailure!.coverage,
         actionStats: const {},
       );
-      return <String, Object?>{
+      return withAttachedFiles(<String, Object?>{
         ...vacReport.toJson(generatorName: name),
         'status': 'vacuous',
         'vacuityFailure': <String, Object?>{
           'seed': vacuityFailure!.seed,
           'untriggeredProperties': vacuityFailure!.untriggeredProperties,
         },
-      };
+      });
     }
     final fail = failure!;
     final base =
         fail.report?.toJson(generatorName: name) ??
         <String, Object?>{'generatorName': name, 'seed': fail.seed};
-    return <String, Object?>{
+    return withAttachedFiles(<String, Object?>{
       ...base,
       'status': 'violation',
       'counterexample': fail.toCounterexampleJson(generatorName: name),
-    };
+    });
+  }
+
+  /// Builds a standard [TemporalArtifactBundle] (`manifest.json`,
+  /// `report.json`, `report.md`, `properties.csv`, optional `transitions.csv`,
+  /// `counterexample.json`, and `screenshots/*.png`).
+  TemporalArtifactBundle toArtifactBundle({
+    DateTime? startedAt,
+    DateTime? completedAt,
+    Map<String, Object?>? provenance,
+  }) {
+    final graph = report?.stateGraph ?? failure?.stateGraph;
+    final filmstrip = failure?.filmstrip ?? const <ObservedFilmstripFrame>[];
+    return TemporalArtifactBundle.fromReportJson(
+      toJson(),
+      name: name,
+      startedAt: startedAt,
+      completedAt: completedAt,
+      provenance: provenance ?? collectDefaultTemporalProvenance(),
+      stateGraphMermaid: graph?.toMermaid(),
+      stateScreenshots: graph?.stateScreenshots ?? const {},
+      existingScreenshotPaths: screenshotFiles,
+      filmstripFrames: [for (final f in filmstrip) f.toJson()],
+      filmstripPngs: {
+        for (final f in filmstrip)
+          if (f.pngBytes != null) f.stepIndex: f.pngBytes!,
+      },
+      existingFilmstripPaths: filmstripFiles,
+    );
   }
 
   /// Formats [toJson] as indented JSON.
@@ -366,6 +461,11 @@ final class WidgetPropertyRunResult {
 /// Non-throwing wrapper over [widgetPropertyTest] returning a
 /// [WidgetPropertyRunResult] ready for `temporal_hunt --flutter` and
 /// `TemporalPbtDiff`.
+///
+/// When [artifactDir] (or the `TEMPORAL_HUNT_OUT_DIR` environment variable set
+/// by `temporal_hunt --flutter`) is present, writes the standard artifact
+/// bundle (`manifest.json`, `report.json`, `report.md`, `properties.csv`,
+/// `transitions.csv`, `counterexample.json`, and `screenshots/*.png`).
 Future<WidgetPropertyRunResult> runWidgetPropertyTest<H>({
   required String name,
   required Future<H> Function(Random rng, AsyncFuzzController fuzz) setup,
@@ -393,7 +493,13 @@ Future<WidgetPropertyRunResult> runWidgetPropertyTest<H>({
   bool checkQuiescence = true,
   List<String> requireTriggered = const [],
   bool throwOnFailure = false,
+  String? artifactDir,
 }) async {
+  final startedAt = DateTime.now().toUtc();
+  WidgetPropertyRunResult result;
+  Object? caughtError;
+  StackTrace? caughtStack;
+
   try {
     final report = await widgetPropertyTest<H>(
       setup: setup,
@@ -416,18 +522,47 @@ Future<WidgetPropertyRunResult> runWidgetPropertyTest<H>({
       checkQuiescence: checkQuiescence,
       requireTriggered: requireTriggered,
     );
-    return WidgetPropertyRunResult(name: name, passed: true, report: report);
-  } on WidgetPropertyFailure catch (failure) {
-    if (throwOnFailure) rethrow;
-    return WidgetPropertyRunResult(name: name, passed: false, failure: failure);
-  } on TemporalVacuityFailure catch (vacuity) {
-    if (throwOnFailure) rethrow;
-    return WidgetPropertyRunResult(
+    result = WidgetPropertyRunResult(name: name, passed: true, report: report);
+  } on WidgetPropertyFailure catch (failure, st) {
+    result = WidgetPropertyRunResult(
+      name: name,
+      passed: false,
+      failure: failure,
+    );
+    if (throwOnFailure) {
+      caughtError = failure;
+      caughtStack = st;
+    }
+  } on TemporalVacuityFailure catch (vacuity, st) {
+    result = WidgetPropertyRunResult(
       name: name,
       passed: false,
       vacuityFailure: vacuity,
     );
+    if (throwOnFailure) {
+      caughtError = vacuity;
+      caughtStack = st;
+    }
   }
+
+  final effectiveDir = artifactDir ?? readTemporalArtifactDirEnv();
+  if (effectiveDir != null) {
+    final bundle = result.toArtifactBundle(startedAt: startedAt);
+    final writtenDir = await writeTemporalArtifactBundle(
+      bundle,
+      directoryPath: effectiveDir,
+    );
+    result = result.withArtifactPaths(
+      artifactDir: writtenDir,
+      screenshotFiles: bundle.stateScreenshotFiles,
+      filmstripFiles: bundle.filmstripFiles,
+    );
+  }
+
+  if (caughtError != null) {
+    Error.throwWithStackTrace(caughtError, caughtStack!);
+  }
+  return result;
 }
 
 sealed class _WidgetStep {
@@ -566,8 +701,11 @@ final class _StateGraphCollector {
 ///
 /// Optional [observeState], [onNewState], [captureFrame], and [initialPrefixes]
 /// (such as BFS prefixes from `ModelChecker.extractShortestPrefixes`) enable
-/// exhaustive UI state-space traversal, Mermaid/HTML state map generation, and
-/// PNG screenshot capture on discovered states and shrunk counterexamples.
+/// exhaustive UI state-space traversal, Mermaid state map generation, and PNG
+/// screenshot capture on discovered states and shrunk counterexamples. When
+/// [artifactDir] is provided, writes the standard artifact bundle
+/// (`manifest.json`, `report.json`, `report.md`, `properties.csv`,
+/// `transitions.csv`, `counterexample.json`, and `screenshots/*.png`).
 Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
   required Future<H> Function(Random rng, AsyncFuzzController fuzz) setup,
   required Future<void> Function([Duration? duration]) pump,
@@ -593,7 +731,36 @@ Future<WidgetPropertyTestReport> widgetPropertyTest<H>({
   bool drainBeforeCheck = true,
   bool checkQuiescence = true,
   List<String> requireTriggered = const [],
+  String? artifactDir,
+  String artifactName = 'WidgetPBT',
 }) async {
+  if (artifactDir != null) {
+    final result = await runWidgetPropertyTest<H>(
+      name: artifactName,
+      setup: setup,
+      pump: pump,
+      actions: actions,
+      teardown: teardown,
+      observeState: observeState,
+      onNewState: onNewState,
+      captureFrame: captureFrame,
+      initialPrefixes: initialPrefixes,
+      visitAllPrefixes: visitAllPrefixes,
+      pumpDurations: pumpDurations,
+      pumpProbability: pumpProbability,
+      asyncErrorProbability: asyncErrorProbability,
+      runs: runs,
+      maxSteps: maxSteps,
+      seed: seed,
+      shrink: shrink,
+      drainBeforeCheck: drainBeforeCheck,
+      checkQuiescence: checkQuiescence,
+      requireTriggered: requireTriggered,
+      throwOnFailure: true,
+      artifactDir: artifactDir,
+    );
+    return result.report!;
+  }
   if (runs <= 0) throw ArgumentError.value(runs, 'runs', 'must be positive');
   if (maxSteps <= 0) {
     throw ArgumentError.value(maxSteps, 'maxSteps', 'must be positive');

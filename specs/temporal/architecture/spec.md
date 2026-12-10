@@ -87,8 +87,10 @@ flowchart LR
   [`packages/temporal_prop/lib/src/formula/temporal_property.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_property.dart)
 - Zero-cost attachment:
   [`packages/temporal_prop/lib/src/runtime/temporal_registry.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_registry.dart)
-- Non-executing tooling:
-  [`packages/temporal_prop/lib/src/tooling/spec_inspector.dart`](../../../packages/temporal_prop/lib/src/tooling/spec_inspector.dart)
+- Non-executing tooling and standard artifacts:
+  [`packages/temporal_prop/lib/src/tooling/spec_inspector.dart`](../../../packages/temporal_prop/lib/src/tooling/spec_inspector.dart),
+  [`packages/temporal_prop/lib/src/pbt/artifact_bundle.dart`](../../../packages/temporal_prop/lib/src/pbt/artifact_bundle.dart),
+  [`packages/temporal_prop/lib/src/pbt/artifact_writer.dart`](../../../packages/temporal_prop/lib/src/pbt/artifact_writer.dart)
 - Flutter lifecycle adapter:
   [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart),
   [`packages/temporal_prop_flutter/lib/src/temporal_navigator_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_navigator_observer.dart),

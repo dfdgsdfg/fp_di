@@ -27,21 +27,24 @@ cases in a Dart ViewModel or state machine guarded by a `TemporalSpec`.
 
 Run a pure-Dart target printing `TemporalGeneratorRunResult.toJsonString()`, or
 add `--flutter` for a `flutter_test` suite printing
-`WidgetPropertyRunResult.formatHuntOutput()`:
+`WidgetPropertyRunResult.formatHuntOutput()` (by default, `temporal_hunt run`
+writes standard `manifest.json`, `report.json`, `report.md`, CSVs, and optional
+`counterexample.json` / `screenshots/*.png` under gitignored
+`build/temporal_prop/<target>` unless `--out-dir` or `--no-artifacts` is set):
 
 ```sh
 dart run temporal_prop:temporal_hunt run \
   --target test/hunt/target_hunt.dart \
   --scope lib/src/my_vm.dart \
   --coverage \
-  --out build/hunt_baseline.json \
+  --out-dir build/temporal_prop/baseline \
   --corpus build/hunt_corpus \
   --json -- --seed 2026
 
 # Flutter widget test mode (parses LCOV coverage automatically):
 dart run temporal_prop:temporal_hunt run --flutter --coverage \
   --target test/widget_hunt_test.dart \
-  --out build/flutter_baseline.json --json
+  --out-dir build/temporal_prop/flutter_baseline --json
 ```
 
 Compare baseline and candidate JSON reports to decide **keep** (`improved: true`)
@@ -49,8 +52,8 @@ versus **revert**:
 
 ```sh
 dart run temporal_prop:temporal_hunt diff \
-  build/hunt_baseline.json \
-  build/hunt_candidate.json \
+  build/temporal_prop/baseline/report.json \
+  build/temporal_prop/candidate/report.json \
   --json
 ```
 

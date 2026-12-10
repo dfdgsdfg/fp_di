@@ -4,6 +4,7 @@ import 'dart:math';
 
 import '../runtime/temporal_test_zone.dart';
 import '../trace/trace_buffer.dart';
+import 'artifact_writer.dart';
 import 'async_fuzz_controller.dart';
 import 'gen.dart';
 import 'initial_state_spec.dart';
@@ -535,6 +536,10 @@ final class TemporalVacuityFailure extends AssertionError {
 /// Runs a [TemporalGenerator] against its paired VM/oracle, returning a
 /// structured [TemporalGeneratorRunResult] (JSON-ready for Ephyra-style
 /// hill-climbing and corpus recording).
+///
+/// When [artifactDir] is provided on IO platforms, writes the standard artifact
+/// bundle (`manifest.json`, `report.json`, `report.md`, `properties.csv`, and
+/// `counterexample.json` on failures) even when [throwOnFailure] rethrows.
 Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
   TemporalGenerator<VM> generator, {
   int? runs,
@@ -542,7 +547,13 @@ Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
   int? seed,
   bool shrink = true,
   bool throwOnFailure = false,
+  String? artifactDir,
 }) async {
+  final startedAt = DateTime.now().toUtc();
+  TemporalGeneratorRunResult result;
+  Object? caughtError;
+  StackTrace? caughtStack;
+
   try {
     final report = await runTemporalPropertyTest<VM>(
       create: generator.create,
@@ -560,14 +571,13 @@ Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
       initialPrefixes: generator.initialPrefixes,
       initialStateSpec: initialStateSpecOf(generator),
     );
-    return TemporalGeneratorRunResult(
+    result = TemporalGeneratorRunResult(
       generatorName: generator.name,
       passed: true,
       report: report,
     );
-  } on TemporalPropertyFailure catch (failure) {
-    if (throwOnFailure) rethrow;
-    return TemporalGeneratorRunResult(
+  } on TemporalPropertyFailure catch (failure, st) {
+    result = TemporalGeneratorRunResult(
       generatorName: generator.name,
       passed: false,
       failure: failure,
@@ -575,14 +585,30 @@ Future<TemporalGeneratorRunResult> runTemporalGenerator<VM>(
         generatorName: generator.name,
       ),
     );
-  } on TemporalVacuityFailure catch (vacuity) {
-    if (throwOnFailure) rethrow;
-    return TemporalGeneratorRunResult(
+    if (throwOnFailure) {
+      caughtError = failure;
+      caughtStack = st;
+    }
+  } on TemporalVacuityFailure catch (vacuity, st) {
+    result = TemporalGeneratorRunResult(
       generatorName: generator.name,
       passed: false,
       vacuityFailure: vacuity,
     );
+    if (throwOnFailure) {
+      caughtError = vacuity;
+      caughtStack = st;
+    }
   }
+
+  if (artifactDir != null) {
+    final bundle = result.toArtifactBundle(startedAt: startedAt);
+    await writeTemporalArtifactBundle(bundle, directoryPath: artifactDir);
+  }
+  if (caughtError != null) {
+    Error.throwWithStackTrace(caughtError, caughtStack!);
+  }
+  return result;
 }
 
 /// Deterministically replays a saved [TemporalCounterexampleRecord] against

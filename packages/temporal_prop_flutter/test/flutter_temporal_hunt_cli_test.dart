@@ -17,6 +17,8 @@ void main() {
     try {
       final shallowOut = File('${outDir.path}/shallow.json');
       final deepOut = File('${outDir.path}/deep.json');
+      final shallowArtifacts = '${outDir.path}/shallow_artifacts';
+      final deepArtifacts = '${outDir.path}/deep_artifacts';
       final targetPath =
           '${pkgDir.path}/test/fixtures/widget_hunt_fixture.dart';
 
@@ -35,6 +37,8 @@ void main() {
         targetPath,
         '--out',
         shallowOut.path,
+        '--out-dir',
+        shallowArtifacts,
         '--json',
         '--',
         '--dart-define=HUNT_PROFILE=shallow',
@@ -59,6 +63,8 @@ void main() {
         targetPath,
         '--out',
         deepOut.path,
+        '--out-dir',
+        deepArtifacts,
         '--json',
         '--',
         '--dart-define=HUNT_PROFILE=deep',
@@ -112,6 +118,10 @@ void main() {
         parsedDiff.resolvedVacuousProperties,
         contains('ReachedHighCount'),
       );
+      expect(File('$deepArtifacts/manifest.json').existsSync(), isTrue);
+      expect(File('$deepArtifacts/report.json').existsSync(), isTrue);
+      expect(File('$deepArtifacts/report.md').existsSync(), isTrue);
+      expect(File('$deepArtifacts/properties.csv').existsSync(), isTrue);
     } finally {
       if (outDir.existsSync()) {
         outDir.deleteSync(recursive: true);

@@ -19,6 +19,12 @@ when route animations, modals, frame callbacks, and async tasks interleave.
 | Side effects in `build()` | Sync state change or notification fires during `persistentCallbacks` | `FlutterTemporalSpecs.noBuildPhaseSideEffects` |
 | Leaked or background timers | `Timer` stays alive across `dispose()` or `AppLifecycleState.paused` | `FlutterTemporalSpecs.noLeakedTimerOnDispose` / `noBackgroundTimers` + `TemporalAsyncZone` |
 
+Compared to standard Flutter test tools:
+
+- **Plain `testWidgets`**: checks one hand-written path; rarely triggers route, modal, frame, and async interleavings.
+- **Golden tests**: snapshot manually arranged states; they do not discover unexpected transition paths or shrink temporal failures.
+- **`temporal_prop_flutter`**: explores UI and async interleavings under `FakeAsync`, enforces `TemporalSpec` invariants, shrinks failing sequences, captures per-state PNGs and counterexample filmstrips, and replays traces in `@Preview`.
+
 ## Features
 
 - **Stateful `WidgetTester` PBT with shrinking (`widgetPropertyTest`).**
@@ -39,10 +45,12 @@ when route animations, modals, frame callbacks, and async tasks interleave.
 - **Zone-tracked async timers and microtasks (`TemporalAsyncZone`).** Capture
   pending timers and microtasks deterministically under `flutter_test` and
   `FakeAsync`, stripping all hooks in release builds via `assert`.
-- **State-space maps, PNG filmstrips, and `@Preview` replay.** Record
-  `ObservedStateGraph` (`toMermaid`, `toHtmlReport`), capture `RepaintBoundary`
-  PNGs on every first state visit and shrunk failure step, inspect live states
-  via `TemporalReplayPreview` / `TemporalStateGallery`, and hill-climb Flutter
+- **State-space maps, PNG filmstrips, standard artifacts, and `@Preview` replay.**
+  Record `ObservedStateGraph` (`toMermaid`, `toJson`), emit standard
+  gitignored bundles under `build/temporal_prop/` (`manifest.json`,
+  `report.json`, `report.md`, `properties.csv`, `transitions.csv`,
+  `counterexample.json`, `screenshots/*.png`), inspect live states via
+  `TemporalReplayPreview` / `TemporalStateGallery`, and hill-climb Flutter
   coverage via `temporal_hunt run --flutter --coverage`.
 - **Batteries-included Flutter native temporal models.** Explore pure-Dart
   models for widget trees, element lifecycles, frame scheduling, and
@@ -116,22 +124,58 @@ When an async callback completes during the pop transition window,
   # 9 [transition] | event=FetchDone | Widget(phase=idle, route=popping) <-- violated here
 ```
 
-### 3. Map UI states visually, capture PNGs, and replay with `@Preview`
+### 3. Map UI states visually, emit PNG artifact bundles, and replay with `@Preview`
 
-Use `initialPrefixes` (from `ModelChecker.extractShortestPrefixes`),
-`observeState`, and `captureFrame: (h) => tester.runAsync<Uint8List?>(() => captureRepaintBoundaryPng(h.boundaryKey))`
-inside `runWidgetPropertyTest` to generate Mermaid diagrams, base64 PNG
-galleries, shrunk counterexample filmstrips (`toHtmlReport()`), and
-`TemporalPbtDiff`-compatible JSON for `temporal_hunt --flutter --coverage`:
+Extract shortest reachability paths from a pure-Dart model, sweep every reachable
+state in `runWidgetPropertyTest` to emit PNGs, CSVs, Markdown/Mermaid reports,
+and a provenance manifest under gitignored `build/temporal_prop/`, and print
+hunt metrics for `temporal_hunt --flutter --coverage`:
+
+```dart
+final prefixes = ModelChecker.extractShortestPrefixes(flowModel);
+
+final result = await runWidgetPropertyTest<FlowHarness>(
+  name: 'FlowVisualSweep',
+  setup: (_, _) => mountFlow(tester),
+  pump: ([d]) => tester.pump(d),
+  teardown: teardownFlow,
+  artifactDir: temporalArtifactPathFor('flow_visual_sweep'),
+  initialPrefixes: prefixes,
+  visitAllPrefixes: true,
+  observeState: (h) => h.vm.phase,
+  captureFrame: (h) => tester.runAsync<Uint8List?>(
+    () => captureRepaintBoundaryPng(h.boundaryKey),
+  ),
+  actions: actions,
+);
+
+print(result.formatHuntOutput());
+```
 
 ```sh
 dart run temporal_prop:temporal_hunt run --flutter --coverage \
-  --target test/widget_hunt_test.dart --out hunt.json --json
+  --target test/widget_hunt_test.dart --json
 ```
 
-Use `TemporalReplayPreview` and `TemporalStateGallery` inside Flutter's
-`@Preview()` (see [preview_replay_and_gallery.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/preview_replay_and_gallery.dart))
-to scrub failures and inspect reachable UI states interactively in the IDE.
+Replay shrunk sequences or browse reachable state cards interactively inside
+Flutter's `@Preview()` (see
+[preview_replay_and_gallery.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/example/preview_replay_and_gallery.dart)
+for both `TemporalReplayPreview` and `TemporalStateGallery`, and
+[Visual State Screenshots and `@Preview` Replay](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/visual_state_verification.md)):
+
+```dart
+@Preview(group: 'Temporal Prop', name: 'Route Pop Bug Replay')
+Widget previewRoutePopReplay() => TemporalReplayPreview<ReplayHarness>(
+  title: 'Route Pop 300ms Race Replay',
+  createHarness: ReplayHarness.new,
+  disposeHarness: (h) => h.dispose(),
+  stepsBuilder: (h) => [
+    TemporalReplayStep(label: 'PopDetail', apply: h.popRoute),
+    TemporalReplayStep(label: 'FetchDone', apply: h.applyLateFetch),
+  ],
+  builder: (_, h) => Center(child: Text(h.status)),
+);
+```
 
 ## Examples
 

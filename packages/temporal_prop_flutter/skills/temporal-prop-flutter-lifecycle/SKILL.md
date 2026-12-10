@@ -49,9 +49,11 @@ release builds):
   `AsyncFuzzController` completions under `FakeAsync`, shrinking failures
   automatically.
 - Pass `initialPrefixes` (from `ModelChecker.extractShortestPrefixes`),
-  `observeState`, and `captureFrame` (`captureRepaintBoundaryPng` via
-  `tester.runAsync`) to build `ObservedStateGraph` Mermaid/HTML reports and
-  shrunk counterexample filmstrips.
+  `observeState`, `captureFrame` (`captureRepaintBoundaryPng` via
+  `tester.runAsync`), and `artifactDir` (`temporalArtifactPathFor(...)` under
+  gitignored `build/temporal_prop/`) to emit `manifest.json`, `report.json`,
+  `report.md` (with Mermaid + PNG links), `properties.csv`, `transitions.csv`,
+  and `screenshots/*.png` bundles.
 - Build interactive developer previews using `TemporalReplayPreview` and
   `TemporalStateGallery` with `@Preview()`, and drive Flutter line-coverage
   hill-climbing via `dart run temporal_prop:temporal_hunt run --flutter --coverage`.

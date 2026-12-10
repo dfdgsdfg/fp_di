@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'artifact_bundle.dart';
+import 'artifact_writer.dart';
 import 'async_fuzz_controller.dart';
 import 'gen.dart';
 import 'initial_state_spec.dart';
@@ -443,6 +445,21 @@ final class TemporalGeneratorRunResult {
 
   /// Returns a formatted JSON representation of this result.
   String toJsonString() => const JsonEncoder.withIndent('  ').convert(toJson());
+
+  /// Builds a standard [TemporalArtifactBundle] (`manifest.json`,
+  /// `report.json`, `report.md`, `properties.csv`, and optional
+  /// `counterexample.json`) from this run result.
+  TemporalArtifactBundle toArtifactBundle({
+    DateTime? startedAt,
+    DateTime? completedAt,
+    Map<String, Object?>? provenance,
+  }) => TemporalArtifactBundle.fromReportJson(
+    toJson(),
+    name: generatorName,
+    startedAt: startedAt,
+    completedAt: completedAt,
+    provenance: provenance ?? collectDefaultTemporalProvenance(),
+  );
 }
 
 /// Quantitative comparison between two JSON PBT/hunt reports for Ephyra-style

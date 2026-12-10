@@ -20,6 +20,7 @@ nodes:
       - auto
       - await
       - begin
+      - binary
       - boolean
       - broadcast
       - bytes
@@ -31,6 +32,7 @@ nodes:
       - children
       - clear
       - closed
+      - collect
       - compare
       - complete
       - completed
@@ -40,6 +42,8 @@ nodes:
       - dart
       - data
       - default
+      - dir
+      - directory
       - double
       - duration
       - durations
@@ -55,15 +59,16 @@ nodes:
       - errors
       - exception
       - exit
+      - existing
       - extension
       - extra
       - fail
+      - files
       - first
       - format
       - found
       - future
       - get
-      - html
       - identity
       - include
       - index
@@ -120,8 +125,10 @@ nodes:
       - parent
       - pass
       - path
+      - paths
       - pinned
       - png
+      - pngs
       - pop
       - popped
       - pre
@@ -151,12 +158,14 @@ nodes:
       - stack
       - start
       - standard
+      - started
       - stop
       - stream
       - string
       - success
       - summaries
       - teardown
+      - text
       - through
       - throw
       - timeout
@@ -179,6 +188,7 @@ nodes:
       - was
       - web
       - work
+      - write
     evidence:
       - packages/fp_di/lib/src/model/error.dart
       - packages/fp_di/lib/src/model/exception.dart
@@ -208,6 +218,7 @@ nodes:
       - fixed
       - flutter
       - focus
+      - frames
       - gesture
       - height
       - inherited
@@ -235,6 +246,7 @@ nodes:
       - rebuild
       - repaint
       - reparent
+      - screenshot
       - snapshot
       - stopped
       - subscribe

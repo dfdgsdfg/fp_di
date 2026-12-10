@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -57,7 +58,7 @@ void main() {
   group('Visual state graph, screenshots, and Flutter preview widgets', () {
     testWidgets(
       'visits 100% of ModelChecker BFS prefixes, captures state PNGs & shrunk '
-      'counterexample filmstrip, and builds HTML report',
+      'counterexample filmstrip, and writes standard artifact bundles',
       (tester) async {
         final abstractModel = TemporalModel<String>(
           name: 'FlowAbstract',
@@ -124,12 +125,20 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
         }
 
+        final artifactTemp = Directory.systemTemp.createTempSync(
+          'tp_flutter_visual_',
+        );
+        addTearDown(() => artifactTemp.deleteSync(recursive: true));
+        final passArtifactDir = '${artifactTemp.path}/pass';
+        final failArtifactDir = '${artifactTemp.path}/fail';
+
         final discoveredOrder = <String>[];
         final passResult = await runWidgetPropertyTest<_FlowHarness>(
           name: 'FlowVisualSweep',
           setup: (_, _) => mountFlow(allowInvalidTransition: false),
           pump: ([d]) => tester.pump(d),
           teardown: teardownFlow,
+          artifactDir: passArtifactDir,
           initialPrefixes: prefixes,
           visitAllPrefixes: true,
           observeState: (h) => h.vm.phase,
@@ -186,12 +195,13 @@ void main() {
         }, jsonDecode(passResult.toJsonString()) as Map<String, Object?>);
         expect(diffCheck.improved, isTrue);
 
-        // Failing sweep captures shrunk counterexample filmstrip & HTML report.
+        // Failing sweep captures shrunk counterexample filmstrip & artifacts.
         final failResult = await runWidgetPropertyTest<_FlowHarness>(
           name: 'FlowBuggySweep',
           setup: (_, _) => mountFlow(allowInvalidTransition: true),
           pump: ([d]) => tester.pump(d),
           teardown: teardownFlow,
+          artifactDir: failArtifactDir,
           initialPrefixes: prefixes,
           observeState: (h) => h.vm.phase,
           captureFrame: snap,
@@ -219,14 +229,37 @@ void main() {
           expect(frame.pngBytes!.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
         }
 
-        final html = failure.stateGraph!.toHtmlReport(
-          title: 'Flow Bug Report',
-          counterexampleFilmstrip: failure.filmstrip,
-          violationSummary: failure.violation.toString(),
+        // Verify pass artifact bundle files (manifest, report.md, CSVs, PNGs).
+        expect(File('$passArtifactDir/manifest.json').existsSync(), isTrue);
+        expect(File('$passArtifactDir/report.json').existsSync(), isTrue);
+        expect(File('$passArtifactDir/properties.csv').existsSync(), isTrue);
+        expect(
+          File('$passArtifactDir/transitions.csv').readAsStringSync(),
+          contains('idle,Start,loading,'),
         );
-        expect(html, contains('<!DOCTYPE html>'));
-        expect(html, contains('data:image/png;base64,'));
-        expect(html, contains('Shrunk Counterexample Filmstrip'));
+        final passMd = File('$passArtifactDir/report.md').readAsStringSync();
+        expect(passMd, contains('```mermaid'));
+        expect(passMd, contains('stateDiagram-v2'));
+        expect(passMd, contains('screenshots/state_idle.png'));
+        expect(
+          File('$passArtifactDir/screenshots/state_idle.png').existsSync(),
+          isTrue,
+        );
+
+        // Verify fail artifact bundle files (counterexample + filmstrip PNGs).
+        final failManifest =
+            jsonDecode(
+                  File('$failArtifactDir/manifest.json').readAsStringSync(),
+                )
+                as Map<String, dynamic>;
+        expect(failManifest['status'], 'violation');
+        expect(
+          File('$failArtifactDir/counterexample.json').existsSync(),
+          isTrue,
+        );
+        final failMd = File('$failArtifactDir/report.md').readAsStringSync();
+        expect(failMd, contains('Shrunk Counterexample Filmstrip'));
+        expect(failMd, contains('screenshots/step_00_'));
       },
     );
 

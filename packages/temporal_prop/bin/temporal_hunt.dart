@@ -5,8 +5,8 @@
 //   dart run temporal_prop:temporal_hunt run \
 //     --target <dart-entrypoint> \
 //     [--coverage] [--scope <path-substring>] [--scope-root <dir>] \
-//     [--timeout <seconds>] [--out <report.json>] [--corpus <dir>] \
-//     [--json] [-- <target-args...>]
+//     [--timeout <seconds>] [--out <report.json>] [--out-dir <dir>] \
+//     [--no-artifacts] [--corpus <dir>] [--json] [-- <target-args...>]
 //
 //   dart run temporal_prop:temporal_hunt diff before.json after.json [--json]
 import 'dart:async';
@@ -44,7 +44,8 @@ temporal_hunt — Pure-Dart & Flutter inductive PBT & coverage CLI
 Commands:
   run   --target <script_or_test.dart> [--flutter] [--coverage]
         [--scope <substring>] [--scope-root <dir>] [--timeout <seconds>]
-        [--out <report.json>] [--corpus <dir>] [--json] [-- <target-args...>]
+        [--out <report.json>] [--out-dir <dir>] [--no-artifacts]
+        [--corpus <dir>] [--json] [-- <target-args...>]
   diff  <before.json> <after.json> [--json]
 ''');
 }
@@ -112,9 +113,11 @@ Future<void> _runCommand(List<String> args) async {
   String? scope;
   String? scopeRootArg;
   String? outPath;
+  String? outDirArg;
   String? corpusDir;
   var isFlutter = false;
   var withCoverage = false;
+  var noArtifacts = false;
   var asJson = false;
   var timeoutSeconds = 120;
   final targetArgs = <String>[];
@@ -149,6 +152,12 @@ Future<void> _runCommand(List<String> args) async {
       final val = readFlagValue(arg, i++);
       if (val == null) return;
       outPath = val;
+    } else if (arg == '--out-dir') {
+      final val = readFlagValue(arg, i++);
+      if (val == null) return;
+      outDirArg = val;
+    } else if (arg == '--no-artifacts') {
+      noArtifacts = true;
     } else if (arg == '--corpus') {
       final val = readFlagValue(arg, i++);
       if (val == null) return;
@@ -201,6 +210,11 @@ Future<void> _runCommand(List<String> args) async {
   final scopeRoot = scopeRootArg != null
       ? Directory(scopeRootArg).absolute.path
       : packageRoot;
+  final startedAt = DateTime.now().toUtc();
+  final resolvedOutDir = noArtifacts
+      ? null
+      : (outDirArg ??
+            '$packageRoot/${temporalArtifactPathFor(_targetSlug(targetFile))}');
 
   if (isFlutter) {
     await _runFlutterHunt(
@@ -212,6 +226,8 @@ Future<void> _runCommand(List<String> args) async {
       hasPackageConfig: config != null,
       timeoutSeconds: timeoutSeconds,
       outPath: outPath,
+      outDir: resolvedOutDir,
+      startedAt: startedAt,
       corpusDir: corpusDir,
       asJson: asJson,
       targetArgs: targetArgs,
@@ -231,7 +247,13 @@ Future<void> _runCommand(List<String> args) async {
     ...targetArgs,
   ];
 
-  final process = await Process.start(Platform.resolvedExecutable, vmArgs);
+  final process = await Process.start(
+    Platform.resolvedExecutable,
+    vmArgs,
+    environment: resolvedOutDir != null
+        ? {'TEMPORAL_HUNT_OUT_DIR': resolvedOutDir}
+        : null,
+  );
   final stdoutLines = <String>[];
   final stderrBuf = StringBuffer();
   final vmServiceUriCompleter = Completer<Uri?>();
@@ -346,6 +368,10 @@ Future<void> _runCommand(List<String> args) async {
     coverageJson: coverageJson,
     corpusDir: corpusDir,
     outPath: outPath,
+    outDir: resolvedOutDir,
+    packageRoot: packageRoot,
+    targetPath: targetFile.path,
+    startedAt: startedAt,
     asJson: asJson,
   );
 }
@@ -376,6 +402,8 @@ Future<void> _runFlutterHunt({
   required bool hasPackageConfig,
   required int timeoutSeconds,
   required String? outPath,
+  required String? outDir,
+  required DateTime startedAt,
   required String? corpusDir,
   required bool asJson,
   required List<String> targetArgs,
@@ -402,6 +430,7 @@ Future<void> _runFlutterHunt({
     flutterCmd,
     flutterArgs,
     workingDirectory: packageRoot,
+    environment: outDir != null ? {'TEMPORAL_HUNT_OUT_DIR': outDir} : null,
   );
   final stdoutLines = <String>[];
   final stderrBuf = StringBuffer();
@@ -440,6 +469,10 @@ Future<void> _runFlutterHunt({
       coverageJson: coverageJson,
       corpusDir: corpusDir,
       outPath: outPath,
+      outDir: outDir,
+      packageRoot: packageRoot,
+      targetPath: targetFile.path,
+      startedAt: startedAt,
       asJson: asJson,
     );
   } on TimeoutException {
@@ -495,6 +528,10 @@ Future<void> _finalizeHuntOutput({
   required Map<String, Object?>? coverageJson,
   required String? corpusDir,
   required String? outPath,
+  required String? outDir,
+  required String packageRoot,
+  required String targetPath,
+  required DateTime startedAt,
   required bool asJson,
 }) async {
   if (rawStdout.isEmpty) {
@@ -537,6 +574,48 @@ Future<void> _finalizeHuntOutput({
     }
   }
 
+  if (outDir != null) {
+    final provenance = <String, Object?>{
+      ...collectDefaultTemporalProvenance(),
+      'target': targetPath,
+    };
+    final gitHead = await _tryReadGitHead(packageRoot);
+    if (gitHead != null) {
+      provenance['gitHead'] = gitHead;
+    }
+    final stateGraphRaw = report['stateGraph'] ?? report['observedStateGraph'];
+    final existingScreenshots = stateGraphRaw is Map
+        ? ((stateGraphRaw['screenshotFiles'] as Map?)?.cast<String, String>() ??
+              const <String, String>{})
+        : const <String, String>{};
+    final ceRaw = report['counterexample'];
+    final existingFilmstrip = <int, String>{};
+    if (ceRaw is Map && ceRaw['filmstrip'] is List) {
+      for (final raw in ceRaw['filmstrip'] as List) {
+        if (raw is Map) {
+          final step = (raw['stepIndex'] as num?)?.toInt();
+          final file = raw['file'] as String?;
+          if (step != null && file != null) {
+            existingFilmstrip[step] = file;
+          }
+        }
+      }
+    }
+    final bundle = TemporalArtifactBundle.fromReportJson(
+      report,
+      startedAt: startedAt,
+      provenance: provenance,
+      existingScreenshotPaths: existingScreenshots,
+      existingFilmstripPaths: existingFilmstrip,
+    );
+    final writtenDir = await writeTemporalArtifactBundle(
+      bundle,
+      directoryPath: outDir,
+    );
+    report['artifactDir'] = writtenDir;
+    report['manifestPath'] = '$writtenDir/manifest.json';
+  }
+
   final formatted = const JsonEncoder.withIndent('  ').convert(report);
   if (outPath != null) {
     final file = File(outPath);
@@ -554,6 +633,27 @@ Future<void> _finalizeHuntOutput({
     exitCode = procExitCode;
   } else if (report['status'] != 'passed') {
     exitCode = 1;
+  }
+}
+
+String _targetSlug(File targetFile) {
+  final normalized = _normalizeSeparators(targetFile.path);
+  final slash = normalized.lastIndexOf('/');
+  final base = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+  return base.endsWith('.dart') ? base.substring(0, base.length - 5) : base;
+}
+
+Future<String?> _tryReadGitHead(String workingDirectory) async {
+  try {
+    final proc = await Process.run('git', const [
+      'rev-parse',
+      'HEAD',
+    ], workingDirectory: workingDirectory).timeout(const Duration(seconds: 2));
+    if (proc.exitCode != 0) return null;
+    final out = (proc.stdout as String).trim();
+    return out.isEmpty ? null : out;
+  } on Object {
+    return null;
   }
 }
 
@@ -585,6 +685,12 @@ void _printHumanSummary(Map<String, Object?> report) {
   final saved = report['savedCounterexamplePath'];
   if (saved != null) {
     stdout.writeln('  Saved Counterexample: $saved');
+  }
+  final artifactDir = report['artifactDir'];
+  if (artifactDir != null) {
+    stdout.writeln(
+      '  Artifacts: $artifactDir (manifest.json, report.md, *.csv)',
+    );
   }
 }
 

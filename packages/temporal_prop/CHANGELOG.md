@@ -9,4 +9,4 @@
 - Added `TemporalSpecBridge` (`withSpec`, `verifyWithSpec`) and `TemporalRefinement` (`runRefinementCheck`, `toGenerator`), plus Tier 1/Tier 2 pure-Dart reference models and `temporal_hunt` CLI.
 - Added runnable examples (`example/`), practical usage/benchmarking guides (`doc/`), and Dart `package:skills` Agent Skills (`skills/temporal-prop-hunt`, `skills/temporal-prop-modeling`).
 - Extended `RouteLifecyclePhase` (`popping`, `isExiting`), `WidgetLifecycleSnapshot` (`activeModalCount`, `pendingPostFrameCallbacks`, `postFrameFiredAfterDispose`), and `AsyncFuzzController(flush: ...)` for `FakeAsync` Flutter widget PBT integration.
-- Added `--flutter` mode with pure-Dart LCOV parsing to `temporal_hunt` for `flutter test --coverage` hill-climbing loops.
+- Added `--flutter` mode with pure-Dart LCOV parsing to `temporal_hunt` and standardized `TemporalArtifactBundle` outputs (`manifest.json` schema v1 with toolchain provenance, `report.json`, `report.md`, `properties.csv`, `transitions.csv`, `counterexample.json`, and `screenshots/*.png`) defaulting under gitignored `build/temporal_prop/`.

@@ -1,8 +1,10 @@
 # Visual State Screenshots and `@Preview` Replay
 
 `temporal_prop_flutter` pairs stateful widget property testing with
-`ObservedStateGraph`, PNG screenshot capture, and interactive `@Preview` widgets.
-You can capture a screenshot for every reachable UI state in one test run and
+`ObservedStateGraph`, PNG screenshot capture, the standard `temporal_prop`
+artifact bundle, and interactive `@Preview` widgets.
+You can emit per-state PNGs, CSV tables, Mermaid graphs, and provenance
+manifests under gitignored `build/temporal_prop/` in one test run, then
 inspect counterexamples visually in the IDE.
 
 This workflow is also useful when comparing rendered widget states against a
@@ -12,11 +14,12 @@ See [preview_replay_and_gallery.dart](../example/preview_replay_and_gallery.dart
 and [flutter_visual_and_preview_test.dart](../test/flutter_visual_and_preview_test.dart)
 for runnable code.
 
-## 1. Capturing Per-State PNG Screenshots
+## 1. Writing Per-State PNG Bundles Automatically
 
 Wrap the target widget subtree in a `RepaintBoundary` with a `GlobalKey`, then
-pass `observeState`, `initialPrefixes`, and `captureFrame` to
-`runWidgetPropertyTest` (or `widgetPropertyTest`):
+pass `observeState`, `initialPrefixes`, `captureFrame`, and `artifactDir` (for
+example `temporalArtifactPathFor('flow_sweep')` under `build/temporal_prop/`)
+to `runWidgetPropertyTest` or `widgetPropertyTest`:
 
 ```dart
 final prefixes = ModelChecker.extractShortestPrefixes(model);
@@ -26,6 +29,7 @@ final result = await runWidgetPropertyTest<_FlowHarness>(
   setup: (_, _) => mountFlow(),
   pump: ([d]) => tester.pump(d),
   teardown: teardownFlow,
+  artifactDir: temporalArtifactPathFor('flow_visual_sweep'),
   initialPrefixes: prefixes,
   visitAllPrefixes: true,
   observeState: (h) => h.vm.phase,
@@ -37,33 +41,27 @@ final result = await runWidgetPropertyTest<_FlowHarness>(
   maxSteps: 4,
   seed: 2026,
 );
-
-final graph = result.report!.stateGraph!;
-for (final entry in graph.stateScreenshots.entries) {
-  File('build/state_shots/${entry.key}.png').writeAsBytesSync(entry.value);
-}
-File('build/state_shots/report.html').writeAsStringSync(
-  graph.toHtmlReport(title: 'Flow Visual Sweep'),
-);
 ```
 
-- `visitAllPrefixes: true` runs each prefix from `initialPrefixes` once before
-  seeded random fuzzing, guaranteeing a screenshot for every reachable state.
-- `graph.stateScreenshots` stores the first-visit PNG bytes per `observeState`
-  key.
-- `graph.toHtmlReport(...)` produces a self-contained HTML report with a
-  Mermaid `stateDiagram-v2` graph and embedded PNG cards.
+When `artifactDir` is set (or `TEMPORAL_HUNT_OUT_DIR` is supplied by
+`temporal_hunt`), the runner writes:
+
+- `manifest.json` (`schemaVersion: 1`, status, seed, timestamps, SDK/OS provenance, and sorted file inventory)
+- `report.json` (`TemporalPbtDiff`-compatible telemetry)
+- `report.md` (summary tables, Mermaid `stateDiagram-v2`, and relative links to `screenshots/*.png`)
+- `properties.csv` and `transitions.csv` (RFC 4180 metrics tables)
+- `screenshots/state_<key>.png` (first-visit PNG per `observeState` key)
 
 ## 2. Shrunk Counterexample Filmstrips
 
 When a property run fails, `runWidgetPropertyTest` shrinks the action sequence
 to a minimal trace and replays it once to populate `failure.filmstrip`
-(`List<ObservedFilmstripFrame>`):
+(`List<ObservedFilmstripFrame>`). With `artifactDir` set, the bundle also writes:
 
-- Pass `counterexampleFilmstrip: failure.filmstrip` and
-  `violationSummary: failure.violation.toString()` to `stateGraph.toHtmlReport(...)`.
-- The HTML report highlights the exact frame where `TemporalViolation` fired so
-  reviewers see the visual state alongside the trace.
+- `counterexample.json` (serialized counterexample metadata and step frames)
+- `screenshots/step_00_<label>.png` ... (PNG per step of the shrunk sequence)
+- A `Shrunk Counterexample Filmstrip` Markdown table inside `report.md` marking
+  the offending frame (`Violation: YES`).
 
 ## 3. Capture Checklist in `flutter test`
 
