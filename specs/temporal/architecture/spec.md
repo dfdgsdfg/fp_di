@@ -91,7 +91,10 @@ flowchart LR
   [`packages/temporal_prop/lib/src/tooling/spec_inspector.dart`](../../../packages/temporal_prop/lib/src/tooling/spec_inspector.dart)
 - Flutter lifecycle adapter:
   [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart),
+  [`packages/temporal_prop_flutter/lib/src/temporal_navigator_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_navigator_observer.dart),
   [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart),
+  [`packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart`](../../../packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart),
+  [`packages/temporal_prop_flutter/lib/src/widget_property_runner.dart`](../../../packages/temporal_prop_flutter/lib/src/widget_property_runner.dart),
   [`packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_test_matchers.dart)
 
 ## Runtime Behavior
@@ -155,11 +158,23 @@ module and contravariant functor over `SnapshotProperty` items:
 
 - `TemporalWidgetObserver` registers with `WidgetsBinding` only inside
   `assert(...)`, schedules a post-frame callback on `onBuildStart()` to advance
-  `building -> postFrame -> idle`, and unregisters on `detach()`.
+  `building -> postFrame -> idle`, tracks user post-frame callbacks via
+  `schedulePostFrame`, and unregisters on `detach()`.
+- `TemporalNavigatorObserver` tracks `PopupRoute` overlays (`activeModalCount`)
+  and `RouteAware` transitions (`top`, `covered`, `popping`, `popped`) when
+  wired through `TemporalWidgetScope(navigatorObserver: ...)`.
 - `TemporalAsyncZone.run` inspects whether assertions are enabled before
   allocating a `Zone`. When assertions are enabled, it intercepts `createTimer`,
   `createPeriodicTimer`, and `scheduleMicrotask` while delegating directly to
   `parent` so `flutter_test`'s `FakeAsync` controls virtual time without drift.
+- `FlutterTemporalSpecs` supplies composable preset contracts
+  (`noBuildPhaseSideEffects`, `noLeakedTimerOnDispose`, `noDoubleModal`,
+  `noWorkAfterRoutePop`, `noPostFrameAfterDispose`, `noPendingPostFrameOnDispose`,
+  `noBackgroundTimers`, and `standard`).
+- `widgetPropertyTest` interleaves UI actions, fractional `WidgetTester.pump`
+  advances, and `AsyncFuzzController(flush: ...)` completions under `FakeAsync`,
+  shrinking failures via DDMin without adding `flutter_test` as a runtime
+  dependency of `temporal_prop_flutter`.
 
 ## Trade-offs
 
@@ -212,10 +227,10 @@ module and contravariant functor over `SnapshotProperty` items:
 ### <a id="v-t-ar-tp-004"></a>V-T-AR-TP-004 — `[test]` Flutter widget lifecycle and `FakeAsync` integration
 
 - **Layer:** widget
-- **Target:** `TemporalWidgetScope`, `TemporalWidgetObserver`, `TemporalAsyncZone`, `containsTemporalViolation`
-- **Files:** [`packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart`](../../../packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart)
-- **Fixtures:** `_CounterWidgetVM` inside `testWidgets`
-- **Pass:** `flutter test packages/temporal_prop_flutter/test` passes all widget and async-zone scenarios (clean lifecycle, sync notification during `build`, `FakeAsync` 6s timeout, strong liveness on unmount, leaked periodic `Timer` on dispose, periodic self-cancellation, microtask publication, overlapping/nested zone aggregation, internal monitor timer isolation, and exception safety).
+- **Target:** `TemporalWidgetScope`, `TemporalWidgetObserver`, `TemporalNavigatorObserver`, `TemporalAsyncZone`, `FlutterTemporalSpecs`, `widgetPropertyTest`, `containsTemporalViolation`
+- **Files:** [`packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart`](../../../packages/temporal_prop_flutter/test/temporal_flutter_widget_test.dart), [`packages/temporal_prop_flutter/test/flutter_temporal_pbt_test.dart`](../../../packages/temporal_prop_flutter/test/flutter_temporal_pbt_test.dart)
+- **Fixtures:** `_CounterWidgetVM` and stateful route/modal harnesses inside `testWidgets`
+- **Pass:** `flutter test packages/temporal_prop_flutter/test` passes all widget, async-zone, route-pop gap, double-modal, post-frame callback, and `widgetPropertyTest` shrinking scenarios.
 - **Evidence:** present
 
 ### <a id="v-t-ar-tp-005"></a>V-T-AR-TP-005 — `[test]` Non-executing JSON and Mermaid tooling export

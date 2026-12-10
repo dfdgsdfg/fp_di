@@ -35,12 +35,18 @@ Import `package:temporal_prop_flutter/temporal_prop_flutter.dart` for runtime
 debug verification (all hooks attach inside `assert`, adding zero cost in
 release builds):
 
-- Wrap subtrees with `TemporalWidgetScope` to bind widget mount/dispose
-  transitions to a host's `TemporalMonitor`.
-- Use `TemporalWidgetObserver` to forward `WidgetRenderPhase`,
-  `AppLifecyclePhase`, and route visibility changes.
+- Attach `TemporalNavigatorObserver` to `MaterialApp.navigatorObservers` and
+  pass it to `TemporalWidgetScope(navigatorObserver: ...)` to automatically
+  track active modals (`activeModalCount`) and the exit animation window
+  (`RouteLifecyclePhase.popping`).
+- Compose `FlutterTemporalSpecs` presets (`noBuildPhaseSideEffects`,
+  `noLeakedTimerOnDispose`, `noDoubleModal`, `noWorkAfterRoutePop`,
+  `noPostFrameAfterDispose`, `noBackgroundTimers`, `standard()`).
+- Schedule UI post-frame callbacks via `TemporalWidgetScope.schedulePostFrame`
+  to catch ghost callbacks firing after route exit or widget unmount.
+- Run `widgetPropertyTest` inside `testWidgets` to interleave UI actions,
+  fractional `tester.pump(duration)` advances, and `AsyncFuzzController`
+  completions under `FakeAsync`, shrinking failures automatically.
 - Run asynchronous operations inside `TemporalAsyncZone.run` so pending timers
   and microtasks populate `AsyncLifecycleSnapshot` (`activeTimers`) and fail
-  `NoPendingTimerOnDispose` immediately if leaked on `dispose()`.
-- Prefer `FakeAsync` / `WidgetTester.pump` in `widget_test` so timer leaks and
-  post-dispose updates surface deterministically without wall-clock sleeps.
+  `NoLeakedTimerOnDispose` immediately if leaked on `dispose()`.

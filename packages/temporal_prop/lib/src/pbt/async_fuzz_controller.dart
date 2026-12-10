@@ -10,6 +10,16 @@ import 'dart:math';
 /// interleaving.
 final class AsyncFuzzController {
   final List<_PendingAsyncOp> _pending = <_PendingAsyncOp>[];
+  final Future<void> Function()? _flush;
+
+  /// Creates an [AsyncFuzzController].
+  ///
+  /// Custom test harnesses (such as `widgetPropertyTest` inside `FakeAsync`)
+  /// can supply [flush] to pump microtasks and pending frames between async
+  /// completions without calling `Future.delayed`.
+  AsyncFuzzController({Future<void> Function()? flush}) : _flush = flush;
+
+  Future<void> _flushPending() => _flush?.call() ?? flushMicrotasks();
 
   /// Number of pending operations awaiting completion.
   int get pendingCount => _pending.length;
@@ -67,11 +77,11 @@ final class AsyncFuzzController {
     final op = _pending.removeAt(clamped);
     if (asError && op.resolveError != null) {
       op.resolveError!();
-      await flushMicrotasks();
+      await _flushPending();
       return '${op.label} [error]';
     }
     op.resolveSuccess();
-    await flushMicrotasks();
+    await _flushPending();
     return op.label;
   }
 
@@ -108,7 +118,7 @@ final class AsyncFuzzController {
         if (shouldStop()) return;
         count++;
       }
-      await flushMicrotasks();
+      await _flushPending();
       if (shouldStop()) return;
       if (hasPending) {
         throw StateError(
@@ -127,7 +137,7 @@ final class AsyncFuzzController {
         await completeAt(0);
         if (shouldStop()) return;
       }
-      await flushMicrotasks();
+      await _flushPending();
       if (shouldStop()) return;
       round++;
     }

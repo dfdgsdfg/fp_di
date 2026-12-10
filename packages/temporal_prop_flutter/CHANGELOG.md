@@ -7,3 +7,4 @@
 - Added `TemporalAsyncZone` for `FakeAsync`-compatible active timer and pending microtask tracking.
 - Added `widget_test` matchers (`temporal_prop_flutter.dart`) and pure-Dart Flutter lifecycle models (`package:temporal_prop_flutter/models.dart`).
 - Added pure-Dart Flutter phase ordering example (`example/widget_frame_ordering.dart`) and bundled Dart Agent Skill (`skills/temporal-prop-flutter-lifecycle`).
+- Added `TemporalNavigatorObserver` (route pop transition and modal stack tracking), `TemporalWidgetScope.schedulePostFrame`, `FlutterTemporalSpecs` presets, and `widgetPropertyTest` (`FakeAsync`/`WidgetTester` stateful PBT with DDMin shrinking).

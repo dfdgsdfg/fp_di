@@ -2,9 +2,11 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
-/// Bridges Flutter's widget rendering phase, `AppLifecycleState`, and route
-/// visibility into a ViewModel's [TemporalMonitor] inside `assert(...)` blocks
-/// (release zero-cost).
+import 'temporal_navigator_observer.dart';
+
+/// Bridges Flutter's widget rendering phase, `AppLifecycleState`, route
+/// visibility, active modal count, and post-frame callbacks into a host
+/// ViewModel's [TemporalMonitor] inside `assert(...)` blocks.
 final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
     with WidgetsBindingObserver {
   /// Target host object registered in [TemporalRegistry].
@@ -144,6 +146,75 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
     }());
   }
 
+  /// Marks that the enclosing route has started popping (`didPop`) while exit
+  /// animation or disposal is still pending.
+  void onRoutePopping() {
+    assert(() {
+      if (!_attached || _snapshot.isDisposed) return true;
+      _update(
+        _snapshot.copyWith(routePhase: RouteLifecyclePhase.popping),
+        label: 'route.popping',
+      );
+      return true;
+    }());
+  }
+
+  /// Updates the active overlay/modal route count observed in the navigator.
+  void onModalCountChanged(int count) {
+    assert(() {
+      if (!_attached || _snapshot.isDisposed) return true;
+      _update(
+        _snapshot.copyWith(activeModalCount: count),
+        label: 'route.modals($count)',
+      );
+      return true;
+    }());
+  }
+
+  /// Schedules [callback] via `SchedulerBinding.instance.addPostFrameCallback`
+  /// and tracks in debug/test mode whether it resolves after route exit or
+  /// widget disposal.
+  void schedulePostFrame(VoidCallback callback) {
+    var tracked = false;
+    assert(() {
+      tracked = true;
+      if (_attached && !_snapshot.isDisposed) {
+        _update(
+          _snapshot.copyWith(
+            pendingPostFrameCallbacks: _snapshot.pendingPostFrameCallbacks + 1,
+          ),
+          label: 'postFrame.schedule',
+        );
+      }
+      return true;
+    }());
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      assert(() {
+        if (tracked) {
+          final remaining = _snapshot.pendingPostFrameCallbacks > 0
+              ? _snapshot.pendingPostFrameCallbacks - 1
+              : 0;
+          final firedAfterExit =
+              !_attached ||
+              _snapshot.isDisposed ||
+              _snapshot.routePhase.isExiting;
+          _update(
+            _snapshot.copyWith(
+              pendingPostFrameCallbacks: remaining,
+              postFrameFiredAfterDispose:
+                  _snapshot.postFrameFiredAfterDispose || firedAfterExit,
+            ),
+            label: firedAfterExit
+                ? 'postFrame.firedAfterDispose'
+                : 'postFrame.fire',
+          );
+        }
+        return true;
+      }());
+      callback();
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     assert(() {
@@ -184,9 +255,29 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   }
 }
 
+abstract interface class _PostFrameTarget {
+  void schedulePostFrame(VoidCallback callback);
+}
+
+final class _ScopeRouteAwareBridge implements RouteAware {
+  TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic>? observer;
+
+  @override
+  void didPush() => observer?.onRouteRevealed();
+
+  @override
+  void didPushNext() => observer?.onRouteCovered();
+
+  @override
+  void didPopNext() => observer?.onRouteRevealed();
+
+  @override
+  void didPop() => observer?.onRoutePopping();
+}
+
 /// Convenience widget that automatically binds a [TemporalWidgetObserver] to
 /// [host] across `initState`, `build`, `didUpdateWidget`, `AppLifecycleState`,
-/// and `dispose`.
+/// optional [navigatorObserver] routes/modals, and `dispose`.
 ///
 /// In release builds, all observer hooks are compiled out via `assert(...)` and
 /// [TemporalWidgetScope] becomes a zero-overhead pass-through builder.
@@ -196,6 +287,10 @@ class TemporalWidgetScope<S, N, E, ExtE, ExtN> extends StatefulWidget {
 
   /// Optional parameter key tracked across `didUpdateWidget` updates.
   final Object? paramKey;
+
+  /// Optional [TemporalNavigatorObserver] connecting route visibility, pop
+  /// transitions, and modal stack count into this host's temporal snapshots.
+  final TemporalNavigatorObserver? navigatorObserver;
 
   /// Builder invoked to produce the child widget subtree.
   final WidgetBuilder builder;
@@ -209,8 +304,38 @@ class TemporalWidgetScope<S, N, E, ExtE, ExtN> extends StatefulWidget {
     required this.host,
     required this.builder,
     this.paramKey,
+    this.navigatorObserver,
     this.disposeHostMonitorOnUnmount = false,
   });
+
+  /// Schedules [callback] on [SchedulerBinding.instance.addPostFrameCallback]
+  /// while tracking in debug/test mode whether an enclosing
+  /// [TemporalWidgetScope] has exited or disposed before the callback fires.
+  ///
+  /// In release builds, forwards directly to
+  /// `SchedulerBinding.instance.addPostFrameCallback`.
+  static void schedulePostFrame(BuildContext context, VoidCallback callback) {
+    var handled = false;
+    assert(() {
+      if (context is StatefulElement && context.state is _PostFrameTarget) {
+        (context.state as _PostFrameTarget).schedulePostFrame(callback);
+        handled = true;
+      } else {
+        context.visitAncestorElements((element) {
+          if (element is StatefulElement && element.state is _PostFrameTarget) {
+            (element.state as _PostFrameTarget).schedulePostFrame(callback);
+            handled = true;
+            return false;
+          }
+          return true;
+        });
+      }
+      return true;
+    }());
+    if (!handled) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => callback());
+    }
+  }
 
   @override
   State<TemporalWidgetScope<S, N, E, ExtE, ExtN>> createState() =>
@@ -218,19 +343,81 @@ class TemporalWidgetScope<S, N, E, ExtE, ExtN> extends StatefulWidget {
 }
 
 class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
-    extends State<TemporalWidgetScope<S, N, E, ExtE, ExtN>> {
+    extends State<TemporalWidgetScope<S, N, E, ExtE, ExtN>>
+    implements _PostFrameTarget {
   TemporalWidgetObserver<S, N, E, ExtE, ExtN>? _observer;
+  final _ScopeRouteAwareBridge _routeBridge = _ScopeRouteAwareBridge();
+  TemporalNavigatorObserver? _subscribedNavigator;
+  ModalRoute<void>? _subscribedRoute;
+  void Function(int count)? _modalListener;
 
   @override
   void initState() {
     super.initState();
     assert(() {
-      final observer = TemporalWidgetObserver<S, N, E, ExtE, ExtN>(
-        host: widget.host,
-        initialParamKey: widget.paramKey,
-      );
-      _observer = observer;
-      observer.attach();
+      _attachNewObserver();
+      return true;
+    }());
+  }
+
+  void _attachNewObserver() {
+    final observer = TemporalWidgetObserver<S, N, E, ExtE, ExtN>(
+      host: widget.host,
+      initialParamKey: widget.paramKey,
+    );
+    _observer = observer;
+    _routeBridge.observer = observer;
+    observer.attach();
+  }
+
+  void _syncRouteSubscription() {
+    final nav = widget.navigatorObserver;
+    final route = mounted ? ModalRoute.of(context) : null;
+    if (!identical(_subscribedNavigator, nav) ||
+        !identical(_subscribedRoute, route)) {
+      _unsubscribeRoute();
+      if (nav != null) {
+        _subscribedNavigator = nav;
+        if (route != null) {
+          _subscribedRoute = route;
+          nav.subscribe(_routeBridge, route);
+        }
+        final listener = _modalListener ??= (int count) =>
+            _observer?.onModalCountChanged(count);
+        nav.addModalListener(listener);
+        _observer?.onModalCountChanged(nav.activeModalCount);
+      }
+    }
+  }
+
+  void _unsubscribeRoute() {
+    final nav = _subscribedNavigator;
+    if (nav == null) return;
+    if (_subscribedRoute != null) {
+      nav.unsubscribe(_routeBridge);
+    }
+    if (_modalListener != null) {
+      nav.removeModalListener(_modalListener!);
+    }
+    _subscribedNavigator = null;
+    _subscribedRoute = null;
+  }
+
+  @override
+  void schedulePostFrame(VoidCallback callback) {
+    final observer = _observer;
+    if (observer != null) {
+      observer.schedulePostFrame(callback);
+      return;
+    }
+    SchedulerBinding.instance.addPostFrameCallback((_) => callback());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    assert(() {
+      _syncRouteSubscription();
       return true;
     }());
   }
@@ -242,8 +429,10 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
     super.didUpdateWidget(oldWidget);
     assert(() {
       if (!identical(oldWidget.host, widget.host)) {
+        _unsubscribeRoute();
         final oldObserver = _observer;
         _observer = null;
+        _routeBridge.observer = null;
         try {
           try {
             oldObserver?.detach();
@@ -256,15 +445,16 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
             }
           }
         } finally {
-          final observer = TemporalWidgetObserver<S, N, E, ExtE, ExtN>(
-            host: widget.host,
-            initialParamKey: widget.paramKey,
-          );
-          _observer = observer;
-          observer.attach();
+          _attachNewObserver();
+          _syncRouteSubscription();
         }
-      } else if (oldWidget.paramKey != widget.paramKey) {
-        _observer?.onDidUpdateWidget(widget.paramKey);
+      } else {
+        if (oldWidget.paramKey != widget.paramKey) {
+          _observer?.onDidUpdateWidget(widget.paramKey);
+        }
+        if (!identical(oldWidget.navigatorObserver, widget.navigatorObserver)) {
+          _syncRouteSubscription();
+        }
       }
       return true;
     }());
@@ -289,8 +479,10 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
   @override
   void dispose() {
     assert(() {
+      _unsubscribeRoute();
       final observer = _observer;
       _observer = null;
+      _routeBridge.observer = null;
       try {
         observer?.detach();
       } finally {

@@ -38,7 +38,9 @@ Every call to a `TemporalSink` method constructs an immutable
 `TemporalSnapshot<S, N, E, ExtE, ExtN>` with:
 
 - Persistent channels carried forward across steps: `state`, `hasState`,
-  `status`, `disposed`, `widget`, `asyncEnv`.
+  `status`, `disposed`, `widget` (`renderPhase`, `appLifecycle`, `routePhase`
+  including `popping`, `paramKey`, `activeModalCount`,
+  `pendingPostFrameCallbacks`, `postFrameFiredAfterDispose`), and `asyncEnv`.
 - Transient channels populated only on the emitting step: `prevState`, `event`,
   `notification`, `externalEvent`, `externalNotification`, `failure`.
 - Bounded history: `TraceRingBuffer` retains the last `maxTraceHistory`
@@ -139,4 +141,13 @@ sequenceDiagram
 - **Files:** [`packages/temporal_prop/test/runtime_monitor_test.dart`](../../../packages/temporal_prop/test/runtime_monitor_test.dart), [`packages/temporal_prop/test/pbt_shrinking_test.dart`](../../../packages/temporal_prop/test/pbt_shrinking_test.dart)
 - **Fixtures:** captured monitor sessions and PBT trials
 - **Pass:** Violations are captured without crashing; `aggregateCoverage()` sums `evaluations`, `triggers`, `resolutions`, and `violations` across all monitors created in the zone.
+- **Evidence:** present
+
+### <a id="v-t-rt-fl-001"></a>V-T-RT-FL-001 — `[test]` Flutter route exit, modal stack, post-frame, and `widgetPropertyTest` shrinking
+
+- **Layer:** widget
+- **Target:** `TemporalNavigatorObserver`, `TemporalWidgetScope.schedulePostFrame`, `FlutterTemporalSpecs`, `widgetPropertyTest`
+- **Files:** [`packages/temporal_prop_flutter/test/flutter_temporal_pbt_test.dart`](../../../packages/temporal_prop_flutter/test/flutter_temporal_pbt_test.dart)
+- **Fixtures:** stateful navigation/modal harnesses and timer/build harnesses inside `testWidgets`
+- **Pass:** `widgetPropertyTest` catches and shrinks async work during the `popping` transition (`NoWorkAfterRoutePop`) and double modals (`NoDoubleModal`); `TemporalTestZone.capture` catches ghost post-frame callbacks (`NoPostFrameAfterDispose`), build-phase side effects (`NoBuildPhaseSideEffects`), background timers (`NoBackgroundTimers`), and leaked timers (`NoLeakedTimerOnDispose`).
 - **Evidence:** present

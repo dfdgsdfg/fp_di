@@ -8,3 +8,4 @@
 - Added explicit-state BFS and Tarjan-SCC `ModelChecker` (`WF`/`SF`, `CONSTRAINT`, `VIEW`, `SYMMETRY`, `DEADLOCK`), `ModelScenario` suites, and `verifySuiteParallel` / `forAllParallel` multi-isolate execution.
 - Added `TemporalSpecBridge` (`withSpec`, `verifyWithSpec`) and `TemporalRefinement` (`runRefinementCheck`, `toGenerator`), plus Tier 1/Tier 2 pure-Dart reference models and `temporal_hunt` CLI.
 - Added runnable examples (`example/`), practical usage/benchmarking guides (`doc/`), and Dart `package:skills` Agent Skills (`skills/temporal-prop-hunt`, `skills/temporal-prop-modeling`).
+- Extended `RouteLifecyclePhase` (`popping`, `isExiting`), `WidgetLifecycleSnapshot` (`activeModalCount`, `pendingPostFrameCallbacks`, `postFrameFiredAfterDispose`), and `AsyncFuzzController(flush: ...)` for `FakeAsync` Flutter widget PBT integration.

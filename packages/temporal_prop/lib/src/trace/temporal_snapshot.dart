@@ -138,11 +138,19 @@ enum RouteLifecyclePhase {
   /// Route is covered by another route above it.
   covered,
 
+  /// Route has begun popping (`didPop`) while exit animation/disposal is
+  /// pending.
+  popping,
+
   /// Route has been popped from the navigator.
   popped;
 
   /// Whether this route is currently the top-most route.
   bool get isTop => this == RouteLifecyclePhase.top;
+
+  /// Whether the route is popping or already popped.
+  bool get isExiting =>
+      this == RouteLifecyclePhase.popping || this == RouteLifecyclePhase.popped;
 }
 
 /// Immutable snapshot of Flutter widget rendering and app/route lifecycle.
@@ -161,12 +169,25 @@ final class WidgetLifecycleSnapshot {
   /// Optional widget parameter key tracked across rebuilds.
   final Object? paramKey;
 
+  /// Number of open overlay/modal routes observed by a navigator observer.
+  final int activeModalCount;
+
+  /// Number of tracked post-frame callbacks awaiting execution.
+  final int pendingPostFrameCallbacks;
+
+  /// Whether a tracked post-frame callback fired after route exit or widget
+  /// disposal.
+  final bool postFrameFiredAfterDispose;
+
   /// Creates an immutable widget lifecycle snapshot.
   const WidgetLifecycleSnapshot({
     this.renderPhase = WidgetRenderPhase.idle,
     this.appLifecycle = AppLifecyclePhase.resumed,
     this.routePhase = RouteLifecyclePhase.top,
     this.paramKey,
+    this.activeModalCount = 0,
+    this.pendingPostFrameCallbacks = 0,
+    this.postFrameFiredAfterDispose = false,
   });
 
   /// Whether [renderPhase] is [WidgetRenderPhase.building].
@@ -184,11 +205,19 @@ final class WidgetLifecycleSnapshot {
     AppLifecyclePhase? appLifecycle,
     RouteLifecyclePhase? routePhase,
     Object? paramKey = _unchanged,
+    int? activeModalCount,
+    int? pendingPostFrameCallbacks,
+    bool? postFrameFiredAfterDispose,
   }) => WidgetLifecycleSnapshot(
     renderPhase: renderPhase ?? this.renderPhase,
     appLifecycle: appLifecycle ?? this.appLifecycle,
     routePhase: routePhase ?? this.routePhase,
     paramKey: identical(paramKey, _unchanged) ? this.paramKey : paramKey,
+    activeModalCount: activeModalCount ?? this.activeModalCount,
+    pendingPostFrameCallbacks:
+        pendingPostFrameCallbacks ?? this.pendingPostFrameCallbacks,
+    postFrameFiredAfterDispose:
+        postFrameFiredAfterDispose ?? this.postFrameFiredAfterDispose,
   );
 
   @override
@@ -198,16 +227,34 @@ final class WidgetLifecycleSnapshot {
           renderPhase == other.renderPhase &&
           appLifecycle == other.appLifecycle &&
           routePhase == other.routePhase &&
-          paramKey == other.paramKey;
+          paramKey == other.paramKey &&
+          activeModalCount == other.activeModalCount &&
+          pendingPostFrameCallbacks == other.pendingPostFrameCallbacks &&
+          postFrameFiredAfterDispose == other.postFrameFiredAfterDispose;
 
   @override
-  int get hashCode =>
-      Object.hash(renderPhase, appLifecycle, routePhase, paramKey);
+  int get hashCode => Object.hash(
+    renderPhase,
+    appLifecycle,
+    routePhase,
+    paramKey,
+    activeModalCount,
+    pendingPostFrameCallbacks,
+    postFrameFiredAfterDispose,
+  );
 
   @override
-  String toString() =>
-      'Widget(phase=${renderPhase.name}, app=${appLifecycle.name}, '
-      'route=${routePhase.name}${paramKey != null ? ', param=$paramKey' : ''})';
+  String toString() {
+    final postFrameSuffix = pendingPostFrameCallbacks != 0
+        ? ', postFrame=$pendingPostFrameCallbacks'
+        : '';
+    return 'Widget(phase=${renderPhase.name}, app=${appLifecycle.name}, '
+        'route=${routePhase.name}'
+        '${paramKey != null ? ', param=$paramKey' : ''}'
+        '${activeModalCount != 0 ? ', modals=$activeModalCount' : ''}'
+        '$postFrameSuffix'
+        '${postFrameFiredAfterDispose ? ', POST_FRAME_AFTER_DISPOSE!' : ''})';
+  }
 }
 
 /// Immutable snapshot of Dart async/event-loop resources.
