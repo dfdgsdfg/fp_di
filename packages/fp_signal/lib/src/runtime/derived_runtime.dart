@@ -3,11 +3,11 @@ part of 'engine.dart';
 /// Mutable evaluation and subscription state allocated lazily on demand for an
 /// active or cached [_DerivedSignal].
 final class _DerivedRuntime<TOut> {
-  _DerivedRuntime(int inputCount)
+  _DerivedRuntime(int inputCount, {required bool hasExternalInput})
     : lastVersions = inputCount == 0
           ? const <int>[]
           : List<int>.filled(inputCount, -1),
-      lastExternalSnapshots = inputCount == 0
+      lastExternalSnapshots = (!hasExternalInput || inputCount == 0)
           ? const <Object?>[]
           : List<Object?>.filled(inputCount, null);
 
@@ -24,6 +24,7 @@ final class _DerivedRuntime<TOut> {
   int lastPullVisitEpoch = 0;
   int lastDetachedVisitEpoch = 0;
   int detachedEnterEpoch = 0;
+  int validatedGlobalVersion = -1;
 
   bool get isAttached => listeners.isNotEmpty;
 }

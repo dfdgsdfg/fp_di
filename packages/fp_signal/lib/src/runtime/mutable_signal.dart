@@ -83,6 +83,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
     }
     _committed = next;
     _version++;
+    _Scheduler.bumpGlobalVersion();
     return listening;
   }
 
@@ -94,7 +95,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
       single();
       return;
     }
-    _listeners.notifyMulti(isStopped: () => _isDisposed);
+    _listeners.notifyMulti();
   }
 
   @override

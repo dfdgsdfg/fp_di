@@ -45,6 +45,11 @@ abstract final class _Scheduler {
   static int _flushCommitEpoch = 1;
   static int _pullVisitEpoch = 0;
   static int _detachedVisitEpoch = 0;
+  static int _globalVersion = 0;
+
+  static void bumpGlobalVersion() {
+    _globalVersion++;
+  }
 
   /// Visit epoch of the outermost detached `.value` read in progress, or `0`.
   ///
@@ -59,14 +64,23 @@ abstract final class _Scheduler {
   /// clears it when it returns or throws.
   static Map<_DerivedSignal<Object?>, Object?>? _batchReadMemo;
 
+  static BatchSignalNotifiable<Object?>? _singlePending;
   static final Set<BatchSignalNotifiable<Object?>> _pendingSources =
       LinkedHashSet<BatchSignalNotifiable<Object?>>.identity();
   static final Set<BatchSignalNotifiable<Object?>> _nextWaveSources =
       LinkedHashSet<BatchSignalNotifiable<Object?>>.identity();
+  static final List<BatchSignalNotifiable<Object?>> _commitBuffer =
+      <BatchSignalNotifiable<Object?>>[];
+  static final List<BatchSignalNotifiable<Object?>> _changedBuffer =
+      <BatchSignalNotifiable<Object?>>[];
   static final List<_DerivedSignal<Object?>> _dirtyHeap =
       <_DerivedSignal<Object?>>[];
   static final List<_DerivedSignal<Object?>> _nextWaveDerived =
       <_DerivedSignal<Object?>>[];
+  static final List<_DerivedSignal<Object?>> _detachedNodes =
+      <_DerivedSignal<Object?>>[];
+  static final List<int> _detachedCursors = <int>[];
+  static bool _detachedStackInUse = false;
 
   static bool get isBatching => _batchDepth > 0;
   static bool get canPullMidFlush => _canPullMidFlush;
@@ -159,10 +173,15 @@ abstract final class _Scheduler {
 
   static void _discardPendingSources() {
     try {
+      final single = _singlePending;
+      if (single != null) {
+        single.discardStaged();
+      }
       for (final source in _pendingSources) {
         source.discardStaged();
       }
     } finally {
+      _singlePending = null;
       _pendingSources.clear();
     }
   }
@@ -172,7 +191,18 @@ abstract final class _Scheduler {
       _nextWaveSources.add(notifiable);
       return;
     }
-    _pendingSources.add(notifiable);
+    if (_pendingSources.isEmpty) {
+      final single = _singlePending;
+      if (single == null) {
+        _singlePending = notifiable;
+      } else if (!identical(single, notifiable)) {
+        _pendingSources.add(single);
+        _singlePending = null;
+        _pendingSources.add(notifiable);
+      }
+    } else {
+      _pendingSources.add(notifiable);
+    }
     if (_batchDepth == 0) {
       _flushAllWaves();
     }
@@ -180,6 +210,9 @@ abstract final class _Scheduler {
 
   /// Removes [notifiable] from the pending and next-wave source queues.
   static void unschedule(BatchSignalNotifiable<Object?> notifiable) {
+    if (identical(_singlePending, notifiable)) {
+      _singlePending = null;
+    }
     _pendingSources.remove(notifiable);
     _nextWaveSources.remove(notifiable);
   }
@@ -223,7 +256,9 @@ abstract final class _Scheduler {
     _isFlushing = true;
     try {
       var wave = 0;
-      while (_pendingSources.isNotEmpty || _dirtyHeap.isNotEmpty) {
+      while (_singlePending != null ||
+          _pendingSources.isNotEmpty ||
+          _dirtyHeap.isNotEmpty) {
         wave++;
         if (wave > _maxWaves) {
           throw StateError(
@@ -236,24 +271,46 @@ abstract final class _Scheduler {
         _inPhase2 = false;
         _canPullMidFlush = false;
         _flushCommitEpoch++;
-        while (_pendingSources.isNotEmpty) {
+        while (_singlePending != null || _pendingSources.isNotEmpty) {
+          if (_pendingSources.isEmpty) {
+            final source = _singlePending!;
+            final changed = source.commitBatch();
+            _singlePending = null;
+            _flushCommitEpoch++;
+            if (changed) {
+              _canPullMidFlush =
+                  _singlePending == null && _pendingSources.isEmpty;
+              source.notifyBatchListeners();
+            }
+            continue;
+          }
+
+          if (_singlePending != null) {
+            _pendingSources.add(_singlePending!);
+            _singlePending = null;
+          }
+
           // The sources stay in `_pendingSources` until all of them commit,
           // so an abort can still discard the values that did not commit.
-          final sources = _pendingSources.toList(growable: false);
-          final changed = <BatchSignalNotifiable<Object?>>[];
-          for (final source in sources) {
+          _commitBuffer.addAll(_pendingSources);
+          _changedBuffer.clear();
+          for (var i = 0; i < _commitBuffer.length; i++) {
+            final source = _commitBuffer[i];
             if (source.commitBatch()) {
-              changed.add(source);
+              _changedBuffer.add(source);
             }
           }
+          _commitBuffer.clear();
           _pendingSources.clear();
           _flushCommitEpoch++;
 
           // Phase 1b: notify the listeners of every changed source.
-          for (final source in changed) {
-            _canPullMidFlush = _pendingSources.isEmpty;
-            source.notifyBatchListeners();
+          for (var i = 0; i < _changedBuffer.length; i++) {
+            _canPullMidFlush =
+                _singlePending == null && _pendingSources.isEmpty;
+            _changedBuffer[i].notifyBatchListeners();
           }
+          _changedBuffer.clear();
         }
 
         // Phase 2: evaluate attached derived nodes in ascending rank order.
@@ -295,34 +352,57 @@ abstract final class _Scheduler {
       // FALSE]`): a staged value that did not commit must not resurrect in a
       // later batch. The sets are empty after a completed flush. An error
       // from `discardStaged` must not replace the error of the abort.
-      for (final source in <BatchSignalNotifiable<Object?>>[
-        ..._pendingSources,
-        ..._nextWaveSources,
-      ]) {
+      final single = _singlePending;
+      if (single != null) {
+        _singlePending = null;
         try {
-          source.discardStaged();
+          single.discardStaged();
         } catch (_) {}
       }
-      for (final node in _dirtyHeap) {
-        final rt = node._runtime;
-        if (rt != null) {
-          rt.enqueued = false;
-          rt.pendingNotify = false;
-          node._releaseRuntimeIfIdle();
+      if (_pendingSources.isNotEmpty) {
+        for (final source in _pendingSources) {
+          try {
+            source.discardStaged();
+          } catch (_) {}
         }
+        _pendingSources.clear();
       }
-      for (final node in _nextWaveDerived) {
-        final rt = node._runtime;
-        if (rt != null) {
-          rt.enqueuedNextWave = false;
-          rt.pendingNotify = false;
-          node._releaseRuntimeIfIdle();
+      if (_nextWaveSources.isNotEmpty) {
+        for (final source in _nextWaveSources) {
+          try {
+            source.discardStaged();
+          } catch (_) {}
         }
+        _nextWaveSources.clear();
       }
-      _pendingSources.clear();
-      _nextWaveSources.clear();
-      _dirtyHeap.clear();
-      _nextWaveDerived.clear();
+      if (_commitBuffer.isNotEmpty) {
+        _commitBuffer.clear();
+      }
+      if (_changedBuffer.isNotEmpty) {
+        _changedBuffer.clear();
+      }
+      if (_dirtyHeap.isNotEmpty) {
+        for (final node in _dirtyHeap) {
+          final rt = node._runtime;
+          if (rt != null) {
+            rt.enqueued = false;
+            rt.pendingNotify = false;
+            node._releaseRuntimeIfIdle();
+          }
+        }
+        _dirtyHeap.clear();
+      }
+      if (_nextWaveDerived.isNotEmpty) {
+        for (final node in _nextWaveDerived) {
+          final rt = node._runtime;
+          if (rt != null) {
+            rt.enqueuedNextWave = false;
+            rt.pendingNotify = false;
+            node._releaseRuntimeIfIdle();
+          }
+        }
+        _nextWaveDerived.clear();
+      }
       _flushCommitEpoch++;
       _inPhase2 = false;
       _canPullMidFlush = false;

@@ -155,6 +155,96 @@ final class _LoggingSource implements BatchSignalNotifiable<int> {
   }
 }
 
+/// Custom rank-0 source whose [commitBatch] can throw and counts discards.
+final class _ThrowingCommitSource implements BatchSignalNotifiable<int> {
+  _ThrowingCommitSource(this._committed);
+
+  int _committed;
+  int? _staged;
+  bool _hasStaged = false;
+  int _version = 0;
+  bool throwOnCommit = false;
+  int discardCalls = 0;
+  final List<SignalListener> _listeners = <SignalListener>[];
+
+  @override
+  String? get debugLabel => 'throwingCommit';
+
+  @override
+  int get version => _version;
+
+  bool get hasStaged => _hasStaged;
+
+  @override
+  int get value =>
+      (SignalBatch.isBatching && _hasStaged) ? _staged! : _committed;
+
+  @override
+  void addListener(SignalListener listener) => _listeners.add(listener);
+
+  @override
+  void removeListener(SignalListener listener) => _listeners.remove(listener);
+
+  void write(int next) {
+    _staged = next;
+    _hasStaged = true;
+    SignalBatch.schedule(this);
+  }
+
+  @override
+  bool commitBatch() {
+    if (throwOnCommit) {
+      throw StateError('commit failed');
+    }
+    if (!_hasStaged) return false;
+    final next = _staged!;
+    _staged = null;
+    _hasStaged = false;
+    if (next == _committed) return false;
+    _committed = next;
+    _version++;
+    return _listeners.isNotEmpty;
+  }
+
+  @override
+  void notifyBatchListeners() {
+    for (final listener in List<SignalListener>.of(_listeners)) {
+      listener();
+    }
+  }
+
+  @override
+  void discardStaged() {
+    discardCalls++;
+    _staged = null;
+    _hasStaged = false;
+  }
+}
+
+/// Plain external [Signal] without [BatchSignalNotifiable].
+final class _PlainExternal implements Signal<int> {
+  _PlainExternal(this._value);
+
+  int _value;
+  final List<SignalListener> _listeners = <SignalListener>[];
+
+  @override
+  int get value => _value;
+
+  set value(int next) {
+    _value = next;
+    for (final listener in List<SignalListener>.of(_listeners)) {
+      listener();
+    }
+  }
+
+  @override
+  void addListener(SignalListener listener) => _listeners.add(listener);
+
+  @override
+  void removeListener(SignalListener listener) => _listeners.remove(listener);
+}
+
 void main() {
   group('V-T-RT-SG-004 flush and batch regressions', () {
     test('a detached read inside a source listener keeps the attached '
@@ -660,6 +750,247 @@ void main() {
       final shape = SignalShapeGraph.of(sum);
       expect(shape.hasDiamond, isFalse);
       expect(shape.sources, hasLength(2));
+    });
+  });
+
+  group('fast-path optimization regressions', () {
+    test('detached global-version shortcut hits on repeated reads and '
+        'invalidates on MutableSignal, readOnly, and re-entrant writes', () {
+      final a = MutableSignal<int>(1);
+      final b = MutableSignal<int>(10);
+      var evals = 0;
+      final derived = a.readOnly.map((int x) {
+        evals++;
+        return x + b.value;
+      });
+
+      expect(derived.value, 11);
+      expect(evals, 1);
+
+      // Repeated detached reads hit global-version O(1) cache.
+      expect(derived.value, 11);
+      expect(derived.value, 11);
+      expect(evals, 1);
+
+      // Unobserved write via MutableSignal invalidates global version.
+      a.value = 2;
+      expect(derived.value, 12);
+      expect(evals, 2);
+
+      // Repeated read after re-validation hits cache again.
+      expect(derived.value, 12);
+      expect(evals, 2);
+
+      // Re-entrant MutableSignal mutation inside a detached transform bumps
+      // global version after startGlobalVersion was captured, so the next
+      // detached read must NOT hit stale validatedGlobalVersion.
+      final trigger = MutableSignal<int>(0);
+      final target = MutableSignal<int>(100);
+      var targetReads = 0;
+      final reentrant = trigger.map((int x) {
+        if (x == 1) {
+          target.value = 200;
+        }
+        targetReads++;
+        return x + target.value;
+      });
+      final downstreamOfTarget = target.map((int v) => v * 2);
+
+      expect(reentrant.value, 100);
+      expect(downstreamOfTarget.value, 200);
+      expect(targetReads, 1);
+
+      trigger.value = 1;
+      expect(reentrant.value, 201);
+      expect(downstreamOfTarget.value, 400);
+
+      a.dispose();
+      b.dispose();
+      trigger.dispose();
+      target.dispose();
+    });
+
+    test('attach then detach inside a reverting SignalBatch.run does not '
+        'cache staged value via validatedGlobalVersion', () {
+      final source = MutableSignal<int>(1);
+      final derived = source.map((int x) => x * 10);
+      expect(derived.value, 10);
+
+      void noop() {}
+      SignalBatch.run(() {
+        source.value = 2;
+        derived.addListener(noop);
+        derived.removeListener(noop);
+        source.value = 1;
+      });
+
+      expect(derived.value, 10);
+      source.dispose();
+    });
+
+    test('throwing custom equals during detached read does not stamp '
+        'validatedGlobalVersion', () {
+      final source = MutableSignal<int>(1);
+      var throwInEquals = false;
+      var evals = 0;
+      final derived = source.map<int>(
+        (int x) {
+          evals++;
+          return x * 2;
+        },
+        equals: (int prev, int next) {
+          if (throwInEquals) {
+            throw StateError('equals failed');
+          }
+          return prev == next;
+        },
+      );
+
+      expect(derived.value, 2);
+      expect(evals, 1);
+
+      source.value = 2;
+      throwInEquals = true;
+      expect(() => derived.value, throwsStateError);
+      expect(evals, 2);
+
+      // Next read must retry rather than hitting validatedGlobalVersion cache.
+      throwInEquals = false;
+      expect(derived.value, 4);
+      expect(evals, 3);
+      expect(derived.value, 4);
+      expect(evals, 3);
+
+      source.dispose();
+    });
+
+    test('custom BatchSignalNotifiable and plain external Signal bypass '
+        'global-version shortcutting when detached', () {
+      final log = <String>[];
+      final custom = _LoggingSource('custom', 1, log);
+      final ext = _PlainExternal(10);
+      var customEvals = 0;
+      var extEvals = 0;
+
+      final dCustom = custom.map((int x) {
+        customEvals++;
+        return x + 1;
+      });
+      final dExt = ext.map((int x) {
+        extEvals++;
+        return x + 1;
+      });
+
+      expect(dCustom.value, 2);
+      expect(dExt.value, 11);
+      expect(customEvals, 1);
+      expect(extEvals, 1);
+
+      // Writing directly to custom/external does not bump MutableSignal global
+      // version, yet detached reads still pick up updates.
+      custom.write(5);
+      ext.value = 20;
+      expect(dCustom.value, 6);
+      expect(dExt.value, 21);
+      expect(customEvals, 2);
+      expect(extEvals, 2);
+
+      // Cached when unchanged.
+      expect(dCustom.value, 6);
+      expect(dExt.value, 21);
+      expect(customEvals, 2);
+      expect(extEvals, 2);
+    });
+
+    test('single-source scheduler fast path recovers on commitBatch throw, '
+        'dispose in batch, and async rejection', () async {
+      // 1. commitBatch throws on sole pending source -> discardStaged called.
+      final throwingSource = _ThrowingCommitSource(1);
+      throwingSource.throwOnCommit = true;
+      expect(() => throwingSource.write(2), throwsStateError);
+      expect(throwingSource.discardCalls, 1);
+      expect(throwingSource.hasStaged, isFalse);
+
+      // Scheduler remains healthy after recovery.
+      throwingSource.throwOnCommit = false;
+      throwingSource.write(3);
+      expect(throwingSource.value, 3);
+
+      // 2. Disposing sole pending source inside SignalBatch.run clears it.
+      final disposable = MutableSignal<int>(10);
+      SignalBatch.run(() {
+        disposable.value = 20;
+        disposable.dispose();
+      });
+      expect(disposable.value, 10);
+      expect(disposable.isDisposed, isTrue);
+
+      // 3. Async callback rejection discards sole staged source.
+      final s = MutableSignal<int>(1);
+      expect(
+        () => SignalBatch.run(() async {
+          s.value = 99;
+        }),
+        throwsArgumentError,
+      );
+      expect(s.value, 1);
+
+      // Subsequent normal write succeeds cleanly.
+      s.value = 5;
+      expect(s.value, 5);
+      s.dispose();
+    });
+
+    test('multi-listener cached snapshot handles remove, dispose, and add '
+        'during notification', () {
+      // Remove sibling listener during notification skips it; add during
+      // notification fires only on next wave.
+      final source = MutableSignal<int>(0);
+      final log = <String>[];
+      late final void Function() l2;
+      late final void Function() l3;
+      l3 = () => log.add('l3:${source.value}');
+      l2 = () => log.add('l2:${source.value}');
+      void l1() {
+        log.add('l1:${source.value}');
+        if (source.value == 1) {
+          source.removeListener(l2);
+          source.addListener(l3);
+        }
+      }
+
+      source.addListener(l1);
+      source.addListener(l2);
+
+      source.value = 1;
+      expect(log, <String>['l1:1']);
+
+      log.clear();
+      source.value = 2;
+      expect(log, <String>['l1:2', 'l3:2']);
+
+      // Repeated notification with unchanged listener set reuses cached
+      // snapshot cleanly.
+      log.clear();
+      source.value = 3;
+      expect(log, <String>['l1:3', 'l3:3']);
+
+      // dispose() during notification stops remaining listeners immediately.
+      final dSource = MutableSignal<int>(0);
+      final dLog = <String>[];
+      void d1() {
+        dLog.add('d1:${dSource.value}');
+        dSource.dispose();
+      }
+
+      void d2() => dLog.add('d2:${dSource.value}');
+      dSource.addListener(d1);
+      dSource.addListener(d2);
+
+      dSource.value = 1;
+      expect(dLog, <String>['d1:1']);
+
+      source.dispose();
     });
   });
 }
