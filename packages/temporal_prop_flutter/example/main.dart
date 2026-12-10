@@ -16,7 +16,11 @@ final _CounterSpec _counterSpec = _CounterSpec.all([
 ], debugLabel: 'CounterHostSpec');
 
 final class _CounterHost {
+  final Set<Timer> _timers = <Timer>{};
+  final void Function()? onChanged;
   int count = 0;
+
+  _CounterHost({this.onChanged});
 
   void init() {
     TemporalRegistry.attachSpec<int, void, String, void, void>(
@@ -28,17 +32,25 @@ final class _CounterHost {
 
   void incrementAfterDelay() {
     TemporalAsyncZone.run<void, int, void, String, void, void>(this, () {
-      Timer(const Duration(milliseconds: 50), () {
+      late final Timer timer;
+      timer = Timer(const Duration(milliseconds: 50), () {
+        _timers.remove(timer);
         count++;
+        onChanged?.call();
         TemporalRegistry.record<int, void, String, void, void>(
           this,
           (m) => m.onStateChange(count, event: 'Increment'),
         );
       });
+      _timers.add(timer);
     });
   }
 
   void dispose() {
+    for (final timer in _timers.toList(growable: false)) {
+      timer.cancel();
+    }
+    _timers.clear();
     TemporalRegistry.record<int, void, String, void, void>(
       this,
       (m) => m.onDispose(),
@@ -59,12 +71,16 @@ class TemporalCounterApp extends StatefulWidget {
 }
 
 class _TemporalCounterAppState extends State<TemporalCounterApp> {
-  final _host = _CounterHost();
+  late final _CounterHost _host;
 
   @override
   void initState() {
     super.initState();
-    _host.init();
+    _host = _CounterHost(
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+    )..init();
   }
 
   @override

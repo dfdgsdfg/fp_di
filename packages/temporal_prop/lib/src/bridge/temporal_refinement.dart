@@ -689,8 +689,12 @@ _executeRefinement<VM, M>({
             actualNextState: current,
             allowedNextStates: allowed,
             reason: allowed.isEmpty
-                ? 'Model action "$actionName" is not enabled at $prev, but '
-                      'the concrete step changed the abstract state'
+                ? (current == prev
+                      ? 'Model action "$actionName" is not enabled at $prev, '
+                            'but the concrete action was enabled with '
+                            'allowStuttering=false'
+                      : 'Model action "$actionName" is not enabled at $prev, '
+                            'but the concrete step changed the abstract state')
                 : 'abstractOf(vm) after "$actionName" is not a model '
                       'successor of $prev',
           );

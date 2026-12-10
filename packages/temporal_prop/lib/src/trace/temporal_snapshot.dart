@@ -374,6 +374,10 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
   /// so unrelated parent updates do not fire child transition rules.
   /// `hasState` remains `true` for non-null mapped values or when the source
   /// state is genuinely `null` and `S2` is nullable.
+  ///
+  /// The step [kind] is preserved even when a channel mapper is omitted or
+  /// returns `null`, so consumers should check channel values directly rather
+  /// than inferring non-nullness from [kind].
   TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>
   mapChannels<S2, N2, E2, ExtE2, ExtN2>({
     S2? Function(S state)? state,

@@ -12,7 +12,7 @@ abstract final class TemporalAsyncZone {
     'temporal async resources',
   );
   static const _hostsKey = #temporalAsyncHosts;
-  static const _baseZoneKey = #temporalAsyncBaseZone;
+  static const _publishingKey = #temporalAsyncPublishing;
 
   /// Runs [body] inside a tracked [Zone] in debug/test builds only.
   /// In release builds, executes [body] directly without creating a [Zone].
@@ -26,13 +26,15 @@ abstract final class TemporalAsyncZone {
       return body();
     }
 
-    final hosts = Zone.current[_hostsKey] as Set<Object>? ?? <Object>{};
-    if (hosts.contains(host)) return body();
+    final existingHosts = Zone.current[_hostsKey] as Set<Object>?;
+    if (existingHosts != null && existingHosts.contains(host)) return body();
+    final nextHosts = Set<Object>.identity();
+    if (existingHosts != null) nextHosts.addAll(existingHosts);
+    nextHosts.add(host);
     final resources = _resources[host] ??= _AsyncResources();
-    final publicationZone = Zone.current[_baseZoneKey] as Zone? ?? Zone.current;
 
     void publish(String label) {
-      publicationZone.run(
+      runZoned(
         () => TemporalRegistry.record<S, N, E, ExtE, ExtN>(
           host,
           (m) => m.onAsyncLifecycle(
@@ -43,18 +45,17 @@ abstract final class TemporalAsyncZone {
             label: label,
           ),
         ),
+        zoneValues: const <Object?, Object?>{_publishingKey: true},
       );
     }
 
     return runZoned<R>(
       body,
-      zoneValues: {
-        _hostsKey: {...hosts, host},
-        _baseZoneKey: publicationZone,
-      },
+      zoneValues: <Object?, Object?>{_hostsKey: nextHosts},
       zoneSpecification: ZoneSpecification(
         createTimer: (self, parent, zone, duration, callback) {
-          if (zone[TemporalMonitor.internalTimerZoneKey] == true) {
+          if (zone[_publishingKey] == true ||
+              zone[TemporalMonitor.internalTimerZoneKey] == true) {
             return parent.createTimer(zone, duration, callback);
           }
           var settled = false;
@@ -62,11 +63,8 @@ abstract final class TemporalAsyncZone {
             if (!settled) {
               settled = true;
               resources.activeTimers--;
-              try {
-                publish('timer.fire');
-              } finally {
-                callback();
-              }
+              publish('timer.fire');
+              callback();
               return;
             }
             callback();
@@ -92,7 +90,8 @@ abstract final class TemporalAsyncZone {
           );
         },
         createPeriodicTimer: (self, parent, zone, period, callback) {
-          if (zone[TemporalMonitor.internalTimerZoneKey] == true) {
+          if (zone[_publishingKey] == true ||
+              zone[TemporalMonitor.internalTimerZoneKey] == true) {
             return parent.createPeriodicTimer(zone, period, callback);
           }
           var canceled = false;
@@ -124,6 +123,11 @@ abstract final class TemporalAsyncZone {
           return tracked;
         },
         scheduleMicrotask: (self, parent, zone, callback) {
+          if (zone[_publishingKey] == true ||
+              zone[TemporalMonitor.internalTimerZoneKey] == true) {
+            parent.scheduleMicrotask(zone, callback);
+            return;
+          }
           resources.pendingMicrotasks++;
           try {
             publish('microtask.schedule');
@@ -134,11 +138,8 @@ abstract final class TemporalAsyncZone {
           try {
             parent.scheduleMicrotask(zone, () {
               resources.pendingMicrotasks--;
-              try {
-                publish('microtask.run');
-              } finally {
-                callback();
-              }
+              publish('microtask.run');
+              callback();
             });
           } catch (_) {
             resources.pendingMicrotasks--;

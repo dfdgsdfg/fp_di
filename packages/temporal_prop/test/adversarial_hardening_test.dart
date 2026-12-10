@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:temporal_prop/temporal_prop.dart';
+import 'package:temporal_prop/tooling.dart';
 import 'package:test/test.dart';
 
 typedef _Snap = TemporalSnapshot<int, String, String, String, String>;
@@ -1663,4 +1664,91 @@ void main() {
       );
     });
   });
+
+  group('Wave 3 Fable tooling and monitor hardening', () {
+    test('L3: TemporalMonitor.onDispose is idempotent', () {
+      final mon = TemporalMonitor<int, void, void, void, void>(
+        name: 'idempotent-dispose',
+        properties: [TemporalProperty.always('ok', prop((_) => true))],
+      );
+      mon.onCreate(initialState: 0);
+      mon.onDispose();
+      mon.onDispose();
+
+      expect(
+        mon.trace.where((s) => s.kind == TemporalStepKind.dispose).length,
+        1,
+      );
+    });
+
+    test(
+      'L4: refinement disabled-action message distinguishes stuttering',
+      () async {
+        final model = TemporalModel<int>(
+          name: 'DisabledNoopModel',
+          initialStates: const [0],
+          actions: [
+            ModelAction<int>(
+              name: 'noop',
+              guard: (s) => s == 99,
+              step: (s) => [s],
+            ),
+          ],
+          checkDeadlock: false,
+        );
+        final refinement = TemporalRefinement<_L4Vm, int>(
+          model: model,
+          abstractOf: (vm) => vm.state,
+          create: (_, _) => _L4Vm(),
+          actions: {'noop': PbtAction<_L4Vm>.sync('noop', (_) {})},
+        );
+
+        final res = await runRefinementCheck<_L4Vm, int>(
+          refinement,
+          runs: 1,
+          maxSteps: 1,
+          seed: 1,
+          allowStuttering: false,
+        );
+        expect(res.passed, isFalse);
+        expect(res.failure!.reason, contains('allowStuttering=false'));
+      },
+    );
+
+    test(
+      'L8: Mermaid tooling escapes HTML/hash chars and marks truncation',
+      () {
+        final spec = TemporalSpec<int, void, void, void, void>.invariant(
+          'tag<unsafe>#1',
+          holds: (_) => true,
+          debugLabel: 'Spec"<A>#2',
+        );
+        final specDiagram = temporalSpecToMermaid(spec);
+        expect(specDiagram, contains('&lt;'));
+        expect(specDiagram, contains('&gt;'));
+        expect(specDiagram, contains('&#35;'));
+        expect(specDiagram, isNot(contains('<A>')));
+
+        final threeStates = TemporalModel<int>(
+          name: 'ThreeStates',
+          initialStates: const [0],
+          actions: [
+            ModelAction<int>(
+              name: 'inc',
+              step: (s) => s < 2 ? [s + 1] : const [],
+            ),
+          ],
+        );
+        final truncatedDiagram = temporalModelToMermaid(
+          threeStates,
+          maxStates: 2,
+        );
+        expect(truncatedDiagram, contains('%% truncated at maxStates=2'));
+      },
+    );
+  });
+}
+
+final class _L4Vm {
+  int state = 0;
 }

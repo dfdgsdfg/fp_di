@@ -11,6 +11,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   final Object host;
   WidgetLifecycleSnapshot _snapshot;
   bool _attached = false;
+  bool _postFrameScheduled = false;
 
   /// Creates a [TemporalWidgetObserver] bound to [host].
   TemporalWidgetObserver({required this.host, Object? initialParamKey})
@@ -68,22 +69,27 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   /// Marks the start of a Flutter `build()` call.
   void onBuildStart() {
     assert(() {
+      if (!_attached || _snapshot.isDisposed) return true;
       _update(
         _snapshot.copyWith(renderPhase: WidgetRenderPhase.building),
         label: 'widget.buildStart',
       );
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (!_attached || _snapshot.isDisposed) return;
-        _update(
-          _snapshot.copyWith(renderPhase: WidgetRenderPhase.postFrame),
-          label: 'widget.postFrame',
-        );
-        if (!_attached || _snapshot.isDisposed) return;
-        _update(
-          _snapshot.copyWith(renderPhase: WidgetRenderPhase.idle),
-          label: 'widget.idle',
-        );
-      });
+      if (!_postFrameScheduled) {
+        _postFrameScheduled = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _postFrameScheduled = false;
+          if (!_attached || _snapshot.isDisposed) return;
+          _update(
+            _snapshot.copyWith(renderPhase: WidgetRenderPhase.postFrame),
+            label: 'widget.postFrame',
+          );
+          if (!_attached || _snapshot.isDisposed) return;
+          _update(
+            _snapshot.copyWith(renderPhase: WidgetRenderPhase.idle),
+            label: 'widget.idle',
+          );
+        });
+      }
       return true;
     }());
   }
@@ -91,7 +97,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   /// Marks the synchronous exit of a Flutter `build()` call.
   void onBuildEnd() {
     assert(() {
-      if (_snapshot.isDisposed) return true;
+      if (!_attached || _snapshot.isDisposed) return true;
       final phase =
           SchedulerBinding.instance.schedulerPhase ==
               SchedulerPhase.persistentCallbacks
@@ -105,6 +111,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   /// Records a `didUpdateWidget` parameter/target change (e.g. in-place hop).
   void onDidUpdateWidget(Object? paramKey) {
     assert(() {
+      if (!_attached || _snapshot.isDisposed) return true;
       _update(
         _snapshot.copyWith(paramKey: paramKey),
         label: 'widget.didUpdateWidget($paramKey)',
@@ -116,6 +123,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   /// Marks the observed widget's route as covered by another route.
   void onRouteCovered() {
     assert(() {
+      if (!_attached || _snapshot.isDisposed) return true;
       _update(
         _snapshot.copyWith(routePhase: RouteLifecyclePhase.covered),
         label: 'route.covered',
@@ -127,6 +135,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   /// Marks the observed widget's route as revealed on top again.
   void onRouteRevealed() {
     assert(() {
+      if (!_attached || _snapshot.isDisposed) return true;
       _update(
         _snapshot.copyWith(routePhase: RouteLifecyclePhase.top),
         label: 'route.revealed',
@@ -138,6 +147,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     assert(() {
+      if (!_attached || _snapshot.isDisposed) return true;
       final mapped = mapAppLifecycleState(state);
       _update(
         _snapshot.copyWith(appLifecycle: mapped),
@@ -152,6 +162,7 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
     assert(() {
       if (!_attached) return true;
       _attached = false;
+      _postFrameScheduled = false;
       WidgetsBinding.instance.removeObserver(this);
       _update(
         _snapshot.copyWith(
@@ -230,14 +241,28 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
   ) {
     super.didUpdateWidget(oldWidget);
     assert(() {
-      if (oldWidget.host != widget.host) {
-        _observer?.detach();
-        final observer = TemporalWidgetObserver<S, N, E, ExtE, ExtN>(
-          host: widget.host,
-          initialParamKey: widget.paramKey,
-        );
-        _observer = observer;
-        observer.attach();
+      if (!identical(oldWidget.host, widget.host)) {
+        final oldObserver = _observer;
+        _observer = null;
+        try {
+          try {
+            oldObserver?.detach();
+          } finally {
+            if (oldWidget.disposeHostMonitorOnUnmount) {
+              TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+                oldWidget.host,
+                (m) => m.onDispose(),
+              );
+            }
+          }
+        } finally {
+          final observer = TemporalWidgetObserver<S, N, E, ExtE, ExtN>(
+            host: widget.host,
+            initialParamKey: widget.paramKey,
+          );
+          _observer = observer;
+          observer.attach();
+        }
       } else if (oldWidget.paramKey != widget.paramKey) {
         _observer?.onDidUpdateWidget(widget.paramKey);
       }
@@ -251,12 +276,14 @@ class _TemporalWidgetScopeState<S, N, E, ExtE, ExtN>
       _observer?.onBuildStart();
       return true;
     }());
-    final built = widget.builder(context);
-    assert(() {
-      _observer?.onBuildEnd();
-      return true;
-    }());
-    return built;
+    try {
+      return widget.builder(context);
+    } finally {
+      assert(() {
+        _observer?.onBuildEnd();
+        return true;
+      }());
+    }
   }
 
   @override

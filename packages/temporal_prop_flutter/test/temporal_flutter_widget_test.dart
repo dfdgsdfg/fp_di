@@ -1,9 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
+
+import '../example/main.dart' as example_app;
 
 final class _CounterWidgetVM
     with TemporalHostMixin<int, String, String, void, void> {
@@ -496,4 +499,328 @@ void main() {
       );
     });
   });
+
+  group('Wave 3 Neon Flutter hardening', () {
+    testWidgets(
+      'H5: TemporalAsyncZone preserves inner TemporalTestZone.capture',
+      (tester) async {
+        final outer = _ThrowingAsyncVM()..forbidCreate = false;
+        final inner = _ThrowingAsyncVM()..forbidCreate = true;
+
+        await TemporalAsyncZone.run<
+          Future<void>,
+          int,
+          String,
+          String,
+          void,
+          void
+        >(outer, () async {
+          final captured = await TemporalTestZone.capture(() async {
+            TemporalAsyncZone.run<void, int, String, String, void, void>(
+              inner,
+              () {
+                final t = Timer(const Duration(seconds: 1), () {});
+                t.cancel();
+              },
+            );
+          });
+          expect(
+            captured,
+            containsTemporalViolation(propertyName: 'noCreateWhileForbidden'),
+          );
+        });
+        inner.dispose();
+        outer.dispose();
+      },
+    );
+
+    testWidgets(
+      'H6: identity matching isolates nested equal hosts and scope swaps',
+      (tester) async {
+        final hostA = _EqualHost('A');
+        final hostB = _EqualHost('B');
+        expect(hostA == hostB, isTrue);
+
+        TemporalAsyncZone.run<void, int, void, void, void, void>(hostA, () {
+          TemporalAsyncZone.run<void, int, void, void, void, void>(hostB, () {
+            final t = Timer(const Duration(seconds: 1), () {});
+            t.cancel();
+          });
+        });
+
+        final monA = TemporalRegistry.monitorOf<int, void, void, void, void>(
+          hostA,
+        )!;
+        final monB = TemporalRegistry.monitorOf<int, void, void, void, void>(
+          hostB,
+        )!;
+        expect(
+          monA.trace.any((s) => (s.asyncEnv?.activeTimers ?? 0) == 1),
+          isTrue,
+        );
+        expect(
+          monB.trace.any((s) => (s.asyncEnv?.activeTimers ?? 0) == 1),
+          isTrue,
+        );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: TemporalWidgetScope<int, void, void, void, void>(
+              host: hostA,
+              builder: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: TemporalWidgetScope<int, void, void, void, void>(
+              host: hostB,
+              builder: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        );
+        expect(monA.trace.last.widget?.isDisposed, isTrue);
+        expect(monB.trace.any((s) => s.label == 'widget.initState'), isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        hostA.dispose();
+        hostB.dispose();
+      },
+    );
+
+    testWidgets(
+      'H7: detached observer ignores late lifecycle and build callbacks',
+      (tester) async {
+        final vm = _EqualHost('H7');
+        final observer = TemporalWidgetObserver<int, void, void, void, void>(
+          host: vm,
+        )..attach();
+        observer.detach();
+
+        final mon = TemporalRegistry.monitorOf<int, void, void, void, void>(
+          vm,
+        )!;
+        final stepsAtDetach = mon.currentStepIndex;
+
+        observer.didChangeAppLifecycleState(AppLifecycleState.paused);
+        observer.onBuildStart();
+        observer.onBuildEnd();
+        observer.onDidUpdateWidget('k2');
+        observer.onRouteCovered();
+        observer.onRouteRevealed();
+
+        expect(mon.currentStepIndex, stepsAtDetach);
+        expect(observer.snapshot.isDisposed, isTrue);
+        vm.dispose();
+      },
+    );
+
+    testWidgets(
+      'M1: timer fire violation aborts callback; internal microtasks skipped',
+      (tester) async {
+        final vm = _TimerFireThrowVM();
+        var callbackRan = false;
+        Object? uncaught;
+
+        runZonedGuarded(
+          () {
+            TemporalAsyncZone.run<void, int, void, void, void, void>(vm, () {
+              Timer(const Duration(milliseconds: 10), () {
+                callbackRan = true;
+                throw StateError('must not mask violation');
+              });
+            });
+          },
+          (err, _) {
+            uncaught = err;
+          },
+        );
+
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(callbackRan, isFalse);
+        expect(uncaught, isA<TemporalViolation>());
+        vm.dispose();
+
+        // scheduleMicrotask with internalTimerZoneKey is ignored.
+        final skipHost = _EqualHost('micro-skip');
+        final skipMon = TemporalRegistry.monitorOf<int, void, void, void, void>(
+          skipHost,
+        )!;
+        var microRan = false;
+        runZoned(
+          () {
+            TemporalAsyncZone.run<void, int, void, void, void, void>(
+              skipHost,
+              () {
+                scheduleMicrotask(() {
+                  microRan = true;
+                });
+              },
+            );
+          },
+          zoneValues: const <Object?, Object?>{
+            TemporalMonitor.internalTimerZoneKey: true,
+          },
+        );
+        await tester.pump();
+        expect(microRan, isTrue);
+        expect(
+          skipMon.trace.any((s) => s.label?.contains('microtask') ?? false),
+          isFalse,
+        );
+        skipHost.dispose();
+      },
+    );
+
+    testWidgets(
+      'M2: throwing builder ends build, coalesces postFrame, disposes swap',
+      (tester) async {
+        // 1. Throwing builder still calls onBuildEnd.
+        final buildErrHost = _EqualHost('build-err');
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: TemporalWidgetScope<int, void, void, void, void>(
+              host: buildErrHost,
+              builder: (_) => throw StateError('boom'),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isA<StateError>());
+        final errMon = TemporalRegistry.monitorOf<int, void, void, void, void>(
+          buildErrHost,
+        )!;
+        expect(errMon.trace.any((s) => s.label == 'widget.buildStart'), isTrue);
+        expect(errMon.trace.any((s) => s.label == 'widget.buildEnd'), isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        buildErrHost.dispose();
+
+        // 2. Two consecutive onBuildStart calls schedule only one postFrame.
+        final coalescingHost = _EqualHost('coalesce');
+        final coalesceObs = TemporalWidgetObserver<int, void, void, void, void>(
+          host: coalescingHost,
+        )..attach();
+        coalesceObs.onBuildStart();
+        coalesceObs.onBuildStart();
+        SchedulerBinding.instance.scheduleFrame();
+        await tester.pump();
+        final coalesceMon =
+            TemporalRegistry.monitorOf<int, void, void, void, void>(
+              coalescingHost,
+            )!;
+        expect(
+          coalesceMon.trace.where((s) => s.label == 'widget.postFrame').length,
+          1,
+        );
+        coalesceObs.detach();
+        coalescingHost.dispose();
+
+        // 3. Throwing detach on host swap still disposes old and binds new.
+        final badOld = _ThrowOnWidgetDisposeHost();
+        final nextHost = _EqualHost('next');
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: TemporalWidgetScope<int, void, void, void, void>(
+              host: badOld,
+              disposeHostMonitorOnUnmount: true,
+              builder: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: TemporalWidgetScope<int, void, void, void, void>(
+              host: nextHost,
+              disposeHostMonitorOnUnmount: true,
+              builder: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isA<TemporalViolation>());
+        final badOldMon =
+            TemporalRegistry.monitorOf<int, void, void, void, void>(badOld)!;
+        expect(
+          badOldMon.trace.any((s) => s.kind == TemporalStepKind.dispose),
+          isTrue,
+        );
+        final nextMon = TemporalRegistry.monitorOf<int, void, void, void, void>(
+          nextHost,
+        )!;
+        expect(nextMon.trace.any((s) => s.label == 'widget.initState'), isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'M4: example TemporalCounterApp updates UI and cancels timer on unmount',
+      (tester) async {
+        await tester.pumpWidget(const example_app.TemporalCounterApp());
+        expect(find.text('Count: 0'), findsOneWidget);
+
+        await tester.tap(find.byType(FloatingActionButton));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.text('Count: 1'), findsOneWidget);
+
+        await tester.tap(find.byType(FloatingActionButton));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
+
+final class _EqualHost with TemporalHostMixin<int, void, void, void, void> {
+  final String tag;
+
+  _EqualHost(this.tag) {
+    initTemporalMonitor(initialState: 0);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant('ok', holds: (_) => true);
+
+  @override
+  bool operator ==(Object other) => other is _EqualHost;
+
+  @override
+  int get hashCode => 1;
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _TimerFireThrowVM
+    with TemporalHostMixin<int, void, void, void, void> {
+  _TimerFireThrowVM() {
+    initTemporalMonitor(initialState: 0);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'noTimerFire',
+        when: (s) => s.label == 'timer.fire',
+        holds: (_) => false,
+      );
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _ThrowOnWidgetDisposeHost
+    with TemporalHostMixin<int, void, void, void, void> {
+  _ThrowOnWidgetDisposeHost() {
+    initTemporalMonitor(initialState: 0);
+  }
+
+  @override
+  TemporalSpec<int, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'noWidgetDispose',
+        when: (s) => s.label == 'widget.dispose',
+        holds: (_) => false,
+      );
 }

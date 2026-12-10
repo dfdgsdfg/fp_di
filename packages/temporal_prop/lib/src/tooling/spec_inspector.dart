@@ -81,9 +81,14 @@ String temporalModelToMermaid<S>(
   final edges = <(int, String, int)>[];
   final queue = Queue<int>();
   final initialIds = <int>[];
+  var truncated = false;
 
   for (final init in model.initialStates) {
-    if (stateToId.containsKey(init) || idToState.length >= maxStates) continue;
+    if (stateToId.containsKey(init)) continue;
+    if (idToState.length >= maxStates) {
+      truncated = true;
+      continue;
+    }
     final id = idToState.length;
     stateToId[init] = id;
     idToState.add(init);
@@ -99,7 +104,10 @@ String temporalModelToMermaid<S>(
       for (final next in action.step(state)) {
         var v = stateToId[next];
         if (v == null) {
-          if (idToState.length >= maxStates) continue;
+          if (idToState.length >= maxStates) {
+            truncated = true;
+            continue;
+          }
           v = idToState.length;
           stateToId[next] = v;
           idToState.add(next);
@@ -120,6 +128,9 @@ String temporalModelToMermaid<S>(
   }
   for (final (u, act, v) in edges) {
     buf.writeln('  S$u --> S$v : ${_escapeStateDiagram(act)}');
+  }
+  if (truncated) {
+    buf.writeln('  %% truncated at maxStates=$maxStates');
   }
   return buf.toString();
 }
@@ -173,7 +184,11 @@ String temporalPacksToMermaid(List<TemporalPackDescriptor> packs) {
   return buf.toString();
 }
 
-String _escapeMermaid(String value) => value.replaceAll('"', "'");
+String _escapeMermaid(String value) => value
+    .replaceAll('"', "'")
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('#', '&#35;');
 
 String _escapeStateDiagram(String value) =>
     value.replaceAll('\n', ' ').replaceAll(':', ' -');

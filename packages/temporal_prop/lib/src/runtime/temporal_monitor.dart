@@ -221,6 +221,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
 
   @override
   void onDispose() {
+    if (_disposed) return;
     try {
       _ensureCreated();
       _disposed = true;
