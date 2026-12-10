@@ -423,6 +423,20 @@ The [Lean reference](https://lean-lang.org/doc/reference/latest/The-Type-System/
 describes the proposition/proof framework. No Lean artifact is required for the
 initial lifecycle model or current package tests.
 
+## Engine Self-Verification (3-Layer Strategy)
+
+`temporal_prop` avoids circular self-verification by separating verification
+into three independent layers.
+
+| Layer | Role | Target and evidence |
+|---|---|---|
+| **Layer 1 — External TLC Differential Oracle** | Cross-checks BFS shortest paths, WF/SF fairness, deadlock, constraints, symmetry, views, and witnesses against independent TLC 1.7.4 | [`Differential.tla`](../../../verification/tla/differential/Differential.tla), [`tlc_differential_test.dart`](../../../verification/test/tlc_differential_test.dart) (`V-T-VR-FM-004`) |
+| **Layer 2 — Independent Reference Meta-PBT** | Compares `PastEvaluator` against offline denotational ptLTL and verifies `TemporalSpec` monoids, graph laws, and DDMin 1-minimality | [`meta_laws_test.dart`](../../../packages/temporal_prop/test/meta_laws_test.dart) ([`V-T-VR-QL-001`](../test/requirements.md#v-t-vr-ql-001), [`V-T-VR-QL-002`](../test/requirements.md#v-t-vr-ql-002)) |
+| **Layer 3 — Self-Dogfooding Protocol and Bridge Suites** | Models `temporal_prop` internal protocols with Pass/Negative/Witness matrices and checks `TemporalSpecBridge` against offline ptLTL | [`self_verification_protocols_test.dart`](../../../packages/temporal_prop/test/self_verification_protocols_test.dart) |
+
+Engine verification **MUST** retain external Layer 1 TLC checks alongside Layer 2
+and Layer 3 suites so an engine bug cannot mask itself under self-checking.
+
 ## Verification
 
 ### <a id="v-t-vr-form-001"></a>V-T-VR-FORM-001 — `[test]` Conforming model checks

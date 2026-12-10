@@ -59,3 +59,10 @@ tags: [verification, formal, decisions]
 - Context: Importing the `dangular` suite added four TLA+ models (`StateMachine.tla`, `Router.tla`, `Overlay.tla`, `FpDiSession.tla`) whose upstream verification spec used `VR-FM` identifiers already assigned to `fp_temporal` self-verification.
 - Decision: Add `VR-DFM` to `legacy_id_prefixes` in `specs/verification/formal/requirements.md` and register the four `dangular` TLA+ models and 16 scenarios under `V-T-VR-DFM-001..004`.
 - Consequences: All 17 TLA+ models (199 scenarios) across DI, signal, temporal, and dangular share one formal verification registry with zero ID collisions.
+
+## [2026-12-10] decision | Verify temporal_prop via 3-layer hybrid strategy (TLC differential oracle, reference meta-PBT, and self-dogfooding protocol suites)
+
+- Context: Domain models migrated cleanly from TLA+ into pure-Dart `temporal_prop`, raising the question of whether `temporal_prop` itself should rely solely on self-verification or retain TLC differential checks. Pure self-checking risks circular blind spots if Tarjan SCC, fairness, or past-time bit-packing has a flaw.
+- Decision: Keep a compact external TLC differential anchor (`verification/tla/differential/Differential.tla` and `tlc_differential_test.dart`) for engine semantics (Layer 1), pair it with independent denotational/algebraic meta-PBT (`meta_laws_test.dart`, Layer 2), and add self-dogfooding `ModelScenario` suites (Pass/Negative/Witness) plus `TemporalSpecBridge` offline ptLTL checks (`self_verification_protocols_test.dart`, Layer 3).
+- Consequences: Domain packages avoid TLA+ duplication while the verification engine itself stays cross-checked by an independent solver and deliberate negative controls.
+- References: [`tlc_differential_test.dart`](../../../verification/test/tlc_differential_test.dart), [`meta_laws_test.dart`](../../../packages/temporal_prop/test/meta_laws_test.dart), [`self_verification_protocols_test.dart`](../../../packages/temporal_prop/test/self_verification_protocols_test.dart), [Engine Self-Verification](spec.md#engine-self-verification-3-layer-strategy).
