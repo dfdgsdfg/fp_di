@@ -179,7 +179,6 @@ final class CartSummary {
 }
 
 final cartStore = Component<CartStore>(
-  debugLabel: 'store',
   dependency: Dependency<CartStore>(
     create: CartStore.new,
     dispose: (store) => store.close(),
@@ -187,7 +186,6 @@ final cartStore = Component<CartStore>(
 );
 
 final cartSummary = Component<CartSummary>(
-  debugLabel: 'summary',
   dependency: Dependency.require<CartStore>().map<CartSummary>(
     CartSummary.new,
     dispose: (summary) => summary.close(),

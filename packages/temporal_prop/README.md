@@ -56,13 +56,13 @@ final jobSpec = TemporalSpec.all([
     trigger: (s) => s.state?.busy ?? false,
     target: (s) => !(s.state?.busy ?? true),
   ),
-], debugLabel: 'JobSpec');
+]);
 
 // Lift sub-specs onto parent states with contravariant projection, prefixes, and guards.
 final appJobSpec = jobSpec
     .contramapState<({bool mounted, JobState job})>((app) => app.job)
     .prefixed('job.')
-    .when((s) => s.state?.mounted ?? false, label: 'mounted');
+    .when((s) => s.state?.mounted ?? false);
 ```
 
 ### 2. Run stateless and stateful property tests

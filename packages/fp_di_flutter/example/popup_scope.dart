@@ -38,7 +38,6 @@ final class AppInfo {
 /// What the whole application shares.
 final appModule = Module(
   components: [Component<AppInfo>.value(value: const AppInfo('shop'))],
-  debugLabel: 'app',
 );
 
 // --- Cart level ------------------------------------------------------------
@@ -81,7 +80,6 @@ final cartModule = Module(
       ),
     ),
   ],
-  debugLabel: 'cart',
 );
 
 Future<void> main() async {

@@ -124,7 +124,7 @@ composes modules with `Module.all` or `+`. The shape of a module is computed
 from its members:
 
 ```dart
-final infrastructure = Module(components: [database, cache], debugLabel: 'infra');
+final infrastructure = Module(components: [database, cache]);
 final features = Module(components: [repository, checkout]);
 final all = infrastructure + features;
 

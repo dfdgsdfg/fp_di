@@ -197,7 +197,6 @@ final class ConfigSource {
 /// value is the `error` of the `ActivationFailure`. The runtime closes the
 /// source before the run ends.
 final strict = Component<Config>(
-  debugLabel: 'config',
   dependency: Dependency.require<RawConfig>()
       .map<ConfigSource>(ConfigSource.new, dispose: (source) => source.close())
       .mapTaskEither<List<ConfigError>, Config>(
@@ -208,7 +207,6 @@ final strict = Component<Config>(
 /// Policy b: `map` keeps the `Either` as the value. The activation succeeds.
 /// The scope closes the source at dispose.
 final lenient = Component<Either<List<ConfigError>, Config>>(
-  debugLabel: 'settings',
   dependency: Dependency.require<RawConfig>()
       .map<ConfigSource>(ConfigSource.new, dispose: (source) => source.close())
       .map<Either<List<ConfigError>, Config>>((source) => validate(source.raw)),

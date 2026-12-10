@@ -29,7 +29,7 @@ final class CatalogStore {
     : _items = BatchValueNotifier<List<CatalogItem>>(const <CatalogItem>[
         CatalogItem(id: 0, title: 'Apples', count: 1),
         CatalogItem(id: 1, title: 'Oranges', count: 2),
-      ], debugLabel: 'catalogItems');
+      ]);
 
   final BatchValueNotifier<List<CatalogItem>> _items;
 

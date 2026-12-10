@@ -31,14 +31,12 @@ void uninstall(String name, {String? needs}) {
 
 /// Without a token: no key connects the two members.
 final looseLogging = Component.effect(
-  debugLabel: 'logging',
   dependency: Dependency<void>(
     create: () => install('logging', ms: 50),
     dispose: (_) => uninstall('logging'),
   ),
 );
 final looseCrashReporting = Component.effect(
-  debugLabel: 'crashReporting',
   dependency: Dependency<void>(
     create: () => install('crashReporting', ms: 10, needs: 'logging'),
     dispose: (_) => uninstall('crashReporting'),
@@ -63,7 +61,6 @@ final logging = Component<LoggingReady>(
 /// Requires the token, so it starts after the logger and is disposed first.
 /// It publishes nothing, because no member reads the crash reporter.
 final crashReporting = Component.effect(
-  debugLabel: 'crashReporting',
   dependency: Dependency1<LoggingReady, void>(
     create: (_) => install('crashReporting', ms: 10, needs: 'logging'),
     dispose: (_) => uninstall('crashReporting', needs: 'logging'),

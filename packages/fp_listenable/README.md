@@ -14,12 +14,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 
-final price = BatchValueNotifier<int>(100, debugLabel: 'price');
-final quantity = BatchValueNotifier<int>(2, debugLabel: 'quantity');
+final price = BatchValueNotifier<int>(100);
+final quantity = BatchValueNotifier<int>(2);
 
 final ValueListenable<String> summary = (price.readOnly, quantity.readOnly)
     .zip
-    .mapN((int p, int q) => 'qty=$q total=${p * q}', debugLabel: 'summary');
+    .mapN((int p, int q) => 'qty=$q total=${p * q}');
 
 // Update both notifiers in one coalesced batch flush.
 void upgradeCart() {

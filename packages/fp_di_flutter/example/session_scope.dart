@@ -44,7 +44,6 @@ final appModule = Module(
       dependency: Dependency1<HttpClient, AuthApi>(create: AuthApi.new),
     ),
   ],
-  debugLabel: 'app',
 );
 
 // --- Session level ---------------------------------------------------------
@@ -74,7 +73,6 @@ Module sessionModule(String userId) => Module(
       ),
     ),
   ],
-  debugLabel: 'session',
 );
 
 // --- The holder of the current scope ---------------------------------------

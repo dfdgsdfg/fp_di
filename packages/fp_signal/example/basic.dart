@@ -3,8 +3,8 @@
 import 'package:fp_signal/fp_signal.dart';
 
 void main() {
-  final price = MutableSignal<int>(100, debugLabel: 'price');
-  final quantity = MutableSignal<int>(2, debugLabel: 'quantity');
+  final price = MutableSignal<int>(100);
+  final quantity = MutableSignal<int>(2);
   final Signal<int> readOnlyPrice = price.readOnly;
 
   // Derived expressions allocate zero upstream listeners at construction.
@@ -12,8 +12,8 @@ void main() {
   final subtotal = (readOnlyPrice, quantity).zip.mapN((int p, int q) {
     evals++;
     return p * q;
-  }, debugLabel: 'subtotal');
-  final formatted = subtotal.map((int s) => 'Total: $s', debugLabel: 'label');
+  });
+  final formatted = subtotal.map((int s) => 'Total: $s');
 
   print('Before listen: hasListeners=${price.hasListeners}, evals=$evals');
 

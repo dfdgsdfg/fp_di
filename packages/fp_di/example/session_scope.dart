@@ -61,7 +61,6 @@ final appModule = Module(
       dependency: Dependency1<HttpClient, AuthApi>(create: AuthApi.new),
     ),
   ],
-  debugLabel: 'app',
 );
 
 // --- Session level ---------------------------------------------------------
@@ -129,7 +128,6 @@ Module sessionModule(String userId) => Module(
           ),
     ),
   ],
-  debugLabel: 'session',
 );
 
 /// Logs in: a child scope of [app] that declares the session module.

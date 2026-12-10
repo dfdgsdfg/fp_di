@@ -2,8 +2,8 @@
 import 'package:fp_signal/fp_signal.dart';
 
 void main() {
-  final basePrice = MutableSignal<int>(100, debugLabel: 'basePrice');
-  final shippingFee = MutableSignal<int>(10, debugLabel: 'shippingFee');
+  final basePrice = MutableSignal<int>(100);
+  final shippingFee = MutableSignal<int>(10);
 
   final discounted = basePrice.map((int p) => (p * 9) ~/ 10);
   final tax = basePrice.map((int p) => p ~/ 10);
@@ -17,7 +17,6 @@ void main() {
       evalCount++;
       return d + t + ship;
     },
-    debugLabel: 'grandTotal',
   );
 
   final notifications = <int>[];

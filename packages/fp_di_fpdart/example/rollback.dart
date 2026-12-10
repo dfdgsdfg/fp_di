@@ -62,7 +62,6 @@ final class Seed {
 final seed = Component<Seed>.value(value: const Seed(1));
 
 final chain = Component<Part>(
-  debugLabel: 'chain',
   dependency: Dependency.require<Seed>()
       .map<Part>((_) => Part('first'), dispose: (part) => part.release())
       .map<Part>((_) => Part('second'), dispose: (part) => part.release())
@@ -123,7 +122,6 @@ Future<void> failedRun() async {
 List<Component<Object?>> tidyComponents({bool broken = false}) => [
   seed,
   Component<Part>(
-    debugLabel: 'tidy',
     dependency: Dependency.require<Seed>().map<Part>(
       (_) => Part('tidy', broken: broken),
       dispose: (part) => part.release(),

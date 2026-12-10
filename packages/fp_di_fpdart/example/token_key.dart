@@ -63,7 +63,6 @@ Future<Logging> installLogging() async {
 
 /// Without a token: no key connects the two components.
 final looseLogging = Component<Logging>(
-  debugLabel: 'logging',
   dependency: Dependency<Logging>(
     create: installLogging,
     dispose: (logging) => logging.uninstall(),
@@ -77,7 +76,6 @@ Future<CrashReporting> installLooseReporter() async {
 }
 
 final looseCrashReporting = Component<CrashReporting>(
-  debugLabel: 'crashReporting',
   dependency: Dependency<CrashReporting>(
     create: installLooseReporter,
     dispose: (reporting) => reporting.uninstall(),
@@ -92,7 +90,6 @@ final class LoggingReady {
 /// The first step installs and owns the logger. The second step publishes
 /// the token.
 final logging = Component<LoggingReady>(
-  debugLabel: 'logging',
   dependency: Dependency<Logging>(
     create: installLogging,
     dispose: (logging) => logging.uninstall(),
@@ -102,7 +99,6 @@ final logging = Component<LoggingReady>(
 /// Reads the token, so it starts after the logger. The runtime releases it
 /// before the logger. It publishes no key.
 final crashReporting = Component<CrashReporting>.effect(
-  debugLabel: 'crashReporting',
   dependency: Dependency.require<LoggingReady>().mapTask<CrashReporting>(
     (_) => Task(() async {
       final reporting = CrashReporting();

@@ -22,7 +22,6 @@ final appModule = Module(
   components: [
     Component<Promotion>.value(value: const Promotion('Free shipping')),
   ],
-  debugLabel: 'app',
 );
 
 Future<void> main() async {

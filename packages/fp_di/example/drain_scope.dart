@@ -46,7 +46,6 @@ final appModule = Module(
       ),
     ),
   ],
-  debugLabel: 'app',
 );
 
 // --- Session database level ------------------------------------------------
@@ -88,7 +87,6 @@ Module sessionDbModule(String userId) => Module(
       ),
     ),
   ],
-  debugLabel: 'session database',
 );
 
 // --- Session level ---------------------------------------------------------
@@ -127,7 +125,6 @@ final sessionModule = Module(
       ),
     ),
   ],
-  debugLabel: 'session',
 );
 
 // --- Work outside the graph ------------------------------------------------

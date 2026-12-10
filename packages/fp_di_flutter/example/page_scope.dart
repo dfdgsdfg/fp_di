@@ -41,7 +41,6 @@ final class DraftStore {
 
 final appModule = Module(
   components: [Component<Account>.value(value: const Account('ada'))],
-  debugLabel: 'app',
 );
 
 /// What the editor page owns.
@@ -54,7 +53,6 @@ final editorModule = Module(
       ),
     ),
   ],
-  debugLabel: 'editor',
 );
 
 Future<void> main() async {

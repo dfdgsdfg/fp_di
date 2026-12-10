@@ -11,16 +11,10 @@ import 'package:fp_listenable/fp_listenable.dart';
 /// exposing only read-only [ValueListenable]s to the UI.
 final class CartController {
   CartController({int initialPrice = 100, int initialQuantity = 2})
-    : _price = BatchValueNotifier<int>(initialPrice, debugLabel: 'unitPrice'),
-      _quantity = BatchValueNotifier<int>(initialQuantity, debugLabel: 'qty') {
-    final discountedUnit = _price.readOnly.map(
-      (int p) => (p * 9) ~/ 10,
-      debugLabel: 'discountedUnit',
-    );
-    final taxPerUnit = _price.readOnly.map(
-      (int p) => p ~/ 10,
-      debugLabel: 'taxPerUnit',
-    );
+    : _price = BatchValueNotifier<int>(initialPrice),
+      _quantity = BatchValueNotifier<int>(initialQuantity) {
+    final discountedUnit = _price.readOnly.map((int p) => (p * 9) ~/ 10);
+    final taxPerUnit = _price.readOnly.map((int p) => p ~/ 10);
 
     totalSummary = CombiningValueListenable3<int, int, int, String>(
       source1: discountedUnit,
@@ -30,7 +24,6 @@ final class CartController {
         evalCount++;
         return 'qty=$qty total=${(disc + tax) * qty}';
       },
-      debugLabel: 'totalSummary',
     );
   }
 

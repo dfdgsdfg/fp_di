@@ -151,13 +151,11 @@ final coreComponents = <Component<Object?>>[
 List<Component<Object?>> platformComponents(Platform platform) => [
   switch (platform) {
     Platform.mobile => Component<ScreenshotGuard>(
-      debugLabel: 'platform.mobile',
       dependency: Dependency<ScreenshotGuard>(
         create: NativeScreenshotGuard.new,
       ),
     ),
     Platform.web => Component<ScreenshotGuard>(
-      debugLabel: 'platform.web',
       dependency: Dependency<ScreenshotGuard>(create: WebScreenshotGuard.new),
     ),
   },

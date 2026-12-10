@@ -46,7 +46,6 @@ final backendModule = Module(
   components: [
     Component<Session>(dependency: Dependency<Session>(create: Session.signIn)),
   ],
-  debugLabel: 'backend',
 );
 
 /// What the first page shows. Each member waits for `Session`.
@@ -63,7 +62,6 @@ final pageModule = Module(
       ),
     ),
   ],
-  debugLabel: 'page',
 );
 
 Future<void> main() async {

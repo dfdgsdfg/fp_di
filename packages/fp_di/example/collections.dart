@@ -145,7 +145,6 @@ final deviceModule = Module(
       ),
     ),
   ],
-  debugLabel: 'device',
 );
 
 Module engagementModule(Platform platform) => Module(
@@ -170,7 +169,6 @@ Module engagementModule(Platform platform) => Module(
       ),
     ],
   ],
-  debugLabel: 'engagement',
 );
 
 const startObserver = DiKey<ScopeObserver>(name: 'start');
@@ -199,7 +197,6 @@ final observerModule = Module(
       ),
     ),
   ],
-  debugLabel: 'observers',
 );
 
 Module appModule(Platform platform) => Module.all(

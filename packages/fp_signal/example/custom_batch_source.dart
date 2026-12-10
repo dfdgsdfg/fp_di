@@ -4,7 +4,7 @@ import 'package:fp_signal/fp_signal.dart';
 
 /// Custom host batch participant scheduling commits onto [SignalBatch].
 final class _HostCounter implements BatchSignalNotifiable<int> {
-  _HostCounter(this._committed, {this.debugLabel});
+  _HostCounter(this._committed);
 
   int _committed;
   int? _staged;
@@ -13,7 +13,7 @@ final class _HostCounter implements BatchSignalNotifiable<int> {
   final List<SignalListener> _listeners = <SignalListener>[];
 
   @override
-  final String? debugLabel;
+  String? get debugLabel => null;
 
   @override
   int get version => _version;
@@ -96,8 +96,8 @@ final class _ExternalFlag implements Signal<bool> {
 }
 
 void main() {
-  final custom = _HostCounter(1, debugLabel: 'hostCounter');
-  final builtIn = MutableSignal<int>(10, debugLabel: 'builtIn');
+  final custom = _HostCounter(1);
+  final builtIn = MutableSignal<int>(10);
   final external = _ExternalFlag(false);
 
   var combineCount = 0;

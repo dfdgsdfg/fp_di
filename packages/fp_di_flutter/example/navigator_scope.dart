@@ -30,7 +30,6 @@ final class AppInfo {
 /// What the whole application shares.
 final appModule = Module(
   components: [Component<AppInfo>.value(value: const AppInfo('fp_di'))],
-  debugLabel: 'app',
 );
 
 // --- Session level ---------------------------------------------------------
@@ -59,7 +58,6 @@ Module sessionModule(String userId) => Module(
       ),
     ),
   ],
-  debugLabel: 'session',
 );
 
 // --- Page level ------------------------------------------------------------
@@ -82,7 +80,6 @@ final editorModule = Module(
       ),
     ),
   ],
-  debugLabel: 'editor',
 );
 
 Future<void> main() async {

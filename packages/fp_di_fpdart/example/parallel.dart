@@ -59,23 +59,20 @@ Future<T> openConnection<T extends Connection>(T Function() make) async {
   return connection;
 }
 
-Component<T> connection<T extends Connection>(
-  T Function() make,
-  String label,
-) => Component<T>(
-  dependency: Dependency<T>(
-    create: () => openConnection<T>(make),
-    dispose: (connection) => connection.close(),
-  ),
-  debugLabel: label,
-);
+Component<T> connection<T extends Connection>(T Function() make) =>
+    Component<T>(
+      dependency: Dependency<T>(
+        create: () => openConnection<T>(make),
+        dispose: (connection) => connection.close(),
+      ),
+    );
 
 /// Three independent connections. Their costs differ, so the ready lines show
 /// the order of completion, not the declaration order.
 final infrastructure = <Component<Object?>>[
-  connection<Database>(Database.new, 'database'),
-  connection<Cache>(Cache.new, 'cache'),
-  connection<Search>(Search.new, 'search'),
+  connection<Database>(Database.new),
+  connection<Cache>(Cache.new),
+  connection<Search>(Search.new),
 ];
 
 Future<void> main() async {

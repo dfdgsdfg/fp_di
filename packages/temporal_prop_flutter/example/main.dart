@@ -13,7 +13,7 @@ final _CounterSpec _counterSpec = _CounterSpec.all([
     when: (s) => s.kind == TemporalStepKind.dispose,
     holds: (s) => (s.asyncEnv?.activeTimers ?? 0) == 0,
   ),
-], debugLabel: 'CounterHostSpec');
+]);
 
 final class _CounterHost {
   final Set<Timer> _timers = <Timer>{};

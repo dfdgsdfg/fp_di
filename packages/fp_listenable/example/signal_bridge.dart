@@ -7,12 +7,8 @@ import 'package:fp_signal/fp_signal.dart';
 
 /// Pure-Dart domain state layer free of any Flutter imports in real apps.
 final class DomainCounterStore {
-  DomainCounterStore()
-    : _count = MutableSignal<int>(1, debugLabel: 'domainCount') {
-    doubled = _count.readOnly.map(
-      (int c) => c * 2,
-      debugLabel: 'domainDoubled',
-    );
+  DomainCounterStore() : _count = MutableSignal<int>(1) {
+    doubled = _count.readOnly.map((int c) => c * 2);
   }
 
   final MutableSignal<int> _count;
@@ -57,7 +53,6 @@ class _SignalBridgeAppState extends State<SignalBridgeApp> {
         source3: widget.labelController,
         combiner: (int c, int d, TextEditingValue label) =>
             '${label.text}:$c->$d',
-        debugLabel: 'banner',
       );
 
   @override

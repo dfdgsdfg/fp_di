@@ -6,20 +6,19 @@ typedef _JobState = ({bool busy, int completed});
 typedef _JobSpec = TemporalSpec<_JobState, void, String, void, void>;
 
 final _JobSpec _jobSpec =
-    (_JobSpec.invariant(
-              'CompletedNonNegative',
-              holds: (s) => s.state!.completed >= 0,
-            ) +
-            _JobSpec.transition(
-              'MonotonicCompleted',
-              (prev, next, _) => next.completed >= prev.completed,
-            ) +
-            _JobSpec.leadsTo(
-              'BusyAlwaysSettles',
-              trigger: (s) => s.state?.busy ?? false,
-              target: (s) => !(s.state?.busy ?? true),
-            ))
-        .prefixed('', debugLabel: 'ExampleJobSpec');
+    _JobSpec.invariant(
+      'CompletedNonNegative',
+      holds: (s) => s.state!.completed >= 0,
+    ) +
+    _JobSpec.transition(
+      'MonotonicCompleted',
+      (prev, next, _) => next.completed >= prev.completed,
+    ) +
+    _JobSpec.leadsTo(
+      'BusyAlwaysSettles',
+      trigger: (s) => s.state?.busy ?? false,
+      target: (s) => !(s.state?.busy ?? true),
+    );
 
 TemporalSnapshot<_JobState, void, String, void, void> _projectJob(
   _JobState state, {

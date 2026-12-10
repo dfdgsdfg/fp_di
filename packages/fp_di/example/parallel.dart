@@ -43,30 +43,26 @@ final class Search extends Connection {
   Search() : super('search', const Duration(milliseconds: 150));
 }
 
-Component<T> connection<T extends Connection>(
-  T Function() make,
-  String label,
-) => Component<T>(
-  dependency: Dependency<T>(
-    create: () async {
-      final connection = make();
-      await connection.open();
-      return connection;
-    },
-    dispose: (connection) => connection.close(),
-  ),
-  debugLabel: label,
-);
+Component<T> connection<T extends Connection>(T Function() make) =>
+    Component<T>(
+      dependency: Dependency<T>(
+        create: () async {
+          final connection = make();
+          await connection.open();
+          return connection;
+        },
+        dispose: (connection) => connection.close(),
+      ),
+    );
 
 /// Three independent connections. Their costs differ, so the ready lines show
 /// the order of completion, not the declaration order.
 final infrastructure = Module(
   components: [
-    connection(Database.new, 'database'),
-    connection(Cache.new, 'cache'),
-    connection(Search.new, 'search'),
+    connection(Database.new),
+    connection(Cache.new),
+    connection(Search.new),
   ],
-  debugLabel: 'infrastructure',
 );
 
 Future<void> main() async {

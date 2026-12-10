@@ -235,7 +235,7 @@ final EpisodeTemporalSpec busyLifecycleSpec = EpisodeTemporalSpec.all([
     whenLabel: 'disposed',
     label: 'extNotif == null',
   ),
-], debugLabel: 'BusyLifecycle');
+]);
 
 /// Shared contract reusable across any MediaPlayable-mediated screen VM.
 final EpisodeTemporalSpec mediaMediationSpec = EpisodeTemporalSpec.all([
@@ -280,7 +280,7 @@ final EpisodeTemporalSpec mediaMediationSpec = EpisodeTemporalSpec.all([
           ),
         ),
   ),
-], debugLabel: 'MediaMediation');
+]);
 
 /// Screen-specific contract for MembershipEpisode.
 final EpisodeTemporalSpec episodeScreenSpec = EpisodeTemporalSpec.all([
@@ -298,7 +298,7 @@ final EpisodeTemporalSpec episodeScreenSpec = EpisodeTemporalSpec.all([
         next.isSavedReadingLoaded,
     label: 'sameContent && prev.readingLoaded => next.readingLoaded',
   ),
-], debugLabel: 'EpisodeScreen');
+]);
 
 /// Composed contract value (`+` algebraic composition, zero `build_runner`).
 final EpisodeTemporalSpec membershipEpisodeSpec =

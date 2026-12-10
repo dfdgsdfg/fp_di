@@ -25,7 +25,6 @@ final appModule = Module(
       dependency: Dependency1<Config, Greeter>(create: Greeter.new),
     ),
   ],
-  debugLabel: 'app',
 );
 
 Future<void> main() async {

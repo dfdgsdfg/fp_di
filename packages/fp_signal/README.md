@@ -13,15 +13,14 @@ torn state.
 import 'package:fp_signal/fp_signal.dart';
 
 void main() {
-  final price = MutableSignal<int>(100, debugLabel: 'price');
-  final quantity = MutableSignal<int>(2, debugLabel: 'quantity');
+  final price = MutableSignal<int>(100);
+  final quantity = MutableSignal<int>(2);
 
   // Derived expressions allocate zero upstream listeners until watched.
   final subtotal = (price.readOnly, quantity.readOnly).zip.mapN(
     (int p, int q) => p * q,
-    debugLabel: 'subtotal',
   );
-  final label = subtotal.map((int s) => 'Total: $s', debugLabel: 'label');
+  final label = subtotal.map((int s) => 'Total: $s');
 
   // Detached reads compute lazily and memoize without retaining listeners.
   print(label.value); // Total: 200
