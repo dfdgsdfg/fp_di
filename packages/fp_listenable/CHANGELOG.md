@@ -1,6 +1,14 @@
-## Unreleased
+## 0.2.0
 
 - Require `fp_signal: ^0.2.0`.
+- Inherit `fp_signal 0.2.0` runtime improvements across `BatchValueNotifier`,
+  `MapValueListenable`, `DistinctValueListenable`, and
+  `CombiningValueListenable2` through `CombiningValueListenable8` (identical
+  write short-circuiting, detached global-version caching, hot/cold read
+  splitting, direct derived-child propagation, and `O(1)` rank-bucket
+  scheduling).
+- Reflect fused `fp_signal` `.zip.mapN` subgraphs in `ValueShapeGraph` when
+  bridged via `.asValueListenable()`.
 
 ## 0.1.0
 
