@@ -147,7 +147,7 @@ nodes:
     kind: component
     definition: >-
       Provider-free Flutter bindings for dangular_state_machine/view_model.dart over fp_listenable with
-      ViewModelScope (vmOf/readVm), StateSource listenable/derived bridges, notification listener, and event
+      ViewModelScope (vmOf/readVm), StateSource listenable/selector bridges, notification listener, and event
       transform builder.
     domain: architecture
     bindings:
@@ -337,7 +337,7 @@ relations:
   - from: dangular_state_machine
     type: depends_on
     to: fp_signal
-    description: dangular_state_machine backs StateEmitter and StateDerived caching with fp_signal.
+    description: dangular_state_machine backs StateEmitter and StateSelector caching with fp_signal.
     evidence:
       - packages/dangular_state_machine/pubspec.yaml
   - from: dangular_state_machine

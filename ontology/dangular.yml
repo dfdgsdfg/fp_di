@@ -7,10 +7,10 @@ nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, derived, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers]
+    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
-      `SeededStateEmitter`, `StateDerived`, `MutableStateSource`) over `fp_signal`, executing isolated
+      `SeededStateEmitter`, `StateSelector`, `MutableStateSource`) over `fp_signal`, executing isolated
       `Command` handlers under explicit `EventPolicy` rules, `CancelToken`, and capability mixins.
     domain: state_machine
     bindings:
@@ -36,7 +36,7 @@ nodes:
         symbol: SeededStateEmitter
       - type: file
         path: packages/dangular_state_machine/lib/src/state/contract.dart
-        symbol: StateDerived
+        symbol: StateSelector
       - type: file
         path: packages/dangular_state_machine/lib/src/state/contract.dart
         symbol: MutableStateSource
