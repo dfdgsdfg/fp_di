@@ -27,7 +27,7 @@ final class _DerivedRuntime<TOut> {
   int lastPullVisitEpoch = 0;
   int lastDetachedVisitEpoch = 0;
   int detachedEnterEpoch = 0;
-  int validatedGlobalVersion = -2;
+  int validatedGlobalVersion = _kUnvalidatedGlobalVersion;
 
   void syncAttachmentState() {
     isAttached = listeners.isNotEmpty || derivedChildren.isNotEmpty;

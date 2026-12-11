@@ -31,40 +31,26 @@ base class MapSignal<TIn, TOut> extends _DerivedSignal<TOut> {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
-    final next = _transform(parentValue as TIn);
-    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
-    rt.lastVersions[0] = parentVersion;
-    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
-    rt.validatedGlobalVersion = -2;
-    if (isEqual) {
-      return false;
-    }
-    rt.cachedValue = next;
-    rt.hasValue = true;
-    _version++;
-    return true;
+    return _commitSingleParentValue(
+      rt,
+      _transform(parentValue as TIn),
+      parentVersion,
+    );
   }
 
   @override
   bool _recomputeIfStale() {
     if (_hasExternalInput) return super._recomputeIfStale();
     final rt = _ensureRuntime();
-    if (rt.hasValue && rt.lastVersions[0] == _fastVersionOf(_source)) {
+    if (rt.hasValue && rt.lastVersions[0] == _versionOf(_source)) {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
-    final next = _transform(_source.value);
-    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
-    rt.lastVersions[0] = _fastVersionOf(_source);
-    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
-    rt.validatedGlobalVersion = -2;
-    if (isEqual) {
-      return false;
-    }
-    rt.cachedValue = next;
-    rt.hasValue = true;
-    _version++;
-    return true;
+    return _commitSingleParentValue(
+      rt,
+      _transform(_source.value),
+      _versionOf(_source),
+    );
   }
 }
 
@@ -93,40 +79,18 @@ base class DistinctSignal<T> extends _DerivedSignal<T> {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
-    final next = parentValue as T;
-    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as T, next);
-    rt.lastVersions[0] = parentVersion;
-    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
-    rt.validatedGlobalVersion = -2;
-    if (isEqual) {
-      return false;
-    }
-    rt.cachedValue = next;
-    rt.hasValue = true;
-    _version++;
-    return true;
+    return _commitSingleParentValue(rt, parentValue as T, parentVersion);
   }
 
   @override
   bool _recomputeIfStale() {
     if (_hasExternalInput) return super._recomputeIfStale();
     final rt = _ensureRuntime();
-    if (rt.hasValue && rt.lastVersions[0] == _fastVersionOf(_source)) {
+    if (rt.hasValue && rt.lastVersions[0] == _versionOf(_source)) {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
-    final next = _source.value;
-    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as T, next);
-    rt.lastVersions[0] = _fastVersionOf(_source);
-    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
-    rt.validatedGlobalVersion = -2;
-    if (isEqual) {
-      return false;
-    }
-    rt.cachedValue = next;
-    rt.hasValue = true;
-    _version++;
-    return true;
+    return _commitSingleParentValue(rt, _source.value, _versionOf(_source));
   }
 }
 
@@ -160,24 +124,17 @@ base class CombiningSignal2<TIn1, TIn2, TOut> extends _DerivedSignal<TOut> {
     final rt = _ensureRuntime();
     final lastVersions = rt.lastVersions;
     if (rt.hasValue &&
-        lastVersions[0] == _fastVersionOf(_source1) &&
-        lastVersions[1] == _fastVersionOf(_source2)) {
+        lastVersions[0] == _versionOf(_source1) &&
+        lastVersions[1] == _versionOf(_source2)) {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
-    final next = _combiner(_source1.value, _source2.value);
-    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
-    lastVersions[0] = _fastVersionOf(_source1);
-    lastVersions[1] = _fastVersionOf(_source2);
-    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
-    rt.validatedGlobalVersion = -2;
-    if (isEqual) {
-      return false;
-    }
-    rt.cachedValue = next;
-    rt.hasValue = true;
-    _version++;
-    return true;
+    return _commitTwoParentValue(
+      rt,
+      _combiner(_source1.value, _source2.value),
+      _versionOf(_source1),
+      _versionOf(_source2),
+    );
   }
 }
 

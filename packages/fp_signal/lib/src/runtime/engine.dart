@@ -5,9 +5,12 @@ import '../model/signal_shape_graph.dart';
 
 part 'batch_scope.dart';
 part 'combinators.dart';
+part 'derived_detached.dart';
 part 'derived_node.dart';
 part 'derived_runtime.dart';
+part 'dirty_queue.dart';
 part 'extensions.dart';
+part 'external_adapter.dart';
 part 'listener_list.dart';
 part 'mutable_signal.dart';
 

@@ -192,10 +192,8 @@ final class _DerivedChildList {
       return;
     }
     for (var i = 0; i < multi.length; i++) {
-      _Scheduler._enqueueDerivedRaw(multi[i]);
+      _Scheduler._dirtyQueue.enqueue(multi[i]);
     }
-    if (!_Scheduler._isFlushing && _Scheduler._batchDepth == 0) {
-      _Scheduler._flushAllWaves();
-    }
+    _Scheduler.flushIfNeeded();
   }
 }
