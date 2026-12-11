@@ -58,8 +58,8 @@ const _publicLibraries = <String>[
   'packages/dangular_router/lib/dangular_router.dart',
   'packages/dangular_overlay/lib/dangular_overlay.dart',
   'packages/dangular_fp_di/lib/dangular_fp_di.dart',
-  'packages/dangular_fp_di_flutter/lib/dangular_fp_di_flutter.dart',
-  'packages/dangular_temporal_flutter/lib/dangular_temporal_flutter.dart',
+  'packages/dangular/lib/dangular.dart',
+  'packages/dangular/lib/testing.dart',
 ];
 
 /// English function words that carry no vocabulary meaning. The word check

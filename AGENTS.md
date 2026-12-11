@@ -111,9 +111,11 @@ split, shared responsibilities, and paper adoption.
   `fp_listenable` bindings (`specs/state_machine/`).
 - `packages/dangular_router/` and `packages/dangular_overlay/` own event-queued
   navigation and declarative overlay orchestration (`specs/router/`).
-- `packages/dangular_fp_di/`, `packages/dangular_fp_di_flutter/`, and
-  `packages/dangular_temporal_flutter/` own optional enterprise stack bindings
-  (`specs/dangular/`).
+- `packages/dangular_fp_di/` owns pure-Dart `fp_di` bindings; `packages/dangular/`
+  is the full-stack Flutter umbrella package integrating `dangular` core
+  packages, `fp_di_flutter`, and `temporal_prop_flutter` (`lib/dangular.dart`
+  for runtime APIs; `lib/testing.dart` for verification and test helpers;
+  `specs/dangular/`).
 - `specs/di/lifecycle/` is the canonical lifecycle topic:
   [`requirements.md`](specs/di/lifecycle/requirements.md),
   [`spec.md`](specs/di/lifecycle/spec.md), and
@@ -159,8 +161,8 @@ split, shared responsibilities, and paper adoption.
   `packages/dangular_router/lib/dangular_router.dart`,
   `packages/dangular_overlay/lib/dangular_overlay.dart`,
   `packages/dangular_fp_di/lib/dangular_fp_di.dart`,
-  `packages/dangular_fp_di_flutter/lib/dangular_fp_di_flutter.dart`, and
-  `packages/dangular_temporal_flutter/lib/dangular_temporal_flutter.dart`
+  `packages/dangular/lib/dangular.dart`, and
+  `packages/dangular/lib/testing.dart`
 - Tests: `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
   `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
   `packages/fp_signal/test/`, `packages/fp_listenable/test/`,
@@ -219,8 +221,7 @@ flutter test packages/dangular_view_model/test
 flutter test packages/dangular_router/test
 flutter test packages/dangular_overlay/test
 dart run agents/scripts/test_core.dart packages/dangular_fp_di/test
-flutter test packages/dangular_fp_di_flutter/test
-flutter test packages/dangular_temporal_flutter/test
+flutter test packages/dangular/test
 dart run agents/scripts/test_core.dart benchmark/test
 dart run agents/scripts/test_core.dart verification/test
 dart run agents/scripts/check_vocabulary.dart --prose

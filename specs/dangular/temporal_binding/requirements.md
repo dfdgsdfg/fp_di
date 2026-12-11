@@ -1,7 +1,7 @@
 ---
 type: requirement
 title: "temporal_prop Binding — Requirements"
-description: "Requirements for dangular_temporal_flutter: assert-only TemporalViewModelScope, fallback TemporalViewModelObserver, and router route-visibility bridging."
+description: "Requirements for dangular umbrella Flutter temporal bindings: assert-only TemporalViewModelScope, fallback TemporalViewModelObserver, and router route-visibility bridging."
 tags: [temporal, binding, verification, monitoring, flutter]
 id_prefix: "BD-TMP"
 ---
@@ -23,20 +23,21 @@ Without dedicated binding packages, engineers must manually wire
 translate `TransitionStatus`, guard against `TemporalViolation` feedback loops
 through `CommandStateMachine.onError`, wrap `ViewModelScope` with
 `TemporalWidgetScope`, and bridge `dangular_router` stack transitions into
-route-visibility snapshots. The workspace needs dedicated optional binding
-packages (`dangular_temporal` in pure Dart and `dangular_temporal_flutter` in
-Flutter) that preserve release zero-cost `assert(...)` semantics and core suite
-isolation.
+route-visibility snapshots. The workspace provides first-class `temporal_prop`
+support inside `dangular_state_machine` and exposes the Flutter bindings in
+the `dangular` umbrella package, while preserving release zero-cost `assert(...)`
+semantics and core suite isolation.
 
 ## Scope
 
 - Pure-Dart `temporal_prop` spec binding and verification live directly in
   `dangular_state_machine` ([State Machine Temporal Verification](../../state_machine/temporal/requirements.md)),
   retiring standalone `dangular_temporal`.
-- Flutter `dangular_temporal_flutter` package depending on
-  `dangular_state_machine` (including `view_model.dart`), `temporal_prop`,
-  `temporal_prop_flutter`, `dangular_view_model`, `dangular_router`,
-  `fp_path`, and `flutter`:
+- Flutter umbrella `dangular` package (`packages/dangular/`, depending on
+  `dangular_state_machine`, `dangular_view_model`, `dangular_router`,
+  `dangular_overlay`, `dangular_fp_di`, `fp_path`, `fp_signal`, `fp_listenable`,
+  `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, and
+  `flutter`):
   - `TemporalViewModelObserver<S, N, E, ExtE, ExtN>` fallback observer for
     ViewModels without a self-owned `TemporalSpec`, preserving `assert`-only
     `TransitionStatus` mapping and `TemporalViolation` isolation.
@@ -48,12 +49,14 @@ isolation.
   - `TemporalRouterVisibilityObserver` bridging `dangular_router.AppRouter`
     stack transitions into `TemporalWidgetObserver.onRouteCovered()` and
     `onRouteRevealed()` inside `assert(...)`.
+  - Separation between runtime `package:dangular/dangular.dart` and
+    testing/verification `package:dangular/testing.dart`.
 
 ## Out of Scope
 
 - Adding Flutter or `temporal_prop_flutter` dependencies to core pure-Dart
   packages.
-- Adding `fp_di` or `provider` dependencies to `dangular_temporal_flutter`.
+- Adding `provider` dependencies to `dangular`.
 - Re-implementing temporal formulas, past-time evaluators, PBT shrinkers, or
   model checking (owned by `temporal_prop` and `dangular_state_machine/verification.dart`).
 
@@ -98,8 +101,8 @@ isolation.
 
 ## Verification
 
-- <a id="v-t-bd-tmp-001"></a>**V-T-BD-TMP-001** `[test]` Given `TemporalViewModelObserver` in `dangular_temporal_flutter`, when a non-spec-bound `ViewModel` processes events, emits states, transitions, notifications, and disposes inside `TemporalTestZone`, then all channels record in order, `TransitionStatus` maps accurately, liveness obligations check on quiescence/dispose, and monitors detach cleanly on dispose. Covers: R-US-BD-TMP-001, R-UC-BD-TMP-001.
+- <a id="v-t-bd-tmp-001"></a>**V-T-BD-TMP-001** `[test]` Given `TemporalViewModelObserver` in `dangular`, when a non-spec-bound `ViewModel` processes events, emits states, transitions, notifications, and disposes inside `TemporalTestZone`, then all channels record in order, `TransitionStatus` maps accurately, liveness obligations check on quiescence/dispose, and monitors detach cleanly on dispose. Covers: R-US-BD-TMP-001, R-UC-BD-TMP-001.
 - <a id="v-t-bd-tmp-002"></a>**V-T-BD-TMP-002** `[test]` Given a violating `TemporalSpec` attached via `TemporalViewModelObserver` both inside `TemporalTestZone.capture` and outside a capturing zone, when a safety invariant fails and a separate domain error occurs, then domain errors record via `onFailure`, `TemporalViolation` never recurses into `onFailure`, and violations surface cleanly via zone capture or `onViolation` / uncaught zone error. Covers: R-US-BD-TMP-001, R-UC-BD-TMP-002.
 - <a id="v-t-bd-tmp-003"></a>**V-T-BD-TMP-003** `[test]` Given owned and `.value` `TemporalViewModelScope` widgets in `testWidgets`, when mounting, rebuilding, updating `paramKey`, swapping VMs, emitting VM states/notifications, and unmounting, then widget lifecycle snapshots and VM events unify on one `TemporalMonitor` trace, safety/liveness properties evaluate accurately, and `.value` scopes never dispose caller-owned VMs. Covers: R-US-BD-TMP-002, R-UC-BD-TMP-003.
 - <a id="v-t-bd-tmp-004"></a>**V-T-BD-TMP-004** `[test]` Given `TemporalRouterVisibilityObserver` wired to `RouterStateMachine` and `TemporalWidgetObserver`, when routes push over the tracked route, push additional routes while already covered, pop back to the tracked route, and dispose, then `RouteLifecyclePhase.covered` and `RouteLifecyclePhase.top` emit without duplicate transitions and listeners detach on dispose. Covers: R-US-BD-TMP-002, R-UC-BD-TMP-004.
-- <a id="v-l-bd-tmp-001"></a>**V-L-BD-TMP-001** `[lint]` Given `packages/dangular_temporal_flutter`, when boundary checks and `dart analyze` run, then `dangular_temporal_flutter` imports no `fp_di`, `provider`, or cross-package `src/`, and analysis reports zero issues. Covers: R-US-BD-TMP-001, R-US-BD-TMP-002.
+- <a id="v-l-bd-tmp-001"></a>**V-L-BD-TMP-001** `[lint]` Given `packages/dangular`, when boundary checks and `dart analyze` run, then `dangular` imports no `provider` or cross-package `src/`, `dangular.dart` exports no `testing.dart` or verification runners, and analysis reports zero issues. Covers: R-US-BD-TMP-001, R-US-BD-TMP-002.

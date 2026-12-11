@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "fp_di Binding — Spec"
-description: "Design of dangular_fp_di (pure-Dart cancellation, lifecycle, and ScopeKeyStateSource adapters) and dangular_fp_di_flutter (DiViewModelScope and FpDiSessionRouterController)."
+description: "Design of dangular_fp_di (pure-Dart cancellation, lifecycle, and ScopeKeyStateSource adapters) and dangular umbrella Flutter DI integration (DiViewModelScope and FpDiSessionRouterController)."
 tags: [fp-di, binding, di, lifecycle, flutter]
 ---
 
@@ -11,13 +11,13 @@ tags: [fp-di, binding, di, lifecycle, flutter]
 
 ## Overview
 
-`dangular_fp_di` and `dangular_fp_di_flutter` provide optional integration
-between the sibling `fp_di` / `fp_di_flutter` packages and the core `dangular`
-suite without adding `fp_di` dependencies to any core package. `dangular_fp_di`
-stays pure Dart (bridging cancellation tokens, `StateMachine`/`ViewModel`
-component lifecycles, and reactive `StateSource` reads), while
-`dangular_fp_di_flutter` bridges `ScopeProvider`, `ViewModelScope`, and
-`SessionRouterProxy`.
+`dangular_fp_di` and the Flutter umbrella `dangular` provide optional
+integration between the sibling `fp_di` / `fp_di_flutter` packages and the
+`dangular` suite without adding `fp_di` dependencies to any core package.
+`dangular_fp_di` stays pure Dart (bridging cancellation tokens,
+`StateMachine`/`ViewModel` component lifecycles, and reactive `StateSource`
+reads), while `packages/dangular/` hosts `DiViewModelScope`,
+`SessionRouterController`, and `FpDiSessionRouterController`.
 
 This design fulfills [the fp_di binding requirements](requirements.md) and
 records durable choices in [the decision log](log.md).
@@ -39,7 +39,7 @@ flowchart LR
   end
   subgraph bind[dangular fp_di Bindings]
     bdfp[dangular_fp_di - Pure Dart]
-    bdfpf[dangular_fp_di_flutter - Flutter]
+    bdfpf[dangular - Full-Stack Flutter Umbrella]
   end
   bdfp --> fpdi
   bdfp --> sm
@@ -88,7 +88,7 @@ flowchart LR
     - Exposes `void close()` (idempotent) to detach the scope listener and
       close the `StateEmitter`.
 
-### 2. Flutter Adapter `dangular_fp_di_flutter` (`packages/dangular_fp_di_flutter/lib/src/`)
+### 2. Flutter Umbrella DI Adapters (`packages/dangular/lib/src/`)
 
 - `DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>` (`lib/src/scope/di_view_model_scope.dart`):
   - Default constructor `DiViewModelScope({DiKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
@@ -189,7 +189,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `DiViewModelScope`, `DiViewModelScope.childScope`
-- **Files:** `packages/dangular_fp_di_flutter/test/di_view_model_scope_test.dart`
+- **Files:** `packages/dangular/test/di_view_model_scope_test.dart`
 - **Fakes / Fixtures:** `ScopeProvider`, tracking `CommandViewModel`, async-init module, failing module
 - **Pass:** descendants read `VM` via `vmOf`/`readVm` and rebuild via `fp_listenable` (`ValueListenableBuilder` / `ValueListenableSelector`); ancestor-owned VMs are not disposed on widget unmount; child scopes initialize, render placeholder/error states, rebind cleanly, and dispose on unmount including mid-flight unmount.
 - **Evidence:** present.
@@ -198,7 +198,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `FpDiSessionRouterController`
-- **Files:** `packages/dangular_fp_di_flutter/test/session_router_controller_test.dart`
+- **Files:** `packages/dangular/test/session_router_controller_test.dart`
 - **Fakes / Fixtures:** `ScopeProvider.listenable`, `RouterStateMachine`, slow-dispose session component
 - **Pass:** `closeSession()` detaches `SessionRouterProxy` and switches `scopeListenable.value` back to `appScope` before `sessionScope.dispose()` begins; widgets reading `ScopeProvider` during logout never throw `DisposedScopeError`; detached proxy ignores post-logout dispatches.
 - **Evidence:** present.
@@ -206,7 +206,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-l-bd-fpdi-001"></a>V-L-BD-FPDI-001 — `[lint]` `fp_di` binding boundary and static analysis
 
 - **Layer:** static-analysis
-- **Target:** `packages/dangular_fp_di/`, `packages/dangular_fp_di_flutter/`
+- **Target:** `packages/dangular_fp_di/`, `packages/dangular/`
 - **Files:** `agents/scripts/check_boundaries.dart`
 - **Fakes / Fixtures:** none
 - **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` exit 0 with zero issues.

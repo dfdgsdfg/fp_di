@@ -76,9 +76,8 @@ flowchart LR
 | `dangular_view_model` | `dangular_state_machine`, `fp_listenable`, `flutter` | Yes | [view_model/spec.md](../../state_machine/view_model/spec.md) |
 | `dangular_router` | `fp_path`, `dangular_state_machine`, `flutter` | Yes | [router/spec.md](../../router/core/spec.md) |
 | `dangular_overlay` | `fp_path`, `dangular_state_machine`, `dangular_router`, `flutter` | Yes | [overlay/spec.md](../../router/overlay/spec.md) |
-| `dangular_fp_di` (optional binding) | `dangular_state_machine`, `fp_di` | No | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
-| `dangular_fp_di_flutter` (optional binding) | `dangular_fp_di`, `dangular_view_model`, `dangular_router`, `fp_di`, `fp_di_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
-| `dangular_temporal_flutter` (optional binding) | `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `fp_path`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Yes | [temporal_binding/spec.md](../temporal_binding/spec.md) |
+| `dangular_fp_di` (optional pure-Dart binding) | `dangular_state_machine`, `fp_di` | No | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
+| `dangular` (full-stack Flutter umbrella) | `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `dangular_overlay`, `dangular_fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md), [temporal_binding/spec.md](../temporal_binding/spec.md) |
 
 - Every cross-package import **MUST** target a package's root public library
   (`package:<pkg>/<pkg>.dart`) or declared public sub-library
@@ -94,8 +93,11 @@ flowchart LR
   `get_it`, `fp_di`, or `temporal_prop_flutter` at runtime, and only
   `dangular_state_machine` **MAY** depend on pure-Dart `temporal_prop` (with
   exploration drivers isolated in `lib/verification.dart`).
-- Optional binding packages (`dangular_fp_di*`, `dangular_temporal*`) **MUST**
-  remain mutually isolated and free of `provider`.
+- Pure-Dart `dangular_fp_di` **MUST** remain isolated from `temporal_prop`
+  and `provider`.
+- The full-stack Flutter umbrella `packages/dangular/` **MUST** keep runtime
+  exports in `lib/dangular.dart` (and `lib/contract.dart`) isolated from
+  verification and testing APIs in `lib/testing.dart`.
 
 ### Abstract Type Naming & Contract Composition
 

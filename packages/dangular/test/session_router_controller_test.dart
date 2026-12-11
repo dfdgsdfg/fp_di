@@ -1,12 +1,8 @@
 import 'dart:async';
 
-import 'package:dangular_fp_di_flutter/dangular_fp_di_flutter.dart';
-import 'package:dangular_router/dangular_router.dart';
+import 'package:dangular/dangular.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fp_di/fp_di.dart';
-import 'package:fp_di_flutter/fp_di_flutter.dart';
-import 'package:fp_path/fp_path.dart';
 
 final class _Route extends AppRoute {
   _Route(this.key);

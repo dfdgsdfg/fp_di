@@ -1,12 +1,8 @@
 import 'dart:async';
 
-import 'package:dangular_fp_di/dangular_fp_di.dart';
-import 'package:dangular_fp_di_flutter/dangular_fp_di_flutter.dart';
-import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular/dangular.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fp_di/fp_di.dart';
-import 'package:fp_di_flutter/fp_di_flutter.dart';
 
 final class _Trigger {}
 

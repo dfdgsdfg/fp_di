@@ -155,9 +155,8 @@ nodes:
     term: Enterprise stack bindings
     identifiers: [adapter, controller, delegated, mapper, metadata, visibility]
     definition: >-
-      Optional integration packages (`dangular_fp_di`, `dangular_fp_di_flutter`,
-      `dangular_temporal_flutter`) connecting dangular machines, view models, and routers with `fp_di` and
-      `temporal_prop_flutter`.
+      Pure-Dart `dangular_fp_di` and the full-stack Flutter umbrella `dangular` connecting machines,
+      view models, routers, overlays, `fp_di`, and `temporal_prop_flutter`.
     domain: dangular
     bindings:
       - type: spec
@@ -168,16 +167,16 @@ nodes:
         path: packages/dangular_fp_di/lib/src/cancel_token_bridge.dart
         symbol: FpDiCancelTokenAdapter
       - type: file
-        path: packages/dangular_fp_di_flutter/lib/src/session/contract.dart
+        path: packages/dangular/lib/src/session/contract.dart
         symbol: SessionRouterController
       - type: file
-        path: packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart
+        path: packages/dangular/lib/src/session/fp_di_session_router_controller.dart
         symbol: FpDiSessionRouterController
       - type: file
-        path: packages/dangular_temporal_flutter/lib/src/temporal_view_model_observer.dart
+        path: packages/dangular/lib/src/temporal/temporal_view_model_observer.dart
         symbol: TemporalViewModelObserver
       - type: file
-        path: packages/dangular_temporal_flutter/lib/src/temporal_router_visibility_observer.dart
+        path: packages/dangular/lib/src/temporal/temporal_router_visibility_observer.dart
         symbol: TemporalRouterVisibilityObserver
     evidence:
       - specs/dangular/architecture/spec.md

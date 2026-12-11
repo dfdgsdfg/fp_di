@@ -26,7 +26,7 @@ Without first-class integration in `dangular_state_machine`, engineers must atta
   - Track B: abstract `TemporalModelBinding` for async or IO-backed machines refined against an explicit `TemporalModel<M>`.
 - Command-aware stateful property exploration (Stateful PBT) that synthesizes `PbtAction` sets from event probes and external channel probes, applies `EventPolicy`-aware adversarial bursts and `AsyncFuzzController` interleaving, supports BFS shortest-prefix seeding, reports vacuity and `PbtActionStats`, and shrinks failing traces with DDMin.
 - Automatic model counterexample replay and step-by-step refinement conformance checks.
-- Package consolidation path: promoting `temporal_prop` into `dangular_state_machine`, retiring pure-Dart `dangular_temporal` once migrated, and allowing `dangular_temporal_flutter` (`TemporalViewModelScope`) to auto-bind spec-bound `ViewModel` instances without duplicating `spec:`.
+- Package consolidation path: promoting `temporal_prop` into `dangular_state_machine`, retiring pure-Dart `dangular_temporal` once migrated, and allowing the `dangular` Flutter umbrella (`TemporalViewModelScope`) to auto-bind spec-bound `ViewModel` instances without duplicating `spec:`.
 
 ## Out of Scope
 
@@ -40,7 +40,7 @@ Without first-class integration in `dangular_state_machine`, engineers must atta
 - <a id="r-us-sm-tmp-001"></a>**R-US-SM-TMP-001** — As a state machine or ViewModel author, I want my machine to carry its `TemporalSpec` as a single source of truth with automatic channel recording and zero release-AOT cost, so that temporal constraints travel with every instance without manual observer wiring.
 - <a id="r-us-sm-tmp-002"></a>**R-US-SM-TMP-002** — As an engineer verifying critical state logic, I want to run exhaustive `ModelChecker` exploration directly against a spec-bound machine (either via direct finite lift or an abstract model binding), so that safety and fairness-aware liveness bugs are found across every reachable state.
 - <a id="r-us-sm-tmp-003"></a>**R-US-SM-TMP-003** — As an engineer testing async `Command` flows, I want built-in stateful PBT that synthesizes actions, stresses `EventPolicy` concurrency and cancellation, seeds deep BFS prefixes, and shrinks counterexamples, so that I do not hand-write repetitive fuzz harnesses for each machine.
-- <a id="r-us-sm-tmp-004"></a>**R-US-SM-TMP-004** — As a Flutter engineer using `dangular_temporal_flutter`, I want `TemporalViewModelScope` to share the monitor attached to a spec-bound `ViewModel` without re-declaring `spec:`, so that widget render phases, router visibility, and VM channels unify on one trace.
+- <a id="r-us-sm-tmp-004"></a>**R-US-SM-TMP-004** — As a Flutter engineer using `dangular`, I want `TemporalViewModelScope` to share the monitor attached to a spec-bound `ViewModel` without re-declaring `spec:`, so that widget render phases, router visibility, and VM channels unify on one trace.
 
 ## Use Cases
 
@@ -85,7 +85,7 @@ Without first-class integration in `dangular_state_machine`, engineers must atta
   - Postcondition: Async command races, cancellation bugs, and temporal violations surface with minimal reproducible step sequences.
 
 - <a id="r-uc-sm-tmp-006"></a>**R-UC-SM-TMP-006** — Unify spec-bound `ViewModel` monitoring with `TemporalViewModelScope`
-  - Actor: `TemporalViewModelScope` in `dangular_temporal_flutter`
+  - Actor: `TemporalViewModelScope` in `dangular`
   - Trigger: mounting, updating `paramKey` or `viewModel`, and unmounting a spec-bound `ViewModel`
   - Preconditions: `ViewModel` implements `TemporalSpecifiable` with a non-null spec or `TemporalViewModelScope` receives an explicit `spec:`
   - Main flow: In debug mode, `TemporalViewModelScope` **MUST** allow `spec:` to be omitted when the `ViewModel` provides its own spec, trigger `attachTemporalMonitor()` before `init()`, and wrap the subtree in `TemporalWidgetScope` targeting the VM's single `TemporalMonitor`.

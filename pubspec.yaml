@@ -19,8 +19,7 @@ workspace:
   - packages/dangular_router
   - packages/dangular_overlay
   - packages/dangular_fp_di
-  - packages/dangular_fp_di_flutter
-  - packages/dangular_temporal_flutter
+  - packages/dangular
   - examples/membership_episode_example
 
 dev_dependencies:

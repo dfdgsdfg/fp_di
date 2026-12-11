@@ -21,9 +21,12 @@
 // 7. `dangular_view_model` MUST NOT depend on `provider`,
 //    `dangular_router`, or `dangular_overlay`.
 // 8. Every `contract.dart` and `view_model_contract.dart` under
-//    `packages/dangular_*/lib/` imports/exports only SDK, allowed
-//    kernel/Flutter/signal contracts, or other contract files, and forms a
-//    cycle-free DAG.
+//    `packages/dangular/lib/` or `packages/dangular_*/lib/` imports/exports
+//    only SDK, allowed kernel/Flutter/signal contracts, or other contract
+//    files, and forms a cycle-free DAG.
+// 9. `packages/dangular/lib/dangular.dart` and `contract.dart` do not leak
+//    verification/testing APIs (`testing.dart`, `verification.dart`,
+//    `ModelChecker`, `TemporalGenerator`, or `widgetPropertyTest`).
 import 'dart:io';
 
 const _workspacePackages = <String>[
@@ -33,8 +36,7 @@ const _workspacePackages = <String>[
   'dangular_router',
   'dangular_overlay',
   'dangular_fp_di',
-  'dangular_fp_di_flutter',
-  'dangular_temporal_flutter',
+  'dangular',
 ];
 
 const _siblingPublicPackages = <String>[
@@ -62,12 +64,7 @@ const _pureDartPackages = <String>{
 
 const _zeroDepPackages = <String>{'fp_path'};
 
-const _fpDiBindingPackages = <String>{
-  'dangular_fp_di',
-  'dangular_fp_di_flutter',
-};
-
-const _temporalBindingPackages = <String>{'dangular_temporal_flutter'};
+const _fpDiBindingPackages = <String>{'dangular_fp_di'};
 
 final _importOrExportPattern = RegExp(
   r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
@@ -120,8 +117,7 @@ void main() {
         if (pkg != 'dangular_state_machine') 'temporal_prop',
         'temporal_prop_flutter',
         'dangular_fp_di',
-        'dangular_fp_di_flutter',
-        'dangular_temporal_flutter',
+        'dangular',
       ]) {
         if (runtimeDeps.contains(forbidden)) {
           errors.add(
@@ -136,27 +132,11 @@ void main() {
       for (final forbidden in const [
         'temporal_prop',
         'temporal_prop_flutter',
-        'dangular_temporal_flutter',
+        'dangular',
       ]) {
         if (runtimeDeps.contains(forbidden)) {
           errors.add(
             'packages/$pkg/pubspec.yaml: fp_di binding MUST NOT depend on '
-            '$forbidden',
-          );
-        }
-      }
-    }
-
-    if (_temporalBindingPackages.contains(pkg)) {
-      for (final forbidden in const [
-        'fp_di',
-        'fp_di_flutter',
-        'dangular_fp_di',
-        'dangular_fp_di_flutter',
-      ]) {
-        if (runtimeDeps.contains(forbidden)) {
-          errors.add(
-            'packages/$pkg/pubspec.yaml: temporal binding MUST NOT depend on '
             '$forbidden',
           );
         }
@@ -237,8 +217,7 @@ void main() {
                 'temporal_prop',
               'temporal_prop_flutter',
               'dangular_fp_di',
-              'dangular_fp_di_flutter',
-              'dangular_temporal_flutter',
+              'dangular',
             ]) {
               if (uri.startsWith('package:$forbidden/')) {
                 errors.add('$rel: core suite package MUST NOT import $uri');
@@ -260,6 +239,7 @@ void main() {
   }
 
   _checkStateMachineBarrelIsolation(root, errors);
+  _checkDangularBarrelIsolation(root, errors);
   final contracts = _checkContractDag(root, errors);
 
   if (errors.isNotEmpty) {
@@ -302,11 +282,45 @@ void _checkStateMachineBarrelIsolation(Directory root, List<String> errors) {
   }
 }
 
+void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
+  const runtimeBarrels = <String>[
+    'packages/dangular/lib/dangular.dart',
+    'packages/dangular/lib/contract.dart',
+  ];
+  for (final rel in runtimeBarrels) {
+    final file = File('${root.path}/$rel');
+    if (!file.existsSync()) continue;
+    final text = file.readAsStringSync();
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri == 'testing.dart' ||
+          uri.endsWith('/testing.dart') ||
+          uri.contains('verification') ||
+          uri == 'package:temporal_prop/temporal_prop.dart' ||
+          uri == 'package:temporal_prop/model_checker.dart' ||
+          uri == 'package:temporal_prop/pbt.dart' ||
+          uri == 'package:temporal_prop/bridge.dart') {
+        errors.add(
+          '$rel: runtime barrel MUST NOT export verification/testing URI $uri',
+        );
+      }
+    }
+    if (text.contains('isTemporalViolation') ||
+        text.contains('containsTemporalViolation') ||
+        text.contains('widgetPropertyTest')) {
+      errors.add(
+        '$rel: runtime barrel MUST NOT export temporal_prop_flutter test '
+        'matchers or runners',
+      );
+    }
+  }
+}
+
 int _checkContractDag(Directory root, List<String> errors) {
   final rootPrefix = '${root.path}/';
   final graph = <String, Set<String>>{};
   for (final pkg in _workspacePackages) {
-    if (!pkg.startsWith('dangular_')) continue;
+    if (pkg != 'dangular' && !pkg.startsWith('dangular_')) continue;
     final libDir = Directory('${root.path}/packages/$pkg/lib');
     if (!libDir.existsSync()) continue;
     for (final entity in libDir.listSync(recursive: true)) {
@@ -333,7 +347,7 @@ int _checkContractDag(Directory root, List<String> errors) {
           final parts = uri.substring('package:'.length).split('/');
           final targetPkg = parts.first;
           final targetPath = parts.skip(1).join('/');
-          if (targetPkg.startsWith('dangular_') &&
+          if ((targetPkg == 'dangular' || targetPkg.startsWith('dangular_')) &&
               (targetPath == 'contract.dart' ||
                   targetPath == 'view_model_contract.dart')) {
             deps.add('packages/$targetPkg/lib/$targetPath');

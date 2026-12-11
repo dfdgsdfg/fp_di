@@ -503,7 +503,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 - **Layer:** formal (`temporal_prop`)
 - **Target:** `FpDiSession` model suite
-- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart`](../../../packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart)
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular/lib/src/session/fp_di_session_router_controller.dart`](../../../packages/dangular/lib/src/session/fp_di_session_router_controller.dart)
 - **Fixtures:** `FpDiSessionConforming`, `FpDiSessionProgress`, `FpDiSessionNegDisposeBeforeSwitch`, `FpDiSessionNegNoDetach`
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all four `FpDiSession*` scenarios.
 - **Evidence:** present

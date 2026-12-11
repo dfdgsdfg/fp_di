@@ -1,9 +1,8 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model.dart';
-import 'package:dangular_temporal_flutter/dangular_temporal_flutter.dart';
+import 'package:dangular/dangular.dart';
+import 'package:dangular/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:temporal_prop/temporal_prop.dart';
 
 final class _PlainVm extends CommandViewModel<int, String, String> {
   _PlainVm() : super(initialState: 0);

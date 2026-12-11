@@ -206,36 +206,26 @@ nodes:
       - pubspec.yaml
       - packages/dangular_fp_di/pubspec.yaml
       - specs/dangular/fp_di_binding/spec.md
-  dangular_fp_di_flutter:
+  dangular:
     kind: component
     definition: >-
-      Flutter integration bridging fp_di_flutter ScopeProvider with dangular_view_model and
-      dangular_router.
+      Full-stack Flutter umbrella package combining dangular_state_machine, dangular_view_model,
+      dangular_router, dangular_overlay, dangular_fp_di, fp_di, fp_di_flutter, fp_signal,
+      fp_listenable, fp_path, temporal_prop, and temporal_prop_flutter bindings.
     domain: architecture
     bindings:
       - type: package
-        path: packages/dangular_fp_di_flutter
+        path: packages/dangular
+      - type: spec
+        path: specs/dangular/architecture/spec.md
       - type: spec
         path: specs/dangular/fp_di_binding/spec.md
-    evidence:
-      - pubspec.yaml
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-      - specs/dangular/fp_di_binding/spec.md
-  dangular_temporal_flutter:
-    kind: component
-    definition: >-
-      Flutter widget and router lifecycle bindings bridging temporal_prop_flutter with
-      dangular_state_machine, dangular_view_model, and dangular_router.
-    domain: architecture
-    bindings:
-      - type: package
-        path: packages/dangular_temporal_flutter
       - type: spec
         path: specs/dangular/temporal_binding/spec.md
     evidence:
       - pubspec.yaml
-      - packages/dangular_temporal_flutter/pubspec.yaml
-      - specs/dangular/temporal_binding/spec.md
+      - packages/dangular/pubspec.yaml
+      - specs/dangular/architecture/spec.md
   dart_sdk:
     kind: platform
     definition: Dart SDK and VM that build and run the core package without Flutter.
@@ -415,81 +405,81 @@ relations:
     description: dangular_fp_di composes over the public fp_di API.
     evidence:
       - packages/dangular_fp_di/pubspec.yaml
-  - from: dangular_fp_di_flutter
+  - from: dangular
     type: depends_on
     to: dangular_fp_di
-    description: dangular_fp_di_flutter extends dangular_fp_di for Flutter widgets and sessions.
+    description: dangular re-exports pure-Dart fp_di lifecycle and cancellation bindings.
     evidence:
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_fp_di_flutter
-    type: depends_on
-    to: dangular_router
-    description: dangular_fp_di_flutter coordinates session teardown with dangular_router.
-    evidence:
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_fp_di_flutter
-    type: depends_on
-    to: dangular_view_model
-    description: dangular_fp_di_flutter publishes ViewModels through ViewModelScope in dangular_view_model.
-    evidence:
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_fp_di_flutter
-    type: depends_on
-    to: fp_di_core
-    description: dangular_fp_di_flutter reads Scope and Module from fp_di.
-    evidence:
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_fp_di_flutter
-    type: depends_on
-    to: fp_di_flutter
-    description: dangular_fp_di_flutter reads ScopeProvider from fp_di_flutter.
-    evidence:
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_fp_di_flutter
-    type: depends_on
-    to: flutter_sdk
-    description: dangular_fp_di_flutter requires the Flutter SDK.
-    evidence:
-      - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
+      - packages/dangular/pubspec.yaml
+  - from: dangular
     type: depends_on
     to: dangular_state_machine
-    description: dangular_temporal_flutter binds TemporalSpecifiable and ViewModel observers from dangular_state_machine.
+    description: dangular integrates TemporalSpecifiable and state machine verification.
     evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
-    type: depends_on
-    to: dangular_router
-    description: dangular_temporal_flutter observes dangular_router visibility.
-    evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
+      - packages/dangular/pubspec.yaml
+  - from: dangular
     type: depends_on
     to: dangular_view_model
-    description: dangular_temporal_flutter integrates with ViewModelScope in dangular_view_model.
+    description: dangular re-exports ViewModelScope and fp_listenable bindings.
     evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
+      - packages/dangular/pubspec.yaml
+  - from: dangular
+    type: depends_on
+    to: dangular_router
+    description: dangular integrates SessionRouterProxy and router visibility observers.
+    evidence:
+      - packages/dangular/pubspec.yaml
+  - from: dangular
+    type: depends_on
+    to: dangular_overlay
+    description: dangular re-exports declarative overlay orchestration.
+    evidence:
+      - packages/dangular/pubspec.yaml
+  - from: dangular
     type: depends_on
     to: fp_path
-    description: dangular_temporal_flutter reads CanonicalPath route targets.
+    description: dangular re-exports RouteablePath and matches route patterns.
     evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
+      - packages/dangular/pubspec.yaml
+  - from: dangular
+    type: depends_on
+    to: fp_signal
+    description: dangular re-exports reactive Signal primitives.
+    evidence:
+      - packages/dangular/pubspec.yaml
+  - from: dangular
+    type: depends_on
+    to: fp_listenable
+    description: dangular re-exports ValueListenable adapters.
+    evidence:
+      - packages/dangular/pubspec.yaml
+  - from: dangular
+    type: depends_on
+    to: fp_di_core
+    description: dangular re-exports Scope and Module from fp_di.
+    evidence:
+      - packages/dangular/pubspec.yaml
+  - from: dangular
+    type: depends_on
+    to: fp_di_flutter
+    description: dangular bridges ScopeProvider from fp_di_flutter.
+    evidence:
+      - packages/dangular/pubspec.yaml
+  - from: dangular
     type: depends_on
     to: temporal_prop
-    description: dangular_temporal_flutter imports temporal_prop specs and snapshots.
+    description: dangular exports temporal specs, monitors, and verification drivers.
     evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
+      - packages/dangular/pubspec.yaml
+  - from: dangular
     type: depends_on
     to: temporal_prop_flutter
-    description: dangular_temporal_flutter delegates to temporal_prop_flutter widget observers.
+    description: dangular delegates widget observers and test matchers to temporal_prop_flutter.
     evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
-  - from: dangular_temporal_flutter
+      - packages/dangular/pubspec.yaml
+  - from: dangular
     type: depends_on
     to: flutter_sdk
-    description: dangular_temporal_flutter requires the Flutter SDK.
+    description: dangular requires the Flutter SDK.
     evidence:
-      - packages/dangular_temporal_flutter/pubspec.yaml
+      - packages/dangular/pubspec.yaml

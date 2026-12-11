@@ -1,10 +1,6 @@
-import 'package:dangular_router/dangular_router.dart';
-import 'package:dangular_temporal_flutter/dangular_temporal_flutter.dart';
+import 'package:dangular/dangular.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fp_path/fp_path.dart';
-import 'package:temporal_prop/temporal_prop.dart';
-import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
 class TestRoute extends AppRoute {
   const TestRoute(this.key);

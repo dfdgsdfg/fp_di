@@ -87,11 +87,8 @@ jobs:
       - name: dangular_fp_di tests
         run: dart run agents/scripts/test_core.dart packages/dangular_fp_di/test
 
-      - name: dangular_fp_di_flutter tests
-        run: flutter test packages/dangular_fp_di_flutter/test
-
-      - name: dangular_temporal_flutter tests
-        run: flutter test packages/dangular_temporal_flutter/test
+      - name: dangular tests
+        run: flutter test packages/dangular/test
 
       - name: dangular benchmark smoke tests
         run: dart run agents/scripts/test_core.dart benchmark/test

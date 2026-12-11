@@ -31,7 +31,7 @@ flowchart LR
   end
   vmFlutter["dangular_view_model (Flutter)"]
   rtrFlutter["dangular_router (Flutter)"]
-  bindFlutter["dangular_temporal_flutter (Flutter)"]
+  bindFlutter["dangular (Flutter Umbrella)"]
   testHarness["Dart VM Tests and CI Exploration"]
 
   smRuntime --> fpsig
@@ -50,7 +50,7 @@ flowchart LR
 This spec reflects the implemented architecture:
 - `packages/dangular_state_machine/pubspec.yaml` declares runtime dependencies solely on `fp_signal` and `temporal_prop` (zero Flutter, `fp_di`, or `provider` dependencies).
 - Pure-Dart `dangular_temporal` retired once `CommandStateMachine`, `CommandViewModel`, and `ExternalChannelMixin` internalized its observer and external-channel bridges.
-- `dangular_temporal_flutter` depends on `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `fp_path`, `temporal_prop`, `temporal_prop_flutter`, and `flutter`.
+- `dangular` depends on `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `dangular_overlay`, `dangular_fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, and `flutter`.
 - `agents/scripts/check_boundaries.dart`, [state machine core spec](../core/spec.md), [enterprise stack architecture](../../dangular/architecture/spec.md), and [temporal_prop binding spec](../../dangular/temporal_binding/spec.md) enforce this contract.
 
 ## Constraints & Solution Strategy
@@ -122,7 +122,7 @@ This spec reflects the implemented architecture:
   - `Future<PropertyCheckResult> checkProperties()` — synthesizes `TemporalGenerator<VM>` from probes and `StateMachinePbtConfig`, attaches the machine's `TemporalSpec` oracle, and runs `runTemporalGenerator`.
   - `Future<VerificationReport<M>> verifyAll()` — executes the four-stage verification pipeline (`checkModel` -> `replayCounterexample` on failure -> `checkRefinement` -> `checkProperties`) and returns an aggregated report carrying `ModelCheckResult`, optional `CounterexampleReplayResult`, optional `RefinementCheckResult`, `PropertyCheckResult`, `PbtActionStats`, and vacuity summaries.
 
-### 3. Flutter Bridge Unification (`packages/dangular_temporal_flutter/`)
+### 3. Flutter Bridge Unification (`packages/dangular/`)
 
 - `TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>` makes `spec` optional (`TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec`).
 - On mount inside `assert(...)`:
@@ -274,7 +274,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalViewModelScope`, `TemporalViewModelScope.value`
-- **Files:** `packages/dangular_temporal_flutter/test/temporal_view_model_scope_test.dart`
+- **Files:** `packages/dangular/test/temporal_view_model_scope_test.dart`
 - **Fakes / Fixtures:** spec-bound `CommandViewModel`, `TemporalTestZone`, `testWidgets`
 - **Pass:** `TemporalViewModelScope` accepts omitted `spec:` for spec-bound VMs, shares one `TemporalMonitor` across widget render phases and VM channels, and `.value` unmount preserves VM-owned monitors.
 - **Evidence:** present.

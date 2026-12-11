@@ -52,3 +52,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Depend `dangular_state_machine` on pure-Dart `temporal_prop` (exposing `TemporalSpecifiable` on runtime barrels and `StateMachineVerifier` in `lib/verification.dart`), retire `packages/dangular_temporal/`, and re-wire `dangular_temporal_flutter` directly onto `dangular_state_machine`.
 - Consequences: `dangular_state_machine` carries first-class `TemporalSpec` binding and verification with zero release AOT overhead; `dangular_temporal` is eliminated, and `dangular_temporal_flutter` stays the optional Flutter adapter.
 - Supersedes: `dangular_temporal` in `Provide optional fp_di and fp_temporal binding packages above the core suite` (`2026-12-06`).
+
+## [2026-12-11] decision | Consolidate Flutter binding packages into the full-stack dangular umbrella package
+
+- Context: Maintaining separate `dangular_fp_di_flutter` and `dangular_temporal_flutter` packages forced Flutter apps adopting the full `dangular` + `fp_*` + `temporal_prop_flutter` stack to import and coordinate many individual packages.
+- Decision: Consolidate `dangular_fp_di_flutter` and `dangular_temporal_flutter` into `packages/dangular/`, re-exporting core runtime APIs through `lib/dangular.dart` (and `lib/contract.dart`) while isolating `StateMachineVerifier`, `ModelChecker`, `FakeViewModel`, `TemporalTestZone`, and Flutter temporal test matchers in `lib/testing.dart`. Keep pure-Dart `dangular_fp_di` independent for non-Flutter targets.
+- Consequences: Flutter apps get a single-import full-stack umbrella without losing pure-Dart core isolation or release AOT zero-cost guarantees.
+- Supersedes: `dangular_fp_di_flutter` and `dangular_temporal_flutter` in `Provide optional fp_di and fp_temporal binding packages above the core suite` (`2026-12-06`).
