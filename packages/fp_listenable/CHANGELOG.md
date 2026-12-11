@@ -1,3 +1,7 @@
+## Unreleased
+
+- Require `fp_signal: ^0.2.0`.
+
 ## 0.1.0
 
 - Initial release adapting pure-Dart `fp_signal` onto Flutter
