@@ -90,9 +90,6 @@ jobs:
       - name: dangular_fp_di_flutter tests
         run: flutter test packages/dangular_fp_di_flutter/test
 
-      - name: dangular_temporal tests
-        run: dart run agents/scripts/test_core.dart packages/dangular_temporal/test
-
       - name: dangular_temporal_flutter tests
         run: flutter test packages/dangular_temporal_flutter/test
 

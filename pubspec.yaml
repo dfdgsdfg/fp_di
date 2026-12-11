@@ -20,7 +20,6 @@ workspace:
   - packages/dangular_overlay
   - packages/dangular_fp_di
   - packages/dangular_fp_di_flutter
-  - packages/dangular_temporal
   - packages/dangular_temporal_flutter
   - examples/membership_episode_example
 
@@ -28,7 +27,6 @@ dev_dependencies:
   analyzer: ^12.1.0
   dangular_fp_di: ^0.1.0
   dangular_state_machine: ^0.1.0
-  dangular_temporal: ^0.1.0
   fp_di: ^0.4.0
   fp_path: ^0.1.0
   fp_signal: ^0.2.0

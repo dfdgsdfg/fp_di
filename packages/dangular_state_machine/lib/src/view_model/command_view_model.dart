@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:fp_signal/fp_signal.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 import '../machine/command_state_machine.dart';
 import '../machine/contract.dart';
 import '../state/contract.dart';
 import '../state/state_emitter.dart';
 import 'contract.dart';
+import 'temporal_transition_mapper.dart';
 
 final class _ViewChannels<N> implements ViewChannels<N> {
   const _ViewChannels(
@@ -31,7 +33,7 @@ final class _ViewChannels<N> implements ViewChannels<N> {
 abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     implements ViewModel<S, N, E> {
   /// Creates a [CommandViewModel] with optional state, cancellation, channels,
-  /// and selector overrides.
+  /// selector overrides, and [temporalSpec].
   CommandViewModel({
     super.initialState,
     super.parentCancelToken,
@@ -43,6 +45,9 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
         transitionSelectorOverrides =
         const [],
     Sink<N>? notificationSink,
+    TemporalSpec<S, N, E, dynamic, dynamic> Function()? temporalSpec,
+    super.temporalMonitorName,
+    super.onTemporalViolation,
   }) : _transition =
            transitionEmitter ??
            SeededStateEmitter<TransitionStatus>(
@@ -51,7 +56,7 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
            ),
        _ownsTransition = transitionEmitter == null,
        _notificationSink = notificationSink,
-       super(observers: observers) {
+       super(observers: observers, temporalSpec: temporalSpec) {
     if (transitionEmitter != null) {
       for (final entry in transitionSelectorOverrides) {
         transitionEmitter.overrideSelectorSeeded(
@@ -81,6 +86,12 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   @override
   bool get isBusy => transition.value.isBusy;
 
+  @override
+  TemporalSpec<S, N, E, dynamic, dynamic>? buildTemporalSpec() {
+    final spec = super.buildTemporalSpec();
+    return spec is TemporalSpec<S, N, E, dynamic, dynamic> ? spec : null;
+  }
+
   /// Registers a replacement [Signal] for transition [selector] before its
   /// first lookup.
   void overrideTransitionSelector<R>(
@@ -108,6 +119,13 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   void emitTransition(TransitionStatus status) {
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
     _transition.emit(status);
+    assert(() {
+      recordOwnedTemporalAction(
+        this,
+        (m) => m.onTransitionStatus(status.toTemporalTransitionStatus()),
+      );
+      return true;
+    }());
     for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
       _notifyView(() => observer.onTransition(this, status));
     }
@@ -118,6 +136,10 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
     _notifications.add(notification);
     _notificationSink?.add(notification);
+    assert(() {
+      recordOwnedTemporalAction(this, (m) => m.onNotification(notification));
+      return true;
+    }());
     if (notification != null) {
       for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
         _notifyView(
@@ -131,6 +153,15 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     try {
       callback();
     } catch (error, stack) {
+      var handled = false;
+      assert(() {
+        if (error is TemporalViolation) {
+          handled = true;
+          reportMachineTemporalViolation(this, error, stack);
+        }
+        return true;
+      }());
+      if (handled) return;
       onError(error, stack);
     }
   }

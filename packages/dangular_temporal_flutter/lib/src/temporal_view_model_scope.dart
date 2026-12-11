@@ -1,19 +1,21 @@
 import 'dart:async';
 
-import 'package:dangular_temporal/dangular_temporal.dart';
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
+import 'temporal_view_model_observer.dart';
+
 /// Binds a [ViewModel] and attaches temporal widget/VM monitoring in debug.
 class TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>
     extends StatefulWidget {
-  /// Creates and owns a [VM] via [create], monitoring it against [spec].
+  /// Creates and owns a [VM] via [create], sharing its own [TemporalSpec] or
+  /// monitoring it against [spec].
   const TemporalViewModelScope({
     super.key,
     required VM Function(BuildContext) create,
-    required this.spec,
+    this.spec,
     this.autoInit = true,
     this.paramKey,
     this.monitorName,
@@ -22,11 +24,12 @@ class TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>
   }) : _create = create,
        _value = null;
 
-  /// Provides a caller-owned [viewModel] and monitors it against [spec].
+  /// Provides a caller-owned [viewModel], sharing its own [TemporalSpec] or
+  /// monitoring it against [spec].
   const TemporalViewModelScope.value({
     super.key,
     required VM viewModel,
-    required this.spec,
+    this.spec,
     this.paramKey,
     this.monitorName,
     this.onViolation,
@@ -38,8 +41,9 @@ class TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>
   final VM Function(BuildContext)? _create;
   final VM? _value;
 
-  /// Factory returning the [TemporalSpec] for the attached monitor.
-  final TemporalSpec<S, N, E, ExtE, ExtN> Function() spec;
+  /// Optional factory returning the [TemporalSpec] when [VM] does not provide
+  /// its own via [TemporalSpecifiable].
+  final TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec;
 
   /// Whether an owned [VM] is initialized automatically on mount.
   final bool autoInit;
@@ -84,8 +88,25 @@ class _TemporalViewModelScopeState<
     _owned = widget._create != null;
     _vm = widget._value ?? widget._create!(context);
     assert(() {
+      if (!TemporalRegistry.enabled) return true;
+      final Object host = _vm;
+      if (host
+          is TemporalSpecifiable<dynamic, dynamic, dynamic, dynamic, dynamic>) {
+        host.attachTemporalMonitor();
+        if (host.hasOwnTemporalMonitor) {
+          _observer = null;
+          return true;
+        }
+      }
+      final fallbackSpec = widget.spec;
+      if (fallbackSpec == null) {
+        throw StateError(
+          'TemporalViewModelScope requires spec: when ${_vm.runtimeType} does '
+          'not bind its own TemporalSpec via TemporalSpecifiable.',
+        );
+      }
       _observer = TemporalViewModelObserver<S, N, E, ExtE, ExtN>(
-        spec: widget.spec,
+        spec: fallbackSpec,
         name: widget.monitorName,
         onViolation: widget.onViolation,
       )..attachTo(_vm);
@@ -125,7 +146,7 @@ class _TemporalViewModelScopeState<
   Widget build(BuildContext context) {
     Widget child = widget.child;
     assert(() {
-      child = TemporalWidgetScope<S, N, E, ExtE, ExtN>(
+      child = TemporalWidgetScope<dynamic, dynamic, dynamic, dynamic, dynamic>(
         host: _vm,
         paramKey: widget.paramKey,
         builder: (_) => widget.child,

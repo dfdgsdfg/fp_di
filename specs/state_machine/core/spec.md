@@ -26,27 +26,32 @@ records durable decisions in [the decision log](log.md).
 ## Context & Boundaries
 
 C4 component view within a **Dart isolate** (`packages/dangular_state_machine/`).
-The core depends only on the Dart SDK and pure-Dart `fp_signal`.
+The core depends only on the Dart SDK, `fp_signal`, and `temporal_prop`.
 
 ```mermaid
 flowchart LR
   fpsig[fp_signal - Pure Dart]
+  fptmp[temporal_prop - Pure Dart]
   subgraph core[dangular_state_machine - Pure Dart]
-    contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObserverManageable, StateMachine, CommandObserver]
+    contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObserverManageable, TemporalSpecifiable, StateMachine, CommandObserver]
     cell[StateEmitter / SeededStateEmitter - Signal + Derived Cache + Lazy Replay Stream]
     cancel[CancelToken & CancelTokenController]
     runner[CommandRunner & Pure-Dart EventPolicy Transformers]
     base[CommandStateMachine - Template Method Lifecycle & Disposers]
     mixins[Capability Mixins: ShadowState, ExternalChannel, PeriodicEvent]
     vmSub[lib/view_model.dart - Pure-Dart ViewModel, TransitionStatus, FakeViewModel]
+    verifySub[lib/verification.dart - StateMachineVerifier, Probes, ModelChecker & PBT]
     contracts --> base
     cell --> base
     cancel --> runner
     runner --> base
     mixins --> base
     base --> vmSub
+    vmSub --> verifySub
   end
   cell --> fpsig
+  base -->|assert-only oracle| fptmp
+  verifySub --> fptmp
   caller[Router, Overlay, or Flutter Adapter] -->|imports umbrella or sub-library| core
 ```
 
@@ -198,7 +203,7 @@ flowchart LR
 
 ### 5. Template Method `CommandStateMachine<S, E>` (`lib/src/machine/`)
 
-- `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObserverManageable`) with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses.
+- `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObserverManageable`) plus `TemporalSpecifiable<S, dynamic, E, dynamic, dynamic>` with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses.
 - Constructor is pure (assigns `initialState`, optional `parentCancelToken`,
   optional `MutableStateSource<S>? stateEmitter`, optional
   `List<StateSelectorOverride<S?, Object?>> selectorOverrides = const []`,
@@ -263,7 +268,7 @@ flowchart LR
   via `context.capability<ShadowStateAccess<U>>()`.
 - `mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E> implements ExternalEventSink<EE>, ExternalNotificationSource<EN>, ExternalNotificationEmitter<EN>`:
   provides `Stream<EN> get externalNotifications`,
-  `void onExternalEvent(EE event)`, and `context.capability<ExternalNotificationEmitter<EN>>()`,
+  concrete `void onExternalEvent(EE event)` delegating to `@protected void handleExternalEvent(EE event)` with `assert`-only temporal recording, and `context.capability<ExternalNotificationEmitter<EN>>()`,
   auto-closing via `registerDisposer`.
 - `mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E> implements PeriodicEventControllable`: drives
   `startPeriodicEvent()` / `stopPeriodicEvent()` using `Timer.periodic` and a
@@ -357,11 +362,11 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** `.stream` allocates lazily and replays latest state once asynchronously on subscribe when `hasValue == true`; `SignalBatch.run` commits all emitters in Phase 1a before derived signals flush once in Phase 2; `selectBy(selector)` caches identically per emitter, honors pre-read overrides, asserts in debug mode on late overrides, allocates zero map overhead when unused, and clears on `close()`.
 - **Evidence:** present.
 
-#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_signal`-only dependency boundary
+#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_signal` + `temporal_prop` dependency boundary
 
 - **Layer:** static-analysis
 - **Target:** `packages/dangular_state_machine/`
 - **Files:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/pubspec.yaml`
 - **Fakes / Fixtures:** none
-- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0 with only `fp_signal` in runtime dependencies.
+- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0 with only `fp_signal` and `temporal_prop` in runtime dependencies.
 - **Evidence:** present.

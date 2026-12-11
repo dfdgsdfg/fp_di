@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "temporal_prop Binding — Spec"
-description: "Design of dangular_temporal (assert-only StateMachine/ViewModel observer adapters) and dangular_temporal_flutter (TemporalViewModelScope and TemporalRouterVisibilityObserver)."
+description: "Design of dangular_temporal_flutter (TemporalViewModelScope, fallback TemporalViewModelObserver, and TemporalRouterVisibilityObserver) after pure-Dart dangular_temporal retired into dangular_state_machine."
 tags: [temporal, binding, verification, monitoring, flutter]
 ---
 
@@ -11,23 +11,24 @@ tags: [temporal, binding, verification, monitoring, flutter]
 
 ## Overview
 
-`dangular_temporal` and `dangular_temporal_flutter` bind the sibling
-`temporal_prop` / `temporal_prop_flutter` packages to `dangular`'s observer,
-widget scope, and router contracts while keeping the five core `dangular`
-packages free of temporal dependencies. All monitor attachment, recording, and
-widget/router visibility instrumentation execute strictly inside Dart
-`assert(...)` blocks so release AOT builds strip them completely.
+`dangular_temporal_flutter` binds `temporal_prop` / `temporal_prop_flutter` to
+`dangular`'s widget scope and router contracts. Pure-Dart `dangular_temporal`
+retired into `dangular_state_machine` ([State Machine Temporal Verification](../../state_machine/temporal/spec.md)),
+leaving `dangular_temporal_flutter` to unify `TemporalViewModelScope` (sharing
+the monitor of spec-bound `TemporalSpecifiable` ViewModels with optional `spec:`
+or falling back to `TemporalViewModelObserver`), `TemporalWidgetScope`, and
+`TemporalRouterVisibilityObserver` strictly inside Dart `assert(...)` blocks.
 
 This design fulfills [the temporal_prop binding requirements](requirements.md)
 and records durable choices in [the decision log](log.md).
 
 ## Context & Boundaries
 
-C4 component view within a **Dart or Flutter application isolate**.
+C4 component view within a **Flutter application isolate**.
 
 ```mermaid
 flowchart LR
-  subgraph core[Core dangular Suite - Zero temporal_prop deps]
+  subgraph core[dangular Suite]
     sm[dangular_state_machine + view_model.dart]
     vm[dangular_view_model - Flutter]
     rtr[dangular_router]
@@ -36,13 +37,11 @@ flowchart LR
     dt[temporal_prop - Pure Dart]
     dtf[temporal_prop_flutter - Flutter]
   end
-  subgraph bind[dangular Temporal Bindings]
-    bdt[dangular_temporal - Pure Dart]
+  subgraph bind[dangular Flutter Temporal Binding]
     bdtf[dangular_temporal_flutter - Flutter]
   end
-  bdt --> dt
-  bdt --> sm
-  bdtf --> bdt
+  sm --> dt
+  bdtf --> sm
   bdtf --> dt
   bdtf --> dtf
   bdtf --> vm
@@ -51,64 +50,33 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Pure-Dart `dangular_temporal` (`packages/dangular_temporal/lib/src/`)
+### 1. Fallback ViewModel Observer (`packages/dangular_temporal_flutter/lib/src/temporal_view_model_observer.dart`)
 
-- Transition mapping (`lib/src/transition_mapper.dart`):
-  - `extension TemporalTransitionStatusMapper on TransitionStatus`:
-    maps `init -> TemporalTransitionStatus.init`,
-    `busy -> TemporalTransitionStatus.busy`,
-    `idle -> TemporalTransitionStatus.idle`,
-    `failure -> TemporalTransitionStatus.failure`.
-- StateMachine observer adapter (`lib/src/temporal_state_machine_observer.dart`):
-  - `class TemporalStateMachineObserver<S, E, ExtE, ExtN> implements StateMachineObserver`:
-    - Constructor takes `TemporalSpec<S, dynamic, E, ExtE, ExtN> Function() spec`,
-      optional `String? name`, optional `void Function(TemporalViolation violation)? onViolation`,
-      and `bool surfaceUncaughtViolations = true`.
-    - `attachTo(StateMachine<S, E> machine)`: inside `assert(...)`, calls
-      `TemporalRegistry.attachSpec` (if not yet attached to `machine`) with
-      `initialState: machine.state.hasValue ? machine.state.value : null`, and
-      registers `this` via `machine.registerObserver(this)`.
-    - `onCreate(sm)`: inside `assert(...)`, ensures `TemporalRegistry.attachSpec`
-      is attached to `sm` (when observer was passed via constructor `observers:`).
-    - `onEvent(sm, event)`: inside `assert(...)`, forwards `event as E` to
-      `monitor.onEvent(event)` (when `event is E`).
-    - `onChange(sm, previous, next)`: inside `assert(...)`, forwards `next as S`
-      to `monitor.onStateChange(next)` (when `next is S`).
-    - `onError(sm, error, stackTrace)`: inside `assert(...)`:
-      - If `error is TemporalViolation`: NEVER calls `monitor.onFailure`. Calls
-        `onViolation?.call(error)`; if `onViolation == null && surfaceUncaughtViolations && TemporalTestZone.current == null`,
-        reports via `Zone.current.handleUncaughtError(error, stackTrace)`.
-      - Otherwise calls `monitor.onFailure(error)`.
-    - `onDispose(sm)`: inside `assert(...)`, calls `monitor.onDispose()` inside
-      a `try/finally` that always calls `TemporalRegistry.detach(sm)`.
-- ViewModel observer adapter (`lib/src/temporal_view_model_observer.dart`):
-  - `class TemporalViewModelObserver<S, N, E, ExtE, ExtN> extends TemporalStateMachineObserver<S, E, ExtE, ExtN> implements ViewModelObserver`:
-    - Specializes `spec` to `TemporalSpec<S, N, E, ExtE, ExtN> Function()`.
-    - `onTransition(vm, status)`: inside `assert(...)`, calls
-      `monitor.onTransitionStatus(status.toTemporalTransitionStatus())`.
-    - `onNotification(vm, notification)`: inside `assert(...)`, forwards
-      `notification as N` (when `notification is N`) to
-      `monitor.onNotification(notification)`.
-- External channel & registry helpers (`lib/src/temporal_helpers.dart`):
-  - `recordTemporalExternalEvent<S, N, E, ExtE, ExtN>(Object host, ExtE event, {String? label})`
-  - `recordTemporalExternalNotification<S, N, E, ExtE, ExtN>(Object host, ExtN notification, {String? label})`
-  - `temporalMonitorOf<S, N, E, ExtE, ExtN>(Object host)`
-  - All execute strictly inside `assert(...)` with `@pragma('vm:prefer-inline')`.
+- `class TemporalViewModelObserver<S, N, E, ExtE, ExtN> implements ViewModelObserver`:
+  - Provides an external `assert`-only `ViewModelObserver` fallback for
+    ViewModels that do not declare a self-owned spec via `TemporalSpecifiable`.
+  - Uses `TemporalTransitionStatusMapper` from `package:dangular_state_machine/view_model.dart`
+    to map `TransitionStatus` 1:1 to `TemporalTransitionStatus`.
+  - Isolates `TemporalViolation` in `onError`, `onTransition`, and `onNotification`
+    so violations never recurse into `monitor.onFailure` and surface cleanly via
+    `TemporalTestZone`, `onViolation`, or `Zone.current.handleUncaughtError`.
+  - Detaches via `TemporalRegistry.detach(sm)` on `onDispose` or `detachFrom`.
 
 ### 2. Flutter Adapter `dangular_temporal_flutter` (`packages/dangular_temporal_flutter/lib/src/`)
 
 - `TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>` (`lib/src/temporal_view_model_scope.dart`):
-  - Owned constructor `TemporalViewModelScope({required VM Function(BuildContext) create, required TemporalSpec<S, N, E, ExtE, ExtN> Function() spec, bool autoInit = true, Object? paramKey, String? monitorName, void Function(TemporalViolation)? onViolation, required Widget child})`:
-    - Wraps `ViewModelScope<VM>(create: ..., autoInit: autoInit, ...)` so that
-      inside `assert(...)` the created VM receives `TemporalViewModelObserver`
-      before `init()`, and wraps `child` in `TemporalWidgetScope<S, N, E, ExtE, ExtN>(host: vm, paramKey: paramKey, builder: (_) => child)`.
-  - Non-owning constructor `TemporalViewModelScope.value({required VM viewModel, required TemporalSpec<S, N, E, ExtE, ExtN> Function() spec, Object? paramKey, String? monitorName, void Function(TemporalViolation)? onViolation, required Widget child})`:
+  - Owned constructor `TemporalViewModelScope({required VM Function(BuildContext) create, TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec, bool autoInit = true, Object? paramKey, String? monitorName, void Function(TemporalViolation)? onViolation, required Widget child})`:
+    - Wraps `ViewModelScope<VM>(create: ..., autoInit: autoInit, ...)`.
+    - Inside `assert(...)`, if `vm` implements `TemporalSpecifiable` with a
+      non-null spec (`attachTemporalMonitor()` sets `hasOwnTemporalMonitor == true`),
+      shares the VM-owned monitor; otherwise requires `spec != null` and attaches
+      `TemporalViewModelObserver` before `init()`.
+    - Wraps `child` in `TemporalWidgetScope<dynamic, dynamic, dynamic, dynamic, dynamic>(host: vm, paramKey: paramKey, builder: (_) => child)`.
+  - Non-owning constructor `TemporalViewModelScope.value({required VM viewModel, TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec, Object? paramKey, String? monitorName, void Function(TemporalViolation)? onViolation, required Widget child})`:
     - Wraps `ViewModelScope<VM>.value(viewModel: viewModel, ...)`.
-    - Inside `assert(...)`, attaches `TemporalViewModelObserver` to `viewModel` on
-      mount, detaches/reattaches cleanly if `viewModel` changes in
-      `didUpdateWidget`, wraps `child` in `TemporalWidgetScope`, and unregisters
-      the observer + detaches the monitor on unmount without calling
-      `viewModel.dispose()`.
+    - Inside `assert(...)`, attaches the VM's own monitor or fallback observer on
+      mount, wraps `child` in `TemporalWidgetScope`, and on unmount detaches only
+      when `!vm.hasOwnTemporalMonitor` without disposing `viewModel`.
 - `TemporalRouterVisibilityObserver` (`lib/src/temporal_router_visibility_observer.dart`):
   - Constructor takes `AppRouter router`, `TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic> widgetObserver`,
     and `bool Function(AppRoute route) matchesRoute` (plus convenience factory
@@ -159,21 +127,21 @@ sequenceDiagram
 
 All criteria bind directly to [requirements.md](requirements.md#verification).
 
-#### <a id="v-t-bd-tmp-001"></a>V-T-BD-TMP-001 — `[test]` Observer adapters for `StateMachine` and `ViewModel`
+#### <a id="v-t-bd-tmp-001"></a>V-T-BD-TMP-001 — `[test]` Fallback `TemporalViewModelObserver` channel recording
 
-- **Layer:** unit (Dart VM)
-- **Target:** `TemporalStateMachineObserver`, `TemporalViewModelObserver`, `TransitionStatus` mapper, external channel helpers
-- **Files:** `packages/dangular_temporal/test/temporal_observer_test.dart`
-- **Fakes / Fixtures:** `CommandStateMachine`, `CommandViewModel`, `TemporalSpec`, `TemporalTestZone`
-- **Pass:** all channels (create, event, state, transition, notification, external event/notification, dispose) record accurately; `TransitionStatus` maps 1:1; liveness obligations check on quiescence and dispose; monitor detaches on dispose.
+- **Layer:** widget (`flutter test`)
+- **Target:** `TemporalViewModelObserver`, `TemporalTransitionStatusMapper`
+- **Files:** `packages/dangular_temporal_flutter/test/temporal_view_model_observer_test.dart`
+- **Fakes / Fixtures:** non-spec-bound `CommandViewModel`, `TemporalSpec`, `TemporalTestZone`
+- **Pass:** all VM channels (create, event, state, transition, notification, dispose) record accurately; `TransitionStatus` maps 1:1; liveness obligations check on quiescence and dispose; monitor detaches on dispose.
 - **Evidence:** present.
 
-#### <a id="v-t-bd-tmp-002"></a>V-T-BD-TMP-002 — `[test]` `TemporalViolation` isolation and error routing
+#### <a id="v-t-bd-tmp-002"></a>V-T-BD-TMP-002 — `[test]` `TemporalViolation` isolation and error routing in `TemporalViewModelObserver`
 
-- **Layer:** unit (Dart VM)
-- **Target:** `TemporalStateMachineObserver.onError`, `TemporalViewModelObserver.onError`
-- **Files:** `packages/dangular_temporal/test/violation_isolation_test.dart`
-- **Fakes / Fixtures:** violating `TemporalSpec`, `CommandViewModel` emitting both domain errors and invariant violations
+- **Layer:** widget (`flutter test`)
+- **Target:** `TemporalViewModelObserver.onError`, `onTransition`, `onNotification`
+- **Files:** `packages/dangular_temporal_flutter/test/temporal_view_model_observer_test.dart`
+- **Fakes / Fixtures:** violating `TemporalSpec`, non-spec-bound `CommandViewModel` emitting both domain errors and invariant violations
 - **Pass:** domain errors record via `onFailure`; `TemporalViolation` never recurses into `onFailure`; violations capture in `TemporalTestZone.capture` and surface via `onViolation` or uncaught zone error outside a capturing zone.
 - **Evidence:** present.
 
@@ -198,7 +166,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-l-bd-tmp-001"></a>V-L-BD-TMP-001 — `[lint]` `temporal_prop` binding boundary and static analysis
 
 - **Layer:** static-analysis
-- **Target:** `packages/dangular_temporal/`, `packages/dangular_temporal_flutter/`
+- **Target:** `packages/dangular_temporal_flutter/`
 - **Files:** `agents/scripts/check_boundaries.dart`
 - **Fakes / Fixtures:** none
 - **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` exit 0 with zero issues.

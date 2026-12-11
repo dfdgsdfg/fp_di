@@ -4,13 +4,15 @@
 //
 // Checks:
 // 1. Pure Dart packages (`fp_path`, `dangular_state_machine`,
-//    `dangular_fp_di`, `dangular_temporal`) have no Flutter, `dart:ui`, or
+//    `dangular_fp_di`) have no Flutter, `dart:ui`, or
 //    `provider` dependencies or imports.
 // 2. Zero-dependency base packages (`fp_path`) declare no runtime
 //    `dependencies:` in pubspec.yaml; `dangular_state_machine` depends only on
-//    `fp_signal`.
+//    `fp_signal` and `temporal_prop`, and its runtime barrels do not export
+//    `verification.dart` exploration drivers.
 // 3. Core five suite packages MUST NOT depend on or import `fp_di`,
-//    `fp_di_flutter`, `temporal_prop`, or `temporal_prop_flutter`.
+//    `fp_di_flutter`, `temporal_prop_flutter`, or (except
+//    `dangular_state_machine`) `temporal_prop`.
 // 4. Binding packages MUST stay mutually isolated (`fp_di` bindings MUST NOT
 //    depend on `temporal_prop`, and vice versa) and `provider`-free.
 // 5. No package imports another workspace or sibling package's `src/`
@@ -32,7 +34,6 @@ const _workspacePackages = <String>[
   'dangular_overlay',
   'dangular_fp_di',
   'dangular_fp_di_flutter',
-  'dangular_temporal',
   'dangular_temporal_flutter',
 ];
 
@@ -57,7 +58,6 @@ const _pureDartPackages = <String>{
   'fp_path',
   'dangular_state_machine',
   'dangular_fp_di',
-  'dangular_temporal',
 };
 
 const _zeroDepPackages = <String>{'fp_path'};
@@ -67,10 +67,7 @@ const _fpDiBindingPackages = <String>{
   'dangular_fp_di_flutter',
 };
 
-const _temporalBindingPackages = <String>{
-  'dangular_temporal',
-  'dangular_temporal_flutter',
-};
+const _temporalBindingPackages = <String>{'dangular_temporal_flutter'};
 
 final _importOrExportPattern = RegExp(
   r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
@@ -117,14 +114,13 @@ void main() {
     }
 
     if (_coreSuitePackages.contains(pkg)) {
-      for (final forbidden in const [
+      for (final forbidden in [
         'fp_di',
         'fp_di_flutter',
-        'temporal_prop',
+        if (pkg != 'dangular_state_machine') 'temporal_prop',
         'temporal_prop_flutter',
         'dangular_fp_di',
         'dangular_fp_di_flutter',
-        'dangular_temporal',
         'dangular_temporal_flutter',
       ]) {
         if (runtimeDeps.contains(forbidden)) {
@@ -140,7 +136,6 @@ void main() {
       for (final forbidden in const [
         'temporal_prop',
         'temporal_prop_flutter',
-        'dangular_temporal',
         'dangular_temporal_flutter',
       ]) {
         if (runtimeDeps.contains(forbidden)) {
@@ -169,11 +164,13 @@ void main() {
     }
 
     if (pkg == 'dangular_state_machine') {
-      final unexpected = runtimeDeps.difference({'fp_signal'});
-      if (unexpected.isNotEmpty || !runtimeDeps.contains('fp_signal')) {
+      const allowed = {'fp_signal', 'temporal_prop'};
+      final unexpected = runtimeDeps.difference(allowed);
+      final missing = allowed.difference(runtimeDeps);
+      if (unexpected.isNotEmpty || missing.isNotEmpty) {
         errors.add(
-          'packages/$pkg/pubspec.yaml: expected exact runtime dependency '
-          'fp_signal, found ${runtimeDeps.join(', ')}',
+          'packages/$pkg/pubspec.yaml: expected exact runtime dependencies '
+          'fp_signal, temporal_prop, found ${runtimeDeps.join(', ')}',
         );
       }
     }
@@ -236,11 +233,11 @@ void main() {
             for (final forbidden in [
               'fp_di',
               'fp_di_flutter',
-              if (sub != 'test') 'temporal_prop',
+              if (sub != 'test' && pkg != 'dangular_state_machine')
+                'temporal_prop',
               'temporal_prop_flutter',
               'dangular_fp_di',
               'dangular_fp_di_flutter',
-              'dangular_temporal',
               'dangular_temporal_flutter',
             ]) {
               if (uri.startsWith('package:$forbidden/')) {
@@ -262,6 +259,7 @@ void main() {
     }
   }
 
+  _checkStateMachineBarrelIsolation(root, errors);
   final contracts = _checkContractDag(root, errors);
 
   if (errors.isNotEmpty) {
@@ -276,6 +274,32 @@ void main() {
     'OK boundaries verified for ${_workspacePackages.length} packages '
     '($contracts contract files, acyclic DAG)',
   );
+}
+
+void _checkStateMachineBarrelIsolation(Directory root, List<String> errors) {
+  const runtimeBarrels = <String>[
+    'packages/dangular_state_machine/lib/dangular_state_machine.dart',
+    'packages/dangular_state_machine/lib/contract.dart',
+    'packages/dangular_state_machine/lib/view_model.dart',
+    'packages/dangular_state_machine/lib/view_model_contract.dart',
+  ];
+  for (final rel in runtimeBarrels) {
+    final file = File('${root.path}/$rel');
+    if (!file.existsSync()) continue;
+    final text = file.readAsStringSync();
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.contains('verification') ||
+          uri == 'package:temporal_prop/temporal_prop.dart' ||
+          uri == 'package:temporal_prop/model_checker.dart' ||
+          uri == 'package:temporal_prop/pbt.dart' ||
+          uri == 'package:temporal_prop/bridge.dart') {
+        errors.add(
+          '$rel: runtime barrel MUST NOT export verification URI $uri',
+        );
+      }
+    }
+  }
 }
 
 int _checkContractDag(Directory root, List<String> errors) {

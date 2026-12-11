@@ -10,6 +10,7 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
         ExternalNotificationSource<EN>,
         ExternalNotificationEmitter<EN> {
   StreamController<EN>? _externalController;
+  void Function(EN notification)? _directExternalNotificationHook;
   late final _ExternalEmitterAdapter<EN> _emitterAdapter =
       _ExternalEmitterAdapter<EN>(this);
 
@@ -27,7 +28,18 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
   }
 
   @override
-  void onExternalEvent(EE event);
+  void onExternalEvent(EE event) {
+    if (isDisposing || isDisposed || cancelToken.isCancelled) return;
+    assert(() {
+      recordAnyTemporalAction(this, (m) => m.onExternalEvent(event));
+      return true;
+    }());
+    handleExternalEvent(event);
+  }
+
+  /// Subclasses implement inbound external event handling without manually
+  /// recording temporal telemetry.
+  void handleExternalEvent(EE event);
 
   @override
   void emitExternalNotification(EN notification) {
@@ -35,6 +47,14 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     // Create the channel even when the first notification has no listeners.
     externalNotifications;
     _externalController!.add(notification);
+    _directExternalNotificationHook?.call(notification);
+    assert(() {
+      recordAnyTemporalAction(
+        this,
+        (m) => m.onExternalNotification(notification),
+      );
+      return true;
+    }());
   }
 
   @override
@@ -57,4 +77,20 @@ final class _ExternalEmitterAdapter<EN>
   @override
   void emitExternalNotification(EN notification) =>
       _host.emitExternalNotification(notification);
+}
+
+/// Package-internal tap observing synchronous external notifications emitted by
+/// [host] during finite model discovery.
+void Function() attachExternalNotificationTap<EN>(
+  ExternalChannelMixin<dynamic, EN, dynamic, dynamic> host,
+  void Function(EN notification) onNotification,
+) {
+  final previous = host._directExternalNotificationHook;
+  host._directExternalNotificationHook = (notification) {
+    previous?.call(notification);
+    onNotification(notification);
+  };
+  return () {
+    host._directExternalNotificationHook = previous;
+  };
 }

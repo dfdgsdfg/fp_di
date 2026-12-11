@@ -11,7 +11,7 @@ environment:
 
 dependencies:
   dangular_router: ^0.1.0
-  dangular_temporal: ^0.1.0
+  dangular_state_machine: ^0.1.0
   dangular_view_model: ^0.1.0
   temporal_prop: ^0.1.0
   temporal_prop_flutter: ^0.1.0

@@ -83,7 +83,7 @@ class _Machine extends CommandStateMachine<int, Object>
   @override
   List<Command<int, dynamic>> get delegatedCommands => [_Delegate(aspects)];
   @override
-  void onExternalEvent(String event) {
+  void handleExternalEvent(String event) {
     if (isDisposing || isDisposed) return;
     add(event);
   }
@@ -558,7 +558,7 @@ final class _ExtendedMachine extends CommandStateMachine<_ConcreteState, Object>
   ];
 
   @override
-  void onExternalEvent(String event) {}
+  void handleExternalEvent(String event) {}
 
   @override
   Object periodicEvent() => _BaseOpEvent(1);

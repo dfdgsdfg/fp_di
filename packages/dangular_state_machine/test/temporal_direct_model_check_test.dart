@@ -1,0 +1,318 @@
+import 'dart:async';
+
+import 'package:dangular_state_machine/verification.dart';
+import 'package:dangular_state_machine/view_model.dart';
+import 'package:test/test.dart';
+
+sealed class _CounterEvent {
+  const _CounterEvent();
+}
+
+final class _Inc extends _CounterEvent {
+  const _Inc();
+  @override
+  String toString() => 'inc';
+}
+
+final class _Reset extends _CounterEvent {
+  const _Reset();
+  @override
+  String toString() => 'reset';
+}
+
+final class _FiniteCounterVm
+    extends CommandViewModel<int, String, _CounterEvent> {
+  _FiniteCounterVm({required this.specFactory}) : super(initialState: 0);
+
+  final TemporalSpec<int, String, _CounterEvent, dynamic, dynamic> Function()
+  specFactory;
+
+  @override
+  TemporalSpec<int, String, _CounterEvent, dynamic, dynamic>?
+  buildTemporalSpec() => specFactory();
+
+  @override
+  List<Command<int, dynamic>> get commands => [_IncCmd(), _ResetCmd()];
+}
+
+final class _IncCmd extends ViewCommand<int, String, _CounterEvent> {
+  @override
+  Type get eventType => _Inc;
+
+  @override
+  void execute(ViewCommandContext<int, String, _CounterEvent> context) {
+    if (context.currentState < 3) {
+      context.emitTransition(TransitionStatus.busy);
+      context.emit(context.currentState + 1);
+      context.emitTransition(TransitionStatus.idle);
+    }
+  }
+}
+
+final class _ResetCmd extends ViewCommand<int, String, _CounterEvent> {
+  @override
+  Type get eventType => _Reset;
+
+  @override
+  void execute(ViewCommandContext<int, String, _CounterEvent> context) {
+    context.emit(0);
+    context.emitNotification('reset');
+  }
+}
+
+final class _AsyncMachine extends CommandStateMachine<int, String> {
+  _AsyncMachine() : super(initialState: 0);
+
+  @override
+  TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
+      const TemporalSpec.empty();
+
+  @override
+  List<Command<int, dynamic>> get commands => [_AsyncCmd()];
+}
+
+final class _AsyncCmd extends Command<int, String> {
+  @override
+  Type get eventType => String;
+
+  @override
+  Future<void> execute(CommandContext<int, String> context) async {
+    await Future<void>.delayed(Duration.zero);
+    context.emit(context.currentState + 1);
+  }
+}
+
+final class _TimerMachine extends CommandStateMachine<int, String> {
+  _TimerMachine() : super(initialState: 0);
+
+  @override
+  TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
+      const TemporalSpec.empty();
+
+  @override
+  List<Command<int, dynamic>> get commands => [_TimerCmd()];
+}
+
+final class _TimerCmd extends Command<int, String> {
+  @override
+  Type get eventType => String;
+
+  @override
+  void execute(CommandContext<int, String> context) {
+    Timer(const Duration(milliseconds: 1), () {});
+  }
+}
+
+final class _UnboundedMachine extends CommandStateMachine<int, String> {
+  _UnboundedMachine() : super(initialState: 0);
+
+  @override
+  TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
+      const TemporalSpec.empty();
+
+  @override
+  List<Command<int, dynamic>> get commands => [_UnboundedInc()];
+}
+
+final class _UnboundedInc extends Command<int, String> {
+  @override
+  Type get eventType => String;
+
+  @override
+  void execute(CommandContext<int, String> context) =>
+      context.emit(context.currentState + 1);
+}
+
+void main() {
+  test('V-T-SM-TMP-003: conforming finite sync ViewModel passes exhaustive '
+      'BFS and fairness-aware liveness check', () {
+    final verifier =
+        StateMachineVerifier.direct<
+          _FiniteCounterVm,
+          int,
+          String,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        >(
+          config: DirectFiniteModelConfig(
+            create: () => _FiniteCounterVm(
+              specFactory: () => TemporalSpec.all([
+                TemporalSpec.invariant(
+                  'bounded',
+                  holds: (s) => s.hasState && s.state! >= 0 && s.state! <= 3,
+                ),
+                TemporalSpec.transition(
+                  'step-or-reset',
+                  (prev, next, _) => next == prev + 1 || next == 0,
+                ),
+                TemporalSpec.leadsTo(
+                  'can-reset',
+                  trigger: (s) => s.state == 3,
+                  target: (s) => s.state == 0,
+                ),
+              ]),
+            ),
+            probes: [
+              EventProbe.finite(
+                name: 'dispatch',
+                values: const [_Inc(), _Reset()],
+              ),
+            ],
+            fairness: [FairnessConstraint.weakFair('dispatch(reset)')],
+          ),
+        );
+
+    final result = verifier.checkModel();
+    expect(result.passed, isTrue, reason: result.formatReport());
+    expect(result.statesExplored, greaterThanOrEqualTo(4));
+  });
+
+  test('V-T-SM-TMP-003: defective invariant and liveness properties report '
+      'exact violatedProperty counterexamples', () {
+    final safetyVerifier =
+        StateMachineVerifier.direct<
+          _FiniteCounterVm,
+          int,
+          String,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        >(
+          config: DirectFiniteModelConfig(
+            create: () => _FiniteCounterVm(
+              specFactory: () => TemporalSpec.invariant(
+                'below-three',
+                holds: (s) => !s.hasState || s.state! < 3,
+              ),
+            ),
+            probes: [
+              EventProbe.finite(
+                name: 'dispatch',
+                values: const [_Inc(), _Reset()],
+              ),
+            ],
+          ),
+        );
+    final safetyResult = safetyVerifier.checkModel();
+    expect(safetyResult.passed, isFalse);
+    expect(safetyResult.violatedProperty, 'below-three');
+    expect(safetyResult.counterexample.last.state.state, 3);
+
+    // Without reset probe, state 3 cannot return to 0.
+    final livenessVerifier =
+        StateMachineVerifier.direct<
+          _FiniteCounterVm,
+          int,
+          String,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        >(
+          config: DirectFiniteModelConfig(
+            create: () => _FiniteCounterVm(
+              specFactory: () => TemporalSpec.leadsTo(
+                'must-reset',
+                trigger: (s) => s.state == 3,
+                target: (s) => s.state == 0,
+              ),
+            ),
+            probes: [
+              EventProbe.finite(name: 'inc', values: const [_Inc()]),
+            ],
+          ),
+        );
+    final livenessResult = livenessVerifier.checkModel();
+    expect(livenessResult.passed, isFalse);
+    expect(livenessResult.violatedProperty, 'must-reset');
+    expect(livenessResult.lassoLoopStartIndex, isNotNull);
+  });
+
+  test(
+    'V-T-SM-TMP-003: async commands, timers, and unbounded state blowup fail '
+    'fast with Track B diagnostics',
+    () {
+      final asyncVerifier =
+          StateMachineVerifier.direct<
+            _AsyncMachine,
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(
+            config: DirectFiniteModelConfig(
+              create: _AsyncMachine.new,
+              probes: [
+                EventProbe.finite(name: 'go', values: const ['go']),
+              ],
+            ),
+          );
+      expect(
+        asyncVerifier.checkModel,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('TemporalModelBinding'),
+          ),
+        ),
+      );
+
+      final timerVerifier =
+          StateMachineVerifier.direct<
+            _TimerMachine,
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(
+            config: DirectFiniteModelConfig(
+              create: _TimerMachine.new,
+              probes: [
+                EventProbe.finite(name: 'tick', values: const ['t']),
+              ],
+            ),
+          );
+      expect(
+        timerVerifier.checkModel,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('TemporalModelBinding'),
+          ),
+        ),
+      );
+
+      final unboundedVerifier =
+          StateMachineVerifier.direct<
+            _UnboundedMachine,
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(
+            config: DirectFiniteModelConfig(
+              create: _UnboundedMachine.new,
+              probes: [
+                EventProbe.finite(name: 'inc', values: const ['+']),
+              ],
+              checker: const ModelChecker(maxStates: 8),
+            ),
+          );
+      expect(
+        unboundedVerifier.checkModel,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('maxStates=8'),
+          ),
+        ),
+      );
+    },
+  );
+}

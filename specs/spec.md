@@ -44,7 +44,7 @@ contract.
 |---|---|---|
 | `dangular` | [Enterprise stack architecture](dangular/architecture/spec.md) | Combined package DAG, `fp_*` vs `dangular_*` boundary rules, and full-stack composition with `fp_di` and `temporal_prop` |
 | `dangular` | [`fp_di` binding](dangular/fp_di_binding/spec.md) | Optional `fp_di` cancellation bridge, managed `StateMachine`/`ViewModel` components, `ScopeKeyStateSource`, `DiViewModelScope`, and session router teardown (`dangular_fp_di`, `dangular_fp_di_flutter`) |
-| `dangular` | [`temporal_prop` binding](dangular/temporal_binding/spec.md) | Optional zero-cost `assert`-only `StateMachine`/`ViewModel` temporal observers, `TemporalViewModelScope`, and router visibility bridge (`dangular_temporal`, `dangular_temporal_flutter`) |
+| `dangular` | [`temporal_prop` binding](dangular/temporal_binding/spec.md) | Optional zero-cost `assert`-only Flutter `TemporalViewModelScope`, `TemporalViewModelObserver` fallback, and router visibility bridge (`dangular_temporal_flutter`) |
 
 ## Workspace Meta Specifications
 

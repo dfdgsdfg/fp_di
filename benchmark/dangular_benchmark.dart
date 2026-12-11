@@ -393,7 +393,7 @@ String _aotSource(bool temporal, int iterations) =>
     '''
 import 'dart:convert';
 import 'package:dangular_state_machine/view_model.dart';
-${temporal ? "import 'package:temporal_prop/temporal_prop.dart';\nimport 'package:dangular_temporal/dangular_temporal.dart';" : ''}
+${temporal ? "import 'package:temporal_prop/temporal_prop.dart';" : ''}
 final class Step extends Command<int, int> {
   @override
   Type get eventType => int;
@@ -404,21 +404,20 @@ final class Vm extends CommandViewModel<int, int, int> {
   Vm() : super(initialState: 0);
   @override
   List<Command<int, dynamic>> get commands => [Step()];
+  ${temporal ? """
+  @override
+  TemporalSpec<int, int, int, dynamic, dynamic>? buildTemporalSpec() =>
+      TemporalSpec<int, int, int, dynamic, dynamic>.invariant(
+        '$_sentinel',
+        holds: (s) => !s.hasState || s.state! >= 0,
+        debugLabel: '$_sentinel',
+      );
+  """ : ''}
   @pragma('vm:never-inline')
   void step(int i) => add(i);
 }
 Future<void> main() async {
   final vm = Vm();
-  ${temporal ? """
-  final observer = TemporalViewModelObserver<int, int, int, void, void>(
-    spec: () => TemporalSpec<int, int, int, void, void>.invariant(
-      '$_sentinel',
-      holds: (s) => !s.hasState || s.state! >= 0,
-      debugLabel: '$_sentinel',
-    ),
-  );
-  observer.attachTo(vm);
-  """ : ''}
   await vm.init();
   var checksum = 0;
   final watch = Stopwatch()..start();

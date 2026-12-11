@@ -14,12 +14,12 @@ tags: [architecture, dart, flutter, boundaries]
 `dangular` is a composable five-package Dart and Flutter architecture suite
 consisting of one functional-programming algebraic library (`fp_path`) and four
 OOP/Flutter architecture libraries (`dangular_state_machine` with pure-Dart
-`view_model.dart`, `dangular_view_model` for Flutter over `fp_listenable`,
-`dangular_router`, and `dangular_overlay`). Core packages run purely on the Dart
-VM (`fp_path` with zero deps; `dangular_state_machine` depending only on
-pure-Dart `fp_signal`), while Flutter packages layer UI bindings (`fp_listenable`
-+ `ViewModelScope`), routing, and overlay orchestration strictly on top of core
-public contracts.
+`view_model.dart` and `verification.dart`, `dangular_view_model` for Flutter
+over `fp_listenable`, `dangular_router`, and `dangular_overlay`). Core packages
+run purely on the Dart VM (`fp_path` with zero deps; `dangular_state_machine`
+depending on pure-Dart `fp_signal` and `temporal_prop`), while Flutter packages
+layer UI bindings (`fp_listenable` + `ViewModelScope`), routing, and overlay
+orchestration strictly on top of core public contracts.
 
 This specification answers [the workspace architecture requirements](requirements.md)
 and records durable structural choices in [the decision log](log.md).
@@ -56,6 +56,7 @@ flowchart LR
     app -.optional wiring.-> fpdi
     app -.optional observer.-> temporal
     sm --> fpsig
+    sm -->|assert-only + verification.dart| temporal
     vm --> sm
     vm --> fplis
     rtr --> path
@@ -71,26 +72,28 @@ flowchart LR
 | Package | Runtime Dependencies | Flutter | Owning Spec |
 | --- | --- | :---: | --- |
 | `fp_path` | None | No | [path/spec.md](../../path/core/spec.md) |
-| `dangular_state_machine` | `fp_signal` | No | [state_machine/spec.md](../../state_machine/core/spec.md) |
+| `dangular_state_machine` | `fp_signal`, `temporal_prop` | No | [state_machine/spec.md](../../state_machine/core/spec.md) |
 | `dangular_view_model` | `dangular_state_machine`, `fp_listenable`, `flutter` | Yes | [view_model/spec.md](../../state_machine/view_model/spec.md) |
 | `dangular_router` | `fp_path`, `dangular_state_machine`, `flutter` | Yes | [router/spec.md](../../router/core/spec.md) |
 | `dangular_overlay` | `fp_path`, `dangular_state_machine`, `dangular_router`, `flutter` | Yes | [overlay/spec.md](../../router/overlay/spec.md) |
 | `dangular_fp_di` (optional binding) | `dangular_state_machine`, `fp_di` | No | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
 | `dangular_fp_di_flutter` (optional binding) | `dangular_fp_di`, `dangular_view_model`, `dangular_router`, `fp_di`, `fp_di_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
-| `dangular_temporal` (optional binding) | `dangular_state_machine`, `temporal_prop` | No | [temporal_binding/spec.md](../temporal_binding/spec.md) |
-| `dangular_temporal_flutter` (optional binding) | `dangular_temporal`, `dangular_view_model`, `dangular_router`, `fp_path`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Yes | [temporal_binding/spec.md](../temporal_binding/spec.md) |
+| `dangular_temporal_flutter` (optional binding) | `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `fp_path`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Yes | [temporal_binding/spec.md](../temporal_binding/spec.md) |
 
 - Every cross-package import **MUST** target a package's root public library
   (`package:<pkg>/<pkg>.dart`) or declared public sub-library
   (`package:dangular_state_machine/contract.dart`,
   `package:dangular_state_machine/view_model.dart`,
-  `package:dangular_state_machine/view_model_contract.dart`). Cross-package `src/`
+  `package:dangular_state_machine/view_model_contract.dart`,
+  `package:dangular_state_machine/verification.dart`). Cross-package `src/`
   imports **MUST NOT** exist.
 - `dangular_router` **MUST NOT** depend on `dangular_overlay` or
   `dangular_view_model`; router state management runs directly on
   `dangular_state_machine`.
 - None of the five core packages **MUST** depend on `provider`, `rxdart`,
-  `get_it`, `fp_di`, or `temporal_prop` at runtime.
+  `get_it`, `fp_di`, or `temporal_prop_flutter` at runtime, and only
+  `dangular_state_machine` **MAY** depend on pure-Dart `temporal_prop` (with
+  exploration drivers isolated in `lib/verification.dart`).
 - Optional binding packages (`dangular_fp_di*`, `dangular_temporal*`) **MUST**
   remain mutually isolated and free of `provider`.
 

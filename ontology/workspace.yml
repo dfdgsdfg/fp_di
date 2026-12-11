@@ -131,18 +131,22 @@ nodes:
   dangular_state_machine:
     kind: component
     definition: >-
-      Zero-dependency pure-Dart OOP contract-first state machine engine with commands, concurrency policies,
-      cooperative cancellation, scheduling, and capability mixins.
+      Pure-Dart OOP contract-first state machine engine over fp_signal with first-class temporal_prop
+      specs, commands, concurrency policies, cooperative cancellation, scheduling, capability mixins,
+      and lib/verification.dart exploration drivers.
     domain: architecture
     bindings:
       - type: package
         path: packages/dangular_state_machine
       - type: spec
         path: specs/state_machine/core/spec.md
+      - type: spec
+        path: specs/state_machine/temporal/spec.md
     evidence:
       - pubspec.yaml
       - packages/dangular_state_machine/pubspec.yaml
       - specs/state_machine/core/spec.md
+      - specs/state_machine/temporal/spec.md
   dangular_view_model:
     kind: component
     definition: >-
@@ -217,26 +221,11 @@ nodes:
       - pubspec.yaml
       - packages/dangular_fp_di_flutter/pubspec.yaml
       - specs/dangular/fp_di_binding/spec.md
-  dangular_temporal:
-    kind: component
-    definition: >-
-      Pure-Dart temporal_prop observer and assert-only monitoring bindings for dangular_state_machine and
-      its view_model sub-library.
-    domain: architecture
-    bindings:
-      - type: package
-        path: packages/dangular_temporal
-      - type: spec
-        path: specs/dangular/temporal_binding/spec.md
-    evidence:
-      - pubspec.yaml
-      - packages/dangular_temporal/pubspec.yaml
-      - specs/dangular/temporal_binding/spec.md
   dangular_temporal_flutter:
     kind: component
     definition: >-
       Flutter widget and router lifecycle bindings bridging temporal_prop_flutter with
-      dangular_view_model and dangular_router.
+      dangular_state_machine, dangular_view_model, and dangular_router.
     domain: architecture
     bindings:
       - type: package
@@ -340,6 +329,13 @@ relations:
     description: dangular_state_machine backs StateEmitter and StateSelector caching with fp_signal.
     evidence:
       - packages/dangular_state_machine/pubspec.yaml
+  - from: dangular_state_machine
+    type: depends_on
+    to: temporal_prop
+    description: dangular_state_machine binds TemporalSpec oracles and exports lib/verification.dart over temporal_prop.
+    evidence:
+      - packages/dangular_state_machine/pubspec.yaml
+      - specs/state_machine/temporal/spec.md
   - from: dangular_state_machine
     type: runs_on
     to: dart_sdk
@@ -455,22 +451,10 @@ relations:
     description: dangular_fp_di_flutter requires the Flutter SDK.
     evidence:
       - packages/dangular_fp_di_flutter/pubspec.yaml
-  - from: dangular_temporal
-    type: depends_on
-    to: dangular_state_machine
-    description: dangular_temporal observes StateMachine and ViewModel lifecycle transitions via dangular_state_machine.
-    evidence:
-      - packages/dangular_temporal/pubspec.yaml
-  - from: dangular_temporal
-    type: depends_on
-    to: temporal_prop
-    description: dangular_temporal bridges into temporal_prop monitors and registries.
-    evidence:
-      - packages/dangular_temporal/pubspec.yaml
   - from: dangular_temporal_flutter
     type: depends_on
-    to: dangular_temporal
-    description: dangular_temporal_flutter builds Flutter adapters over dangular_temporal.
+    to: dangular_state_machine
+    description: dangular_temporal_flutter binds TemporalSpecifiable and ViewModel observers from dangular_state_machine.
     evidence:
       - packages/dangular_temporal_flutter/pubspec.yaml
   - from: dangular_temporal_flutter

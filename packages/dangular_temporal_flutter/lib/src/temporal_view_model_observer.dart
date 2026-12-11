@@ -1,21 +1,22 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/contract.dart';
+import 'package:dangular_state_machine/view_model.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
-/// Assert-only [StateMachineObserver] that monitors [TemporalSpec] properties.
-class TemporalStateMachineObserver<S, E, ExtE, ExtN>
-    implements StateMachineObserver {
-  /// Creates an observer backed by the [spec] factory.
-  TemporalStateMachineObserver({
+/// Assert-only [ViewModelObserver] attaching an external [TemporalSpec] to
+/// a [ViewModel] that does not bind its own spec via [TemporalSpecifiable].
+class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
+    implements ViewModelObserver {
+  /// Creates a view-model observer backed by the [spec] factory.
+  TemporalViewModelObserver({
     required this.spec,
     this.name,
     this.onViolation,
     this.surfaceUncaughtViolations = true,
   });
 
-  /// Factory returning the [TemporalSpec] evaluated for attached machines.
-  final TemporalSpec<S, dynamic, E, ExtE, ExtN> Function() spec;
+  /// Factory returning the [TemporalSpec] evaluated for attached view models.
+  final TemporalSpec<S, N, E, ExtE, ExtN> Function() spec;
 
   /// Optional monitor label shown in violation diagnostics.
   final String? name;
@@ -40,21 +41,15 @@ class TemporalStateMachineObserver<S, E, ExtE, ExtN>
     assert(() {
       machine.unregisterObserver(this);
       try {
-        if (recordDispose) record(machine, (m) => m.onDispose());
+        if (recordDispose) {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            machine,
+            (m) => m.onDispose(),
+          );
+        }
       } finally {
         TemporalRegistry.detach(machine);
       }
-      return true;
-    }());
-  }
-
-  /// Subclasses reify their notification type for registry access.
-  void record(
-    Object host,
-    void Function(TemporalMonitor<S, dynamic, E, ExtE, ExtN>) action,
-  ) {
-    assert(() {
-      TemporalRegistry.record<S, dynamic, E, ExtE, ExtN>(host, action);
       return true;
     }());
   }
@@ -70,7 +65,7 @@ class TemporalStateMachineObserver<S, E, ExtE, ExtN>
             dynamic
           >(sm) ==
           null) {
-        TemporalRegistry.attachSpec<S, dynamic, E, ExtE, ExtN>(
+        TemporalRegistry.attachSpec<S, N, E, ExtE, ExtN>(
           sm,
           spec: spec,
           name: name,
@@ -84,7 +79,12 @@ class TemporalStateMachineObserver<S, E, ExtE, ExtN>
   @override
   void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {
     assert(() {
-      if (event is E) record(sm, (m) => m.onEvent(event as E));
+      if (event is E) {
+        TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+          sm,
+          (m) => m.onEvent(event as E),
+        );
+      }
       return true;
     }());
   }
@@ -96,7 +96,50 @@ class TemporalStateMachineObserver<S, E, ExtE, ExtN>
     Object? next,
   ) {
     assert(() {
-      if (next is S) record(sm, (m) => m.onStateChange(next));
+      if (next is S) {
+        TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+          sm,
+          (m) => m.onStateChange(next),
+        );
+      }
+      return true;
+    }());
+  }
+
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) {
+    assert(() {
+      try {
+        TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+          vm,
+          (m) => m.onTransitionStatus(status.toTemporalTransitionStatus()),
+        );
+      } on TemporalViolation catch (error, stack) {
+        onError(vm, error, stack);
+      }
+      return true;
+    }());
+  }
+
+  @override
+  void onNotification(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    Object notification,
+  ) {
+    assert(() {
+      if (notification is N) {
+        try {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            vm,
+            (m) => m.onNotification(notification as N),
+          );
+        } on TemporalViolation catch (error, stack) {
+          onError(vm, error, stack);
+        }
+      }
       return true;
     }());
   }
@@ -117,7 +160,10 @@ class TemporalStateMachineObserver<S, E, ExtE, ExtN>
           Zone.current.handleUncaughtError(error, stackTrace);
         }
       } else {
-        record(sm, (m) => m.onFailure(error));
+        TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+          sm,
+          (m) => m.onFailure(error),
+        );
       }
       return true;
     }());
@@ -127,7 +173,7 @@ class TemporalStateMachineObserver<S, E, ExtE, ExtN>
   void onDispose(StateMachine<dynamic, dynamic> sm) {
     assert(() {
       try {
-        record(sm, (m) => m.onDispose());
+        TemporalRegistry.record<S, N, E, ExtE, ExtN>(sm, (m) => m.onDispose());
       } finally {
         TemporalRegistry.detach(sm);
       }

@@ -6,8 +6,14 @@ export 'package:fp_signal/fp_signal.dart';
 export 'contract.dart';
 export 'src/cancel/cancel_token_controller.dart';
 export 'src/command/completable_event_mixin.dart';
-export 'src/machine/command_state_machine.dart';
-export 'src/mixins/external_channel_mixin.dart';
+export 'src/machine/command_state_machine.dart'
+    hide
+        recordAnyTemporalAction,
+        recordOwnedTemporalAction,
+        reportMachineTemporalViolation,
+        stateMachineHasPendingWork;
+export 'src/mixins/external_channel_mixin.dart'
+    hide attachExternalNotificationTap;
 export 'src/mixins/periodic_event_mixin.dart';
 export 'src/mixins/shadow_state_mixin.dart';
 export 'src/state/state_emitter.dart';

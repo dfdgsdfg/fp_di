@@ -104,15 +104,16 @@ split, shared responsibilities, and paper adoption.
   and URI matching (`specs/path/`). It MUST NOT depend on Flutter or sibling
   packages.
 - `packages/dangular_state_machine/` owns the pure-Dart OOP contract-first
-  state machine engine over `fp_signal` and the pure-Dart ViewModel
+  state machine engine over `fp_signal`, first-class `temporal_prop`
+  spec/verification (`lib/verification.dart`), and the pure-Dart ViewModel
   sub-libraries (`lib/view_model.dart`, `lib/view_model_contract.dart`);
   `packages/dangular_view_model/` owns provider-free Flutter scope and
   `fp_listenable` bindings (`specs/state_machine/`).
 - `packages/dangular_router/` and `packages/dangular_overlay/` own event-queued
   navigation and declarative overlay orchestration (`specs/router/`).
-- `packages/dangular_fp_di/`, `packages/dangular_fp_di_flutter/`,
-  `packages/dangular_temporal/`, and `packages/dangular_temporal_flutter/` own
-  optional enterprise stack bindings (`specs/dangular/`).
+- `packages/dangular_fp_di/`, `packages/dangular_fp_di_flutter/`, and
+  `packages/dangular_temporal_flutter/` own optional enterprise stack bindings
+  (`specs/dangular/`).
 - `specs/di/lifecycle/` is the canonical lifecycle topic:
   [`requirements.md`](specs/di/lifecycle/requirements.md),
   [`spec.md`](specs/di/lifecycle/spec.md), and
@@ -153,12 +154,12 @@ split, shared responsibilities, and paper adoption.
 - Path & Dangular APIs: `packages/fp_path/lib/fp_path.dart`,
   `packages/dangular_state_machine/lib/dangular_state_machine.dart`,
   `packages/dangular_state_machine/lib/view_model.dart`,
+  `packages/dangular_state_machine/lib/verification.dart`,
   `packages/dangular_view_model/lib/dangular_view_model.dart`,
   `packages/dangular_router/lib/dangular_router.dart`,
   `packages/dangular_overlay/lib/dangular_overlay.dart`,
   `packages/dangular_fp_di/lib/dangular_fp_di.dart`,
-  `packages/dangular_fp_di_flutter/lib/dangular_fp_di_flutter.dart`,
-  `packages/dangular_temporal/lib/dangular_temporal.dart`, and
+  `packages/dangular_fp_di_flutter/lib/dangular_fp_di_flutter.dart`, and
   `packages/dangular_temporal_flutter/lib/dangular_temporal_flutter.dart`
 - Tests: `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
   `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
@@ -219,7 +220,6 @@ flutter test packages/dangular_router/test
 flutter test packages/dangular_overlay/test
 dart run agents/scripts/test_core.dart packages/dangular_fp_di/test
 flutter test packages/dangular_fp_di_flutter/test
-dart run agents/scripts/test_core.dart packages/dangular_temporal/test
 flutter test packages/dangular_temporal_flutter/test
 dart run agents/scripts/test_core.dart benchmark/test
 dart run agents/scripts/test_core.dart verification/test

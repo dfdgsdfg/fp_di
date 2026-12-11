@@ -1,0 +1,455 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:temporal_prop/temporal_prop.dart';
+
+import '../machine/command_state_machine.dart';
+import '../mixins/contract.dart';
+import 'direct_finite_model.dart';
+import 'event_probe.dart';
+import 'state_machine_pbt_config.dart';
+import 'temporal_model_binding.dart';
+
+/// Result type returned by [StateMachineVerifier.checkProperties].
+typedef PropertyCheckResult = TemporalGeneratorRunResult;
+
+/// Aggregated verification report returned by [StateMachineVerifier.verifyAll].
+final class VerificationReport<M> {
+  /// Creates a [VerificationReport].
+  const VerificationReport({
+    this.modelCheck,
+    this.counterexampleReplay,
+    this.refinement,
+    required this.properties,
+  });
+
+  /// Stage 1 exhaustive model-checking result, when Track A or Track B runs.
+  final ModelCheckResult<M>? modelCheck;
+
+  /// Stage 2 counterexample replay result when Track B model checking failed.
+  final CounterexampleReplayResult<M>? counterexampleReplay;
+
+  /// Stage 3 step-level refinement conformance result for Track B bindings.
+  final RefinementCheckResult<M>? refinement;
+
+  /// Stage 4 command-aware Stateful PBT result.
+  final PropertyCheckResult properties;
+
+  /// Whether every executed verification stage passed.
+  bool get passed =>
+      (modelCheck?.passed ?? true) &&
+      (refinement?.passed ?? true) &&
+      properties.passed;
+
+  /// Aggregated action guard and execution statistics from Stateful PBT.
+  Map<String, PbtActionStats> get actionStats =>
+      properties.report?.actionStats ??
+      properties.vacuityFailure?.report?.actionStats ??
+      properties.failure?.report?.actionStats ??
+      const {};
+
+  /// Property names whose triggers remained vacuous across Stateful PBT runs.
+  List<String> get vacuousProperties =>
+      properties.report?.vacuousProperties ??
+      properties.vacuityFailure?.untriggeredProperties ??
+      properties.failure?.report?.vacuousProperties ??
+      const [];
+
+  /// Formats a multi-stage human-readable verification summary.
+  String formatSummary() {
+    final buf = StringBuffer();
+    if (modelCheck != null) {
+      buf.write(modelCheck!.formatReport());
+    }
+    if (counterexampleReplay != null) {
+      buf.write(counterexampleReplay!.formatReport());
+    }
+    if (refinement != null) {
+      buf.write(refinement!.formatReport());
+    }
+    if (properties.report != null) {
+      buf.write(properties.report!.formatSummary());
+    } else if (properties.failure != null) {
+      buf.writeln('${properties.failure}');
+    } else if (properties.vacuityFailure != null) {
+      buf.writeln('${properties.vacuityFailure}');
+    }
+    return buf.toString();
+  }
+}
+
+/// Unified four-stage verifier over a spec-bound [CommandStateMachine].
+final class StateMachineVerifier<
+  VM extends CommandStateMachine<S, E>,
+  S,
+  N,
+  E,
+  ExtE,
+  ExtN,
+  M
+> {
+  StateMachineVerifier._({
+    required VM Function(Random rng, AsyncFuzzController fuzz) create,
+    required this.eventProbes,
+    required this.externalProbes,
+    required this.extraActions,
+    required this.pbtConfig,
+    this.directConfig,
+    this.binding,
+    this.dispose,
+  }) : _create = create;
+
+  /// Creates a Track A verifier for pure synchronous finite machines.
+  static StateMachineVerifier<VM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
+  direct<VM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>({
+    required DirectFiniteModelConfig<VM, S, N, E, ExtE, ExtN> config,
+    StateMachinePbtConfig pbtConfig = const StateMachinePbtConfig(),
+    List<PbtAction<VM>> extraActions = const [],
+    FutureOr<void> Function(VM vm)? dispose,
+  }) =>
+      StateMachineVerifier<VM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>._(
+        create: (_, _) => config.create(),
+        directConfig: config,
+        eventProbes: config.probes,
+        externalProbes: config.externalProbes,
+        extraActions: extraActions,
+        pbtConfig: pbtConfig,
+        dispose: dispose,
+      );
+
+  /// Creates a Track B verifier pairing an async/IO machine with [binding].
+  static StateMachineVerifier<VM, S, N, E, ExtE, ExtN, M>
+  withModel<VM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN, M>({
+    required VM Function(Random rng, AsyncFuzzController fuzz) create,
+    required TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M> binding,
+    List<EventProbe<VM, E>> eventProbes = const [],
+    List<ExternalEventProbe<VM, ExtE>> externalProbes = const [],
+    List<PbtAction<VM>> extraActions = const [],
+    StateMachinePbtConfig pbtConfig = const StateMachinePbtConfig(),
+    FutureOr<void> Function(VM vm)? dispose,
+  }) => StateMachineVerifier<VM, S, N, E, ExtE, ExtN, M>._(
+    create: create,
+    binding: binding,
+    eventProbes: eventProbes,
+    externalProbes: externalProbes,
+    extraActions: extraActions,
+    pbtConfig: pbtConfig,
+    dispose: dispose,
+  );
+
+  /// Creates a PBT-only verifier when no `TemporalModel` is supplied.
+  static StateMachineVerifier<VM, S, N, E, ExtE, ExtN, Never>
+  pbtOnly<VM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>({
+    required VM Function(Random rng, AsyncFuzzController fuzz) create,
+    List<EventProbe<VM, E>> eventProbes = const [],
+    List<ExternalEventProbe<VM, ExtE>> externalProbes = const [],
+    List<PbtAction<VM>> extraActions = const [],
+    StateMachinePbtConfig pbtConfig = const StateMachinePbtConfig(),
+    FutureOr<void> Function(VM vm)? dispose,
+  }) => StateMachineVerifier<VM, S, N, E, ExtE, ExtN, Never>._(
+    create: create,
+    eventProbes: eventProbes,
+    externalProbes: externalProbes,
+    extraActions: extraActions,
+    pbtConfig: pbtConfig,
+    dispose: dispose,
+  );
+
+  final VM Function(Random rng, AsyncFuzzController fuzz) _create;
+
+  /// Optional Track A finite exploration configuration.
+  final DirectFiniteModelConfig<VM, S, N, E, ExtE, ExtN>? directConfig;
+
+  /// Optional Track B abstract model binding.
+  final TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M>? binding;
+
+  /// Event probes exercised during Stateful PBT.
+  final List<EventProbe<VM, E>> eventProbes;
+
+  /// External channel probes exercised during Stateful PBT.
+  final List<ExternalEventProbe<VM, ExtE>> externalProbes;
+
+  /// Extra custom `PbtAction`s appended to Stateful PBT.
+  final List<PbtAction<VM>> extraActions;
+
+  /// Configuration for Stateful PBT runs.
+  final StateMachinePbtConfig pbtConfig;
+
+  /// Optional custom teardown callback replacing `vm.dispose()`.
+  final FutureOr<void> Function(VM vm)? dispose;
+
+  VM _createAndInit(Random rng, AsyncFuzzController fuzz) {
+    final vm = _create(rng, fuzz);
+    if (!vm.isInitialized) {
+      final result = vm.init();
+      if (result is Future<void>) unawaited(result);
+    }
+    return vm;
+  }
+
+  FutureOr<void> _disposeVm(VM vm) =>
+      dispose != null ? dispose!(vm) : vm.dispose();
+
+  TemporalSpec<S, dynamic, E, dynamic, dynamic> _extractSpecForModel() {
+    final prevEnabled = TemporalRegistry.enabled;
+    TemporalRegistry.enabled = false;
+    final vm = _create(Random(0), AsyncFuzzController());
+    try {
+      final initResult = vm.init();
+      if (initResult is Future<void>) unawaited(initResult);
+      final spec = vm.buildTemporalSpec();
+      if (spec == null) {
+        throw StateError(
+          'checkModel() requires ${vm.runtimeType}.buildTemporalSpec() to '
+          'return a non-null TemporalSpec.',
+        );
+      }
+      return spec;
+    } finally {
+      final d = vm.dispose();
+      if (d is Future<void>) unawaited(d);
+      TemporalRegistry.enabled = prevEnabled;
+    }
+  }
+
+  TemporalRefinement<VM, M> _requireRefinement() {
+    final b = binding;
+    if (b == null) {
+      throw StateError(
+        'Track B TemporalModelBinding is required for counterexample replay '
+        'and refinement checks.',
+      );
+    }
+    return TemporalRefinement<VM, M>(
+      model: b.model,
+      create: _createAndInit,
+      abstractOf: b.abstractOf,
+      actions: b.actions,
+      dispose: _disposeVm,
+      interleaving: pbtConfig.interleaving,
+      asyncErrorProbability: pbtConfig.asyncErrorProbability,
+    );
+  }
+
+  /// Stage 1: Runs Track A or Track B `ModelChecker` exploration with the
+  /// machine's own `buildTemporalSpec()` lifted onto the model.
+  ModelCheckResult<M> checkModel() {
+    final direct = directConfig;
+    if (direct != null) {
+      return runDirectFiniteModelCheck<VM, S, N, E, ExtE, ExtN>(direct)
+          as ModelCheckResult<M>;
+    }
+    final b = binding;
+    if (b == null) {
+      throw StateError(
+        'checkModel() requires either DirectFiniteModelConfig (Track A) or '
+        'TemporalModelBinding (Track B).',
+      );
+    }
+    final rawSpec = _extractSpecForModel();
+    final TemporalModel<M> lifted;
+    if (rawSpec is TemporalSpec<S, N, E, ExtE, ExtN>) {
+      lifted = TemporalSpecBridge.lift<M, S, N, E, ExtE, ExtN>(
+        b.model,
+        rawSpec,
+        project: b.project,
+      );
+    } else {
+      lifted = TemporalSpecBridge.lift<M, S, dynamic, E, dynamic, dynamic>(
+        b.model,
+        rawSpec,
+        project: (state, {prevState, actionName}) => b
+            .project(state, prevState: prevState, actionName: actionName)
+            .mapChannels<S, dynamic, E, dynamic, dynamic>(
+              state: (s) => s,
+              notification: (n) => n,
+              event: (e) => e,
+              externalEvent: (ee) => ee,
+              externalNotification: (en) => en,
+            ),
+      );
+    }
+    return b.checker.verify<M>(lifted);
+  }
+
+  /// Stage 2: Replays a failing Track B [ModelCheckResult] on concrete [VM]
+  /// instances inside `TemporalTestZone`.
+  Future<CounterexampleReplayResult<M>> replayCounterexample(
+    ModelCheckResult<M> result, {
+    int lassoUnrolls = 2,
+    int seed = 0,
+    bool confirmOnAbstractMatch = false,
+  }) => replayModelCounterexample<VM, M>(
+    _requireRefinement(),
+    result,
+    lassoUnrolls: lassoUnrolls,
+    seed: seed,
+    confirmOnAbstractMatch: confirmOnAbstractMatch,
+  );
+
+  /// Stage 3: Runs step-level `TemporalRefinement` conformance with DDMin
+  /// shrinking against the Track B binding.
+  Future<RefinementCheckResult<M>> checkRefinement({
+    int? runs,
+    int? maxSteps,
+    int? seed,
+    bool? allowStuttering,
+    bool? checkGuards,
+    bool? shrink,
+  }) {
+    final b = binding;
+    if (b == null) {
+      throw StateError(
+        'checkRefinement() requires a Track B TemporalModelBinding.',
+      );
+    }
+    return runRefinementCheck<VM, M>(
+      _requireRefinement(),
+      runs: runs ?? pbtConfig.runs,
+      maxSteps: maxSteps ?? pbtConfig.maxSteps,
+      seed: seed ?? pbtConfig.seed,
+      allowStuttering: allowStuttering ?? b.allowStuttering,
+      checkGuards: checkGuards ?? b.checkGuards,
+      shrink: shrink ?? pbtConfig.shrink,
+    );
+  }
+
+  /// Stage 4: Synthesizes a `TemporalGenerator<VM>` from probes and
+  /// [pbtConfig], and runs Stateful PBT against the machine's attached spec.
+  Future<PropertyCheckResult> checkProperties({
+    int? runs,
+    int? maxSteps,
+    int? seed,
+    bool? shrink,
+  }) {
+    final b = binding;
+    final probeActions = <PbtAction<VM>>[
+      for (final probe in eventProbes) eventProbeToPbtAction<VM, E>(probe),
+      for (final probe in externalProbes) _externalProbeAction(probe),
+      ...extraActions,
+      if (pbtConfig.policyStressBurst && eventProbes.isNotEmpty)
+        _policyStressBurstAction(),
+      if (pbtConfig.includeMidFlightDispose) _midFlightDisposeAction(),
+    ];
+
+    final TemporalGenerator<VM> generator;
+    if (b != null && pbtConfig.useBfsPrefixes) {
+      final base = _requireRefinement().toGenerator(
+        name: '$VM(${b.model.name})',
+        useBfsPrefixes: true,
+        prefixTarget: b.prefixTarget,
+        maxPrefixes: b.maxPrefixes,
+        prefixChecker: b.checker,
+        defaultRuns: pbtConfig.runs,
+        defaultMaxSteps: pbtConfig.maxSteps,
+        interleaving: pbtConfig.interleaving,
+        asyncErrorProbability: pbtConfig.asyncErrorProbability,
+        drainBeforeCheck: pbtConfig.drainBeforeCheck,
+        checkQuiescence: pbtConfig.checkQuiescence,
+        requireTriggered: pbtConfig.requireTriggered,
+      );
+      final existingNames = {for (final a in base.actions) a.name};
+      final combinedActions = <PbtAction<VM>>[
+        ...base.actions,
+        for (final extra in probeActions)
+          if (!existingNames.contains(extra.name)) extra,
+      ];
+      generator = base.copyWith(actions: combinedActions);
+    } else {
+      final actions = <PbtAction<VM>>[
+        if (b != null) ...b.actions.values,
+        for (final extra in probeActions)
+          if (b == null || !b.actions.containsKey(extra.name)) extra,
+      ];
+      generator = TemporalGenerator<VM>(
+        name: '$VM',
+        create: _createAndInit,
+        actions: actions,
+        dispose: _disposeVm,
+        interleaving: pbtConfig.interleaving,
+        asyncErrorProbability: pbtConfig.asyncErrorProbability,
+        defaultRuns: pbtConfig.runs,
+        defaultMaxSteps: pbtConfig.maxSteps,
+        drainBeforeCheck: pbtConfig.drainBeforeCheck,
+        checkQuiescence: pbtConfig.checkQuiescence,
+        requireTriggered: pbtConfig.requireTriggered,
+      );
+    }
+
+    return runTemporalGenerator<VM>(
+      generator,
+      runs: runs ?? pbtConfig.runs,
+      maxSteps: maxSteps ?? pbtConfig.maxSteps,
+      seed: seed ?? pbtConfig.seed,
+      shrink: shrink ?? pbtConfig.shrink,
+    );
+  }
+
+  /// Runs the four-stage verification pipeline (`checkModel` ->
+  /// `replayCounterexample` on Track B failure -> `checkRefinement` ->
+  /// `checkProperties`) and returns an aggregated [VerificationReport].
+  Future<VerificationReport<M>> verifyAll({int lassoUnrolls = 2}) async {
+    final ModelCheckResult<M>? modelResult =
+        (directConfig != null || binding != null) ? checkModel() : null;
+    CounterexampleReplayResult<M>? replayResult;
+    if (modelResult != null && !modelResult.passed && binding != null) {
+      replayResult = await replayCounterexample(
+        modelResult,
+        lassoUnrolls: lassoUnrolls,
+        seed: pbtConfig.seed ?? 0,
+      );
+    }
+    final RefinementCheckResult<M>? refinementResult = binding != null
+        ? await checkRefinement()
+        : null;
+    final PropertyCheckResult propertyResult = await checkProperties();
+    return VerificationReport<M>(
+      modelCheck: modelResult,
+      counterexampleReplay: replayResult,
+      refinement: refinementResult,
+      properties: propertyResult,
+    );
+  }
+
+  PbtAction<VM> _externalProbeAction(ExternalEventProbe<VM, ExtE> probe) =>
+      PbtAction<VM>.guided(
+        name: probe.name,
+        weight: probe.weight,
+        guard: (vm) =>
+            !vm.isDisposing &&
+            !vm.isDisposed &&
+            vm is ExternalEventSink<ExtE> &&
+            probe.isEnabled(vm),
+        run: (vm, ctx) {
+          (vm as ExternalEventSink<ExtE>).onExternalEvent(
+            probe.sample(vm, ctx),
+          );
+        },
+      );
+
+  PbtAction<VM> _policyStressBurstAction() => PbtAction<VM>.guided(
+    name: '__policyStressBurst',
+    guard: (vm) =>
+        !vm.isDisposing &&
+        !vm.isDisposed &&
+        eventProbes.any((p) => p.isEnabled(vm)),
+    run: (vm, ctx) {
+      final enabled = [
+        for (final p in eventProbes)
+          if (p.isEnabled(vm)) p,
+      ];
+      if (enabled.isEmpty) return;
+      for (var i = 0; i < pbtConfig.burstSize; i++) {
+        if (vm.isDisposing || vm.isDisposed) break;
+        final chosen = enabled[ctx.rng.nextInt(enabled.length)];
+        vm.add(chosen.sample(vm, ctx));
+      }
+    },
+  );
+
+  PbtAction<VM> _midFlightDisposeAction() => PbtAction<VM>.guided(
+    name: '__midFlightDispose',
+    guard: (vm) => !vm.isDisposing && !vm.isDisposed,
+    run: (vm, _) => vm.dispose(),
+  );
+}

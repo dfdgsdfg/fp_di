@@ -1,4 +1,3 @@
-import 'package:dangular_temporal/dangular_temporal.dart';
 import 'package:dangular_temporal_flutter/dangular_temporal_flutter.dart';
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
@@ -9,15 +8,52 @@ final class Vm extends CommandViewModel<int, String, String> {
   Vm() : super(initialState: 0);
   bool monitoredAtInit = false;
   int disposals = 0;
+
   @override
   void onInit() {
     monitoredAtInit =
-        temporalMonitorOf<int, String, String, int, bool>(this) != null;
+        TemporalRegistry.monitorOf<int, String, String, int, bool>(this) !=
+        null;
     emitNotification('initialized');
   }
 
   @override
   List<Command<int, dynamic>> get commands => [Increment()];
+
+  @override
+  void onDispose() {
+    disposals++;
+  }
+}
+
+final class SpecBoundVm extends CommandViewModel<int, String, String> {
+  SpecBoundVm({this.specOverride}) : super(initialState: 0);
+
+  final TemporalSpec<int, String, String, int, bool> Function()? specOverride;
+  int specBuilds = 0;
+  bool monitoredAtInit = false;
+  int disposals = 0;
+
+  @override
+  TemporalSpec<int, String, String, int, bool>? buildTemporalSpec() {
+    specBuilds++;
+    return specOverride?.call() ??
+        const TemporalSpec<int, String, String, int, bool>.empty(
+          maxTraceHistory: 256,
+        );
+  }
+
+  @override
+  void onInit() {
+    monitoredAtInit =
+        TemporalRegistry.monitorOf<int, String, String, int, bool>(this) !=
+        null;
+    emitNotification('spec-bound-init');
+  }
+
+  @override
+  List<Command<int, dynamic>> get commands => [Increment()];
+
   @override
   void onDispose() {
     disposals++;
@@ -27,18 +63,22 @@ final class Vm extends CommandViewModel<int, String, String> {
 final class Increment extends Command<int, String> {
   @override
   Type get eventType => String;
+
   @override
   void execute(CommandContext<int, String> context) =>
       context.emit(context.currentState + 1);
 }
 
 typedef Scope = TemporalViewModelScope<Vm, int, String, String, int, bool>;
+typedef SpecScope =
+    TemporalViewModelScope<SpecBoundVm, int, String, String, int, bool>;
 typedef Monitor = TemporalMonitor<int, String, String, int, bool>;
 
 TemporalSpec<int, String, String, int, bool> emptySpec() =>
     const TemporalSpec.empty(maxTraceHistory: 256);
-Monitor monitorOf(Vm vm) =>
-    temporalMonitorOf<int, String, String, int, bool>(vm)!;
+
+Monitor monitorOf(Object vm) =>
+    TemporalRegistry.monitorOf<int, String, String, int, bool>(vm)!;
 
 void main() {
   setUp(() => TemporalRegistry.enabled = true);
@@ -103,7 +143,10 @@ void main() {
         isTrue,
       );
       expect(monitor.trace.last.kind, TemporalStepKind.dispose);
-      expect(temporalMonitorOf<int, String, String, int, bool>(vm), isNull);
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, int, bool>(vm),
+        isNull,
+      );
     },
   );
 
@@ -125,7 +168,10 @@ void main() {
     expect(old.trace.last.widget!.paramKey, isNull);
     await tester.pumpWidget(tree(second, 'second'));
     final next = monitorOf(second);
-    expect(temporalMonitorOf<int, String, String, int, bool>(first), isNull);
+    expect(
+      TemporalRegistry.monitorOf<int, String, String, int, bool>(first),
+      isNull,
+    );
     final length = old.trace.length;
     first.emitNotification('ignored');
     expect(old.trace.length, length);
@@ -134,7 +180,10 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(first.disposals, 0);
     expect(second.disposals, 0);
-    expect(temporalMonitorOf<int, String, String, int, bool>(second), isNull);
+    expect(
+      TemporalRegistry.monitorOf<int, String, String, int, bool>(second),
+      isNull,
+    );
     await first.dispose();
     await second.dispose();
   });
@@ -162,7 +211,10 @@ void main() {
         Scope(create: (_) => Vm(), spec: emptySpec, child: const SizedBox()),
       );
       expect(value.disposals, 0);
-      expect(temporalMonitorOf<int, String, String, int, bool>(value), isNull);
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, int, bool>(value),
+        isNull,
+      );
       await tester.pumpWidget(const SizedBox());
       await value.dispose();
     },
@@ -203,6 +255,85 @@ void main() {
         containsTemporalViolation(propertyName: 'notification-response'),
       );
       expect(violations.first, isTemporalViolation());
+    },
+  );
+
+  testWidgets(
+    'V-T-SM-TMP-006: spec-bound VM omits spec: and unifies widget/VM on one '
+    'monitor',
+    (tester) async {
+      late SpecBoundVm vm;
+      await tester.pumpWidget(
+        SpecScope(
+          create: (_) => vm = SpecBoundVm(),
+          paramKey: 'p1',
+          child: const SizedBox(),
+        ),
+      );
+      final monitor = monitorOf(vm);
+      expect(vm.specBuilds, 1);
+      expect(vm.monitoredAtInit, isTrue);
+      expect(
+        monitor.trace.any((s) => s.notification == 'spec-bound-init'),
+        isTrue,
+      );
+      expect(
+        monitor.trace.any(
+          (s) => s.widget?.renderPhase == WidgetRenderPhase.idle,
+        ),
+        isTrue,
+      );
+      await vm.addCompletable('increment');
+      expect(monitor.trace.any((s) => s.state == 1), isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(vm.disposals, 1);
+      expect(monitor.trace.last.kind, TemporalStepKind.dispose);
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, int, bool>(vm),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'V-T-SM-TMP-006: .value scope with omitted spec: preserves VM-owned '
+    'monitor on unmount and swap',
+    (tester) async {
+      final first = SpecBoundVm()..init();
+      final second = SpecBoundVm()..init();
+      final firstMonitor = monitorOf(first);
+
+      await tester.pumpWidget(
+        SpecScope.value(viewModel: first, child: const SizedBox()),
+      );
+      await tester.pumpWidget(
+        SpecScope.value(viewModel: second, child: const SizedBox()),
+      );
+      expect(first.disposals, 0);
+      expect(first.hasOwnTemporalMonitor, isTrue);
+      expect(monitorOf(first), same(firstMonitor));
+
+      await tester.pumpWidget(const SizedBox());
+      expect(second.disposals, 0);
+      expect(second.hasOwnTemporalMonitor, isTrue);
+
+      await second.addCompletable('increment');
+      expect(monitorOf(second).trace.any((s) => s.state == 1), isTrue);
+
+      await first.dispose();
+      await second.dispose();
+    },
+  );
+
+  testWidgets(
+    'omitting spec: on non-spec-bound VM throws StateError in debug mode',
+    (tester) async {
+      await tester.pumpWidget(
+        Scope(create: (_) => Vm(), child: const SizedBox()),
+      );
+      expect(tester.takeException(), isA<StateError>());
     },
   );
 }

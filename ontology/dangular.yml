@@ -1,13 +1,13 @@
 version: 1
 description: >-
-  Domain concepts of contract-first state machines and view models (dangular_state_machine over fp_signal,
-  Flutter dangular_view_model over fp_listenable), queued routing and overlay orchestration (dangular_router,
-  dangular_overlay), and optional fp_di and temporal_prop bindings.
+  Domain concepts of contract-first state machines and view models (dangular_state_machine over fp_signal
+  and temporal_prop, Flutter dangular_view_model over fp_listenable), queued routing and overlay
+  orchestration (dangular_router, dangular_overlay), and optional fp_di and temporal_prop_flutter bindings.
 nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers]
+    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateSelector`, `MutableStateSource`) over `fp_signal`, executing isolated
@@ -155,9 +155,9 @@ nodes:
     term: Enterprise stack bindings
     identifiers: [adapter, controller, delegated, mapper, metadata, visibility]
     definition: >-
-      Optional integration packages (`dangular_fp_di`, `dangular_fp_di_flutter`, `dangular_temporal`,
+      Optional integration packages (`dangular_fp_di`, `dangular_fp_di_flutter`,
       `dangular_temporal_flutter`) connecting dangular machines, view models, and routers with `fp_di` and
-      `temporal_prop`.
+      `temporal_prop_flutter`.
     domain: dangular
     bindings:
       - type: spec
@@ -174,7 +174,7 @@ nodes:
         path: packages/dangular_fp_di_flutter/lib/src/session/fp_di_session_router_controller.dart
         symbol: FpDiSessionRouterController
       - type: file
-        path: packages/dangular_temporal/lib/src/temporal_view_model_observer.dart
+        path: packages/dangular_temporal_flutter/lib/src/temporal_view_model_observer.dart
         symbol: TemporalViewModelObserver
       - type: file
         path: packages/dangular_temporal_flutter/lib/src/temporal_router_visibility_observer.dart
