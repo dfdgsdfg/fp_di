@@ -20,6 +20,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   final SignalEquals<T>? _equals;
   final String? _debugLabel;
   final _ListenerList _listeners = _ListenerList();
+  final _DerivedChildList _derivedChildren = _DerivedChildList();
 
   /// Stable non-writable [Signal] view backed by this signal.
   ///
@@ -32,8 +33,9 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
 
   /// Current value, returning the latest staged write during [SignalBatch.run].
   @override
+  @pragma('vm:prefer-inline')
   T get value =>
-      (_Scheduler.isBatching && _hasStaged) ? _staged as T : _committed;
+      (_hasStaged && _Scheduler.isBatching) ? _staged as T : _committed;
 
   /// Stages [next] and schedules a batch commit/flush unless disposed.
   set value(T next) {
@@ -48,9 +50,21 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   bool get isDisposed => _isDisposed;
 
   /// Whether any active listeners are currently registered.
-  bool get hasListeners => !_isDisposed && _listeners.isNotEmpty;
+  bool get hasListeners =>
+      !_isDisposed && (_listeners.isNotEmpty || _derivedChildren.isNotEmpty);
+
+  void _addDerivedChild(_DerivedSignal<Object?> child) {
+    if (_isDisposed) return;
+    _derivedChildren.add(child);
+  }
+
+  void _removeDerivedChild(_DerivedSignal<Object?> child) {
+    if (_isDisposed) return;
+    _derivedChildren.remove(child);
+  }
 
   @override
+  @pragma('vm:prefer-inline')
   int get version => _version;
 
   @override
@@ -90,7 +104,11 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
 
   @override
   void notifyBatchListeners() {
-    if (_isDisposed || _listeners.isEmpty) return;
+    if (_isDisposed) return;
+    if (_derivedChildren.isNotEmpty) {
+      _derivedChildren.enqueueAll();
+    }
+    if (_listeners.isEmpty) return;
     final single = _listeners.singleOrNull;
     if (single != null) {
       single();
@@ -121,6 +139,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
     _hasStaged = false;
     _Scheduler.unschedule(this);
     _listeners.clear();
+    _derivedChildren.clear();
   }
 }
 

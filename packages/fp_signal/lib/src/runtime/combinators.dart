@@ -35,7 +35,29 @@ base class MapSignal<TIn, TOut> extends _DerivedSignal<TOut> {
     final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
     rt.lastVersions[0] = parentVersion;
     rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
-    rt.validatedGlobalVersion = -1;
+    rt.validatedGlobalVersion = -2;
+    if (isEqual) {
+      return false;
+    }
+    rt.cachedValue = next;
+    rt.hasValue = true;
+    _version++;
+    return true;
+  }
+
+  @override
+  bool _recomputeIfStale() {
+    if (_hasExternalInput) return super._recomputeIfStale();
+    final rt = _ensureRuntime();
+    if (rt.hasValue && rt.lastVersions[0] == _fastVersionOf(_source)) {
+      rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+      return false;
+    }
+    final next = _transform(_source.value);
+    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
+    rt.lastVersions[0] = _fastVersionOf(_source);
+    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    rt.validatedGlobalVersion = -2;
     if (isEqual) {
       return false;
     }
@@ -75,7 +97,29 @@ base class DistinctSignal<T> extends _DerivedSignal<T> {
     final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as T, next);
     rt.lastVersions[0] = parentVersion;
     rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
-    rt.validatedGlobalVersion = -1;
+    rt.validatedGlobalVersion = -2;
+    if (isEqual) {
+      return false;
+    }
+    rt.cachedValue = next;
+    rt.hasValue = true;
+    _version++;
+    return true;
+  }
+
+  @override
+  bool _recomputeIfStale() {
+    if (_hasExternalInput) return super._recomputeIfStale();
+    final rt = _ensureRuntime();
+    if (rt.hasValue && rt.lastVersions[0] == _fastVersionOf(_source)) {
+      rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+      return false;
+    }
+    final next = _source.value;
+    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as T, next);
+    rt.lastVersions[0] = _fastVersionOf(_source);
+    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    rt.validatedGlobalVersion = -2;
     if (isEqual) {
       return false;
     }
@@ -109,6 +153,32 @@ base class CombiningSignal2<TIn1, TIn2, TOut> extends _DerivedSignal<TOut> {
 
   @override
   TOut _compute() => _combiner(_source1.value, _source2.value);
+
+  @override
+  bool _recomputeIfStale() {
+    if (_hasExternalInput) return super._recomputeIfStale();
+    final rt = _ensureRuntime();
+    final lastVersions = rt.lastVersions;
+    if (rt.hasValue &&
+        lastVersions[0] == _fastVersionOf(_source1) &&
+        lastVersions[1] == _fastVersionOf(_source2)) {
+      rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+      return false;
+    }
+    final next = _combiner(_source1.value, _source2.value);
+    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
+    lastVersions[0] = _fastVersionOf(_source1);
+    lastVersions[1] = _fastVersionOf(_source2);
+    rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
+    rt.validatedGlobalVersion = -2;
+    if (isEqual) {
+      return false;
+    }
+    rt.cachedValue = next;
+    rt.hasValue = true;
+    _version++;
+    return true;
+  }
 }
 
 /// 3-input combinator (`combineLatest` semantics over synchronous [Signal]s).

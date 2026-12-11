@@ -47,8 +47,22 @@ abstract final class _Scheduler {
   static int _detachedVisitEpoch = 0;
   static int _globalVersion = 0;
 
+  /// Equals `_globalVersion` when neither a batch nor a flush is active, and
+  /// `-1` otherwise, letting detached reads validate with one int check.
+  static int _cleanGlobalVersion = 0;
+
   static void bumpGlobalVersion() {
     _globalVersion++;
+    if (_batchDepth == 0 && !_isFlushing) {
+      _cleanGlobalVersion = _globalVersion;
+    }
+  }
+
+  @pragma('vm:prefer-inline')
+  static void _syncCleanGlobalVersion() {
+    _cleanGlobalVersion = (_batchDepth == 0 && !_isFlushing)
+        ? _globalVersion
+        : -1;
   }
 
   /// Visit epoch of the outermost detached `.value` read in progress, or `0`.
@@ -73,6 +87,16 @@ abstract final class _Scheduler {
       <BatchSignalNotifiable<Object?>>[];
   static final List<BatchSignalNotifiable<Object?>> _changedBuffer =
       <BatchSignalNotifiable<Object?>>[];
+  static const int _maxBucketRank = 30;
+  static final List<List<_DerivedSignal<Object?>>> _rankBuckets =
+      List<List<_DerivedSignal<Object?>>>.generate(
+        _maxBucketRank + 1,
+        (_) => <_DerivedSignal<Object?>>[],
+        growable: false,
+      );
+  static int _queuedBucketCount = 0;
+  static int _minBucketRank = _maxBucketRank + 1;
+  static int _minDirtyRank = 0x7fffffff;
   static final List<_DerivedSignal<Object?>> _dirtyHeap =
       <_DerivedSignal<Object?>>[];
   static final List<_DerivedSignal<Object?>> _nextWaveDerived =
@@ -86,13 +110,13 @@ abstract final class _Scheduler {
   static bool get canPullMidFlush => _canPullMidFlush;
   static int get flushCommitEpoch => _flushCommitEpoch;
 
+  static bool get _hasDirtyNodes =>
+      _queuedBucketCount > 0 || _dirtyHeap.isNotEmpty;
+
   static int nextPullVisitEpoch() => ++_pullVisitEpoch;
   static int nextDetachedVisitEpoch() => ++_detachedVisitEpoch;
 
-  static void _heapPush(_DerivedSignal<Object?> node) {
-    final rt = node._ensureRuntime();
-    if (rt.enqueued) return;
-    rt.enqueued = true;
+  static void _heapPushRaw(_DerivedSignal<Object?> node) {
     _dirtyHeap.add(node);
     var idx = _dirtyHeap.length - 1;
     while (idx > 0) {
@@ -103,6 +127,53 @@ abstract final class _Scheduler {
       idx = parentIdx;
     }
     _dirtyHeap[idx] = node;
+  }
+
+  static void _enqueueDerivedRaw(_DerivedSignal<Object?> node) {
+    final rt = node._ensureRuntime();
+    if (rt.enqueued) return;
+    rt.enqueued = true;
+    final rank = node._rank;
+    if (rank < _minDirtyRank) {
+      _minDirtyRank = rank;
+    }
+    if (rank <= _maxBucketRank) {
+      _rankBuckets[rank].add(node);
+      _queuedBucketCount++;
+      if (rank < _minBucketRank) {
+        _minBucketRank = rank;
+      }
+      return;
+    }
+    _heapPushRaw(node);
+  }
+
+  static _DerivedSignal<Object?> _popMinDirtyNode() {
+    if (_queuedBucketCount > 0) {
+      final bucket = _rankBuckets[_minBucketRank];
+      final node = bucket.removeLast();
+      _queuedBucketCount--;
+      if (bucket.isEmpty) {
+        if (_queuedBucketCount == 0) {
+          _minBucketRank = _maxBucketRank + 1;
+          _minDirtyRank = _dirtyHeap.isNotEmpty
+              ? _dirtyHeap[0]._rank
+              : 0x7fffffff;
+        } else {
+          var nextRank = _minBucketRank + 1;
+          while (nextRank <= _maxBucketRank && _rankBuckets[nextRank].isEmpty) {
+            nextRank++;
+          }
+          _minBucketRank = nextRank;
+          _minDirtyRank = nextRank;
+        }
+      }
+      node._runtime?.enqueued = false;
+      return node;
+    }
+    final top = _heapPop();
+    _minDirtyRank = _dirtyHeap.isNotEmpty ? _dirtyHeap[0]._rank : 0x7fffffff;
+    return top;
   }
 
   static _DerivedSignal<Object?> _heapPop() {
@@ -134,6 +205,7 @@ abstract final class _Scheduler {
 
   static R run<R>(R Function() fn) {
     _batchDepth++;
+    _cleanGlobalVersion = -1;
     var failed = false;
     var rejectedAsync = false;
     try {
@@ -168,6 +240,7 @@ abstract final class _Scheduler {
           _flushAllWaves();
         }
       }
+      _syncCleanGlobalVersion();
     }
   }
 
@@ -218,7 +291,7 @@ abstract final class _Scheduler {
   }
 
   static void enqueueDerived(_DerivedSignal<Object?> node) {
-    _heapPush(node);
+    _enqueueDerivedRaw(node);
     if (!_isFlushing && _batchDepth == 0) {
       _flushAllWaves();
     }
@@ -239,7 +312,7 @@ abstract final class _Scheduler {
       return;
     }
     for (final node in dependents) {
-      _heapPush(node);
+      _enqueueDerivedRaw(node);
     }
     if (!_isFlushing && _batchDepth == 0) {
       _flushAllWaves();
@@ -248,17 +321,18 @@ abstract final class _Scheduler {
 
   static void ensureEnqueuedDuringFlush(_DerivedSignal<Object?> node) {
     assert(_isFlushing);
-    _heapPush(node);
+    _enqueueDerivedRaw(node);
   }
 
   static void _flushAllWaves() {
     if (_isFlushing) return;
     _isFlushing = true;
+    _cleanGlobalVersion = -1;
     try {
       var wave = 0;
       while (_singlePending != null ||
           _pendingSources.isNotEmpty ||
-          _dirtyHeap.isNotEmpty) {
+          _hasDirtyNodes) {
         wave++;
         if (wave > _maxWaves) {
           throw StateError(
@@ -316,8 +390,8 @@ abstract final class _Scheduler {
         // Phase 2: evaluate attached derived nodes in ascending rank order.
         _canPullMidFlush = true;
         _inPhase2 = true;
-        while (_dirtyHeap.isNotEmpty) {
-          final node = _heapPop();
+        while (_hasDirtyNodes) {
+          final node = _popMinDirtyNode();
           if (node._isAttached) {
             node._flushEvaluateWithChain();
           } else {
@@ -339,7 +413,7 @@ abstract final class _Scheduler {
               rt.enqueuedNextWave = false;
             }
             if (node._isAttached) {
-              _heapPush(node);
+              _enqueueDerivedRaw(node);
             } else {
               node._releaseRuntimeIfIdle();
             }
@@ -382,6 +456,24 @@ abstract final class _Scheduler {
       if (_changedBuffer.isNotEmpty) {
         _changedBuffer.clear();
       }
+      if (_queuedBucketCount > 0) {
+        for (var rank = 0; rank <= _maxBucketRank; rank++) {
+          final bucket = _rankBuckets[rank];
+          if (bucket.isEmpty) continue;
+          for (final node in bucket) {
+            final rt = node._runtime;
+            if (rt != null) {
+              rt.enqueued = false;
+              rt.pendingNotify = false;
+              node._releaseRuntimeIfIdle();
+            }
+          }
+          bucket.clear();
+        }
+        _queuedBucketCount = 0;
+        _minBucketRank = _maxBucketRank + 1;
+      }
+      _minDirtyRank = 0x7fffffff;
       if (_dirtyHeap.isNotEmpty) {
         for (final node in _dirtyHeap) {
           final rt = node._runtime;
@@ -408,6 +500,7 @@ abstract final class _Scheduler {
       _inPhase2 = false;
       _canPullMidFlush = false;
       _isFlushing = false;
+      _syncCleanGlobalVersion();
     }
   }
 }

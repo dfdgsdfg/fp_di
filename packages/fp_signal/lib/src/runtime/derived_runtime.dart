@@ -12,10 +12,12 @@ final class _DerivedRuntime<TOut> {
           : List<Object?>.filled(inputCount, null);
 
   final _ListenerList listeners = _ListenerList();
+  final _DerivedChildList derivedChildren = _DerivedChildList();
   final List<int> lastVersions;
   final List<Object?> lastExternalSnapshots;
   _DerivedSignal<Object?>? singleDerivedChild;
 
+  bool isAttached = false;
   bool hasValue = false;
   TOut? cachedValue;
   bool pendingNotify = false;
@@ -25,7 +27,12 @@ final class _DerivedRuntime<TOut> {
   int lastPullVisitEpoch = 0;
   int lastDetachedVisitEpoch = 0;
   int detachedEnterEpoch = 0;
-  int validatedGlobalVersion = -1;
+  int validatedGlobalVersion = -2;
 
-  bool get isAttached => listeners.isNotEmpty;
+  void syncAttachmentState() {
+    isAttached = listeners.isNotEmpty || derivedChildren.isNotEmpty;
+    singleDerivedChild = listeners.isEmpty
+        ? derivedChildren.singleOrNull
+        : null;
+  }
 }

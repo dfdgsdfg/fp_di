@@ -106,3 +106,96 @@ final class _ListenerList {
     }
   }
 }
+
+/// Direct child list for internal [_DerivedSignal] subscribers, bypassing
+/// tear-off closures and `LinkedHashMap` lookups on internal graph edges.
+final class _DerivedChildList {
+  _DerivedSignal<Object?>? _single;
+  List<_DerivedSignal<Object?>>? _multi;
+  int _count = 0;
+
+  bool get isEmpty => _count == 0;
+  bool get isNotEmpty => _count > 0;
+
+  _DerivedSignal<Object?>? get singleOrNull => _multi == null ? _single : null;
+
+  void add(_DerivedSignal<Object?> child) {
+    if (_count == 0) {
+      _single = child;
+      _count = 1;
+      return;
+    }
+    var multi = _multi;
+    if (multi == null) {
+      multi = <_DerivedSignal<Object?>>[_single!, child];
+      _single = null;
+      _multi = multi;
+      _count = 2;
+      return;
+    }
+    multi.add(child);
+    _count++;
+  }
+
+  bool remove(_DerivedSignal<Object?> child) {
+    if (_count == 0) return false;
+    final multi = _multi;
+    if (multi == null) {
+      if (identical(_single, child)) {
+        _single = null;
+        _count = 0;
+        return true;
+      }
+      return false;
+    }
+    final lastIdx = multi.length - 1;
+    var foundIdx = -1;
+    if (identical(multi[lastIdx], child)) {
+      foundIdx = lastIdx;
+    } else {
+      for (var i = 0; i < lastIdx; i++) {
+        if (identical(multi[i], child)) {
+          foundIdx = i;
+          break;
+        }
+      }
+    }
+    if (foundIdx < 0) return false;
+    final last = multi.removeLast();
+    if (foundIdx < multi.length) {
+      multi[foundIdx] = last;
+    }
+    _count--;
+    if (_count == 1) {
+      _single = multi[0];
+      _multi = null;
+    } else if (_count == 0) {
+      _multi = null;
+    }
+    return true;
+  }
+
+  void clear() {
+    _single = null;
+    _multi = null;
+    _count = 0;
+  }
+
+  @pragma('vm:prefer-inline')
+  void enqueueAll() {
+    final multi = _multi;
+    if (multi == null) {
+      final single = _single;
+      if (single != null) {
+        _Scheduler.enqueueDerived(single);
+      }
+      return;
+    }
+    for (var i = 0; i < multi.length; i++) {
+      _Scheduler._enqueueDerivedRaw(multi[i]);
+    }
+    if (!_Scheduler._isFlushing && _Scheduler._batchDepth == 0) {
+      _Scheduler._flushAllWaves();
+    }
+  }
+}
