@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Updated `temporal_prop` dependency constraint to `^0.1.1` (adding `BenchmarkRunner`, `BenchmarkCase`, `BenchmarkDiff`, and `benchmarks.csv` support).
+- Sharpened the pub.dev package description.
+
 ## 0.1.0
 
 - Initial public release of `temporal_prop_flutter`.

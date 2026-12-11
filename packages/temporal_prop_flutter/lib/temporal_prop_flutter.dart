@@ -5,8 +5,7 @@
 /// Mirrors `fp_di_flutter`: keeps `temporal_prop` pure Dart while wiring
 /// Flutter's render phase, `AppLifecycleState`, route visibility/exit
 /// transitions, modal stack, post-frame callbacks, and `FakeAsync`-compatible
-/// timers into the unified temporal timeline inside `assert(...)` blocks
-/// (zero cost in release builds).
+/// timers into the unified temporal timeline inside `assert(...)` blocks.
 library;
 
 export 'src/flutter_temporal_specs.dart';
