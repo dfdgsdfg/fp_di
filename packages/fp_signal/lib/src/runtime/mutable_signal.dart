@@ -38,6 +38,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   /// Stages [next] and schedules a batch commit/flush unless disposed.
   set value(T next) {
     if (_isDisposed) return;
+    if (!_hasStaged && identical(_committed, next)) return;
     _staged = next;
     _hasStaged = true;
     SignalBatch.schedule(this);
