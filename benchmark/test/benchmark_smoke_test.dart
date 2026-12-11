@@ -128,4 +128,66 @@ void main() {
     expect(result.stderr, contains('Usage:'));
     expect(result.stdout, isEmpty);
   });
+
+  test(
+    'signal_harness quick JSON emits all 8 workloads with verified oracle',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'benchmark/signal_harness.dart',
+        '--quick',
+        '--json',
+      ], workingDirectory: _workspaceRoot().path);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      final report =
+          jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      expect(report['targetId'], 'fp_signal');
+      expect(report['quick'], isTrue);
+      expect(report['oracleVerified'], isTrue);
+      final suite = report['suite'] as Map<String, dynamic>;
+      final cases = suite['benchmarks'] as List<dynamic>;
+      expect(cases.length, 8);
+      for (final rawCase in cases) {
+        final c = rawCase as Map<String, dynamic>;
+        expect(c['passed'], isTrue, reason: '${c['name']}');
+        expect((c['opsPerSec'] as num) > 0, isTrue, reason: '${c['name']}');
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'signal_compare runs fp_signal baseline cleanly without external targets',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'benchmark/signal_compare.dart',
+        '--targets',
+        'fp_signal',
+        '--quick',
+        '--json',
+      ], workingDirectory: _workspaceRoot().path);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      final report =
+          jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      expect(report['quick'], isTrue);
+      final targets = report['targets'] as List<dynamic>;
+      expect(targets.length, 1);
+      final first = targets.single as Map<String, dynamic>;
+      expect(first['targetId'], 'fp_signal');
+      expect(first['oracleVerified'], isTrue);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test('signal_compare unknown arguments fail fast with usage', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/signal_compare.dart',
+      '--unknown',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 64);
+    expect(result.stderr, contains('Usage:'));
+    expect(result.stdout, isEmpty);
+  });
 }

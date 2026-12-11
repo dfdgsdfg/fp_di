@@ -10,7 +10,7 @@ packages/fp_di/extension/
 packages/fp_di_fpdart/extension/
 coverage/
 output/
-tmp/pdfs/
+tmp/
 
 # Agent-local state; keep reusable rules and scripts tracked.
 agents/agent-memory/
@@ -19,3 +19,8 @@ specs/**/plan.md
 
 # Downloaded formal toolchain; pinned by verification/toolchain.lock.json.
 verification/.toolchain/
+
+# Downloaded external signal benchmark targets and generated runner workspace.
+benchmark/signal/
+benchmark/alien_signals/
+benchmark/.signal_runner/
