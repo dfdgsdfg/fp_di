@@ -1,5 +1,5 @@
 name: temporal_prop_flutter
-description: Flutter widget lifecycle observer, Zone async resource tracker, widget_test matchers, and pure-Dart Flutter lifecycle models for temporal_prop.
+description: "Agent-driven temporal verification and property-based UI testing for Flutter: shrink route/timer races and controller leaks, capture state PNGs, and replay in @Preview."
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/temporal_prop_flutter
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
