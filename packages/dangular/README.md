@@ -14,3 +14,10 @@ See [specs/dangular/architecture/spec.md](../../specs/dangular/architecture/spec
 [specs/dangular/fp_di_binding/spec.md](../../specs/dangular/fp_di_binding/spec.md),
 and [specs/dangular/temporal_binding/spec.md](../../specs/dangular/temporal_binding/spec.md)
 for contracts and architecture.
+
+## Examples
+
+| Example | Focus | Test |
+|---|---|---|
+| `example/main.dart` | Single-import production stack (`ScopeProvider`, `DiViewModelScope`, `RouterStateMachine`, `OverlayHostView`) plus test-attached `TemporalViewModelScope` and `StateMachineVerifier` in `example_test.dart` | `flutter test packages/dangular/test/example_test.dart` |
+| `example/session_scope.dart` | `FpDiSessionRouterController`, `ScopeProvider.listenable`, and per-session `DiViewModelScope` disposal | `flutter test packages/dangular/test/example_test.dart` |

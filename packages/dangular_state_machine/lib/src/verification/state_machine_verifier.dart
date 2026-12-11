@@ -94,6 +94,7 @@ final class StateMachineVerifier<
     required this.externalProbes,
     required this.extraActions,
     required this.pbtConfig,
+    this.spec,
     this.directConfig,
     this.binding,
     this.dispose,
@@ -103,12 +104,14 @@ final class StateMachineVerifier<
   static StateMachineVerifier<VM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
   direct<VM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>({
     required DirectFiniteModelConfig<VM, S, N, E, ExtE, ExtN> config,
+    TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec,
     StateMachinePbtConfig pbtConfig = const StateMachinePbtConfig(),
     List<PbtAction<VM>> extraActions = const [],
     FutureOr<void> Function(VM vm)? dispose,
   }) =>
       StateMachineVerifier<VM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>._(
         create: (_, _) => config.create(),
+        spec: spec,
         directConfig: config,
         eventProbes: config.probes,
         externalProbes: config.externalProbes,
@@ -122,6 +125,7 @@ final class StateMachineVerifier<
   withModel<VM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN, M>({
     required VM Function(Random rng, AsyncFuzzController fuzz) create,
     required TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M> binding,
+    TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec,
     List<EventProbe<VM, E>> eventProbes = const [],
     List<ExternalEventProbe<VM, ExtE>> externalProbes = const [],
     List<PbtAction<VM>> extraActions = const [],
@@ -129,6 +133,7 @@ final class StateMachineVerifier<
     FutureOr<void> Function(VM vm)? dispose,
   }) => StateMachineVerifier<VM, S, N, E, ExtE, ExtN, M>._(
     create: create,
+    spec: spec,
     binding: binding,
     eventProbes: eventProbes,
     externalProbes: externalProbes,
@@ -141,6 +146,7 @@ final class StateMachineVerifier<
   static StateMachineVerifier<VM, S, N, E, ExtE, ExtN, Never>
   pbtOnly<VM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>({
     required VM Function(Random rng, AsyncFuzzController fuzz) create,
+    TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec,
     List<EventProbe<VM, E>> eventProbes = const [],
     List<ExternalEventProbe<VM, ExtE>> externalProbes = const [],
     List<PbtAction<VM>> extraActions = const [],
@@ -148,6 +154,7 @@ final class StateMachineVerifier<
     FutureOr<void> Function(VM vm)? dispose,
   }) => StateMachineVerifier<VM, S, N, E, ExtE, ExtN, Never>._(
     create: create,
+    spec: spec,
     eventProbes: eventProbes,
     externalProbes: externalProbes,
     extraActions: extraActions,
@@ -156,6 +163,10 @@ final class StateMachineVerifier<
   );
 
   final VM Function(Random rng, AsyncFuzzController fuzz) _create;
+
+  /// Optional external [TemporalSpec] factory overriding
+  /// `VM.buildTemporalSpec`.
+  final TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec;
 
   /// Optional Track A finite exploration configuration.
   final DirectFiniteModelConfig<VM, S, N, E, ExtE, ExtN>? directConfig;
@@ -178,8 +189,24 @@ final class StateMachineVerifier<
   /// Optional custom teardown callback replacing `vm.dispose()`.
   final FutureOr<void> Function(VM vm)? dispose;
 
+  TemporalSpec<S, N, E, ExtE, ExtN> Function()? get _effectiveSpec =>
+      spec ?? directConfig?.spec;
+
   VM _createAndInit(Random rng, AsyncFuzzController fuzz) {
-    final vm = _create(rng, fuzz);
+    final overrideSpec = _effectiveSpec;
+    final VM vm;
+    if (overrideSpec != null) {
+      final prevEnabled = TemporalRegistry.enabled;
+      TemporalRegistry.enabled = false;
+      try {
+        vm = _create(rng, fuzz);
+      } finally {
+        TemporalRegistry.enabled = prevEnabled;
+      }
+      attachExternalTemporalSpec<S, E>(vm, overrideSpec());
+    } else {
+      vm = _create(rng, fuzz);
+    }
     if (!vm.isInitialized) {
       final result = vm.init();
       if (result is Future<void>) unawaited(result);
@@ -191,20 +218,25 @@ final class StateMachineVerifier<
       dispose != null ? dispose!(vm) : vm.dispose();
 
   TemporalSpec<S, dynamic, E, dynamic, dynamic> _extractSpecForModel() {
+    final overrideSpec = _effectiveSpec;
+    if (overrideSpec != null) {
+      return overrideSpec();
+    }
     final prevEnabled = TemporalRegistry.enabled;
     TemporalRegistry.enabled = false;
     final vm = _create(Random(0), AsyncFuzzController());
     try {
       final initResult = vm.init();
       if (initResult is Future<void>) unawaited(initResult);
-      final spec = vm.buildTemporalSpec();
-      if (spec == null) {
+      final machineSpec = vm.buildTemporalSpec();
+      if (machineSpec == null) {
         throw StateError(
-          'checkModel() requires ${vm.runtimeType}.buildTemporalSpec() to '
-          'return a non-null TemporalSpec.',
+          'checkModel() requires either an explicit spec: parameter or '
+          '${vm.runtimeType}.buildTemporalSpec() to return a non-null '
+          'TemporalSpec.',
         );
       }
-      return spec;
+      return machineSpec;
     } finally {
       final d = vm.dispose();
       if (d is Future<void>) unawaited(d);
@@ -231,12 +263,15 @@ final class StateMachineVerifier<
     );
   }
 
-  /// Stage 1: Runs Track A or Track B `ModelChecker` exploration with the
-  /// machine's own `buildTemporalSpec()` lifted onto the model.
+  /// Stage 1: Runs Track A or Track B `ModelChecker` exploration with an
+  /// explicit `spec:` or the machine's own `buildTemporalSpec()`.
   ModelCheckResult<M> checkModel() {
     final direct = directConfig;
     if (direct != null) {
-      return runDirectFiniteModelCheck<VM, S, N, E, ExtE, ExtN>(direct)
+      return runDirectFiniteModelCheck<VM, S, N, E, ExtE, ExtN>(
+            direct,
+            specOverride: spec,
+          )
           as ModelCheckResult<M>;
     }
     final b = binding;

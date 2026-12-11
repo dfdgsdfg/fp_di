@@ -67,6 +67,7 @@ final class DirectFiniteModelConfig<
   const DirectFiniteModelConfig({
     required this.create,
     required this.probes,
+    this.spec,
     this.externalProbes = const [],
     this.canonicalizeState,
     this.checker = const ModelChecker(),
@@ -80,6 +81,10 @@ final class DirectFiniteModelConfig<
 
   /// Finite event probes expanded into model actions.
   final List<EventProbe<SM, E>> probes;
+
+  /// Optional external [TemporalSpec] factory overriding
+  /// `SM.buildTemporalSpec`.
+  final TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec;
 
   /// Optional finite external event probes expanded into model actions.
   final List<ExternalEventProbe<SM, ExtE>> externalProbes;
@@ -100,8 +105,9 @@ final class DirectFiniteModelConfig<
   final String? modelName;
 }
 
-/// Runs Track A direct finite state-space discovery and lifts the machine's
-/// `buildTemporalSpec()` onto the discovered `TemporalModel`.
+/// Runs Track A direct finite state-space discovery and lifts [specOverride],
+/// [config.spec], or the machine's `buildTemporalSpec()` onto the discovered
+/// `TemporalModel`.
 ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
   SM extends CommandStateMachine<S, E>,
   S,
@@ -109,7 +115,10 @@ ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
   E,
   ExtE,
   ExtN
->(DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config) {
+>(
+  DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config, {
+  TemporalSpec<S, N, E, ExtE, ExtN> Function()? specOverride,
+}) {
   final actions = _expandFiniteActions(config.probes, config.externalProbes);
   final prevEnabled = TemporalRegistry.enabled;
   TemporalRegistry.enabled = false;
@@ -119,6 +128,7 @@ ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
       () => _exploreAndVerify<SM, S, N, E, ExtE, ExtN>(
         config,
         actions,
+        specOverride: specOverride,
         checkTimer: () {
           if (timerAttempted) {
             throw StateError(_asyncDiagnostic('Timer creation'));
@@ -145,6 +155,7 @@ ModelCheckResult<DirectMachineSnapshot<S>>
 _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
   DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config,
   List<_DirectAction<SM, S, E, ExtE>> actions, {
+  TemporalSpec<S, N, E, ExtE, ExtN> Function()? specOverride,
   required void Function() checkTimer,
 }) {
   final sm0 = config.create();
@@ -153,11 +164,13 @@ _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
   try {
     _syncInit(sm0);
     checkTimer();
-    final spec = sm0.buildTemporalSpec();
+    final spec =
+        specOverride?.call() ?? config.spec?.call() ?? sm0.buildTemporalSpec();
     if (spec == null) {
       throw StateError(
-        'DirectFiniteModelConfig requires ${sm0.runtimeType}.'
-        'buildTemporalSpec() to return a non-null TemporalSpec.',
+        'DirectFiniteModelConfig requires either an explicit spec or '
+        '${sm0.runtimeType}.buildTemporalSpec() to return a non-null '
+        'TemporalSpec.',
       );
     }
     rawSpec = spec;

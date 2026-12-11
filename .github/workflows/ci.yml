@@ -125,6 +125,14 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: dangular_state_machine examples
+        run: |
+          for example in packages/dangular_state_machine/example/*.dart; do
+            echo "::group::$example"
+            dart run --enable-asserts "$example"
+            echo "::endgroup::"
+          done
+
       - name: Specs
         run: dart run agents/scripts/validate_specs.dart --final
 

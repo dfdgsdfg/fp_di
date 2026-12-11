@@ -20,3 +20,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `ModelChecker` requires pure deterministic/nondeterministic transitions over finite equality-comparable states, whereas production `CommandViewModel` instances contain async IO repositories, `EventPolicy` queues, and unbounded domain payloads.
 - Decision: Provide two explicit exploration tracks in `package:dangular_state_machine/verification.dart`: Track A (`DirectFiniteModelConfig`) automatically lifts pure synchronous finite machines with finite `EventProbe` lists onto `TemporalModel`, while Track B (`TemporalModelBinding`) pairs async/IO machines with an abstract `TemporalModel<M>` to drive lifted `ModelChecker`, automatic counterexample replay, `TemporalRefinement` conformance, and BFS-prefix Stateful PBT.
 - Consequences: Pure finite state machines gain zero-boilerplate exhaustive model checking, while async/IO machines retain tractable finite models and realistic `AsyncFuzzController` concurrency testing without misleading partial exploration.
+
+## [2026-12-11] decision | Support external TemporalSpec injection on verifiers and direct configs
+
+- Context: Requiring `buildTemporalSpec()` on every verified `CommandStateMachine` or `CommandViewModel` placed long specification expressions inside production runtime classes even when tests only needed design-time verification.
+- Decision: Add optional `spec:` factories to `DirectFiniteModelConfig` and `StateMachineVerifier` (`.direct`, `.withModel`, `.pbtOnly`) with precedence `verifier.spec ?? config.spec ?? vm.buildTemporalSpec()`, keeping `buildTemporalSpec()` opt-in for live debug monitoring.
+- Consequences: Production `StateMachine` and `ViewModel` classes remain concise and free of verification imports by default, while `buildTemporalSpec()` stays tree-shaken in release AOT builds when omitted or guarded under `assert(...)`.

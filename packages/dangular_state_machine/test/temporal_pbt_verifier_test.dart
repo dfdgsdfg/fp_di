@@ -76,6 +76,34 @@ final class _SearchVm extends CommandViewModel<_SearchState, String, String>
   }
 }
 
+final class _PureCounterVm extends CommandViewModel<int, String, String> {
+  _PureCounterVm({this.injectDefect = false}) : super(initialState: 0);
+
+  final bool injectDefect;
+
+  @override
+  List<Command<int, dynamic>> get commands => [
+    _PureStepCmd(injectDefect: injectDefect),
+  ];
+}
+
+final class _PureStepCmd extends ViewCommand<int, String, String> {
+  _PureStepCmd({required this.injectDefect});
+
+  final bool injectDefect;
+
+  @override
+  Type get eventType => String;
+
+  @override
+  void execute(ViewCommandContext<int, String, String> context) {
+    final next = injectDefect ? context.currentState + 5 : 1;
+    context.emitTransition(TransitionStatus.busy);
+    context.emit(next);
+    context.emitTransition(TransitionStatus.idle);
+  }
+}
+
 final class _SearchCmd extends ViewCommand<_SearchState, String, String> {
   _SearchCmd(this.fuzz);
 
@@ -359,6 +387,77 @@ void main() {
       );
       expect(stats['blockedQuery']?.executed, 0);
       expect(stats['extOnly']?.executed, greaterThan(0));
+    },
+  );
+
+  test(
+    'external spec: works with StateMachineVerifier.pbtOnly on pure VMs',
+    () async {
+      TemporalSpec<int, String, String, dynamic, dynamic> spec() =>
+          TemporalSpec.all([
+            TemporalSpec.invariant(
+              'bounded-one',
+              holds: (s) => s.hasState && s.state! >= 0 && s.state! <= 1,
+            ),
+            TemporalSpec.leadsTo(
+              'settles-idle',
+              trigger: (s) => s.event != null,
+              target: (s) => s.status == TemporalTransitionStatus.idle,
+            ),
+          ]);
+
+      final passing =
+          StateMachineVerifier.pbtOnly<
+            _PureCounterVm,
+            int,
+            String,
+            String,
+            dynamic,
+            dynamic
+          >(
+            create: (_, _) => _PureCounterVm(),
+            spec: spec,
+            eventProbes: [
+              EventProbe<_PureCounterVm, String>.finite(
+                name: 'step',
+                values: const ['go'],
+              ),
+            ],
+            pbtConfig: const StateMachinePbtConfig(
+              runs: 10,
+              maxSteps: 6,
+              seed: 5,
+            ),
+          );
+      final passResult = await passing.checkProperties();
+      expect(passResult.passed, isTrue, reason: '${passResult.failure}');
+
+      final failing =
+          StateMachineVerifier.pbtOnly<
+            _PureCounterVm,
+            int,
+            String,
+            String,
+            dynamic,
+            dynamic
+          >(
+            create: (_, _) => _PureCounterVm(injectDefect: true),
+            spec: spec,
+            eventProbes: [
+              EventProbe<_PureCounterVm, String>.finite(
+                name: 'step',
+                values: const ['go'],
+              ),
+            ],
+            pbtConfig: const StateMachinePbtConfig(
+              runs: 10,
+              maxSteps: 6,
+              seed: 5,
+            ),
+          );
+      final failResult = await failing.checkProperties();
+      expect(failResult.passed, isFalse);
+      expect(failResult.failure?.violation.propertyName, 'bounded-one');
     },
   );
 }

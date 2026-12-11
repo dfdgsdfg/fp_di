@@ -1018,6 +1018,25 @@ final class _Emitter<S> implements CommandEmitter<S> {
   );
 }
 
+/// Package-internal hook attaching an external verification [spec] to
+/// [machine] as an owned monitor before `init()`.
+void attachExternalTemporalSpec<S, E>(
+  CommandStateMachine<S, E> machine,
+  TemporalSpec<S, dynamic, E, dynamic, dynamic> spec,
+) {
+  assert(() {
+    if (!TemporalRegistry.enabled || machine._disposing || machine._disposed) {
+      return true;
+    }
+    if (machine._ownsTemporalMonitor) {
+      TemporalRegistry.detach(machine);
+      machine._ownsTemporalMonitor = false;
+    }
+    machine._attachSpec(spec);
+    return true;
+  }());
+}
+
 /// Package-internal hook recording [action] on [machine]'s owned monitor.
 void recordOwnedTemporalAction<S, E>(
   CommandStateMachine<S, E> machine,

@@ -8,6 +8,7 @@ export 'src/cancel/cancel_token_controller.dart';
 export 'src/command/completable_event_mixin.dart';
 export 'src/machine/command_state_machine.dart'
     hide
+        attachExternalTemporalSpec,
         recordAnyTemporalAction,
         recordOwnedTemporalAction,
         reportMachineTemporalViolation,
