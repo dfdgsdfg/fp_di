@@ -3,18 +3,18 @@ import 'dart:async';
 import 'package:dangular_state_machine/view_model.dart';
 import 'package:test/test.dart';
 
-final _doubledToken = StateDerived<int?, int>(
+final _doubledToken = StateSelector<int?, int>(
   (source) => source.map((v) => (v ?? 0) * 2),
 );
 
-final _busyToken = StateDerived<TransitionStatus, bool>(
+final _busyToken = StateSelector<TransitionStatus, bool>(
   (source) => source.map((status) => status.isBusy),
 );
 
 final class _OverrideOnInitVm extends CommandViewModel<int, String, int> {
   _OverrideOnInitVm({
     super.initialState,
-    super.derivedOverrides,
+    super.selectorOverrides,
     this.initOverride,
     this.transitionInitOverride,
   });
@@ -25,16 +25,16 @@ final class _OverrideOnInitVm extends CommandViewModel<int, String, int> {
   @override
   void onInit() {
     if (initOverride != null) {
-      overrideDerived(_doubledToken, initOverride!);
+      overrideSelector(_doubledToken, initOverride!);
     }
     if (transitionInitOverride != null) {
-      overrideTransitionDerived(_busyToken, transitionInitOverride!);
+      overrideTransitionSelector(_busyToken, transitionInitOverride!);
     }
   }
 }
 
 void main() {
-  group('V-T-SM-CORE-006: fp_signal backing, replay stream, StateDerived', () {
+  group('V-T-SM-CORE-006: fp_signal backing, replay stream, StateSelector', () {
     test('lazy replay stream delivers latest committed state once', () async {
       final emitter = StateEmitter<int>(initialState: 10);
       final lateValues = <int>[];
@@ -82,8 +82,8 @@ void main() {
         expect(emitter.signal.value, isNull);
         var signalCalls = 0;
         emitter.signal.addListener(() => signalCalls++);
-        final derived = emitter.derived(
-          StateDerived<int?, String>(
+        final derived = emitter.selectBy(
+          StateSelector<int?, String>(
             (s) => s.map((v) => emitter.hasValue ? 'v=$v' : 'unset'),
           ),
         );
@@ -157,49 +157,49 @@ void main() {
     );
 
     test(
-      'StateDerived caches per emitter, honors overrides, asserts late',
+      'StateSelector caches per emitter, honors overrides, asserts late',
       () async {
         var builds = 0;
-        final token = StateDerived<int?, int>((source) {
+        final token = StateSelector<int?, int>((source) {
           builds++;
           return source.map((v) => (v ?? 0) + 1);
         });
 
         final plain = StateEmitter<int>(initialState: 5);
-        final first = plain.derived(token);
-        final second = plain.derived(token);
+        final first = plain.selectBy(token);
+        final second = plain.selectBy(token);
         expect(identical(first, second), isTrue);
         expect(builds, 1);
         expect(first.value, 6);
 
-        // Late override after first derived(token) read asserts in debug mode.
+        // Late override after first selectBy(token) read asserts in debug mode.
         expect(
-          () => plain.overrideDerived(token, Signals.constant(99)),
+          () => plain.overrideSelector(token, Signals.constant(99)),
           throwsA(isA<AssertionError>()),
         );
-        expect(identical(plain.derived(token), first), isTrue);
+        expect(identical(plain.selectBy(token), first), isTrue);
 
         // Constructor override can still be overridden before first read.
         final vm = _OverrideOnInitVm(
           initialState: 2,
-          derivedOverrides: [_doubledToken.overrideWith(Signals.constant(50))],
+          selectorOverrides: [_doubledToken.overrideWith(Signals.constant(50))],
           initOverride: Signals.constant(77),
           transitionInitOverride: Signals.constant(true),
         )..init();
-        expect(vm.state.derived(_doubledToken).value, 77);
-        expect(vm.transition.derivedSeeded(_busyToken).value, isTrue);
+        expect(vm.state.selectBy(_doubledToken).value, 77);
+        expect(vm.transition.selectSeeded(_busyToken).value, isTrue);
 
-        // Transition derived overrides work via constructor as well.
+        // Transition selector overrides work via constructor as well.
         final ctorTransitionOverrideVm = _OverrideOnInitVm(initialState: 1);
         expect(
-          ctorTransitionOverrideVm.transition.derivedSeeded(_busyToken).value,
+          ctorTransitionOverrideVm.transition.selectSeeded(_busyToken).value,
           isFalse,
         );
         await ctorTransitionOverrideVm.dispose();
 
-        // Close clears caches and post-close derived does not retain entries.
+        // Close clears caches and post-close selectBy does not retain entries.
         plain.close();
-        expect(plain.derived(token).value, 6);
+        expect(plain.selectBy(token).value, 6);
         await vm.dispose();
       },
     );

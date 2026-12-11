@@ -47,7 +47,8 @@ final class ScopeKeyStateSource<T> implements StateSource<T?> {
   @override
   Stream<T?> get stream => _emitter.stream;
   @override
-  Signal<R> derived<R>(StateDerived<T?, R> token) => _emitter.derived(token);
+  Signal<R> selectBy<R>(StateSelector<T?, R> selector) =>
+      _emitter.selectBy(selector);
   @override
   VoidCallback listen(void Function(T?) listener) => _emitter.listen(listener);
 

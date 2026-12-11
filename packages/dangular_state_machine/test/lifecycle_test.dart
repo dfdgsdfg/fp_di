@@ -50,9 +50,13 @@ final class _CustomMutableSource<S> implements MutableStateSource<S> {
   Signal<S?> get signal => _signal.readOnly;
   late final MutableSignal<S?> _signal = MutableSignal<S?>(_value);
   @override
-  Signal<R> derived<R>(StateDerived<S?, R> token) => token.build(signal);
+  Signal<R> selectBy<R>(StateSelector<S?, R> selector) =>
+      selector.build(signal);
   @override
-  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) {}
+  void overrideSelector<R>(
+    StateSelector<S?, R> selector,
+    Signal<R> replacement,
+  ) {}
   @override
   Stream<S> get stream => const Stream.empty();
   @override

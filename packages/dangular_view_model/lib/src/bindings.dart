@@ -137,9 +137,9 @@ extension StateSourceListenable<S> on StateSource<S> {
   /// Non-throwing [ValueListenable] view of this source's [signal].
   ValueListenable<S?> get listenable => signal.asValueListenable();
 
-  /// Returns a cached [ValueListenable] derived via [token].
-  ValueListenable<R> derivedListenable<R>(StateDerived<S?, R> token) =>
-      derived(token).asValueListenable();
+  /// Returns a cached [ValueListenable] selected via [selector].
+  ValueListenable<R> selectListenable<R>(StateSelector<S?, R> selector) =>
+      selectBy(selector).asValueListenable();
 }
 
 /// Flutter [ValueListenable] adapters for [SeededStateSource].
@@ -147,15 +147,15 @@ extension SeededStateSourceListenable<S> on SeededStateSource<S> {
   /// Non-null [ValueListenable] view of this seeded source's [signal].
   ValueListenable<S> get listenable => signal.asValueListenable();
 
-  /// Returns a cached [ValueListenable] derived via seeded [token].
-  ValueListenable<R> derivedSeededListenable<R>(StateDerived<S, R> token) =>
-      derivedSeeded(token).asValueListenable();
+  /// Returns a cached [ValueListenable] selected via seeded [selector].
+  ValueListenable<R> selectSeededListenable<R>(StateSelector<S, R> selector) =>
+      selectSeeded(selector).asValueListenable();
 }
 
-/// Flutter [ValueListenable] override adapter for [StateDerived].
-extension StateDerivedListenableOverride<S, R> on StateDerived<S, R> {
-  /// Creates a [StateDerivedOverride] backed by a Flutter [replacement].
-  StateDerivedOverride<S, R> overrideWithListenable(
+/// Flutter [ValueListenable] override adapter for [StateSelector].
+extension StateSelectorListenableOverride<S, R> on StateSelector<S, R> {
+  /// Creates a [StateSelectorOverride] backed by a Flutter [replacement].
+  StateSelectorOverride<S, R> overrideWithListenable(
     ValueListenable<R> replacement,
   ) => overrideWith(replacement.asSignal());
 }

@@ -2,16 +2,16 @@ import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-final _countToken = StateDerived<(int, String)?, int>(
+final _countToken = StateSelector<(int, String)?, int>(
   (s) => s.map((v) => v?.$1 ?? 0),
 );
 
-final _busyToken = StateDerived<TransitionStatus, bool>(
+final _busyToken = StateSelector<TransitionStatus, bool>(
   (s) => s.map((status) => status.isBusy),
 );
 
 final class _CountingVm extends FakeViewModel<(int, String), String, String> {
-  _CountingVm({super.derivedOverrides}) : super(initialState: (0, 'a'));
+  _CountingVm({super.selectorOverrides}) : super(initialState: (0, 'a'));
 
   late final counter = MutableSignal<int>(0);
 
@@ -33,8 +33,8 @@ void main() {
       var customBuilds = 0;
       var busyBuilds = 0;
 
-      final derived = vm.state.derivedListenable(_countToken);
-      final busy = vm.transition.derivedSeededListenable(_busyToken);
+      final derived = vm.state.selectListenable(_countToken);
+      final busy = vm.transition.selectSeededListenable(_busyToken);
 
       await tester.pumpWidget(
         Column(
@@ -111,7 +111,7 @@ void main() {
         (4, 3, 3, 2),
       );
 
-      // Transition updates via SeededStateSource.derivedSeededListenable.
+      // Transition updates via SeededStateSource.selectSeededListenable.
       vm.emitTransition(TransitionStatus.busy);
       await tester.pump();
       expect(busyBuilds, 2);
@@ -136,7 +136,7 @@ void main() {
     (tester) async {
       final replacement = ValueNotifier<int>(777);
       final vm = _CountingVm(
-        derivedOverrides: [_countToken.overrideWithListenable(replacement)],
+        selectorOverrides: [_countToken.overrideWithListenable(replacement)],
       );
       final zipped = (
         vm.state.listenable,
@@ -148,7 +148,7 @@ void main() {
         Column(
           children: [
             ValueListenableBuilder<int>(
-              valueListenable: vm.state.derivedListenable(_countToken),
+              valueListenable: vm.state.selectListenable(_countToken),
               builder: (_, value, _) =>
                   Text('override:$value', textDirection: TextDirection.ltr),
             ),

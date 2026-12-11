@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "State Machine Core — Spec"
-description: "Pure-Dart OOP architecture of dangular_state_machine over fp_signal: contracts, fp_signal-backed StateEmitter with replay streams and StateDerived cache, command policies, cooperative cancellation, mixins, and view_model.dart."
+description: "Pure-Dart OOP architecture of dangular_state_machine over fp_signal: contracts, fp_signal-backed StateEmitter with replay streams and StateSelector cache, command policies, cooperative cancellation, mixins, and view_model.dart."
 tags: [state-machine, command, concurrency, cancellation]
 ---
 
@@ -16,7 +16,7 @@ tags: [state-machine, command, concurrency, cancellation]
 for faking and encapsulation, a single Template Method base implementation
 (`abstract class CommandStateMachine<S, E>`) unifying synchronous and
 policy-driven commands over an `fp_signal`-backed `StateEmitter<S>` (with batched
-commits, lazy async-replay streams, and `StateDerived<S, R>` caching),
+commits, lazy async-replay streams, and `StateSelector<S, R>` caching),
 hierarchical `CancelToken` propagation, machine-wide `scheduleEvent`, composable
 `mixin` capabilities, and the pure-Dart `lib/view_model.dart` specialization.
 
@@ -61,11 +61,11 @@ flowchart LR
   - `bool get hasValue;`
   - `Signal<S?> get signal;` (`fp_signal` non-throwing synchronous source)
   - `Stream<S> get stream;` (lazy broadcast stream replaying current value when `hasValue == true`)
-  - `Signal<R> derived<R>(StateDerived<S?, R> token);`
+  - `Signal<R> selectBy<R>(StateSelector<S?, R> selector);`
   - `VoidCallback listen(void Function(S state) listener);` (returns unsubscribe handle)
 - `abstract interface class SeededStateSource<S> implements StateSource<S>`:
   - `@override Signal<S> get signal;` (non-null synchronous source for seeded machines such as `TransitionStatus`, `RouterState`, and `OverlayNavigatorState`)
-  - `Signal<R> derivedSeeded<R>(StateDerived<S, R> token);`
+  - `Signal<R> selectSeeded<R>(StateSelector<S, R> selector);`
 - `abstract interface class StateReadable<S>`:
   - `StateSource<S> get state;`
 - `abstract interface class EventSink<E>`:
@@ -112,13 +112,13 @@ flowchart LR
 - `abstract interface class MutableStateSource<S> implements StateSource<S>`:
   - `void emit(S nextState);`
   - `void close();`
-  - `void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement);`
+  - `void overrideSelector<R>(StateSelector<S?, R> selector, Signal<R> replacement);`
 - `abstract interface class MutableSeededStateSource<S> implements MutableStateSource<S>, SeededStateSource<S>`:
-  - `void overrideDerivedSeeded<R>(StateDerived<S, R> token, Signal<R> replacement);`
-- `final class StateDerivedOverride<S, R>`: pairs a `StateDerived<S, R> token` with a `Signal<R> replacement`.
-- `final class StateDerived<S, R>`: pure, stateless derivation recipe keyed on
-  a source signal (`const StateDerived(this._build)`, `Signal<R> build(Signal<S> source)`,
-  `StateDerivedOverride<S, R> overrideWith(Signal<R> replacement)`). Tokens **MUST**
+  - `void overrideSelectorSeeded<R>(StateSelector<S, R> selector, Signal<R> replacement);`
+- `final class StateSelectorOverride<S, R>`: pairs a `StateSelector<S, R> selector` with a `Signal<R> replacement`.
+- `final class StateSelector<S, R>`: pure, stateless selector recipe keyed on
+  a source signal (`const StateSelector(this._build)`, `Signal<R> build(Signal<S> source)`,
+  `StateSelectorOverride<S, R> overrideWith(Signal<R> replacement)`). Tokens **MUST**
   be `static` or top-level `final`/`const` declarations rather than per-build closures.
 - `final class StateEmitter<S> implements MutableStateSource<S>` (same library as `SeededStateEmitter<S>`):
   - Composes a private `MutableSignal`-derived backing signal participating natively in `SignalBatch`
@@ -132,10 +132,10 @@ flowchart LR
     when already closed, yields an empty done stream; when open and `hasValue == true`,
     replays the latest committed state asynchronously once per subscriber before
     subsequent committed emissions while honoring synchronous `pause`/`cancel`.
-  - Owns a nullable lazy `_derivedCache` (`null` until first `derived()` or
-    `overrideDerived()` call) and per-token read tracking (`_resolvedDerived`),
-    accepts `overrides` in the constructor, allows `overrideDerived(token, value)`
-    before that token's first `derived(token)` read (even if a constructor override
+  - Owns a nullable lazy `_selectorCache` (`null` until first `selectBy()` or
+    `overrideSelector()` call) and per-selector read tracking (`_resolvedSelectors`),
+    accepts `overrides` in the constructor, allows `overrideSelector(selector, value)`
+    before that selector's first `selectBy(selector)` read (even if a constructor override
     exists), asserts in debug mode (and no-ops in release mode) on late override,
     refuses repopulating cache after `close()`, and clears caches on `close()`.
   - `void emit(S nextState)` — stages `nextState` and schedules a flush via
@@ -149,8 +149,8 @@ flowchart LR
     `.stream` or `hasValue`. No-op after `close()`.
 - `final class SeededStateEmitter<S> extends StateEmitter<S> implements MutableSeededStateSource<S>`:
   - Requires non-null `initialState`, composes a non-null `MutableSignal<S>` backing,
-    guarantees non-null `Signal<S> get signal`, supports `derivedSeeded` /
-    `overrideDerivedSeeded`, and backs `TransitionStatus`, `RouterState`, and
+    guarantees non-null `Signal<S> get signal`, supports `selectSeeded` /
+    `overrideSelectorSeeded`, and backs `TransitionStatus`, `RouterState`, and
     `OverlayNavigatorState`.
 
 ### 4. Commands, Context & Pure-Dart Concurrency Policies (`lib/src/command/`)
@@ -201,9 +201,9 @@ flowchart LR
 - `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObserverManageable`) with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses.
 - Constructor is pure (assigns `initialState`, optional `parentCancelToken`,
   optional `MutableStateSource<S>? stateEmitter`, optional
-  `List<StateDerivedOverride<S?, Object?>> derivedOverrides = const []`,
+  `List<StateSelectorOverride<S?, Object?>> selectorOverrides = const []`,
   attaches initial `observers`, notifies `onCreate`; **never** runs `init()`).
-- Protected `void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement)`
+- Protected `void overrideSelector<R>(StateSelector<S?, R> selector, Signal<R> replacement)`
   forwards to the underlying `MutableStateSource<S>` for `onInit()` overrides.
 - `List<Command<S, dynamic>> get commands => const [];` (typed strictly to `S`)
 - `List<Command<dynamic, dynamic>> get delegatedCommands => const [];` (accepts supertype-state reusable commands `Command<SBase, EBase>`)
@@ -348,13 +348,13 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; mixins satisfy their ISP contracts; supertype `delegatedCommands` update concrete machine state; custom `bindContext` instance reaches `before`, `execute`, `onError`, and `after` intact (`command.onError` runs after error reporting only on uncaught `before`/`execute` errors and skips when `cancelToken.isCancelled == true`); `CommandObserver` receives `matchedEvent`, fires `onCommandStart` before `bindContext`, fires synchronous single-shot `onCommandCancel` (suppressing `onCommandComplete` and coexisting with `onCommandError`), fires `onCommandComplete` only after clean `after`, and deduplicates `onCommandError` vs `StateMachineObserver.onError` per throw while non-command errors still hit all observers and observer exceptions isolate cleanly; `capability<T>()` returns `null` for `Object` fallback and when disposing/disposed (machine and mixins) while resolving subtype entries and exact overrides cleanly; debug `init()` asserts concrete `eventType` (rejecting `dynamic`, `Object`, `Object?`); nullable state changes forward without cast failures and post-disposing observer registrations are ignored.
 - **Evidence:** present.
 
-#### <a id="v-t-sm-core-006"></a>V-T-SM-CORE-006 — `[test]` `fp_signal` backing, async replay `.stream`, and `StateDerived<S, R>` caching
+#### <a id="v-t-sm-core-006"></a>V-T-SM-CORE-006 — `[test]` `fp_signal` backing, async replay `.stream`, and `StateSelector<S, R>` caching
 
 - **Layer:** unit (Dart VM)
-- **Target:** `StateEmitter`, `SeededStateEmitter`, `StateSource.signal`, `StateDerived<S, R>`
+- **Target:** `StateEmitter`, `SeededStateEmitter`, `StateSource.signal`, `StateSelector<S, R>`
 - **Files:** `packages/dangular_state_machine/test/state_emitter_signal_test.dart`
 - **Fakes / Fixtures:** pure-Dart `StateEmitter`, `SeededStateEmitter`, and `SignalBatch.run` scenarios
-- **Pass:** `.stream` allocates lazily and replays latest state once asynchronously on subscribe when `hasValue == true`; `SignalBatch.run` commits all emitters in Phase 1a before derived signals flush once in Phase 2; `derived(token)` caches identically per emitter, honors pre-read overrides, asserts in debug mode on late overrides, allocates zero map overhead when unused, and clears on `close()`.
+- **Pass:** `.stream` allocates lazily and replays latest state once asynchronously on subscribe when `hasValue == true`; `SignalBatch.run` commits all emitters in Phase 1a before derived signals flush once in Phase 2; `selectBy(selector)` caches identically per emitter, honors pre-read overrides, asserts in debug mode on late overrides, allocates zero map overhead when unused, and clears on `close()`.
 - **Evidence:** present.
 
 #### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_signal`-only dependency boundary

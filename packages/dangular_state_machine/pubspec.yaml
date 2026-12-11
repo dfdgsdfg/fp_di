@@ -1,5 +1,5 @@
 name: dangular_state_machine
-description: Pure-Dart OOP contract-first state machine engine over fp_signal with StateEmitter, StateDerived caching, commands, concurrency policies, cooperative cancellation, mixins, and pure-Dart ViewModel sub-libraries.
+description: Pure-Dart OOP contract-first state machine engine over fp_signal with StateEmitter, StateSelector caching, commands, concurrency policies, cooperative cancellation, mixins, and pure-Dart ViewModel sub-libraries.
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_state_machine
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues

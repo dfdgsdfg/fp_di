@@ -31,30 +31,33 @@ final class _ViewChannels<N> implements ViewChannels<N> {
 abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     implements ViewModel<S, N, E> {
   /// Creates a [CommandViewModel] with optional state, cancellation, channels,
-  /// and derived overrides.
+  /// and selector overrides.
   CommandViewModel({
     super.initialState,
     super.parentCancelToken,
     super.stateEmitter,
-    super.derivedOverrides,
+    super.selectorOverrides,
     Iterable<StateMachineObserver> observers = const [],
     MutableSeededStateSource<TransitionStatus>? transitionEmitter,
-    List<StateDerivedOverride<TransitionStatus, Object?>>
-        transitionDerivedOverrides =
+    List<StateSelectorOverride<TransitionStatus, Object?>>
+        transitionSelectorOverrides =
         const [],
     Sink<N>? notificationSink,
   }) : _transition =
            transitionEmitter ??
            SeededStateEmitter<TransitionStatus>(
              initialState: TransitionStatus.init,
-             overrides: transitionDerivedOverrides,
+             overrides: transitionSelectorOverrides,
            ),
        _ownsTransition = transitionEmitter == null,
        _notificationSink = notificationSink,
        super(observers: observers) {
     if (transitionEmitter != null) {
-      for (final entry in transitionDerivedOverrides) {
-        transitionEmitter.overrideDerivedSeeded(entry.token, entry.replacement);
+      for (final entry in transitionSelectorOverrides) {
+        transitionEmitter.overrideSelectorSeeded(
+          entry.selector,
+          entry.replacement,
+        );
       }
     }
     _viewObservers.addAll(observers.whereType<ViewModelObserver>());
@@ -78,12 +81,12 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   @override
   bool get isBusy => transition.value.isBusy;
 
-  /// Registers a replacement [Signal] for transition [token] before its first
-  /// lookup.
-  void overrideTransitionDerived<R>(
-    StateDerived<TransitionStatus, R> token,
+  /// Registers a replacement [Signal] for transition [selector] before its
+  /// first lookup.
+  void overrideTransitionSelector<R>(
+    StateSelector<TransitionStatus, R> selector,
     Signal<R> replacement,
-  ) => _transition.overrideDerivedSeeded(token, replacement);
+  ) => _transition.overrideSelectorSeeded(selector, replacement);
 
   /// Creates a standalone [MutableSignal] whose lifecycle is tied to this
   /// view model via `registerDisposer`.

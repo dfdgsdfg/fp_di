@@ -69,16 +69,18 @@ void main() {
   });
 
   test(
-    'fake supports derived overrides and nullable state observers',
+    'fake supports selector overrides and nullable state observers',
     () async {
       final observer = RecordingObserver();
-      final token = StateDerived<int?, String>((s) => s.map((v) => 'real:$v'));
+      final selector = StateSelector<int?, String>(
+        (s) => s.map((v) => 'real:$v'),
+      );
       final override = Signals.constant('fake');
       final vm = FakeViewModel<int?, String, void>(
         observers: [observer],
-        derivedOverrides: [token.overrideWith(override)],
+        selectorOverrides: [selector.overrideWith(override)],
       );
-      expect(vm.state.derived(token).value, 'fake');
+      expect(vm.state.selectBy(selector).value, 'fake');
       vm.emitState(null);
       vm.emitState(7);
       expect(observer.calls, ['create', (null, null), (null, 7)]);

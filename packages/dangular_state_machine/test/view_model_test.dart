@@ -8,8 +8,8 @@ class TestVm extends CommandViewModel<int, String, Object> {
     super.observers,
     super.transitionEmitter,
     super.notificationSink,
-    super.derivedOverrides,
-    super.transitionDerivedOverrides,
+    super.selectorOverrides,
+    super.transitionSelectorOverrides,
   }) : super(initialState: 0);
 
   late final flag = registerSignal<bool>(false);

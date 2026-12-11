@@ -3,33 +3,33 @@ import 'package:fp_signal/fp_signal.dart';
 /// Signature for zero-argument callbacks.
 typedef VoidCallback = void Function();
 
-/// Stateless derivation recipe keyed on a source [Signal].
+/// Stateless selector recipe keyed on a source [Signal].
 ///
 /// Tokens should be `static` or top-level `final`/`const` declarations so
 /// repeated lookups share one cached instance per state emitter.
-final class StateDerived<S, R> {
-  /// Creates a [StateDerived] token from [_build].
-  const StateDerived(this._build);
+final class StateSelector<S, R> {
+  /// Creates a [StateSelector] token from [_build].
+  const StateSelector(this._build);
 
   final Signal<R> Function(Signal<S> source) _build;
 
   /// Builds a derived [Signal] over [source].
   Signal<R> build(Signal<S> source) => _build(source);
 
-  /// Creates an override binding this token to [replacement].
-  StateDerivedOverride<S, R> overrideWith(Signal<R> replacement) =>
-      StateDerivedOverride<S, R>(this, replacement);
+  /// Creates an override binding this selector to [replacement].
+  StateSelectorOverride<S, R> overrideWith(Signal<R> replacement) =>
+      StateSelectorOverride<S, R>(this, replacement);
 }
 
-/// Pairs a [StateDerived] [token] with a replacement [Signal].
-final class StateDerivedOverride<S, R> {
-  /// Creates a [StateDerivedOverride] for [token] and [replacement].
-  const StateDerivedOverride(this.token, this.replacement);
+/// Pairs a [StateSelector] [selector] with a replacement [Signal].
+final class StateSelectorOverride<S, R> {
+  /// Creates a [StateSelectorOverride] for [selector] and [replacement].
+  const StateSelectorOverride(this.selector, this.replacement);
 
-  /// Token being overridden.
-  final StateDerived<S, R> token;
+  /// Selector being overridden.
+  final StateSelector<S, R> selector;
 
-  /// Replacement signal returned on [StateSource.derived].
+  /// Replacement signal returned on [StateSource.selectBy].
   final Signal<R> replacement;
 }
 
@@ -51,8 +51,8 @@ abstract interface class StateSource<S> {
   /// when [hasValue] is true.
   Stream<S> get stream;
 
-  /// Returns a cached [Signal] derived from [signal] via [token].
-  Signal<R> derived<R>(StateDerived<S?, R> token);
+  /// Returns a cached [Signal] derived from [signal] via [selector].
+  Signal<R> selectBy<R>(StateSelector<S?, R> selector);
 
   /// Registers a synchronous [listener] and returns its detach callback.
   VoidCallback listen(void Function(S state) listener);
@@ -63,8 +63,8 @@ abstract interface class SeededStateSource<S> implements StateSource<S> {
   @override
   Signal<S> get signal;
 
-  /// Returns a cached [Signal] derived from the seeded [signal] via [token].
-  Signal<R> derivedSeeded<R>(StateDerived<S, R> token);
+  /// Returns a cached [Signal] derived from the seeded [signal] via [selector].
+  Signal<R> selectSeeded<R>(StateSelector<S, R> selector);
 }
 
 /// Mutable [StateSource] contract used by state machines and view models.
@@ -72,19 +72,23 @@ abstract interface class MutableStateSource<S> implements StateSource<S> {
   /// Stages and commits [nextState] and notifies active listeners.
   void emit(S nextState);
 
-  /// Registers a replacement [Signal] for [token] before its first lookup.
-  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement);
+  /// Registers a replacement [Signal] for [selector] before its first lookup.
+  void overrideSelector<R>(
+    StateSelector<S?, R> selector,
+    Signal<R> replacement,
+  );
 
   /// Closes this state source and releases any listeners, streams, or caches.
   void close();
 }
 
-/// Mutable [SeededStateSource] contract supporting seeded derived overrides.
+/// Mutable [SeededStateSource] contract supporting seeded selector overrides.
 abstract interface class MutableSeededStateSource<S>
     implements MutableStateSource<S>, SeededStateSource<S> {
-  /// Registers a replacement [Signal] for seeded [token] before first lookup.
-  void overrideDerivedSeeded<R>(
-    StateDerived<S, R> token,
+  /// Registers a replacement [Signal] for seeded [selector] before first
+  /// lookup.
+  void overrideSelectorSeeded<R>(
+    StateSelector<S, R> selector,
     Signal<R> replacement,
   );
 }

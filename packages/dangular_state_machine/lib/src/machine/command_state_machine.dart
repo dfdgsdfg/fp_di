@@ -19,18 +19,18 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     CancelToken? parentCancelToken,
     Iterable<StateMachineObserver> observers = const [],
     MutableStateSource<S>? stateEmitter,
-    List<StateDerivedOverride<S?, Object?>> derivedOverrides = const [],
+    List<StateSelectorOverride<S?, Object?>> selectorOverrides = const [],
   }) : _emitter =
            stateEmitter ??
            StateEmitter<S>(
              initialState: initialState,
-             overrides: derivedOverrides,
+             overrides: selectorOverrides,
            ),
        _ownsEmitter = stateEmitter == null,
        _cancel = CancelTokenController(parent: parentCancelToken) {
     if (stateEmitter != null) {
-      for (final entry in derivedOverrides) {
-        stateEmitter.overrideDerived(entry.token, entry.replacement);
+      for (final entry in selectorOverrides) {
+        stateEmitter.overrideSelector(entry.selector, entry.replacement);
       }
     }
     _observers.addAll(observers);
@@ -117,9 +117,11 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Hook invoked when an unhandled [error] and [stackTrace] are reported.
   void onError(Object error, StackTrace stackTrace) {}
 
-  /// Registers a replacement [Signal] for [token] before its first lookup.
-  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) =>
-      _emitter.overrideDerived(token, replacement);
+  /// Registers a replacement [Signal] for [selector] before its first lookup.
+  void overrideSelector<R>(
+    StateSelector<S?, R> selector,
+    Signal<R> replacement,
+  ) => _emitter.overrideSelector(selector, replacement);
 
   /// Registers a [disposer] to run on [dispose], or now if already inactive.
   void registerDisposer(FutureOr<void> Function() disposer) {

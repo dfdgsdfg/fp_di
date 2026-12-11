@@ -32,7 +32,7 @@ C4 component view within a **Flutter or Dart host isolate**.
 ```mermaid
 flowchart LR
   subgraph core[dangular_state_machine - Pure Dart]
-    sm[StateMachine, StateEmitter, StateDerived]
+    sm[StateMachine, StateEmitter, StateSelector]
     vmSub[lib/view_model.dart: ViewModel, CommandViewModel, TransitionStatus, ViewCommand, FakeViewModel]
     sm --> vmSub
   end
@@ -77,11 +77,11 @@ flowchart LR
   - Host subclasses (such as `AppViewCommand` -> feature command) **MAY** override `bindContext` to wrap `super.bindContext(context)` into a richer context subtype and narrow parameters via `covariant` across all four view hooks without duplicating registers or adding `contextEnricher` callbacks. Host applications using value-based error types (`Either<Failure, R>`) **MAY** keep one unified `AppViewCommand<S, N, E>` subclass rather than splitting command hierarchies.
 - `abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E> implements ViewModel<S, N, E>`:
   - Single concrete ViewModel engine with unconstrained `<S, N, E>` generics; host applications **MAY** add domain marker bounds via a thin host base class (for example, `AppViewModel<S extends ViewState, N extends ViewNotification, E extends ViewEvent>`).
-  - Accepts `super.initialState`, `super.parentCancelToken`, `super.stateEmitter`, `super.derivedOverrides`, `super.observers`, `MutableSeededStateSource<TransitionStatus>? transitionEmitter`, `List<StateDerivedOverride<TransitionStatus, Object?>> transitionDerivedOverrides = const []`, and `Sink<N>? notificationSink`.
-  - Owns a `SeededStateEmitter<TransitionStatus>(initialState: TransitionStatus.init, overrides: transitionDerivedOverrides)`
+  - Accepts `super.initialState`, `super.parentCancelToken`, `super.stateEmitter`, `super.selectorOverrides`, `super.observers`, `MutableSeededStateSource<TransitionStatus>? transitionEmitter`, `List<StateSelectorOverride<TransitionStatus, Object?>> transitionSelectorOverrides = const []`, and `Sink<N>? notificationSink`.
+  - Owns a `SeededStateEmitter<TransitionStatus>(initialState: TransitionStatus.init, overrides: transitionSelectorOverrides)`
     over `fp_signal` and a broadcast `StreamController<N>.broadcast(sync: false)`.
-  - Exposes protected `overrideTransitionDerived<R>(StateDerived<TransitionStatus, R> token, Signal<R> replacement)`
-    alongside inherited `overrideDerived<R>` for `onInit()` overrides.
+  - Exposes protected `overrideTransitionSelector<R>(StateSelector<TransitionStatus, R> selector, Signal<R> replacement)`
+    alongside inherited `overrideSelector<R>` for `onInit()` overrides.
   - Exposes protected `MutableSignal<T> registerSignal<T>(T initialValue, {SignalEquals<T>? equals, String? debugLabel})`
     for standalone high-frequency UI flags registered via `registerDisposer` and
     exposed read-only (`signal.readOnly`).
@@ -90,8 +90,8 @@ flowchart LR
     parent-child bubbling (e.g., list item VM bubbling notifications to screen VM).
 - `class FakeViewModel<S, N, E> implements ViewModel<S, N, E>`:
   - Uses the same `fp_signal`-backed `StateEmitter` / `SeededStateEmitter`, accepts
-    `derivedOverrides` and `transitionDerivedOverrides`, exposes `overrideDerived`
-    and `overrideTransitionDerived`, stores recorded `List<E> events`, and exposes
+    `selectorOverrides` and `transitionSelectorOverrides`, exposes `overrideSelector`
+    and `overrideTransitionSelector`, stores recorded `List<E> events`, and exposes
     `emitState(S)`, `emitTransition(TransitionStatus)`, and `emitNotification(N)`
     for widget testing without real commands.
 
@@ -117,13 +117,13 @@ flowchart LR
 - `fp_listenable` bridges & retired context extensions:
   - `StateSourceListenable<S>`: `StateSource<S>.listenable` returns
     `ValueListenable<S?>` via `signal.asValueListenable()`, and
-    `derivedListenable<R>(StateDerived<S?, R> token)` returns
-    `derived(token).asValueListenable()`.
+    `selectListenable<R>(StateSelector<S?, R> selector)` returns
+    `selectBy(selector).asValueListenable()`.
   - `SeededStateSourceListenable<S>`: `SeededStateSource<S>.listenable` returns
-    non-null `ValueListenable<S>`, and `derivedSeededListenable<R>(StateDerived<S, R> token)`
-    returns `derivedSeeded(token).asValueListenable()`.
-  - `StateDerivedListenableOverride<S, R>`: `overrideWithListenable(ValueListenable<R> replacement)`
-    adapts a Flutter `ValueListenable<R>` into a `StateDerivedOverride<S, R>` via `replacement.asSignal()`.
+    non-null `ValueListenable<S>`, and `selectSeededListenable<R>(StateSelector<S, R> selector)`
+    returns `selectSeeded(selector).asValueListenable()`.
+  - `StateSelectorListenableOverride<S, R>`: `overrideWithListenable(ValueListenable<R> replacement)`
+    adapts a Flutter `ValueListenable<R>` into a `StateSelectorOverride<S, R>` via `replacement.asSignal()`.
   - Partial rebuilds bind through widget-injected `ValueListenableBuilder`
     (preserving `child`) and `ValueListenableSelector` with deterministic
     `State.dispose()` cleanup. `watchVm`, `selectVm`, `watchIn`, and `selectIn`
@@ -146,7 +146,7 @@ sequenceDiagram
   participant Cmd as ViewCommand
   participant Batch as SignalBatch / ListenableBatch
   participant Emitter as StateEmitter & TransitionEmitter (fp_signal)
-  participant Derived as Cached StateDerived (ValueListenable)
+  participant Derived as Cached StateSelector (ValueListenable)
   participant Widget as ValueListenableBuilder / ValueListenableSelector
 
   Cmd->>Batch: SignalBatch.run(...)
@@ -196,7 +196,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-vm-core-004"></a>V-T-VM-CORE-004 — `[test]` `fp_listenable` partial rebuilds and unmount cleanup
 
 - **Layer:** widget (`flutter test`)
-- **Target:** `StateSource.listenable`, `SeededStateSource.listenable`, `derivedListenable`, `derivedSeededListenable`, `overrideWithListenable`, `StateDerived`, `ValueListenableBuilder`, `ValueListenableSelector`
+- **Target:** `StateSource.listenable`, `SeededStateSource.listenable`, `selectListenable`, `selectSeededListenable`, `overrideWithListenable`, `StateSelector`, `ValueListenableBuilder`, `ValueListenableSelector`
 - **Files:** partial-rebuild widget and scaling tests under `packages/dangular_view_model/test/`
 - **Fakes / Fixtures:** rebuild-counting test widgets with multi-field state
 - **Pass:** mutating unselected fields triggers 0 rebuilds; mutating selected fields or custom-comparator changes triggers 1 rebuild; derived upstream listeners detach synchronously in `State.dispose()`; `watchVm`/`selectVm`/`watchIn`/`selectIn` remain absent.

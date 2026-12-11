@@ -45,6 +45,9 @@ final class _StateBackingSignal<T> extends MutableSignal<T> {
     _stagedRaw = next;
     _hasStagedEmit = true;
     super.value = next;
+    if (_hasStagedEmit) {
+      SignalBatch.schedule(this);
+    }
   }
 
   @override
@@ -92,15 +95,15 @@ final class _StateBackingSignal<T> extends MutableSignal<T> {
 }
 
 /// Mutable [StateSource] backed by `fp_signal` with lazy async-replay
-/// streams, two-phase batching, and lazy [StateDerived] caching.
+/// streams, two-phase batching, and lazy [StateSelector] caching.
 final class StateEmitter<S> implements MutableStateSource<S> {
-  /// Creates a [StateEmitter] with optional [initialState] and derived
+  /// Creates a [StateEmitter] with optional [initialState] and selector
   /// [overrides].
   StateEmitter({
     S? initialState,
     SignalEquals<S?>? equals,
     String? debugLabel,
-    List<StateDerivedOverride<S?, Object?>> overrides = const [],
+    List<StateSelectorOverride<S?, Object?>> overrides = const [],
   }) {
     final backing = _StateBackingSignal<S?>(
       initialState,
@@ -110,17 +113,17 @@ final class StateEmitter<S> implements MutableStateSource<S> {
     );
     _attachBacking(backing);
     for (final entry in overrides) {
-      _applyOverride(entry.token, entry.replacement);
+      _applyOverride(entry.selector, entry.replacement);
     }
   }
 
   StateEmitter._seeded(
     _StateBackingSignal<S> backing,
-    List<StateDerivedOverride<S, Object?>> overrides,
+    List<StateSelectorOverride<S, Object?>> overrides,
   ) {
     _attachBacking(backing);
     for (final entry in overrides) {
-      _applyOverride(entry.token, entry.replacement);
+      _applyOverride(entry.selector, entry.replacement);
     }
   }
 
@@ -134,8 +137,8 @@ final class StateEmitter<S> implements MutableStateSource<S> {
   final _listeners = LinkedHashSet<void Function(S)>.identity();
   LinkedHashSet<MultiStreamController<S>>? _streamControllers;
   Stream<S>? _stream;
-  Map<Object, Signal<Object?>>? _derivedCache;
-  Set<Object>? _resolvedDerived;
+  Map<Object, Signal<Object?>>? _selectorCache;
+  Set<Object>? _resolvedSelectors;
   bool _closed = false;
 
   bool _hasDirectObservers() =>
@@ -204,42 +207,44 @@ final class StateEmitter<S> implements MutableStateSource<S> {
     _backing.stageEmit(nextState);
   }
 
-  Signal<R> _lookupDerived<TArg, R>(
-    StateDerived<TArg, R> token,
+  Signal<R> _lookupSelector<TArg, R>(
+    StateSelector<TArg, R> selector,
     Signal<TArg> sourceSignal,
   ) {
     if (_closed) {
-      return token.build(sourceSignal);
+      return selector.build(sourceSignal);
     }
-    final cache = _derivedCache ??= <Object, Signal<Object?>>{};
-    (_resolvedDerived ??= Set<Object>.identity()).add(token);
-    final existing = cache[token];
+    final cache = _selectorCache ??= <Object, Signal<Object?>>{};
+    (_resolvedSelectors ??= Set<Object>.identity()).add(selector);
+    final existing = cache[selector];
     if (existing != null) {
       return existing as Signal<R>;
     }
-    final created = token.build(sourceSignal);
-    cache[token] = created;
+    final created = selector.build(sourceSignal);
+    cache[selector] = created;
     return created;
   }
 
-  void _applyOverride(Object token, Signal<Object?> replacement) {
+  void _applyOverride(Object selector, Signal<Object?> replacement) {
     if (_closed) return;
-    final alreadyResolved = _resolvedDerived?.contains(token) ?? false;
+    final alreadyResolved = _resolvedSelectors?.contains(selector) ?? false;
     assert(
       !alreadyResolved,
-      'Cannot override StateDerived after it has already been read.',
+      'Cannot override StateSelector after it has already been read.',
     );
     if (alreadyResolved) return;
-    (_derivedCache ??= <Object, Signal<Object?>>{})[token] = replacement;
+    (_selectorCache ??= <Object, Signal<Object?>>{})[selector] = replacement;
   }
 
   @override
-  Signal<R> derived<R>(StateDerived<S?, R> token) =>
-      _lookupDerived<S?, R>(token, signal);
+  Signal<R> selectBy<R>(StateSelector<S?, R> selector) =>
+      _lookupSelector<S?, R>(selector, signal);
 
   @override
-  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) =>
-      _applyOverride(token, replacement);
+  void overrideSelector<R>(
+    StateSelector<S?, R> selector,
+    Signal<R> replacement,
+  ) => _applyOverride(selector, replacement);
 
   @override
   void close() {
@@ -255,10 +260,10 @@ final class StateEmitter<S> implements MutableStateSource<S> {
       }
       controllers.clear();
     }
-    _derivedCache?.clear();
-    _derivedCache = null;
-    _resolvedDerived?.clear();
-    _resolvedDerived = null;
+    _selectorCache?.clear();
+    _selectorCache = null;
+    _resolvedSelectors?.clear();
+    _resolvedSelectors = null;
     _backing.dispose();
   }
 }
@@ -271,7 +276,7 @@ final class SeededStateEmitter<S> extends StateEmitter<S>
     required S initialState,
     SignalEquals<S>? equals,
     String? debugLabel,
-    List<StateDerivedOverride<S, Object?>> overrides = const [],
+    List<StateSelectorOverride<S, Object?>> overrides = const [],
   }) : super._seeded(
          _StateBackingSignal<S>(
            initialState,
@@ -289,12 +294,12 @@ final class SeededStateEmitter<S> extends StateEmitter<S>
   Signal<S> get signal => _seededBacking.readOnly;
 
   @override
-  Signal<R> derivedSeeded<R>(StateDerived<S, R> token) =>
-      _lookupDerived<S, R>(token, signal);
+  Signal<R> selectSeeded<R>(StateSelector<S, R> selector) =>
+      _lookupSelector<S, R>(selector, signal);
 
   @override
-  void overrideDerivedSeeded<R>(
-    StateDerived<S, R> token,
+  void overrideSelectorSeeded<R>(
+    StateSelector<S, R> selector,
     Signal<R> replacement,
-  ) => _applyOverride(token, replacement);
+  ) => _applyOverride(selector, replacement);
 }

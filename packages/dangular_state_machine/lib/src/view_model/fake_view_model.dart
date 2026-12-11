@@ -12,21 +12,21 @@ import 'contract.dart';
 /// An imperative view model without a command registry or dependency container.
 class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
   /// Creates a [FakeViewModel] with optional [initialState], [observers], and
-  /// derived overrides.
+  /// selector overrides.
   FakeViewModel({
     S? initialState,
     Iterable<StateMachineObserver> observers = const [],
-    List<StateDerivedOverride<S?, Object?>> derivedOverrides = const [],
-    List<StateDerivedOverride<TransitionStatus, Object?>>
-        transitionDerivedOverrides =
+    List<StateSelectorOverride<S?, Object?>> selectorOverrides = const [],
+    List<StateSelectorOverride<TransitionStatus, Object?>>
+        transitionSelectorOverrides =
         const [],
   }) : _state = StateEmitter<S>(
          initialState: initialState,
-         overrides: derivedOverrides,
+         overrides: selectorOverrides,
        ),
        _transition = SeededStateEmitter<TransitionStatus>(
          initialState: TransitionStatus.init,
-         overrides: transitionDerivedOverrides,
+         overrides: transitionSelectorOverrides,
        ) {
     for (final observer in observers) {
       registerObserver(observer);
@@ -61,17 +61,19 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
   bool get isDisposed => _disposed;
   bool get _inactive => _disposing || _disposed;
 
-  /// Registers a replacement [Signal] for state [token] before its first
+  /// Registers a replacement [Signal] for state [selector] before its first
   /// lookup.
-  void overrideDerived<R>(StateDerived<S?, R> token, Signal<R> replacement) =>
-      _state.overrideDerived(token, replacement);
-
-  /// Registers a replacement [Signal] for transition [token] before its first
-  /// lookup.
-  void overrideTransitionDerived<R>(
-    StateDerived<TransitionStatus, R> token,
+  void overrideSelector<R>(
+    StateSelector<S?, R> selector,
     Signal<R> replacement,
-  ) => _transition.overrideDerivedSeeded(token, replacement);
+  ) => _state.overrideSelector(selector, replacement);
+
+  /// Registers a replacement [Signal] for transition [selector] before its
+  /// first lookup.
+  void overrideTransitionSelector<R>(
+    StateSelector<TransitionStatus, R> selector,
+    Signal<R> replacement,
+  ) => _transition.overrideSelectorSeeded(selector, replacement);
 
   @override
   void init() {
