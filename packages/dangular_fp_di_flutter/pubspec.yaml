@@ -15,8 +15,8 @@ dependencies:
   dangular_view_model: ^0.1.0
   flutter:
     sdk: flutter
-  fp_di: ^0.3.0
-  fp_di_flutter: ^0.3.0
+  fp_di: ^0.4.0
+  fp_di_flutter: ^0.4.0
 
 dev_dependencies:
   flutter_test:

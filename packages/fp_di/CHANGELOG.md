@@ -1,9 +1,13 @@
-## Unreleased
+## 0.4.0
 
 - Breaking: `Module.replacing<T>` now requires `DiKey<T>` and `Component<T>`,
   and `Module.without<T>` now requires `DiKey<T>`. Collection keys fail at
   compile time, and explicit `replacing<T>` calls check that the key and the
   component share the same type.
+- Performance: `.zip(...).mapN(...)` and `Dependency2`–`Dependency8` now omit
+  intermediate record allocations at runtime. Synchronous dependency steps
+  execute directly via `FutureOr`, and scope lookup hot paths avoid
+  redundant allocations.
 - Documentation: added the zero-cost opaque `extension type` wrapper pattern for
   typed `DiMapKey` entry ids in `doc/keys.md`.
 - Bundled Dart `package:skills` Agent Skills (`skills/fp-di-architecture`,
