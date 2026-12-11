@@ -105,7 +105,7 @@ final _controls = <_Control>[
     _defect(RuntimeDefect.sequentialTeardown),
     'ReleaseOverlap:',
     seed: _seed,
-    graphs: 2,
+    graphs: 8,
   ),
   _Control(
     'RuntimeDefect.silentReleaseStart',
