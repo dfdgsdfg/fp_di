@@ -111,6 +111,38 @@ void main() {
       },
     );
 
+    test('unseeded nullable StateEmitter invalidates detached derived signal '
+        'on first emit(null)', () {
+      final emitter = StateEmitter<int?>();
+      final derived = emitter.selectBy(
+        StateSelector<int?, String>(
+          (s) => s.map((v) => emitter.hasValue ? 'v=$v' : 'unset'),
+        ),
+      );
+      expect(derived.value, 'unset');
+
+      emitter.emit(null);
+      expect(derived.value, 'v=null');
+
+      emitter.close();
+    });
+
+    test('unseeded nullable StateEmitter inside SignalBatch.run invalidates '
+        'detached derived signal on emit(null)', () {
+      final emitter = StateEmitter<int?>();
+      final derived = emitter.selectBy(
+        StateSelector<int?, String>(
+          (s) => s.map((v) => emitter.hasValue ? 'v=$v' : 'unset'),
+        ),
+      );
+      expect(derived.value, 'unset');
+
+      SignalBatch.run(() => emitter.emit(null));
+      expect(derived.value, 'v=null');
+
+      emitter.close();
+    });
+
     test(
       'SignalBatch commits emitters in Phase 1a before Phase 2 diamond',
       () async {

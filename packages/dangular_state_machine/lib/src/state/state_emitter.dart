@@ -45,6 +45,8 @@ final class _StateBackingSignal<T> extends MutableSignal<T> {
     _stagedRaw = next;
     _hasStagedEmit = true;
     super.value = next;
+    // `MutableSignal.value=` skips identical writes, whereas StateEmitter must
+    // still commit equal writes for stream/listen delivery and unseeded nulls.
     if (_hasStagedEmit) {
       SignalBatch.schedule(this);
     }
