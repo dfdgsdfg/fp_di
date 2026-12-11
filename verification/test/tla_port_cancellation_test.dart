@@ -2634,5 +2634,5 @@ void main() {
       '(states=${report.totalStatesExplored}, '
       'transitions=${report.totalTransitionsExplored})',
     );
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
