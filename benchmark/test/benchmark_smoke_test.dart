@@ -190,4 +190,105 @@ void main() {
     expect(result.stderr, contains('Usage:'));
     expect(result.stdout, isEmpty);
   });
+
+  test(
+    'listenable_compare runs fp_listenable cleanly without external targets',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'benchmark/listenable_compare.dart',
+        '--targets',
+        'fp_listenable',
+        '--quick',
+        '--json',
+      ], workingDirectory: _workspaceRoot().path);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      final report =
+          jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      expect(report['quick'], isTrue);
+      final targets = report['targets'] as List<dynamic>;
+      expect(targets.length, 1);
+      final first = targets.single as Map<String, dynamic>;
+      expect(first['targetId'], 'fp_listenable');
+      expect(first['oracleVerified'], isTrue);
+      final cases =
+          (first['suite'] as Map<String, dynamic>)['benchmarks']
+              as List<dynamic>;
+      expect(cases.length, 8);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test('listenable_compare unknown arguments fail fast with usage', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/listenable_compare.dart',
+      '--unknown',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 64);
+    expect(result.stderr, contains('Usage:'));
+    expect(result.stdout, isEmpty);
+  });
+
+  test(
+    'di_harness quick JSON emits all 6 workloads with verified oracle',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'benchmark/di_harness.dart',
+        '--quick',
+        '--json',
+      ], workingDirectory: _workspaceRoot().path);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      final report =
+          jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      expect(report['targetId'], 'fp_di');
+      expect(report['quick'], isTrue);
+      expect(report['oracleVerified'], isTrue);
+      final suite = report['suite'] as Map<String, dynamic>;
+      final cases = suite['benchmarks'] as List<dynamic>;
+      expect(cases.length, 6);
+      for (final rawCase in cases) {
+        final c = rawCase as Map<String, dynamic>;
+        expect(c['passed'], isTrue, reason: '${c['name']}');
+        expect((c['opsPerSec'] as num) > 0, isTrue, reason: '${c['name']}');
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'di_compare runs fp_di baseline cleanly without external targets',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'benchmark/di_compare.dart',
+        '--targets',
+        'fp_di',
+        '--quick',
+        '--json',
+      ], workingDirectory: _workspaceRoot().path);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      final report =
+          jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      expect(report['quick'], isTrue);
+      final targets = report['targets'] as List<dynamic>;
+      expect(targets.length, 1);
+      final first = targets.single as Map<String, dynamic>;
+      expect(first['targetId'], 'fp_di');
+      expect(first['oracleVerified'], isTrue);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test('di_compare unknown arguments fail fast with usage', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/di_compare.dart',
+      '--unknown',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 64);
+    expect(result.stderr, contains('Usage:'));
+    expect(result.stdout, isEmpty);
+  });
 }

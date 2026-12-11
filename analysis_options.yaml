@@ -4,7 +4,10 @@ analyzer:
   exclude:
     - benchmark/signal/**
     - benchmark/alien_signals/**
+    - benchmark/listen_it/**
     - benchmark/.signal_runner/**
+    - benchmark/.listenable_runner/**
+    - benchmark/.di_runner/**
     - benchmark/targets/**
     - tmp/**
   language:

@@ -23,4 +23,7 @@ verification/.toolchain/
 # Downloaded external signal benchmark targets and generated runner workspace.
 benchmark/signal/
 benchmark/alien_signals/
+benchmark/listen_it/
 benchmark/.signal_runner/
+benchmark/.listenable_runner/
+benchmark/.di_runner/
