@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
-- Added `BenchmarkRunner`, `BenchmarkCase` (`sync`, `async`, `withSetup`, `withInput`, `custom`), `BenchmarkCaseResult`, `BenchmarkSampleStats`, `BenchmarkSuiteReport`, `BenchmarkDiff`, and `benchmarks.csv` / `report.md` artifact bundle support.
+- Added `BenchmarkRunner`, `BenchmarkCase` (`sync`, `async`, `withSetup`, `withInput`, `custom` with pure-sync and fast-path `FutureOr` timing loops), `BenchmarkCaseResult`, `BenchmarkSampleStats`, `BenchmarkSuiteReport`, `BenchmarkSuiteFailure` (`AssertionError`), `BenchmarkDiff`, and `benchmarks.csv` / `report.md` artifact bundle support.
 
 ## 0.1.0
 
