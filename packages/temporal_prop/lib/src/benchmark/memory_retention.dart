@@ -9,6 +9,7 @@ import '../pbt/initial_state_spec.dart';
 import '../pbt/property_runner.dart';
 import '../pbt/temporal_generator.dart';
 import '../runtime/temporal_test_zone.dart';
+import 'disposal_leak_tracker.dart';
 import 'memory_sampler.dart';
 
 /// Metric extracted during [runMemoryRetentionCheck] and
@@ -77,6 +78,10 @@ final class MemoryRetentionCounterexample {
   /// Failure summary explaining which retention threshold failed.
   final String reason;
 
+  /// Optional object disposal / `notGced` leaks collected by a
+  /// `DisposalLeakTracker`.
+  final List<DisposalLeak> disposalLeaks;
+
   /// Creates a [MemoryRetentionCounterexample].
   MemoryRetentionCounterexample({
     required this.seed,
@@ -92,8 +97,10 @@ final class MemoryRetentionCounterexample {
     required this.shrinkAttempts,
     required List<RecordedPbtStep> minimalSteps,
     required this.reason,
+    List<DisposalLeak> disposalLeaks = const <DisposalLeak>[],
   }) : cycleReadings = List<int>.unmodifiable(cycleReadings),
-       minimalSteps = List<RecordedPbtStep>.unmodifiable(minimalSteps);
+       minimalSteps = List<RecordedPbtStep>.unmodifiable(minimalSteps),
+       disposalLeaks = List<DisposalLeak>.unmodifiable(disposalLeaks);
 
   /// Serializes this counterexample to a JSON map compatible with
   /// [TemporalArtifactBundle].
@@ -113,6 +120,8 @@ final class MemoryRetentionCounterexample {
     'shrunkStepCount': shrunkStepCount,
     'shrinkAttempts': shrinkAttempts,
     'minimalSteps': [for (final step in minimalSteps) step.toJson()],
+    if (disposalLeaks.isNotEmpty)
+      'disposalLeaks': [for (final leak in disposalLeaks) leak.toJson()],
   };
 
   /// Deserializes a [MemoryRetentionCounterexample] from JSON produced by
@@ -120,9 +129,14 @@ final class MemoryRetentionCounterexample {
   factory MemoryRetentionCounterexample.fromJson(Map<String, Object?> json) {
     final rawReadings = json['cycleReadings'] as List<dynamic>? ?? const [];
     final rawSteps = json['minimalSteps'] as List<dynamic>? ?? const [];
+    final rawLeaks = json['disposalLeaks'] as List<dynamic>? ?? const [];
     final steps = <RecordedPbtStep>[
       for (final raw in rawSteps)
         RecordedPbtStep.fromJson((raw as Map).cast<String, Object?>()),
+    ];
+    final leaks = <DisposalLeak>[
+      for (final raw in rawLeaks)
+        if (raw is Map) DisposalLeak.fromJson(raw.cast<String, Object?>()),
     ];
     return MemoryRetentionCounterexample(
       seed: (json['seed'] as num).toInt(),
@@ -139,6 +153,7 @@ final class MemoryRetentionCounterexample {
       shrinkAttempts: (json['shrinkAttempts'] as num?)?.toInt() ?? 0,
       minimalSteps: steps,
       reason: json['reason'] as String,
+      disposalLeaks: leaks,
     );
   }
 
@@ -173,6 +188,12 @@ final class MemoryRetentionCounterexample {
       );
     for (var i = 0; i < minimalSteps.length; i++) {
       buf.writeln('    ${i + 1}. ${minimalSteps[i].description}');
+    }
+    if (disposalLeaks.isNotEmpty) {
+      buf.writeln('  disposalLeaks (${disposalLeaks.length}):');
+      for (final leak in disposalLeaks) {
+        buf.writeln('    - ${leak.formatSummary()}');
+      }
     }
     return buf.toString();
   }
@@ -346,6 +367,9 @@ final class MemoryRetentionReplayResult {
   /// Reproduced failure reason, or `null` when [reproduced] is `false`.
   final String? reason;
 
+  /// Disposal or `notGced` leaks observed during replay, when tracked.
+  final List<DisposalLeak> disposalLeaks;
+
   /// Creates a [MemoryRetentionReplayResult].
   MemoryRetentionReplayResult({
     required this.metricName,
@@ -356,7 +380,9 @@ final class MemoryRetentionReplayResult {
     required this.growthPerCycle,
     required this.reproduced,
     this.reason,
-  }) : cycleReadings = List<int>.unmodifiable(cycleReadings);
+    List<DisposalLeak> disposalLeaks = const <DisposalLeak>[],
+  }) : cycleReadings = List<int>.unmodifiable(cycleReadings),
+       disposalLeaks = List<DisposalLeak>.unmodifiable(disposalLeaks);
 
   /// Serializes this replay outcome to a JSON-compatible map.
   Map<String, Object?> toJson() => <String, Object?>{
@@ -368,6 +394,8 @@ final class MemoryRetentionReplayResult {
     'growthPerCycle': growthPerCycle,
     'reproduced': reproduced,
     if (reason != null) 'reason': reason,
+    if (disposalLeaks.isNotEmpty)
+      'disposalLeaks': [for (final leak in disposalLeaks) leak.toJson()],
   };
 
   /// Formats a human-readable summary of this replay result.
@@ -400,12 +428,15 @@ void _validateRetentionSetup<VM>({
   required TemporalGenerator<VM> generator,
   required FutureOr<int> Function(VM vm)? measure,
   required MemorySampler? memorySampler,
+  required DisposalLeakTracker? disposalTracker,
   required RetentionMetricKind? samplerMetric,
   required int warmupCycles,
   required int measureCycles,
   required int? maxGrowth,
   required double? maxGrowthPerCycle,
   required int? maxRetained,
+  required int gcCycles,
+  required int retainingPathLimit,
 }) {
   if (warmupCycles < 0) {
     throw ArgumentError.value(warmupCycles, 'warmupCycles', 'Must be >= 0');
@@ -413,8 +444,21 @@ void _validateRetentionSetup<VM>({
   if (measureCycles < 1) {
     throw ArgumentError.value(measureCycles, 'measureCycles', 'Must be >= 1');
   }
-  if ((measure == null) == (memorySampler == null)) {
-    throw ArgumentError('Specify exactly one of measure or memorySampler.');
+  if (gcCycles < 1) {
+    throw ArgumentError.value(gcCycles, 'gcCycles', 'Must be >= 1');
+  }
+  if (retainingPathLimit < 1) {
+    throw ArgumentError.value(
+      retainingPathLimit,
+      'retainingPathLimit',
+      'Must be >= 1',
+    );
+  }
+  if (measure != null && memorySampler != null) {
+    throw ArgumentError('Specify at most one of measure or memorySampler.');
+  }
+  if (measure == null && memorySampler == null && disposalTracker == null) {
+    throw ArgumentError('Specify measure, memorySampler, or disposalTracker.');
   }
   if (measure != null &&
       samplerMetric != null &&
@@ -437,7 +481,10 @@ void _validateRetentionSetup<VM>({
   if (maxRetained != null && maxRetained < 0) {
     throw ArgumentError.value(maxRetained, 'maxRetained', 'Must be >= 0');
   }
-  if (maxGrowth == null && maxGrowthPerCycle == null && maxRetained == null) {
+  if ((measure != null || memorySampler != null) &&
+      maxGrowth == null &&
+      maxGrowthPerCycle == null &&
+      maxRetained == null) {
     throw ArgumentError(
       'Specify at least one retention bound (maxGrowth, maxGrowthPerCycle, '
       'or maxRetained).',
@@ -452,14 +499,17 @@ void _validateRetentionSetup<VM>({
 
 /// Runs a shrinkable property-based memory retention check over [generator].
 ///
-/// Provide either [measure] (deterministic custom counter such as live map
-/// entries or open subscriptions) or [memorySampler] (`RssMemorySampler` or
-/// `VmServiceMemorySampler`), along with at least one threshold (`maxGrowth`,
-/// `maxGrowthPerCycle`, or `maxRetained`).
+/// Provide [measure], [memorySampler], and/or [disposalTracker] (detecting
+/// `notDisposed` and `notGced` leaks with VM Service retaining paths).
 Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
   required TemporalGenerator<VM> generator,
   FutureOr<int> Function(VM vm)? measure,
   MemorySampler? memorySampler,
+  DisposalLeakTracker? disposalTracker,
+  bool checkNotGced = true,
+  bool resolveRetainingPaths = true,
+  int gcCycles = 2,
+  int retainingPathLimit = 20,
   RetentionMetricKind? samplerMetric,
   String? metricName,
   String? unit,
@@ -499,19 +549,30 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
     generator: generator,
     measure: measure,
     memorySampler: memorySampler,
+    disposalTracker: disposalTracker,
     samplerMetric: samplerMetric,
     warmupCycles: warmupCycles,
     measureCycles: measureCycles,
     maxGrowth: maxGrowth,
     maxGrowthPerCycle: maxGrowthPerCycle,
     maxRetained: maxRetained,
+    gcCycles: gcCycles,
+    retainingPathLimit: retainingPathLimit,
   );
 
-  final effectiveKind = measure != null
+  final effectiveKind = (measure != null || memorySampler == null)
       ? RetentionMetricKind.custom
-      : await _resolveSamplerMetricKind(memorySampler!, samplerMetric);
-  final resolvedMetricName = metricName ?? _defaultMetricName(effectiveKind);
-  final resolvedUnit = unit ?? _defaultUnit(effectiveKind);
+      : await _resolveSamplerMetricKind(memorySampler, samplerMetric);
+  final resolvedMetricName =
+      metricName ??
+      (measure == null && memorySampler == null && disposalTracker != null
+          ? 'disposalLeaks'
+          : _defaultMetricName(effectiveKind));
+  final resolvedUnit =
+      unit ??
+      (measure == null && memorySampler == null && disposalTracker != null
+          ? 'leaks'
+          : _defaultUnit(effectiveKind));
 
   final effectiveSeed = seed ?? DateTime.now().microsecondsSinceEpoch;
   final masterRng = Random(effectiveSeed);
@@ -539,12 +600,26 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
   var maxObservedRetained = 0;
   var maxObservedGrowthPerCycle = 0.0;
 
+  VmServiceMemorySampler? ownedLeakSampler;
+  if (disposalTracker != null &&
+      checkNotGced &&
+      memorySampler is! VmServiceMemorySampler &&
+      VmServiceMemorySampler.isSupported) {
+    ownedLeakSampler = await VmServiceMemorySampler.tryConnect(
+      collectClassAllocations: false,
+    );
+  }
+  final leakVmSampler = memorySampler is VmServiceMemorySampler
+      ? memorySampler
+      : ownedLeakSampler;
+
   try {
     for (var runIndex = 0; runIndex < runs; runIndex++) {
       final runSeed = masterRng.nextInt(0x7fffffff);
       final runRng = Random(runSeed);
       final createSeed = runRng.nextInt(0x7fffffff);
 
+      disposalTracker?.reset();
       final candidateSteps = await _sampleCandidateSteps<VM>(
         generator: generator,
         initialStateSpec: initialStateSpec,
@@ -568,6 +643,12 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
         onCycleEnd: onCycleEnd,
         measure: measure,
         memorySampler: memorySampler,
+        disposalTracker: disposalTracker,
+        leakVmSampler: leakVmSampler,
+        checkNotGced: checkNotGced,
+        resolveRetainingPaths: resolveRetainingPaths,
+        gcCycles: gcCycles,
+        retainingPathLimit: retainingPathLimit,
         metricKind: effectiveKind,
         metricName: resolvedMetricName,
         unit: resolvedUnit,
@@ -620,6 +701,12 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
               onCycleEnd: onCycleEnd,
               measure: measure,
               memorySampler: memorySampler,
+              disposalTracker: disposalTracker,
+              leakVmSampler: leakVmSampler,
+              checkNotGced: checkNotGced,
+              resolveRetainingPaths: resolveRetainingPaths,
+              gcCycles: gcCycles,
+              retainingPathLimit: retainingPathLimit,
               metricKind: effectiveKind,
               metricName: resolvedMetricName,
               unit: resolvedUnit,
@@ -698,6 +785,7 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
           shrinkAttempts: shrinkAttempts,
           minimalSteps: bestSteps,
           reason: bestEval.violationReason!,
+          disposalLeaks: bestEval.disposalLeaks,
         );
         final report = MemoryRetentionReport(
           generatorName: generator.name,
@@ -770,6 +858,10 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
       );
     }
     rethrow;
+  } finally {
+    if (ownedLeakSampler != null) {
+      await ownedLeakSampler.close();
+    }
   }
 }
 
@@ -779,6 +871,11 @@ Future<MemoryRetentionReport> memoryRetentionPropertyTest<VM>({
   required TemporalGenerator<VM> generator,
   FutureOr<int> Function(VM vm)? measure,
   MemorySampler? memorySampler,
+  DisposalLeakTracker? disposalTracker,
+  bool checkNotGced = true,
+  bool resolveRetainingPaths = true,
+  int gcCycles = 2,
+  int retainingPathLimit = 20,
   RetentionMetricKind? samplerMetric,
   String? metricName,
   String? unit,
@@ -805,6 +902,11 @@ Future<MemoryRetentionReport> memoryRetentionPropertyTest<VM>({
     generator: generator,
     measure: measure,
     memorySampler: memorySampler,
+    disposalTracker: disposalTracker,
+    checkNotGced: checkNotGced,
+    resolveRetainingPaths: resolveRetainingPaths,
+    gcCycles: gcCycles,
+    retainingPathLimit: retainingPathLimit,
     samplerMetric: samplerMetric,
     metricName: metricName,
     unit: unit,
@@ -843,6 +945,11 @@ Future<MemoryRetentionReplayResult> replayMemoryRetentionCounterexample<VM>({
   required TemporalGenerator<VM> generator,
   FutureOr<int> Function(VM vm)? measure,
   MemorySampler? memorySampler,
+  DisposalLeakTracker? disposalTracker,
+  bool checkNotGced = true,
+  bool resolveRetainingPaths = true,
+  int gcCycles = 2,
+  int retainingPathLimit = 20,
   RetentionMetricKind? samplerMetric,
   int warmupCycles = 1,
   int? measureCycles,
@@ -862,52 +969,85 @@ Future<MemoryRetentionReplayResult> replayMemoryRetentionCounterexample<VM>({
     generator: generator,
     measure: measure,
     memorySampler: memorySampler,
+    disposalTracker: disposalTracker,
     samplerMetric: samplerMetric,
     warmupCycles: warmupCycles,
     measureCycles: effectiveCycles,
     maxGrowth: maxGrowth,
     maxGrowthPerCycle: maxGrowthPerCycle,
     maxRetained: maxRetained,
+    gcCycles: gcCycles,
+    retainingPathLimit: retainingPathLimit,
   );
-  final effectiveKind = measure != null
+  final effectiveKind = (measure != null || memorySampler == null)
       ? RetentionMetricKind.custom
-      : await _resolveSamplerMetricKind(memorySampler!, samplerMetric);
+      : await _resolveSamplerMetricKind(memorySampler, samplerMetric);
   final resolvedMetricName = counterexample.metricName.isNotEmpty
       ? counterexample.metricName
-      : _defaultMetricName(effectiveKind);
+      : (measure == null && memorySampler == null && disposalTracker != null
+            ? 'disposalLeaks'
+            : _defaultMetricName(effectiveKind));
   final resolvedUnit = counterexample.unit.isNotEmpty
       ? counterexample.unit
-      : _defaultUnit(effectiveKind);
+      : (measure == null && memorySampler == null && disposalTracker != null
+            ? 'leaks'
+            : _defaultUnit(effectiveKind));
 
-  final res = await _evaluateSequence<VM>(
-    steps: counterexample.minimalSteps,
-    generator: generator,
-    initialStateSpec: initialStateSpecOf(generator),
-    createSeed: counterexample.createSeed,
-    warmupCycles: warmupCycles,
-    measureCycles: effectiveCycles,
-    freshVmPerCycle: freshVmPerCycle,
-    onCycleEnd: onCycleEnd,
-    measure: measure,
-    memorySampler: memorySampler,
-    metricKind: effectiveKind,
-    metricName: resolvedMetricName,
-    unit: resolvedUnit,
-    maxGrowth: maxGrowth,
-    maxGrowthPerCycle: maxGrowthPerCycle,
-    maxRetained: maxRetained,
-    requireMonotonicGrowth: requireMonotonicGrowth,
-  );
-  return MemoryRetentionReplayResult(
-    metricName: resolvedMetricName,
-    unit: resolvedUnit,
-    baseline: res.baseline,
-    cycleReadings: res.cycleReadings,
-    totalGrowth: res.totalGrowth,
-    growthPerCycle: res.growthPerCycle,
-    reproduced: res.violationReason != null,
-    reason: res.violationReason,
-  );
+  VmServiceMemorySampler? ownedLeakSampler;
+  if (disposalTracker != null &&
+      checkNotGced &&
+      memorySampler is! VmServiceMemorySampler &&
+      VmServiceMemorySampler.isSupported) {
+    ownedLeakSampler = await VmServiceMemorySampler.tryConnect(
+      collectClassAllocations: false,
+    );
+  }
+  final leakVmSampler = memorySampler is VmServiceMemorySampler
+      ? memorySampler
+      : ownedLeakSampler;
+
+  try {
+    final res = await _evaluateSequence<VM>(
+      steps: counterexample.minimalSteps,
+      generator: generator,
+      initialStateSpec: initialStateSpecOf(generator),
+      createSeed: counterexample.createSeed,
+      warmupCycles: warmupCycles,
+      measureCycles: effectiveCycles,
+      freshVmPerCycle: freshVmPerCycle,
+      onCycleEnd: onCycleEnd,
+      measure: measure,
+      memorySampler: memorySampler,
+      disposalTracker: disposalTracker,
+      leakVmSampler: leakVmSampler,
+      checkNotGced: checkNotGced,
+      resolveRetainingPaths: resolveRetainingPaths,
+      gcCycles: gcCycles,
+      retainingPathLimit: retainingPathLimit,
+      metricKind: effectiveKind,
+      metricName: resolvedMetricName,
+      unit: resolvedUnit,
+      maxGrowth: maxGrowth,
+      maxGrowthPerCycle: maxGrowthPerCycle,
+      maxRetained: maxRetained,
+      requireMonotonicGrowth: requireMonotonicGrowth,
+    );
+    return MemoryRetentionReplayResult(
+      metricName: resolvedMetricName,
+      unit: resolvedUnit,
+      baseline: res.baseline,
+      cycleReadings: res.cycleReadings,
+      totalGrowth: res.totalGrowth,
+      growthPerCycle: res.growthPerCycle,
+      reproduced: res.violationReason != null,
+      reason: res.violationReason,
+      disposalLeaks: res.disposalLeaks,
+    );
+  } finally {
+    if (ownedLeakSampler != null) {
+      await ownedLeakSampler.close();
+    }
+  }
 }
 
 Future<RetentionMetricKind> _resolveSamplerMetricKind(
@@ -1098,6 +1238,7 @@ Future<
     int totalGrowth,
     double growthPerCycle,
     String? violationReason,
+    List<DisposalLeak> disposalLeaks,
   })
 >
 _evaluateSequence<VM>({
@@ -1111,6 +1252,12 @@ _evaluateSequence<VM>({
   required FutureOr<void> Function(VM vm)? onCycleEnd,
   required FutureOr<int> Function(VM vm)? measure,
   required MemorySampler? memorySampler,
+  required DisposalLeakTracker? disposalTracker,
+  required VmServiceMemorySampler? leakVmSampler,
+  required bool checkNotGced,
+  required bool resolveRetainingPaths,
+  required int gcCycles,
+  required int retainingPathLimit,
   required RetentionMetricKind metricKind,
   required String metricName,
   required String unit,
@@ -1119,11 +1266,14 @@ _evaluateSequence<VM>({
   required int? maxRetained,
   required bool requireMonotonicGrowth,
 }) async {
+  disposalTracker?.reset();
+  final hasNumericProbe = measure != null || memorySampler != null;
   final isDeltaSampler =
       metricKind == RetentionMetricKind.allocatedBytes ||
       metricKind == RetentionMetricKind.allocatedInstances;
 
   Future<int> sampleAfterCycle(VM? activeVm) async {
+    if (!hasNumericProbe) return 0;
     if (measure != null) {
       final raw = measure(activeVm as VM);
       return raw is Future<int> ? await raw : raw;
@@ -1142,7 +1292,9 @@ _evaluateSequence<VM>({
   }
 
   Future<void> replayOnVm(VM vm, AsyncFuzzController fuzz) async {
-    for (final step in steps) {
+    for (var i = 0; i < steps.length; i++) {
+      final step = steps[i];
+      disposalTracker?.markStep(i + 1, step.description);
       await executeRecordedPbtStep<VM>(
         instance: vm,
         actions: generator.actions,
@@ -1153,6 +1305,7 @@ _evaluateSequence<VM>({
     if (generator.drainBeforeCheck) {
       await fuzz.drainAll();
     }
+    disposalTracker?.markStep(steps.length + 1, '<CycleEnd>');
     await onCycleEnd?.call(vm);
   }
 
@@ -1161,7 +1314,9 @@ _evaluateSequence<VM>({
     final fuzz = AsyncFuzzController();
     VM? vm;
     var created = false;
+    var sampledValue = 0;
     try {
+      disposalTracker?.markStep(0, '<Create>');
       vm = _createVm(
         generator: generator,
         initialStateSpec: initialStateSpec,
@@ -1171,13 +1326,20 @@ _evaluateSequence<VM>({
       created = true;
       await AsyncFuzzController.flushMicrotasks();
       await replayOnVm(vm as VM, fuzz);
+      if (sample && measure != null) {
+        sampledValue = await sampleAfterCycle(vm);
+      }
     } finally {
       if (created && generator.dispose != null) {
+        disposalTracker?.markStep(steps.length + 2, '<Dispose>');
         await generator.dispose!(vm as VM);
         await AsyncFuzzController.flushMicrotasks();
       }
     }
-    return sample ? await sampleAfterCycle(vm) : 0;
+    if (sample && measure == null) {
+      sampledValue = await sampleAfterCycle(null);
+    }
+    return sampledValue;
   }
 
   late int baseline;
@@ -1191,10 +1353,10 @@ _evaluateSequence<VM>({
         for (var w = 0; w < warmupCycles; w++) {
           final isLastWarmup = w == warmupCycles - 1;
           lastWarmupReading = await runFreshVmCycle(
-            sample: isLastWarmup && !isDeltaSampler,
+            sample: hasNumericProbe && isLastWarmup && !isDeltaSampler,
           );
         }
-        if (isDeltaSampler) {
+        if (!hasNumericProbe || isDeltaSampler) {
           baseline = 0;
         } else if (warmupCycles > 0) {
           baseline = lastWarmupReading;
@@ -1218,7 +1380,7 @@ _evaluateSequence<VM>({
         }
 
         for (var c = 0; c < measureCycles; c++) {
-          readings.add(await runFreshVmCycle(sample: true));
+          readings.add(await runFreshVmCycle(sample: hasNumericProbe));
         }
       } finally {
         session.disposeAllMonitors();
@@ -1228,6 +1390,7 @@ _evaluateSequence<VM>({
       VM? vm;
       var created = false;
       try {
+        disposalTracker?.markStep(0, '<Create>');
         vm = _createVm(
           generator: generator,
           initialStateSpec: initialStateSpec,
@@ -1241,7 +1404,9 @@ _evaluateSequence<VM>({
           await prepareBeforeCycle();
           await replayOnVm(vm as VM, fuzz);
         }
-        baseline = isDeltaSampler ? 0 : await sampleAfterCycle(vm);
+        baseline = (!hasNumericProbe || isDeltaSampler)
+            ? 0
+            : await sampleAfterCycle(vm);
 
         for (var c = 0; c < measureCycles; c++) {
           await prepareBeforeCycle();
@@ -1251,6 +1416,7 @@ _evaluateSequence<VM>({
       } finally {
         try {
           if (created && generator.dispose != null) {
+            disposalTracker?.markStep(steps.length + 2, '<Dispose>');
             await generator.dispose!(vm as VM);
             await AsyncFuzzController.flushMicrotasks();
           }
@@ -1261,20 +1427,45 @@ _evaluateSequence<VM>({
     }
   });
 
+  DisposalLeakReport? leakReport;
+  if (disposalTracker != null) {
+    leakReport = await disposalTracker.collectLeaks(
+      vmServiceSampler: leakVmSampler,
+      checkNotGced: checkNotGced,
+      resolveRetainingPaths: resolveRetainingPaths,
+      gcCycles: gcCycles,
+      retainingPathLimit: retainingPathLimit,
+      autoConnectVmService: false,
+    );
+    if (!hasNumericProbe && readings.isNotEmpty) {
+      readings[readings.length - 1] = leakReport.allLeaks.length;
+    }
+  }
+
   final totalGrowth = readings.last - baseline;
   final growthPerCycle = totalGrowth / measureCycles;
-  final reason = _checkViolation(
-    metricName: metricName,
-    unit: unit,
-    baseline: baseline,
-    readings: readings,
-    totalGrowth: totalGrowth,
-    growthPerCycle: growthPerCycle,
-    maxGrowth: maxGrowth,
-    maxGrowthPerCycle: maxGrowthPerCycle,
-    maxRetained: maxRetained,
-    requireMonotonicGrowth: requireMonotonicGrowth,
-  );
+  var reason = hasNumericProbe
+      ? _checkViolation(
+          metricName: metricName,
+          unit: unit,
+          baseline: baseline,
+          readings: readings,
+          totalGrowth: totalGrowth,
+          growthPerCycle: growthPerCycle,
+          maxGrowth: maxGrowth,
+          maxGrowthPerCycle: maxGrowthPerCycle,
+          maxRetained: maxRetained,
+          requireMonotonicGrowth: requireMonotonicGrowth,
+        )
+      : null;
+
+  if (leakReport != null && leakReport.hasLeaks) {
+    final leakMsg =
+        'disposal leaks detected '
+        '(notDisposed=${leakReport.notDisposed.length}, '
+        'notGced=${leakReport.notGced.length})';
+    reason = reason == null ? leakMsg : '$reason; $leakMsg';
+  }
 
   return (
     baseline: baseline,
@@ -1282,6 +1473,7 @@ _evaluateSequence<VM>({
     totalGrowth: totalGrowth,
     growthPerCycle: growthPerCycle,
     violationReason: reason,
+    disposalLeaks: leakReport?.allLeaks ?? const <DisposalLeak>[],
   );
 }
 

@@ -74,9 +74,10 @@ flowchart LR
 
 | File | Public Types / Responsibilities |
 |---|---|
-| `packages/temporal_prop/lib/src/benchmark/memory_sampler.dart` | `MemorySnapshot` (`merge`), `MemorySample` (`MemorySample.between`), `MemorySampler` (`captureBefore`, `captureAfter`, `close`), `CompositeMemorySampler`, conditional export of `RssMemorySampler` and `VmServiceMemorySampler`. |
-| `packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart` | `RssMemorySampler` (`ProcessInfo.currentRss`/`maxRss`) and `VmServiceMemorySampler` (`connect`, `tryConnect`, `isolateId`, `getVM`/`getAllocationProfile` JSON-RPC over `WebSocket`, `classFilter`, `topClasses`, `gcBeforeCapture`/`gcAfterCapture`). |
-| `packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart` | Web-safe stubs (`isSupported == false`, `tryConnect` returns `null`, `connect` throws `UnsupportedError`). |
+| `packages/temporal_prop/lib/src/benchmark/memory_sampler.dart` | `MemorySnapshot` (`merge`), `MemorySample` (`MemorySample.between`), `MemorySampler` (`captureBefore`, `captureAfter`, `close`), `CompositeMemorySampler`, `RetainingPath`, `RetainingPathNode`, conditional export of `RssMemorySampler` and `VmServiceMemorySampler`. |
+| `packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart` | `RssMemorySampler` (`ProcessInfo.currentRss`/`maxRss`) and `VmServiceMemorySampler` (`connect`, `tryConnect`, `isolateId`, `getVM`/`getAllocationProfile`, `forceGc`, `getRetainingPath`, `getRetainingPathForWeakRef`, `classFilter`, `topClasses`). |
+| `packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart` | Web-safe stubs (`isSupported == false`, `tryConnect` returns `null`, `connect` throws `UnsupportedError`, `getRetainingPath*` returns `null`). |
+| `packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart` | Pure-Dart `DisposalLeakTracker`, `DisposalLeak`, `DisposalLeakReport`, and `DisposalLeakKind` (`notDisposed`, `notGced` via `WeakReference` + `Finalizer` + `forceGc` (`VmServiceMemorySampler.forceGc` or `reachabilityBarrier` fallback) + `RetainingPath`). |
 
 - `VmServiceMemorySampler` guards `class['library']` checks (`lib is Map && lib['type'] == '@Library'`) because VM internal classes return a `@Instance` Null object for `library`.
 - When `classFilter` is provided, `VmServiceMemorySampler` applies it before accumulating `allocatedBytes` and `allocatedInstances` so benchmark metrics exclude VM Service transport allocations.
@@ -93,9 +94,10 @@ flowchart LR
 
 - `RetentionMetricKind`: `custom`, `liveHeapBytes`, `rssBytes`, `allocatedBytes`, `allocatedInstances`.
 - `runMemoryRetentionCheck<VM>`, `memoryRetentionPropertyTest<VM>`, & `replayMemoryRetentionCounterexample<VM>`:
-  - Accept a `TemporalGenerator<VM>` and either `measure` or `memorySampler` (mutually exclusive; validated upfront).
-  - Support `warmupCycles`, `measureCycles`, `freshVmPerCycle`, `onCycleEnd`, `onTrialComplete`, `onShrinkStep`, `maxGrowth`, `maxGrowthPerCycle`, `maxRetained`, `requireMonotonicGrowth`, `shrink`, `maxShrinkAttempts`, and `artifactDir`.
-  - Support JSON counterexample serialization (`MemoryRetentionCounterexample.fromJson` / `fromJsonString`) and deterministic fixed-or-reproducing replay (`MemoryRetentionReplayResult`), plus `TemporalArtifactBundle` (`manifest.json`, `report.json`, `report.md`, `counterexample.json`).
+  - Accept a `TemporalGenerator<VM>` and `measure`, `memorySampler`, and/or `disposalTracker` (validated upfront).
+  - Support `warmupCycles`, `measureCycles`, `freshVmPerCycle`, `onCycleEnd`, `onTrialComplete`, `onShrinkStep`, `checkNotGced`, `resolveRetainingPaths`, `gcCycles`, `retainingPathLimit`, `maxGrowth`, `maxGrowthPerCycle`, `maxRetained`, `requireMonotonicGrowth`, `shrink`, `maxShrinkAttempts`, and `artifactDir`.
+  - Support JSON counterexample serialization (`MemoryRetentionCounterexample.fromJson` / `fromJsonString`, including `disposalLeaks` + `RetainingPath`) and deterministic fixed-or-reproducing replay (`MemoryRetentionReplayResult`), plus `TemporalArtifactBundle` (`manifest.json`, `report.json`, `report.md`, `counterexample.json`).
+  - `temporal_prop_flutter` integrates the same `notGced` + `RetainingPath` resolution into `TemporalAllocationTracker.stopAndCheckLeaks` and `checkNoLeaksAsync`.
 
 ## Runtime Behavior
 
@@ -163,10 +165,10 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 ### <a id="v-t-tp-bm-003"></a>V-T-TP-BM-003 — `[test]` Zero-dependency `VmServiceMemorySampler` integration
 
 - **Layer:** integration (Dart VM)
-- **Target:** `VmServiceMemorySampler.connect`, `tryConnect`, `getAllocationProfile`, `classFilter`, `close`
+- **Target:** `VmServiceMemorySampler.connect`, `tryConnect`, `getAllocationProfile`, `forceGc`, `getRetainingPath`, `getRetainingPathForWeakRef`, `classFilter`, `close`
 - **Files:** [`packages/temporal_prop/test/memory_benchmark_and_retention_test.dart`](../../../packages/temporal_prop/test/memory_benchmark_and_retention_test.dart)
 - **Fixtures:** test-local retained object and marker class allocated inside `BenchmarkCase.withSetup`
-- **Pass:** `VmServiceMemorySampler` connects cleanly, reports positive `heapUsageBytes`, `heapCapacityBytes`, and filtered `allocatedBytes` / `classAllocatedBytes` matching the marker class, and closes without leaving timers or sockets open.
+- **Pass:** `VmServiceMemorySampler` connects cleanly, reports positive `heapUsageBytes`, `heapCapacityBytes`, and filtered `allocatedBytes` / `classAllocatedBytes` matching the marker class, sweeps unreachable weak references via `forceGc`, resolves non-null `RetainingPath` chains with GC roots, and closes without leaving timers or sockets open.
 - **Evidence:** present — `packages/temporal_prop/test/memory_benchmark_and_retention_test.dart`.
 
 ### <a id="v-t-tp-bm-004"></a>V-T-TP-BM-004 — `[test]` Shrinkable memory retention PBT and artifact bundles

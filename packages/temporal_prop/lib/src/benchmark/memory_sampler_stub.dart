@@ -73,6 +73,21 @@ final class VmServiceMemorySampler implements MemorySampler {
   @override
   FutureOr<MemorySnapshot> captureAfter() => const MemorySnapshot();
 
+  /// No-op GC request on runtimes without Dart VM Service support.
+  Future<void> forceGc({int cycles = 2}) async {}
+
+  /// Always returns `null` on runtimes without Dart VM Service support.
+  Future<RetainingPath?> getRetainingPath(
+    Object object, {
+    int limit = 20,
+  }) async => null;
+
+  /// Always returns `null` on runtimes without Dart VM Service support.
+  Future<RetainingPath?> getRetainingPathForWeakRef(
+    WeakReference<Object> ref, {
+    int limit = 20,
+  }) async => null;
+
   @override
   FutureOr<void> close() {}
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
 import '../example/controller_leak_detection.dart';
@@ -29,6 +30,24 @@ final class _SearchFieldHarness {
 final class _AsyncLoaderHarness {
   VoidCallback? pendingComplete;
   bool unmounted = false;
+}
+
+final class _FlutterHolder {
+  Object? leakedNotifier;
+}
+
+final _globalFlutterHolder = _FlutterHolder();
+
+WeakReference<ValueNotifier<int>> _createDisposedNotifiers({
+  required TemporalAllocationTracker tracker,
+  required bool retainGlobally,
+}) {
+  final n = ValueNotifier<int>(7);
+  if (retainGlobally) {
+    _globalFlutterHolder.leakedNotifier = n;
+  }
+  n.dispose();
+  return WeakReference<ValueNotifier<int>>(n);
 }
 
 void main() {
@@ -190,5 +209,60 @@ void main() {
         expect(cleanCheck, isEmpty);
       },
     );
+
+    testWidgets('TemporalAllocationTracker.stopAndCheckLeaks detects notGced '
+        'ChangeNotifier in flutter test', (tester) async {
+      await tester.runAsync(() async {
+        _globalFlutterHolder.leakedNotifier = null;
+        final tracker = TemporalAllocationTracker()..start();
+        try {
+          tracker.markStep(1, 'create_and_dispose');
+          final cleanRef = _createDisposedNotifiers(
+            tracker: tracker,
+            retainGlobally: false,
+          );
+          final leakedRef = _createDisposedNotifiers(
+            tracker: tracker,
+            retainGlobally: true,
+          );
+
+          final leaks = await tracker.stopAndCheckLeaks();
+          expect(cleanRef.target, isNull);
+          expect(leakedRef.target, isNotNull);
+          expect(leaks, hasLength(1));
+          expect(leaks.single.kind, DisposalLeakKind.notGced);
+          expect(leaks.single.runtimeTypeName, 'ValueNotifier<int>');
+          expect(leaks.single.disposedStep, 1);
+          expect(leaks.single.disposedAction, 'create_and_dispose');
+          if (leaks.single.retainingPath != null) {
+            expect(
+              leaks.single.retainingPath!.formatChain(),
+              contains('_FlutterHolder.leakedNotifier'),
+            );
+          }
+
+          // checkNoLeaksAsync surfaces a Disposal TemporalViolation for notGced
+          // objects and returns null when disposed objects are unretained.
+          _globalFlutterHolder.leakedNotifier = null;
+          tracker.start();
+          tracker.markStep(2, 'dispose_with_holder');
+          _createDisposedNotifiers(tracker: tracker, retainGlobally: true);
+          final violation = await tracker.checkNoLeaksAsync(
+            traceSteps: const ['create', 'dispose'],
+          );
+          expect(violation, isNotNull);
+          expect(violation!.propertyKind, 'Disposal');
+          expect(violation.reason, contains('notGced'));
+
+          _globalFlutterHolder.leakedNotifier = null;
+          tracker.start();
+          _createDisposedNotifiers(tracker: tracker, retainGlobally: false);
+          expect(await tracker.checkNoLeaksAsync(), isNull);
+        } finally {
+          _globalFlutterHolder.leakedNotifier = null;
+          tracker.stopAndDrainLeaks();
+        }
+      });
+    });
   });
 }

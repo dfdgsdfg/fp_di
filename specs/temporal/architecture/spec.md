@@ -94,6 +94,7 @@ flowchart LR
   [`packages/temporal_prop/lib/src/benchmark/memory_sampler.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_sampler.dart),
   [`packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart),
   [`packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart),
+  [`packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart`](../../../packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart),
   [`packages/temporal_prop/lib/src/benchmark/memory_retention.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_retention.dart)
 - Non-executing tooling and standard artifacts:
   [`packages/temporal_prop/lib/src/tooling/spec_inspector.dart`](../../../packages/temporal_prop/lib/src/tooling/spec_inspector.dart),

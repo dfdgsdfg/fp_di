@@ -67,6 +67,68 @@ final class _TrackedAllocMarker {
   _TrackedAllocMarker(this.id) : payload = List<int>.filled(64, id);
 }
 
+final class _RetainingHolder {
+  Object? leaked;
+}
+
+final _globalRetainingHolder = _RetainingHolder();
+
+final class _VictimResource {
+  final String tag;
+  _VictimResource(this.tag);
+}
+
+WeakReference<_VictimResource> _allocateTrackedVictim({
+  required DisposalLeakTracker tracker,
+  required bool disposeCleanly,
+  required bool retainGlobally,
+  required String tag,
+}) {
+  final victim = _VictimResource(tag);
+  tracker.trackCreated(victim, label: tag);
+  if (retainGlobally) {
+    _globalRetainingHolder.leaked = victim;
+  }
+  if (disposeCleanly) {
+    tracker.trackDisposed(victim);
+  }
+  return WeakReference<_VictimResource>(victim);
+}
+
+final class _TrackedDisposedVm {
+  final DisposalLeakTracker tracker;
+  final List<_VictimResource> _active = <_VictimResource>[];
+  var _seq = 0;
+
+  _TrackedDisposedVm(this.tracker);
+
+  void open() {
+    final res = _VictimResource('res_${++_seq}');
+    tracker.trackCreated(res, label: res.tag);
+    _active.add(res);
+  }
+
+  void closeClean() {
+    if (_active.isEmpty) return;
+    final res = _active.removeLast();
+    tracker.trackDisposed(res);
+  }
+
+  void closeWithZombieRef() {
+    if (_active.isEmpty) return;
+    final res = _active.removeLast();
+    // Disposed via tracker, yet still secretly retained by global holder!
+    _globalRetainingHolder.leaked = res;
+    tracker.trackDisposed(res);
+  }
+
+  void disposeAll() {
+    while (_active.isNotEmpty) {
+      tracker.trackDisposed(_active.removeLast());
+    }
+  }
+}
+
 final class _StatefulCacheVm {
   final List<int> _active = <int>[];
   final List<int> _leaked = <int>[];
@@ -897,6 +959,246 @@ void main() {
       );
       expect(fixed.reproduced, isFalse);
       expect(fixed.totalGrowth, 0);
+    });
+
+    test(
+      'forceGc sweeps unretained weak targets while getRetainingPath resolves '
+      'exact global holder chains',
+      () async {
+        final sampler = await VmServiceMemorySampler.connect(
+          collectClassAllocations: false,
+        );
+        _globalRetainingHolder.leaked = null;
+        try {
+          final leaked = _VictimResource('held_target');
+          _globalRetainingHolder.leaked = leaked;
+          final path = await sampler.getRetainingPath(leaked, limit: 10);
+          expect(path, isNotNull);
+          expect(path!.gcRootType, isNotEmpty);
+          expect(path.elements, isNotEmpty);
+          final chain = path.formatChain();
+          expect(chain, contains('_RetainingHolder.leaked'));
+          expect(chain, contains('_VictimResource'));
+
+          final weakPath = await sampler.getRetainingPathForWeakRef(
+            WeakReference<_VictimResource>(leaked),
+            limit: 10,
+          );
+          expect(weakPath, isNotNull);
+          expect(weakPath!.formatChain(), contains('_RetainingHolder.leaked'));
+        } finally {
+          _globalRetainingHolder.leaked = null;
+          await sampler.close();
+        }
+      },
+    );
+  });
+
+  group('DisposalLeakTracker (notDisposed + notGced + retainingPath)', () {
+    test('reports finalizedCount for collected objects and catches both '
+        'notDisposed and notGced leaks with retaining paths', () async {
+      final sampler = await VmServiceMemorySampler.connect(
+        collectClassAllocations: false,
+      );
+      _globalRetainingHolder.leaked = null;
+      try {
+        final cleanTracker = DisposalLeakTracker();
+        final cleanRef = _allocateTrackedVictim(
+          tracker: cleanTracker,
+          disposeCleanly: true,
+          retainGlobally: false,
+          tag: 'clean_one',
+        );
+        final cleanReport = await cleanTracker.collectLeaks(
+          vmServiceSampler: sampler,
+        );
+        expect(cleanReport.hasLeaks, isFalse);
+        expect(cleanReport.createdCount, 1);
+        expect(cleanReport.disposedCount, 1);
+        expect(cleanReport.finalizedCount, 1);
+        expect(cleanRef.target, isNull);
+
+        final leakyTracker = DisposalLeakTracker();
+        leakyTracker.markStep(1, 'open_undisposed');
+        final undisposedHolder = <_VictimResource>[];
+        final v1 = _VictimResource('never_disposed');
+        leakyTracker.trackCreated(v1, label: 'never_disposed');
+        undisposedHolder.add(v1);
+
+        leakyTracker.markStep(2, 'dispose_retained');
+        final leakedRef = _allocateTrackedVictim(
+          tracker: leakyTracker,
+          disposeCleanly: true,
+          retainGlobally: true,
+          tag: 'ZombieVictim',
+        );
+        final cleanRef2 = _allocateTrackedVictim(
+          tracker: leakyTracker,
+          disposeCleanly: true,
+          retainGlobally: false,
+          tag: 'clean_two',
+        );
+
+        final leakReport = await leakyTracker.collectLeaks(
+          vmServiceSampler: sampler,
+        );
+        expect(leakReport.hasLeaks, isTrue);
+        expect(leakReport.createdCount, 3);
+        expect(leakReport.disposedCount, 2);
+        expect(leakReport.finalizedCount, 1);
+        expect(cleanRef2.target, isNull);
+        expect(leakedRef.target, isNotNull);
+
+        expect(leakReport.notDisposed, hasLength(1));
+        expect(
+          leakReport.notDisposed.single.kind,
+          DisposalLeakKind.notDisposed,
+        );
+        expect(leakReport.notDisposed.single.label, 'never_disposed');
+        expect(leakReport.notDisposed.single.createdStep, 1);
+
+        expect(leakReport.notGced, hasLength(1));
+        final notGced = leakReport.notGced.single;
+        expect(notGced.kind, DisposalLeakKind.notGced);
+        expect(notGced.label, 'ZombieVictim');
+        expect(notGced.disposedStep, 2);
+        expect(notGced.disposedAction, 'dispose_retained');
+        expect(notGced.retainingPath, isNotNull);
+        expect(
+          notGced.retainingPath!.formatChain(),
+          contains('_RetainingHolder.leaked'),
+        );
+
+        // JSON round-trip preserves kind and retainingPath.
+        final decoded = DisposalLeak.fromJson(notGced.toJson());
+        expect(decoded.kind, DisposalLeakKind.notGced);
+        expect(
+          decoded.retainingPath!.formatChain(),
+          notGced.retainingPath!.formatChain(),
+        );
+        undisposedHolder.clear();
+      } finally {
+        _globalRetainingHolder.leaked = null;
+        await sampler.close();
+      }
+    });
+
+    test('memoryRetentionPropertyTest catches notGced leaks with '
+        'DisposalLeakTracker and shrinks to minimal step sequence', () async {
+      _globalRetainingHolder.leaked = null;
+      final tracker = DisposalLeakTracker();
+      final gen = TemporalGenerator<_TrackedDisposedVm>(
+        name: 'NotGcedZombieVm',
+        create: (_, _) => _TrackedDisposedVm(tracker),
+        actions: [
+          PbtAction.sync('open', (vm) => vm.open()),
+          PbtAction.sync('closeClean', (vm) => vm.closeClean()),
+          PbtAction.sync('closeWithZombieRef', (vm) => vm.closeWithZombieRef()),
+        ],
+        dispose: (vm) {
+          vm.disposeAll();
+        },
+      );
+
+      MemoryRetentionFailure? failure;
+      try {
+        await memoryRetentionPropertyTest<_TrackedDisposedVm>(
+          generator: gen,
+          disposalTracker: tracker,
+          onCycleEnd: (_) => _globalRetainingHolder.leaked = null,
+          runs: 25,
+          maxSteps: 10,
+          warmupCycles: 0,
+          measureCycles: 1,
+          seed: 2026,
+        );
+      } on MemoryRetentionFailure catch (e) {
+        failure = e;
+      } finally {
+        _globalRetainingHolder.leaked = null;
+      }
+
+      // Notice: if onCycleEnd clears global holder, clean run shouldn't fail;
+      // verify now WITHOUT clearing in onCycleEnd so the notGced leak shrinks!
+      expect(failure, isNull);
+
+      try {
+        try {
+          await memoryRetentionPropertyTest<_TrackedDisposedVm>(
+            generator: gen,
+            disposalTracker: tracker,
+            runs: 25,
+            maxSteps: 10,
+            warmupCycles: 0,
+            measureCycles: 1,
+            seed: 2026,
+          );
+        } on MemoryRetentionFailure catch (e) {
+          failure = e;
+        } finally {
+          _globalRetainingHolder.leaked = null;
+        }
+      } finally {
+        _globalRetainingHolder.leaked = null;
+      }
+
+      expect(failure, isNotNull);
+      final ce = failure!.counterexample;
+      expect(ce.minimalSteps.map((s) => s.description).toList(), [
+        'open',
+        'closeWithZombieRef',
+      ]);
+      expect(ce.disposalLeaks, hasLength(1));
+      expect(ce.disposalLeaks.single.kind, DisposalLeakKind.notGced);
+      expect(ce.disposalLeaks.single.retainingPath, isNotNull);
+      expect(
+        ce.disposalLeaks.single.retainingPath!.formatChain(),
+        contains('_RetainingHolder.leaked'),
+      );
+
+      final roundTrip = MemoryRetentionCounterexample.fromJsonString(
+        ce.toJsonString(),
+      );
+      expect(roundTrip.disposalLeaks, hasLength(1));
+      expect(
+        roundTrip.disposalLeaks.single.retainingPath!.formatChain(),
+        ce.disposalLeaks.single.retainingPath!.formatChain(),
+      );
+    });
+
+    test('collectLeaks falls back to reachabilityBarrier GC when VM Service '
+        'is disabled', () async {
+      _globalRetainingHolder.leaked = null;
+      final tracker = DisposalLeakTracker();
+      try {
+        tracker.markStep(1, 'dispose_without_vm_service');
+        final cleanRef = _allocateTrackedVictim(
+          tracker: tracker,
+          disposeCleanly: true,
+          retainGlobally: false,
+          tag: 'clean_fallback',
+        );
+        final leakedRef = _allocateTrackedVictim(
+          tracker: tracker,
+          disposeCleanly: true,
+          retainGlobally: true,
+          tag: 'zombie_fallback',
+        );
+
+        final report = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 2,
+        );
+        expect(cleanRef.target, isNull);
+        expect(leakedRef.target, isNotNull);
+        expect(report.notDisposed, isEmpty);
+        expect(report.notGced, hasLength(1));
+        expect(report.notGced.single.label, 'zombie_fallback');
+        expect(report.notGced.single.retainingPath, isNull);
+      } finally {
+        _globalRetainingHolder.leaked = null;
+        tracker.reset();
+      }
     });
 
     test('validates arguments cleanly', () async {

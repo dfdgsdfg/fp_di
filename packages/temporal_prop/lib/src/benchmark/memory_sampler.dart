@@ -332,3 +332,119 @@ final class CompositeMemorySampler implements MemorySampler {
     }
   }
 }
+
+/// One step in a Dart VM [RetainingPath] reference chain keeping a live
+/// object reachable from a GC root.
+final class RetainingPathNode {
+  /// VM Service object type (for example `'@Instance'`, `'@Field'`, or
+  /// `'@Context'`).
+  final String type;
+
+  /// Class, field, or object display name.
+  final String name;
+
+  /// Library URI declaring this node, when available.
+  final String? libraryUri;
+
+  /// Field name (or context slot index) referencing the child object, if any.
+  final String? parentField;
+
+  /// List element index referencing the child object, if any.
+  final int? parentListIndex;
+
+  /// Map key summary referencing the child object, if any.
+  final String? parentMapKey;
+
+  /// Creates a [RetainingPathNode].
+  const RetainingPathNode({
+    required this.type,
+    required this.name,
+    this.libraryUri,
+    this.parentField,
+    this.parentListIndex,
+    this.parentMapKey,
+  });
+
+  /// Deserializes a [RetainingPathNode] from [json].
+  factory RetainingPathNode.fromJson(Map<String, Object?> json) =>
+      RetainingPathNode(
+        type: json['type'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        libraryUri: json['libraryUri'] as String?,
+        parentField: json['parentField']?.toString(),
+        parentListIndex: (json['parentListIndex'] as num?)?.toInt(),
+        parentMapKey: json['parentMapKey']?.toString(),
+      );
+
+  /// Serializes this node to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'type': type,
+    'name': name,
+    if (libraryUri != null) 'libraryUri': libraryUri,
+    if (parentField != null) 'parentField': parentField,
+    if (parentListIndex != null) 'parentListIndex': parentListIndex,
+    if (parentMapKey != null) 'parentMapKey': parentMapKey,
+  };
+
+  /// Formats this step concisely (for example `Holder.field` or `List[0]`).
+  String formatShort() {
+    if (parentField != null && parentField!.isNotEmpty) {
+      return '$name.$parentField';
+    }
+    if (parentListIndex != null) {
+      return '$name[$parentListIndex]';
+    }
+    if (parentMapKey != null && parentMapKey!.isNotEmpty) {
+      return '$name[$parentMapKey]';
+    }
+    return name;
+  }
+}
+
+/// GC-root reference chain keeping a `notGced` object alive on the Dart VM.
+final class RetainingPath {
+  /// GC root category reported by the Dart VM (for example `'user global'`).
+  final String gcRootType;
+
+  /// Total retaining path length reported by the VM Service.
+  final int length;
+
+  /// Ordered path nodes from the retained target (`elements.first`) up toward
+  /// the GC root (`elements.last`).
+  final List<RetainingPathNode> elements;
+
+  /// Creates a [RetainingPath].
+  RetainingPath({
+    required this.gcRootType,
+    required this.length,
+    required List<RetainingPathNode> elements,
+  }) : elements = List<RetainingPathNode>.unmodifiable(elements);
+
+  /// Deserializes a [RetainingPath] from [json].
+  factory RetainingPath.fromJson(Map<String, Object?> json) {
+    final raw = json['elements'] as List<dynamic>? ?? const <dynamic>[];
+    return RetainingPath(
+      gcRootType: json['gcRootType'] as String? ?? 'unknown',
+      length: (json['length'] as num?)?.toInt() ?? raw.length,
+      elements: [
+        for (final entry in raw)
+          if (entry is Map)
+            RetainingPathNode.fromJson(entry.cast<String, Object?>()),
+      ],
+    );
+  }
+
+  /// Serializes this retaining path to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'gcRootType': gcRootType,
+    'length': length,
+    'elements': [for (final e in elements) e.toJson()],
+  };
+
+  /// Formats the reference chain from GC root down to the retained object.
+  String formatChain() {
+    if (elements.isEmpty) return '[$gcRootType]';
+    final parts = [for (final node in elements.reversed) node.formatShort()];
+    return '[$gcRootType] ${parts.join(' -> ')}';
+  }
+}

@@ -6,6 +6,12 @@ import 'dart:isolate';
 
 import 'memory_sampler.dart';
 
+String? _objectIdOfWeakRef(WeakReference<Object> ref) {
+  final target = ref.target;
+  if (target == null) return null;
+  return developer.Service.getObjectId(target);
+}
+
 /// Synchronous OS process RSS sampler backed by `dart:io` [ProcessInfo].
 final class RssMemorySampler implements MemorySampler {
   /// Whether process RSS readings are supported on the active runtime (`true`).
@@ -400,6 +406,125 @@ final class VmServiceMemorySampler implements MemorySampler {
       allocatedInstances: totalAllocatedInstances,
       classAllocatedBytes: Map<String, int>.unmodifiable(classBytes),
       classAllocatedInstances: Map<String, int>.unmodifiable(classInstances),
+    );
+  }
+
+  /// Requests [cycles] Dart VM garbage collections before returning so
+  /// unreachable `WeakReference` and `Finalizer` targets can clear cleanly.
+  Future<void> forceGc({int cycles = 2}) async {
+    if (cycles < 1) {
+      throw ArgumentError.value(cycles, 'cycles', 'Must be >= 1');
+    }
+    for (var i = 0; i < cycles; i++) {
+      await _rpc('getAllocationProfile', <String, Object?>{
+        'isolateId': _isolateId,
+        'gc': true,
+      });
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  /// Queries the Dart VM `getRetainingPath` RPC for [object], or returns `null`
+  /// if no VM Service object ID is available.
+  Future<RetainingPath?> getRetainingPath(
+    Object object, {
+    int limit = 20,
+  }) async {
+    if (limit < 1) {
+      throw ArgumentError.value(limit, 'limit', 'Must be >= 1');
+    }
+    final targetId = developer.Service.getObjectId(object);
+    if (targetId == null || targetId.isEmpty) return null;
+    return _getRetainingPathById(targetId, limit);
+  }
+
+  /// Queries the Dart VM `getRetainingPath` RPC for the live target of [ref],
+  /// returning `null` if [ref] has already been garbage collected.
+  ///
+  /// Resolves the VM object ID synchronously via a separate helper so the async
+  /// frame never holds a strong reference to `ref.target` before GC completes.
+  Future<RetainingPath?> getRetainingPathForWeakRef(
+    WeakReference<Object> ref, {
+    int limit = 20,
+  }) async {
+    if (limit < 1) {
+      throw ArgumentError.value(limit, 'limit', 'Must be >= 1');
+    }
+    final targetId = _objectIdOfWeakRef(ref);
+    if (targetId == null || targetId.isEmpty) return null;
+    return _getRetainingPathById(targetId, limit);
+  }
+
+  Future<RetainingPath?> _getRetainingPathById(
+    String targetId,
+    int limit,
+  ) async {
+    final raw = await _rpc('getRetainingPath', <String, Object?>{
+      'isolateId': _isolateId,
+      'targetId': targetId,
+      'limit': limit,
+    });
+    return _parseRetainingPath(raw);
+  }
+
+  RetainingPath _parseRetainingPath(Map<String, Object?> raw) {
+    final gcRootType = raw['gcRootType'] as String? ?? 'unknown';
+    final length = (raw['length'] as num?)?.toInt() ?? 0;
+    final elementsRaw = raw['elements'] as List<dynamic>? ?? const <dynamic>[];
+    final nodes = <RetainingPathNode>[];
+
+    String? readLibraryUri(Object? ownerOrLib) {
+      if (ownerOrLib is! Map) return null;
+      if (ownerOrLib['type'] == '@Library') {
+        return ownerOrLib['uri'] as String?;
+      }
+      return null;
+    }
+
+    String? describeMapKey(Object? rawKey) {
+      if (rawKey == null) return null;
+      if (rawKey is String) return rawKey;
+      if (rawKey is num || rawKey is bool) return '$rawKey';
+      if (rawKey is Map) {
+        final valueStr = rawKey['valueAsString'] as String?;
+        if (valueStr != null) return valueStr;
+        final keyName = rawKey['name'] as String?;
+        if (keyName != null && keyName.isNotEmpty) return keyName;
+        final cls = rawKey['class'] as Map?;
+        final clsName = cls?['name'] as String?;
+        if (clsName != null && clsName.isNotEmpty) return clsName;
+      }
+      return rawKey.toString();
+    }
+
+    for (final entry in elementsRaw) {
+      if (entry is! Map) continue;
+      final value = entry['value'];
+      if (value is! Map) continue;
+      final type = value['type'] as String? ?? '';
+      final cls = value['class'] as Map?;
+      final rawName = value['name'] as String?;
+      final name = (rawName != null && rawName.isNotEmpty)
+          ? rawName
+          : (cls?['name'] as String? ?? type);
+      final libUri =
+          readLibraryUri(cls?['library']) ?? readLibraryUri(value['owner']);
+      nodes.add(
+        RetainingPathNode(
+          type: type,
+          name: name,
+          libraryUri: libUri,
+          parentField: entry['parentField']?.toString(),
+          parentListIndex: (entry['parentListIndex'] as num?)?.toInt(),
+          parentMapKey: describeMapKey(entry['parentMapKey']),
+        ),
+      );
+    }
+
+    return RetainingPath(
+      gcRootType: gcRootType,
+      length: length > 0 ? length : nodes.length,
+      elements: nodes,
     );
   }
 

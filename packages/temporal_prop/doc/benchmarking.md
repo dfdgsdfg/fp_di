@@ -55,6 +55,7 @@ Find stateful retention bugs and minimize the leaky sequence automatically via `
 - Target an external VM isolate with `VmServiceMemorySampler.connect(serviceWebSocketUri: ..., isolateId: ...)`, or resolve the first active isolate automatically when `isolateId` is omitted.
 - Enforce domain bounds with `BenchmarkCase(..., metricBudgets: {'retainedObjects': 0})`.
 - Stream trial/shrink telemetry with `onTrialComplete` / `onShrinkStep` and turn saved JSON failures into regression tests via `MemoryRetentionCounterexample.fromJsonString` + `replayMemoryRetentionCounterexample`.
+- Pass `DisposalLeakTracker` to `runMemoryRetentionCheck` / `memoryRetentionPropertyTest` (or call `TemporalAllocationTracker.stopAndCheckLeaks()` inside `tester.runAsync` in Flutter tests) to detect both `notDisposed` and `notGced` leaks (`WeakReference` + `Finalizer` + `DisposalLeakTracker.forceGc`, falling back to `reachabilityBarrier` when VM Service is off and resolving `RetainingPath` when VM Service is enabled, e.g., `flutter test --enable-vmservice`).
 
 ## Pitfalls to Avoid
 
