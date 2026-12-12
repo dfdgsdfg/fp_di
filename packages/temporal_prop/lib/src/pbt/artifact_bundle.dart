@@ -426,9 +426,10 @@ String _buildPropertiesCsv(Map<String, Object?> coverage) {
 }
 
 String _buildBenchmarksCsv(List<Map<String, Object?>> benchmarks) {
+  final hasMemory = benchmarks.any((b) => _asMap(b['memory']).isNotEmpty);
   final buf = StringBuffer()
     ..write(
-      _csvRow(const [
+      _csvRow([
         'case',
         'operations',
         'samples',
@@ -440,12 +441,21 @@ String _buildBenchmarksCsv(List<Map<String, Object?>> benchmarks) {
         'usPerOp',
         'opsPerSec',
         'passed',
+        if (hasMemory) ...const [
+          'rssDeltaMedianBytes',
+          'peakRssMaxBytes',
+          'heapDeltaMedianBytes',
+          'liveHeapMedianBytes',
+          'allocatedMedianBytes',
+          'allocatedInstancesMedian',
+        ],
       ]),
     );
   for (final b in benchmarks) {
     final elapsed = _asMap(b['elapsedMs']);
     final rawSamples = elapsed['samples'];
     final sampleCount = rawSamples is List ? rawSamples.length : 0;
+    final mem = _asMap(b['memory']);
     buf.write(
       _csvRow([
         b['name'] ?? '',
@@ -459,6 +469,14 @@ String _buildBenchmarksCsv(List<Map<String, Object?>> benchmarks) {
         b['usPerOp'] ?? '',
         b['opsPerSec'] ?? '',
         b['passed'] ?? true,
+        if (hasMemory) ...[
+          _asMap(mem['rssDeltaBytes'])['median'] ?? '',
+          _asMap(mem['peakRssBytes'])['max'] ?? '',
+          _asMap(mem['heapDeltaBytes'])['median'] ?? '',
+          _asMap(mem['liveHeapBytes'])['median'] ?? '',
+          _asMap(mem['allocatedBytes'])['median'] ?? '',
+          _asMap(mem['allocatedInstances'])['median'] ?? '',
+        ],
       ]),
     );
   }
@@ -719,14 +737,37 @@ String _buildReportMarkdown({
   }
 
   if (benchmarksList.isNotEmpty) {
+    final hasRss = benchmarksList.any(
+      (b) => _asMap(_asMap(b['memory'])['rssDeltaBytes']).isNotEmpty,
+    );
+    final hasHeap = benchmarksList.any(
+      (b) => _asMap(_asMap(b['memory'])['heapDeltaBytes']).isNotEmpty,
+    );
+    final hasAlloc = benchmarksList.any(
+      (b) => _asMap(_asMap(b['memory'])['allocatedBytes']).isNotEmpty,
+    );
+    final extraHeaders = StringBuffer();
+    final extraAlign = StringBuffer();
+    if (hasRss) {
+      extraHeaders.write(' RSS Δ (KB) |');
+      extraAlign.write('---:|');
+    }
+    if (hasHeap) {
+      extraHeaders.write(' Heap Δ (KB) |');
+      extraAlign.write('---:|');
+    }
+    if (hasAlloc) {
+      extraHeaders.write(' Alloc (KB) |');
+      extraAlign.write('---:|');
+    }
     buf
       ..writeln()
       ..writeln('## Benchmarks (${benchmarksList.length})')
       ..writeln()
       ..writeln(
-        '| Case | Ops | Median (ms) | Min-Max (ms) | us/op | ops/s | Passed |',
+        '| Case | Ops | Median (ms) | Min-Max (ms) | us/op | ops/s | Passed |$extraHeaders',
       )
-      ..writeln('|---|---:|---:|---:|---:|---:|---|');
+      ..writeln('|---|---:|---:|---:|---:|---:|---|$extraAlign');
     for (final b in benchmarksList) {
       final bName = _mdEscape('${b['name'] ?? ''}');
       final ops = (b['operations'] as num?)?.toInt() ?? 0;
@@ -737,11 +778,21 @@ String _buildReportMarkdown({
       final usPerOp = (b['usPerOp'] as num?)?.toDouble() ?? 0;
       final opsPerSec = (b['opsPerSec'] as num?)?.toDouble() ?? 0;
       final passed = (b['passed'] as bool?) ?? true;
+      final mem = _asMap(b['memory']);
+      final extraCells = StringBuffer();
+      String formatKb(String key) {
+        final v = (_asMap(mem[key])['median'] as num?)?.toDouble();
+        return v == null ? '-' : (v / 1024.0).toStringAsFixed(1);
+      }
+
+      if (hasRss) extraCells.write(' ${formatKb('rssDeltaBytes')} |');
+      if (hasHeap) extraCells.write(' ${formatKb('heapDeltaBytes')} |');
+      if (hasAlloc) extraCells.write(' ${formatKb('allocatedBytes')} |');
       buf.writeln(
         '| `$bName` | $ops | ${median.toStringAsFixed(3)} | '
         '${min.toStringAsFixed(3)}-${max.toStringAsFixed(3)} | '
         '${usPerOp.toStringAsFixed(3)} | ${opsPerSec.toStringAsFixed(1)} | '
-        '$passed |',
+        '$passed |$extraCells',
       );
     }
   }

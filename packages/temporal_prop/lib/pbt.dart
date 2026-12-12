@@ -9,6 +9,10 @@ export 'src/pbt/property_runner.dart'
         TemporalPropertyShardOutcome,
         TemporalPropertyShardPass,
         checkTemporalVacuity,
+        executeRecordedPbtStep,
+        pickNextRandomPbtStep,
+        recordPbtActionStep,
+        resolveRecordedPbtAction,
         runTemporalPropertyShard,
         runTemporalPropertyTest,
         validateTemporalPrefixes;

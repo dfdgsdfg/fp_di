@@ -3,7 +3,7 @@
 Wall-clock microbenchmarks fluctuate across CI runners and developer machines.
 `temporal_prop` supports a two-track performance workflow that separates regression gates from throughput measurements.
 
-See [benchmark_with_gen.dart](../example/benchmark_with_gen.dart) for a complete runnable script.
+See [benchmark_with_gen.dart](../example/benchmark_with_gen.dart) and [memory_benchmark_and_retention.dart](../example/memory_benchmark_and_retention.dart) for complete runnable scripts.
 
 ## Track 1: Deterministic Complexity PBT (CI Gate)
 
@@ -38,7 +38,16 @@ Measure real CPU throughput or latency locally or on dedicated hardware with a f
 
 1. Use `BenchmarkCase.withInput<I>` so structured inputs (`Gen.slug()`, `Gen.jsonObject()`, `Gen.list(...)`) are generated deterministically from `runSuite`'s `seed` outside `Stopwatch`, or `BenchmarkCase.withSetup<S>` for explicit per-case resource setup and `teardown`.
 2. Supply a `warmup` callback or `defaultWarmupSamples` so the Dart JIT stabilizes before `Stopwatch` timing begins.
-3. Pass `artifactDir: temporalArtifactPathFor(...)` to emit `manifest.json`, `report.json`, `report.md`, and `benchmarks.csv`, and compare before/after `report.json` runs with `BenchmarkDiff.compare` or `BenchmarkDiff.compareReports`.
+3. Attach `RssMemorySampler()` for zero-overhead OS RSS deltas, or `await VmServiceMemorySampler.tryConnect(classFilter: ...)` for GC-normalized VM heap usage and filtered per-class allocations (sampled strictly outside `Stopwatch`).
+4. Enforce memory limits with `maxRssDeltaBytes`, `maxHeapDeltaBytes`, or `maxAllocatedBytes`, emit `benchmarks.csv` / `report.json` / `report.md` via `artifactDir`, and compare runs with `BenchmarkDiff.compareReports`.
+
+## Track 3: Shrinkable Memory Retention PBT (`memoryRetentionPropertyTest`)
+
+Find stateful retention bugs and minimize the leaky sequence automatically via `TemporalGenerator`:
+
+1. Provide a deterministic `measure: (vm) => vm.retainedCount` counter or a `MemorySampler` (`VmServiceMemorySampler` / `RssMemorySampler`).
+2. Configure `warmupCycles` (stabilize initial caches) and `measureCycles` (observe steady-state growth or retained highs). Set `freshVmPerCycle: true` to catch static/global leaks across `dispose` boundaries.
+3. Pass `maxGrowth`, `maxGrowthPerCycle`, or `maxRetained`: any violating candidate sequence is shrunk via DDMin into a minimal `MemoryRetentionCounterexample` (or throws `MemoryRetentionFailure`).
 
 ## Pitfalls to Avoid
 

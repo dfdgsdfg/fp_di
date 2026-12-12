@@ -1,0 +1,676 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:temporal_prop/temporal_prop.dart';
+import 'package:test/test.dart';
+
+final class _FakeMemorySampler implements MemorySampler {
+  final List<MemorySnapshot> _befores;
+  final List<MemorySnapshot> _afters;
+  final List<String> events = <String>[];
+  var _beforeIdx = 0;
+  var _afterIdx = 0;
+
+  @override
+  final String name;
+
+  _FakeMemorySampler({
+    required List<MemorySnapshot> befores,
+    required List<MemorySnapshot> afters,
+  }) : name = 'fake_mem',
+       _befores = befores,
+       _afters = afters;
+
+  @override
+  MemorySnapshot captureBefore() {
+    events.add('before');
+    return _befores[_beforeIdx++ % _befores.length];
+  }
+
+  @override
+  MemorySnapshot captureAfter() {
+    events.add('after');
+    return _afters[_afterIdx++ % _afters.length];
+  }
+
+  @override
+  void close() {
+    events.add('close');
+  }
+}
+
+final class _TrackedAllocMarker {
+  final int id;
+  final List<int> payload;
+  _TrackedAllocMarker(this.id) : payload = List<int>.filled(64, id);
+}
+
+final class _StatefulCacheVm {
+  final List<int> _active = <int>[];
+  final List<int> _leaked = <int>[];
+  var _seq = 0;
+
+  void open() => _active.add(++_seq);
+
+  void closeClean() {
+    if (_active.isNotEmpty) _active.removeLast();
+  }
+
+  void abortWithLeak() {
+    if (_active.isNotEmpty) _leaked.add(_active.removeLast());
+  }
+
+  void clearActive() => _active.clear();
+
+  int get retainedEntries => _active.length + _leaked.length;
+}
+
+final class _StaticLeakyVm {
+  static final List<int> globalRegistry = <int>[];
+  var _closed = false;
+
+  void registerAndForget() => globalRegistry.add(1);
+
+  void closeCleanly() => _closed = true;
+
+  bool get isClosed => _closed;
+}
+
+final class _RealHeapLeakyVm {
+  final List<Uint8List> _active = <Uint8List>[];
+  final List<Uint8List> _retainedLeak = <Uint8List>[];
+
+  void alloc() => _active.add(Uint8List(256 * 1024));
+
+  void release() {
+    if (_active.isNotEmpty) _active.removeLast();
+  }
+
+  void retainLeak() {
+    if (_active.isNotEmpty) {
+      _retainedLeak.add(_active.removeLast());
+    }
+  }
+
+  void clearActive() => _active.clear();
+}
+
+void main() {
+  group('BenchmarkSampleStats & MemorySample', () {
+    test('allows negative deltas when allowNegative is true and rejects them '
+        'by default', () {
+      expect(
+        () => BenchmarkSampleStats.fromSamples(const [-128, 256]),
+        throwsArgumentError,
+      );
+
+      final signed = BenchmarkSampleStats.fromSamples(
+        const [-1024, 512, 0],
+        unit: 'bytes',
+        allowNegative: true,
+      );
+      expect(signed.unit, 'bytes');
+      expect(signed.min, -1024.0);
+      expect(signed.max, 512.0);
+      expect(signed.median, 0.0);
+      expect(signed.mean, closeTo(-170.6667, 1e-3));
+    });
+
+    test('computes signed and peak metrics from MemorySnapshot pairs', () {
+      final before = MemorySnapshot(
+        rssBytes: 20 * 1024 * 1024,
+        maxRssBytes: 22 * 1024 * 1024,
+        heapUsageBytes: 8 * 1024 * 1024,
+        externalUsageBytes: 1024,
+      );
+      final after = MemorySnapshot(
+        rssBytes: 19 * 1024 * 1024,
+        maxRssBytes: 24 * 1024 * 1024,
+        heapUsageBytes: 7 * 1024 * 1024,
+        externalUsageBytes: 2048,
+        allocatedBytes: 65536,
+        allocatedInstances: 120,
+        classAllocatedBytes: {'pkg::Item': 65536},
+        classAllocatedInstances: {'pkg::Item': 120},
+      );
+      final sample = MemorySample.between(before, after);
+      expect(sample.rssDeltaBytes, -1024 * 1024);
+      expect(sample.peakRssBytes, 24 * 1024 * 1024);
+      expect(sample.heapDeltaBytes, -1024 * 1024);
+      expect(sample.liveHeapBytes, 7 * 1024 * 1024);
+      expect(sample.externalDeltaBytes, 1024);
+      expect(sample.allocatedBytes, 65536);
+      expect(sample.allocatedInstances, 120);
+      expect(sample.classAllocatedBytes, {'pkg::Item': 65536});
+      expect(const MemorySnapshot().isEmpty, isTrue);
+      expect(after.isEmpty, isFalse);
+    });
+  });
+
+  group('BenchmarkRunner with MemorySampler & BenchmarkDiff', () {
+    test('invokes captureBefore/captureAfter strictly outside Stopwatch and '
+        'enforces memory budgets', () async {
+      final sampler = _FakeMemorySampler(
+        befores: const [
+          MemorySnapshot(
+            rssBytes: 10000,
+            maxRssBytes: 10000,
+            heapUsageBytes: 5000,
+          ),
+          MemorySnapshot(
+            rssBytes: 10000,
+            maxRssBytes: 10000,
+            heapUsageBytes: 5000,
+          ),
+        ],
+        afters: const [
+          MemorySnapshot(
+            rssBytes: 18192,
+            maxRssBytes: 20000,
+            heapUsageBytes: 9096,
+            allocatedBytes: 16384,
+            allocatedInstances: 40,
+            classAllocatedBytes: {'pkg::Foo': 16384},
+          ),
+          MemorySnapshot(
+            rssBytes: 26384,
+            maxRssBytes: 28000,
+            heapUsageBytes: 13192,
+            allocatedBytes: 32768,
+            allocatedInstances: 80,
+            classAllocatedBytes: {'pkg::Foo': 32768},
+          ),
+        ],
+      );
+
+      final events = <String>[];
+      const runner = BenchmarkRunner(
+        defaultSamples: 2,
+        defaultWarmupSamples: 1,
+      );
+      final report = await runner.runSuite('mem_budget_suite', [
+        BenchmarkCase.sync(
+          name: 'sync_tracked',
+          operations: 10,
+          warmup: () => events.add('warmup'),
+          body: () {
+            events.add('body_${sampler.events.length}');
+          },
+          memorySampler: sampler,
+          maxRssDeltaBytes: 20000,
+          maxHeapDeltaBytes: 10000,
+          maxAllocatedBytes: 30000,
+        ),
+        BenchmarkCase.withInput<int>(
+          name: 'input_over_budget',
+          operations: 5,
+          input: Gen.constant(7),
+          body: (_) {},
+          memorySampler: sampler,
+          maxAllocatedBytes: 1000,
+        ),
+        BenchmarkCase.sync(
+          name: 'unmeasured_budget',
+          operations: 5,
+          body: () {},
+          maxHeapDeltaBytes: 1024,
+        ),
+      ]);
+
+      // Warmup happened once before the first before/after pair.
+      expect(events.first, 'warmup');
+      expect(sampler.events.take(4).toList(), [
+        'before',
+        'after',
+        'before',
+        'after',
+      ]);
+
+      final tracked = report.caseByName('sync_tracked');
+      expect(tracked.passed, isTrue);
+      expect(tracked.memory, isNotNull);
+      expect(tracked.memory!.sampler, 'fake_mem');
+      expect(tracked.memory!.rssDeltaBytes!.median, 12288.0);
+      expect(tracked.memory!.heapDeltaBytes!.median, 6144.0);
+      expect(tracked.memory!.allocatedBytes!.median, 24576.0);
+      expect(tracked.memory!.topAllocatedClassesBytes['pkg::Foo'], 24576);
+
+      expect(report.caseByName('input_over_budget').passed, isFalse);
+      expect(report.caseByName('unmeasured_budget').passed, isFalse);
+      expect(report.allPassed, isFalse);
+      expect(
+        () => report.assertAllPassed(),
+        throwsA(
+          isA<BenchmarkSuiteFailure>().having(
+            (e) => e.message.toString(),
+            'message',
+            allOf(
+              contains('input_over_budget'),
+              contains('unmeasured_budget'),
+              contains('unmeasured'),
+            ),
+          ),
+        ),
+      );
+
+      final table = report.formatTable();
+      expect(table, contains('RSSΔ(KB)'));
+      expect(table, contains('HeapΔ(KB)'));
+      expect(table, contains('Alloc(KB)'));
+    });
+
+    test('supports RssMemorySampler across sync, async, withSetup, withInput, '
+        'and custom cases and emits memory columns in CSV/Markdown', () async {
+      final dir = await Directory.systemTemp.createTemp('temporal-rss-bench-');
+      try {
+        const rss = RssMemorySampler();
+        const runner = BenchmarkRunner(
+          defaultSamples: 2,
+          defaultWarmupSamples: 1,
+          memorySampler: rss,
+        );
+        final report = await runner.runSuite(
+          'rss_suite',
+          [
+            BenchmarkCase.sync(
+              name: 'sync_case',
+              operations: 100,
+              body: () => List<int>.filled(1024, 1),
+            ),
+            BenchmarkCase.async(
+              name: 'async_case',
+              operations: 50,
+              body: () async => List<int>.filled(512, 2),
+            ),
+            BenchmarkCase.withSetup<List<int>>(
+              name: 'setup_case',
+              operations: 20,
+              setup: () => List<int>.filled(256, 3),
+              body: (buf) {
+                if (buf.isEmpty) throw StateError('empty');
+              },
+            ),
+            BenchmarkCase.withInput<List<int>>(
+              name: 'input_case',
+              operations: 10,
+              input: Gen.list(Gen.integer(min: 0, max: 100), minLength: 10),
+              body: (xs) {
+                if (xs.length < 10) throw StateError('short');
+              },
+            ),
+            BenchmarkCase.custom(
+              name: 'custom_case',
+              operations: 10,
+              maxRssDeltaBytes: 1000000,
+              run: () => BenchmarkCaseResult.fromElapsedMs(
+                name: 'custom_case',
+                operations: 10,
+                sampleElapsedMs: const [1.0, 2.0],
+                memory: BenchmarkMemoryStats.fromSamples(
+                  sampler: 'rss',
+                  samples: [
+                    MemorySample(rssDeltaBytes: 4096, peakRssBytes: 16384),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          seed: 99,
+          artifactDir: dir.path,
+        );
+        expect(report.allPassed, isTrue);
+        for (final r in report.results) {
+          expect(r.memory, isNotNull);
+          expect(r.memory!.rssDeltaBytes, isNotNull);
+          expect(r.memory!.peakRssBytes!.max, greaterThan(0));
+        }
+
+        final csv = File('${dir.path}/benchmarks.csv').readAsStringSync();
+        expect(
+          csv,
+          contains(
+            'rssDeltaMedianBytes,peakRssMaxBytes,heapDeltaMedianBytes,'
+            'liveHeapMedianBytes,allocatedMedianBytes,allocatedInstancesMedian',
+          ),
+        );
+        final md = File('${dir.path}/report.md').readAsStringSync();
+        expect(md, contains('RSS Δ (KB)'));
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    });
+
+    test('BenchmarkDiff compares memory regressions and improvements while '
+        'preserving latency-only JSON compatibility', () {
+      BenchmarkSuiteReport makeReport({
+        required double ms,
+        int? allocBytes,
+        int? heapDelta,
+      }) {
+        final now = DateTime.utc(2026, 12, 12);
+        return BenchmarkSuiteReport(
+          suiteName: 'diff_suite',
+          quick: false,
+          startedAt: now,
+          completedAt: now.add(const Duration(milliseconds: 5)),
+          results: [
+            BenchmarkCaseResult.fromElapsedMs(
+              name: 'work',
+              operations: 100,
+              sampleElapsedMs: [ms],
+              memory: (allocBytes == null && heapDelta == null)
+                  ? null
+                  : BenchmarkMemoryStats.fromSamples(
+                      sampler: 'vm_service',
+                      samples: [
+                        MemorySample(
+                          allocatedBytes: allocBytes,
+                          heapDeltaBytes: heapDelta,
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        );
+      }
+
+      // Latency-only backward compatibility.
+      final latDiff = BenchmarkDiff.compareReports(
+        makeReport(ms: 10.0),
+        makeReport(ms: 10.0),
+      );
+      final latJson = latDiff.toJson();
+      expect(latJson.containsKey('hasMemoryRegressions'), isFalse);
+      final latCaseJson =
+          (latJson['cases'] as List).first as Map<String, Object?>;
+      expect(latCaseJson.containsKey('memoryRegressed'), isFalse);
+      expect(latCaseJson.containsKey('beforeAllocatedBytes'), isFalse);
+
+      // Memory regression (allocation doubled while latency stayed identical).
+      final regDiff = BenchmarkDiff.compareReports(
+        makeReport(ms: 10.0, allocBytes: 10000, heapDelta: 5000),
+        makeReport(ms: 10.0, allocBytes: 20000, heapDelta: 5000),
+      );
+      expect(regDiff.hasMemoryRegressions, isTrue);
+      expect(regDiff.hasRegressions, isTrue);
+      expect(regDiff.memoryRegressions.single.name, 'work');
+      expect(regDiff.memoryRegressions.single.allocatedRatio, 2.0);
+      expect(regDiff.formatSummary(), contains('alloc='));
+
+      // Memory improvement (heap delta halved while latency stayed identical).
+      final impDiff = BenchmarkDiff.compareReports(
+        makeReport(ms: 10.0, allocBytes: 20000),
+        makeReport(ms: 10.0, allocBytes: 10000),
+      );
+      expect(impDiff.hasMemoryRegressions, isFalse);
+      expect(impDiff.improved, isTrue);
+      expect(impDiff.memoryImprovements.single.allocatedRatio, 0.5);
+
+      // Zero/tiny baseline regression beyond minMemoryBaselineBytes.
+      final fromZero = BenchmarkDiff.compareReports(
+        makeReport(ms: 10.0, allocBytes: 0),
+        makeReport(ms: 10.0, allocBytes: 16384),
+        minMemoryBaselineBytes: 4096,
+      );
+      expect(fromZero.hasMemoryRegressions, isTrue);
+    });
+  });
+
+  group('VmServiceMemorySampler (live Dart VM)', () {
+    test('captures GC-normalized live heap and classFilter-scoped allocations '
+        'and closes cleanly', () async {
+      final sampler = await VmServiceMemorySampler.connect(
+        classFilter: (name, _) => name == '_TrackedAllocMarker',
+      );
+      try {
+        final sink = <_TrackedAllocMarker>[];
+        final runner = BenchmarkRunner(
+          defaultSamples: 2,
+          defaultWarmupSamples: 1,
+          memorySampler: sampler,
+        );
+        final report = await runner.runSuite('vm_service_suite', [
+          BenchmarkCase.withSetup<List<_TrackedAllocMarker>>(
+            name: 'alloc_markers',
+            operations: 150,
+            setup: () => sink,
+            body: (bucket) {
+              for (var i = 0; i < 150; i++) {
+                bucket.add(_TrackedAllocMarker(i));
+              }
+            },
+            teardown: (bucket) => bucket.clear(),
+          ),
+        ]);
+        final res = report.caseByName('alloc_markers');
+        expect(res.memory, isNotNull);
+        expect(res.memory!.sampler, 'vm_service');
+        expect(res.memory!.liveHeapBytes, isNotNull);
+        expect(res.memory!.liveHeapBytes!.median, greaterThan(0));
+        expect(res.memory!.allocatedInstances, isNotNull);
+        expect(
+          res.memory!.allocatedInstances!.median,
+          greaterThanOrEqualTo(150),
+        );
+        expect(res.memory!.allocatedBytes, isNotNull);
+        expect(res.memory!.allocatedBytes!.median, greaterThan(0));
+        expect(
+          res.memory!.topAllocatedClassesBytes.keys.any(
+            (k) =>
+                k.endsWith('::_TrackedAllocMarker') ||
+                k == '_TrackedAllocMarker',
+          ),
+          isTrue,
+        );
+      } finally {
+        await sampler.close();
+      }
+    });
+  });
+
+  group('memoryRetentionPropertyTest & runMemoryRetentionCheck', () {
+    test('passes clean generator and detects + shrinks leaky sequence via '
+        'deterministic measure', () async {
+      final cleanGen = TemporalGenerator<_StatefulCacheVm>(
+        name: 'CleanCache',
+        create: (_, _) => _StatefulCacheVm(),
+        actions: [
+          PbtAction.sync('open', (vm) => vm.open()),
+          PbtAction.sync('closeClean', (vm) => vm.closeClean()),
+        ],
+      );
+      final passReport = await memoryRetentionPropertyTest<_StatefulCacheVm>(
+        generator: cleanGen,
+        measure: (vm) => vm.retainedEntries,
+        metricName: 'retainedEntries',
+        unit: 'entries',
+        runs: 15,
+        maxSteps: 10,
+        warmupCycles: 1,
+        measureCycles: 3,
+        onCycleEnd: (vm) {
+          while (vm.retainedEntries > 0) {
+            vm.closeClean();
+          }
+        },
+        maxGrowth: 0,
+        seed: 42,
+      );
+      expect(passReport.passed, isTrue);
+      expect(passReport.maxObservedGrowth, 0);
+
+      final dir = await Directory.systemTemp.createTemp('temporal-ret-test-');
+      try {
+        final leakyGen = TemporalGenerator<_StatefulCacheVm>(
+          name: 'LeakyCache',
+          create: (_, _) => _StatefulCacheVm(),
+          actions: [
+            PbtAction.sync('open', (vm) => vm.open()),
+            PbtAction.sync('closeClean', (vm) => vm.closeClean()),
+            PbtAction.sync('abortWithLeak', (vm) => vm.abortWithLeak()),
+          ],
+        );
+
+        MemoryRetentionFailure? failure;
+        try {
+          await memoryRetentionPropertyTest<_StatefulCacheVm>(
+            generator: leakyGen,
+            measure: (vm) => vm.retainedEntries,
+            metricName: 'retainedEntries',
+            unit: 'entries',
+            runs: 30,
+            maxSteps: 12,
+            warmupCycles: 1,
+            measureCycles: 3,
+            onCycleEnd: (vm) => vm.clearActive(),
+            maxGrowth: 0,
+            seed: 2026,
+            artifactDir: dir.path,
+          );
+        } on MemoryRetentionFailure catch (e) {
+          failure = e;
+        }
+        expect(failure, isNotNull);
+        final ce = failure!.counterexample;
+        expect(ce.totalGrowth, greaterThan(0));
+        expect(ce.shrunkStepCount, lessThanOrEqualTo(ce.originalStepCount));
+        expect(ce.minimalSteps.map((s) => s.description).toList(), [
+          'open',
+          'abortWithLeak',
+        ]);
+        expect(File('${dir.path}/manifest.json').existsSync(), isTrue);
+        expect(File('${dir.path}/report.json').existsSync(), isTrue);
+        expect(File('${dir.path}/report.md').existsSync(), isTrue);
+        expect(File('${dir.path}/counterexample.json').existsSync(), isTrue);
+
+        final parsedCe =
+            jsonDecode(
+                  File('${dir.path}/counterexample.json').readAsStringSync(),
+                )
+                as Map<String, Object?>;
+        expect(parsedCe['propertyName'], 'MemoryRetention(retainedEntries)');
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    });
+
+    test(
+      'freshVmPerCycle detects static/global leaks surviving VM dispose',
+      () async {
+        _StaticLeakyVm.globalRegistry.clear();
+        try {
+          final gen = TemporalGenerator<_StaticLeakyVm>(
+            name: 'StaticLeakVm',
+            create: (_, _) => _StaticLeakyVm(),
+            actions: [
+              PbtAction.sync(
+                'registerAndForget',
+                (vm) => vm.registerAndForget(),
+              ),
+              PbtAction.sync('closeCleanly', (vm) => vm.closeCleanly()),
+            ],
+            dispose: (vm) => vm.closeCleanly(),
+          );
+          final report = await runMemoryRetentionCheck<_StaticLeakyVm>(
+            generator: gen,
+            measure: (_) => _StaticLeakyVm.globalRegistry.length,
+            metricName: 'globalRegistry',
+            unit: 'entries',
+            runs: 10,
+            maxSteps: 6,
+            warmupCycles: 1,
+            measureCycles: 3,
+            freshVmPerCycle: true,
+            maxGrowth: 0,
+            seed: 17,
+          );
+          expect(report.passed, isFalse);
+          expect(report.counterexample, isNotNull);
+          expect(
+            report.counterexample!.minimalSteps
+                .whereType<RecordedActionStep>()
+                .map((s) => s.actionName)
+                .toList(),
+            ['registerAndForget'],
+          );
+        } finally {
+          _StaticLeakyVm.globalRegistry.clear();
+        }
+      },
+    );
+
+    test(
+      'detects real VM live-heap retention leak via VmServiceMemorySampler',
+      () async {
+        final sampler = await VmServiceMemorySampler.connect(
+          collectClassAllocations: false,
+        );
+        try {
+          final gen = TemporalGenerator<_RealHeapLeakyVm>(
+            name: 'RealHeapLeak',
+            create: (_, _) => _RealHeapLeakyVm(),
+            actions: [
+              PbtAction.sync('alloc', (vm) => vm.alloc()),
+              PbtAction.sync('release', (vm) => vm.release()),
+              PbtAction.sync('retainLeak', (vm) => vm.retainLeak()),
+            ],
+          );
+          final report = await runMemoryRetentionCheck<_RealHeapLeakyVm>(
+            generator: gen,
+            memorySampler: sampler,
+            samplerMetric: RetentionMetricKind.liveHeapBytes,
+            runs: 25,
+            maxSteps: 8,
+            warmupCycles: 1,
+            measureCycles: 3,
+            onCycleEnd: (vm) => vm.clearActive(),
+            maxGrowth: 200 * 1024,
+            requireMonotonicGrowth: true,
+            seed: 7,
+          );
+          expect(report.passed, isFalse);
+          expect(report.counterexample, isNotNull);
+          expect(report.counterexample!.totalGrowth, greaterThan(200 * 1024));
+          expect(
+            report.counterexample!.minimalSteps.map((s) => s.description),
+            ['alloc', 'retainLeak'],
+          );
+        } finally {
+          await sampler.close();
+        }
+      },
+    );
+
+    test('validates arguments cleanly', () async {
+      final gen = TemporalGenerator<_StatefulCacheVm>(
+        name: 'ArgCheck',
+        create: (_, _) => _StatefulCacheVm(),
+        actions: [PbtAction.sync('open', (vm) => vm.open())],
+      );
+      await expectLater(
+        () => runMemoryRetentionCheck<_StatefulCacheVm>(
+          generator: gen,
+          maxGrowth: 0,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        () => runMemoryRetentionCheck<_StatefulCacheVm>(
+          generator: gen,
+          measure: (vm) => vm.retainedEntries,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        () => runMemoryRetentionCheck<_StatefulCacheVm>(
+          generator: gen,
+          measure: (vm) => vm.retainedEntries,
+          memorySampler: const RssMemorySampler(),
+          maxGrowth: 0,
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+}

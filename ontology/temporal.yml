@@ -508,16 +508,22 @@ nodes:
   temporal_benchmark:
     kind: concept
     term: Temporal benchmark
-    identifiers: [benchmark, benchmarks, body, budget, case, cases, custom, elapsed, improvement, improvements, mean, median, metrics, ms, op, operations, ops, p, per, quick, regressed, regression, regressions, removed, reports, results, runner, sample, samples, sec, speedup, stats, table, unit, us, warmup]
+    identifiers: [allocated, allocations, baseline, benchmark, benchmarks, between, body, budget, budgets, bytes, capacity, case, cases, class, classes, connect, custom, delta, elapsed, external, gc, growth, heap, improvement, improvements, instances, live, mean, measure, median, memory, metric, metrics, monotonic, ms, op, operations, ops, p, peak, per, quick, readings, regressed, regression, regressions, removed, reports, results, retained, retention, rpc, rss, runner, sample, sampler, samples, sec, service, snapshot, socket, speedup, stats, supported, table, threshold, try, unit, us, usage, vm, warmup]
     definition: >-
-      Pure-Dart sequential benchmark runner and artifact bundle model (`BenchmarkRunner`, `BenchmarkCase`,
-      `BenchmarkCaseResult`, `BenchmarkSampleStats`, `BenchmarkSuiteReport`, `BenchmarkSuiteFailure`,
-      `BenchmarkDiff`, `BenchmarkCaseDiff`) emitting `benchmarks.csv`, `report.json`, and `report.md`
-      alongside `TemporalArtifactBundle`.
+      Pure-Dart sequential benchmark runner, RSS and Dart VM Service memory samplers, regression diffing,
+      and DDMin-shrinkable retention property harness (`BenchmarkRunner`, `BenchmarkCase`,
+      `BenchmarkCaseResult`, `BenchmarkSampleStats`, `BenchmarkMemoryStats`, `BenchmarkSuiteReport`,
+      `BenchmarkSuiteFailure`, `BenchmarkDiff`, `BenchmarkCaseDiff`, `MemorySampler`, `MemorySnapshot`,
+      `MemorySample`, `RssMemorySampler`, `VmServiceMemorySampler`, `RetentionMetricKind`,
+      `MemoryRetentionReport`, `MemoryRetentionCounterexample`, `MemoryRetentionFailure`,
+      `runMemoryRetentionCheck`, `memoryRetentionPropertyTest`) emitting `benchmarks.csv`, `report.json`,
+      and `report.md` alongside `TemporalArtifactBundle`.
     domain: temporal
     bindings:
       - type: spec
         path: specs/temporal/architecture/spec.md
+      - type: spec
+        path: specs/temporal/benchmark/spec.md
       - type: file
         path: packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
         symbol: BenchmarkRunner
@@ -532,6 +538,9 @@ nodes:
         symbol: BenchmarkSampleStats
       - type: file
         path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
+        symbol: BenchmarkMemoryStats
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
         symbol: BenchmarkSuiteReport
       - type: file
         path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
@@ -542,9 +551,47 @@ nodes:
       - type: file
         path: packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
         symbol: BenchmarkCaseDiff
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
+        symbol: MemorySampler
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
+        symbol: MemorySnapshot
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
+        symbol: MemorySample
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
+        symbol: RssMemorySampler
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
+        symbol: VmServiceMemorySampler
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
+        symbol: RetentionMetricKind
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
+        symbol: MemoryRetentionReport
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
+        symbol: MemoryRetentionCounterexample
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
+        symbol: MemoryRetentionFailure
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
+        symbol: runMemoryRetentionCheck
+      - type: file
+        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
+        symbol: memoryRetentionPropertyTest
     evidence:
       - specs/temporal/architecture/spec.md
+      - specs/temporal/benchmark/spec.md
       - packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
       - packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
       - packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
+      - packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
+      - packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
+      - packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart
+      - packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - packages/temporal_prop/lib/src/pbt/artifact_bundle.dart

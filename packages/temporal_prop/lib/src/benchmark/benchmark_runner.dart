@@ -5,6 +5,7 @@ import '../pbt/artifact_bundle.dart';
 import '../pbt/artifact_writer.dart';
 import '../pbt/gen.dart';
 import 'benchmark_report.dart';
+import 'memory_sampler.dart';
 
 typedef _CaseRunner =
     FutureOr<BenchmarkCaseResult> Function({
@@ -12,6 +13,7 @@ typedef _CaseRunner =
       required int defaultSamples,
       required bool quick,
       required int? suiteSeed,
+      required MemorySampler? suiteMemorySampler,
     });
 
 /// Definition of one benchmark workload executed by [BenchmarkRunner].
@@ -31,6 +33,19 @@ final class BenchmarkCase {
   /// Optional median millisecond regression budget.
   final double? maxMedianMs;
 
+  /// Optional median RSS delta budget in bytes.
+  final int? maxRssDeltaBytes;
+
+  /// Optional median VM live-heap delta budget in bytes.
+  final int? maxHeapDeltaBytes;
+
+  /// Optional median allocated bytes budget.
+  final int? maxAllocatedBytes;
+
+  /// Optional per-case memory sampler overriding
+  /// [BenchmarkRunner.memorySampler].
+  final MemorySampler? memorySampler;
+
   final _CaseRunner _run;
 
   const BenchmarkCase._({
@@ -39,6 +54,10 @@ final class BenchmarkCase {
     this.warmupSamples,
     this.samples,
     this.maxMedianMs,
+    this.maxRssDeltaBytes,
+    this.maxHeapDeltaBytes,
+    this.maxAllocatedBytes,
+    this.memorySampler,
     required _CaseRunner run,
   }) : _run = run;
 
@@ -47,6 +66,9 @@ final class BenchmarkCase {
     int? warmupSamples,
     int? samples,
     double? maxMedianMs,
+    int? maxRssDeltaBytes,
+    int? maxHeapDeltaBytes,
+    int? maxAllocatedBytes,
   }) {
     if (operations < 1) {
       throw ArgumentError.value(operations, 'operations', 'Must be >= 1');
@@ -64,14 +86,39 @@ final class BenchmarkCase {
         'Must be finite and > 0',
       );
     }
+    if (maxRssDeltaBytes != null && maxRssDeltaBytes < 0) {
+      throw ArgumentError.value(
+        maxRssDeltaBytes,
+        'maxRssDeltaBytes',
+        'Must be >= 0',
+      );
+    }
+    if (maxHeapDeltaBytes != null && maxHeapDeltaBytes < 0) {
+      throw ArgumentError.value(
+        maxHeapDeltaBytes,
+        'maxHeapDeltaBytes',
+        'Must be >= 0',
+      );
+    }
+    if (maxAllocatedBytes != null && maxAllocatedBytes < 0) {
+      throw ArgumentError.value(
+        maxAllocatedBytes,
+        'maxAllocatedBytes',
+        'Must be >= 0',
+      );
+    }
   }
 
-  static FutureOr<BenchmarkCaseResult> _runFastPath<S>({
+  static Future<BenchmarkCaseResult> _runFastPath<S>({
     required String name,
     required int operations,
     required int warmups,
     required int sampleCount,
     required double? maxMedianMs,
+    required int? maxRssDeltaBytes,
+    required int? maxHeapDeltaBytes,
+    required int? maxAllocatedBytes,
+    required MemorySampler? sampler,
     required FutureOr<S> Function() prepare,
     required FutureOr<void> Function(S state) body,
     FutureOr<void> Function(S state)? warmup,
@@ -89,21 +136,47 @@ final class BenchmarkCase {
       }
       final Object? Function(S state) invokeBody = body;
       final recorded = <double>[];
+      final memorySamples = sampler == null ? null : <MemorySample>[];
       for (var i = 0; i < sampleCount; i++) {
+        MemorySnapshot? before;
+        if (sampler != null) {
+          final rawBefore = sampler.captureBefore();
+          before = rawBefore is Future<MemorySnapshot>
+              ? await rawBefore
+              : rawBefore;
+        }
         final sw = Stopwatch()..start();
         final r = invokeBody(state);
         if (r is Future) {
           await r;
         }
         sw.stop();
+        if (sampler != null && before != null) {
+          final rawAfter = sampler.captureAfter();
+          final after = rawAfter is Future<MemorySnapshot>
+              ? await rawAfter
+              : rawAfter;
+          memorySamples!.add(MemorySample.between(before, after));
+        }
         recorded.add(sw.elapsedMicroseconds / 1000.0);
       }
+      final memoryStats =
+          (sampler != null && memorySamples != null && memorySamples.isNotEmpty)
+          ? BenchmarkMemoryStats.fromSamples(
+              sampler: sampler.name,
+              samples: memorySamples,
+            )
+          : null;
       return BenchmarkCaseResult.fromElapsedMs(
         name: name,
         operations: operations,
         sampleElapsedMs: recorded,
         warmupSamples: warmups,
         maxMedianMs: maxMedianMs,
+        maxRssDeltaBytes: maxRssDeltaBytes,
+        maxHeapDeltaBytes: maxHeapDeltaBytes,
+        maxAllocatedBytes: maxAllocatedBytes,
+        memory: memoryStats,
         metrics: metrics?.call(state) ?? const <String, Object?>{},
       );
     } finally {
@@ -121,6 +194,10 @@ final class BenchmarkCase {
     int? warmupSamples,
     int? samples,
     double? maxMedianMs,
+    int? maxRssDeltaBytes,
+    int? maxHeapDeltaBytes,
+    int? maxAllocatedBytes,
+    MemorySampler? memorySampler,
     Map<String, Object?> Function()? metrics,
   }) {
     _validateCaseConfig(
@@ -128,6 +205,9 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
     );
     return BenchmarkCase._(
       name: name,
@@ -135,15 +215,38 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
+      memorySampler: memorySampler,
       run:
           ({
             required defaultWarmupSamples,
             required defaultSamples,
             required quick,
             required suiteSeed,
+            required suiteMemorySampler,
           }) {
             final warmups = quick ? 0 : (warmupSamples ?? defaultWarmupSamples);
             final sampleCount = quick ? 1 : (samples ?? defaultSamples);
+            final sampler = memorySampler ?? suiteMemorySampler;
+            if (sampler != null) {
+              return _runFastPath<Null>(
+                name: name,
+                operations: operations,
+                warmups: warmups,
+                sampleCount: sampleCount,
+                maxMedianMs: maxMedianMs,
+                maxRssDeltaBytes: maxRssDeltaBytes,
+                maxHeapDeltaBytes: maxHeapDeltaBytes,
+                maxAllocatedBytes: maxAllocatedBytes,
+                sampler: sampler,
+                prepare: () => null,
+                warmup: warmup == null ? null : (_) => warmup(),
+                body: (_) => body(),
+                metrics: metrics == null ? null : (_) => metrics(),
+              );
+            }
             for (var i = 0; i < warmups; i++) {
               (warmup ?? body)();
             }
@@ -160,6 +263,9 @@ final class BenchmarkCase {
               sampleElapsedMs: recorded,
               warmupSamples: warmups,
               maxMedianMs: maxMedianMs,
+              maxRssDeltaBytes: maxRssDeltaBytes,
+              maxHeapDeltaBytes: maxHeapDeltaBytes,
+              maxAllocatedBytes: maxAllocatedBytes,
               metrics: metrics?.call() ?? const <String, Object?>{},
             );
           },
@@ -176,6 +282,10 @@ final class BenchmarkCase {
     int? warmupSamples,
     int? samples,
     double? maxMedianMs,
+    int? maxRssDeltaBytes,
+    int? maxHeapDeltaBytes,
+    int? maxAllocatedBytes,
+    MemorySampler? memorySampler,
     Map<String, Object?> Function()? metrics,
   }) {
     _validateCaseConfig(
@@ -183,6 +293,9 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
     );
     return BenchmarkCase._(
       name: name,
@@ -190,31 +303,58 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
+      memorySampler: memorySampler,
       run:
           ({
             required defaultWarmupSamples,
             required defaultSamples,
             required quick,
             required suiteSeed,
+            required suiteMemorySampler,
           }) async {
             final warmups = quick ? 0 : (warmupSamples ?? defaultWarmupSamples);
             final sampleCount = quick ? 1 : (samples ?? defaultSamples);
+            final sampler = memorySampler ?? suiteMemorySampler;
             for (var i = 0; i < warmups; i++) {
               await (warmup ?? body)();
             }
             final recorded = <double>[];
+            final memorySamples = sampler == null ? null : <MemorySample>[];
             for (var i = 0; i < sampleCount; i++) {
+              final before = sampler == null
+                  ? null
+                  : await sampler.captureBefore();
               final sw = Stopwatch()..start();
               await body();
               sw.stop();
+              if (sampler != null && before != null) {
+                final after = await sampler.captureAfter();
+                memorySamples!.add(MemorySample.between(before, after));
+              }
               recorded.add(sw.elapsedMicroseconds / 1000.0);
             }
+            final memoryStats =
+                (sampler != null &&
+                    memorySamples != null &&
+                    memorySamples.isNotEmpty)
+                ? BenchmarkMemoryStats.fromSamples(
+                    sampler: sampler.name,
+                    samples: memorySamples,
+                  )
+                : null;
             return BenchmarkCaseResult.fromElapsedMs(
               name: name,
               operations: operations,
               sampleElapsedMs: recorded,
               warmupSamples: warmups,
               maxMedianMs: maxMedianMs,
+              maxRssDeltaBytes: maxRssDeltaBytes,
+              maxHeapDeltaBytes: maxHeapDeltaBytes,
+              maxAllocatedBytes: maxAllocatedBytes,
+              memory: memoryStats,
               metrics: metrics?.call() ?? const <String, Object?>{},
             );
           },
@@ -236,6 +376,10 @@ final class BenchmarkCase {
     int? warmupSamples,
     int? samples,
     double? maxMedianMs,
+    int? maxRssDeltaBytes,
+    int? maxHeapDeltaBytes,
+    int? maxAllocatedBytes,
+    MemorySampler? memorySampler,
     Map<String, Object?> Function(S state)? metrics,
   }) {
     _validateCaseConfig(
@@ -243,6 +387,9 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
     );
     return BenchmarkCase._(
       name: name,
@@ -250,12 +397,17 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
+      memorySampler: memorySampler,
       run:
           ({
             required defaultWarmupSamples,
             required defaultSamples,
             required quick,
             required suiteSeed,
+            required suiteMemorySampler,
           }) {
             final warmups = quick ? 0 : (warmupSamples ?? defaultWarmupSamples);
             final sampleCount = quick ? 1 : (samples ?? defaultSamples);
@@ -265,6 +417,10 @@ final class BenchmarkCase {
               warmups: warmups,
               sampleCount: sampleCount,
               maxMedianMs: maxMedianMs,
+              maxRssDeltaBytes: maxRssDeltaBytes,
+              maxHeapDeltaBytes: maxHeapDeltaBytes,
+              maxAllocatedBytes: maxAllocatedBytes,
+              sampler: memorySampler ?? suiteMemorySampler,
               prepare: setup,
               warmup: warmup,
               body: body,
@@ -293,6 +449,10 @@ final class BenchmarkCase {
     int? warmupSamples,
     int? samples,
     double? maxMedianMs,
+    int? maxRssDeltaBytes,
+    int? maxHeapDeltaBytes,
+    int? maxAllocatedBytes,
+    MemorySampler? memorySampler,
     Map<String, Object?> Function(I value)? metrics,
   }) {
     _validateCaseConfig(
@@ -300,6 +460,9 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
     );
     if (inputSize < 0) {
       throw ArgumentError.value(inputSize, 'inputSize', 'Must be >= 0');
@@ -310,12 +473,17 @@ final class BenchmarkCase {
       warmupSamples: warmupSamples,
       samples: samples,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
+      memorySampler: memorySampler,
       run:
           ({
             required defaultWarmupSamples,
             required defaultSamples,
             required quick,
             required suiteSeed,
+            required suiteMemorySampler,
           }) {
             final warmups = quick ? 0 : (warmupSamples ?? defaultWarmupSamples);
             final sampleCount = quick ? 1 : (samples ?? defaultSamples);
@@ -326,6 +494,10 @@ final class BenchmarkCase {
               warmups: warmups,
               sampleCount: sampleCount,
               maxMedianMs: maxMedianMs,
+              maxRssDeltaBytes: maxRssDeltaBytes,
+              maxHeapDeltaBytes: maxHeapDeltaBytes,
+              maxAllocatedBytes: maxAllocatedBytes,
+              sampler: memorySampler ?? suiteMemorySampler,
               prepare: () =>
                   input.generate(Random(effectiveSeed), size: inputSize).value,
               warmup: warmup,
@@ -338,32 +510,75 @@ final class BenchmarkCase {
   }
 
   /// Wraps a custom measurement routine returning a [BenchmarkCaseResult],
-  /// applying [maxMedianMs] when supplied.
+  /// applying configured latency and memory budgets when supplied.
   factory BenchmarkCase.custom({
     required String name,
     int operations = 1,
     double? maxMedianMs,
+    int? maxRssDeltaBytes,
+    int? maxHeapDeltaBytes,
+    int? maxAllocatedBytes,
     required FutureOr<BenchmarkCaseResult> Function() run,
   }) {
-    _validateCaseConfig(operations: operations, maxMedianMs: maxMedianMs);
+    _validateCaseConfig(
+      operations: operations,
+      maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
+    );
+    int? stricterInt(int? a, int? b) {
+      if (a == null) return b;
+      if (b == null) return a;
+      return a < b ? a : b;
+    }
+
     return BenchmarkCase._(
       name: name,
       operations: operations,
       maxMedianMs: maxMedianMs,
+      maxRssDeltaBytes: maxRssDeltaBytes,
+      maxHeapDeltaBytes: maxHeapDeltaBytes,
+      maxAllocatedBytes: maxAllocatedBytes,
       run:
           ({
             required defaultWarmupSamples,
             required defaultSamples,
             required quick,
             required suiteSeed,
+            required suiteMemorySampler,
           }) async {
             final result = await run();
-            if (maxMedianMs == null) return result;
-            final existing = result.maxMedianMs;
-            final effectiveBudget = existing == null
-                ? maxMedianMs
-                : (existing < maxMedianMs ? existing : maxMedianMs);
-            return result.withBudget(effectiveBudget);
+            final effectiveMs = maxMedianMs == null
+                ? result.maxMedianMs
+                : (result.maxMedianMs == null ||
+                          maxMedianMs < result.maxMedianMs!
+                      ? maxMedianMs
+                      : result.maxMedianMs);
+            final effectiveRss = stricterInt(
+              maxRssDeltaBytes,
+              result.maxRssDeltaBytes,
+            );
+            final effectiveHeap = stricterInt(
+              maxHeapDeltaBytes,
+              result.maxHeapDeltaBytes,
+            );
+            final effectiveAlloc = stricterInt(
+              maxAllocatedBytes,
+              result.maxAllocatedBytes,
+            );
+            if (effectiveMs == result.maxMedianMs &&
+                effectiveRss == result.maxRssDeltaBytes &&
+                effectiveHeap == result.maxHeapDeltaBytes &&
+                effectiveAlloc == result.maxAllocatedBytes) {
+              return result;
+            }
+            return result.withBudgets(
+              maxMedianMs: effectiveMs,
+              maxRssDeltaBytes: effectiveRss,
+              maxHeapDeltaBytes: effectiveHeap,
+              maxAllocatedBytes: effectiveAlloc,
+            );
           },
     );
   }
@@ -373,16 +588,19 @@ final class BenchmarkCase {
     required int defaultSamples,
     required bool quick,
     required int? suiteSeed,
+    required MemorySampler? suiteMemorySampler,
   }) => _run(
     defaultWarmupSamples: defaultWarmupSamples,
     defaultSamples: defaultSamples,
     quick: quick,
     suiteSeed: suiteSeed,
+    suiteMemorySampler: suiteMemorySampler,
   );
 }
 
 /// Sequential runner executing [BenchmarkCase] workloads with warmup,
-/// multi-sample statistics, and optional [TemporalArtifactBundle] emission.
+/// multi-sample latency and memory statistics, and optional
+/// [TemporalArtifactBundle] emission.
 final class BenchmarkRunner {
   /// Default number of timed samples per case in full mode.
   final int defaultSamples;
@@ -390,10 +608,14 @@ final class BenchmarkRunner {
   /// Default number of warmup iterations before timed sampling.
   final int defaultWarmupSamples;
 
+  /// Default memory sampler applied to cases that do not specify one.
+  final MemorySampler? memorySampler;
+
   /// Creates a [BenchmarkRunner].
   const BenchmarkRunner({
     this.defaultSamples = 3,
     this.defaultWarmupSamples = 1,
+    this.memorySampler,
   }) : assert(defaultSamples >= 1),
        assert(defaultWarmupSamples >= 0);
 
@@ -464,6 +686,7 @@ final class BenchmarkRunner {
             defaultSamples: defaultSamples,
             quick: quick,
             suiteSeed: seed,
+            suiteMemorySampler: memorySampler,
           ),
         );
       }

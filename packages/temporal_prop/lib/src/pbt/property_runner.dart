@@ -1350,120 +1350,16 @@ Future<_RunResult> _executeRun<VM>({
             created = true;
             await AsyncFuzzController.flushMicrotasks();
 
-            PbtAction<VM> resolveAction(
-              int actionIndex,
-              String? actionName,
-              String description, {
-              bool isInputStep = false,
-            }) {
-              if (actionName != null) {
-                final matches = actions
-                    .where((a) => a.name == actionName)
-                    .toList();
-                if (matches.length != 1) {
-                  throw StateError(
-                    'Missing or ambiguous corpus action: $actionName',
-                  );
-                }
-                return matches.single;
-              }
-              if (actionIndex < 0 || actionIndex >= actions.length) {
-                throw StateError(
-                  'Incompatible legacy corpus action: '
-                  '$description at $actionIndex',
+            Future<void> runStep(RecordedPbtStep step) =>
+                executeRecordedPbtStep<VM>(
+                  instance: instance,
+                  actions: actions,
+                  fuzz: fuzz,
+                  step: step,
+                  stats: stats,
+                  classifications: classifications,
+                  tags: tags,
                 );
-              }
-              final expectedName = actions[actionIndex].name;
-              final matchesLegacy =
-                  description == expectedName ||
-                  (isInputStep && description.startsWith('$expectedName('));
-              if (!matchesLegacy) {
-                throw StateError(
-                  'Incompatible legacy corpus action: '
-                  '$description at $actionIndex',
-                );
-              }
-              return actions[actionIndex];
-            }
-
-            PbtContext buildStepContext(int stepSeed) => PbtContext(
-              rng: Random(stepSeed),
-              fuzz: fuzz,
-              onClassify: (label) =>
-                  classifications[label] = (classifications[label] ?? 0) + 1,
-              onTag: (category, value) {
-                final bucket = tags.putIfAbsent(
-                  category,
-                  () => <String, int>{},
-                );
-                bucket[value] = (bucket[value] ?? 0) + 1;
-              },
-            );
-
-            Future<void> runStep(RecordedPbtStep step) async {
-              // Discovery, prefix seeding, replay, and shrinking all share this
-              // exact execution engine so schedules reproduce faithfully.
-              switch (step) {
-                case RecordedActionStep(
-                  :final actionIndex,
-                  :final actionName,
-                  :final stepSeed,
-                ):
-                  final action = resolveAction(
-                    actionIndex,
-                    actionName,
-                    step.description,
-                  );
-                  if (!action.isEnabled(instance)) return;
-                  stats[action.name]!.executed++;
-                  await awaitBoundedPbtAction(
-                    action.execute(instance, buildStepContext(stepSeed)),
-                    fuzz,
-                    action.name,
-                  );
-                case RecordedInputStep(
-                  :final actionIndex,
-                  :final actionName,
-                  :final stepSeed,
-                  :final inputSize,
-                  :final shrinkPath,
-                ):
-                  final action = resolveAction(
-                    actionIndex,
-                    actionName,
-                    step.description,
-                    isInputStep: true,
-                  );
-                  if (!action.isEnabled(instance)) return;
-                  final spec = action._inputSpec;
-                  if (spec == null) {
-                    throw StateError(
-                      'Action ${action.name} has no Gen input binding for '
-                      'RecordedInputStep',
-                    );
-                  }
-                  stats[action.name]!.executed++;
-                  final splitSeed = _splitInputStepSeed(stepSeed);
-                  await awaitBoundedPbtAction(
-                    spec.executeStep(
-                      instance,
-                      buildStepContext(splitSeed.ctxSeed),
-                      stepSeed,
-                      inputSize,
-                      shrinkPath,
-                    ),
-                    fuzz,
-                    action.name,
-                  );
-                case RecordedCompletePendingStep(
-                  :final pendingIndex,
-                  :final asError,
-                ):
-                  await fuzz.completeAt(pendingIndex, asError: asError);
-                case RecordedYieldStep():
-                  await AsyncFuzzController.flushMicrotasks();
-              }
-            }
 
             if (replaySteps == null &&
                 initialPrefixes.isNotEmpty &&
@@ -1507,53 +1403,18 @@ Future<_RunResult> _executeRun<VM>({
                 yieldNext = false;
                 step = const RecordedYieldStep();
               } else {
-                final rng = runRng!;
-                final complete =
-                    fuzz.hasPending &&
-                    switch (interleaving) {
-                      AsyncInterleavingMode.sequential => true,
-                      AsyncInterleavingMode.concurrent =>
-                        rng.nextDouble() < 0.45,
-                      AsyncInterleavingMode.mixed => rng.nextDouble() < 0.55,
-                    };
-                final enabled = <int>[];
-                var weight = 0;
-                if (!complete) {
-                  for (var j = 0; j < actions.length; j++) {
-                    final action = actions[j];
-                    stats[action.name]!.attempts++;
-                    if (action.isEnabled(instance)) {
-                      enabled.add(j);
-                      weight += action.weight;
-                    } else {
-                      stats[action.name]!.guardBlocked++;
-                    }
-                  }
-                }
-                if (complete || (enabled.isEmpty && fuzz.hasPending)) {
-                  final index = complete ? rng.nextInt(fuzz.pendingCount) : 0;
-                  final asError =
-                      complete && rng.nextDouble() < asyncErrorProbability;
-                  step = RecordedCompletePendingStep(
-                    pendingIndex: index,
-                    asError: asError,
-                    description:
-                        'complete(#$index${asError ? " [error]" : ""})',
-                  );
-                } else if (enabled.isEmpty) {
-                  break;
-                } else {
-                  final index = _pickWeighted(enabled, actions, weight, rng);
-                  step = _recordActionStep(
-                    actionIndex: index,
-                    action: actions[index],
-                    stepSeed: rng.nextInt(0x7fffffff),
-                  );
-                  yieldNext =
-                      interleaving == AsyncInterleavingMode.sequential ||
-                      (interleaving == AsyncInterleavingMode.mixed &&
-                          rng.nextBool());
-                }
+                final picked = pickNextRandomPbtStep<VM>(
+                  instance: instance,
+                  actions: actions,
+                  fuzz: fuzz,
+                  interleaving: interleaving,
+                  asyncErrorProbability: asyncErrorProbability,
+                  rng: runRng!,
+                  stats: stats,
+                );
+                if (picked == null) break;
+                step = picked.step;
+                yieldNext = picked.scheduleYield;
               }
               steps.add(step);
               await runStep(step);
@@ -1991,4 +1852,192 @@ int _pickWeighted<VM>(
     if (roll < 0) return idx;
   }
   return enabledIndices.last;
+}
+
+/// Package-internal helper creating a [RecordedPbtStep] for [action].
+RecordedPbtStep recordPbtActionStep<VM>({
+  required int actionIndex,
+  required PbtAction<VM> action,
+  required int stepSeed,
+}) => _recordActionStep(
+  actionIndex: actionIndex,
+  action: action,
+  stepSeed: stepSeed,
+);
+
+/// Package-internal helper resolving a recorded step's target [PbtAction].
+PbtAction<VM> resolveRecordedPbtAction<VM>(
+  List<PbtAction<VM>> actions,
+  int actionIndex,
+  String? actionName,
+  String description, {
+  bool isInputStep = false,
+}) {
+  if (actionName != null) {
+    final matches = actions.where((a) => a.name == actionName).toList();
+    if (matches.length != 1) {
+      throw StateError('Missing or ambiguous corpus action: $actionName');
+    }
+    return matches.single;
+  }
+  if (actionIndex < 0 || actionIndex >= actions.length) {
+    throw StateError(
+      'Incompatible legacy corpus action: $description at $actionIndex',
+    );
+  }
+  final expectedName = actions[actionIndex].name;
+  final matchesLegacy =
+      description == expectedName ||
+      (isInputStep && description.startsWith('$expectedName('));
+  if (!matchesLegacy) {
+    throw StateError(
+      'Incompatible legacy corpus action: $description at $actionIndex',
+    );
+  }
+  return actions[actionIndex];
+}
+
+/// Package-internal helper executing one [RecordedPbtStep] against [instance].
+Future<void> executeRecordedPbtStep<VM>({
+  required VM instance,
+  required List<PbtAction<VM>> actions,
+  required AsyncFuzzController fuzz,
+  required RecordedPbtStep step,
+  Map<String, PbtActionStats>? stats,
+  Map<String, int>? classifications,
+  Map<String, Map<String, int>>? tags,
+}) async {
+  PbtContext buildStepContext(int stepSeed) => PbtContext(
+    rng: Random(stepSeed),
+    fuzz: fuzz,
+    onClassify: (label) {
+      if (classifications != null) {
+        classifications[label] = (classifications[label] ?? 0) + 1;
+      }
+    },
+    onTag: (category, value) {
+      if (tags == null) return;
+      final bucket = tags.putIfAbsent(category, () => <String, int>{});
+      bucket[value] = (bucket[value] ?? 0) + 1;
+    },
+  );
+
+  switch (step) {
+    case RecordedActionStep(
+      :final actionIndex,
+      :final actionName,
+      :final stepSeed,
+    ):
+      final action = resolveRecordedPbtAction(
+        actions,
+        actionIndex,
+        actionName,
+        step.description,
+      );
+      if (!action.isEnabled(instance)) return;
+      if (stats != null) stats[action.name]!.executed++;
+      await awaitBoundedPbtAction(
+        action.execute(instance, buildStepContext(stepSeed)),
+        fuzz,
+        action.name,
+      );
+    case RecordedInputStep(
+      :final actionIndex,
+      :final actionName,
+      :final stepSeed,
+      :final inputSize,
+      :final shrinkPath,
+    ):
+      final action = resolveRecordedPbtAction(
+        actions,
+        actionIndex,
+        actionName,
+        step.description,
+        isInputStep: true,
+      );
+      if (!action.isEnabled(instance)) return;
+      final spec = action._inputSpec;
+      if (spec == null) {
+        throw StateError(
+          'Action ${action.name} has no Gen input binding for '
+          'RecordedInputStep',
+        );
+      }
+      if (stats != null) stats[action.name]!.executed++;
+      final splitSeed = _splitInputStepSeed(stepSeed);
+      await awaitBoundedPbtAction(
+        spec.executeStep(
+          instance,
+          buildStepContext(splitSeed.ctxSeed),
+          stepSeed,
+          inputSize,
+          shrinkPath,
+        ),
+        fuzz,
+        action.name,
+      );
+    case RecordedCompletePendingStep(:final pendingIndex, :final asError):
+      await fuzz.completeAt(pendingIndex, asError: asError);
+    case RecordedYieldStep():
+      await AsyncFuzzController.flushMicrotasks();
+  }
+}
+
+/// Package-internal helper selecting the next action or async completion step.
+({RecordedPbtStep step, bool scheduleYield})? pickNextRandomPbtStep<VM>({
+  required VM instance,
+  required List<PbtAction<VM>> actions,
+  required AsyncFuzzController fuzz,
+  required AsyncInterleavingMode interleaving,
+  required double asyncErrorProbability,
+  required Random rng,
+  Map<String, PbtActionStats>? stats,
+}) {
+  final complete =
+      fuzz.hasPending &&
+      switch (interleaving) {
+        AsyncInterleavingMode.sequential => true,
+        AsyncInterleavingMode.concurrent => rng.nextDouble() < 0.45,
+        AsyncInterleavingMode.mixed => rng.nextDouble() < 0.55,
+      };
+  final enabled = <int>[];
+  var weight = 0;
+  if (!complete) {
+    for (var j = 0; j < actions.length; j++) {
+      final action = actions[j];
+      if (stats != null) stats[action.name]!.attempts++;
+      if (action.isEnabled(instance)) {
+        enabled.add(j);
+        weight += action.weight;
+      } else {
+        if (stats != null) stats[action.name]!.guardBlocked++;
+      }
+    }
+  }
+  if (complete || (enabled.isEmpty && fuzz.hasPending)) {
+    final index = complete ? rng.nextInt(fuzz.pendingCount) : 0;
+    final asError = complete && rng.nextDouble() < asyncErrorProbability;
+    return (
+      step: RecordedCompletePendingStep(
+        pendingIndex: index,
+        asError: asError,
+        description: 'complete(#$index${asError ? " [error]" : ""})',
+      ),
+      scheduleYield: false,
+    );
+  }
+  if (enabled.isEmpty) {
+    return null;
+  }
+  final index = _pickWeighted(enabled, actions, weight, rng);
+  return (
+    step: _recordActionStep(
+      actionIndex: index,
+      action: actions[index],
+      stepSeed: rng.nextInt(0x7fffffff),
+    ),
+    scheduleYield:
+        interleaving == AsyncInterleavingMode.sequential ||
+        (interleaving == AsyncInterleavingMode.mixed && rng.nextBool()),
+  );
 }

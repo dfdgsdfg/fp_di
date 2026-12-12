@@ -87,10 +87,14 @@ flowchart LR
   [`packages/temporal_prop/lib/src/formula/temporal_property.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_property.dart)
 - Zero-cost attachment:
   [`packages/temporal_prop/lib/src/runtime/temporal_registry.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_registry.dart)
-- Benchmark runner and diff:
+- Benchmark runner, memory samplers, retention PBT, and diff ([Benchmarks & memory verification](../benchmark/spec.md)):
   [`packages/temporal_prop/lib/src/benchmark/benchmark_report.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_report.dart),
   [`packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart),
-  [`packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart)
+  [`packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart),
+  [`packages/temporal_prop/lib/src/benchmark/memory_sampler.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_sampler.dart),
+  [`packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart),
+  [`packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart),
+  [`packages/temporal_prop/lib/src/benchmark/memory_retention.dart`](../../../packages/temporal_prop/lib/src/benchmark/memory_retention.dart)
 - Non-executing tooling and standard artifacts:
   [`packages/temporal_prop/lib/src/tooling/spec_inspector.dart`](../../../packages/temporal_prop/lib/src/tooling/spec_inspector.dart),
   [`packages/temporal_prop/lib/src/pbt/artifact_bundle.dart`](../../../packages/temporal_prop/lib/src/pbt/artifact_bundle.dart),
