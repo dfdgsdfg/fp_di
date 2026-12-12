@@ -198,6 +198,7 @@ during `flutter run`, set `TemporalRegistry.enabled = true` or pass
 
 ## Documentation
 
+- [Flutter UI Bug and Memory Leak Hunting Scenarios](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/flutter_hunting_scenarios.md) — end-to-end Flutter playbooks for route-pop/double-modal exploration, LCOV hill-climbing, and `notDisposed` / `notGced` leak hunting
 - [Catching Real Flutter Timing Bugs](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/flutter_timing_bugs.md) — recipes for route pop gaps, double modals, ghost post-frame callbacks, build-phase side effects, and timer leaks
 - [Visual State Screenshots and `@Preview` Replay](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/visual_state_verification.md) — per-state PNG sweeps, shrunk counterexample filmstrips, capture checklist, and IDE `@Preview` widgets
 - [Flutter UI Hill-Climbing with `temporal_hunt`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop_flutter/doc/flutter_hill_climbing.md) — `runWidgetPropertyTest` + `temporal_hunt --flutter --coverage` + LCOV diff loop

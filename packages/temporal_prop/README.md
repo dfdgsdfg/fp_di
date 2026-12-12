@@ -207,11 +207,13 @@ outside a test zone, set `TemporalRegistry.enabled = true` or pass
 | [pigeon_and_channel_boundary.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/pigeon_and_channel_boundary.dart) | Pigeon / `MethodChannel` stale generation and reordered callback verification with `MediationChannelModel` |
 | [generators_and_initial_state.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/generators_and_initial_state.dart) | Built-in `Gen` factories (`enumValue`, `dateTime`, `duration`, `uuid`, `email`, `uri`, `jsonObject`) and 3-axis `withInitialState` shrinking |
 | [benchmark_with_gen.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/benchmark_with_gen.dart) | Deterministic `forAll` complexity gate plus `Gen`-seeded `Stopwatch` microbenchmark |
+| [memory_benchmark_and_retention.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/memory_benchmark_and_retention.dart) | `RssMemorySampler` / `VmServiceMemorySampler` benchmarks, DDMin retention shrinking, and `DisposalLeakTracker` (`notDisposed` / `notGced` + `RetainingPath`) |
 
 ## Documentation
 
 - [When to Use `temporal_prop`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/when_to_use.md) — async races, cross-boundary channels, teardown order, and Flutter phase verification
 - [From Model Checking to Live Stateful PBT](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/model_checking_to_pbt.md) — bridging `TemporalSpec`, `ModelChecker`, `TemporalRefinement`, and `temporal_hunt`
+- [Bug and Memory Leak Hunting Scenarios](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/bug_and_leak_hunting_scenarios.md) — end-to-end recipes for async race exploration, DDMin retention shrinking, and `DisposalLeakTracker` (`notDisposed` / `notGced` + `RetainingPath`)
 - [Benchmarking and Complexity Verification](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/benchmarking.md) — flaky-free operation bounds, `BenchmarkCase.withInput` / `withSetup`, `BenchmarkRunner`, and `BenchmarkDiff` comparisons
 - [Temporal Architecture Spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/temporal/architecture/spec.md) — formal contracts, module boundaries, and verification methodology
 
