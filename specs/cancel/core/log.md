@@ -26,3 +26,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Sharing a single `Completer<CancelReason>` across callers of `whenCancelled` binds completion microtasks to whichever `Zone` called `whenCancelled` first; if that `Zone` stops draining microtasks (for example, a finished `testWidgets` body or dead background zone), a later caller in a live `Zone` can hang on the same future, as tracked in `fp_di`'s `CancellationSource`.
 - Decision: Replace single-completer storage with `Map<Zone, Completer<CancelReason>>? _waiters` keyed by `Zone.current` in both `CancelSource` and `_LatchingCancelToken` (covering `_AnyCancelToken`, `_AllCancelToken`, `_TimeoutCancelToken`, and `_FutureCancelToken`).
 - Consequences: Each `Zone` receives an independent future settled in its own microtask queue, preventing dead-`Zone` starvation without breaking zero-allocation lazy attachment (`hasWaiters`).
+
+## [2026-12-12] decision | Make cancellation listener dispatch non-throwing with onListenerError or Zone.current.handleUncaughtError
+
+- Context: Rethrowing the first listener exception from `CancelSource.cancel()` or `_LatchingCancelToken.latch()` threatens teardown and rollback loops (`fp_di` `requestScopeDisposal` / `_beginRelease`, `CancelScope.run` exit cleanup, `CommandStateMachine` group/dispose cancellation) and drops subsequent listener errors.
+- Decision: Isolate every cancellation listener in `fp_cancel` without rethrowing from `cancel()`, `latch()`, or late `addListener()`, routing every thrown listener error through optional `CancelErrorHandler? onListenerError` or falling back to `Zone.current.handleUncaughtError`.
+- Consequences: `fp_cancel` teardown and propagation never abort mid-loop (aligning with `ChangeNotifier`, `Stream`, `AbortController`, and .NET `CancellationTokenSource`), and hosts (`dangular_state_machine`, future `fp_di` integration) route listener errors centrally to their error reporters.

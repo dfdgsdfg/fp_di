@@ -34,11 +34,13 @@ final class CancelScope {
     FutureOr<R> Function(CancelScope scope) action, {
     Duration? timeout,
     CancelReason? exitReason,
+    CancelErrorHandler? onListenerError,
   }) => CancelScope.run<R>(
     action,
     parent: token,
     timeout: timeout,
     exitReason: exitReason,
+    onListenerError: onListenerError,
   );
 
   /// Executes [action] with a structured [CancelScope] that detaches parent
@@ -48,6 +50,7 @@ final class CancelScope {
     CancelToken? parent,
     Duration? timeout,
     CancelReason? exitReason,
+    CancelErrorHandler? onListenerError,
   }) {
     final CancelToken? effectiveParent;
     if (parent != null && timeout != null) {
@@ -58,7 +61,10 @@ final class CancelScope {
       effectiveParent = parent;
     }
 
-    final source = CancelSource(parent: effectiveParent);
+    final source = CancelSource(
+      parent: effectiveParent,
+      onListenerError: onListenerError,
+    );
     final scope = CancelScope._(source);
 
     void closeScope() {
@@ -87,8 +93,13 @@ final class CancelScope {
     Duration duration,
     FutureOr<T> Function(CancelToken token) action, {
     CancelToken? parent,
+    CancelErrorHandler? onListenerError,
   }) => CancelScope.run<T>(
-    (scope) => CancelTask<T>(action).withTimeout(duration).run(scope.token),
+    (scope) => CancelTask<T>(
+      action,
+    ).withScopedCancel((_) => CancelToken.never).run(scope.token),
     parent: parent,
+    timeout: duration,
+    onListenerError: onListenerError,
   );
 }

@@ -93,14 +93,18 @@ void main() {
   });
 
   test('a failing token listener does not skip other listeners', () {
-    final token = CancelSource();
+    final errors = <Object>[];
+    final token = CancelSource(
+      onListenerError: (error, _) => errors.add(error),
+    );
     var called = false;
     token.addListener(() => throw StateError('listener'));
     token.addListener(() {
       called = true;
     });
-    expect(token.cancel, throwsStateError);
+    token.cancel();
     expect(called, isTrue);
+    expect(errors.single, isA<StateError>());
     token.cancel();
   });
 

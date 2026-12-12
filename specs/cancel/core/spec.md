@@ -45,6 +45,7 @@ flowchart LR
 ### 1. Lattice, Reasons & Checkpoints (`lib/src/cancel_token.dart`)
 
 - `typedef CancelListener = void Function();`
+- `typedef CancelErrorHandler = void Function(Object error, StackTrace stackTrace);`
 - `abstract base class CancelReason`: extensible value base with `const`
   factories (`disposed`, `timedOut`, `external`, `combined`) and value-equality
   classes (`DisposedCancelReason`, `TimedOutCancelReason`,
@@ -59,18 +60,18 @@ flowchart LR
   - `Future<CancelReason> get whenCancelled;` (per-`Zone` waiter isolation via `Map<Zone, Completer<CancelReason>>` once `cancel()` or `latch()` triggers, so a dead `Zone` never stalls a live `Zone` after settlement)
   - `CancelListener addListener(CancelListener onCancel);`
   - Static lattice constructors: `CancelToken.never` (bottom),
-    `CancelToken.cancelled([CancelReason? reason])` (top),
-    `CancelToken.any(Iterable<CancelToken>)` (join),
-    `CancelToken.all(Iterable<CancelToken>)` (meet),
-    `CancelToken.timeout(Duration)` (lazy timer bound to the first observing `Zone` for `FakeAsync` compatibility), and
-    `CancelToken.fromFuture(Future<void>, {CancelReason? reason})` (binds its `trigger` continuation to the construction `Zone`).
+    `CancelToken.cancelled([CancelReason? reason, CancelErrorHandler? onListenerError])` (top),
+    `CancelToken.any(Iterable<CancelToken>, {CancelErrorHandler? onListenerError})` (join),
+    `CancelToken.all(Iterable<CancelToken>, {CancelErrorHandler? onListenerError})` (meet),
+    `CancelToken.timeout(Duration, {CancelErrorHandler? onListenerError})` (lazy timer bound to the first observing `Zone` for `FakeAsync` compatibility), and
+    `CancelToken.fromFuture(Future<void>, {CancelReason? reason, CancelErrorHandler? onListenerError})` (binds its `trigger` continuation to the construction `Zone`). When a join or meet simplifies to one non-cancelled survivor, `any` and `all` return the identical token instance if `onListenerError` is omitted, or wrap it to route listener errors when `onListenerError` is supplied.
 - `extension CancelTokenAlgebra on CancelToken`: `operator |`, `operator &`,
   and `void throwIfCancelled()`.
 
 ### 2. Mutable Cancellation Source (`lib/src/cancel_source.dart`)
 
 - `final class CancelSource implements CancelToken`:
-  - `CancelSource({CancelToken? parent})`
+  - `CancelSource({CancelToken? parent, CancelErrorHandler? onListenerError})`
   - `CancelToken get token` (read-only view hiding mutation methods)
   - `Future<CancelReason> get whenCancelled` (isolated per `Zone.current` via `Map<Zone, Completer<CancelReason>>`)
   - `void cancel([CancelReason? reason])`
@@ -83,9 +84,9 @@ flowchart LR
   - `Future<CancelReason> get whenCancelled` (isolated per `Zone.current` via `Map<Zone, Completer<CancelReason>>`)
   - `void cancel([CancelReason? reason])`
   - `FutureOr<R> runTask<R>(CancelTask<R> task)`
-  - `FutureOr<R> child<R>(FutureOr<R> Function(CancelScope scope) action, {Duration? timeout, CancelReason? exitReason})`
-  - `static FutureOr<T> run<T>(FutureOr<T> Function(CancelScope scope) action, {CancelToken? parent, Duration? timeout, CancelReason? exitReason})`
-  - `static FutureOr<T> withTimeout<T>(Duration duration, FutureOr<T> Function(CancelToken token) action, {CancelToken? parent})`
+  - `FutureOr<R> child<R>(FutureOr<R> Function(CancelScope scope) action, {Duration? timeout, CancelReason? exitReason, CancelErrorHandler? onListenerError})`
+  - `static FutureOr<T> run<T>(FutureOr<T> Function(CancelScope scope) action, {CancelToken? parent, Duration? timeout, CancelReason? exitReason, CancelErrorHandler? onListenerError})`
+  - `static FutureOr<T> withTimeout<T>(Duration duration, FutureOr<T> Function(CancelToken token) action, {CancelToken? parent, CancelErrorHandler? onListenerError})`
 
 ### 4. Structured Concurrency Task (`lib/src/cancel_task.dart`)
 
@@ -114,7 +115,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Target:** `CancelSource`, `CancelScope`, `CancelledException`, `CancelTokenAlgebra.throwIfCancelled`
 - **Files:** `packages/fp_cancel/test/fp_cancel_test.dart`
 - **Fakes / Fixtures:** parent/child `CancelSource` instances, `CancelScope.run`, `CancelScope.withTimeout`, throwing listeners, and manual dead-`Zone` harnesses
-- **Pass:** parent cancellation propagates synchronously with exact reason; detached sources stay active; throwing listeners do not skip siblings; exiting `CancelScope.run` detaches timers and cancels `scope.token` even on error; `CancelScope.withTimeout` preserves sync fast paths and rejects expired async actions cleanly; `whenCancelled` waited inside a dead `Zone` never blocks `whenCancelled` completion in a live `Zone` for `CancelSource` or composite `CancelToken`s.
+- **Pass:** parent cancellation propagates synchronously with exact reason; detached sources stay active; throwing listeners do not skip siblings and route every error to `onListenerError` (or `Zone.current.handleUncaughtError`) without rethrowing; exiting `CancelScope.run` detaches timers and cancels `scope.token` even on error; `CancelScope.withTimeout` preserves sync fast paths and rejects expired async actions cleanly; `whenCancelled` waited inside a dead `Zone` never blocks `whenCancelled` completion in a live `Zone` for `CancelSource` or composite `CancelToken`s.
 - **Evidence:** present.
 
 #### <a id="v-t-fp-cnl-003"></a>V-T-FP-CNL-003 — `[test]` `CancelTask<T>` fast path, sibling cancel, and recovery
@@ -124,6 +125,24 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/fp_cancel/test/fp_cancel_test.dart`
 - **Fakes / Fixtures:** sync tasks, timeout gates, failing/hanging concurrent branches
 - **Pass:** sync chains execute without `Future` allocation; outer cancel short-circuits stages and bypasses `onCancel`; local timeouts recover via `onCancel`; `zip2` and `all` cancel siblings synchronously on error with zero unhandled zone errors.
+- **Evidence:** present.
+
+#### <a id="v-t-fp-cnl-004"></a>V-T-FP-CNL-004 — `[test]` Algebraic lattice and combinator PBT
+
+- **Layer:** property (Dart VM)
+- **Target:** `CancelToken`, `CancelTokenAlgebra`, `CancelScope`, `CancelTask`
+- **Files:** `packages/fp_cancel/test/fp_cancel_pbt_test.dart`
+- **Fakes / Fixtures:** generated lattice ASTs, permutations, error shapes, and `temporal_prop` `forAll` / `forAllAsync` runners
+- **Pass:** generated lattice expressions match Boolean reference semantics with zero-listener polling and exactly-once delivery; bounded distributive lattice laws hold; `onListenerError` isolates exceptions across all fast paths and combinators; `CancelTask<T>` preserves functor, monad, and recovery laws.
+- **Evidence:** present.
+
+#### <a id="v-t-fp-cnl-005"></a>V-T-FP-CNL-005 — `[test]` Temporal monitor PBT and explicit-state model checking
+
+- **Layer:** property + model-check (Dart VM)
+- **Target:** `CancelSource`, `CancelScope`, `CancelToken`
+- **Files:** `packages/fp_cancel/test/fp_cancel_temporal_test.dart`
+- **Fakes / Fixtures:** `TemporalMonitor`, `AsyncFuzzController`, `TemporalModel`, `ModelChecker`
+- **Pass:** stateful temporal PBT satisfies monotonicity, first-reason immutability, parent propagation, error isolation, and scope/future liveness under async interleaving; explicit-state `ModelChecker` proves zero-handle-leak invariants, weak-fair scope liveness, reachability witnesses, and catches an injected detach leak.
 - **Evidence:** present.
 
 #### <a id="v-l-fp-cnl-001"></a>V-L-FP-CNL-001 — `[lint]` Zero-dependency pure-Dart package boundary

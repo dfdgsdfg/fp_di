@@ -4,6 +4,9 @@ import 'dart:collection';
 /// Synchronous listener callback registered on a [CancelToken].
 typedef CancelListener = void Function();
 
+/// Error reporter invoked when a synchronous [CancelListener] throws.
+typedef CancelErrorHandler = void Function(Object error, StackTrace stackTrace);
+
 /// Extensible base cause describing why a [CancelToken] was cancelled.
 abstract base class CancelReason {
   /// Creates a [CancelReason].
@@ -131,12 +134,33 @@ abstract interface class CancelToken {
   static const CancelToken never = _NeverCancelToken();
 
   /// Top absorbing token that is already cancelled with [reason].
-  static CancelToken cancelled([CancelReason? reason]) => reason == null
-      ? const _CancelledToken(ExternalCancelReason())
-      : _CancelledToken(reason);
+  ///
+  /// When [onListenerError] is provided, late listeners added to this token
+  /// report any synchronous exceptions to [onListenerError] instead of
+  /// `Zone.current.handleUncaughtError`.
+  static CancelToken cancelled([
+    CancelReason? reason,
+    CancelErrorHandler? onListenerError,
+  ]) {
+    if (reason == null && onListenerError == null) {
+      return const _CancelledToken(ExternalCancelReason());
+    }
+    return _CancelledToken(
+      reason ?? const ExternalCancelReason(),
+      onListenerError: onListenerError,
+    );
+  }
 
   /// Join combinator cancelling synchronously when any input token cancels.
-  static CancelToken any(Iterable<CancelToken> tokens) {
+  ///
+  /// When the lattice simplifies to a single non-cancelled survivor and
+  /// [onListenerError] is omitted, returns the identical token instance; when
+  /// [onListenerError] is provided, wraps the survivor so listener errors
+  /// route to [onListenerError].
+  static CancelToken any(
+    Iterable<CancelToken> tokens, {
+    CancelErrorHandler? onListenerError,
+  }) {
     final nonNever = <CancelToken>[];
     for (final token in tokens) {
       if (token is! _NeverCancelToken) nonNever.add(token);
@@ -145,7 +169,12 @@ abstract interface class CancelToken {
     if (nonNever.length == 1) {
       final only = nonNever.single;
       final onlyReason = only.reason;
-      return onlyReason != null ? cancelled(onlyReason) : only;
+      if (onlyReason != null) {
+        return cancelled(onlyReason, onListenerError);
+      }
+      return onListenerError == null
+          ? only
+          : _ErrorRoutedCancelToken(only, onListenerError);
     }
 
     final flat = <CancelToken>[];
@@ -172,15 +201,31 @@ abstract interface class CancelToken {
     for (final token in flat) {
       final currentReason = token.reason;
       if (currentReason != null) {
-        return cancelled(currentReason);
+        return cancelled(currentReason, onListenerError);
       }
     }
-    if (flat.length == 1) return flat.single;
-    return _AnyCancelToken(List<CancelToken>.unmodifiable(flat));
+    if (flat.length == 1) {
+      final single = flat.single;
+      return onListenerError == null
+          ? single
+          : _ErrorRoutedCancelToken(single, onListenerError);
+    }
+    return _AnyCancelToken(
+      List<CancelToken>.unmodifiable(flat),
+      onListenerError: onListenerError,
+    );
   }
 
   /// Meet combinator cancelling once every input token cancels.
-  static CancelToken all(Iterable<CancelToken> tokens) {
+  ///
+  /// When the lattice simplifies to a single non-cancelled survivor and
+  /// [onListenerError] is omitted, returns the identical token instance; when
+  /// [onListenerError] is provided, wraps the survivor so listener errors
+  /// route to [onListenerError].
+  static CancelToken all(
+    Iterable<CancelToken> tokens, {
+    CancelErrorHandler? onListenerError,
+  }) {
     final nonCancelled = <CancelToken>[];
     var sawCancelled = false;
     CancelReason? lastCancelledReason;
@@ -195,12 +240,19 @@ abstract interface class CancelToken {
       nonCancelled.add(token);
     }
     if (nonCancelled.isEmpty) {
-      return sawCancelled ? cancelled(lastCancelledReason) : cancelled();
+      return sawCancelled
+          ? cancelled(lastCancelledReason, onListenerError)
+          : cancelled(null, onListenerError);
     }
     if (nonCancelled.length == 1) {
       final single = nonCancelled.single;
       final singleReason = single.reason;
-      return singleReason != null ? cancelled(singleReason) : single;
+      if (singleReason != null) {
+        return cancelled(singleReason, onListenerError);
+      }
+      return onListenerError == null
+          ? single
+          : _ErrorRoutedCancelToken(single, onListenerError);
     }
 
     final flat = <CancelToken>[];
@@ -224,24 +276,35 @@ abstract interface class CancelToken {
     }
 
     if (flat.isEmpty) {
-      return sawCancelled ? cancelled(lastCancelledReason) : cancelled();
+      return sawCancelled
+          ? cancelled(lastCancelledReason, onListenerError)
+          : cancelled(null, onListenerError);
     }
     if (flat.length == 1) {
       final single = flat.single;
       final singleReason = single.reason;
-      return singleReason != null ? cancelled(singleReason) : single;
+      if (singleReason != null) {
+        return cancelled(singleReason, onListenerError);
+      }
+      return onListenerError == null
+          ? single
+          : _ErrorRoutedCancelToken(single, onListenerError);
     }
 
     final reasons = <CancelReason>[];
     for (final token in flat) {
       final currentReason = token.reason;
       if (currentReason == null) {
-        return _AllCancelToken(List<CancelToken>.unmodifiable(flat));
+        return _AllCancelToken(
+          List<CancelToken>.unmodifiable(flat),
+          onListenerError: onListenerError,
+        );
       }
       reasons.add(currentReason);
     }
     return cancelled(
       CombinedCancelReason(List<CancelReason>.unmodifiable(reasons)),
+      onListenerError,
     );
   }
 
@@ -251,11 +314,14 @@ abstract interface class CancelToken {
   /// The internal `Timer` binds to the first observing `Zone` so `FakeAsync`
   /// tests advance deadlines deterministically; once latched, pending
   /// [whenCancelled] waiters resolve independently in their respective zones.
-  static CancelToken timeout(Duration duration) {
+  static CancelToken timeout(
+    Duration duration, {
+    CancelErrorHandler? onListenerError,
+  }) {
     if (duration <= Duration.zero) {
-      return cancelled(TimedOutCancelReason(duration));
+      return cancelled(TimedOutCancelReason(duration), onListenerError);
     }
-    return _TimeoutCancelToken(duration);
+    return _TimeoutCancelToken(duration, onListenerError: onListenerError);
   }
 
   /// Leaf token cancelling when [trigger] completes or fails.
@@ -263,8 +329,11 @@ abstract interface class CancelToken {
   /// Attachment of the continuation callback to [trigger] binds to the
   /// construction `Zone`; once latched, pending [whenCancelled] waiters resolve
   /// independently in their respective zones.
-  static CancelToken fromFuture(Future<void> trigger, {CancelReason? reason}) =>
-      _FutureCancelToken(trigger, reason);
+  static CancelToken fromFuture(
+    Future<void> trigger, {
+    CancelReason? reason,
+    CancelErrorHandler? onListenerError,
+  }) => _FutureCancelToken(trigger, reason, onListenerError: onListenerError);
 
   /// Whether cancellation has been triggered.
   bool get isCancelled;
@@ -296,21 +365,49 @@ extension CancelTokenAlgebra on CancelToken {
   }
 }
 
-void _dispatchCancelListeners(LinkedHashSet<CancelListener> listeners) {
+/// Package-internal listener invocation helper isolating errors without
+/// rethrowing.
+void invokeCancelListener(
+  CancelListener listener,
+  CancelErrorHandler? onListenerError,
+) {
+  try {
+    listener();
+  } on Object catch (error, stackTrace) {
+    _reportCancelListenerError(error, stackTrace, onListenerError);
+  }
+}
+
+/// Package-internal snapshot listener dispatch isolating every error without
+/// rethrowing.
+void dispatchCancelListeners(
+  LinkedHashSet<CancelListener> listeners,
+  CancelErrorHandler? onListenerError,
+) {
   if (listeners.isEmpty) return;
   final snapshot = List<CancelListener>.of(listeners);
   listeners.clear();
-  Object? firstError;
-  StackTrace? firstStack;
   for (final listener in snapshot) {
+    invokeCancelListener(listener, onListenerError);
+  }
+}
+
+void _reportCancelListenerError(
+  Object error,
+  StackTrace stackTrace,
+  CancelErrorHandler? onListenerError,
+) {
+  if (onListenerError != null) {
     try {
-      listener();
-    } catch (error, stack) {
-      firstError ??= error;
-      firstStack ??= stack;
+      onListenerError(error, stackTrace);
+      return;
+    } on Object catch (handlerError, handlerStack) {
+      Zone.current.handleUncaughtError(handlerError, handlerStack);
+      Zone.current.handleUncaughtError(error, stackTrace);
+      return;
     }
   }
-  if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
+  Zone.current.handleUncaughtError(error, stackTrace);
 }
 
 void _noop() {}
@@ -335,9 +432,11 @@ final class _NeverCancelToken implements CancelToken {
 }
 
 final class _CancelledToken implements CancelToken {
-  const _CancelledToken(this._reason);
+  const _CancelledToken(this._reason, {CancelErrorHandler? onListenerError})
+    : _onListenerError = onListenerError;
 
   final CancelReason _reason;
+  final CancelErrorHandler? _onListenerError;
 
   @override
   bool get isCancelled => true;
@@ -350,12 +449,37 @@ final class _CancelledToken implements CancelToken {
 
   @override
   CancelListener addListener(CancelListener onCancel) {
-    onCancel();
+    invokeCancelListener(onCancel, _onListenerError);
     return _noop;
   }
 }
 
+final class _ErrorRoutedCancelToken implements CancelToken {
+  const _ErrorRoutedCancelToken(this._inner, this._onListenerError);
+
+  final CancelToken _inner;
+  final CancelErrorHandler _onListenerError;
+
+  @override
+  bool get isCancelled => _inner.isCancelled;
+
+  @override
+  CancelReason? get reason => _inner.reason;
+
+  @override
+  Future<CancelReason> get whenCancelled => _inner.whenCancelled;
+
+  @override
+  CancelListener addListener(CancelListener onCancel) => _inner.addListener(
+    () => invokeCancelListener(onCancel, _onListenerError),
+  );
+}
+
 abstract base class _LatchingCancelToken implements CancelToken {
+  _LatchingCancelToken({CancelErrorHandler? onListenerError})
+    : _onListenerError = onListenerError;
+
+  final CancelErrorHandler? _onListenerError;
   LinkedHashSet<CancelListener>? _listeners;
   // One completer per awaiting Zone keeps a dead Zone from stalling live Zones.
   Map<Zone, Completer<CancelReason>>? _waiters;
@@ -394,7 +518,7 @@ abstract base class _LatchingCancelToken implements CancelToken {
   @override
   CancelListener addListener(CancelListener onCancel) {
     if (reason != null) {
-      onCancel();
+      invokeCancelListener(onCancel, _onListenerError);
       return _noop;
     }
     // Give each registration an independent identity so detaching one copy
@@ -406,7 +530,7 @@ abstract base class _LatchingCancelToken implements CancelToken {
       final current = _listeners;
       if (current != null && current.remove(wrapper)) {
         if (current.isEmpty) _listeners = null;
-        onCancel();
+        invokeCancelListener(onCancel, _onListenerError);
         return _noop;
       }
     }
@@ -435,13 +559,14 @@ abstract base class _LatchingCancelToken implements CancelToken {
     final listeners = _listeners;
     _listeners = null;
     if (listeners != null && listeners.isNotEmpty) {
-      _dispatchCancelListeners(listeners);
+      dispatchCancelListeners(listeners, _onListenerError);
     }
   }
 }
 
 final class _AnyCancelToken extends _LatchingCancelToken {
-  _AnyCancelToken(List<CancelToken> tokens) : _tokens = tokens;
+  _AnyCancelToken(List<CancelToken> tokens, {super.onListenerError})
+    : _tokens = tokens;
 
   List<CancelToken>? _tokens;
   List<CancelListener>? _detaches;
@@ -507,7 +632,8 @@ final class _AnyCancelToken extends _LatchingCancelToken {
 }
 
 final class _AllCancelToken extends _LatchingCancelToken {
-  _AllCancelToken(List<CancelToken> tokens) : _tokens = tokens;
+  _AllCancelToken(List<CancelToken> tokens, {super.onListenerError})
+    : _tokens = tokens;
 
   List<CancelToken>? _tokens;
   List<CancelListener>? _detaches;
@@ -585,7 +711,7 @@ final class _AllCancelToken extends _LatchingCancelToken {
 }
 
 final class _TimeoutCancelToken extends _LatchingCancelToken {
-  _TimeoutCancelToken(this._duration);
+  _TimeoutCancelToken(this._duration, {super.onListenerError});
 
   final Duration _duration;
   Timer? _timer;
@@ -616,7 +742,11 @@ final class _TimeoutCancelToken extends _LatchingCancelToken {
 }
 
 final class _FutureCancelToken extends _LatchingCancelToken {
-  _FutureCancelToken(Future<void> trigger, CancelReason? reason) {
+  _FutureCancelToken(
+    Future<void> trigger,
+    CancelReason? reason, {
+    super.onListenerError,
+  }) {
     unawaited(
       trigger.then<void>(
         (_) => latch(reason ?? const ExternalCancelReason()),

@@ -36,7 +36,10 @@ abstract class CommandStateMachine<S, E>
        _ownsEmitter = stateEmitter == null {
     _machineCancelToken = parentCancelToken == null
         ? _disposeCancel.token
-        : (parentCancelToken | _disposeCancel.token);
+        : CancelToken.any(<CancelToken>[
+            parentCancelToken,
+            _disposeCancel.token,
+          ], onListenerError: _reportError);
     if (stateEmitter != null) {
       for (final entry in selectorOverrides) {
         stateEmitter.overrideSelector(entry.selector, entry.replacement);
@@ -60,7 +63,9 @@ abstract class CommandStateMachine<S, E>
 
   final MutableStateSource<S> _emitter;
   final bool _ownsEmitter;
-  final CancelSource _disposeCancel = CancelSource();
+  late final CancelSource _disposeCancel = CancelSource(
+    onListenerError: _reportError,
+  );
   late final CancelToken _machineCancelToken;
   VoidCallback? _detachMachineCancel;
   final _groupControllers = <CancelGroup, CancelSource>{};
@@ -146,7 +151,9 @@ abstract class CommandStateMachine<S, E>
       _cancelGroup(group, reason ?? GroupCancelReason(group));
 
   CancelToken _groupToken(CancelGroup group) =>
-      (_groupControllers[group] ??= CancelSource()).token;
+      (_groupControllers[group] ??= CancelSource(
+        onListenerError: _reportError,
+      )).token;
 
   void _cancelGroup(
     CancelGroup group,
@@ -161,13 +168,8 @@ abstract class CommandStateMachine<S, E>
         runner.prepareGroupCancel(cancelledJobs, excludeJob: excludeJob);
       }
     }
-    try {
-      previous?.cancel(reason);
-    } catch (error, stack) {
-      _reportError(error, stack);
-    } finally {
-      previous?.dispose();
-    }
+    previous?.cancel(reason);
+    previous?.dispose();
     for (final job in cancelledJobs) {
       job.settle();
     }
@@ -373,11 +375,7 @@ abstract class CommandStateMachine<S, E>
     // Install the future before callbacks can reenter disposal.
     final completion = Completer<void>();
     _disposeFuture = completion.future;
-    try {
-      _disposeCancel.cancel(const DisposedCancelReason());
-    } catch (error, stack) {
-      _reportError(error, stack);
-    }
+    _disposeCancel.cancel(const DisposedCancelReason());
     _cancelWork();
     final steps = <FutureOr<void> Function()>[
       ..._disposers.reversed.map(
@@ -902,11 +900,7 @@ final class _Runner<S, E> {
         }
       case EventPolicyKind.restartable:
         for (final active in List<_Job>.of(_active)) {
-          try {
-            active.cancel?.cancel(SupersededCancelReason(job.event));
-          } catch (error, stack) {
-            machine._reportError(error, stack);
-          }
+          active.cancel?.cancel(SupersededCancelReason(job.event));
           active.settle();
         }
         _active.clear();
@@ -934,14 +928,14 @@ final class _Runner<S, E> {
       job.settle();
       return;
     }
-    final controller = job.cancel = CancelSource();
-    final effectiveToken = cancelGroups.isEmpty
-        ? (machine.cancelToken | controller.token)
-        : CancelToken.any(<CancelToken>[
-            machine.cancelToken,
-            controller.token,
-            for (final group in cancelGroups) machine._groupToken(group),
-          ]);
+    final controller = job.cancel = CancelSource(
+      onListenerError: machine._reportError,
+    );
+    final effectiveToken = CancelToken.any(<CancelToken>[
+      machine.cancelToken,
+      controller.token,
+      for (final group in cancelGroups) machine._groupToken(group),
+    ], onListenerError: machine._reportError);
     _active.add(job);
     final source = _Context<S, E>(machine, job.event, effectiveToken);
     var cancelled = false;

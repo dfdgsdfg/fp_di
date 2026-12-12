@@ -5,13 +5,16 @@ import 'cancel_token.dart';
 
 /// Mutable trigger that owns and cancels a read-only [CancelToken].
 final class CancelSource implements CancelToken {
-  /// Creates a source optionally linked to a [parent] token.
-  CancelSource({CancelToken? parent}) {
+  /// Creates a source optionally linked to a [parent] token and reporting any
+  /// synchronous listener errors to [onListenerError].
+  CancelSource({CancelToken? parent, CancelErrorHandler? onListenerError})
+    : _onListenerError = onListenerError {
     _detach = parent?.addListener(
       () => cancel(parent.reason ?? const ExternalCancelReason()),
     );
   }
 
+  final CancelErrorHandler? _onListenerError;
   LinkedHashSet<CancelListener>? _listeners;
   // One completer per awaiting Zone keeps a dead Zone from stalling live Zones.
   Map<Zone, Completer<CancelReason>>? _waiters;
@@ -39,7 +42,7 @@ final class CancelSource implements CancelToken {
   @override
   CancelListener addListener(CancelListener onCancel) {
     if (_reason != null) {
-      onCancel();
+      invokeCancelListener(onCancel, _onListenerError);
       return () {};
     }
     // A wrapper gives each registration an independent identity.
@@ -53,7 +56,8 @@ final class CancelSource implements CancelToken {
     };
   }
 
-  /// Cancels [token] with optional [reason] and notifies listeners.
+  /// Cancels [token] with optional [reason] and notifies listeners without
+  /// rethrowing listener exceptions.
   void cancel([CancelReason? reason]) {
     if (_reason != null) return;
     final resolved = reason ?? const ExternalCancelReason();
@@ -71,19 +75,9 @@ final class CancelSource implements CancelToken {
     }
     final listeners = _listeners;
     _listeners = null;
-    if (listeners == null || listeners.isEmpty) return;
-    final snapshot = List<CancelListener>.of(listeners);
-    Object? firstError;
-    StackTrace? firstStack;
-    for (final listener in snapshot) {
-      try {
-        listener();
-      } catch (error, stack) {
-        firstError ??= error;
-        firstStack ??= stack;
-      }
+    if (listeners != null && listeners.isNotEmpty) {
+      dispatchCancelListeners(listeners, _onListenerError);
     }
-    if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
   }
 
   /// Detaches from any parent [CancelToken] without triggering cancellation.

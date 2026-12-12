@@ -161,18 +161,185 @@ void main() {
       p2.cancel();
       expect(c2.isCancelled, isFalse);
 
-      final isolated = CancelSource();
+      // Listener isolation never rethrows from cancel() or late addListener(),
+      // forwarding every error to onListenerError or Zone.current.
+      final captured = <Object>[];
+      final isolated = CancelSource(
+        onListenerError: (error, _) => captured.add(error),
+      );
       var reachedSecond = false;
-      isolated.addListener(() => throw StateError('listener-err'));
+      isolated.addListener(() => throw StateError('listener-err-1'));
       isolated.addListener(() => reachedSecond = true);
-      expect(isolated.cancel, throwsStateError);
+      isolated.addListener(() => throw ArgumentError('listener-err-2'));
+      isolated.cancel();
       expect(reachedSecond, isTrue);
+      expect(captured, [isA<StateError>(), isA<ArgumentError>()]);
+
+      isolated.addListener(() => throw RangeError('late-listener-err'));
+      expect(captured.length, 3);
+      expect(captured.last, isA<RangeError>());
+
+      final zoneErrors = <Object>[];
+      runZonedGuarded(() {
+        final unguarded = CancelSource();
+        var secondRan = false;
+        unguarded.addListener(() => throw StateError('zone-err'));
+        unguarded.addListener(() => secondRan = true);
+        unguarded.cancel();
+        expect(secondRan, isTrue);
+
+        final out = CancelScope.run<int>((scope) {
+          scope.token.addListener(() => throw StateError('scope-exit-err'));
+          return 99;
+        });
+        expect(out, 99);
+      }, (error, _) => zoneErrors.add(error));
+      expect(zoneErrors, [isA<StateError>(), isA<StateError>()]);
 
       expect(
         () => isolated.token.throwIfCancelled(),
         throwsA(isA<CancelledException>()),
       );
     });
+
+    test(
+      'fast-paths, 1-element combinators, CancelScope.withTimeout, and '
+      'parent-child sources route listener errors strictly to own handler',
+      () async {
+        final zoneErrors = <Object>[];
+        await runZonedGuarded(() async {
+          // 1. cancelled() & non-positive timeout() route to onListenerError.
+          final cancelledErrors = <Object>[];
+          CancelToken.cancelled(
+            const ExternalCancelReason('done'),
+            (err, _) => cancelledErrors.add(err),
+          ).addListener(() => throw StateError('cancelled-fastpath'));
+          expect(cancelledErrors, [isA<StateError>()]);
+
+          final timeoutErrors = <Object>[];
+          CancelToken.timeout(
+            Duration.zero,
+            onListenerError: (err, _) => timeoutErrors.add(err),
+          ).addListener(() => throw ArgumentError('zero-timeout'));
+          CancelToken.timeout(
+            const Duration(milliseconds: -5),
+            onListenerError: (err, _) => timeoutErrors.add(err),
+          ).addListener(() => throw RangeError('negative-timeout'));
+          expect(timeoutErrors, [isA<ArgumentError>(), isA<RangeError>()]);
+
+          // 2. any/all already-cancelled & 1-element shortcuts isolate errors
+          //    without triggering the inner source's error handler.
+          final innerErrors = <Object>[];
+          final inner = CancelSource(
+            onListenerError: (err, _) => innerErrors.add(err),
+          );
+          final already = CancelToken.cancelled(
+            const ExternalCancelReason('already'),
+          );
+
+          final anyCancelledErrors = <Object>[];
+          CancelToken.any(
+            [already, inner.token],
+            onListenerError: (err, _) => anyCancelledErrors.add(err),
+          ).addListener(() => throw StateError('any-already'));
+          CancelToken.any(
+            [inner.token, inner.token],
+            onListenerError: (err, _) => anyCancelledErrors.add(err),
+          ).addListener(() => throw ArgumentError('any-flat-1'));
+
+          final anySingleErrors = <Object>[];
+          final anySingle = CancelToken.any([
+            inner.token,
+            CancelToken.never,
+          ], onListenerError: (err, _) => anySingleErrors.add(err));
+          expect(identical(anySingle, inner.token), isFalse);
+          expect(
+            identical(inner.token | CancelToken.never, inner.token),
+            isTrue,
+          );
+          anySingle.addListener(() => throw RangeError('any-single'));
+
+          final allErrors = <Object>[];
+          CancelToken.all(
+            const [],
+            onListenerError: (err, _) => allErrors.add(err),
+          ).addListener(() => throw StateError('all-empty'));
+          CancelToken.all([
+            already,
+            CancelToken.cancelled(const ExternalCancelReason('already-2')),
+          ], onListenerError: (err, _) => allErrors.add(err)).addListener(
+            () => throw ArgumentError('all-all-cancelled'),
+          );
+          final allSingle = CancelToken.all([
+            inner.token,
+            already,
+          ], onListenerError: (err, _) => allErrors.add(err));
+          var allSiblingRan = false;
+          allSingle.addListener(() => throw RangeError('all-single'));
+          allSingle.addListener(() => allSiblingRan = true);
+
+          // Child source isolates errors from parent's onListenerError.
+          final childErrors = <Object>[];
+          final child = CancelSource(
+            parent: inner.token,
+            onListenerError: (err, _) => childErrors.add(err),
+          );
+          child.token.addListener(() => throw FormatException('child-only'));
+
+          inner.cancel(const ExternalCancelReason('trigger-all'));
+
+          expect(allSiblingRan, isTrue);
+          expect(anyCancelledErrors, [isA<StateError>(), isA<ArgumentError>()]);
+          expect(anySingleErrors, [isA<RangeError>()]);
+          expect(allErrors, [
+            isA<StateError>(),
+            isA<ArgumentError>(),
+            isA<RangeError>(),
+          ]);
+          expect(childErrors, [isA<FormatException>()]);
+          expect(innerErrors, isEmpty);
+
+          // Pre-cancelled already-cancelled any/all branches after inner.cancel().
+          final postAnyErrors = <Object>[];
+          CancelToken.any(
+            [inner.token],
+            onListenerError: (err, _) => postAnyErrors.add(err),
+          ).addListener(() => throw StateError('post-any'));
+          CancelToken.all(
+            [inner.token, inner.token],
+            onListenerError: (err, _) => postAnyErrors.add(err),
+          ).addListener(() => throw ArgumentError('post-all'));
+          expect(postAnyErrors, [isA<StateError>(), isA<ArgumentError>()]);
+
+          // 3. CancelScope.withTimeout routes errors to onListenerError.
+          final scopeTimeoutErrors = <Object>[];
+          final syncVal = CancelScope.withTimeout<int>(
+            const Duration(minutes: 5),
+            (token) {
+              token.addListener(() => throw StateError('scope-sync-err'));
+              return 12;
+            },
+            onListenerError: (err, _) => scopeTimeoutErrors.add(err),
+          );
+          expect(syncVal, 12);
+
+          await expectLater(
+            CancelScope.withTimeout<int>(const Duration(milliseconds: 10), (
+                  token,
+                ) {
+                  token.addListener(
+                    () => throw ArgumentError('scope-async-err'),
+                  );
+                  return Completer<int>().future;
+                }, onListenerError: (err, _) => scopeTimeoutErrors.add(err))
+                as Future<int>,
+            throwsA(isA<CancelledException>()),
+          );
+          expect(scopeTimeoutErrors, [isA<StateError>(), isA<ArgumentError>()]);
+        }, (error, _) => zoneErrors.add(error));
+        expect(zoneErrors, isEmpty);
+      },
+    );
 
     test('CancelScope cleans up on exit, child links, and timeouts', () async {
       // Sync fast path does not allocate a Future and cancels token on exit.
