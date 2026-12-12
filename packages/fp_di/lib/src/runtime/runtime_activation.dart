@@ -15,7 +15,7 @@ final class _RuntimeActivation implements DiContext {
   List<_RuntimePublisher>? _staged;
   _RuntimeJournal? _cleanups;
   Set<_RuntimePublisher>? _dependencies;
-  Map<DiKeyBase, _RuntimePublisher>? _committed;
+  Map<DiKeyBase, _RuntimePublisher?>? _committed;
   Map<DiCollectionKey<Object?>, List<DiKeyBase>>? _committedMembership;
 
   bool get hasStaged => _staged != null && _staged!.isNotEmpty;
@@ -34,11 +34,11 @@ final class _RuntimeActivation implements DiContext {
   }
 
   bool get hasCommitted => _committed != null && _committed!.isNotEmpty;
-  Map<DiKeyBase, _RuntimePublisher> get committed =>
-      _committed ?? const <DiKeyBase, _RuntimePublisher>{};
+  Map<DiKeyBase, _RuntimePublisher?> get committed =>
+      _committed ?? const <DiKeyBase, _RuntimePublisher?>{};
 
-  void recordCommitted(DiKeyBase key, _RuntimePublisher publisher) {
-    (_committed ??= <DiKeyBase, _RuntimePublisher>{})[key] = publisher;
+  void recordCommitted(DiKeyBase key, _RuntimePublisher? publisher) {
+    (_committed ??= <DiKeyBase, _RuntimePublisher?>{})[key] = publisher;
   }
 
   bool get hasCommittedMembership =>
@@ -96,10 +96,90 @@ final class _RuntimeActivation implements DiContext {
   }
 
   @override
+  void checkBranchKeys(
+    Set<DiKeyBase> requires,
+    Set<DiCollectionKey<Object?>> collectionKeys,
+  ) {
+    List<DiKeyBase>? missing;
+    for (final key in requires) {
+      if (node.resolve(key) == null) (missing ??= <DiKeyBase>[]).add(key);
+    }
+    for (final key in collectionKeys) {
+      final contributions = node.contributionKeysOf(key);
+      if (contributions.any((c) => node.resolve(c) == null)) {
+        (missing ??= <DiKeyBase>[]).add(key);
+      }
+    }
+    if (missing != null) throw BranchUnsatisfiedSignal(missing);
+  }
+
+  @override
+  ({bool present, Object? value}) snapshotOptional(DiKeyBase key) {
+    assert(
+      RuntimeFaults.selfChecksMuted || _inShape(key, node.declaredPlainReads),
+      'SelfCheck ReadsWithinShape: ${node.label} reads $key outside its '
+      'shape',
+    );
+    final publisher = node.resolve(key);
+    if (publisher == null) {
+      recordCommitted(key, null);
+      return (present: false, value: null);
+    }
+    runtime.addDependency(node, publisher, this);
+    _readOf(publisher);
+    return (present: true, value: publisher.value);
+  }
+
+  @override
+  ({Object value, bool complete}) snapshotConditionalCollection(
+    DiCollectionKey<Object?> key,
+  ) {
+    assert(
+      RuntimeFaults.selfChecksMuted || _inCollectionShape(key),
+      'SelfCheck ReadsWithinShape: ${node.label} reads $key outside its '
+      'shape',
+    );
+    final keys = node.contributionKeysOf(key);
+    (_committedMembership ??=
+            <DiCollectionKey<Object?>, List<DiKeyBase>>{})[key] =
+        keys;
+    var complete = true;
+    switch (key) {
+      case final DiSetKey<Object?> setKey:
+        final result = <Object?>{};
+        for (final contribution in keys) {
+          final entry = _readContribution(contribution, setKey, strict: false);
+          if (entry == null) {
+            complete = false;
+          } else {
+            result.add(entry.$1);
+          }
+        }
+        return (value: Set<Object?>.unmodifiable(result), complete: complete);
+      case final DiMapKey<Object?> mapKey:
+        final result = <String, Object?>{};
+        for (final contribution in keys) {
+          final entry = _readContribution(contribution, mapKey, strict: false);
+          if (entry == null) {
+            complete = false;
+          } else {
+            result[contribution.name!] = entry.$1;
+          }
+        }
+        return (
+          value: Map<String, Object?>.unmodifiable(result),
+          complete: complete,
+        );
+    }
+  }
+
+  @override
   T require<T>({DiKey<T>? key}) {
     final actual = key ?? DiKey<T>();
     assert(
-      RuntimeFaults.selfChecksMuted || _inShape(actual, node.declaredRequires),
+      RuntimeFaults.selfChecksMuted ||
+          _inShape(actual, node.declaredRequires) ||
+          _inShape(actual, node.conditionalRequires),
       'SelfCheck ReadsWithinShape: ${node.label} requires $actual outside '
       'its shape',
     );
@@ -121,8 +201,11 @@ final class _RuntimeActivation implements DiContext {
     );
     final publisher = node.resolve(actual);
     // A key read while unbound is still tracked, so the node reloads when a
-    // publisher for it later appears.
-    if (publisher == null) return null;
+    // publisher for it later appears, and records explicit null in `committed`.
+    if (publisher == null) {
+      recordCommitted(actual, null);
+      return null;
+    }
     runtime.addDependency(node, publisher, this);
     _readOf(publisher);
     return publisher.value as T;
@@ -191,6 +274,7 @@ final class _RuntimeActivation implements DiContext {
   bool _inCollectionShape(DiCollectionKey<Object?> key) =>
       !RuntimeFaults.breaks(RuntimeSelfCheckFault.readsWithinShape) &&
       (node.collectionKeys.contains(key) ||
+          node.conditionalCollectionKeys.contains(key) ||
           node.optionalCollectionKeys.contains(key));
 
   /// The value of the publisher of [contribution], tracked as a plain read, or
@@ -203,6 +287,7 @@ final class _RuntimeActivation implements DiContext {
     final publisher = node.resolve(contribution);
     if (publisher == null) {
       if (strict) throw UnavailableKeyException(collection);
+      recordCommitted(contribution, null);
       return null;
     }
     runtime.addDependency(node, publisher, this);

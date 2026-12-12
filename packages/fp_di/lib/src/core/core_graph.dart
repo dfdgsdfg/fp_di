@@ -77,6 +77,27 @@ abstract interface class CorePublisher<N extends Object> {
   Iterable<N> get dependents;
 }
 
+/// The captured wait target of a selective node parked on an unsatisfied
+/// chosen branch.
+final class CoreDynamicWaitTarget<P extends Object> {
+  /// Creates a wait target with unresolved [missing] keys and prefix reads.
+  const CoreDynamicWaitTarget({
+    required this.missing,
+    required this.plainReads,
+    required this.collectionMemberships,
+  });
+
+  /// Unresolved keys of the unsatisfied branch in declaration order.
+  final List<DiKeyBase> missing;
+
+  /// Plain reads (including explicit `null` for unbound optional reads and
+  /// contribution resolutions) evaluated along the episode prefix.
+  final Map<DiKeyBase, P?> plainReads;
+
+  /// Collection memberships evaluated along the episode prefix.
+  final Map<DiCollectionKey<Object?>, List<DiKeyBase>> collectionMemberships;
+}
+
 /// A node as the rules read it.
 abstract interface class CoreNode<
   S extends CoreScope<S, P, N>,
@@ -95,17 +116,23 @@ abstract interface class CoreNode<
   /// The position of the component of this node in the module of its scope.
   int get declarationIndex;
 
-  /// The keys that the node requires.
+  /// The keys that the node requires unconditionally.
   Set<DiKeyBase> get declaredRequires;
 
-  /// Every key whose publisher identity the node is bound to.
+  /// The keys required only on selected conditional branches.
+  Set<DiKeyBase> get conditionalRequires;
+
+  /// Every plain key that the node can read (`Under` and `Over`).
   Set<DiKeyBase> get declaredPlainReads;
 
   /// The keys that the node publishes, with its contribution key.
   Set<DiKeyBase> get declaredPublishes;
 
-  /// The collection keys that the node reads strictly.
+  /// The collection keys that the node reads unconditionally and strictly.
   Set<DiCollectionKey<Object?>> get collectionKeys;
+
+  /// The collection keys read strictly only on selected conditional branches.
+  Set<DiCollectionKey<Object?>> get conditionalCollectionKeys;
 
   /// The collection keys that the node reads optionally.
   Set<DiCollectionKey<Object?>> get optionalCollectionKeys;
@@ -132,11 +159,15 @@ abstract interface class CoreNode<
   /// The publishers of the committed activation.
   Iterable<P> get publishers;
 
-  /// The publisher that each key resolved to at the committed activation.
-  Map<DiKeyBase, P> get committed;
+  /// The publisher (or explicit `null` for an evaluated absent optional read)
+  /// that each actually read key resolved to at the committed activation.
+  Map<DiKeyBase, P?> get committed;
 
   /// The membership of each collection read at the committed activation.
   Map<DiCollectionKey<Object?>, List<DiKeyBase>> get committedMembership;
+
+  /// Dynamic wait target recorded when a chosen selective branch lacks keys.
+  CoreDynamicWaitTarget<P>? get dynamicWaitTarget;
 
   /// Whether the node left its scope for good.
   bool get removed;

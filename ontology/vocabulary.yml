@@ -21,6 +21,7 @@ nodes:
       - await
       - begin
       - binary
+      - bool
       - boolean
       - broadcast
       - bytes
@@ -64,6 +65,7 @@ nodes:
       - extension
       - extra
       - fail
+      - 'false'
       - files
       - first
       - format

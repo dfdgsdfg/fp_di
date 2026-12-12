@@ -12,6 +12,7 @@ typedef SignalShapeProbe =
       int rank,
       String label,
       bool isDerived,
+      bool isSelective,
     })?
     Function(Signal<Object?> node);
 
@@ -29,7 +30,14 @@ final class SignalShapeNode {
     required this.label,
     required this.rank,
     required this.inputs,
-  });
+  }) : _isSelective = false;
+
+  const SignalShapeNode._internal({
+    required this.label,
+    required this.rank,
+    required this.inputs,
+    required bool isSelective,
+  }) : _isSelective = isSelective;
 
   /// Display label for this node.
   final String label;
@@ -39,6 +47,8 @@ final class SignalShapeNode {
 
   /// Direct upstream input descriptors in declaration order.
   final List<SignalShapeNode> inputs;
+
+  final bool _isSelective;
 }
 
 /// Static dependency-graph analysis for an algebraic [Signal] root.
@@ -84,6 +94,7 @@ final class SignalShapeGraph {
         int rank,
         String label,
         bool isDerived,
+        bool isSelective,
       })
       info,
     ) {
@@ -95,7 +106,15 @@ final class SignalShapeGraph {
         leafBackings.add(info.backing);
       }
       rawInputsByBacking[info.backing] = info.inputs;
-      frames.add(_ShapeFrame(info.backing, info.label, info.rank, info.inputs));
+      frames.add(
+        _ShapeFrame(
+          info.backing,
+          info.label,
+          info.rank,
+          info.inputs,
+          info.isSelective,
+        ),
+      );
       return null;
     }
 
@@ -111,10 +130,11 @@ final class SignalShapeGraph {
         continue;
       }
       frames.removeLast();
-      final graphNode = SignalShapeNode(
+      final graphNode = SignalShapeNode._internal(
         label: frame.label,
         rank: frame.rank,
         inputs: List<SignalShapeNode>.unmodifiable(frame.children),
+        isSelective: frame.isSelective,
       );
       visited[frame.backing] = graphNode;
       ordered.add(graphNode);
@@ -193,6 +213,7 @@ final class SignalShapeGraph {
     int rank,
     String label,
     bool isDerived,
+    bool isSelective,
   })
   _probeOf(Signal<Object?> node) {
     final probed = _runtimeProbe?.call(node);
@@ -206,6 +227,7 @@ final class SignalShapeGraph {
         rank: 0,
         label: c.debugLabel ?? 'constant<${c.value.runtimeType}>',
         isDerived: false,
+        isSelective: false,
       ),
       final BatchSignalNotifiable<Object?> b => (
         backing: b,
@@ -213,6 +235,7 @@ final class SignalShapeGraph {
         rank: 0,
         label: b.debugLabel ?? '${b.runtimeType}',
         isDerived: false,
+        isSelective: false,
       ),
       final SignalBridge<Object?> bridge => (
         backing: bridge.sourceIdentity,
@@ -220,6 +243,7 @@ final class SignalShapeGraph {
         rank: 0,
         label: bridge.debugLabel ?? '${bridge.runtimeType}',
         isDerived: false,
+        isSelective: false,
       ),
       _ => (
         backing: node,
@@ -227,6 +251,7 @@ final class SignalShapeGraph {
         rank: 0,
         label: '${node.runtimeType}',
         isDerived: false,
+        isSelective: false,
       ),
     };
   }
@@ -247,9 +272,10 @@ final class SignalShapeGraph {
     }
     for (final node in nodes) {
       final toId = ids[node]!;
-      for (final input in node.inputs) {
-        final fromId = ids[input]!;
-        lines.add('  $fromId --> $toId');
+      for (var i = 0; i < node.inputs.length; i++) {
+        final fromId = ids[node.inputs[i]]!;
+        final arrow = (node._isSelective && i > 0) ? '-.->' : '-->';
+        lines.add('  $fromId $arrow $toId');
       }
     }
     return lines.join('\n');
@@ -289,12 +315,19 @@ final class SignalShapeGraph {
 }
 
 final class _ShapeFrame {
-  _ShapeFrame(this.backing, this.label, this.rank, this.inputs);
+  _ShapeFrame(
+    this.backing,
+    this.label,
+    this.rank,
+    this.inputs,
+    this.isSelective,
+  );
 
   final Object backing;
   final String label;
   final int rank;
   final List<Signal<Object?>> inputs;
+  final bool isSelective;
   final List<SignalShapeNode> children = <SignalShapeNode>[];
   int cursor = 0;
 }

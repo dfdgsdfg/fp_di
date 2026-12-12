@@ -94,11 +94,15 @@ final class FakeNode implements CoreNode<FakeScope, FakePublisher, FakeNode> {
   @override
   Set<DiKeyBase> declaredRequires = {};
   @override
+  Set<DiKeyBase> conditionalRequires = {};
+  @override
   Set<DiKeyBase> declaredPlainReads = {};
   @override
   Set<DiKeyBase> declaredPublishes = {};
   @override
   Set<DiCollectionKey<Object?>> collectionKeys = {};
+  @override
+  Set<DiCollectionKey<Object?>> conditionalCollectionKeys = {};
   @override
   Set<DiCollectionKey<Object?>> optionalCollectionKeys = {};
   @override
@@ -114,9 +118,11 @@ final class FakeNode implements CoreNode<FakeScope, FakePublisher, FakeNode> {
   @override
   Set<FakePublisher> publishers = {};
   @override
-  Map<DiKeyBase, FakePublisher> committed = {};
+  Map<DiKeyBase, FakePublisher?> committed = {};
   @override
   Map<DiCollectionKey<Object?>, List<DiKeyBase>> committedMembership = {};
+  @override
+  CoreDynamicWaitTarget<FakePublisher>? dynamicWaitTarget;
   @override
   bool removed = false;
   @override
@@ -270,6 +276,51 @@ void main() {
       publisher.available = false;
       expect(coreTargetChanged(reader), isTrue);
     });
+
+    test('coreTargetChanged ignores unchosen optional keys', () {
+      final root = FakeScope(_module([a, b]));
+      final activeProvider = root.addNode(0)..publish(a);
+      final lateProvider = root.addNode(1);
+      final reader = root.addNode(0)
+        ..declaredPlainReads = {a, b}
+        ..committed = {a: activeProvider.publishers.single};
+      // `b` is in `declaredPlainReads` (dead branch), not in `committed`.
+      expect(coreTargetChanged(reader), isFalse);
+      lateProvider.publish(b);
+      expect(coreTargetChanged(reader), isFalse);
+    });
+
+    test(
+      'coreDynamicWaitChanged wakes on missing key or null->active prefix',
+      () {
+        final root = FakeScope(_module([a, b]));
+        final p1 = root.addNode(0);
+        final p2 = root.addNode(1);
+        final reader = root.addNode(0)
+          ..dynamicWaitTarget = CoreDynamicWaitTarget<FakePublisher>(
+            missing: [b],
+            plainReads: {a: null},
+            collectionMemberships: const {},
+          );
+        expect(coreDynamicWaitChanged(reader), isFalse);
+        expect(coreUnmet(reader), [b]);
+
+        // Wakes when an unbound prefix maybe(a) resolves to a publisher.
+        p1.publish(a);
+        expect(coreDynamicWaitChanged(reader), isTrue);
+        expect(coreUnmet(reader), isEmpty);
+
+        // Reset with p1 bound, and wake when missing key b resolves.
+        reader.dynamicWaitTarget = CoreDynamicWaitTarget<FakePublisher>(
+          missing: [b],
+          plainReads: {a: p1.publishers.single},
+          collectionMemberships: const {},
+        );
+        expect(coreDynamicWaitChanged(reader), isFalse);
+        p2.publish(b);
+        expect(coreDynamicWaitChanged(reader), isTrue);
+      },
+    );
   });
 
   group('the cause of an unavailable key', () {

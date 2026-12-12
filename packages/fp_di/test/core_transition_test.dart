@@ -101,6 +101,7 @@ void main() {
         const CoreCommitted(),
         const CoreNotStarted(CoreNotStartedReason.unsatisfied),
         const CoreWithdrawn(),
+        const CoreBranchUnsatisfied(),
         CoreInterrupted(
           CoreInterrupt(ActivationCanceledException(), StackTrace.empty),
         ),
@@ -112,6 +113,7 @@ void main() {
             CoreCommitted() => 'committed',
             CoreNotStarted(:final reason) => 'not started ${reason.name}',
             CoreWithdrawn() => 'withdrawn',
+            CoreBranchUnsatisfied() => 'branch unsatisfied',
             CoreInterrupted() => 'interrupted',
             CoreFailed(failure: final held) =>
               identical(held, failure) ? 'failed' : 'other',
@@ -121,6 +123,7 @@ void main() {
         'committed',
         'not started unsatisfied',
         'withdrawn',
+        'branch unsatisfied',
         'interrupted',
         'failed',
       ]);

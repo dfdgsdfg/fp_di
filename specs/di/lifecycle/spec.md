@@ -94,7 +94,7 @@ flowchart LR
 |---|---|
 | Typed binding identity, collection keys, and entry keys | [DiKey, DiMapEntryKey, DiSetKey, DiMapKey](../../../packages/fp_di/lib/src/model/key.dart) |
 | Component, publication, and live nodes | [Component](../../../packages/fp_di/lib/src/model/component.dart) |
-| Key reads, their shape, and the program of steps | [Dependency](../../../packages/fp_di/lib/src/model/dependency.dart) and `DiChoice` (`packages/fp_di/lib/src/model/choice.dart`, planned in [G-RT-LC-016](gap.md#g-rt-lc-016)) |
+| Key reads, their shape, and the program of steps | [Dependency](../../../packages/fp_di/lib/src/model/dependency.dart) and [DiChoice](../../../packages/fp_di/lib/src/model/choice.dart) |
 | Scope API, interpreter, staging, graph | [Scope](../../../packages/fp_di/lib/src/runtime/scope.dart), [runtime](../../../packages/fp_di/lib/src/runtime/runtime.dart), [runtime mutation queue](../../../packages/fp_di/lib/src/runtime/runtime_mutation_queue.dart), [runtime change broadcaster](../../../packages/fp_di/lib/src/runtime/runtime_change_broadcaster.dart), [runtime state](../../../packages/fp_di/lib/src/runtime/runtime_state.dart), [runtime activation](../../../packages/fp_di/lib/src/runtime/runtime_activation.dart), [runtime journal](../../../packages/fp_di/lib/src/runtime/runtime_journal.dart), [state values](../../../packages/fp_di/lib/src/model/state.dart), [slow-mutation report](../../../packages/fp_di/lib/src/model/change.dart) |
 | Module value, edits, and shape | [Module](../../../packages/fp_di/lib/src/model/module.dart) |
 | Order exploration for tests (designed, not implemented; G-RT-LC-014) | `package:fp_di/testing.dart` |
@@ -2737,28 +2737,28 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `DiChoice`, `select`, `branch`, `choose`, `when`, `orElse`, `Dependency.lazy()`, `zipPar`, core-value-type check, and `DiShapeGraph` in [Selective composition](#selective-composition) and [Shape export](#shape-export)
-- **Files:** `packages/fp_di/test/selective_test.dart`, `packages/fp_di/test/shape_graph_test.dart`
+- **Files:** [`selective_test.dart`](../../../packages/fp_di/test/selective_test.dart), [`shape_graph_test.dart`](../../../packages/fp_di/test/shape_graph_test.dart)
 - **Fixtures:** Discriminant dependencies returning `DiLeft`/`DiRight`, `bool`, and nullable values; `DiLeft`/`DiRight` value-equality pairs; gated side-effecting branches with counted `create`, `dispose`, and asynchronous `fn(value)` canceled in flight; a failing chosen branch; an unchosen branch that throws if evaluated and references an unnamed `DiKey<int>`; `Dependency.lazy()` over partial `conditionalCollectionKeys` (one contributor active, one dormant); `zipPar` wrappers; a module with multi-mode key reads exported with `DiShapeGraph.of`.
 - **Pass:** `DiLeft` and `DiRight` implement structural `==` and `hashCode` (`DiLeft(x) != DiRight(x)`); only the discriminant and chosen branch execute `create` and register `dispose`; checkpoint halts canceled branch before invoking `fn`; asynchronous `fn(value)` canceled in flight registers its `dispose` lease immediately upon settlement before any later checkpoint throws, leaking zero leases; `select` skips `dispose` on `DiRight`; failed chosen branch rolls back in reverse order; unchosen `DiKey<int>` fails `Component` construction with `ArgumentError`; `Lazy.force()` rejects missing snapshotted branch keys and incomplete conditional collection snapshots with `UnavailableKeyException` on strict `requireSet`/`requireMap` while returning partial snapshots on `maybeSet`/`maybeMap` and tracking captured publishers; `DiShapeGraph` deduplicates per-`(from, to, key)` edges by precedence (`require > conditionalRequire > optional` and `collection > conditionalCollection > optionalCollection`), draws conditional edges as `-.->`, and emits `conditionalRequires` and `conditionalCollections` in JSON.
-- **Evidence:** missing — not implemented; see [G-RT-LC-016](gap.md#g-rt-lc-016).
+- **Evidence:** present (`zipPar` wrapper remains open under [G-RT-LC-008](gap.md#g-rt-lc-008)).
 
 ### <a id="v-t-rt-lc-045"></a>V-T-RT-LC-045 — `[test]` Under/Over conditional gating, dormancy, and withdrawal
 
 - **Layer:** Unit
 - **Target:** `Under`/`Over` activation gating, branch-unsatisfied dormancy, targeted wakeup, and withdrawal isolation in [Selective composition](#selective-composition)
-- **Files:** `packages/fp_di/test/selective_test.dart`
+- **Files:** [`selective_test.dart`](../../../packages/fp_di/test/selective_test.dart)
 - **Fixtures:** Modules whose alternate branch reads an undeclared key or an ancestor key published later; an unchosen branch reading an already-active or later-published `maybe(k)`; a discriminant reading an unbound `maybe(k) == null` that selects an unsatisfied branch before `k` arrives; preceding `zip` steps and nested selective steps before an unsatisfied inner branch; counted discriminant `create`/`dispose`; unrelated child scope mutations; post-commit withdrawal of an unchosen branch publisher; withdrawal of an unchosen `Over` key while the discriminant waits on a gate; a `zipPar` enclosing an unsatisfied selective branch.
 - **Pass:** `initialize` does not throw `UndeclaredKeyError` for keys only in `conditionalRequires`; `Module.requiring` and `withoutRequiring` filter by `Under` (`requires`); `coreTargetChanged` compares only the committed episode's evaluated reads so active or late-published optional keys in an unchosen branch neither trigger `DependencyCycleError.unsettled` nor reactivate the node; an unsatisfied branch rolls back the entire episode prefix (preceding `zip` steps, outer branches, and inner discriminants) cleanly without emitting an activation failure and sets `ComponentNode.missing` to the unresolved branch keys; unrelated mutations do not re-run the activation prefix; resolving a missing key, resolving a previously unbound `maybe(k) == null` read in `dynamicWaitTarget`, or changing a discriminant publisher commits the node; withdrawing an unchosen branch key after commit does not deactivate the node; withdrawing an `Over` key in flight cancels the activation defensively; unsatisfied branch inside `zipPar` cancels siblings and parks dormant cleanly.
-- **Evidence:** missing — not implemented; see [G-RT-LC-016](gap.md#g-rt-lc-016).
+- **Evidence:** present (`zipPar` interaction remains open under [G-RT-LC-008](gap.md#g-rt-lc-008)).
 
 ### <a id="v-t-rt-lc-046"></a>V-T-RT-LC-046 — `[test]` Laws of Selective Applicative composition
 
 - **Layer:** Unit, property-based
 - **Target:** Selective laws and `Under`/`Over` soundness in [Shape Algebra](#shape-algebra)
-- **Files:** `packages/fp_di/test/laws_test.dart`
+- **Files:** [`laws_test.dart`](../../../packages/fp_di/test/laws_test.dart)
 - **Fixtures:** `temporal_prop` generators of selective `Dependency` trees (`DiChoice`, `bool`, nullable) over named keys, set/map collection keys, nested `select`, `branch`, and `zip` compositions, evaluated for both static shapes and non-canceled `Scope` activations recording runtime key reads.
 - **Pass:** Identity, right short-circuit, left application, branch functoriality, associativity, and ergonomic reductions hold across generated cases; `requires ∩ conditionalRequires = ∅` and `collectionKeys ∩ conditionalCollectionKeys = ∅`; every runtime read trace satisfies `Under ⊆ ActualReads ⊆ Over`.
-- **Evidence:** missing — not implemented; see [G-RT-LC-016](gap.md#g-rt-lc-016).
+- **Evidence:** present
 
 ### <a id="v-l-rt-lc-001"></a>V-L-RT-LC-001 — `[lint]` Static analysis
 

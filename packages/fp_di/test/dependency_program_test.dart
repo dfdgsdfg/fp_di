@@ -95,6 +95,23 @@ final class _TraceContext implements DiContext {
   }
 
   @override
+  void checkBranchKeys(
+    Set<DiKeyBase> requires,
+    Set<DiCollectionKey<Object?>> collectionKeys,
+  ) {}
+
+  @override
+  ({bool present, Object? value}) snapshotOptional(DiKeyBase key) =>
+      values.containsKey(key)
+      ? (present: true, value: values[key])
+      : (present: false, value: null);
+
+  @override
+  ({Object value, bool complete}) snapshotConditionalCollection(
+    DiCollectionKey<Object?> key,
+  ) => (value: <Object?>{}, complete: true);
+
+  @override
   FutureOr<A> acquire<A>(
     FutureOr<A> Function() create, {
     FutureOr<void> Function(A value)? dispose,

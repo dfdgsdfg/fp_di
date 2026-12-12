@@ -209,3 +209,69 @@ final class CombiningValueListenable8<
          source8: source8.asSignal(),
        );
 }
+
+/// Selective choice combinator extending [SelectSignal] and implementing
+/// [SignalValueListenable].
+final class SelectValueListenable<TLeft, TOut> extends SelectSignal<TLeft, TOut>
+    implements SignalValueListenable<TOut> {
+  /// Creates a selective choice [ValueListenable] from [selector] and
+  /// [onLeft].
+  SelectValueListenable({
+    required ValueListenable<SignalChoice<TLeft, TOut>> selector,
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    super.equals,
+    super.debugLabel,
+  }) : super(selector: selector.asSignal(), onLeft: onLeft.asSignal());
+}
+
+/// Two-way selective branch extending [BranchSignal] and implementing
+/// [SignalValueListenable].
+final class BranchValueListenable<TLeft, TRight, TOut>
+    extends BranchSignal<TLeft, TRight, TOut>
+    implements SignalValueListenable<TOut> {
+  /// Creates a two-way selective branch [ValueListenable].
+  BranchValueListenable({
+    required ValueListenable<SignalChoice<TLeft, TRight>> selector,
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    required ValueListenable<TOut Function(TRight value)> onRight,
+    super.equals,
+    super.debugLabel,
+  }) : super(
+         selector: selector.asSignal(),
+         onLeft: onLeft.asSignal(),
+         onRight: onRight.asSignal(),
+       );
+}
+
+/// Boolean conditional listenable extending [IfSignal] and implementing
+/// [SignalValueListenable].
+final class IfValueListenable<TOut> extends IfSignal<TOut>
+    implements SignalValueListenable<TOut> {
+  /// Creates a boolean conditional [ValueListenable] choosing between
+  /// [onTrue] and [onFalse].
+  IfValueListenable({
+    required ValueListenable<bool> condition,
+    required ValueListenable<TOut> onTrue,
+    required ValueListenable<TOut> onFalse,
+    super.equals,
+    super.debugLabel,
+  }) : super(
+         condition: condition.asSignal(),
+         onTrue: onTrue.asSignal(),
+         onFalse: onFalse.asSignal(),
+       );
+}
+
+/// Nullable fallback listenable extending [OrElseSignal] and implementing
+/// [SignalValueListenable].
+final class OrElseValueListenable<T extends Object> extends OrElseSignal<T>
+    implements SignalValueListenable<T> {
+  /// Creates a nullable fallback [ValueListenable] yielding [source] when
+  /// non-null or [fallback] otherwise.
+  OrElseValueListenable({
+    required ValueListenable<T?> source,
+    required ValueListenable<T> fallback,
+    super.equals,
+    super.debugLabel,
+  }) : super(source: source.asSignal(), fallback: fallback.asSignal());
+}

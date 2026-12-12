@@ -93,6 +93,8 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   bool get _isAttached => _runtime?.isAttached ?? false;
 
+  bool get _isSelective => false;
+
   String get _defaultLabel;
 
   String get _effectiveLabel => _debugLabel ?? _defaultLabel;
@@ -171,39 +173,52 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   /// any attach or refresh throws, every edge that this call attached is
   /// removed in reverse order before the error propagates.
   void _attachCascade() {
-    final nodes = <_DerivedSignal<Object?>>[this];
-    final cursors = <int>[0];
     final edgeChildren = <_DerivedSignal<Object?>>[];
     final edgeParents = <Signal<Object?>>[];
     try {
-      while (nodes.isNotEmpty) {
-        final top = nodes.length - 1;
-        final node = nodes[top];
-        final cursor = cursors[top];
-        if (cursor < node._uniqueParents.length) {
-          cursors[top] = cursor + 1;
-          final parent = node._uniqueParents[cursor];
-          if (parent is _DerivedSignal<Object?>) {
-            final parentRt = parent._ensureRuntime();
-            final newlyAttached = !parentRt.isAttached;
-            parentRt.derivedChildren.add(node);
-            parentRt.syncAttachmentState();
-            edgeChildren.add(node);
-            edgeParents.add(parent);
-            if (newlyAttached) {
-              nodes.add(parent);
-              cursors.add(0);
-            }
-          } else {
-            _attachSourceParent(node, parent);
-            edgeChildren.add(node);
-            edgeParents.add(parent);
-          }
-          continue;
+      _runAttachLoop(
+        <_DerivedSignal<Object?>>[this],
+        <int>[0],
+        edgeChildren,
+        edgeParents,
+      );
+    } catch (_) {
+      for (var i = edgeChildren.length - 1; i >= 0; i--) {
+        try {
+          edgeChildren[i]._detachEdge(edgeParents[i]);
+        } catch (_) {
+          // Keep unwinding: the original error propagates below.
         }
-        nodes.removeLast();
-        cursors.removeLast();
-        node._ensureFreshOnAttach();
+      }
+      rethrow;
+    }
+  }
+
+  void _attachSingleParent(Signal<Object?> parent) {
+    final edgeChildren = <_DerivedSignal<Object?>>[];
+    final edgeParents = <Signal<Object?>>[];
+    try {
+      if (parent is _DerivedSignal<Object?>) {
+        final parentRt = parent._ensureRuntime();
+        final newlyAttached = !parentRt.isAttached;
+        parentRt.derivedChildren.add(this);
+        parentRt.syncAttachmentState();
+        edgeChildren.add(this);
+        edgeParents.add(parent);
+        if (newlyAttached) {
+          _runAttachLoop(
+            <_DerivedSignal<Object?>>[parent],
+            <int>[0],
+            edgeChildren,
+            edgeParents,
+          );
+        } else if (_Scheduler.canPullMidFlush) {
+          parent._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+        }
+      } else {
+        _attachSourceParent(this, parent);
+        edgeChildren.add(this);
+        edgeParents.add(parent);
       }
     } catch (_) {
       for (var i = edgeChildren.length - 1; i >= 0; i--) {
@@ -217,32 +232,188 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     }
   }
 
+  static void _runAttachLoop(
+    List<_DerivedSignal<Object?>> nodes,
+    List<int> cursors,
+    List<_DerivedSignal<Object?>> edgeChildren,
+    List<Signal<Object?>> edgeParents,
+  ) {
+    while (nodes.isNotEmpty) {
+      final top = nodes.length - 1;
+      final node = nodes[top];
+      final cursor = cursors[top];
+      if (node is _SelectiveSignal<Object?>) {
+        if (cursor == 0) {
+          cursors[top] = 1;
+          final sel = node._inputs[0];
+          if (sel is! ConstantSignal<Object?>) {
+            if (sel is _DerivedSignal<Object?>) {
+              final selRt = sel._ensureRuntime();
+              final newlyAttached = !selRt.isAttached;
+              selRt.derivedChildren.add(node);
+              selRt.syncAttachmentState();
+              edgeChildren.add(node);
+              edgeParents.add(sel);
+              if (newlyAttached) {
+                nodes.add(sel);
+                cursors.add(0);
+              } else if (_Scheduler.canPullMidFlush) {
+                sel._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+              }
+            } else {
+              _attachSourceParent(node, sel);
+              edgeChildren.add(node);
+              edgeParents.add(sel);
+            }
+          }
+          continue;
+        }
+        if (cursor == 1) {
+          cursors[top] = 2;
+          final sel = node._inputs[0];
+          if (sel is _DerivedSignal<Object?> &&
+              sel._isAttached &&
+              _Scheduler.canPullMidFlush) {
+            sel._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+          }
+          final selVal = sel.value;
+          final slot = node._selectSlot(selVal);
+          final branch = node._branchForSlot(slot);
+          if (node._shouldAttachBranch(branch)) {
+            final b = branch!;
+            final nodeRt = node._ensureRuntime();
+            if (b is _DerivedSignal<Object?>) {
+              final bRt = b._ensureRuntime();
+              final newlyAttached = !bRt.isAttached;
+              bRt.derivedChildren.add(node);
+              bRt.syncAttachmentState();
+              nodeRt.attachedBranch = b;
+              edgeChildren.add(node);
+              edgeParents.add(b);
+              if (newlyAttached) {
+                nodes.add(b);
+                cursors.add(0);
+              } else if (_Scheduler.canPullMidFlush) {
+                b._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+              }
+            } else {
+              _attachSourceParent(node, b);
+              nodeRt.attachedBranch = b;
+              edgeChildren.add(node);
+              edgeParents.add(b);
+            }
+          }
+          continue;
+        }
+        nodes.removeLast();
+        cursors.removeLast();
+        node._ensureFreshOnAttach();
+        continue;
+      }
+      if (cursor < node._uniqueParents.length) {
+        cursors[top] = cursor + 1;
+        final parent = node._uniqueParents[cursor];
+        if (parent is _DerivedSignal<Object?>) {
+          final parentRt = parent._ensureRuntime();
+          final newlyAttached = !parentRt.isAttached;
+          parentRt.derivedChildren.add(node);
+          parentRt.syncAttachmentState();
+          edgeChildren.add(node);
+          edgeParents.add(parent);
+          if (newlyAttached) {
+            nodes.add(parent);
+            cursors.add(0);
+          } else if (_Scheduler.canPullMidFlush) {
+            parent._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+          }
+        } else {
+          _attachSourceParent(node, parent);
+          edgeChildren.add(node);
+          edgeParents.add(parent);
+        }
+        continue;
+      }
+      nodes.removeLast();
+      cursors.removeLast();
+      node._ensureFreshOnAttach();
+    }
+  }
+
   /// Detaches this node and every derived ancestor that loses its last
   /// listener with it, without recursion.
   void _detachCascade() {
     final pending = <_DerivedSignal<Object?>>[this];
+    _runDetachLoop(pending);
+  }
+
+  void _detachSingleParent(Signal<Object?> parent) {
+    final pending = <_DerivedSignal<Object?>>[];
+    if (parent is _DerivedSignal<Object?>) {
+      final parentRt = parent._runtime;
+      if (parentRt != null && parentRt.derivedChildren.remove(this)) {
+        parentRt.syncAttachmentState();
+        if (!parentRt.isAttached) {
+          pending.add(parent);
+        }
+      }
+    } else {
+      _detachSourceParent(this, parent);
+    }
+    if (pending.isNotEmpty) {
+      _runDetachLoop(pending);
+    }
+  }
+
+  static void _runDetachLoop(List<_DerivedSignal<Object?>> pending) {
     while (pending.isNotEmpty) {
       final node = pending.removeLast();
-      node._runtime?.pendingNotify = false;
-      for (final parent in node._uniqueParents) {
-        if (parent is _DerivedSignal<Object?>) {
-          final parentRt = parent._runtime;
-          if (parentRt != null && parentRt.derivedChildren.remove(node)) {
-            parentRt.syncAttachmentState();
-            if (!parentRt.isAttached) {
-              pending.add(parent);
-            }
-          }
-        } else {
-          _detachSourceParent(node, parent);
+      final rt = node._runtime;
+      rt?.pendingNotify = false;
+      if (node is _SelectiveSignal<Object?>) {
+        final attachedBranch = rt?.attachedBranch;
+        if (attachedBranch != null) {
+          rt!.attachedBranch = null;
+          _detachStep(node, attachedBranch, pending);
+        }
+        final sel = node._inputs[0];
+        if (sel is! ConstantSignal<Object?>) {
+          _detachStep(node, sel, pending);
+        }
+      } else {
+        for (final parent in node._uniqueParents) {
+          _detachStep(node, parent, pending);
         }
       }
       node._releaseRuntimeIfIdle();
     }
   }
 
+  static void _detachStep(
+    _DerivedSignal<Object?> child,
+    Signal<Object?> parent,
+    List<_DerivedSignal<Object?>> pending,
+  ) {
+    if (parent is _DerivedSignal<Object?>) {
+      final parentRt = parent._runtime;
+      if (parentRt != null && parentRt.derivedChildren.remove(child)) {
+        parentRt.syncAttachmentState();
+        if (!parentRt.isAttached) {
+          pending.add(parent);
+        }
+      }
+    } else {
+      _detachSourceParent(child, parent);
+    }
+  }
+
   /// Removes one edge that [_attachCascade] attached, without cascading.
   void _detachEdge(Signal<Object?> parent) {
+    final selfRt = _runtime;
+    if (selfRt != null &&
+        this is _SelectiveSignal<Object?> &&
+        identical(selfRt.attachedBranch, parent)) {
+      selfRt.attachedBranch = null;
+    }
     if (parent is _DerivedSignal<Object?>) {
       final parentRt = parent._runtime;
       if (parentRt != null && parentRt.derivedChildren.remove(this)) {
@@ -370,6 +541,40 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       final top = nodes.length - 1;
       final node = nodes[top];
       final cursor = cursors[top];
+      if (node is _SelectiveSignal<Object?>) {
+        if (cursor == 0) {
+          cursors[top] = 1;
+          final sel = node._inputs[0];
+          if (sel is _DerivedSignal<Object?> && sel._needsPull(visitEpoch)) {
+            sel._runtime!.lastPullVisitEpoch = visitEpoch;
+            nodes.add(sel);
+            cursors.add(0);
+          }
+          continue;
+        }
+        if (cursor == 1) {
+          cursors[top] = 2;
+          final selVal = node._inputs[0].value;
+          final slot = node._selectSlot(selVal);
+          if (slot > 0) {
+            final branch = node._inputs[slot];
+            if (branch is _DerivedSignal<Object?> &&
+                branch._needsPull(visitEpoch)) {
+              branch._runtime!.lastPullVisitEpoch = visitEpoch;
+              nodes.add(branch);
+              cursors.add(0);
+            }
+          }
+          continue;
+        }
+        nodes.removeLast();
+        cursors.removeLast();
+        if (node._recomputeIfStale()) {
+          node._ensureRuntime().pendingNotify = true;
+          _Scheduler.ensureEnqueuedDuringFlush(node);
+        }
+        continue;
+      }
       if (cursor < node._inputs.length) {
         cursors[top] = cursor + 1;
         final input = node._inputs[cursor];
@@ -437,6 +642,11 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       return;
     }
   }
+
+  void _ensureFreshOnAttach() => _ensureFreshOnAttachBase();
+
+  void _refreshDetachedLocal(int visitEpoch) =>
+      _refreshDetachedLocalBase(visitEpoch);
 
   void _notifyListeners() {
     final rt = _runtime;

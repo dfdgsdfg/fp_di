@@ -28,6 +28,8 @@ final class _DerivedRuntime<TOut> {
   int lastDetachedVisitEpoch = 0;
   int detachedEnterEpoch = 0;
   int validatedGlobalVersion = _kUnvalidatedGlobalVersion;
+  int cachedBranchSlot = -1;
+  Signal<Object?>? attachedBranch;
 
   void syncAttachmentState() {
     isAttached = listeners.isNotEmpty || derivedChildren.isNotEmpty;

@@ -571,4 +571,159 @@ void main() {
       ]);
     });
   });
+
+  group('selective shape export (V-T-RT-LC-044)', () {
+    test('emits conditionalRequires, conditionalCollections, and deduplicates '
+        'edges by precedence in JSON and Mermaid', () {
+      final boot = Module(
+        components: [
+          Component<int>.value(
+            value: 1,
+            key: _k('ancReq'),
+            debugLabel: 'ancReq',
+          ),
+          Component<int>.value(
+            value: 2,
+            key: _k('ancCond'),
+            debugLabel: 'ancCond',
+          ),
+          Component<int>.into(
+            key: _plugins,
+            debugLabel: 'ancPlugin',
+            dependency: Dependency<int>(create: () => 1),
+          ),
+        ],
+        debugLabel: 'boot',
+      );
+      final app = Module(
+        components: [
+          Component<bool>.value(
+            value: true,
+            key: const DiKey<bool>(name: 'flag'),
+            debugLabel: 'flag',
+          ),
+          Component<int>.value(
+            value: 10,
+            key: _k('bothReqOpt'),
+            debugLabel: 'bothReqOpt',
+          ),
+          Component<int>.value(
+            value: 20,
+            key: _k('condAndOpt'),
+            debugLabel: 'condAndOpt',
+          ),
+          Component<int>.value(
+            value: 30,
+            key: _k('condOnly'),
+            debugLabel: 'condOnly',
+          ),
+          Component<int>.into(
+            key: _plugins,
+            debugLabel: 'pLocal',
+            dependency: Dependency<int>(create: () => 1),
+          ),
+          Component<int>(
+            key: _routes.entryKey('home'),
+            debugLabel: 'routeHome',
+            dependency: Dependency<int>(create: () => 1),
+          ),
+          Component<int>(
+            key: _k('consumer'),
+            debugLabel: 'consumer',
+            dependency:
+                (
+                      Dependency.require<bool>(
+                        key: const DiKey<bool>(name: 'flag'),
+                      ),
+                      Dependency.require<int>(key: _k('bothReqOpt')),
+                      Dependency.maybe<int>(key: _k('condAndOpt')),
+                      Dependency.maybe<int>(key: _k('bothReqOpt')),
+                      Dependency.require<int>(key: _k('ancReq')),
+                      Dependency.maybeSet<int>(key: _plugins),
+                    ).zip
+                    .mapN((flag, _, _, _, _, _) => flag)
+                    .choose<int>(
+                      onTrue: (
+                        Dependency.require<int>(key: _k('condOnly')),
+                        Dependency.require<int>(key: _k('condAndOpt')),
+                        Dependency.require<int>(key: _k('ancCond')),
+                        Dependency.requireSet<int>(key: _plugins),
+                      ).zip.mapN((a, b, c, d) => a + b + c + d.length),
+                      onFalse: Dependency.maybeMap<int>(
+                        key: _routes,
+                      ).map((m) => m.length),
+                    ),
+          ),
+        ],
+        debugLabel: 'app',
+      );
+
+      final graph = DiShapeGraph.of(app, ancestorModules: [boot]);
+      final json = graph.toJsonObject();
+      expect(json['format'], 'fp_di.shape');
+      expect(json['version'], 2);
+
+      final nodes = (json['nodes']! as List).cast<Map<String, Object?>>();
+      // Non-selective nodes omit empty conditionalRequires/conditionalCollections
+      // so existing shape fixtures stay unchanged.
+      expect(nodes[0].containsKey('conditionalRequires'), isFalse);
+      expect(nodes[0].containsKey('conditionalCollections'), isFalse);
+
+      final consumerNode = nodes[6];
+      expect(
+        consumerNode['conditionalRequires'],
+        unorderedEquals([
+          'DiKey<int>(condOnly)',
+          'DiKey<int>(condAndOpt)',
+          'DiKey<int>(ancCond)',
+        ]),
+      );
+      expect(consumerNode['conditionalCollections'], [
+        'DiSetKey<int>(plugins)',
+      ]);
+
+      // Precedence: require > conditionalRequire > optional;
+      // collection > conditionalCollection > optionalCollection.
+      final edgeKinds = {
+        for (final edge in graph.edges)
+          (edge.from, edge.to, '${edge.key}'): edge.kind,
+      };
+      expect(
+        edgeKinds.values,
+        hasLength(graph.edges.length),
+      ); // 1 edge per (from, to, key)
+      expect(edgeKinds[(6, 0, 'DiKey<bool>(flag)')], DiShapeEdgeKind.require);
+      expect(
+        edgeKinds[(6, 1, 'DiKey<int>(bothReqOpt)')],
+        DiShapeEdgeKind.require,
+      );
+      expect(
+        edgeKinds[(6, 2, 'DiKey<int>(condAndOpt)')],
+        DiShapeEdgeKind.conditionalRequire,
+      );
+      expect(
+        edgeKinds[(6, 3, 'DiKey<int>(condOnly)')],
+        DiShapeEdgeKind.conditionalRequire,
+      );
+      expect(
+        edgeKinds[(6, 4, 'DiSetKey<int>(plugins)')],
+        DiShapeEdgeKind.conditionalCollection,
+      );
+      expect(
+        edgeKinds[(6, 5, 'DiMapKey<int>(routes)')],
+        DiShapeEdgeKind.optionalCollection,
+      );
+
+      final mermaid = graph.toMermaid();
+      expect(mermaid, contains('m6 --> m0'));
+      expect(mermaid, contains('m6 --> m1'));
+      expect(mermaid, contains('m6 -.-> m2'));
+      expect(mermaid, contains('m6 -.-> m3'));
+      expect(mermaid, contains('m6 -.->|"DiSetKey#lt;int#gt;(plugins)"| m4'));
+      expect(mermaid, contains('m6 -.->|"DiMapKey#lt;int#gt;(routes)"| m5'));
+      expect(mermaid, contains('m6 --> s0m0'));
+      expect(mermaid, contains('m6 -.-> s0m1'));
+      expect(mermaid, contains('m6 -.->|"DiSetKey#lt;int#gt;(plugins)"| s0m2'));
+    });
+  });
 }

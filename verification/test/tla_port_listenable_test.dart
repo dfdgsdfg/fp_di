@@ -1438,4 +1438,424 @@ void main() {
       'transitions=${report.totalTransitionsExplored})',
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('ListenableSelective — active-branch & glitch-free switch', () async {
+    final scenarios = <ModelScenario<_SelState>>[
+      ModelScenario.pass(
+        name: 'ListenableSelectiveConforming',
+        buildModel: () => _buildSelectiveModel(name: 'SelectiveConforming'),
+      ),
+      ModelScenario.witness(
+        name: 'ListenableSelectiveWitnessSwitch',
+        buildModel: () => _buildSelectiveModel(
+          name: 'SelectiveWitnessSwitch',
+          witnesses: [
+            ModelWitness<_SelState>(
+              name: 'WitnessAttachedSwitch',
+              predicate: (s) => s.sawSwitchPreservingShared,
+            ),
+          ],
+        ),
+        witnessName: 'WitnessAttachedSwitch',
+      ),
+      ModelScenario.negative(
+        name: 'ListenableSelectiveNegSubscribeBoth',
+        buildModel: () => _buildSelectiveModel(
+          name: 'SelectiveNegSubscribeBoth',
+          fault: 'SubscribeBothBranches',
+          onlyInvariants: const {'NoInactiveBranchSubscription'},
+        ),
+        expectation: ModelExpectation.violatesInvariant(
+          'NoInactiveBranchSubscription',
+        ),
+      ),
+      ModelScenario.negative(
+        name: 'ListenableSelectiveNegDetachBeforeAttach',
+        buildModel: () => _buildSelectiveModel(
+          name: 'SelectiveNegDetachBeforeAttach',
+          fault: 'DetachBeforeAttach',
+          onlyInvariants: const {'SharedAncestorContinuity'},
+        ),
+        expectation: ModelExpectation.violatesInvariant(
+          'SharedAncestorContinuity',
+        ),
+      ),
+    ];
+
+    const checker = ModelChecker(maxStates: 200000, maxDepth: 40);
+    final report = await checker.verifySuiteParallel(
+      'ListenableSelective',
+      scenarios,
+      workers: 2,
+    );
+    report.assertAllMatched();
+  });
+}
+
+final class _SelState {
+  const _SelState({
+    required this.cond,
+    required this.sharedVal,
+    required this.trueVal,
+    required this.falseVal,
+    required this.attached,
+    required this.condSub,
+    required this.trueSub,
+    required this.falseSub,
+    required this.sharedSubs,
+    required this.cached,
+    required this.batching,
+    required this.stagedCond,
+    required this.stagedShared,
+    required this.stagedTrue,
+    required this.stagedFalse,
+    required this.notifyCount,
+    required this.glitch,
+    required this.transientSharedZero,
+    required this.sawSwitchPreservingShared,
+  });
+
+  final bool cond;
+  final int sharedVal;
+  final int trueVal;
+  final int falseVal;
+  final bool attached;
+  final bool condSub;
+  final bool trueSub;
+  final bool falseSub;
+  final int sharedSubs;
+  final int cached;
+  final bool batching;
+  final bool? stagedCond;
+  final int? stagedShared;
+  final int? stagedTrue;
+  final int? stagedFalse;
+  final int notifyCount;
+  final bool glitch;
+  final bool transientSharedZero;
+  final bool sawSwitchPreservingShared;
+
+  int expectedValue(bool c, int s, int t, int f) =>
+      c ? (s * 10 + t) : (s * 100 + f);
+
+  _SelState copyWith({
+    bool? cond,
+    int? sharedVal,
+    int? trueVal,
+    int? falseVal,
+    bool? attached,
+    bool? condSub,
+    bool? trueSub,
+    bool? falseSub,
+    int? sharedSubs,
+    int? cached,
+    bool? batching,
+    bool? stagedCond,
+    int? stagedShared,
+    int? stagedTrue,
+    int? stagedFalse,
+    bool clearStaged = false,
+    int? notifyCount,
+    bool? glitch,
+    bool? transientSharedZero,
+    bool? sawSwitchPreservingShared,
+  }) => _SelState(
+    cond: cond ?? this.cond,
+    sharedVal: sharedVal ?? this.sharedVal,
+    trueVal: trueVal ?? this.trueVal,
+    falseVal: falseVal ?? this.falseVal,
+    attached: attached ?? this.attached,
+    condSub: condSub ?? this.condSub,
+    trueSub: trueSub ?? this.trueSub,
+    falseSub: falseSub ?? this.falseSub,
+    sharedSubs: sharedSubs ?? this.sharedSubs,
+    cached: cached ?? this.cached,
+    batching: batching ?? this.batching,
+    stagedCond: clearStaged ? null : (stagedCond ?? this.stagedCond),
+    stagedShared: clearStaged ? null : (stagedShared ?? this.stagedShared),
+    stagedTrue: clearStaged ? null : (stagedTrue ?? this.stagedTrue),
+    stagedFalse: clearStaged ? null : (stagedFalse ?? this.stagedFalse),
+    notifyCount: notifyCount ?? this.notifyCount,
+    glitch: glitch ?? this.glitch,
+    transientSharedZero: transientSharedZero ?? this.transientSharedZero,
+    sawSwitchPreservingShared:
+        sawSwitchPreservingShared ?? this.sawSwitchPreservingShared,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is _SelState &&
+      cond == other.cond &&
+      sharedVal == other.sharedVal &&
+      trueVal == other.trueVal &&
+      falseVal == other.falseVal &&
+      attached == other.attached &&
+      condSub == other.condSub &&
+      trueSub == other.trueSub &&
+      falseSub == other.falseSub &&
+      sharedSubs == other.sharedSubs &&
+      cached == other.cached &&
+      batching == other.batching &&
+      stagedCond == other.stagedCond &&
+      stagedShared == other.stagedShared &&
+      stagedTrue == other.stagedTrue &&
+      stagedFalse == other.stagedFalse &&
+      notifyCount == other.notifyCount &&
+      glitch == other.glitch &&
+      transientSharedZero == other.transientSharedZero &&
+      sawSwitchPreservingShared == other.sawSwitchPreservingShared;
+
+  @override
+  int get hashCode => Object.hash(
+    cond,
+    sharedVal,
+    trueVal,
+    falseVal,
+    attached,
+    condSub,
+    trueSub,
+    falseSub,
+    sharedSubs,
+    cached,
+    batching,
+    stagedCond,
+    stagedShared,
+    stagedTrue,
+    stagedFalse,
+    notifyCount,
+    glitch,
+    transientSharedZero,
+    sawSwitchPreservingShared,
+  );
+}
+
+TemporalModel<_SelState> _buildSelectiveModel({
+  required String name,
+  String fault = 'none',
+  Set<String>? onlyInvariants,
+  List<ModelWitness<_SelState>> witnesses = const [],
+}) {
+  final allInvariants = <AlwaysProperty<_SelState>>[
+    TemporalProperty.always(
+      'NoInactiveBranchSubscription',
+      prop<_SelState>(
+        (s) =>
+            (!s.attached && !s.condSub && !s.trueSub && !s.falseSub) ||
+            (s.attached &&
+                s.condSub &&
+                s.trueSub == s.cond &&
+                s.falseSub == !s.cond),
+        label: 'NoInactiveBranchSubscription',
+      ),
+    ),
+    TemporalProperty.always(
+      'SharedAncestorContinuity',
+      prop<_SelState>(
+        (s) => !s.transientSharedZero && (!s.attached || s.sharedSubs == 1),
+        label: 'SharedAncestorContinuity',
+      ),
+    ),
+    TemporalProperty.always(
+      'NoGlitchBatchedSwitch',
+      prop<_SelState>(
+        (s) => !s.glitch && s.notifyCount <= 1,
+        label: 'NoGlitchBatchedSwitch',
+      ),
+    ),
+  ];
+
+  final selectedInvariants = onlyInvariants == null
+      ? allInvariants
+      : allInvariants.where((p) => onlyInvariants.contains(p.name)).toList();
+
+  _SelState commitTransition(
+    _SelState s, {
+    required bool nextCond,
+    required int nextShared,
+    required int nextTrue,
+    required int nextFalse,
+  }) {
+    if (!s.attached) {
+      return s.copyWith(
+        cond: nextCond,
+        sharedVal: nextShared,
+        trueVal: nextTrue,
+        falseVal: nextFalse,
+        batching: false,
+        clearStaged: true,
+        notifyCount: 0,
+      );
+    }
+    final nextExpected = s.expectedValue(
+      nextCond,
+      nextShared,
+      nextTrue,
+      nextFalse,
+    );
+    final condChanged = nextCond != s.cond;
+    final droppedToZero = condChanged && fault == 'DetachBeforeAttach';
+    final subBoth = fault == 'SubscribeBothBranches';
+    // Normal attach-new-before-detach-old keeps sharedSubs == 1 (1 -> 2 -> 1).
+    return s.copyWith(
+      cond: nextCond,
+      sharedVal: nextShared,
+      trueVal: nextTrue,
+      falseVal: nextFalse,
+      trueSub: subBoth ? true : nextCond,
+      falseSub: subBoth ? true : !nextCond,
+      sharedSubs: subBoth ? 2 : 1,
+      cached: nextExpected,
+      batching: false,
+      clearStaged: true,
+      notifyCount: nextExpected != s.cached ? 1 : 0,
+      transientSharedZero: s.transientSharedZero || droppedToZero,
+      sawSwitchPreservingShared:
+          s.sawSwitchPreservingShared || (condChanged && !droppedToZero),
+    );
+  }
+
+  return TemporalModel<_SelState>(
+    name: name,
+    initialStates: const [
+      _SelState(
+        cond: true,
+        sharedVal: 0,
+        trueVal: 0,
+        falseVal: 0,
+        attached: false,
+        condSub: false,
+        trueSub: false,
+        falseSub: false,
+        sharedSubs: 0,
+        cached: 0,
+        batching: false,
+        stagedCond: null,
+        stagedShared: null,
+        stagedTrue: null,
+        stagedFalse: null,
+        notifyCount: 0,
+        glitch: false,
+        transientSharedZero: false,
+        sawSwitchPreservingShared: false,
+      ),
+    ],
+    actions: [
+      ModelAction<_SelState>.deterministic(
+        name: 'Attach',
+        guard: (s) => !s.attached && !s.batching,
+        step: (s) {
+          final subBoth = fault == 'SubscribeBothBranches';
+          final val = s.expectedValue(
+            s.cond,
+            s.sharedVal,
+            s.trueVal,
+            s.falseVal,
+          );
+          return s.copyWith(
+            attached: true,
+            condSub: true,
+            trueSub: subBoth ? true : s.cond,
+            falseSub: subBoth ? true : !s.cond,
+            sharedSubs: subBoth ? 2 : 1,
+            cached: val,
+            notifyCount: 0,
+          );
+        },
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'Detach',
+        guard: (s) => s.attached && !s.batching,
+        step: (s) => s.copyWith(
+          attached: false,
+          condSub: false,
+          trueSub: false,
+          falseSub: false,
+          sharedSubs: 0,
+          notifyCount: 0,
+        ),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'FlipCond',
+        guard: (s) => !s.batching,
+        step: (s) => commitTransition(
+          s,
+          nextCond: !s.cond,
+          nextShared: s.sharedVal,
+          nextTrue: s.trueVal,
+          nextFalse: s.falseVal,
+        ),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'ToggleShared',
+        guard: (s) => !s.batching,
+        step: (s) => commitTransition(
+          s,
+          nextCond: s.cond,
+          nextShared: 1 - s.sharedVal,
+          nextTrue: s.trueVal,
+          nextFalse: s.falseVal,
+        ),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'ToggleTrue',
+        guard: (s) => !s.batching,
+        step: (s) => commitTransition(
+          s,
+          nextCond: s.cond,
+          nextShared: s.sharedVal,
+          nextTrue: 1 - s.trueVal,
+          nextFalse: s.falseVal,
+        ),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'ToggleFalse',
+        guard: (s) => !s.batching,
+        step: (s) => commitTransition(
+          s,
+          nextCond: s.cond,
+          nextShared: s.sharedVal,
+          nextTrue: s.trueVal,
+          nextFalse: 1 - s.falseVal,
+        ),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'EnterBatch',
+        guard: (s) => !s.batching,
+        step: (s) => s.copyWith(batching: true, notifyCount: 0),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'StageFlipCond',
+        guard: (s) => s.batching && s.stagedCond == null,
+        step: (s) => s.copyWith(stagedCond: !s.cond),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'StageToggleShared',
+        guard: (s) => s.batching && s.stagedShared == null,
+        step: (s) => s.copyWith(stagedShared: 1 - s.sharedVal),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'StageToggleInactiveBranch',
+        guard: (s) =>
+            s.batching &&
+            (s.cond ? s.stagedFalse == null : s.stagedTrue == null),
+        step: (s) => s.cond
+            ? s.copyWith(stagedFalse: 1 - s.falseVal)
+            : s.copyWith(stagedTrue: 1 - s.trueVal),
+      ),
+      ModelAction<_SelState>.deterministic(
+        name: 'ExitBatchFlush',
+        guard: (s) => s.batching,
+        step: (s) => commitTransition(
+          s,
+          nextCond: s.stagedCond ?? s.cond,
+          nextShared: s.stagedShared ?? s.sharedVal,
+          nextTrue: s.stagedTrue ?? s.trueVal,
+          nextFalse: s.stagedFalse ?? s.falseVal,
+        ),
+      ),
+    ],
+    invariants: selectedInvariants,
+    witnesses: witnesses,
+    checkDeadlock: false,
+  );
 }

@@ -99,3 +99,58 @@ abstract final class Signals {
   static Signal<T> constant<T>(T value, {String? debugLabel}) =>
       ConstantSignal<T>(value, debugLabel: debugLabel);
 }
+
+/// Disjoint sum value used by Selective Applicative signal combinators.
+sealed class SignalChoice<TLeft, TRight> {
+  /// Base const constructor for [SignalChoice] variants.
+  const SignalChoice();
+
+  /// Constructs a [SignalLeft] carrying an input [value] for a selective
+  /// handler.
+  const factory SignalChoice.left(TLeft value) = SignalLeft<TLeft, TRight>;
+
+  /// Constructs a [SignalRight] carrying a settled output [value] that
+  /// short-circuits downstream selective handlers.
+  const factory SignalChoice.right(TRight value) = SignalRight<TLeft, TRight>;
+}
+
+/// Left branch holding an input [value] for a selective handler.
+final class SignalLeft<TLeft, TRight> extends SignalChoice<TLeft, TRight> {
+  /// Creates a left [SignalChoice] holding [value].
+  const SignalLeft(this.value);
+
+  /// Payload passed to the `onLeft` handler when selected.
+  final TLeft value;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SignalLeft<Object?, Object?> && other.value == value);
+
+  @override
+  int get hashCode => Object.hash(SignalLeft, value);
+
+  @override
+  String toString() => 'SignalLeft($value)';
+}
+
+/// Right branch carrying an already settled output [value] that short-circuits
+/// downstream selective handlers.
+final class SignalRight<TLeft, TRight> extends SignalChoice<TLeft, TRight> {
+  /// Creates a right [SignalChoice] holding [value].
+  const SignalRight(this.value);
+
+  /// Settled output or right-branch payload value.
+  final TRight value;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SignalRight<Object?, Object?> && other.value == value);
+
+  @override
+  int get hashCode => Object.hash(SignalRight, value);
+
+  @override
+  String toString() => 'SignalRight($value)';
+}

@@ -349,3 +349,81 @@ extension SignalOfRecord8<A, B, C, D, E, F, G, H>
     );
   }
 }
+
+/// Selective Applicative branching operators over [Signal<SignalChoice>].
+extension SignalChoiceSelective<TLeft, TRight>
+    on Signal<SignalChoice<TLeft, TRight>> {
+  /// Constructs a [SelectSignal] applying [onLeft] only when [SignalLeft] is
+  /// active.
+  Signal<TRight> select(
+    Signal<TRight Function(TLeft value)> onLeft, {
+    SignalEquals<TRight>? equals,
+    String? debugLabel,
+  }) => SelectSignal<TLeft, TRight>(
+    selector: this,
+    onLeft: onLeft,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+
+  /// Constructs a [BranchSignal] selecting between [onLeft] and [onRight].
+  Signal<TOut> branch<TOut>({
+    required Signal<TOut Function(TLeft value)> onLeft,
+    required Signal<TOut Function(TRight value)> onRight,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  }) => BranchSignal<TLeft, TRight, TOut>(
+    selector: this,
+    onLeft: onLeft,
+    onRight: onRight,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}
+
+/// Selective Applicative conditional operators over `Signal<bool>`.
+extension SignalBoolSelective on Signal<bool> {
+  /// Constructs an [IfSignal] selecting between [onTrue] and [onFalse].
+  Signal<TOut> choose<TOut>({
+    required Signal<TOut> onTrue,
+    required Signal<TOut> onFalse,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  }) => IfSignal<TOut>(
+    condition: this,
+    onTrue: onTrue,
+    onFalse: onFalse,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+
+  /// Constructs an [IfSignal] evaluating [onTrue] only while `true`, yielding
+  /// `null` otherwise.
+  Signal<TOut?> when<TOut>(
+    Signal<TOut> onTrue, {
+    SignalEquals<TOut?>? equals,
+    String? debugLabel,
+  }) => IfSignal<TOut?>(
+    condition: this,
+    onTrue: onTrue,
+    onFalse: const ConstantSignal<Null>(null),
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}
+
+/// Selective Applicative fallback operator over nullable signals.
+extension SignalNullableSelective<T extends Object> on Signal<T?> {
+  /// Constructs an [OrElseSignal] yielding `this` when non-null, or
+  /// [fallback] otherwise.
+  Signal<T> orElse(
+    Signal<T> fallback, {
+    SignalEquals<T>? equals,
+    String? debugLabel,
+  }) => OrElseSignal<T>(
+    source: this,
+    fallback: fallback,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}

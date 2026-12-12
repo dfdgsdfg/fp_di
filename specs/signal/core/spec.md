@@ -8,7 +8,7 @@ depends_on: ["specs/signal/architecture/spec.md", "specs/verification/test/spec.
 
 # Algebraic Signal Composition — Design
 
-[Requirements](requirements.md) · [Known gaps](gap.md) · [Decision log](log.md)
+[Requirements](requirements.md) · [Decision log](log.md)
 
 Architecture: [Project architecture](../architecture/spec.md). Flutter binding sibling: [ValueListenable algebra](../listenable/spec.md).
 

@@ -17,12 +17,18 @@ sealed class ComponentBase {
   /// Keys that must resolve before this component may activate.
   Set<DiKeyBase> get requires;
 
+  /// Keys required only on selected conditional branches.
+  Set<DiKeyBase> get conditionalRequires;
+
   /// Keys this component reads optionally but still tracks for changes.
   Set<DiKeyBase> get optional;
 
   /// Collection keys whose every member must resolve before this component
   /// may activate.
   Set<DiCollectionKey<Object?>> get collectionKeys;
+
+  /// Collection keys read strictly only on selected conditional branches.
+  Set<DiCollectionKey<Object?>> get conditionalCollectionKeys;
 
   /// Collection keys this component reads optionally.
   Set<DiCollectionKey<Object?>> get optionalCollectionKeys;
@@ -197,11 +203,18 @@ final class Component<A> extends ComponentBase {
   Set<DiKeyBase> get requires => _dependency.requires;
 
   @override
+  Set<DiKeyBase> get conditionalRequires => _dependency.conditionalRequires;
+
+  @override
   Set<DiKeyBase> get optional => _dependency.optional;
 
   @override
   Set<DiCollectionKey<Object?>> get collectionKeys =>
       _dependency.collectionKeys;
+
+  @override
+  Set<DiCollectionKey<Object?>> get conditionalCollectionKeys =>
+      _dependency.conditionalCollectionKeys;
 
   @override
   Set<DiCollectionKey<Object?>> get optionalCollectionKeys =>
@@ -215,7 +228,10 @@ final class Component<A> extends ComponentBase {
 
   @override
   late final Set<DiKeyBase> reads =
-      collectionKeys.isEmpty && optionalCollectionKeys.isEmpty
+      conditionalRequires.isEmpty &&
+          collectionKeys.isEmpty &&
+          conditionalCollectionKeys.isEmpty &&
+          optionalCollectionKeys.isEmpty
       ? (optional.isEmpty
             ? requires
             : requires.isEmpty
@@ -226,8 +242,10 @@ final class Component<A> extends ComponentBase {
               }))
       : Set<DiKeyBase>.unmodifiable(<DiKeyBase>{
           ...requires,
+          ...conditionalRequires,
           ...optional,
           ...collectionKeys,
+          ...conditionalCollectionKeys,
           ...optionalCollectionKeys,
         });
 
@@ -267,6 +285,9 @@ void _checkNamed(DiKeyBase? key, String argument) {
 /// Rejects the reads of [dependency] that [_checkNamed] rejects.
 void _checkReads(Dependency<Object?> dependency) {
   for (final read in dependency.requires) {
+    _checkNamed(read, 'dependency');
+  }
+  for (final read in dependency.conditionalRequires) {
     _checkNamed(read, 'dependency');
   }
   for (final read in dependency.optional) {

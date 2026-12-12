@@ -11,12 +11,19 @@ enum DiShapeEdgeKind {
   /// `Dependency.require` of a key that the target publishes.
   require,
 
+  /// `Dependency.require` inside a conditional branch for a key that the
+  /// target publishes.
+  conditionalRequire,
+
   /// `Dependency.maybe` of a key that the target publishes.
   optional,
 
   /// A strict collection read of a set key that the target contributes to,
   /// or of a map key whose entry the target publishes.
   collection,
+
+  /// A strict collection read inside a conditional branch.
+  conditionalCollection,
 
   /// An optional collection read of such a key.
   optionalCollection,
@@ -124,14 +131,30 @@ final class DiShapeGraph {
       for (final key in member.requires) {
         connect(i, key, DiShapeEdgeKind.require);
       }
+      for (final key in member.conditionalRequires) {
+        if (!member.requires.contains(key)) {
+          connect(i, key, DiShapeEdgeKind.conditionalRequire);
+        }
+      }
       for (final key in member.optional) {
-        connect(i, key, DiShapeEdgeKind.optional);
+        if (!member.requires.contains(key) &&
+            !member.conditionalRequires.contains(key)) {
+          connect(i, key, DiShapeEdgeKind.optional);
+        }
       }
       for (final key in member.collectionKeys) {
         connect(i, key, DiShapeEdgeKind.collection);
       }
+      for (final key in member.conditionalCollectionKeys) {
+        if (!member.collectionKeys.contains(key)) {
+          connect(i, key, DiShapeEdgeKind.conditionalCollection);
+        }
+      }
       for (final key in member.optionalCollectionKeys) {
-        connect(i, key, DiShapeEdgeKind.optionalCollection);
+        if (!member.collectionKeys.contains(key) &&
+            !member.conditionalCollectionKeys.contains(key)) {
+          connect(i, key, DiShapeEdgeKind.optionalCollection);
+        }
       }
     }
 
@@ -255,8 +278,14 @@ final class DiShapeGraph {
             'publishes': members[i].key?.toString(),
             'contributesTo': members[i].contributesTo?.toString(),
             'requires': keys(members[i].requires),
+            if (members[i].conditionalRequires.isNotEmpty)
+              'conditionalRequires': keys(members[i].conditionalRequires),
             'optional': keys(members[i].optional),
             'collections': keys(members[i].collectionKeys),
+            if (members[i].conditionalCollectionKeys.isNotEmpty)
+              'conditionalCollections': keys(
+                members[i].conditionalCollectionKeys,
+              ),
             'optionalCollections': keys(members[i].optionalCollectionKeys),
             'depth': depths[i],
           },
@@ -302,8 +331,10 @@ final class DiShapeGraph {
   /// | Kind | Line |
   /// |---|---|
   /// | `require` | `-->` |
+  /// | `conditionalRequire` | `-.->` |
   /// | `optional` | `-.->` |
   /// | `collection` | `==>`, with the collection key |
+  /// | `conditionalCollection` | `-.->`, with the collection key |
   /// | `optionalCollection` | `-.->`, with the collection key |
   ///
   /// With [ancestorModules], each scope is one `subgraph` with the label of its
@@ -353,14 +384,30 @@ final class DiShapeGraph {
       for (final key in member.requires) {
         connect(key, DiShapeEdgeKind.require);
       }
+      for (final key in member.conditionalRequires) {
+        if (!member.requires.contains(key)) {
+          connect(key, DiShapeEdgeKind.conditionalRequire);
+        }
+      }
       for (final key in member.optional) {
-        connect(key, DiShapeEdgeKind.optional);
+        if (!member.requires.contains(key) &&
+            !member.conditionalRequires.contains(key)) {
+          connect(key, DiShapeEdgeKind.optional);
+        }
       }
       for (final key in member.collectionKeys) {
         connect(key, DiShapeEdgeKind.collection);
       }
+      for (final key in member.conditionalCollectionKeys) {
+        if (!member.collectionKeys.contains(key)) {
+          connect(key, DiShapeEdgeKind.conditionalCollection);
+        }
+      }
       for (final key in member.optionalCollectionKeys) {
-        connect(key, DiShapeEdgeKind.optionalCollection);
+        if (!member.collectionKeys.contains(key) &&
+            !member.conditionalCollectionKeys.contains(key)) {
+          connect(key, DiShapeEdgeKind.optionalCollection);
+        }
       }
     }
     final drawn = [for (final members in answering) members.toList()..sort()];
@@ -431,9 +478,11 @@ final class DiShapeGraph {
         String to,
       ) => switch (kind) {
         DiShapeEdgeKind.require => '  $from --> $to',
+        DiShapeEdgeKind.conditionalRequire ||
         DiShapeEdgeKind.optional => '  $from -.-> $to',
         DiShapeEdgeKind.collection =>
           '  $from ==>|"${_mermaidText('$key')}"| $to',
+        DiShapeEdgeKind.conditionalCollection ||
         DiShapeEdgeKind.optionalCollection =>
           '  $from -.->|"${_mermaidText('$key')}"| $to',
       };

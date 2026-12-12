@@ -8,7 +8,7 @@ id_prefix: "RT-SG"
 
 # Algebraic Signal Composition — Requirements
 
-[Design](spec.md) · [Known gaps](gap.md) · [Decision log](log.md)
+[Design](spec.md) · [Decision log](log.md)
 
 ## Problem Statement
 

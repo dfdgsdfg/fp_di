@@ -62,6 +62,14 @@ final class CoreInterrupted extends CoreActivationOutcome {
   final CoreInterrupt interrupt;
 }
 
+/// A chosen selective branch lacked keys at its branch check. The runtime
+/// rolled back the episode prefix cleanly and parked the node dormant without
+/// recording an activation failure.
+final class CoreBranchUnsatisfied extends CoreActivationOutcome {
+  /// Creates the outcome of a branch-unsatisfied dormant park.
+  const CoreBranchUnsatisfied();
+}
+
 /// The activation failed.
 final class CoreFailed extends CoreActivationOutcome {
   /// Creates the outcome of a failed activation.

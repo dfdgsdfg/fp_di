@@ -326,4 +326,144 @@ void main() {
       );
     });
   });
+
+  group('V-T-RT-VL-010 Selective Applicative laws', () {
+    test('selective identity holds across random choice histories', () {
+      forAll(
+        Gen.combine2(
+          Gen.boolean(),
+          Gen.list(Gen.combine2(Gen.boolean(), Gen.integer(min: -50, max: 50))),
+        ),
+        ((bool, List<(bool, int)>) input) {
+          final (initIsLeft, steps) = input;
+          final selector = BatchValueNotifier<SignalChoice<int, int>>(
+            initIsLeft
+                ? const SignalLeft<int, int>(0)
+                : const SignalRight<int, int>(0),
+          );
+          int idFn(int x) => x;
+          final selected = selector.select(
+            ValueListenables.constant<int Function(int)>(idFn),
+          );
+          final mapped = selector.map(
+            (SignalChoice<int, int> c) => switch (c) {
+              SignalLeft<int, int>(:final value) => value,
+              SignalRight<int, int>(:final value) => value,
+            },
+          );
+
+          void noop() {}
+          selected.addListener(noop);
+          mapped.addListener(noop);
+          expect(selected.value, mapped.value);
+
+          for (final (isLeft, v) in steps) {
+            selector.value = isLeft
+                ? SignalLeft<int, int>(v)
+                : SignalRight<int, int>(v);
+            expect(selected.value, mapped.value);
+          }
+
+          selected.removeListener(noop);
+          mapped.removeListener(noop);
+          expect(selector.hasListeners, isFalse);
+          selector.dispose();
+        },
+      );
+    });
+
+    test('constant SignalRight skips onLeft handler', () {
+      final leftHandlerSource = BatchValueNotifier<int>(10);
+      final rightSelector = ValueListenables.constant<SignalChoice<int, int>>(
+        const SignalRight<int, int>(7),
+      );
+      var handlerCalls = 0;
+      final onLeftFn = leftHandlerSource.map((int d) {
+        handlerCalls++;
+        return (int x) => x + d;
+      });
+      final rightShort = rightSelector.select(onLeftFn);
+
+      final notifications = <int>[];
+      void onNotify() => notifications.add(rightShort.value);
+      rightShort.addListener(onNotify);
+      expect(rightShort.value, 7);
+      expect(leftHandlerSource.hasListeners, isFalse);
+      expect(handlerCalls, 0);
+
+      leftHandlerSource.value = 99;
+      expect(rightShort.value, 7);
+      expect(notifications, isEmpty);
+      expect(handlerCalls, 0);
+
+      rightShort.removeListener(onNotify);
+      leftHandlerSource.dispose();
+    });
+
+    test('distributivity/naturality & extensional Applicative parity', () {
+      forAll(
+        Gen.combine2(
+          Gen.boolean(),
+          Gen.list(
+            Gen.combine3(
+              Gen.boolean(),
+              Gen.integer(min: -25, max: 25),
+              Gen.integer(min: -25, max: 25),
+            ),
+          ),
+        ),
+        ((bool, List<(bool, int, int)>) input) {
+          final (initCond, steps) = input;
+          final cond = BatchValueNotifier<bool>(initCond);
+          final left = BatchValueNotifier<int>(1);
+          final right = BatchValueNotifier<int>(2);
+          int g(int x) => x * 3 - 5;
+
+          final lhs = cond.choose(onTrue: left, onFalse: right).map(g);
+          final rhs = cond.choose(onTrue: left.map(g), onFalse: right.map(g));
+          final applicative = (
+            cond,
+            left,
+            right,
+          ).zip.mapN((bool c, int l, int r) => c ? l : r);
+          final chosen = cond.choose(onTrue: left, onFalse: right);
+          final orElseSig = cond.when(left).orElse(right);
+
+          void noop() {}
+          lhs.addListener(noop);
+          rhs.addListener(noop);
+          applicative.addListener(noop);
+          chosen.addListener(noop);
+          orElseSig.addListener(noop);
+
+          expect(lhs.value, rhs.value);
+          expect(chosen.value, applicative.value);
+          expect(orElseSig.value, chosen.value);
+
+          for (final (nc, nl, nr) in steps) {
+            ListenableBatch.run(() {
+              cond.value = nc;
+              left.value = nl;
+              right.value = nr;
+            });
+            expect(lhs.value, rhs.value);
+            expect(chosen.value, applicative.value);
+            expect(orElseSig.value, chosen.value);
+          }
+
+          lhs.removeListener(noop);
+          rhs.removeListener(noop);
+          applicative.removeListener(noop);
+          chosen.removeListener(noop);
+          orElseSig.removeListener(noop);
+          expect(cond.hasListeners, isFalse);
+          expect(left.hasListeners, isFalse);
+          expect(right.hasListeners, isFalse);
+          cond.dispose();
+          left.dispose();
+          right.dispose();
+        },
+      );
+    });
+  });
 }

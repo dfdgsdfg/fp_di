@@ -3,6 +3,17 @@ import 'dart:async';
 import '../../model/cancellation.dart';
 import '../../model/key.dart';
 
+/// Internal non-error signal thrown when a selected conditional branch needs
+/// unresolved [missing] keys, triggering clean episode-prefix rollback and
+/// dormant parking instead of an activation failure.
+final class BranchUnsatisfiedSignal implements Exception {
+  /// Creates a signal naming the unresolved [missing] branch keys.
+  const BranchUnsatisfiedSignal(this.missing);
+
+  /// Unresolved keys of the chosen branch in declaration order.
+  final List<DiKeyBase> missing;
+}
+
 /// The operations a component uses while it activates. Only the runtime
 /// implements and calls it.
 abstract interface class DiContext {
@@ -41,6 +52,22 @@ abstract interface class DiContext {
 
   /// Throws `ActivationCanceledException` when the activation is canceled.
   void checkpoint();
+
+  /// Checks whether all [requires] and [collectionKeys] of a selected branch
+  /// resolve now; throws [BranchUnsatisfiedSignal] otherwise.
+  void checkBranchKeys(
+    Set<DiKeyBase> requires,
+    Set<DiCollectionKey<Object?>> collectionKeys,
+  );
+
+  /// Snapshots a conditional plain read [key] with optional semantics.
+  ({bool present, Object? value}) snapshotOptional(DiKeyBase key);
+
+  /// Snapshots a conditional collection read [key] with optional elements and
+  /// whether every visible contributor resolved.
+  ({Object value, bool complete}) snapshotConditionalCollection(
+    DiCollectionKey<Object?> key,
+  );
 
   /// Runs [create] and records [dispose] in the journal so teardown and
   /// rollback undo it.

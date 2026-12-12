@@ -1205,6 +1205,501 @@ void main() {
       examples: 50,
     );
   });
+
+  group('selective laws (V-T-RT-LC-046)', () {
+    _law<(bool, int, int, int)>(
+      '20 selective identity',
+      Gen.combine4(
+        Gen.boolean(),
+        Gen.integer(min: -100, max: 100),
+        Gen.integer(min: -100, max: 100),
+        Gen.integer(min: 1, max: 20),
+      ),
+      (c) async {
+        final (isLeft, x, y, k) = c;
+        int f(int a) => a * 3 + k;
+        final disc = Dependency<DiChoice<int, int>>(
+          create: () => isLeft ? DiLeft<int, int>(x) : DiRight<int, int>(y),
+        );
+        final lhs = disc.select(
+          Dependency<FutureOr<int> Function(int)>(create: () => f),
+        );
+        final rhs = disc.map<int>(
+          (e) => switch (e) {
+            DiLeft(:final value) => f(value),
+            DiRight(:final value) => value,
+          },
+        );
+        expect(lhs.requires, rhs.requires);
+        expect(lhs.conditionalRequires, rhs.conditionalRequires);
+
+        final s1 = Scope(
+          module: Module(
+            components: [Component<int>(dependency: lhs, key: _outKey)],
+          ),
+        );
+        final s2 = Scope(
+          module: Module(
+            components: [Component<int>(dependency: rhs, key: _outKey)],
+          ),
+        );
+        await s1.initialize();
+        await s2.initialize();
+        expect(s1.get<int>(key: _outKey), s2.get<int>(key: _outKey));
+        await s1.dispose();
+        await s2.dispose();
+      },
+      examples: 50,
+    );
+
+    _law<int>(
+      '21 selective right short-circuit skips onLeft create and dispose',
+      Gen.integer(min: -100, max: 100),
+      (b) async {
+        var creates = 0;
+        var disposes = 0;
+        final dep =
+            Dependency<DiChoice<int, int>>(
+              create: () => DiRight<int, int>(b),
+            ).select(
+              Dependency<FutureOr<int> Function(int)>(
+                create: () {
+                  creates++;
+                  return (int x) => x + 1;
+                },
+                dispose: (_) => disposes++,
+              ),
+              dispose: (_) => disposes++,
+            );
+        final scope = Scope(
+          module: Module(
+            components: [Component<int>(dependency: dep, key: _outKey)],
+          ),
+        );
+        await scope.initialize();
+        expect(scope.get<int>(key: _outKey), b);
+        await scope.dispose();
+        expect(creates, 0);
+        expect(disposes, 0);
+      },
+      examples: 50,
+    );
+
+    _law<(int, int)>(
+      '22 selective left application evaluates fnDep and applies it',
+      Gen.combine2(
+        Gen.integer(min: -50, max: 50),
+        Gen.integer(min: -50, max: 50),
+      ),
+      (c) async {
+        final (a, offset) = c;
+        var runs = 0;
+        final dep =
+            Dependency<DiChoice<int, int>>(
+              create: () => DiLeft<int, int>(a),
+            ).select(
+              Dependency<FutureOr<int> Function(int)>(
+                create: () {
+                  runs++;
+                  return (int v) => v + offset;
+                },
+              ),
+            );
+        final scope = Scope(
+          module: Module(
+            components: [Component<int>(dependency: dep, key: _outKey)],
+          ),
+        );
+        await scope.initialize();
+        expect(scope.get<int>(key: _outKey), a + offset);
+        expect(runs, 1);
+        await scope.dispose();
+      },
+      examples: 50,
+    );
+
+    _law<(bool, int, int, int)>(
+      '23 selective branch functoriality',
+      Gen.combine4(
+        Gen.boolean(),
+        Gen.integer(min: -50, max: 50),
+        Gen.integer(min: 1, max: 10),
+        Gen.integer(min: 1, max: 10),
+      ),
+      (c) async {
+        final (isLeft, v, dl, dr) = c;
+        int mapL(int a) => a + dl;
+        int mapR(int b) => b - dr;
+        final disc = Dependency<DiChoice<int, int>>(
+          create: () => isLeft ? DiLeft<int, int>(v) : DiRight<int, int>(v),
+        );
+        final leftFn = Dependency<FutureOr<int> Function(int)>(
+          create: () =>
+              (int a) => a * 2,
+        );
+        final rightFn = Dependency<FutureOr<int> Function(int)>(
+          create: () =>
+              (int b) => b * 5,
+        );
+        final lhs = disc
+            .map<DiChoice<int, int>>(
+              (e) => switch (e) {
+                DiLeft(:final value) => DiLeft<int, int>(mapL(value)),
+                DiRight(:final value) => DiRight<int, int>(mapR(value)),
+              },
+            )
+            .branch<int>(onLeft: leftFn, onRight: rightFn);
+        final rhs = disc.branch<int>(
+          onLeft: leftFn.map<FutureOr<int> Function(int)>(
+            (g) =>
+                (int a) => g(mapL(a)),
+          ),
+          onRight: rightFn.map<FutureOr<int> Function(int)>(
+            (g) =>
+                (int b) => g(mapR(b)),
+          ),
+        );
+
+        final s1 = Scope(
+          module: Module(
+            components: [Component<int>(dependency: lhs, key: _outKey)],
+          ),
+        );
+        final s2 = Scope(
+          module: Module(
+            components: [Component<int>(dependency: rhs, key: _outKey)],
+          ),
+        );
+        await s1.initialize();
+        await s2.initialize();
+        expect(s1.get<int>(key: _outKey), s2.get<int>(key: _outKey));
+        await s1.dispose();
+        await s2.dispose();
+      },
+      examples: 50,
+    );
+
+    _law<(bool, bool, int, int, int)>(
+      '24 selective associativity',
+      Gen.combine5(
+        Gen.boolean(),
+        Gen.boolean(),
+        Gen.integer(min: -50, max: 50),
+        Gen.integer(min: -50, max: 50),
+        Gen.integer(min: -50, max: 50),
+      ),
+      (c) async {
+        final (xLeft, yLeft, a, b, cv) = c;
+        final lhsLog = <String>[];
+        final rhsLog = <String>[];
+
+        Dependency<int> buildSide(bool isLhs) {
+          final log = isLhs ? lhsLog : rhsLog;
+          final x = Dependency<DiChoice<int, int>>(
+            create: () {
+              log.add('x');
+              return xLeft ? DiLeft<int, int>(a) : DiRight<int, int>(b);
+            },
+          );
+          final y = Dependency<DiChoice<int, FutureOr<int> Function(int)>>(
+            create: () {
+              log.add('y');
+              return yLeft
+                  ? DiLeft<int, FutureOr<int> Function(int)>(cv)
+                  : DiRight<int, FutureOr<int> Function(int)>((v) => v + 100);
+            },
+          );
+          final z =
+              Dependency<FutureOr<FutureOr<int> Function(int)> Function(int)>(
+                create: () {
+                  log.add('z');
+                  return (int cc) =>
+                      (int aa) => cc * 10 + aa;
+                },
+              );
+          if (isLhs) return x.select(y.select(z));
+
+          final xAssoc = x.map<DiChoice<int, DiChoice<(int, int), int>>>(
+            (e) => switch (e) {
+              DiRight(:final value) => DiRight<int, DiChoice<(int, int), int>>(
+                DiRight<(int, int), int>(value),
+              ),
+              DiLeft(:final value) => DiLeft<int, DiChoice<(int, int), int>>(
+                value,
+              ),
+            },
+          );
+          final yAssoc = y
+              .map<FutureOr<DiChoice<(int, int), int>> Function(int)>(
+                (e) =>
+                    (int aa) => switch (e) {
+                      DiRight(:final value) => _mapRightPair(value(aa)),
+                      DiLeft(:final value) => DiLeft<(int, int), int>((
+                        value,
+                        aa,
+                      )),
+                    },
+              );
+          final zAssoc = z.map<FutureOr<int> Function((int, int))>(
+            (fn) =>
+                ((int, int) ca) async => await (await fn(ca.$1))(ca.$2),
+          );
+          return xAssoc.select(yAssoc).select(zAssoc);
+        }
+
+        final s1 = Scope(
+          module: Module(
+            components: [
+              Component<int>(dependency: buildSide(true), key: _outKey),
+            ],
+          ),
+        );
+        final s2 = Scope(
+          module: Module(
+            components: [
+              Component<int>(dependency: buildSide(false), key: _outKey),
+            ],
+          ),
+        );
+        await s1.initialize();
+        await s2.initialize();
+        expect(s1.get<int>(key: _outKey), s2.get<int>(key: _outKey));
+        expect(lhsLog, rhsLog);
+        await s1.dispose();
+        await s2.dispose();
+      },
+      examples: 50,
+    );
+
+    _law<(bool, int?, int, int)>(
+      '25 ergonomic reductions match select/branch',
+      Gen.combine4(
+        Gen.boolean(),
+        Gen.integer(min: -20, max: 20).nullable(),
+        Gen.integer(min: -20, max: 20),
+        Gen.integer(min: -20, max: 20),
+      ),
+      (c) async {
+        final (flag, optInt, v1, v2) = c;
+        final boolDep = Dependency<bool>(create: () => flag);
+        final onTrue = Dependency<int>(create: () => v1);
+        final onFalse = Dependency<int>(create: () => v2);
+        final nullableDep = Dependency<int?>(create: () => optInt);
+
+        final chooseDep = boolDep.choose<int>(onTrue: onTrue, onFalse: onFalse);
+        final branchDep = boolDep
+            .map<DiChoice<void, void>>(
+              (f) => f
+                  ? const DiLeft<void, void>(null)
+                  : const DiRight<void, void>(null),
+            )
+            .branch<int>(
+              onLeft: onTrue.map(
+                (r) =>
+                    (_) => r,
+              ),
+              onRight: onFalse.map(
+                (r) =>
+                    (_) => r,
+              ),
+            );
+        final whenDep = boolDep.when<int>(onTrue);
+        final orElseDep = nullableDep.orElse(onFalse);
+
+        final scope = Scope(
+          module: Module(
+            components: [
+              Component<int>(dependency: chooseDep, key: _keys[0]),
+              Component<int>(dependency: branchDep, key: _keys[1]),
+              Component<int?>(
+                dependency: whenDep,
+                key: DiKey<int?>(name: 'w'),
+              ),
+              Component<int>(dependency: orElseDep, key: _keys[2]),
+            ],
+          ),
+        );
+        await scope.initialize();
+        expect(scope.get<int>(key: _keys[0]), scope.get<int>(key: _keys[1]));
+        expect(
+          scope.get<int?>(key: const DiKey<int?>(name: 'w')),
+          flag ? v1 : null,
+        );
+        expect(scope.get<int>(key: _keys[2]), optInt ?? v2);
+        await scope.dispose();
+      },
+      examples: 50,
+    );
+
+    _law<_SelTree>(
+      '26 Under/Over shape soundness holds on generated selective trees',
+      _selTreeGen(0),
+      (tree) async {
+        final recorded = <DiKeyBase>{};
+        Dependency<int> build(_SelTree node) => switch (node) {
+          _SelReq(:final keyIndex) =>
+            Dependency.require<int>(key: _keys[keyIndex]).map((v) {
+              recorded.add(_keys[keyIndex]);
+              return v;
+            }),
+          _SelMaybe(:final keyIndex) =>
+            Dependency.maybe<int>(key: _keys[keyIndex]).map((v) {
+              recorded.add(_keys[keyIndex]);
+              return v ?? 0;
+            }),
+          _SelSet(:final setIndex, :final strict) =>
+            (strict
+                    ? Dependency.requireSet<int>(key: _sets[setIndex])
+                    : Dependency.maybeSet<int>(key: _sets[setIndex]))
+                .map((s) {
+                  recorded.add(_sets[setIndex]);
+                  return s.length;
+                }),
+          _SelBranch(
+            :final pickLeft,
+            :final discKeyIndex,
+            :final left,
+            :final right,
+          ) =>
+            Dependency.require<int>(key: _keys[discKeyIndex])
+                .map((v) {
+                  recorded.add(_keys[discKeyIndex]);
+                  return pickLeft ? DiLeft<int, int>(v) : DiRight<int, int>(v);
+                })
+                .branch<int>(
+                  onLeft: build(left).map(
+                    (res) =>
+                        (int x) => x + res,
+                  ),
+                  onRight: build(right).map(
+                    (res) =>
+                        (int x) => x + res,
+                  ),
+                ),
+          _SelZip(:final left, :final right) => (
+            build(left),
+            build(right),
+          ).zip.mapN((a, b) => a + b),
+        };
+
+        final dep = build(tree);
+        final comp = Component<int>(dependency: dep, key: _outKey);
+
+        expect(
+          comp.requires.intersection(comp.conditionalRequires),
+          isEmpty,
+          reason: 'requires and conditionalRequires must be disjoint',
+        );
+        expect(
+          comp.collectionKeys.intersection(comp.conditionalCollectionKeys),
+          isEmpty,
+          reason:
+              'collectionKeys and conditionalCollectionKeys must be disjoint',
+        );
+
+        final scope = Scope(
+          module: Module(
+            components: [
+              for (var i = 0; i < _keyCount; i++)
+                Component<int>.value(value: i + 1, key: _keys[i]),
+              Component<int>.into(
+                key: _sets[0],
+                dependency: Dependency<int>(create: () => 1),
+              ),
+              Component<int>.into(
+                key: _sets[1],
+                dependency: Dependency<int>(create: () => 2),
+              ),
+              comp,
+            ],
+          ),
+        );
+        await scope.initialize();
+        expect(scope.node<int>(key: _outKey).isActive, isTrue);
+
+        // Every Under key was read; every read key is in Over (`comp.reads`).
+        expect(
+          recorded.containsAll(comp.requires),
+          isTrue,
+          reason: 'Under plain keys must be read',
+        );
+        expect(
+          recorded.containsAll(comp.collectionKeys),
+          isTrue,
+          reason: 'Under collection keys must be read',
+        );
+        expect(
+          comp.reads.containsAll(recorded),
+          isTrue,
+          reason: 'ActualReads must stay within Over',
+        );
+        await scope.dispose();
+      },
+      examples: 100,
+    );
+  });
+}
+
+FutureOr<DiChoice<(int, int), int>> _mapRightPair(FutureOr<int> value) async =>
+    DiRight<(int, int), int>(await value);
+
+sealed class _SelTree {
+  const _SelTree();
+}
+
+final class _SelReq extends _SelTree {
+  const _SelReq(this.keyIndex);
+  final int keyIndex;
+}
+
+final class _SelMaybe extends _SelTree {
+  const _SelMaybe(this.keyIndex);
+  final int keyIndex;
+}
+
+final class _SelSet extends _SelTree {
+  const _SelSet(this.setIndex, this.strict);
+  final int setIndex;
+  final bool strict;
+}
+
+final class _SelBranch extends _SelTree {
+  const _SelBranch(this.pickLeft, this.discKeyIndex, this.left, this.right);
+  final bool pickLeft;
+  final int discKeyIndex;
+  final _SelTree left;
+  final _SelTree right;
+}
+
+final class _SelZip extends _SelTree {
+  const _SelZip(this.left, this.right);
+  final _SelTree left;
+  final _SelTree right;
+}
+
+Gen<_SelTree> _selTreeGen(int depth) {
+  final leaf = Gen.oneOf<_SelTree>([
+    Gen.integer(min: 0, max: _keyCount - 1).map(_SelReq.new),
+    Gen.integer(min: 0, max: _keyCount - 1).map(_SelMaybe.new),
+    Gen.combine2(
+      Gen.integer(min: 0, max: 1),
+      Gen.boolean(),
+    ).map((p) => _SelSet(p.$1, p.$2)),
+  ]);
+  if (depth >= 2) return leaf;
+  return Gen.oneOf<_SelTree>([
+    leaf,
+    Gen.combine4(
+      Gen.boolean(),
+      Gen.integer(min: 0, max: _keyCount - 1),
+      _selTreeGen(depth + 1),
+      _selTreeGen(depth + 1),
+    ).map((p) => _SelBranch(p.$1, p.$2, p.$3, p.$4)),
+    Gen.combine2(
+      _selTreeGen(depth + 1),
+      _selTreeGen(depth + 1),
+    ).map((p) => _SelZip(p.$1, p.$2)),
+  ]);
 }
 
 /// Runs the inner chain to the end, then disposes the scope.

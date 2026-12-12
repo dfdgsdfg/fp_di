@@ -69,6 +69,9 @@ Iterable<DiKeyBase> corePlainReads<
   for (final key in node.collectionKeys) {
     yield* coreContributionKeysOf(node, key);
   }
+  for (final key in node.conditionalCollectionKeys) {
+    yield* coreContributionKeysOf(node, key);
+  }
   for (final key in node.optionalCollectionKeys) {
     yield* coreContributionKeysOf(node, key);
   }
@@ -107,37 +110,74 @@ Map<DiCollectionKey<Object?>, DiKeyBase> coreUnresolvedContributions<
   return result;
 }
 
+/// Whether any key or prefix read in [node]'s dynamic wait target changed so
+/// the node should re-evaluate its episode prefix.
+bool coreDynamicWaitChanged<
+  S extends CoreScope<S, P, N>,
+  P extends CorePublisher<N>,
+  N extends CoreNode<S, P, N>
+>(CoreNode<S, P, N> node) {
+  final target = node.dynamicWaitTarget;
+  if (target == null) return true;
+  for (final key in target.missing) {
+    if (key is DiCollectionKey<Object?>) {
+      final contributions = coreContributionKeysOf(node, key);
+      if (contributions.every((c) => node.resolve(c) != null)) return true;
+    } else if (node.resolve(key) != null) {
+      return true;
+    }
+  }
+  for (final MapEntry(:key, value: previous) in target.plainReads.entries) {
+    if (!identical(node.resolve(key), previous)) return true;
+  }
+  for (final MapEntry(key: collection, value: previous)
+      in target.collectionMemberships.entries) {
+    final keys = coreContributionKeysOf(node, collection);
+    if (!coreSameKeys(previous, keys)) return true;
+    for (final key in keys) {
+      if (!identical(node.resolve(key), target.plainReads[key])) return true;
+    }
+  }
+  return false;
+}
+
 /// The keys that gate [node] and do not resolve now, in a stable order: its
 /// required keys, then each strict collection key with a contribution key
-/// that does not resolve.
+/// that does not resolve, or the unresolved keys of a parked selective branch.
 List<DiKeyBase> coreUnmet<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
->(CoreNode<S, P, N> node) => [
-  for (final key in node.declaredRequires)
-    if (node.resolve(key) == null) key,
-  ...coreUnresolvedContributions(node).keys,
-];
+>(CoreNode<S, P, N> node) {
+  final unmet = <DiKeyBase>[
+    for (final key in node.declaredRequires)
+      if (node.resolve(key) == null) key,
+    ...coreUnresolvedContributions(node).keys,
+  ];
+  if (unmet.isNotEmpty) return unmet;
+  final dynamicTarget = node.dynamicWaitTarget;
+  if (dynamicTarget != null && !coreDynamicWaitChanged(node)) {
+    return dynamicTarget.missing;
+  }
+  return const <DiKeyBase>[];
+}
 
-/// Whether the target of [node] changed: a key that [node] is bound to
-/// resolves to another publisher than at its committed activation, or a
-/// collection has another membership.
+/// Whether the target of [node] changed: an actually read key in the node's
+/// committed view resolves to another publisher than at its committed
+/// activation, or an actually read collection has another membership.
 bool coreTargetChanged<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
 >(CoreNode<S, P, N> node) {
-  for (final key in node.declaredPlainReads) {
+  for (final MapEntry(:key, value: previous) in node.committed.entries) {
     final next = node.resolve(key);
-    if (!identical(next, node.committed[key])) return true;
+    if (!identical(next, previous)) return true;
   }
-  for (final collection in node.collectionKeys.followedBy(
-    node.optionalCollectionKeys,
-  )) {
+  for (final MapEntry(key: collection, value: previous)
+      in node.committedMembership.entries) {
     final keys = coreContributionKeysOf(node, collection);
-    final previous = node.committedMembership[collection];
-    if (previous == null || !coreSameKeys(previous, keys)) return true;
+    if (!coreSameKeys(previous, keys)) return true;
     for (final key in keys) {
       final next = node.resolve(key);
       if (!identical(next, node.committed[key])) return true;
@@ -224,6 +264,12 @@ NodeState coreNodeState<
               if (node.witnesses.containsKey(key)) key,
           ]
         : coreUnmet(node);
+    if (tracked && missing.isEmpty) {
+      final dynamicTarget = node.dynamicWaitTarget;
+      if (dynamicTarget != null && !coreDynamicWaitChanged(node)) {
+        missing = dynamicTarget.missing;
+      }
+    }
     phase = coreIdlePhase(node, waits: missing.isNotEmpty);
   }
   return createNodeState(

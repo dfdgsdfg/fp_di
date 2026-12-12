@@ -7,7 +7,7 @@ nodes:
   component_description:
     kind: concept
     term: Component
-    identifiers: [component, components, effect]
+    identifiers: [component, components, conditional, effect]
     definition: >-
       An immutable `Component<A>` description: a `Dependency` source plus the key it
       publishes. It does no work until a scope creates a node from it.

@@ -601,3 +601,169 @@ extension SignalValueListenableOfRecord8<A, B, C, D, E, F, G, H>
     debugLabel: debugLabel,
   );
 }
+
+/// Selective Applicative branching operators over
+/// `ValueListenable<SignalChoice<TLeft, TRight>>`.
+extension ValueListenableChoiceSelective<TLeft, TRight>
+    on ValueListenable<SignalChoice<TLeft, TRight>> {
+  /// Constructs a [SelectValueListenable] applying [onLeft] only when
+  /// [SignalLeft] is active.
+  SignalValueListenable<TRight> select(
+    ValueListenable<TRight Function(TLeft value)> onLeft, {
+    ValueEquals<TRight>? equals,
+    String? debugLabel,
+  }) => SelectValueListenable<TLeft, TRight>(
+    selector: this,
+    onLeft: onLeft,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+
+  /// Constructs a [BranchValueListenable] selecting between [onLeft] and
+  /// [onRight].
+  SignalValueListenable<TOut> branch<TOut>({
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    required ValueListenable<TOut Function(TRight value)> onRight,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  }) => BranchValueListenable<TLeft, TRight, TOut>(
+    selector: this,
+    onLeft: onLeft,
+    onRight: onRight,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}
+
+/// Disambiguating selective choice extensions when both `fp_signal` and
+/// `fp_listenable` are imported.
+extension SignalValueListenableChoiceSelective<TLeft, TRight>
+    on SignalValueListenable<SignalChoice<TLeft, TRight>> {
+  /// Constructs a [SelectValueListenable] applying [onLeft] only when
+  /// [SignalLeft] is active.
+  SignalValueListenable<TRight> select(
+    ValueListenable<TRight Function(TLeft value)> onLeft, {
+    ValueEquals<TRight>? equals,
+    String? debugLabel,
+  }) => SelectValueListenable<TLeft, TRight>(
+    selector: this,
+    onLeft: onLeft,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+
+  /// Constructs a [BranchValueListenable] selecting between [onLeft] and
+  /// [onRight].
+  SignalValueListenable<TOut> branch<TOut>({
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    required ValueListenable<TOut Function(TRight value)> onRight,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  }) => BranchValueListenable<TLeft, TRight, TOut>(
+    selector: this,
+    onLeft: onLeft,
+    onRight: onRight,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}
+
+/// Selective Applicative conditional operators over `ValueListenable<bool>`.
+extension ValueListenableBoolSelective on ValueListenable<bool> {
+  /// Constructs an [IfValueListenable] selecting between [onTrue] and
+  /// [onFalse].
+  SignalValueListenable<TOut> choose<TOut>({
+    required ValueListenable<TOut> onTrue,
+    required ValueListenable<TOut> onFalse,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  }) => IfValueListenable<TOut>(
+    condition: this,
+    onTrue: onTrue,
+    onFalse: onFalse,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+
+  /// Constructs an [IfValueListenable] evaluating [onTrue] only while `true`,
+  /// yielding `null` otherwise.
+  SignalValueListenable<TOut?> when<TOut>(
+    ValueListenable<TOut> onTrue, {
+    ValueEquals<TOut?>? equals,
+    String? debugLabel,
+  }) => IfValueListenable<TOut?>(
+    condition: this,
+    onTrue: onTrue,
+    onFalse: const ConstantValueListenable<Null>(null),
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}
+
+/// Disambiguating boolean selective extension when both `fp_signal` and
+/// `fp_listenable` are imported.
+extension SignalValueListenableBoolSelective on SignalValueListenable<bool> {
+  /// Constructs an [IfValueListenable] selecting between [onTrue] and
+  /// [onFalse].
+  SignalValueListenable<TOut> choose<TOut>({
+    required ValueListenable<TOut> onTrue,
+    required ValueListenable<TOut> onFalse,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  }) => IfValueListenable<TOut>(
+    condition: this,
+    onTrue: onTrue,
+    onFalse: onFalse,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+
+  /// Constructs an [IfValueListenable] evaluating [onTrue] only while `true`,
+  /// yielding `null` otherwise.
+  SignalValueListenable<TOut?> when<TOut>(
+    ValueListenable<TOut> onTrue, {
+    ValueEquals<TOut?>? equals,
+    String? debugLabel,
+  }) => IfValueListenable<TOut?>(
+    condition: this,
+    onTrue: onTrue,
+    onFalse: const ConstantValueListenable<Null>(null),
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}
+
+/// Selective Applicative fallback operator over nullable `ValueListenable`s.
+extension ValueListenableNullableSelective<T extends Object>
+    on ValueListenable<T?> {
+  /// Constructs an [OrElseValueListenable] yielding `this` when non-null, or
+  /// [fallback] otherwise.
+  SignalValueListenable<T> orElse(
+    ValueListenable<T> fallback, {
+    ValueEquals<T>? equals,
+    String? debugLabel,
+  }) => OrElseValueListenable<T>(
+    source: this,
+    fallback: fallback,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}
+
+/// Disambiguating nullable selective extension when both `fp_signal` and
+/// `fp_listenable` are imported.
+extension SignalValueListenableNullableSelective<T extends Object>
+    on SignalValueListenable<T?> {
+  /// Constructs an [OrElseValueListenable] yielding `this` when non-null, or
+  /// [fallback] otherwise.
+  SignalValueListenable<T> orElse(
+    ValueListenable<T> fallback, {
+    ValueEquals<T>? equals,
+    String? debugLabel,
+  }) => OrElseValueListenable<T>(
+    source: this,
+    fallback: fallback,
+    equals: equals,
+    debugLabel: debugLabel,
+  );
+}

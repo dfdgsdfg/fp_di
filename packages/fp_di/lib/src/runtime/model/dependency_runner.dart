@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../model/choice.dart';
 import '../../model/component.dart';
 import '../../model/dependency.dart';
 import '../../model/exception.dart';
@@ -91,6 +92,68 @@ FutureOr<A> _run<A>(DependencyStep<A> step, DiContext context) {
             as FutureOr<A>;
       }
       return n.build(values) as FutureOr<A>;
+    case final SelectStep<Object?, Object?> n:
+      final choice = n.runSource(
+        <T>(DependencyStep<T> s) => _run<T>(s, context),
+      );
+      if (choice is Future<DiChoice<Object?, Object?>>) {
+        return _finishSelectAsync<A>(n, choice, context);
+      }
+      context.checkpoint();
+      switch (choice) {
+        case DiRight(:final value):
+          return value as FutureOr<A>;
+        case DiLeft(:final value):
+          context.checkBranchKeys(n.onLeft.requires, n.onLeft.collectionKeys);
+          final fn = n.runOnLeft(
+            <T>(DependencyStep<T> s) => _run<T>(s, context),
+          );
+          if (fn is Future<Object?>) {
+            return _finishSelectApplyAsync<A>(n, value, fn, context);
+          }
+          context.checkpoint();
+          return (n.hasDispose
+                  ? n.acquireWith(context.acquire, fn, value)
+                  : n.apply(fn, value))
+              as FutureOr<A>;
+      }
+    case final BranchStep<Object?, Object?, Object?> n:
+      final choice = n.runSource(
+        <T>(DependencyStep<T> s) => _run<T>(s, context),
+      );
+      if (choice is Future<DiChoice<Object?, Object?>>) {
+        return _finishBranchAsync<A>(n, choice, context);
+      }
+      context.checkpoint();
+      final bool isLeft;
+      final Object? branchValue;
+      switch (choice) {
+        case DiLeft(:final value):
+          isLeft = true;
+          branchValue = value;
+        case DiRight(:final value):
+          isLeft = false;
+          branchValue = value;
+      }
+      final branch = isLeft ? n.onLeft : n.onRight;
+      context.checkBranchKeys(branch.requires, branch.collectionKeys);
+      final fn = isLeft
+          ? n.runOnLeft(<T>(DependencyStep<T> s) => _run<T>(s, context))
+          : n.runOnRight(<T>(DependencyStep<T> s) => _run<T>(s, context));
+      if (fn is Future<Object?>) {
+        return _finishBranchApplyAsync<A>(n, isLeft, branchValue, fn, context);
+      }
+      context.checkpoint();
+      if (isLeft) {
+        return (n.hasDispose
+                ? n.acquireLeftWith(context.acquire, fn, branchValue)
+                : n.applyLeft(fn, branchValue))
+            as FutureOr<A>;
+      }
+      return (n.hasDispose
+              ? n.acquireRightWith(context.acquire, fn, branchValue)
+              : n.applyRight(fn, branchValue))
+          as FutureOr<A>;
     case ReadStep<A>():
       return context.require<A>(key: step.key);
     case CreateStep<A>():
@@ -202,6 +265,101 @@ Future<A> _finishZipAllAsync<A>(
   return await step.build(values) as A;
 }
 
+Future<A> _finishSelectAsync<A>(
+  SelectStep<Object?, Object?> step,
+  Future<DiChoice<Object?, Object?>> pending,
+  DiContext context,
+) async {
+  final choice = await pending;
+  context.checkpoint();
+  switch (choice) {
+    case DiRight(:final value):
+      return value as A;
+    case DiLeft(:final value):
+      context.checkBranchKeys(step.onLeft.requires, step.onLeft.collectionKeys);
+      final fnOrFuture = step.runOnLeft(
+        <T>(DependencyStep<T> s) => _run<T>(s, context),
+      );
+      final fn = fnOrFuture is Future<Object?> ? await fnOrFuture : fnOrFuture;
+      context.checkpoint();
+      return (step.hasDispose
+              ? await step.acquireWith(context.acquire, fn, value)
+              : await step.apply(fn, value))
+          as A;
+  }
+}
+
+Future<A> _finishSelectApplyAsync<A>(
+  SelectStep<Object?, Object?> step,
+  Object? leftValue,
+  Future<Object?> pendingFn,
+  DiContext context,
+) async {
+  final fn = await pendingFn;
+  context.checkpoint();
+  return (step.hasDispose
+          ? await step.acquireWith(context.acquire, fn, leftValue)
+          : await step.apply(fn, leftValue))
+      as A;
+}
+
+Future<A> _finishBranchAsync<A>(
+  BranchStep<Object?, Object?, Object?> step,
+  Future<DiChoice<Object?, Object?>> pending,
+  DiContext context,
+) async {
+  final choice = await pending;
+  context.checkpoint();
+  final bool isLeft;
+  final Object? branchValue;
+  switch (choice) {
+    case DiLeft(:final value):
+      isLeft = true;
+      branchValue = value;
+    case DiRight(:final value):
+      isLeft = false;
+      branchValue = value;
+  }
+  final branch = isLeft ? step.onLeft : step.onRight;
+  context.checkBranchKeys(branch.requires, branch.collectionKeys);
+  final fnOrFuture = isLeft
+      ? step.runOnLeft(<T>(DependencyStep<T> s) => _run<T>(s, context))
+      : step.runOnRight(<T>(DependencyStep<T> s) => _run<T>(s, context));
+  final fn = fnOrFuture is Future<Object?> ? await fnOrFuture : fnOrFuture;
+  context.checkpoint();
+  if (isLeft) {
+    return (step.hasDispose
+            ? await step.acquireLeftWith(context.acquire, fn, branchValue)
+            : await step.applyLeft(fn, branchValue))
+        as A;
+  }
+  return (step.hasDispose
+          ? await step.acquireRightWith(context.acquire, fn, branchValue)
+          : await step.applyRight(fn, branchValue))
+      as A;
+}
+
+Future<A> _finishBranchApplyAsync<A>(
+  BranchStep<Object?, Object?, Object?> step,
+  bool isLeft,
+  Object? branchValue,
+  Future<Object?> pendingFn,
+  DiContext context,
+) async {
+  final fn = await pendingFn;
+  context.checkpoint();
+  if (isLeft) {
+    return (step.hasDispose
+            ? await step.acquireLeftWith(context.acquire, fn, branchValue)
+            : await step.applyLeft(fn, branchValue))
+        as A;
+  }
+  return (step.hasDispose
+          ? await step.acquireRightWith(context.acquire, fn, branchValue)
+          : await step.applyRight(fn, branchValue))
+      as A;
+}
+
 /// Reads the keys of [source] at activation and acquires a [LazyHolder] that
 /// runs [source] on the first `Lazy.force`.
 FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
@@ -215,11 +373,29 @@ FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
     for (final key in source.optionalCollectionKeys)
       key: _readCollection(context, key, false),
   };
+  final absentKeys = <DiKeyBase>{};
+  for (final key in source.conditionalRequires) {
+    final snap = context.snapshotOptional(key);
+    if (snap.present) {
+      values[key] = snap.value;
+    } else {
+      absentKeys.add(key);
+      values.putIfAbsent(key, () => null);
+    }
+  }
+  final incompleteCollections = <DiCollectionKey<Object?>>{};
+  for (final key in source.conditionalCollectionKeys) {
+    final snap = context.snapshotConditionalCollection(key);
+    values[key] = snap.value;
+    if (!snap.complete) incompleteCollections.add(key);
+  }
   Future<Lease<A>> createDeferred() async {
     // Each creation is a child region of the owner: the owner's
     // cancellation reaches it, and its own failure stays in it.
     final snapshot = _SnapshotContext(
       values,
+      absentKeys,
+      incompleteCollections,
       CancellationSource.child(context.cancellation),
       () => context.ownerDisposalRequested,
     );
@@ -259,7 +435,13 @@ Object _readCollection(
 /// Serves the values read at activation to the deferred steps of a lazy
 /// `Dependency`, and owns what those steps create.
 final class _SnapshotContext implements DiContext {
-  _SnapshotContext(this._values, this.cancellation, this._ownerClosed);
+  _SnapshotContext(
+    this._values,
+    this._absentKeys,
+    this._incompleteCollections,
+    this.cancellation,
+    this._ownerClosed,
+  );
 
   final bool Function() _ownerClosed;
 
@@ -267,6 +449,8 @@ final class _SnapshotContext implements DiContext {
   bool get ownerDisposalRequested => _ownerClosed();
 
   final Map<DiKeyBase, Object?> _values;
+  final Set<DiKeyBase> _absentKeys;
+  final Set<DiCollectionKey<Object?>> _incompleteCollections;
 
   @override
   final CancellationSource cancellation;
@@ -276,27 +460,69 @@ final class _SnapshotContext implements DiContext {
     if (cancellation.isCanceled) throw ActivationCanceledException();
   }
 
+  @override
+  void checkBranchKeys(
+    Set<DiKeyBase> requires,
+    Set<DiCollectionKey<Object?>> collectionKeys,
+  ) {
+    for (final key in requires) {
+      if (_absentKeys.contains(key)) throw UnavailableKeyException(key);
+    }
+    for (final key in collectionKeys) {
+      if (_incompleteCollections.contains(key)) {
+        throw UnavailableKeyException(key);
+      }
+    }
+  }
+
+  @override
+  ({bool present, Object? value}) snapshotOptional(DiKeyBase key) {
+    if (_absentKeys.contains(key)) return (present: false, value: null);
+    return (present: _values.containsKey(key), value: _values[key]);
+  }
+
+  @override
+  ({Object value, bool complete}) snapshotConditionalCollection(
+    DiCollectionKey<Object?> key,
+  ) => (value: _values[key]!, complete: !_incompleteCollections.contains(key));
+
   final List<DisposeFunction> _releases = <DisposeFunction>[];
 
   @override
-  T require<T>({DiKey<T>? key}) => _values[key ?? DiKey<T>()] as T;
+  T require<T>({DiKey<T>? key}) {
+    final actual = key ?? DiKey<T>();
+    if (_absentKeys.contains(actual)) throw UnavailableKeyException(actual);
+    return _values[actual] as T;
+  }
 
   @override
-  T? maybeGet<T>({DiKey<T>? key}) => _values[key ?? DiKey<T>()] as T?;
+  T? maybeGet<T>({DiKey<T>? key}) {
+    final actual = key ?? DiKey<T>();
+    if (_absentKeys.contains(actual)) return null;
+    return _values[actual] as T?;
+  }
 
   @override
   T publish<T>(T value, {required DiKey<T> key}) =>
       throw StateError('A Dependency never publishes.');
 
   @override
-  Set<T> readSet<T>(DiSetKey<T> key, {required bool strict}) =>
-      Set<T>.unmodifiable((_values[key]! as Set<Object?>).cast<T>());
+  Set<T> readSet<T>(DiSetKey<T> key, {required bool strict}) {
+    if (strict && _incompleteCollections.contains(key)) {
+      throw UnavailableKeyException(key);
+    }
+    return Set<T>.unmodifiable((_values[key]! as Set<Object?>).cast<T>());
+  }
 
   @override
-  Map<String, T> readMap<T>(DiMapKey<T> key, {required bool strict}) =>
-      Map<String, T>.unmodifiable(
-        (_values[key]! as Map<String, Object?>).cast<String, T>(),
-      );
+  Map<String, T> readMap<T>(DiMapKey<T> key, {required bool strict}) {
+    if (strict && _incompleteCollections.contains(key)) {
+      throw UnavailableKeyException(key);
+    }
+    return Map<String, T>.unmodifiable(
+      (_values[key]! as Map<String, Object?>).cast<String, T>(),
+    );
+  }
 
   @override
   void contribute(Object? value) =>

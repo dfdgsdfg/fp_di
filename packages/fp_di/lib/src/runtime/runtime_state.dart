@@ -118,11 +118,14 @@ final class _RuntimeNode
     required this.label,
     required this.run,
     required this.declaredRequires,
+    required this.conditionalRequires,
+    required this.declaredOptional,
     required this.declaredPlainReads,
     required this.declaredPublishes,
     required this.declarationIndex,
     required this.publicKey,
     this.collectionKeys = const {},
+    this.conditionalCollectionKeys = const {},
     this.optionalCollectionKeys = const {},
     this.contributionKey,
   });
@@ -137,8 +140,11 @@ final class _RuntimeNode
 
   @override
   final Set<DiKeyBase> declaredRequires;
+  @override
+  final Set<DiKeyBase> conditionalRequires;
+  final Set<DiKeyBase> declaredOptional;
 
-  /// Every key whose publisher identity this node is bound to.
+  /// Every plain key that this node can read (`Under` and `Over`).
   @override
   final Set<DiKeyBase> declaredPlainReads;
   @override
@@ -148,11 +154,14 @@ final class _RuntimeNode
   @override
   final int declarationIndex;
 
-  /// The collection keys that this node reads strictly and optionally. Their
-  /// contribution keys are expanded against the current membership each time,
-  /// not captured here, because a disposal removes a contribution.
+  /// The collection keys that this node reads strictly, conditionally, and
+  /// optionally. Their contribution keys are expanded against the current
+  /// membership each time, not captured here, because a disposal removes a
+  /// contribution.
   @override
   final Set<DiCollectionKey<Object?>> collectionKeys;
+  @override
+  final Set<DiCollectionKey<Object?>> conditionalCollectionKeys;
   @override
   final Set<DiCollectionKey<Object?>> optionalCollectionKeys;
 
@@ -256,13 +265,25 @@ final class _RuntimeNode
   @override
   List<_RuntimePublisher> publishers = const <_RuntimePublisher>[];
   @override
-  Map<DiKeyBase, _RuntimePublisher> committed =
-      const <DiKeyBase, _RuntimePublisher>{};
+  Map<DiKeyBase, _RuntimePublisher?> committed =
+      const <DiKeyBase, _RuntimePublisher?>{};
 
   /// The membership of each collection read at the committed activation.
   @override
   Map<DiCollectionKey<Object?>, List<DiKeyBase>> committedMembership =
       const <DiCollectionKey<Object?>, List<DiKeyBase>>{};
+
+  /// Wait target recorded when a chosen selective branch lacks keys.
+  @override
+  CoreDynamicWaitTarget<_RuntimePublisher>? dynamicWaitTarget;
+  Set<DiKeyBase>? dynamicIndexedKeys;
+  Set<DiCollectionKey<Object?>>? dynamicIndexedCollections;
+
+  /// Whether this node is parked on a selective [dynamicWaitTarget] whose
+  /// wakeup condition has not yet fired.
+  bool get isDynamicallyParked =>
+      dynamicWaitTarget != null && !coreDynamicWaitChanged(this);
+
   _RuntimeActivation? activationContext;
 
   /// The activation that is running now, or null.

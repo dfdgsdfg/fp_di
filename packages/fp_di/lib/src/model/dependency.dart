@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'cancellation.dart';
+import 'choice.dart';
 import 'key.dart';
 import 'lazy.dart';
 
@@ -26,12 +27,22 @@ final class Dependency<A> {
   Dependency._(DependencyStep<A> step)
     : _step = step,
       requires = step.requires,
+      conditionalRequires = step.conditionalRequires,
       optional = step.optional,
       collectionKeys = step.collectionKeys,
+      conditionalCollectionKeys = step.conditionalCollectionKeys,
       optionalCollectionKeys = step.optionalCollectionKeys;
 
   /// Keys that must resolve before the component may activate.
   final Set<DiKeyBase> requires;
+
+  /// Keys required only on selected conditional branches (`select`, `branch`,
+  /// `choose`, `when`, `orElse`).
+  ///
+  /// Never overlaps [requires]. Exempt from `UndeclaredKeyError` and
+  /// `Module.requiring`, while included in `Component.reads` and
+  /// `Module.reads`.
+  final Set<DiKeyBase> conditionalRequires;
 
   /// Keys that are read optionally but still tracked for changes.
   final Set<DiKeyBase> optional;
@@ -40,6 +51,12 @@ final class Dependency<A> {
   /// component may activate. They are never in [requires]: an empty collection
   /// is valid.
   final Set<DiCollectionKey<Object?>> collectionKeys;
+
+  /// Conditional collection keys read strictly only on selected branches.
+  ///
+  /// Never overlaps [collectionKeys]. Included in `Component.reads` and
+  /// `Module.reads`.
+  final Set<DiCollectionKey<Object?>> conditionalCollectionKeys;
 
   /// Collection keys that are read optionally: only the active contributions
   /// are read, and the component never waits for one.
@@ -360,6 +377,31 @@ Set<DiKeyBase> _union(Set<DiKeyBase> a, Set<DiKeyBase> b) {
   return Set<DiKeyBase>.unmodifiable(<DiKeyBase>{...a, ...b});
 }
 
+Set<T> _difference<T>(Set<T> a, Set<T> b) {
+  if (a.isEmpty || b.isEmpty) return a;
+  var changed = false;
+  for (final item in a) {
+    if (b.contains(item)) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return a;
+  return Set<T>.unmodifiable(<T>{
+    for (final item in a)
+      if (!b.contains(item)) item,
+  });
+}
+
+Set<T> _intersection<T>(Set<T> a, Set<T> b) {
+  if (a.isEmpty || b.isEmpty) return <T>{};
+  if (identical(a, b)) return a;
+  return Set<T>.unmodifiable(<T>{
+    for (final item in a)
+      if (b.contains(item)) item,
+  });
+}
+
 /// The program AST of [dependency]. Not part of the public API.
 DependencyStep<A> dependencyStepOf<A>(Dependency<A> dependency) =>
     dependency._step;
@@ -375,35 +417,48 @@ sealed class DependencyStep<A> {
   /// Keys that must resolve before the step runs.
   Set<DiKeyBase> get requires => _shape.requires;
 
+  /// Keys required only on selected conditional branches.
+  Set<DiKeyBase> get conditionalRequires => _shape.conditionalRequires;
+
   /// Keys read optionally by the step.
   Set<DiKeyBase> get optional => _shape.optional;
 
   /// Strict collection keys read by the step.
   Set<DiCollectionKey<Object?>> get collectionKeys => _shape.collectionKeys;
 
+  /// Strict collection keys read only on selected conditional branches.
+  Set<DiCollectionKey<Object?>> get conditionalCollectionKeys =>
+      _shape.conditionalCollectionKeys;
+
   /// Optional collection keys read by the step.
   Set<DiCollectionKey<Object?>> get optionalCollectionKeys =>
       _shape.optionalCollectionKeys;
 }
 
-/// The four sets of keys that a program reads.
+/// The six sets of keys that a program reads.
 final class _Shape {
   const _Shape(
     this.requires,
+    this.conditionalRequires,
     this.optional,
     this.collectionKeys,
+    this.conditionalCollectionKeys,
     this.optionalCollectionKeys,
   );
 
   final Set<DiKeyBase> requires;
+  final Set<DiKeyBase> conditionalRequires;
   final Set<DiKeyBase> optional;
   final Set<DiCollectionKey<Object?>> collectionKeys;
+  final Set<DiCollectionKey<Object?>> conditionalCollectionKeys;
   final Set<DiCollectionKey<Object?>> optionalCollectionKeys;
 }
 
 const _Shape _noShape = _Shape(
   _noKeys,
   _noKeys,
+  _noKeys,
+  _noCollections,
   _noCollections,
   _noCollections,
 );
@@ -665,6 +720,142 @@ final class LazyStep<A> extends DependencyStep<Lazy<A>> {
   ) => start<A>(source);
 }
 
+/// Conditionally transforms a [DiLeft] value with [onLeft], short-circuiting
+/// on [DiRight]. Not public API.
+final class SelectStep<A, B> extends DependencyStep<B> {
+  /// Creates a selective left-application step.
+  SelectStep(
+    this.source,
+    DependencyStep<FutureOr<B> Function(A value)> leftStep,
+    this.dispose,
+  ) : onLeft = leftStep;
+
+  /// Discriminant step producing [DiChoice].
+  final DependencyStep<DiChoice<A, B>> source;
+
+  /// Branch program producing the function applied to [DiLeft.value].
+  final DependencyStep<Object?> onLeft;
+
+  /// Optional cleanup callback attached only when [DiLeft] executes.
+  final FutureOr<void> Function(B value)? dispose;
+
+  /// Whether [dispose] is set.
+  bool get hasDispose => dispose != null;
+
+  /// Runs [source] via [runStep] preserving type [DiChoice<A, B>].
+  FutureOr<DiChoice<Object?, Object?>> runSource(
+    FutureOr<T> Function<T>(DependencyStep<T> step) runStep,
+  ) => runStep<DiChoice<A, B>>(source);
+
+  /// Runs [onLeft] via [runStep] keeping its typed function signature.
+  FutureOr<Object?> runOnLeft(
+    FutureOr<T> Function<T>(DependencyStep<T> step) runStep,
+  ) => runStep<FutureOr<B> Function(A value)>(
+    onLeft as DependencyStep<FutureOr<B> Function(A value)>,
+  );
+
+  /// Invokes [fn] on [value] in original static types.
+  FutureOr<B> apply(Object? fn, Object? value) =>
+      (fn as FutureOr<B> Function(A))(value as A);
+
+  /// Acquires `fn(value)` through [acquire] keeping type [B].
+  FutureOr<B> acquireWith(
+    FutureOr<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+    Object? fn,
+    Object? value,
+  ) => acquire<B>(
+    () => (fn as FutureOr<B> Function(A))(value as A),
+    dispose: dispose,
+  );
+}
+
+/// Conditionally evaluates [onLeft] or [onRight] according to [source]. Not
+/// public API.
+final class BranchStep<A, B, C> extends DependencyStep<C> {
+  /// Creates a two-way selective branch step.
+  BranchStep(
+    this.source,
+    DependencyStep<FutureOr<C> Function(A value)> leftStep,
+    DependencyStep<FutureOr<C> Function(B value)> rightStep,
+    this.dispose,
+  ) : onLeft = leftStep,
+      onRight = rightStep;
+
+  /// Discriminant step producing [DiChoice].
+  final DependencyStep<DiChoice<A, B>> source;
+
+  /// Left branch program.
+  final DependencyStep<Object?> onLeft;
+
+  /// Right branch program.
+  final DependencyStep<Object?> onRight;
+
+  /// Optional cleanup callback attached once to the selected result.
+  final FutureOr<void> Function(C value)? dispose;
+
+  /// Whether [dispose] is set.
+  bool get hasDispose => dispose != null;
+
+  /// Runs [source] via [runStep] preserving type [DiChoice<A, B>].
+  FutureOr<DiChoice<Object?, Object?>> runSource(
+    FutureOr<T> Function<T>(DependencyStep<T> step) runStep,
+  ) => runStep<DiChoice<A, B>>(source);
+
+  /// Runs [onLeft] via [runStep] keeping its typed function signature.
+  FutureOr<Object?> runOnLeft(
+    FutureOr<T> Function<T>(DependencyStep<T> step) runStep,
+  ) => runStep<FutureOr<C> Function(A value)>(
+    onLeft as DependencyStep<FutureOr<C> Function(A value)>,
+  );
+
+  /// Runs [onRight] via [runStep] keeping its typed function signature.
+  FutureOr<Object?> runOnRight(
+    FutureOr<T> Function<T>(DependencyStep<T> step) runStep,
+  ) => runStep<FutureOr<C> Function(B value)>(
+    onRight as DependencyStep<FutureOr<C> Function(B value)>,
+  );
+
+  /// Invokes left [fn] on [value].
+  FutureOr<C> applyLeft(Object? fn, Object? value) =>
+      (fn as FutureOr<C> Function(A))(value as A);
+
+  /// Invokes right [fn] on [value].
+  FutureOr<C> applyRight(Object? fn, Object? value) =>
+      (fn as FutureOr<C> Function(B))(value as B);
+
+  /// Acquires left `fn(value)` through [acquire].
+  FutureOr<C> acquireLeftWith(
+    FutureOr<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+    Object? fn,
+    Object? value,
+  ) => acquire<C>(
+    () => (fn as FutureOr<C> Function(A))(value as A),
+    dispose: dispose,
+  );
+
+  /// Acquires right `fn(value)` through [acquire].
+  FutureOr<C> acquireRightWith(
+    FutureOr<T> Function<T>(
+      FutureOr<T> Function() create, {
+      FutureOr<void> Function(T value)? dispose,
+    })
+    acquire,
+    Object? fn,
+    Object? value,
+  ) => acquire<C>(
+    () => (fn as FutureOr<C> Function(B))(value as B),
+    dispose: dispose,
+  );
+}
+
 /// The reads interpreter: the shape of [step], from its own data and the
 /// memo of its children.
 _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
@@ -672,12 +863,16 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
   final ReadStep<Object?> n => _Shape(
     Set<DiKeyBase>.unmodifiable(<DiKeyBase>{n.key}),
     _noKeys,
+    _noKeys,
+    _noCollections,
     _noCollections,
     _noCollections,
   ),
   final MaybeStep<Object?> n => _Shape(
     _noKeys,
+    _noKeys,
     Set<DiKeyBase>.unmodifiable(<DiKeyBase>{n.key}),
+    _noCollections,
     _noCollections,
     _noCollections,
   ),
@@ -686,12 +881,16 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
   final ReadAllStep<Object?> n => _Shape(
     Set<DiKeyBase>.unmodifiable(n.keys),
     _noKeys,
+    _noKeys,
+    _noCollections,
     _noCollections,
     _noCollections,
   ),
   final ReadAllMapStep<Object?> n => _Shape(
     Set<DiKeyBase>.unmodifiable(n.keys),
     _noKeys,
+    _noKeys,
+    _noCollections,
     _noCollections,
     _noCollections,
   ),
@@ -702,17 +901,30 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
     n.right._shape,
   ),
   final ZipAllStep<Object?> n => _zipAllShape(n.steps),
+  final SelectStep<Object?, Object?> n => _selectShape(
+    n.source._shape,
+    n.onLeft._shape,
+  ),
+  final BranchStep<Object?, Object?, Object?> n => _branchShape(
+    n.source._shape,
+    n.onLeft._shape,
+    n.onRight._shape,
+  ),
   final LazyStep<Object?> n => n.source._shape,
 };
 
 _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
   Set<DiKeyBase> requires = _noKeys;
+  Set<DiKeyBase> condRequires = _noKeys;
   Set<DiKeyBase> optional = _noKeys;
   Set<DiCollectionKey<Object?>> collections = _noCollections;
+  Set<DiCollectionKey<Object?>> condCollections = _noCollections;
   Set<DiCollectionKey<Object?>> optCollections = _noCollections;
   Set<DiKeyBase>? reqBuf;
+  Set<DiKeyBase>? condReqBuf;
   Set<DiKeyBase>? optBuf;
   Set<DiCollectionKey<Object?>>? colBuf;
+  Set<DiCollectionKey<Object?>>? condColBuf;
   Set<DiCollectionKey<Object?>>? optColBuf;
 
   for (final step in steps) {
@@ -724,6 +936,15 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
         requires = s.requires;
       } else if (!identical(requires, s.requires)) {
         reqBuf = <DiKeyBase>{...requires, ...s.requires};
+      }
+    }
+    if (s.conditionalRequires.isNotEmpty) {
+      if (condReqBuf != null) {
+        condReqBuf.addAll(s.conditionalRequires);
+      } else if (condRequires.isEmpty) {
+        condRequires = s.conditionalRequires;
+      } else if (!identical(condRequires, s.conditionalRequires)) {
+        condReqBuf = <DiKeyBase>{...condRequires, ...s.conditionalRequires};
       }
     }
     if (s.optional.isNotEmpty) {
@@ -747,6 +968,18 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
         };
       }
     }
+    if (s.conditionalCollectionKeys.isNotEmpty) {
+      if (condColBuf != null) {
+        condColBuf.addAll(s.conditionalCollectionKeys);
+      } else if (condCollections.isEmpty) {
+        condCollections = s.conditionalCollectionKeys;
+      } else if (!identical(condCollections, s.conditionalCollectionKeys)) {
+        condColBuf = <DiCollectionKey<Object?>>{
+          ...condCollections,
+          ...s.conditionalCollectionKeys,
+        };
+      }
+    }
     if (s.optionalCollectionKeys.isNotEmpty) {
       if (optColBuf != null) {
         optColBuf.addAll(s.optionalCollectionKeys);
@@ -760,12 +993,24 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
       }
     }
   }
+  final resolvedRequires = reqBuf != null
+      ? Set<DiKeyBase>.unmodifiable(reqBuf)
+      : requires;
+  final resolvedCondRequires = condReqBuf != null
+      ? Set<DiKeyBase>.unmodifiable(condReqBuf)
+      : condRequires;
+  final resolvedCollections = colBuf != null
+      ? Set<DiCollectionKey<Object?>>.unmodifiable(colBuf)
+      : collections;
+  final resolvedCondCollections = condColBuf != null
+      ? Set<DiCollectionKey<Object?>>.unmodifiable(condColBuf)
+      : condCollections;
   return _Shape(
-    reqBuf != null ? Set<DiKeyBase>.unmodifiable(reqBuf) : requires,
+    resolvedRequires,
+    _difference(resolvedCondRequires, resolvedRequires),
     optBuf != null ? Set<DiKeyBase>.unmodifiable(optBuf) : optional,
-    colBuf != null
-        ? Set<DiCollectionKey<Object?>>.unmodifiable(colBuf)
-        : collections,
+    resolvedCollections,
+    _difference(resolvedCondCollections, resolvedCollections),
     optColBuf != null
         ? Set<DiCollectionKey<Object?>>.unmodifiable(optColBuf)
         : optCollections,
@@ -776,22 +1021,110 @@ _Shape _collectionShape(DiCollectionKey<Object?> key, bool strict) => strict
     ? _Shape(
         _noKeys,
         _noKeys,
+        _noKeys,
         Set<DiCollectionKey<Object?>>.unmodifiable({key}),
+        _noCollections,
         _noCollections,
       )
     : _Shape(
         _noKeys,
         _noKeys,
+        _noKeys,
+        _noCollections,
         _noCollections,
         Set<DiCollectionKey<Object?>>.unmodifiable({key}),
       );
 
-_Shape _zipShape(_Shape left, _Shape right) => _Shape(
-  _union(left.requires, right.requires),
-  _union(left.optional, right.optional),
-  _unionCollections(left.collectionKeys, right.collectionKeys),
-  _unionCollections(left.optionalCollectionKeys, right.optionalCollectionKeys),
-);
+_Shape _zipShape(_Shape left, _Shape right) {
+  final requires = _union(left.requires, right.requires);
+  final collections = _unionCollections(
+    left.collectionKeys,
+    right.collectionKeys,
+  );
+  return _Shape(
+    requires,
+    _difference(
+      _union(left.conditionalRequires, right.conditionalRequires),
+      requires,
+    ),
+    _union(left.optional, right.optional),
+    collections,
+    _difference(
+      _unionCollections(
+        left.conditionalCollectionKeys,
+        right.conditionalCollectionKeys,
+      ),
+      collections,
+    ),
+    _unionCollections(
+      left.optionalCollectionKeys,
+      right.optionalCollectionKeys,
+    ),
+  );
+}
+
+_Shape _selectShape(_Shape source, _Shape onLeft) {
+  final requires = source.requires;
+  final collections = source.collectionKeys;
+  final allCondReq = _union(
+    source.conditionalRequires,
+    _union(onLeft.requires, onLeft.conditionalRequires),
+  );
+  final allCondCol = _unionCollections(
+    source.conditionalCollectionKeys,
+    _unionCollections(onLeft.collectionKeys, onLeft.conditionalCollectionKeys),
+  );
+  return _Shape(
+    requires,
+    _difference(allCondReq, requires),
+    _union(source.optional, onLeft.optional),
+    collections,
+    _difference(allCondCol, collections),
+    _unionCollections(
+      source.optionalCollectionKeys,
+      onLeft.optionalCollectionKeys,
+    ),
+  );
+}
+
+_Shape _branchShape(_Shape source, _Shape onLeft, _Shape onRight) {
+  final requires = _union(
+    source.requires,
+    _intersection(onLeft.requires, onRight.requires),
+  );
+  final allBranchReq = _union(
+    _union(onLeft.requires, onRight.requires),
+    _union(onLeft.conditionalRequires, onRight.conditionalRequires),
+  );
+  final collections = _unionCollections(
+    source.collectionKeys,
+    _intersection(onLeft.collectionKeys, onRight.collectionKeys),
+  );
+  final allBranchCol = _unionCollections(
+    _unionCollections(onLeft.collectionKeys, onRight.collectionKeys),
+    _unionCollections(
+      onLeft.conditionalCollectionKeys,
+      onRight.conditionalCollectionKeys,
+    ),
+  );
+  return _Shape(
+    requires,
+    _difference(_union(source.conditionalRequires, allBranchReq), requires),
+    _union(source.optional, _union(onLeft.optional, onRight.optional)),
+    collections,
+    _difference(
+      _unionCollections(source.conditionalCollectionKeys, allBranchCol),
+      collections,
+    ),
+    _unionCollections(
+      source.optionalCollectionKeys,
+      _unionCollections(
+        onLeft.optionalCollectionKeys,
+        onRight.optionalCollectionKeys,
+      ),
+    ),
+  );
+}
 
 Dependency<(A, B)> _zip2<A, B>(Dependency<A> left, Dependency<B> right) =>
     Dependency<(A, B)>._(ZipStep<A, B>(left._step, right._step));
@@ -1680,3 +2013,84 @@ final class Dependency8<A, B, C, D, E, F, G, H, R> extends Dependency<R> {
 
 /// Serves the values read at activation and runs `Dependency` programs.
 /// Kept separated from pure `Dependency` declaration ASTs in runtime/model/.
+
+/// Selective Applicative combinators over a [DiChoice] discriminant.
+///
+/// {@category Dependency}
+extension DependencyChoice<A, B> on Dependency<DiChoice<A, B>> {
+  /// Runs [onLeft] when this discriminant produces [DiLeft], applying the
+  /// resulting function to the left payload and registering [dispose] (if any).
+  ///
+  /// When this discriminant produces [DiRight], its value is returned directly,
+  /// [onLeft] is skipped, and [dispose] is NOT called for that [DiRight] value.
+  Dependency<B> select(
+    Dependency<FutureOr<B> Function(A value)> onLeft, {
+    FutureOr<void> Function(B value)? dispose,
+  }) => Dependency<B>._(SelectStep<A, B>(_step, onLeft._step, dispose));
+
+  /// Runs [onLeft] on [DiLeft] or [onRight] on [DiRight], attaching [dispose]
+  /// (if any) once to whichever branch runs.
+  Dependency<C> branch<C>({
+    required Dependency<FutureOr<C> Function(A value)> onLeft,
+    required Dependency<FutureOr<C> Function(B value)> onRight,
+    FutureOr<void> Function(C value)? dispose,
+  }) => Dependency<C>._(
+    BranchStep<A, B, C>(_step, onLeft._step, onRight._step, dispose),
+  );
+}
+
+/// Selective combinators over a `bool` discriminant [Dependency].
+///
+/// {@category Dependency}
+extension DependencyBool on Dependency<bool> {
+  /// Selects [onTrue] when this dependency produces `true`, or [onFalse] when
+  /// it produces `false`, running and releasing only the chosen branch.
+  Dependency<R> choose<R>({
+    required Dependency<R> onTrue,
+    required Dependency<R> onFalse,
+  }) =>
+      map<DiChoice<void, void>>(
+        (flag) => flag
+            ? const DiLeft<void, void>(null)
+            : const DiRight<void, void>(null),
+      ).branch<R>(
+        onLeft: onTrue.map<FutureOr<R> Function(void)>(
+          (r) =>
+              (_) => r,
+        ),
+        onRight: onFalse.map<FutureOr<R> Function(void)>(
+          (r) =>
+              (_) => r,
+        ),
+      );
+
+  /// Runs [onTrue] when this dependency produces `true`, or yields `null`
+  /// without running [onTrue] when it produces `false`.
+  Dependency<R?> when<R>(Dependency<R> onTrue) =>
+      map<DiChoice<void, R?>>(
+        (flag) => flag ? DiLeft<void, R?>(null) : DiRight<void, R?>(null),
+      ).select(
+        onTrue.map<FutureOr<R?> Function(void)>(
+          (r) =>
+              (_) => r,
+        ),
+      );
+}
+
+/// Selective fallback combinator over a nullable [Dependency].
+///
+/// {@category Dependency}
+extension DependencyNullable<A extends Object> on Dependency<A?> {
+  /// Yields the non-null discriminant value directly without running
+  /// [fallback], or runs [fallback] when the discriminant yields `null`.
+  Dependency<A> orElse(Dependency<A> fallback) =>
+      map<DiChoice<void, A>>(
+        (value) =>
+            value == null ? DiLeft<void, A>(null) : DiRight<void, A>(value),
+      ).select(
+        fallback.map<FutureOr<A> Function(void)>(
+          (r) =>
+              (_) => r,
+        ),
+      );
+}

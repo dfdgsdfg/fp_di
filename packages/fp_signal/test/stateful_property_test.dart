@@ -1212,4 +1212,191 @@ void main() {
       });
     }
   });
+
+  group('V-T-RT-SG-009 selective stateful model-based property tests', () {
+    test(
+      'active-branch-only subscriptions and glitch-free switching',
+      () async {
+        await temporalPropertyTest<_SelectiveVm>(
+          create: (_, _) => _SelectiveVm(),
+          actions: _selectiveActions(),
+          dispose: (vm) => vm.dispose(),
+          runs: 20,
+          maxSteps: 30,
+          seed: seed,
+          drainBeforeCheck: false,
+          checkQuiescence: true,
+        );
+      },
+    );
+  });
+}
+
+final class _SelectiveVm {
+  _SelectiveVm() {
+    boolNode = cond.choose(onTrue: onTrue, onFalse: onFalse, debugLabel: 'if')
+      ..addListener(_onBoolNotify);
+    choiceNode = choice.branch<int>(
+      onLeft: leftSrc.map(
+        (int x) =>
+            (int k) => x + k,
+      ),
+      onRight: rightSrc.map(
+        (int x) =>
+            (int k) => x * k,
+      ),
+    )..addListener(_onChoiceNotify);
+    // Start detached on purpose via attach toggles in actions.
+    boolNode.removeListener(_onBoolNotify);
+    choiceNode.removeListener(_onChoiceNotify);
+  }
+
+  final MutableSignal<bool> cond = MutableSignal<bool>(true);
+  final MutableSignal<int> onTrueSrc = MutableSignal<int>(1);
+  final MutableSignal<int> onFalseSrc = MutableSignal<int>(2);
+  late final Signal<int> onTrue = onTrueSrc.map((int x) => x * 10);
+  late final Signal<int> onFalse = onFalseSrc.map((int x) => x * 100);
+  late final Signal<int> boolNode;
+
+  final MutableSignal<SignalChoice<int, int>> choice =
+      MutableSignal<SignalChoice<int, int>>(const SignalLeft<int, int>(3));
+  final MutableSignal<int> leftSrc = MutableSignal<int>(4);
+  final MutableSignal<int> rightSrc = MutableSignal<int>(5);
+  late final Signal<int> choiceNode;
+
+  bool boolAttached = false;
+  bool choiceAttached = false;
+  int boolNotifications = 0;
+  int choiceNotifications = 0;
+
+  void _onBoolNotify() => boolNotifications++;
+  void _onChoiceNotify() => choiceNotifications++;
+
+  int expectedBool() =>
+      cond.value ? onTrueSrc.value * 10 : onFalseSrc.value * 100;
+
+  int expectedChoice() => switch (choice.value) {
+    SignalLeft<int, int>(:final value) => leftSrc.value + value,
+    SignalRight<int, int>(:final value) => rightSrc.value * value,
+  };
+
+  void checkInvariants() {
+    expect(boolNode.value, expectedBool());
+    expect(choiceNode.value, expectedChoice());
+    if (boolAttached) {
+      expect(cond.hasListeners, isTrue);
+      expect(onTrueSrc.hasListeners, cond.value);
+      expect(onFalseSrc.hasListeners, !cond.value);
+    } else {
+      expect(cond.hasListeners, isFalse);
+      expect(onTrueSrc.hasListeners, isFalse);
+      expect(onFalseSrc.hasListeners, isFalse);
+    }
+    if (choiceAttached) {
+      expect(choice.hasListeners, isTrue);
+      final isLeft = choice.value is SignalLeft<int, int>;
+      expect(leftSrc.hasListeners, isLeft);
+      expect(rightSrc.hasListeners, !isLeft);
+    } else {
+      expect(choice.hasListeners, isFalse);
+      expect(leftSrc.hasListeners, isFalse);
+      expect(rightSrc.hasListeners, isFalse);
+    }
+  }
+
+  void dispose() {
+    if (boolAttached) boolNode.removeListener(_onBoolNotify);
+    if (choiceAttached) choiceNode.removeListener(_onChoiceNotify);
+    cond.dispose();
+    onTrueSrc.dispose();
+    onFalseSrc.dispose();
+    choice.dispose();
+    leftSrc.dispose();
+    rightSrc.dispose();
+  }
+}
+
+List<PbtAction<_SelectiveVm>> _selectiveActions() {
+  final intGen = Gen.integer(min: 1, max: 10);
+  return <PbtAction<_SelectiveVm>>[
+    PbtAction.withInput<_SelectiveVm, bool>(
+      name: 'SetCond',
+      input: Gen.boolean(),
+      run: (vm, next, _) {
+        final before = vm.boolNotifications;
+        vm.cond.value = next;
+        expect(vm.boolNotifications - before, lessThanOrEqualTo(1));
+        vm.checkInvariants();
+      },
+    ),
+    PbtAction.withInput<_SelectiveVm, (bool, int)>(
+      name: 'SetChoice',
+      input: Gen.combine2(Gen.boolean(), intGen),
+      run: (vm, input, _) {
+        final (isLeft, v) = input;
+        final before = vm.choiceNotifications;
+        vm.choice.value = isLeft
+            ? SignalLeft<int, int>(v)
+            : SignalRight<int, int>(v);
+        expect(vm.choiceNotifications - before, lessThanOrEqualTo(1));
+        vm.checkInvariants();
+      },
+    ),
+    PbtAction.withInput<_SelectiveVm, (bool, int, int, bool, int, int)>(
+      name: 'BatchSwitch',
+      weight: 2,
+      input: Gen.combine6(
+        Gen.boolean(),
+        intGen,
+        intGen,
+        Gen.boolean(),
+        intGen,
+        intGen,
+      ),
+      run: (vm, input, _) {
+        final (nc, nt, nf, nl, la, ra) = input;
+        final b0 = vm.boolNotifications;
+        final c0 = vm.choiceNotifications;
+        SignalBatch.run(() {
+          vm.cond.value = nc;
+          vm.onTrueSrc.value = nt;
+          vm.onFalseSrc.value = nf;
+          vm.choice.value = nl
+              ? SignalLeft<int, int>(la)
+              : SignalRight<int, int>(la);
+          vm.leftSrc.value = la;
+          vm.rightSrc.value = ra;
+        });
+        expect(vm.boolNotifications - b0, lessThanOrEqualTo(1));
+        expect(vm.choiceNotifications - c0, lessThanOrEqualTo(1));
+        vm.checkInvariants();
+      },
+    ),
+    PbtAction<_SelectiveVm>(
+      name: 'ToggleBoolAttach',
+      run: (vm, _, _) {
+        if (vm.boolAttached) {
+          vm.boolNode.removeListener(vm._onBoolNotify);
+          vm.boolAttached = false;
+        } else {
+          vm.boolNode.addListener(vm._onBoolNotify);
+          vm.boolAttached = true;
+        }
+        vm.checkInvariants();
+      },
+    ),
+    PbtAction<_SelectiveVm>(
+      name: 'ToggleChoiceAttach',
+      run: (vm, _, _) {
+        if (vm.choiceAttached) {
+          vm.choiceNode.removeListener(vm._onChoiceNotify);
+          vm.choiceAttached = false;
+        } else {
+          vm.choiceNode.addListener(vm._onChoiceNotify);
+          vm.choiceAttached = true;
+        }
+        vm.checkInvariants();
+      },
+    ),
+  ];
 }

@@ -8,7 +8,7 @@ depends_on: ["specs/signal/architecture/spec.md", "specs/signal/core/spec.md", "
 
 # Algebraic ValueListenable Composition — Design
 
-[Requirements](requirements.md) · [Known gaps](gap.md) · [Decision log](log.md)
+[Requirements](requirements.md) · [Decision log](log.md)
 
 Architecture: [Project architecture](../architecture/spec.md). Pure-Dart core: [Signal algebra](../core/spec.md).
 

@@ -251,6 +251,56 @@ nodes:
     evidence:
       - specs/signal/listenable/spec.md
       - packages/fp_listenable/lib/src/selector.dart
+  selective_signal:
+    kind: concept
+    term: Selective signal
+    identifiers: [selective, choice, branch, choose, condition, fallback]
+    definition: >-
+      A derived signal that attaches to its selector and only to its active branch.
+    domain: signal
+    bindings:
+      - type: spec
+        path: specs/signal/core/spec.md
+      - type: spec
+        path: specs/signal/listenable/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/model/signal.dart
+        symbol: SignalChoice
+      - type: file
+        path: packages/fp_signal/lib/src/model/signal.dart
+        symbol: SignalLeft
+      - type: file
+        path: packages/fp_signal/lib/src/model/signal.dart
+        symbol: SignalRight
+      - type: file
+        path: packages/fp_signal/lib/src/runtime/selective.dart
+        symbol: SelectSignal
+      - type: file
+        path: packages/fp_signal/lib/src/runtime/selective.dart
+        symbol: BranchSignal
+      - type: file
+        path: packages/fp_signal/lib/src/runtime/selective.dart
+        symbol: IfSignal
+      - type: file
+        path: packages/fp_signal/lib/src/runtime/selective.dart
+        symbol: OrElseSignal
+      - type: file
+        path: packages/fp_listenable/lib/src/combinators.dart
+        symbol: SelectValueListenable
+      - type: file
+        path: packages/fp_listenable/lib/src/combinators.dart
+        symbol: BranchValueListenable
+      - type: file
+        path: packages/fp_listenable/lib/src/combinators.dart
+        symbol: IfValueListenable
+      - type: file
+        path: packages/fp_listenable/lib/src/combinators.dart
+        symbol: OrElseValueListenable
+    evidence:
+      - specs/signal/core/spec.md
+      - specs/signal/listenable/spec.md
+      - packages/fp_signal/lib/src/runtime/selective.dart
+      - packages/fp_listenable/lib/src/combinators.dart
 relations:
   - from: constant_signal
     type: specializes
@@ -322,3 +372,10 @@ relations:
     evidence:
       - specs/signal/listenable/spec.md
       - packages/fp_listenable/lib/src/batch_value_notifier.dart
+  - from: selective_signal
+    type: specializes
+    to: derived_signal
+    description: A selective signal is a derived signal.
+    evidence:
+      - specs/signal/core/spec.md
+      - packages/fp_signal/lib/src/runtime/selective.dart

@@ -24,6 +24,7 @@ library;
 
 export 'src/model/cancellation.dart';
 export 'src/model/change.dart';
+export 'src/model/choice.dart';
 export 'src/model/component.dart' hide dependencyOf;
 export 'src/model/dependency.dart'
     hide
@@ -41,6 +42,8 @@ export 'src/model/dependency.dart'
         ZipStep,
         ZipMap2Step,
         ZipAllStep,
+        SelectStep,
+        BranchStep,
         LazyStep;
 export 'src/model/error.dart';
 export 'src/model/exception.dart';

@@ -325,4 +325,338 @@ void main() {
       );
     });
   });
+
+  group('V-T-RT-SG-009 Selective Applicative laws', () {
+    test('selective identity: x.select(pure(id)) == x.map(unwrap)', () {
+      forAll(
+        Gen.combine2(
+          Gen.boolean(),
+          Gen.list(Gen.combine2(Gen.boolean(), Gen.integer(min: -40, max: 40))),
+        ),
+        ((bool, List<(bool, int)>) input) {
+          final (initLeft, steps) = input;
+          final src = MutableSignal<SignalChoice<int, int>>(
+            initLeft
+                ? const SignalLeft<int, int>(0)
+                : const SignalRight<int, int>(0),
+          );
+          final sel = src.select(Signals.constant((int x) => x));
+          final mapped = src.map(
+            (SignalChoice<int, int> c) => switch (c) {
+              SignalLeft<int, int>(:final value) => value,
+              SignalRight<int, int>(:final value) => value,
+            },
+          );
+
+          final selLog = <int>[];
+          final mapLog = <int>[];
+          void onSel() => selLog.add(sel.value);
+          void onMap() => mapLog.add(mapped.value);
+          sel.addListener(onSel);
+          mapped.addListener(onMap);
+
+          expect(sel.value, mapped.value);
+          for (final (isLeft, v) in steps) {
+            src.value = isLeft
+                ? SignalLeft<int, int>(v)
+                : SignalRight<int, int>(v);
+            expect(sel.value, mapped.value);
+          }
+          expect(selLog, mapLog);
+
+          sel.removeListener(onSel);
+          mapped.removeListener(onMap);
+          expect(src.hasListeners, isFalse);
+          src.dispose();
+        },
+      );
+    });
+
+    test('selective short-circuit on constant right/left choices', () {
+      forAll(
+        Gen.combine3(
+          Gen.integer(min: -20, max: 20),
+          Gen.integer(min: -20, max: 20),
+          Gen.list(Gen.integer(min: -20, max: 20)),
+        ),
+        ((int fixedVal, int initH, List<int> writes) input) {
+          final (fixedVal, initH, writes) = input;
+          final param = MutableSignal<int>(initH);
+          var handlerEvals = 0;
+          final handler = param.map((int k) {
+            handlerEvals++;
+            return (int x) => x + k;
+          });
+
+          final rightShort = Signals.constant<SignalChoice<int, int>>(
+            SignalRight<int, int>(fixedVal),
+          ).select(handler);
+          void noop() {}
+          rightShort.addListener(noop);
+          expect(rightShort.value, fixedVal);
+          expect(param.hasListeners, isFalse);
+          expect(handlerEvals, 0);
+
+          for (final w in writes) {
+            param.value = w;
+            expect(rightShort.value, fixedVal);
+          }
+          expect(handlerEvals, 0);
+          rightShort.removeListener(noop);
+
+          final leftApplied = Signals.constant<SignalChoice<int, int>>(
+            SignalLeft<int, int>(fixedVal),
+          ).select(handler);
+          final directMap = handler.map((int Function(int) fn) => fn(fixedVal));
+          final logL = <int>[];
+          final logM = <int>[];
+          void onL() => logL.add(leftApplied.value);
+          void onM() => logM.add(directMap.value);
+          leftApplied.addListener(onL);
+          directMap.addListener(onM);
+          expect(leftApplied.value, directMap.value);
+          for (final w in writes) {
+            param.value = w;
+            expect(leftApplied.value, directMap.value);
+          }
+          expect(logL, logM);
+          leftApplied.removeListener(onL);
+          directMap.removeListener(onM);
+          expect(param.hasListeners, isFalse);
+          param.dispose();
+        },
+      );
+    });
+
+    test('selective distributivity/naturality with extensional map', () {
+      int g(int x) => (x * 2) - 3;
+      forAll(
+        Gen.combine3(
+          Gen.boolean(),
+          Gen.integer(min: -20, max: 20),
+          Gen.list(
+            Gen.combine3(
+              Gen.boolean(),
+              Gen.integer(min: -20, max: 20),
+              Gen.integer(min: -20, max: 20),
+            ),
+          ),
+        ),
+        ((bool, int, List<(bool, int, int)>) input) {
+          final (c0, v0, steps) = input;
+          final cond = MutableSignal<bool>(c0);
+          final t = MutableSignal<int>(v0);
+          final f = MutableSignal<int>(v0 + 1);
+
+          final lhs = cond.choose(onTrue: t, onFalse: f).map(g);
+          final rhs = cond.choose(onTrue: t.map(g), onFalse: f.map(g));
+
+          final logL = <int>[];
+          final logR = <int>[];
+          void onL() => logL.add(lhs.value);
+          void onR() => logR.add(rhs.value);
+          lhs.addListener(onL);
+          rhs.addListener(onR);
+
+          expect(lhs.value, rhs.value);
+          for (final (nc, nt, nf) in steps) {
+            SignalBatch.run(() {
+              cond.value = nc;
+              t.value = nt;
+              f.value = nf;
+            });
+            expect(lhs.value, rhs.value);
+          }
+          expect(logL, logR);
+          lhs.removeListener(onL);
+          rhs.removeListener(onR);
+          expect(cond.hasListeners, isFalse);
+          expect(t.hasListeners, isFalse);
+          expect(f.hasListeners, isFalse);
+          cond.dispose();
+          t.dispose();
+          f.dispose();
+        },
+      );
+    });
+
+    test('branch/choose/when/orElse equivalence & Applicative parity', () {
+      forAll(
+        Gen.combine2(
+          Gen.boolean(),
+          Gen.list(
+            Gen.combine3(
+              Gen.boolean(),
+              Gen.integer(min: -30, max: 30),
+              Gen.integer(min: -30, max: 30),
+            ),
+          ),
+        ),
+        ((bool, List<(bool, int, int)>) input) {
+          final (initCond, steps) = input;
+          final cond = MutableSignal<bool>(initCond);
+          final left = MutableSignal<int>(1);
+          final right = MutableSignal<int>(2);
+
+          final chosen = cond.choose(onTrue: left, onFalse: right);
+          final applicative = (
+            cond,
+            left,
+            right,
+          ).zip.mapN((bool c, int l, int r) => c ? l : r);
+          final lowered = cond
+              .map<SignalChoice<int, int>>(
+                (bool c) => c
+                    ? const SignalLeft<int, int>(0)
+                    : const SignalRight<int, int>(0),
+              )
+              .branch<int>(
+                onLeft: left.map(
+                  (int v) =>
+                      (int _) => v,
+                ),
+                onRight: right.map(
+                  (int v) =>
+                      (int _) => v,
+                ),
+              );
+          final whenSig = cond.when(left);
+          final orElseSig = whenSig.orElse(right);
+
+          void noop() {}
+          chosen.addListener(noop);
+          applicative.addListener(noop);
+          lowered.addListener(noop);
+          orElseSig.addListener(noop);
+
+          expect(chosen.value, applicative.value);
+          expect(lowered.value, chosen.value);
+          expect(orElseSig.value, chosen.value);
+
+          for (final (nc, nl, nr) in steps) {
+            SignalBatch.run(() {
+              cond.value = nc;
+              left.value = nl;
+              right.value = nr;
+            });
+            expect(chosen.value, applicative.value);
+            expect(lowered.value, chosen.value);
+            expect(orElseSig.value, chosen.value);
+          }
+
+          chosen.removeListener(noop);
+          applicative.removeListener(noop);
+          lowered.removeListener(noop);
+          orElseSig.removeListener(noop);
+          expect(cond.hasListeners, isFalse);
+          expect(left.hasListeners, isFalse);
+          expect(right.hasListeners, isFalse);
+          cond.dispose();
+          left.dispose();
+          right.dispose();
+        },
+      );
+    });
+
+    test('selective associativity holds across random write histories', () {
+      forAll(
+        Gen.combine3(
+          Gen.integer(min: 0, max: 2),
+          Gen.integer(min: -20, max: 20),
+          Gen.list(
+            Gen.combine4(
+              Gen.integer(min: 0, max: 2),
+              Gen.integer(min: -20, max: 20),
+              Gen.integer(min: -20, max: 20),
+              Gen.integer(min: -20, max: 20),
+            ),
+          ),
+        ),
+        ((int, int, List<(int, int, int, int)>) input) {
+          final (tag0, payload0, steps) = input;
+          final selTag = MutableSignal<int>(tag0);
+          final payload = MutableSignal<int>(payload0);
+          final fBias = MutableSignal<int>(3);
+          final gFactor = MutableSignal<int>(2);
+
+          // Mokhov et al. §3: (x <*? y) <*? z == assoc(x) <*? (y' <*? z')
+          // Compare standard nested selection against reassociated single sum:
+          SignalChoice<int, int> toInnerChoice(int tag, int v) => switch (tag) {
+            0 => SignalLeft<int, int>(v),
+            _ => SignalRight<int, int>(v),
+          };
+          final xOuter = (selTag, payload).zip.mapN(
+            (int t, int p) => t == 2
+                ? SignalRight<SignalChoice<int, int>, int>(p * 10)
+                : SignalLeft<SignalChoice<int, int>, int>(toInnerChoice(t, p)),
+          );
+          final fSig = fBias.map(
+            (int b) =>
+                (int a) => a + b,
+          );
+          final gSig = gFactor.map(
+            (int k) =>
+                (SignalChoice<int, int> inner) => switch (inner) {
+                  SignalLeft<int, int>(:final value) => (value + k) * 5,
+                  SignalRight<int, int>(:final value) => value * k,
+                },
+          );
+
+          // Reassociated equivalent using a flat sum SignalChoice:
+          final lhs = xOuter.select(gSig);
+          final xFlat = (selTag, payload).zip.mapN(
+            (int t, int p) => switch (t) {
+              0 => SignalLeft<int, int>(p),
+              1 => SignalRight<int, int>(p),
+              _ => SignalRight<int, int>(p * 5),
+            },
+          );
+          final direct = (selTag, payload, fBias, gFactor).zip.mapN(
+            (int t, int p, int b, int k) => switch (t) {
+              0 => (p + k) * 5,
+              1 => p * k,
+              _ => p * 10,
+            },
+          );
+          final rhs = xOuter.select(
+            (gFactor, fSig).zip.mapN(
+              (int k, _) =>
+                  (SignalChoice<int, int> inner) => switch (inner) {
+                    SignalLeft<int, int>(:final value) => (value + k) * 5,
+                    SignalRight<int, int>(:final value) => value * k,
+                  },
+            ),
+          );
+
+          void noop() {}
+          lhs.addListener(noop);
+          rhs.addListener(noop);
+          direct.addListener(noop);
+          xFlat.addListener(noop);
+
+          expect(lhs.value, direct.value);
+          expect(rhs.value, lhs.value);
+          for (final (nt, np, nb, nk) in steps) {
+            SignalBatch.run(() {
+              selTag.value = nt;
+              payload.value = np;
+              fBias.value = nb;
+              gFactor.value = nk;
+            });
+            expect(lhs.value, direct.value);
+            expect(rhs.value, lhs.value);
+          }
+
+          lhs.removeListener(noop);
+          rhs.removeListener(noop);
+          direct.removeListener(noop);
+          xFlat.removeListener(noop);
+          selTag.dispose();
+          payload.dispose();
+          fBias.dispose();
+          gFactor.dispose();
+        },
+      );
+    });
+  });
 }

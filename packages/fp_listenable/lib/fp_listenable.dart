@@ -10,8 +10,11 @@ export 'package:fp_signal/fp_signal.dart'
         Signal,
         SignalBatch,
         SignalBridge,
+        SignalChoice,
         SignalEquals,
-        SignalListener;
+        SignalLeft,
+        SignalListener,
+        SignalRight;
 
 export 'src/adapter.dart' hide ValueShapeNode, ValueShapeGraph;
 export 'src/selector.dart';

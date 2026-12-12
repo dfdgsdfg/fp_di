@@ -13,6 +13,7 @@ part 'extensions.dart';
 part 'external_adapter.dart';
 part 'listener_list.dart';
 part 'mutable_signal.dart';
+part 'selective.dart';
 
 bool _shapeProbeRegistered = false;
 
@@ -28,6 +29,7 @@ void _ensureShapeProbeRegistered() {
   int rank,
   String label,
   bool isDerived,
+  bool isSelective,
 })?
 _probeRuntimeSignal(Signal<Object?> node) => switch (node) {
   final ReadOnlySignal<Object?> r => (
@@ -36,6 +38,7 @@ _probeRuntimeSignal(Signal<Object?> node) => switch (node) {
     rank: 0,
     label: r._source.debugLabel ?? '${r._source.runtimeType}.readOnly',
     isDerived: false,
+    isSelective: false,
   ),
   final MutableSignal<Object?> m => (
     backing: m,
@@ -43,6 +46,7 @@ _probeRuntimeSignal(Signal<Object?> node) => switch (node) {
     rank: 0,
     label: m.debugLabel ?? '${m.runtimeType}',
     isDerived: false,
+    isSelective: false,
   ),
   final _DerivedSignal<Object?> d => (
     backing: d,
@@ -50,6 +54,7 @@ _probeRuntimeSignal(Signal<Object?> node) => switch (node) {
     rank: d._rank,
     label: d._effectiveLabel,
     isDerived: true,
+    isSelective: d._isSelective,
   ),
   _ => null,
 };

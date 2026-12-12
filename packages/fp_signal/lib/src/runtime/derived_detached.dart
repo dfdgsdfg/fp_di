@@ -36,6 +36,32 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
     return memo[this] as TOut;
   });
 
+  static Object? _batchInputValue(
+    Signal<Object?> input,
+    Map<_DerivedSignal<Object?>, Object?> memo,
+  ) => (input is _DerivedSignal<Object?> && !input._isAttached)
+      ? memo[input]
+      : input.value;
+
+  Object? _detachedValueOf(
+    Signal<Object?> input,
+    int visitEpoch,
+    Object? externalRead,
+  ) {
+    if (input is _DerivedSignal<Object?> && !input._isAttached) {
+      final rt = input._runtime;
+      if (rt != null &&
+          rt.hasValue &&
+          (rt.lastDetachedVisitEpoch == visitEpoch ||
+              (rt.validatedGlobalVersion != _kUnvalidatedGlobalVersion &&
+                  rt.validatedGlobalVersion ==
+                      _Scheduler._cleanGlobalVersion))) {
+        return rt.cachedValue;
+      }
+    }
+    return externalRead ?? input.value;
+  }
+
   /// Iterative post-order evaluation of the detached ancestors of this node.
   ///
   /// An attached ancestor is not visited: [_compute] reads its `.value`,
@@ -47,6 +73,43 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
       final top = nodes.length - 1;
       final node = nodes[top];
       final cursor = cursors[top];
+      if (node is _SelectiveSignal<Object?>) {
+        if (cursor == 0) {
+          cursors[top] = 1;
+          final sel = node._inputs[0];
+          if (sel is _DerivedSignal<Object?> &&
+              !sel._isAttached &&
+              !memo.containsKey(sel)) {
+            nodes.add(sel);
+            cursors.add(0);
+          }
+          continue;
+        }
+        if (cursor == 1) {
+          cursors[top] = 2;
+          final selVal = _batchInputValue(node._inputs[0], memo);
+          final slot = node._selectSlot(selVal);
+          if (slot > 0) {
+            final branch = node._inputs[slot];
+            if (branch is _DerivedSignal<Object?> &&
+                !branch._isAttached &&
+                !memo.containsKey(branch)) {
+              nodes.add(branch);
+              cursors.add(0);
+            }
+          }
+          continue;
+        }
+        nodes.removeLast();
+        cursors.removeLast();
+        final selVal = _batchInputValue(node._inputs[0], memo);
+        final slot = node._selectSlot(selVal);
+        final branchVal = slot > 0
+            ? _batchInputValue(node._inputs[slot], memo)
+            : null;
+        memo[node] = node._computeForSlot(selVal, slot, branchVal);
+        continue;
+      }
       if (cursor < node._inputs.length) {
         cursors[top] = cursor + 1;
         final input = node._inputs[cursor];
@@ -64,7 +127,7 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
     }
   }
 
-  void _ensureFreshOnAttach() {
+  void _ensureFreshOnAttachBase() {
     _ensureFreshDetached(_Scheduler.nextDetachedVisitEpoch());
     final rt = _ensureRuntime();
     if (_Scheduler.isBatching) {
@@ -112,6 +175,50 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
         final top = nodes.length - 1;
         final node = nodes[top];
         final cursor = cursors[top];
+        if (node is _SelectiveSignal<Object?>) {
+          if (cursor == 0) {
+            cursors[top] = 1;
+            final sel = node._inputs[0];
+            if (sel is _DerivedSignal<Object?>) {
+              if (!sel._isAttached) {
+                final selRt = sel._ensureRuntime();
+                if (selRt.lastDetachedVisitEpoch != visitEpoch &&
+                    selRt.detachedEnterEpoch != visitEpoch) {
+                  selRt.detachedEnterEpoch = visitEpoch;
+                  nodes.add(sel);
+                  cursors.add(0);
+                  continue;
+                }
+              } else if (_Scheduler.canPullMidFlush) {
+                sel._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+              }
+            }
+            continue;
+          }
+          if (cursor == 1) {
+            cursors[top] = 2;
+            final selVal = _detachedValueOf(node._inputs[0], visitEpoch, null);
+            final slot = node._selectSlot(selVal);
+            if (slot > 0) {
+              final branch = node._inputs[slot];
+              if (branch is _DerivedSignal<Object?> && !branch._isAttached) {
+                final brRt = branch._ensureRuntime();
+                if (brRt.lastDetachedVisitEpoch != visitEpoch &&
+                    brRt.detachedEnterEpoch != visitEpoch) {
+                  brRt.detachedEnterEpoch = visitEpoch;
+                  nodes.add(branch);
+                  cursors.add(0);
+                  continue;
+                }
+              }
+            }
+            continue;
+          }
+          nodes.removeLast();
+          cursors.removeLast();
+          node._refreshDetachedLocal(visitEpoch);
+          continue;
+        }
         if (cursor < node._inputs.length) {
           cursors[top] = cursor + 1;
           final input = node._inputs[cursor];
@@ -135,7 +242,7 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
 
   /// Recomputes this node when an input changed. Every detached derived
   /// input is already validated for [visitEpoch].
-  void _refreshDetachedLocal(int visitEpoch) {
+  void _refreshDetachedLocalBase(int visitEpoch) {
     final startGlobalVersion = _Scheduler._globalVersion;
     final rt = _ensureRuntime();
     var changed = !rt.hasValue;
