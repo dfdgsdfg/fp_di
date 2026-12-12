@@ -122,10 +122,16 @@ flowchart LR
     - `CancelToken.fromFuture(Future<void> trigger, {CancelReason? reason})`: settles on normal or error completion.
     - `CancelToken.when(Signal<bool> predicate, {CancelReason? reason})`: first-hitting-time `fp_signal` bridge cancelling synchronously once `predicate.value` is `true` and staying latched even if `predicate.value` later flips `false`.
   - Invariant: composite lattice nodes (`any`, `all`, `timeout`, `when`) attach upstream subscriptions lazily while observed and detach immediately upon terminal cancellation or zero remaining listeners, eliminating manual `dispose()` leaks on derived tokens.
+- `final class CancelledException implements Exception`: carries `final CancelReason reason` thrown by `throwIfCancelled()` or `CancelArrow` checkpoints.
 - `extension CancelTokenAlgebra on CancelToken`:
   - `CancelToken operator |(CancelToken other)` (`CancelToken.any([this, other])`).
   - `CancelToken operator &(CancelToken other)` (`CancelToken.all([this, other])`).
   - `Signal<bool> asSignal({String? debugLabel})` and `Signal<CancelReason?> asReasonSignal({String? debugLabel})` returning `ConstantSignal` for terminal tokens or a `SignalBridge` participating in `fp_signal` diamond deduplication and clearing listeners when cancelled.
+  - `void throwIfCancelled()`: throws `CancelledException(reason!)` synchronously if cancelled.
+- `final class CancelArrow<In, Out>` (`lib/src/cancel/cancel_arrow.dart`):
+  - Pure 2-generic cancel-aware Kleisli Arrow `FutureOr<Out> Function(CancelToken cancelToken, In input)` independent of machine state or events.
+  - Static constructors: `lift`, `identity`, `both(first, second, {bool cancelSiblingOnError = true})`.
+  - Combinators: `run`, `map`, `andThen`, `flatMap`, `tap`, `contramap`, `localCancel` (racing pending async futures against `scopedToken`), `withTimeout`, and `onCancel` (recovering local cancellations only while propagating outer cancellation).
 - `final class CancelTokenController implements CancelToken`:
   - `CancelTokenController({CancelToken? parent})` — links to `parent` and
     auto-cancels synchronously with `parent.reason ?? const ExternalCancelReason()`
@@ -223,6 +229,23 @@ flowchart LR
   - `Completer<void> get completer;`
   - `mixin CompletableEventMixin implements CompletableEvent`
 
+### 4a. Algebraic Context Projections & Command Lifting (`lib/src/command/command_algebra.dart`)
+
+- `extension CommandContextAlgebra<S, E> on CommandContext<S, E>` (Reader `local` + Lens `focus`):
+  - `CommandContext<S, E> withCancel(CancelToken token)`: narrows `cancelToken` (`cancelToken | token`) and wraps `emit` so `isDone`, `call`, `onEach`, and `forEach` stop synchronously upon local cancellation without cancelling the outer command.
+  - `CommandContext<S, E2> withEvent<E2>(E2 event)`: locally replaces `event`.
+  - `CommandContext<S, E> withCapability<T extends Object>(T value)`: overrides capability lookup locally for `T` and non-`Object` supertypes while delegating missing lookups upstream.
+  - `CommandContext<SubS, E> focus<SubS>({required SubS Function(S state) get, required S Function(S current, SubS next) set})`: Lens projection reading `get(currentState)` and emitting `set(latestOuterState, nextSub)`.
+  - `bool update(S Function(S current) transform)` and `R read<R>(R Function(CommandContext<S, E> context) selector)`.
+- `extension CommandAlgebra<S, E> on Command<S, E>` (Profunctor & Lens lifting):
+  - `Command<S, OuterE> contramapEvent<OuterE>(E Function(OuterE event) extract)`
+  - `Command<OuterS, E> focusState<OuterS>({required S Function(OuterS state) get, required OuterS Function(OuterS current, S next) set})`
+  - `Command<S, E> withPolicy(EventPolicy policy)`
+  - `Command<S, E> withScopedCancel(CancelToken Function(CommandContext<S, E> context) buildToken)`
+  - `Command<S, E> withCancelToken(CancelToken token)`
+  - `Command<S, E> withTimeout(Duration duration)` (allocates a fresh lazy `CancelToken.timeout(duration)` per run and detaches in `after`).
+  - Lifting combinators resolve outer and inner `bindContext` once per run so custom contexts (`ViewCommand`, host contexts) stay intact across `before`, `execute`, `onError`, and `after`.
+
 ### 5. Template Method `CommandStateMachine<S, E>` (`lib/src/machine/`)
 
 - `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObserverManageable`) plus `TemporalSpecifiable<S, dynamic, E, dynamic, dynamic>` with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses.
@@ -269,7 +292,7 @@ flowchart LR
 - `CommandObserver` dispatch contract per started run (all `CommandObserver` callbacks receive `matchedEvent`, i.e. `_Job.event`, matching `CommandContext.event`, while `StateMachineObserver.onEvent` keeps receiving outer `scheduled`):
   1. **Start**: `onCommandStart(this, command, matchedEvent)` fires once at the start of `_Runner._start` **before** `command.bindContext(source)` so every started run — including `bindContext` failures — has a paired start notification (throwing `onCommandStart` observers are isolated).
   2. **Cancel**: `onCommandCancel(this, command, matchedEvent, reason)` fires **synchronously** when the command's `CancelToken` cancels (`SupersededCancelReason` on `restartable` supersession, `GroupCancelReason` on cross-command group cancel, `parentCancelToken` reason, or `DisposedCancelReason` on `dispose()`), at most once per started run and before `dispose()` clears `_observers`. `onCommandCancel` suppresses `onCommandComplete` and **MAY coexist** with `onCommandError` if an uncaught exception also occurs before or after cancellation.
-  3. **Error (deduplicated)**: For each uncaught exception thrown by `bindContext`, `before`, `execute`, `command.onError`, or `after` (invoked once per uncaught throw across chained failures), `CommandObserver.onCommandError(this, command, matchedEvent, error, stackTrace)` fires for registered `CommandObserver` instances, `StateMachineObserver.onError(this, error, stackTrace)` fires **only for observers that do not implement `CommandObserver`** (preventing duplicate error reporting on a single `CommandObserver` instance), and `machine.onError(error, stackTrace)` runs once. Non-command machine errors (`onInit`, `onDispose`, disposers, unregistered events, `scheduleEvent`, `unwrapEvent`, and `context.reportError`) continue dispatching `StateMachineObserver.onError` to all registered observers including `CommandObserver` instances.
+  3. **Error (deduplicated)**: Cooperative `CancelledException` thrown while `context.cancelToken.isCancelled == true` settles cleanly without triggering error callbacks (while unrecovered local `CancelledException`s report normally and `after` still runs). For each uncaught exception thrown by `bindContext`, `before`, `execute`, `command.onError`, or `after` (invoked once per uncaught throw across chained failures), `CommandObserver.onCommandError(this, command, matchedEvent, error, stackTrace)` fires for registered `CommandObserver` instances, `StateMachineObserver.onError(this, error, stackTrace)` fires **only for observers that do not implement `CommandObserver`** (preventing duplicate error reporting on a single `CommandObserver` instance), and `machine.onError(error, stackTrace)` runs once. Non-command machine errors (`onInit`, `onDispose`, disposers, unregistered events, `scheduleEvent`, `unwrapEvent`, and `context.reportError`) continue dispatching `StateMachineObserver.onError` to all registered observers including `CommandObserver` instances.
   4. **Complete**: `onCommandComplete(this, command, matchedEvent)` fires once **only after `command.after(context)` finishes cleanly** with zero uncaught errors across the entire run (`bindContext`, `before`, `execute`, `command.onError`, `after`) and zero cancellation.
 - `@protected void registerDisposer(FutureOr<void> Function() disposer)` —
   guarantees mixin cleanup without requiring `super.dispose()`.
@@ -393,6 +416,15 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/dangular_state_machine/test/state_emitter_signal_test.dart`
 - **Fakes / Fixtures:** pure-Dart `StateEmitter`, `SeededStateEmitter`, and `SignalBatch.run` scenarios
 - **Pass:** `.stream` allocates lazily and replays latest state once asynchronously on subscribe when `hasValue == true`; `SignalBatch.run` commits all emitters in Phase 1a before derived signals flush once in Phase 2; `selectBy(selector)` caches identically per emitter, honors pre-read overrides, asserts in debug mode on late overrides, allocates zero map overhead when unused, and clears on `close()`.
+- **Evidence:** present.
+
+#### <a id="v-t-sm-core-007"></a>V-T-SM-CORE-007 — `[test]` Reader/Lens context projections, Command lifting, and `CancelArrow` pipelines
+
+- **Layer:** unit (Dart VM)
+- **Target:** `CommandContextAlgebra`, `CommandAlgebra`, `CancelArrow`, `CancelledException`, `CancelTokenAlgebra.throwIfCancelled`
+- **Files:** `packages/dangular_state_machine/test/command_algebra_test.dart`
+- **Fakes / Fixtures:** pure-Dart `CommandStateMachine`, custom `bindContext` command, multi-field immutable state record, async completers, and `CommandObserver`
+- **Pass:** `withCancel` stops scoped `emit`/`onEach`/`forEach` without cancelling the outer command; `focus` reads and updates nested state against latest outer state; `contramapEvent`/`focusState`/`withTimeout` preserve single-run `bindContext` and per-run timeouts; `CancelArrow` preserves sync fast paths, cancels siblings on failure in `both`, recovers local cancels via `onCancel` while forwarding outer cancels, and outer `CancelledException` finishes `CommandStateMachine` runs cleanly without reporting errors while unrecovered local `CancelledException` reports normally.
 - **Evidence:** present.
 
 #### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_signal` + `temporal_prop` dependency boundary

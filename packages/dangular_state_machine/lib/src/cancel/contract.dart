@@ -217,6 +217,17 @@ abstract interface class CancelToken {
 
   /// Join combinator cancelling synchronously when any input token cancels.
   static CancelToken any(Iterable<CancelToken> tokens) {
+    final nonNever = <CancelToken>[];
+    for (final token in tokens) {
+      if (token is! _NeverCancelToken) nonNever.add(token);
+    }
+    if (nonNever.isEmpty) return never;
+    if (nonNever.length == 1) {
+      final only = nonNever.single;
+      final onlyReason = only.reason;
+      return onlyReason != null ? cancelled(onlyReason) : only;
+    }
+
     final flat = <CancelToken>[];
     void visit(CancelToken token) {
       if (token is _NeverCancelToken) return;
@@ -234,7 +245,7 @@ abstract interface class CancelToken {
       }
     }
 
-    for (final token in tokens) {
+    for (final token in nonNever) {
       visit(token);
     }
     if (flat.isEmpty) return never;
@@ -250,10 +261,29 @@ abstract interface class CancelToken {
 
   /// Meet combinator cancelling once every input token cancels.
   static CancelToken all(Iterable<CancelToken> tokens) {
-    final flat = <CancelToken>[];
+    final nonCancelled = <CancelToken>[];
     var sawCancelled = false;
     CancelReason? lastCancelledReason;
 
+    for (final token in tokens) {
+      if (token is _NeverCancelToken) return never;
+      if (token is _CancelledToken) {
+        sawCancelled = true;
+        lastCancelledReason = token.reason;
+        continue;
+      }
+      nonCancelled.add(token);
+    }
+    if (nonCancelled.isEmpty) {
+      return sawCancelled ? cancelled(lastCancelledReason) : cancelled();
+    }
+    if (nonCancelled.length == 1) {
+      final single = nonCancelled.single;
+      final singleReason = single.reason;
+      return singleReason != null ? cancelled(singleReason) : single;
+    }
+
+    final flat = <CancelToken>[];
     void visit(CancelToken token) {
       if (token is _AllCancelToken && token._latchedReason == null) {
         final children = token._tokens;
@@ -269,13 +299,7 @@ abstract interface class CancelToken {
       }
     }
 
-    for (final token in tokens) {
-      if (token is _NeverCancelToken) return never;
-      if (token is _CancelledToken) {
-        sawCancelled = true;
-        lastCancelledReason = token.reason;
-        continue;
-      }
+    for (final token in nonCancelled) {
       visit(token);
     }
 
@@ -377,6 +401,24 @@ extension CancelTokenAlgebra on CancelToken {
       debugLabel: debugLabel,
     );
   }
+
+  /// Throws [CancelledException] synchronously if this token is cancelled.
+  void throwIfCancelled() {
+    final current = reason;
+    if (current != null) throw CancelledException(current);
+  }
+}
+
+/// Exception thrown when a checkpoint observes a cancelled [CancelToken].
+final class CancelledException implements Exception {
+  /// Creates a cancellation exception carrying the winning [reason].
+  const CancelledException(this.reason);
+
+  /// Winning cancellation reason observed at the checkpoint.
+  final CancelReason reason;
+
+  @override
+  String toString() => 'CancelledException($reason)';
 }
 
 bool _readBool(CancelToken token) => token.isCancelled;

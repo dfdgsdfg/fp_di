@@ -985,6 +985,9 @@ final class _Runner<S, E> {
     }
 
     FutureOr<void> failure(Object error, StackTrace stack) {
+      if (error is CancelledException && context.cancelToken.isCancelled) {
+        return null;
+      }
       hasError = true;
       machine._reportCommandError(command, job.event, error, stack);
       if (context.cancelToken.isCancelled) return null;
