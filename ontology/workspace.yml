@@ -114,6 +114,21 @@ nodes:
       - pubspec.yaml
       - packages/temporal_prop_flutter/pubspec.yaml
       - specs/temporal/architecture/spec.md
+  fp_cancel:
+    kind: component
+    definition: >-
+      Zero-dependency pure-Dart algebraic cancellation lattice (CancelToken, CancelReason,
+      CancelledException), CancelSource, structured CancelScope, and 1-generic CancelTask<T>.
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/fp_cancel
+      - type: spec
+        path: specs/cancel/core/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/fp_cancel/pubspec.yaml
+      - specs/cancel/core/spec.md
   fp_path:
     kind: component
     definition: >-
@@ -306,6 +321,13 @@ relations:
     description: The temporal Flutter adapter requires the Flutter SDK to build and run.
     evidence:
       - packages/temporal_prop_flutter/pubspec.yaml
+  - from: fp_cancel
+    type: runs_on
+    to: dart_sdk
+    description: fp_cancel runs on the Dart VM without Flutter.
+    evidence:
+      - packages/fp_cancel/pubspec.yaml
+      - specs/cancel/core/spec.md
   - from: fp_path
     type: runs_on
     to: dart_sdk
@@ -313,6 +335,12 @@ relations:
     evidence:
       - packages/fp_path/pubspec.yaml
       - specs/path/core/spec.md
+  - from: dangular_state_machine
+    type: depends_on
+    to: fp_cancel
+    description: dangular_state_machine builds cooperative command and machine cancellation on fp_cancel.
+    evidence:
+      - packages/dangular_state_machine/pubspec.yaml
   - from: dangular_state_machine
     type: depends_on
     to: fp_signal
@@ -433,6 +461,12 @@ relations:
     type: depends_on
     to: dangular_overlay
     description: dangular re-exports declarative overlay orchestration.
+    evidence:
+      - packages/dangular/pubspec.yaml
+  - from: dangular
+    type: depends_on
+    to: fp_cancel
+    description: dangular re-exports CancelToken, CancelReason, CancelledException, CancelSource, CancelScope, and CancelTask.
     evidence:
       - packages/dangular/pubspec.yaml
   - from: dangular

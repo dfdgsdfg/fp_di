@@ -60,7 +60,7 @@ flowchart LR
     if `source.isCanceled` is true, or `CancelToken.fromFuture(source.whenCanceled, reason: ...)`
     otherwise, yielding an algebraic leaf requiring zero manual `dispose()`.
   - `FpDiCancelTokenAdapter`: retains an explicit `dispose()` handle over
-    `CancelTokenController` for callers needing manual detach without
+    `CancelSource` for callers needing manual detach without
     canceling `token`.
   - `Dependency<CancelToken> dangularCancelToken()`: wraps
     `Dependency.cancellation().map(cancelTokenFromFpDi)` so any `Dependency`

@@ -44,6 +44,7 @@ flowchart LR
       fplis --> fpsig
     end
     subgraph suite[dangular Workspace Packages]
+      cnl[fp_cancel - Pure Dart]
       path[fp_path - Pure Dart]
       sm[dangular_state_machine - Pure Dart]
       vm[dangular_view_model - Flutter ViewModel]
@@ -55,6 +56,7 @@ flowchart LR
     app --> ovl
     app -.optional wiring.-> fpdi
     app -.optional observer.-> temporal
+    sm --> cnl
     sm --> fpsig
     sm -->|assert-only + verification.dart| temporal
     vm --> sm
@@ -71,13 +73,14 @@ flowchart LR
 
 | Package | Runtime Dependencies | Flutter | Owning Spec |
 | --- | --- | :---: | --- |
+| `fp_cancel` | None | No | [cancel/spec.md](../../cancel/core/spec.md) |
 | `fp_path` | None | No | [path/spec.md](../../path/core/spec.md) |
-| `dangular_state_machine` | `fp_signal`, `temporal_prop` | No | [state_machine/spec.md](../../state_machine/core/spec.md) |
+| `dangular_state_machine` | `fp_cancel`, `fp_signal`, `temporal_prop` | No | [state_machine/spec.md](../../state_machine/core/spec.md) |
 | `dangular_view_model` | `dangular_state_machine`, `fp_listenable`, `flutter` | Yes | [view_model/spec.md](../../state_machine/view_model/spec.md) |
 | `dangular_router` | `fp_path`, `dangular_state_machine`, `flutter` | Yes | [router/spec.md](../../router/core/spec.md) |
 | `dangular_overlay` | `fp_path`, `dangular_state_machine`, `dangular_router`, `flutter` | Yes | [overlay/spec.md](../../router/overlay/spec.md) |
 | `dangular_fp_di` (optional pure-Dart binding) | `dangular_state_machine`, `fp_di` | No | [fp_di_binding/spec.md](../fp_di_binding/spec.md) |
-| `dangular` (full-stack Flutter umbrella) | `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `dangular_overlay`, `dangular_fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md), [temporal_binding/spec.md](../temporal_binding/spec.md) |
+| `dangular` (full-stack Flutter umbrella) | `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `dangular_overlay`, `dangular_fp_di`, `fp_cancel`, `fp_path`, `fp_signal`, `fp_listenable`, `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Yes | [fp_di_binding/spec.md](../fp_di_binding/spec.md), [temporal_binding/spec.md](../temporal_binding/spec.md) |
 
 - Every cross-package import **MUST** target a package's root public library
   (`package:<pkg>/<pkg>.dart`) or declared public sub-library

@@ -66,3 +66,9 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Keep `dangular_state_machine` purely for `StateMachine` over `fp_signal`, relocate `ViewModel` into `dangular_view_model` over `fp_listenable` (`lib/contract.dart` + `lib/dangular_view_model.dart`), retire `dangular_state_machine/view_model.dart` and `view_model_contract.dart`, keep `stateMachineComponent` in pure-Dart `dangular_fp_di`, and host `viewModelComponent` in `packages/dangular/`.
 - Consequences: Symmetric layer separation between pure-Dart domain state machines (`fp_signal`) and Flutter ViewModels (`fp_listenable`), with cleaner cross-package boundaries.
 - Supersedes: `dangular_state_machine/lib/view_model.dart` in `Integrate fp_signal/fp_listenable and consolidate ViewModel into dangular_state_machine and Flutter dangular_view_model` (`2026-12-07`).
+
+## [2026-12-12] decision | Add zero-dependency fp_cancel package below dangular_state_machine
+
+- Context: Algebraic cooperative cancellation primitives (`CancelToken`, `CancelReason`, `CancelledException`, `CancelTokenController`, `CancelArrow`) are general pure-Dart concurrency primitives needed outside state machines, while `fp_signal` remains synchronous zero-dep and `fp_di` remains zero-dep.
+- Decision: Extract core cancellation into `packages/fp_cancel/` (`specs/cancel/core/`) as a zero-dependency pure-Dart suite package and have `dangular_state_machine` and `dangular` depend on and re-export it.
+- Consequences: Domain/HTTP packages consume `fp_cancel` without pulling `fp_signal` or `temporal_prop`, while `dangular_state_machine` retains `CancelGroup` and `fp_signal` bridges cleanly.

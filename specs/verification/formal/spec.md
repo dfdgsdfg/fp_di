@@ -476,7 +476,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 - **Layer:** formal (`temporal_prop`)
 - **Target:** `StateMachine` model suite
-- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_state_machine/lib/src/machine/command_state_machine.dart`](../../../packages/dangular_state_machine/lib/src/machine/command_state_machine.dart), [`packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart`](../../../packages/dangular_state_machine/lib/src/cancel/cancel_token_controller.dart)
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_state_machine/lib/src/machine/command_state_machine.dart`](../../../packages/dangular_state_machine/lib/src/machine/command_state_machine.dart), [`packages/fp_cancel/lib/src/cancel_source.dart`](../../../packages/fp_cancel/lib/src/cancel_source.dart)
 - **Fixtures:** `StateMachineConforming`, `StateMachineProgress`, `StateMachineNegStaleEmit`, `StateMachineNegDropHangsCompleter`
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all four `StateMachine*` scenarios.
 - **Evidence:** present

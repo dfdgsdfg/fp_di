@@ -10,6 +10,7 @@ export 'package:dangular_fp_di/dangular_fp_di.dart';
 export 'package:dangular_overlay/dangular_overlay.dart';
 export 'package:dangular_router/dangular_router.dart';
 export 'package:dangular_view_model/dangular_view_model.dart';
+export 'package:fp_cancel/fp_cancel.dart';
 export 'package:fp_di/fp_di.dart';
 export 'package:fp_di_flutter/fp_di_flutter.dart';
 export 'package:fp_path/fp_path.dart';

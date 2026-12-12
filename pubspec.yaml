@@ -13,6 +13,7 @@ workspace:
   - packages/fp_listenable
   - packages/temporal_prop
   - packages/temporal_prop_flutter
+  - packages/fp_cancel
   - packages/fp_path
   - packages/dangular_state_machine
   - packages/dangular_view_model
@@ -27,6 +28,7 @@ dev_dependencies:
   dangular_fp_di: ^0.1.0
   dangular_state_machine: ^0.1.0
   fp_di: ^0.4.0
+  fp_cancel: ^0.1.0
   fp_path: ^0.1.0
   fp_signal: ^0.2.0
   temporal_prop: ^0.1.0

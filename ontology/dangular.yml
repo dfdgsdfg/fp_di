@@ -8,7 +8,7 @@ nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, cancelled, arrow, throw, identity, group, groups, cancels, reason, timeout, timed, future, never, signal, algebra, external, disposed, superseded, combined, triggered, cause, causes, duration, message, label, exception, event, state, capability, focus, update, contramap, scoped, fn, sibling, lift, both, then, flat, map, tap, local, disposer, unregister, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification]
+    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, cancelled, source, scope, task, tasks, zip, exit, child, token, throw, identity, listener, bridge, group, groups, cancels, reason, timeout, timed, future, never, signal, algebra, external, disposed, superseded, combined, triggered, cause, causes, duration, message, label, exception, event, state, capability, focus, update, contramap, scoped, fn, sibling, lift, both, then, flat, map, tap, local, disposer, unregister, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateSelector`, `MutableStateSource`) over `fp_signal`, executing isolated
@@ -28,23 +28,35 @@ nodes:
         path: packages/dangular_state_machine/lib/src/command/contract.dart
         symbol: EventPolicy
       - type: file
-        path: packages/dangular_state_machine/lib/src/cancel/contract.dart
+        path: packages/fp_cancel/lib/src/cancel_token.dart
         symbol: CancelToken
       - type: file
-        path: packages/dangular_state_machine/lib/src/cancel/contract.dart
+        path: packages/fp_cancel/lib/src/cancel_token.dart
         symbol: CancelReason
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_token.dart
+        symbol: CancelTokenAlgebra
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_token.dart
+        symbol: CancelledException
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_source.dart
+        symbol: CancelSource
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_scope.dart
+        symbol: CancelScope
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_task.dart
+        symbol: CancelTask
       - type: file
         path: packages/dangular_state_machine/lib/src/cancel/contract.dart
         symbol: CancelGroup
       - type: file
         path: packages/dangular_state_machine/lib/src/cancel/contract.dart
-        symbol: CancelTokenAlgebra
+        symbol: SignalCancelBridge
       - type: file
         path: packages/dangular_state_machine/lib/src/cancel/contract.dart
-        symbol: CancelledException
-      - type: file
-        path: packages/dangular_state_machine/lib/src/cancel/cancel_arrow.dart
-        symbol: CancelArrow
+        symbol: CancelTokenSignalBridge
       - type: file
         path: packages/dangular_state_machine/lib/src/command/command_algebra.dart
         symbol: CommandContextAlgebra

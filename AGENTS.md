@@ -100,6 +100,10 @@ split, shared responsibilities, and paper adoption.
 - `specs/signal/` owns signal specs (`architecture/`, `core/`, `listenable/`).
 - `specs/temporal/` owns temporal specs (`architecture/`, `monitor/`,
   `checker/`, `bridge/`).
+- `packages/fp_cancel/` owns the zero-dependency pure-Dart algebraic
+  cancellation lattice (`CancelToken`, `CancelReason`, `CancelledException`),
+  `CancelSource`, `CancelScope`, and `CancelTask` (`specs/cancel/`). It
+  MUST NOT depend on Flutter or sibling packages.
 - `packages/fp_path/` owns pure-Dart sealed `RouteablePath` ADT, typed codecs,
   and URI matching (`specs/path/`). It MUST NOT depend on Flutter or sibling
   packages.
@@ -152,7 +156,8 @@ split, shared responsibilities, and paper adoption.
   `packages/fp_listenable/example/` run in
   `packages/fp_listenable/test/example_test.dart`.
 - Temporal example: `examples/membership_episode_example/`
-- Path & Dangular APIs: `packages/fp_path/lib/fp_path.dart`,
+- Cancel, Path & Dangular APIs: `packages/fp_cancel/lib/fp_cancel.dart`,
+  `packages/fp_path/lib/fp_path.dart`,
   `packages/dangular_state_machine/lib/dangular_state_machine.dart`,
   `packages/dangular_state_machine/lib/verification.dart`,
   `packages/dangular_view_model/lib/dangular_view_model.dart`,
@@ -166,7 +171,7 @@ split, shared responsibilities, and paper adoption.
   `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
   `packages/fp_signal/test/`, `packages/fp_listenable/test/`,
   `packages/temporal_prop/test/`, `packages/temporal_prop_flutter/test/`,
-  `packages/fp_path/test/`, `packages/dangular_*/test/`,
+  `packages/fp_cancel/test/`, `packages/fp_path/test/`, `packages/dangular_*/test/`,
   `examples/membership_episode_example/test/`, `benchmark/test/`, and
   `verification/test/`
 - Lifecycle notes: `packages/fp_di/doc/lifecycle.md`
@@ -214,6 +219,7 @@ dart run agents/scripts/test_core.dart packages/temporal_prop/test
 flutter test packages/temporal_prop_flutter/test
 dart run agents/scripts/test_core.dart examples/membership_episode_example/test
 dart run agents/scripts/check_boundaries.dart
+dart run agents/scripts/test_core.dart packages/fp_cancel/test
 dart run agents/scripts/test_core.dart packages/fp_path/test
 dart run agents/scripts/test_core.dart packages/dangular_state_machine/test
 flutter test packages/dangular_view_model/test

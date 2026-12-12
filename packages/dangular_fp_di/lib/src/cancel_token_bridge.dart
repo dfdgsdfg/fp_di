@@ -17,33 +17,29 @@ CancelToken cancelTokenFromFpDi(CancellationToken source) => source.isCanceled
 final class FpDiCancelTokenAdapter {
   /// Creates an adapter that forwards cancellation from [source].
   FpDiCancelTokenAdapter(CancellationToken source)
-    : this._(source, CancelTokenController());
+    : this._(source, CancelSource());
 
-  FpDiCancelTokenAdapter._(
-    CancellationToken source,
-    CancelTokenController controller,
-  ) : _controller = controller,
-      token = controller.token {
+  FpDiCancelTokenAdapter._(CancellationToken source, CancelSource cancelSource)
+    : _source = cancelSource,
+      token = cancelSource.token {
     if (source.isCanceled) {
-      _controller!.cancel(_fpDiCancelledReason);
+      _source!.cancel(_fpDiCancelledReason);
     } else {
       unawaited(
-        source.whenCanceled.then(
-          (_) => _controller?.cancel(_fpDiCancelledReason),
-        ),
+        source.whenCanceled.then((_) => _source?.cancel(_fpDiCancelledReason)),
       );
     }
   }
 
-  CancelTokenController? _controller;
+  CancelSource? _source;
 
   /// Read-only token cancelled when the source token is cancelled.
   final CancelToken token;
 
   /// Detaches future cancellation forwarding without canceling the token.
   void dispose() {
-    _controller?.dispose();
-    _controller = null;
+    _source?.dispose();
+    _source = null;
   }
 }
 

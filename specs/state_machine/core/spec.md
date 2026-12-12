@@ -26,16 +26,17 @@ records durable decisions in [the decision log](log.md).
 ## Context & Boundaries
 
 C4 component view within a **Dart isolate** (`packages/dangular_state_machine/`).
-The core depends only on the Dart SDK, `fp_signal`, and `temporal_prop`.
+The core depends only on the Dart SDK, `fp_cancel`, `fp_signal`, and `temporal_prop`.
 
 ```mermaid
 flowchart LR
+  fpcnl[fp_cancel - Pure Dart]
   fpsig[fp_signal - Pure Dart]
   fptmp[temporal_prop - Pure Dart]
   subgraph core[dangular_state_machine - Pure Dart]
     contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObserverManageable, TemporalSpecifiable, StateMachine, CommandObserver]
     cell[StateEmitter / SeededStateEmitter - Signal + Derived Cache + Lazy Replay Stream]
-    cancel[CancelToken & CancelTokenController]
+    cancel[CancelGroup + SM Reasons + fp_signal Cancel Bridges]
     runner[CommandRunner & Pure-Dart EventPolicy Transformers]
     base[CommandStateMachine - Template Method Lifecycle & Disposers]
     mixins[Capability Mixins: ShadowState, ExternalChannel, PeriodicEvent]
@@ -47,6 +48,8 @@ flowchart LR
     mixins --> base
     base --> verifySub
   end
+  cancel --> fpcnl
+  cancel --> fpsig
   cell --> fpsig
   base -->|assert-only oracle| fptmp
   verifySub --> fptmp
@@ -97,48 +100,21 @@ flowchart LR
   - `void onCommandCancel(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, CancelReason reason);`
   - Registers seamlessly through `registerObserver` / constructor `observers` with zero extra registration API, remains strictly read-only, isolates thrown observer exceptions from command execution and cleanup, and **MAY** be sub-interfaced by host applications via `implements` (for example, `abstract interface class AppCommandObserver implements CommandObserver`); concrete observers use `implements` and declare all interface methods.
 
-### 2. Algebraic Cooperative Cancellation (`lib/src/cancel/`)
+### 2. SM Cancellation Groups & `fp_signal` Bridges (`lib/src/cancel/contract.dart`)
+
+Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason`,
+`CancelledException`, `CancelSource`, `CancelScope`, `CancelTask`) live in zero-dep
+[`fp_cancel`](../../cancel/core/spec.md) and are re-exported unchanged from
+`lib/src/cancel/contract.dart`. `dangular_state_machine` adds state-machine and
+`fp_signal` bindings atop them:
 
 - `final class CancelGroup`: immutable cross-command cancellation group identity (`const CancelGroup([this.debugLabel])`).
-- `sealed class CancelReason`: immutable value-equality reason ADT capturing the cause of cancellation:
-  - `DisposedCancelReason` (`const CancelReason.disposed()`)
-  - `SupersededCancelReason` (`const CancelReason.superseded([Object? byEvent])`)
-  - `TimedOutCancelReason` (`const CancelReason.timedOut(Duration duration)`)
-  - `GroupCancelReason` (`const CancelReason.groupCancelled(CancelGroup group, [Object? byEvent])`)
-  - `SignalCancelReason` (`const CancelReason.signalTriggered([String? label])`)
-  - `ExternalCancelReason` (`const CancelReason.external([Object? cause, String? message])`)
-  - `CombinedCancelReason` (`const CancelReason.combined(List<CancelReason> causes)`)
-- `abstract interface class CancelToken` (bounded distributive lattice over monotone one-shot cancellation):
-  - `bool get isCancelled;`
-  - `CancelReason? get reason;`
-  - `Future<CancelReason> get whenCancelled;`
-  - `VoidCallback addListener(VoidCallback onCancel);` (fires immediately if already cancelled)
-  - Static constructors:
-    - `CancelToken.never`: bottom identity (`isCancelled == false`).
-    - `CancelToken.cancelled([CancelReason? reason])`: top absorbing constant (`ExternalCancelReason()` by default).
-    - `CancelToken.any(Iterable<CancelToken> tokens)`: join with `never` identity, `cancelled` absorption (first-wins left-to-right), idempotent deduplication, and nested flattening.
-    - `CancelToken.all(Iterable<CancelToken> tokens)`: meet with `cancelled` identity, `never` absorption, and `CombinedCancelReason` upon all inputs cancelling.
-    - `CancelToken.timeout(Duration duration)`: lazy timer starting on observation and cancelling its timer if all listeners detach without `whenCancelled` waiters before expiry.
-    - `CancelToken.fromFuture(Future<void> trigger, {CancelReason? reason})`: settles on normal or error completion.
-    - `CancelToken.when(Signal<bool> predicate, {CancelReason? reason})`: first-hitting-time `fp_signal` bridge cancelling synchronously once `predicate.value` is `true` and staying latched even if `predicate.value` later flips `false`.
-  - Invariant: composite lattice nodes (`any`, `all`, `timeout`, `when`) attach upstream subscriptions lazily while observed and detach immediately upon terminal cancellation or zero remaining listeners, eliminating manual `dispose()` leaks on derived tokens.
-- `final class CancelledException implements Exception`: carries `final CancelReason reason` thrown by `throwIfCancelled()` or `CancelArrow` checkpoints.
-- `extension CancelTokenAlgebra on CancelToken`:
-  - `CancelToken operator |(CancelToken other)` (`CancelToken.any([this, other])`).
-  - `CancelToken operator &(CancelToken other)` (`CancelToken.all([this, other])`).
-  - `Signal<bool> asSignal({String? debugLabel})` and `Signal<CancelReason?> asReasonSignal({String? debugLabel})` returning `ConstantSignal` for terminal tokens or a `SignalBridge` participating in `fp_signal` diamond deduplication and clearing listeners when cancelled.
-  - `void throwIfCancelled()`: throws `CancelledException(reason!)` synchronously if cancelled.
-- `final class CancelArrow<In, Out>` (`lib/src/cancel/cancel_arrow.dart`):
-  - Pure 2-generic cancel-aware Kleisli Arrow `FutureOr<Out> Function(CancelToken cancelToken, In input)` independent of machine state or events.
-  - Static constructors: `lift`, `identity`, `both(first, second, {bool cancelSiblingOnError = true})`.
-  - Combinators: `run`, `map`, `andThen`, `flatMap`, `tap`, `contramap`, `localCancel` (racing pending async futures against `scopedToken`), `withTimeout`, and `onCancel` (recovering local cancellations only while propagating outer cancellation).
-- `final class CancelTokenController implements CancelToken`:
-  - `CancelTokenController({CancelToken? parent})` — links to `parent` and
-    auto-cancels synchronously with `parent.reason ?? const ExternalCancelReason()`
-    when `parent` cancels; unsubscribes on `dispose()`.
-  - `CancelToken get token;` (read-only view forwarding `isCancelled`, `reason`, `whenCancelled`, `addListener`).
-  - `void cancel([CancelReason? reason]);` (idempotent; marks cancelled with `reason` before invoking listeners so reentrant checks observe `isCancelled == true`, snapshots listener list).
-  - `void dispose();`
+- SM-specific `CancelReason` subclasses (`extends CancelReason`):
+  - `SupersededCancelReason([Object? byEvent])`
+  - `GroupCancelReason(CancelGroup group, [Object? byEvent])`
+  - `SignalCancelReason([String? label])`
+- `CancelToken cancelTokenWhen(Signal<bool> predicate, {CancelReason? reason})` and `extension SignalCancelBridge on Signal<bool>` (`CancelToken toCancelToken({CancelReason? reason})`): first-hitting-time `fp_signal` bridge cancelling synchronously once `predicate.value` flips `true` and staying latched even if `predicate.value` returns `false`.
+- `extension CancelTokenSignalBridge on CancelToken`: `Signal<bool> asSignal({String? debugLabel})` and `Signal<CancelReason?> asReasonSignal({String? debugLabel})` returning `ConstantSignal` for terminal tokens or a `SignalBridge` participating in `fp_signal` diamond deduplication and clearing listeners when cancelled.
 
 ### 3. Unified State Storage over `fp_signal` (`lib/src/state/`)
 
@@ -282,7 +258,7 @@ flowchart LR
   and invokes `@protected onInit()`).
 - `FutureOr<void> dispose()` is non-overridable lifecycle orchestration
   (guards idempotently via `isDisposing`/`isDisposed`, cancels machine
-  `CancelTokenController`, invokes registered disposers in LIFO order, invokes
+  `CancelSource`, invokes registered disposers in LIFO order, invokes
   `@protected onDispose()`, closes `StateEmitter`, notifies `onDispose`).
 - `registerObserver` ignores calls when `isDisposing || isDisposed`, and
   `command.bindContext(source)` runs once before `before(...)` inside the
@@ -382,13 +358,13 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; exact `runtimeType` takes priority over base `matches(event)`, guarded single-call `unwrapEvent` isolates exceptions and settles outer, unwrapped, and `scheduleEvent`-transformed `CompletableEvent` completers while passing `matchedEvent` to `CommandContext.event` and outer `scheduled` to `StateMachineObserver.onEvent`, and cancelled commands report `emit.isDone == true` and drop late emissions.
 - **Evidence:** present.
 
-#### <a id="v-t-sm-core-003"></a>V-T-SM-CORE-003 — `[test]` Algebraic `CancelToken` lattice, `CancelGroup` propagation, `fp_signal` bridges, and `onEach`/`forEach`
+#### <a id="v-t-sm-core-003"></a>V-T-SM-CORE-003 — `[test]` `fp_cancel` lattice, `CancelGroup` propagation, `fp_signal` bridges, and `onEach`/`forEach`
 
 - **Layer:** unit (Dart VM)
-- **Target:** `CancelToken`, `CancelTokenAlgebra`, `CancelReason`, `CancelGroup`, `CancelTokenController`, `CommandEmitter.onEach`, `CommandEmitter.forEach`
+- **Target:** `CancelToken`, `CancelGroup`, `CancelTokenSignalBridge`, `SignalCancelBridge`, `cancelTokenWhen`, `CommandEmitter.onEach`, `CommandEmitter.forEach`
 - **Files:** `packages/dangular_state_machine/test/cancellation_test.dart`
-- **Fakes / Fixtures:** parent `CancelTokenController`, `CancelGroup` tokens, `MutableSignal<bool>`, and broadcast/single-subscription streams
-- **Pass:** lattice laws (`never`, `cancelled`, `|`/`any`, `&`/`all`, flattening, diamond deduplication) and lazy auto-detach hold; `timeout` and `fromFuture` settle with expected `CancelReason` and cancel unused timers; `CancelToken.when(Signal<bool>)` and `asSignal()`/`asReasonSignal()` bridge synchronously with `fp_signal`; `CancelGroup` cancels active, queued, and debounced peer commands while rotating cleanly across generations; cancelling parent tokens or disposing machine cancels child command tokens synchronously with exact `CancelReason`, closes active `onEach`/`forEach` subscriptions, and blocks post-cancel emissions.
+- **Fakes / Fixtures:** parent `CancelSource`, `CancelGroup` tokens, `MutableSignal<bool>`, and broadcast/single-subscription streams
+- **Pass:** lattice laws (`never`, `cancelled`, `|`/`any`, `&`/`all`, flattening, diamond deduplication) and lazy auto-detach hold; `cancelTokenWhen` / `toCancelToken()` and `asSignal()`/`asReasonSignal()` bridge synchronously with `fp_signal`; `CancelGroup` cancels active, queued, and debounced peer commands while rotating cleanly across generations; cancelling parent tokens or disposing machine cancels child command tokens synchronously with exact `CancelReason`, closes active `onEach`/`forEach` subscriptions, and blocks post-cancel emissions.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-004"></a>V-T-SM-CORE-004 — `[test]` Custom `scheduleEvent` and `CompletableEvent` settlement
@@ -418,20 +394,20 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** `.stream` allocates lazily and replays latest state once asynchronously on subscribe when `hasValue == true`; `SignalBatch.run` commits all emitters in Phase 1a before derived signals flush once in Phase 2; `selectBy(selector)` caches identically per emitter, honors pre-read overrides, asserts in debug mode on late overrides, allocates zero map overhead when unused, and clears on `close()`.
 - **Evidence:** present.
 
-#### <a id="v-t-sm-core-007"></a>V-T-SM-CORE-007 — `[test]` Reader/Lens context projections, Command lifting, and `CancelArrow` pipelines
+#### <a id="v-t-sm-core-007"></a>V-T-SM-CORE-007 — `[test]` Reader/Lens context projections, Command lifting, and `CancelTask<T>` pipelines
 
 - **Layer:** unit (Dart VM)
-- **Target:** `CommandContextAlgebra`, `CommandAlgebra`, `CancelArrow`, `CancelledException`, `CancelTokenAlgebra.throwIfCancelled`
+- **Target:** `CommandContextAlgebra`, `CommandAlgebra`, `CancelTask`, `CancelScope`, `CancelledException`, `CancelTokenAlgebra.throwIfCancelled`
 - **Files:** `packages/dangular_state_machine/test/command_algebra_test.dart`
 - **Fakes / Fixtures:** pure-Dart `CommandStateMachine`, custom `bindContext` command, multi-field immutable state record, async completers, and `CommandObserver`
-- **Pass:** `withCancel` stops scoped `emit`/`onEach`/`forEach` without cancelling the outer command; `focus` reads and updates nested state against latest outer state; `contramapEvent`/`focusState`/`withTimeout` preserve single-run `bindContext` and per-run timeouts; `CancelArrow` preserves sync fast paths, cancels siblings on failure in `both`, recovers local cancels via `onCancel` while forwarding outer cancels, and outer `CancelledException` finishes `CommandStateMachine` runs cleanly without reporting errors while unrecovered local `CancelledException` reports normally.
+- **Pass:** `withCancel` stops scoped `emit`/`onEach`/`forEach` without cancelling the outer command; `focus` reads and updates nested state against latest outer state; `contramapEvent`/`focusState`/`withTimeout` preserve single-run `bindContext` and per-run timeouts; `CancelTask` preserves sync fast paths, cancels siblings on failure in `zip2`/`all`, recovers local cancels via `onCancel` while forwarding outer cancels, and outer `CancelledException` finishes `CommandStateMachine` runs cleanly without reporting errors while unrecovered local `CancelledException` reports normally.
 - **Evidence:** present.
 
-#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_signal` + `temporal_prop` dependency boundary
+#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_cancel`, `fp_signal`, and `temporal_prop` dependency boundary
 
 - **Layer:** static-analysis
 - **Target:** `packages/dangular_state_machine/`
 - **Files:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/pubspec.yaml`
 - **Fakes / Fixtures:** none
-- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0 with only `fp_signal` and `temporal_prop` in runtime dependencies.
+- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0 with only `fp_cancel`, `fp_signal`, and `temporal_prop` in runtime dependencies.
 - **Evidence:** present.

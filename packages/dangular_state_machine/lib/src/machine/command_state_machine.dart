@@ -4,7 +4,6 @@ import 'dart:collection';
 import 'package:fp_signal/fp_signal.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
-import '../cancel/cancel_token_controller.dart';
 import '../cancel/contract.dart';
 import '../command/contract.dart';
 import '../state/contract.dart';
@@ -61,10 +60,10 @@ abstract class CommandStateMachine<S, E>
 
   final MutableStateSource<S> _emitter;
   final bool _ownsEmitter;
-  final CancelTokenController _disposeCancel = CancelTokenController();
+  final CancelSource _disposeCancel = CancelSource();
   late final CancelToken _machineCancelToken;
   VoidCallback? _detachMachineCancel;
-  final _groupControllers = <CancelGroup, CancelTokenController>{};
+  final _groupControllers = <CancelGroup, CancelSource>{};
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
   final _disposers = <FutureOr<void> Function()>[];
   final _capabilities = <Type, Object>{};
@@ -147,7 +146,7 @@ abstract class CommandStateMachine<S, E>
       _cancelGroup(group, reason ?? GroupCancelReason(group));
 
   CancelToken _groupToken(CancelGroup group) =>
-      (_groupControllers[group] ??= CancelTokenController()).token;
+      (_groupControllers[group] ??= CancelSource()).token;
 
   void _cancelGroup(
     CancelGroup group,
@@ -835,7 +834,7 @@ final class _Job {
   _Job(this.event);
   final Object? event;
   final done = Completer<void>();
-  CancelTokenController? cancel;
+  CancelSource? cancel;
   void settle() {
     if (!done.isCompleted) done.complete();
   }
@@ -935,7 +934,7 @@ final class _Runner<S, E> {
       job.settle();
       return;
     }
-    final controller = job.cancel = CancelTokenController();
+    final controller = job.cancel = CancelSource();
     final effectiveToken = cancelGroups.isEmpty
         ? (machine.cancelToken | controller.token)
         : CancelToken.any(<CancelToken>[

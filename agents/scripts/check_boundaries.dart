@@ -3,13 +3,13 @@
 // Usage: dart run agents/scripts/check_boundaries.dart
 //
 // Checks:
-// 1. Pure Dart packages (`fp_path`, `dangular_state_machine`,
+// 1. Pure Dart packages (`fp_cancel`, `fp_path`, `dangular_state_machine`,
 //    `dangular_fp_di`) have no Flutter, `dart:ui`, or
 //    `provider` dependencies or imports.
-// 2. Zero-dependency base packages (`fp_path`) declare no runtime
+// 2. Zero-dependency base packages (`fp_cancel`, `fp_path`) declare no runtime
 //    `dependencies:` in pubspec.yaml; `dangular_state_machine` depends only on
-//    `fp_signal` and `temporal_prop`, and its runtime barrels do not export
-//    `verification.dart` exploration drivers.
+//    `fp_cancel`, `fp_signal`, and `temporal_prop`, and its runtime barrels do
+//    not export `verification.dart` exploration drivers.
 // 3. Core five suite packages MUST NOT depend on or import `fp_di`,
 //    `fp_di_flutter`, `temporal_prop_flutter`, or (except
 //    `dangular_state_machine`) `temporal_prop`.
@@ -30,6 +30,7 @@
 import 'dart:io';
 
 const _workspacePackages = <String>[
+  'fp_cancel',
   'fp_path',
   'dangular_state_machine',
   'dangular_view_model',
@@ -49,6 +50,7 @@ const _siblingPublicPackages = <String>[
 ];
 
 const _coreSuitePackages = <String>{
+  'fp_cancel',
   'fp_path',
   'dangular_state_machine',
   'dangular_view_model',
@@ -57,12 +59,13 @@ const _coreSuitePackages = <String>{
 };
 
 const _pureDartPackages = <String>{
+  'fp_cancel',
   'fp_path',
   'dangular_state_machine',
   'dangular_fp_di',
 };
 
-const _zeroDepPackages = <String>{'fp_path'};
+const _zeroDepPackages = <String>{'fp_cancel', 'fp_path'};
 
 const _fpDiBindingPackages = <String>{'dangular_fp_di'};
 
@@ -144,13 +147,14 @@ void main() {
     }
 
     if (pkg == 'dangular_state_machine') {
-      const allowed = {'fp_signal', 'temporal_prop'};
+      const allowed = {'fp_cancel', 'fp_signal', 'temporal_prop'};
       final unexpected = runtimeDeps.difference(allowed);
       final missing = allowed.difference(runtimeDeps);
       if (unexpected.isNotEmpty || missing.isNotEmpty) {
         errors.add(
           'packages/$pkg/pubspec.yaml: expected exact runtime dependencies '
-          'fp_signal, temporal_prop, found ${runtimeDeps.join(', ')}',
+          'fp_cancel, fp_signal, temporal_prop, '
+          'found ${runtimeDeps.join(', ')}',
         );
       }
     }
@@ -333,7 +337,8 @@ int _checkContractDag(Directory root, List<String> errors) {
         final uri = match.group(1)!;
         if (uri.startsWith('dart:')) continue;
         if (uri.startsWith('package:flutter/')) continue;
-        if (uri == 'package:fp_path/fp_path.dart' ||
+        if (uri == 'package:fp_cancel/fp_cancel.dart' ||
+            uri == 'package:fp_path/fp_path.dart' ||
             uri == 'package:fp_di/fp_di.dart' ||
             uri == 'package:fp_signal/fp_signal.dart' ||
             uri == 'package:fp_listenable/fp_listenable.dart' ||

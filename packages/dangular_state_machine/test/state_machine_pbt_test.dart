@@ -96,7 +96,7 @@ void main() {
     final seed = _seed + trial;
     test('V-T-VR-QL-002 concurrency seed=$seed trial=$trial', () async {
       final random = Random(seed);
-      final parent = CancelTokenController();
+      final parent = CancelSource();
       final observer = _Observer();
       final machine = _Machine(parent.token, observer);
       await machine.init();

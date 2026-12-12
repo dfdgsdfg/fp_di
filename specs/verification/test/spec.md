@@ -811,7 +811,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 ### <a id="v-t-vr-dql-002"></a>V-T-VR-DQL-002 — `[test]` `dangular_state_machine` randomized concurrency and settlement PBT
 
 - **Layer:** unit (PBT on Dart VM)
-- **Target:** `CommandStateMachine`, `EventPolicy`, `CancelTokenController`
+- **Target:** `CommandStateMachine`, `EventPolicy`, `CancelSource`
 - **Files:** [`state_machine_pbt_test.dart`](../../../packages/dangular_state_machine/test/state_machine_pbt_test.dart)
 - **Fixtures:** deterministic seeded interleaving generator with `Completer` gates (>= 100 trials)
 - **Pass:** `dart run agents/scripts/test_core.dart packages/dangular_state_machine/test` confirms zero stale emissions and 100% `addCompletable` settlement across all trials.

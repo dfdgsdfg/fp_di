@@ -1,25 +1,24 @@
 import 'dart:async';
 import 'dart:collection';
 
-import '../state/contract.dart';
-import 'contract.dart';
+import 'cancel_token.dart';
 
-/// Controller that triggers and propagates [CancelToken] cancellation.
-final class CancelTokenController implements CancelToken {
-  /// Creates a controller optionally linked to a [parent] token.
-  CancelTokenController({CancelToken? parent}) {
+/// Mutable trigger that owns and cancels a read-only [CancelToken].
+final class CancelSource implements CancelToken {
+  /// Creates a source optionally linked to a [parent] token.
+  CancelSource({CancelToken? parent}) {
     _detach = parent?.addListener(
       () => cancel(parent.reason ?? const ExternalCancelReason()),
     );
   }
 
-  final _listeners = LinkedHashSet<VoidCallback>.identity();
+  final _listeners = LinkedHashSet<CancelListener>.identity();
   Completer<CancelReason>? _whenCancelledCompleter;
-  VoidCallback? _detach;
+  CancelListener? _detach;
   CancelReason? _reason;
 
-  /// Read-only [CancelToken] view backed by this controller.
-  late final CancelToken token = _TokenView(this);
+  /// Read-only [CancelToken] view backed by this source.
+  late final CancelToken token = _SourceTokenView(this);
 
   @override
   bool get isCancelled => _reason != null;
@@ -35,7 +34,7 @@ final class CancelTokenController implements CancelToken {
   }
 
   @override
-  VoidCallback addListener(VoidCallback onCancel) {
+  CancelListener addListener(CancelListener onCancel) {
     if (_reason != null) {
       onCancel();
       return () {};
@@ -46,7 +45,7 @@ final class CancelTokenController implements CancelToken {
     return () => _listeners.remove(listener);
   }
 
-  /// Cancels this token with optional [reason] and notifies listeners.
+  /// Cancels [token] with optional [reason] and notifies listeners.
   void cancel([CancelReason? reason]) {
     if (_reason != null) return;
     final resolved = reason ?? const ExternalCancelReason();
@@ -58,7 +57,7 @@ final class CancelTokenController implements CancelToken {
     if (completer != null && !completer.isCompleted) {
       completer.complete(resolved);
     }
-    final listeners = List<VoidCallback>.of(_listeners);
+    final listeners = List<CancelListener>.of(_listeners);
     _listeners.clear();
     Object? firstError;
     StackTrace? firstStack;
@@ -80,20 +79,20 @@ final class CancelTokenController implements CancelToken {
   }
 }
 
-final class _TokenView implements CancelToken {
-  const _TokenView(this._controller);
-  final CancelTokenController _controller;
+final class _SourceTokenView implements CancelToken {
+  const _SourceTokenView(this._source);
+  final CancelSource _source;
 
   @override
-  bool get isCancelled => _controller.isCancelled;
+  bool get isCancelled => _source.isCancelled;
 
   @override
-  CancelReason? get reason => _controller.reason;
+  CancelReason? get reason => _source.reason;
 
   @override
-  Future<CancelReason> get whenCancelled => _controller.whenCancelled;
+  Future<CancelReason> get whenCancelled => _source.whenCancelled;
 
   @override
-  VoidCallback addListener(VoidCallback onCancel) =>
-      _controller.addListener(onCancel);
+  CancelListener addListener(CancelListener onCancel) =>
+      _source.addListener(onCancel);
 }

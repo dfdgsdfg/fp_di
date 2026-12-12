@@ -60,8 +60,8 @@ void main() {
   test(
     'V-T-SM-CORE-003: token cancellation is immediate and mutation safe',
     () {
-      final parent = CancelTokenController();
-      final child = CancelTokenController(parent: parent.token);
+      final parent = CancelSource();
+      final child = CancelSource(parent: parent.token);
       final calls = <String>[];
       late VoidCallback remove;
       child.addListener(() {
@@ -75,25 +75,25 @@ void main() {
       parent.cancel();
       parent.cancel();
       expect(calls, ['first', 'immediate', 'second']);
-      expect(child.token, isNot(isA<CancelTokenController>()));
+      expect(child.token, isNot(isA<CancelSource>()));
       child.dispose();
     },
   );
 
   test('detaching a child preserves an independent token', () {
-    final parent = CancelTokenController();
-    final child = CancelTokenController(parent: parent);
+    final parent = CancelSource();
+    final child = CancelSource(parent: parent);
     child.dispose();
     child.dispose();
     parent.cancel();
     expect(child.isCancelled, isFalse);
-    final lateChild = CancelTokenController(parent: parent);
+    final lateChild = CancelSource(parent: parent);
     expect(lateChild.isCancelled, isTrue);
     lateChild.dispose();
   });
 
   test('a failing token listener does not skip other listeners', () {
-    final token = CancelTokenController();
+    final token = CancelSource();
     var called = false;
     token.addListener(() => throw StateError('listener'));
     token.addListener(() {
@@ -115,7 +115,7 @@ void main() {
             cancellations++;
           },
         );
-        final parent = CancelTokenController();
+        final parent = CancelSource();
         final command = _Binding(source.stream);
         final machine = _Machine(command, parentCancelToken: parent.token)
           ..init();
@@ -168,9 +168,9 @@ void main() {
 
   group('Algebraic CancelToken lattice', () {
     test('bounded distributive lattice identities and simplification', () {
-      final a = CancelTokenController();
-      final b = CancelTokenController();
-      final c = CancelTokenController();
+      final a = CancelSource();
+      final b = CancelSource();
+      final c = CancelSource();
       final cancelledA = CancelToken.cancelled(
         const ExternalCancelReason('top', 'already cancelled'),
       );
@@ -209,7 +209,7 @@ void main() {
       // Diamond deduplication: (c | b) & (c | other): when c cancels, meet
       // fires its listener strictly once.
       final diamondLeft = c.token | b.token;
-      final d = CancelTokenController();
+      final d = CancelSource();
       final diamondRight = c.token | d.token;
       final diamond = diamondLeft & diamondRight;
       var diamondCalls = 0;
@@ -228,8 +228,8 @@ void main() {
     });
 
     test('meet (& / all) combines constituent reasons and lazy-detaches', () {
-      final a = CancelTokenController();
-      final b = CancelTokenController();
+      final a = CancelSource();
+      final b = CancelSource();
       final both = a.token & b.token;
       var fired = 0;
       final detach = both.addListener(() => fired++);
@@ -258,7 +258,7 @@ void main() {
 
       // Long timeout joined with manual parent must cancel timer when parent
       // cancels early without hanging the test runner.
-      final parent = CancelTokenController();
+      final parent = CancelSource();
       final guarded =
           parent.token | CancelToken.timeout(const Duration(minutes: 5));
       var guardedCancelled = false;
@@ -308,7 +308,7 @@ void main() {
       () async {
         final loggedOut = MutableSignal<bool>(false, debugLabel: 'loggedOut');
         final derivedOut = loggedOut.readOnly.map((v) => v);
-        final trigger = CancelToken.when(
+        final trigger = cancelTokenWhen(
           derivedOut,
           reason: const SignalCancelReason('loggedOut'),
         );
@@ -354,14 +354,14 @@ void main() {
           const DisposedCancelReason(),
         );
 
-        // Signal.when already-true starts immediately cancelled and unlabeled
-        // ReadOnlySignal falls back to SignalCancelReason(null).
+        // cancelTokenWhen / toCancelToken already-true starts cancelled and
+        // unlabeled ReadOnlySignal falls back to SignalCancelReason(null).
         final alreadyTrue = MutableSignal<bool>(true, debugLabel: 'preTrue');
-        final immediateTrigger = CancelToken.when(alreadyTrue);
+        final immediateTrigger = cancelTokenWhen(alreadyTrue);
         expect(immediateTrigger.isCancelled, isTrue);
         expect(immediateTrigger.reason, const SignalCancelReason('preTrue'));
         expect(
-          CancelToken.when(alreadyTrue.readOnly).reason,
+          alreadyTrue.readOnly.toCancelToken().reason,
           const SignalCancelReason(),
         );
 
@@ -372,7 +372,7 @@ void main() {
         final source = StreamController<int>(sync: true);
         final machine = _Machine(
           _Binding(source.stream),
-          parentCancelToken: CancelToken.when(smSignal),
+          parentCancelToken: smSignal.toCancelToken(),
         )..init();
         final done = machine.addCompletable(false);
         expect(source.hasListener, isTrue);

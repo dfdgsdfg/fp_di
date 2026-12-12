@@ -1,0 +1,22 @@
+---
+type: log
+title: "Algebraic Cooperative Cancellation — Decision Log"
+description: "Accepted design decisions for fp_cancel."
+tags: [cancellation, log]
+---
+
+# Algebraic Cooperative Cancellation — Decision Log
+
+Append accepted decisions only. Newest at the bottom.
+
+## [2026-12-12] decision | Extract zero-dependency fp_cancel package with extensible CancelReason base
+
+- Context: Hosting the algebraic `CancelToken` lattice, `CancelReason`, `CancelledException`, and 2-generic `CancelArrow` inside `dangular_state_machine` forced non-SM consumers (repositories, HTTP clients, CLI utilities) to pull in `fp_signal` and `temporal_prop`. Meanwhile, `fp_signal` stays strictly zero-dep synchronous `Time -> T`, and `fp_di` keeps its zero-dep pub.dev boundary.
+- Decision: Extract core cancellation (`CancelToken`, `CancelTokenAlgebra`, `CancelReason`, `CancelledException`, `CancelTokenController`, `CancelArrow`, `CancelListener`) into a standalone zero-dependency pure-Dart package `packages/fp_cancel/`, change `CancelReason` from `sealed` to `abstract base class` so downstream packages (`dangular_state_machine`) add domain reasons cleanly, and rename callback typedef to `CancelListener` to avoid Flutter `VoidCallback` collisions.
+- Consequences: Any Dart package can adopt algebraic cancellation and `CancelArrow` at zero dependency cost, `dangular_state_machine` keeps only SM-specific `CancelGroup` and `fp_signal` bridges (`cancelTokenWhen`, `SignalCancelBridge`, `CancelTokenSignalBridge`), and `fp_di` stays zero-dependency untouched.
+
+## [2026-12-12] decision | Align fp_cancel naming with fp_di and fp_signal using CancelSource, CancelScope, and 1-generic CancelTask<T>
+
+- Context: `CancelTokenController` sounded like an imperative Flutter controller rather than an immutable-token source paired with scoped execution, while 2-generic `CancelArrow<In, Out>` exposed category-theory terminology (`Arrow`, `lift`, `contramap`) that clashed with domain-named 1-generic core types (`Dependency<A>` in `fp_di`, `Signal<T>` in `fp_signal`).
+- Decision: Rename `CancelTokenController` to `CancelSource` (matching `fp_di`'s internal `CancellationSource`), add structured `CancelScope` (`run`, `withTimeout`, `child`, `runTask`, modeled after `SignalBatch.run`), and replace `CancelArrow<In, Out>` with 1-generic `CancelTask<T>` (`value`, `of`, `zip2`, `all`, `run`, `map`, `flatMap`, `andThen`, `tap`, `withCancel`, `withScopedCancel`, `withTimeout`, `onCancel`).
+- Consequences: Public cancellation APIs follow the uniform `fp_*` domain-noun 1-generic convention (`Dependency<A>`, `Signal<T>`, `CancelTask<T>`), callers default to structured `CancelScope.run` / `CancelScope.withTimeout` without manual `dispose()` leaks, and explicit manual triggers move cleanly under `CancelSource`.

@@ -110,7 +110,7 @@ final class _ScopedStreamCmd extends Command<int, String> {
   });
 
   final Stream<int> stream;
-  final CancelTokenController localCancel;
+  final CancelSource localCancel;
   final bool unawaitedBind;
   late CommandContext<int, String> outerContext;
   late CommandContext<int, String> scopedContext;
@@ -176,16 +176,16 @@ final class _DelayCommand extends Command<int, int> {
   }
 }
 
-final class _ArrowCommand<In, Out> extends Command<int, In> {
-  _ArrowCommand(this.arrow, this.onResult, {this.trace});
+final class _TaskCommand<E, Out> extends Command<int, E> {
+  _TaskCommand(this.buildTask, this.onResult, {this.trace});
 
-  final CancelArrow<In, Out> arrow;
-  final void Function(CommandContext<int, In> context, Out output) onResult;
+  final CancelTask<Out> Function(E event) buildTask;
+  final void Function(CommandContext<int, E> context, Out output) onResult;
   final List<String>? trace;
 
   @override
-  FutureOr<void> execute(CommandContext<int, In> context) {
-    final result = arrow.run(context.cancelToken, context.event);
+  FutureOr<void> execute(CommandContext<int, E> context) {
+    final result = buildTask(context.event).run(context.cancelToken);
     if (result is Future<Out>) {
       return result.then((value) => onResult(context, value));
     }
@@ -193,7 +193,7 @@ final class _ArrowCommand<In, Out> extends Command<int, In> {
   }
 
   @override
-  void after(CommandContext<int, In> context) => trace?.add('after');
+  void after(CommandContext<int, E> context) => trace?.add('after');
 }
 
 final class _RecordingObserver implements CommandObserver {
@@ -249,61 +249,68 @@ final class _RecordingObserver implements CommandObserver {
   ) => cancels.add((event, reason));
 }
 
-final class _ArrowMachine extends CommandStateMachine<int, Object> {
-  _ArrowMachine({
+final class _TaskMachine extends CommandStateMachine<int, Object> {
+  _TaskMachine({
     required this.stepGate,
     required this.slowGate,
     super.parentCancelToken,
     super.observers,
   }) : super(initialState: 0) {
-    // Sync inline CancelArrow preserves synchronous fast path.
-    final syncArrow = CancelArrow.identity<int>()
-        .map((n) => n * 2)
-        .tap((_, _) => trace.add('sync-done'));
+    // Sync inline CancelTask preserves synchronous fast path.
     on(
-      _ArrowCommand<int, int>(syncArrow, (ctx, v) => ctx.update((s) => s + v)),
+      _TaskCommand<int, int>(
+        (n) => CancelTask.value(
+          n,
+        ).map((v) => v * 2).tap((_, _) => trace.add('sync-done')),
+        (ctx, v) => ctx.update((s) => s + v),
+      ),
     );
 
-    // Multi-step async CancelArrow short-circuits on outer cancel.
-    final asyncArrow =
-        CancelArrow<String, String>((token, ev) async {
-          trace.add('step1:$ev');
-          await stepGate.future;
-          return '$ev-next';
-        }).flatMap((token, value) {
-          trace.add('step2:$value');
-          return value.length;
-        });
+    // Multi-step async CancelTask short-circuits on outer cancel.
     on(
-      _ArrowCommand<String, int>(
-        asyncArrow,
+      _TaskCommand<String, int>(
+        (ev) =>
+            CancelTask<String>((token) async {
+              trace.add('step1:$ev');
+              await stepGate.future;
+              return '$ev-next';
+            }).andThen((token, value) {
+              trace.add('step2:$value');
+              return value.length;
+            }),
         (ctx, len) => ctx.emit(len),
         trace: trace,
       ),
     );
 
     // Local timeout with onCancel recovery; outer cancel bypasses recovery.
-    final recoveredArrow =
-        CancelArrow<double, int>((token, _) async {
-          await slowGate.future;
-          return 100;
-        }).withTimeout(const Duration(milliseconds: 15)).onCancel((_, reason) {
-          trace.add('recovered:${reason.runtimeType}');
-          return -7;
-        });
     on(
-      _ArrowCommand<double, int>(
-        recoveredArrow,
+      _TaskCommand<double, int>(
+        (_) =>
+            CancelTask<int>((token) async {
+              await slowGate.future;
+              return 100;
+            }).withTimeout(const Duration(milliseconds: 15)).onCancel((
+              _,
+              reason,
+            ) {
+              trace.add('recovered:${reason.runtimeType}');
+              return -7;
+            }),
         (ctx, v) => ctx.update((s) => s + v),
       ),
     );
 
     // Unrecovered local timeout surfaces CancelledException.
-    final timeoutArrow = CancelArrow<bool, bool>((token, _) async {
-      await Completer<void>().future;
-      return true;
-    }).withTimeout(const Duration(milliseconds: 15));
-    on(_ArrowCommand<bool, bool>(timeoutArrow, (ctx, _) {}));
+    on(
+      _TaskCommand<bool, bool>(
+        (_) => CancelTask<bool>((token) async {
+          await Completer<void>().future;
+          return true;
+        }).withTimeout(const Duration(milliseconds: 15)),
+        (ctx, _) {},
+      ),
+    );
   }
 
   final Completer<void> stepGate;
@@ -322,7 +329,7 @@ void main() {
       'withCancel narrows emit/onEach without cancelling outer run',
       () async {
         final stream = StreamController<int>(sync: true);
-        final localCancel = CancelTokenController();
+        final localCancel = CancelSource();
         final cmd = _ScopedStreamCmd(
           stream: stream.stream,
           localCancel: localCancel,
@@ -356,7 +363,7 @@ void main() {
 
         // Unawaited scoped binding detaches cleanly when command completes.
         final stream2 = StreamController<int>(sync: true);
-        final localCancel2 = CancelTokenController();
+        final localCancel2 = CancelSource();
         final cmd2 = _ScopedStreamCmd(
           stream: stream2.stream,
           localCancel: localCancel2,
@@ -496,9 +503,9 @@ void main() {
     );
   });
 
-  group('V-T-SM-CORE-007 CancelArrow (2-generic token-only Kleisli arrow)', () {
+  group('V-T-SM-CORE-007 CancelTask<T> & CancelScope integration', () {
     test('throwIfCancelled throws CancelledException synchronously', () {
-      final ctrl = CancelTokenController();
+      final ctrl = CancelSource();
       ctrl.token.throwIfCancelled();
       ctrl.cancel(const ExternalCancelReason('halt'));
       expect(
@@ -513,9 +520,9 @@ void main() {
       );
     });
 
-    test('synchronous CancelArrow preserves inline fast path without hops', () {
+    test('synchronous CancelTask preserves inline fast path without hops', () {
       final gate = Completer<void>();
-      final machine = _ArrowMachine(stepGate: gate, slowGate: gate)..init();
+      final machine = _TaskMachine(stepGate: gate, slowGate: gate)..init();
       machine.add(5);
       expect(machine.state.value, 10);
       expect(machine.trace, ['sync-done']);
@@ -525,11 +532,11 @@ void main() {
     test(
       'cooperative cancellation short-circuits steps and skips error hooks',
       () async {
-        final parent = CancelTokenController();
+        final parent = CancelSource();
         final observer = _RecordingObserver();
         final stepGate = Completer<void>();
         final slowGate = Completer<void>();
-        final machine = _ArrowMachine(
+        final machine = _TaskMachine(
           stepGate: stepGate,
           slowGate: slowGate,
           parentCancelToken: parent.token,
@@ -552,10 +559,10 @@ void main() {
         await machine.dispose();
 
         // Outer cancel also bypasses local onCancel recovery when both race.
-        final parent2 = CancelTokenController();
+        final parent2 = CancelSource();
         final gate2 = Completer<void>();
         final slowGate2 = Completer<void>();
-        final m2 = _ArrowMachine(
+        final m2 = _TaskMachine(
           stepGate: gate2,
           slowGate: slowGate2,
           parentCancelToken: parent2.token,
@@ -576,7 +583,7 @@ void main() {
         final observer = _RecordingObserver();
         final stepGate = Completer<void>();
         final slowGate = Completer<void>();
-        final machine = _ArrowMachine(
+        final machine = _TaskMachine(
           stepGate: stepGate,
           slowGate: slowGate,
           observers: [observer],
@@ -600,16 +607,19 @@ void main() {
     );
 
     test(
-      'CancelArrow.both supports sync path, contramap, and cancels sibling',
+      'CancelTask.zip2/all support sync path, flatMap, and cancel siblings',
       () async {
-        // Sync fast path + lift + contramap.
-        final syncArrow = CancelArrow.both<String, int, int>(
-          CancelArrow.lift((s) => s.length),
-          CancelArrow.lift((s) => s.codeUnits.first),
-        ).contramap<int>((n) => 'v$n').map((pair) => pair.$1 + pair.$2);
-
+        // Sync fast path + of + flatMap + zip2.
         final syncMachine = _IntMachine(
-          _ArrowCommand<int, int>(syncArrow, (ctx, total) => ctx.emit(total)),
+          _TaskCommand<int, int>(
+            (n) => CancelTask.value('v$n').flatMap(
+              (s) => CancelTask.zip2(
+                CancelTask.of(() => s.length),
+                CancelTask.value(s.codeUnits.first),
+              ).map((pair) => pair.$1 + pair.$2),
+            ),
+            (ctx, total) => ctx.emit(total),
+          ),
           [],
         )..init();
         syncMachine.add(42);
@@ -618,11 +628,11 @@ void main() {
 
         // Sibling cancellation on failure with zero unhandled zone errors.
         final siblingCancelled = Completer<CancelReason?>();
-        final failingBranch = CancelArrow<int, int>((token, _) async {
+        final failingBranch = CancelTask<int>((_) async {
           await Future<void>.delayed(const Duration(milliseconds: 5));
           throw StateError('branch-1-failed');
         });
-        final slowBranch = CancelArrow<int, int>((token, _) async {
+        final slowBranch = CancelTask<int>((token) async {
           final completer = Completer<int>();
           token.addListener(() {
             if (!siblingCancelled.isCompleted) {
@@ -638,8 +648,8 @@ void main() {
         final observer = _RecordingObserver();
         final errors = <Object>[];
         final bothMachine = _IntMachine(
-          _ArrowCommand<int, (int, int)>(
-            CancelArrow.both(failingBranch, slowBranch),
+          _TaskCommand<int, (int, int)>(
+            (_) => CancelTask.zip2(failingBranch, slowBranch),
             (ctx, _) {},
           ),
           errors,
