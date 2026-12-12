@@ -130,7 +130,7 @@ void main() {
   });
 
   test(
-    'signal_harness quick JSON emits all 8 workloads with verified oracle',
+    'signal_harness quick JSON emits all 10 workloads with verified oracle',
     () async {
       final result = await Process.run(Platform.resolvedExecutable, [
         'run',
@@ -146,7 +146,18 @@ void main() {
       expect(report['oracleVerified'], isTrue);
       final suite = report['suite'] as Map<String, dynamic>;
       final cases = suite['benchmarks'] as List<dynamic>;
-      expect(cases.length, 8);
+      expect(cases.length, 10);
+      final names = <String>[
+        for (final rawCase in cases)
+          (rawCase as Map<String, dynamic>)['name'] as String,
+      ];
+      expect(
+        names,
+        containsAll(<String>[
+          'selectiveInactiveWrite',
+          'selectiveBranchSwitch',
+        ]),
+      );
       for (final rawCase in cases) {
         final c = rawCase as Map<String, dynamic>;
         expect(c['passed'], isTrue, reason: '${c['name']}');
@@ -214,7 +225,18 @@ void main() {
       final cases =
           (first['suite'] as Map<String, dynamic>)['benchmarks']
               as List<dynamic>;
-      expect(cases.length, 8);
+      expect(cases.length, 10);
+      final names = <String>[
+        for (final rawCase in cases)
+          (rawCase as Map<String, dynamic>)['name'] as String,
+      ];
+      expect(
+        names,
+        containsAll(<String>[
+          'selectiveInactiveWrite',
+          'widgetSelectiveSwitch',
+        ]),
+      );
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );

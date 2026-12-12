@@ -58,6 +58,8 @@ final class SignalWorkloadConfig {
     'diamondDagBatch',
     'wideFanOut100',
     'noopWriteElision',
+    'selectiveInactiveWrite',
+    'selectiveBranchSwitch',
   ];
 
   /// Builds the canonical workload configuration and precomputes exact
@@ -72,6 +74,8 @@ final class SignalWorkloadConfig {
       'diamondDagBatch': quick ? 1024 : 40960,
       'wideFanOut100': quick ? 500 : 10000,
       'noopWriteElision': quick ? 50000 : 1000000,
+      'selectiveInactiveWrite': quick ? 5000 : 200000,
+      'selectiveBranchSwitch': quick ? 2000 : 100000,
     };
 
     // Deterministic pool generated with temporal_prop's Gen API.
@@ -102,6 +106,13 @@ final class SignalWorkloadConfig {
       'noopWriteElision': const SignalWorkloadExpectation(
         checksum: 0,
         notifications: 0,
+      ),
+      'selectiveInactiveWrite': const SignalWorkloadExpectation(
+        checksum: 0,
+        notifications: 0,
+      ),
+      'selectiveBranchSwitch': _expectSelectiveBranchSwitch(
+        ops['selectiveBranchSwitch']!,
       ),
     };
 
@@ -197,6 +208,17 @@ final class SignalWorkloadConfig {
       }
     }
     return SignalWorkloadExpectation(checksum: acc, notifications: ops * 100);
+  }
+
+  static SignalWorkloadExpectation _expectSelectiveBranchSwitch(int ops) {
+    var acc = 0;
+    for (var i = 1; i <= ops; i++) {
+      final val = (i & 1) == 0
+          ? (3 * i + 2) & 0x3fffffff
+          : (4 * i + 3) & 0x3fffffff;
+      acc = (acc + val) & 0x3fffffff;
+    }
+    return SignalWorkloadExpectation(checksum: acc, notifications: ops);
   }
 }
 
@@ -457,6 +479,8 @@ final class FpSignalBenchmarkAdapter implements SignalBenchmarkAdapter {
     _buildDiamondDagBatch(config.opsFor('diamondDagBatch'), config.batchPool),
     _buildWideFanOut100(config.opsFor('wideFanOut100')),
     _buildNoopWriteElision(config.opsFor('noopWriteElision')),
+    _buildSelectiveInactiveWrite(config.opsFor('selectiveInactiveWrite')),
+    _buildSelectiveBranchSwitch(config.opsFor('selectiveBranchSwitch')),
   ];
 
   BenchmarkCase _buildReadAttached(int ops) => BenchmarkCase.withSetup(
@@ -692,6 +716,46 @@ final class FpSignalBenchmarkAdapter implements SignalBenchmarkAdapter {
     metrics: (state) => state.metrics,
     teardown: (state) => state.dispose(),
   );
+
+  BenchmarkCase _buildSelectiveInactiveWrite(int ops) =>
+      BenchmarkCase.withSetup(
+        name: 'selectiveInactiveWrite',
+        operations: ops,
+        setup: () => _FpSelectiveInactiveState(),
+        warmup: (state) {
+          for (var i = 1; i <= ops; i++) {
+            state.inactive.value = i;
+          }
+        },
+        body: (state) {
+          state.resetCounters();
+          final inactive = state.inactive;
+          for (var i = 1; i <= ops; i++) {
+            inactive.value = i;
+          }
+        },
+        metrics: (state) => state.metrics,
+        teardown: (state) => state.dispose(),
+      );
+
+  BenchmarkCase _buildSelectiveBranchSwitch(int ops) => BenchmarkCase.withSetup(
+    name: 'selectiveBranchSwitch',
+    operations: ops,
+    setup: () => _FpSelectiveSwitchState(),
+    warmup: (state) {
+      for (var i = 1; i <= ops; i++) {
+        state.step(i);
+      }
+    },
+    body: (state) {
+      state.resetCounters();
+      for (var i = 1; i <= ops; i++) {
+        state.step(i);
+      }
+    },
+    metrics: (state) => state.metrics,
+    teardown: (state) => state.dispose(),
+  );
 }
 
 final class _FpReadState {
@@ -804,6 +868,112 @@ final class _FpFanOutState {
       _nodes[i].removeListener(_listeners[i]);
     }
     src.dispose();
+  }
+}
+
+final class _FpSelectiveInactiveState {
+  _FpSelectiveInactiveState() {
+    Signal<int> cur = inactive;
+    for (var s = 0; s < 5; s++) {
+      cur = cur.map<int>((x) {
+        inactiveEvals++;
+        return (x + 1) & 0x3fffffff;
+      });
+    }
+    sink = cond.choose(onTrue: active, onFalse: cur);
+    _listener = () {
+      checksum = (checksum + sink.value) & 0x3fffffff;
+      notifications++;
+    };
+    sink.addListener(_listener);
+  }
+
+  final MutableSignal<bool> cond = MutableSignal<bool>(true);
+  final MutableSignal<int> active = MutableSignal<int>(10);
+  final MutableSignal<int> inactive = MutableSignal<int>(0);
+  late final Signal<int> sink;
+  late final void Function() _listener;
+  int checksum = 0;
+  int notifications = 0;
+  int inactiveEvals = 0;
+
+  void resetCounters() {
+    checksum = 0;
+    notifications = 0;
+    inactiveEvals = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'checksum': checksum,
+    'notifications': notifications,
+    'inactiveEvals': inactiveEvals,
+  };
+
+  void dispose() {
+    sink.removeListener(_listener);
+    cond.dispose();
+    active.dispose();
+    inactive.dispose();
+  }
+}
+
+final class _FpSelectiveSwitchState {
+  _FpSelectiveSwitchState() {
+    final sharedDerived = shared.map<int>((x) => (x + 1) & 0x3fffffff);
+    final leftBranch = (
+      sharedDerived,
+      leftSrc,
+    ).zip.mapN<int>((s, l) => (s * 2 + l) & 0x3fffffff);
+    final rightBranch = (
+      sharedDerived,
+      rightSrc,
+    ).zip.mapN<int>((s, r) => (s * 3 + r) & 0x3fffffff);
+    sink = cond.choose(onTrue: leftBranch, onFalse: rightBranch);
+    _listener = () {
+      checksum = (checksum + sink.value) & 0x3fffffff;
+      notifications++;
+    };
+    sink.addListener(_listener);
+  }
+
+  final MutableSignal<bool> cond = MutableSignal<bool>(true);
+  final MutableSignal<int> shared = MutableSignal<int>(0);
+  final MutableSignal<int> leftSrc = MutableSignal<int>(1);
+  final MutableSignal<int> rightSrc = MutableSignal<int>(2);
+  late final Signal<int> sink;
+  late final void Function() _listener;
+  int checksum = 0;
+  int notifications = 0;
+
+  void step(int i) {
+    final nextCond = (i & 1) == 0;
+    SignalBatch.run(() {
+      cond.value = nextCond;
+      shared.value = i;
+      if (nextCond) {
+        leftSrc.value = i;
+      } else {
+        rightSrc.value = i;
+      }
+    });
+  }
+
+  void resetCounters() {
+    checksum = 0;
+    notifications = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'checksum': checksum,
+    'notifications': notifications,
+  };
+
+  void dispose() {
+    sink.removeListener(_listener);
+    cond.dispose();
+    shared.dispose();
+    leftSrc.dispose();
+    rightSrc.dispose();
   }
 }
 

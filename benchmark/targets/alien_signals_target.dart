@@ -36,6 +36,8 @@ final class AlienSignalsBenchmarkAdapter implements SignalBenchmarkAdapter {
     _buildDiamondDagBatch(config.opsFor('diamondDagBatch'), config.batchPool),
     _buildWideFanOut100(config.opsFor('wideFanOut100')),
     _buildNoopWriteElision(config.opsFor('noopWriteElision')),
+    _buildSelectiveInactiveWrite(config.opsFor('selectiveInactiveWrite')),
+    _buildSelectiveBranchSwitch(config.opsFor('selectiveBranchSwitch')),
   ];
 
   BenchmarkCase _buildReadAttached(int ops) => BenchmarkCase.withSetup(
@@ -268,6 +270,46 @@ final class AlienSignalsBenchmarkAdapter implements SignalBenchmarkAdapter {
     metrics: (state) => state.metrics,
     teardown: (state) => state.dispose(),
   );
+
+  BenchmarkCase _buildSelectiveInactiveWrite(int ops) =>
+      BenchmarkCase.withSetup(
+        name: 'selectiveInactiveWrite',
+        operations: ops,
+        setup: () => _AlienSelectiveInactiveState(),
+        warmup: (state) {
+          for (var i = 1; i <= ops; i++) {
+            state.inactive.set(i);
+          }
+        },
+        body: (state) {
+          state.resetCounters();
+          final inactive = state.inactive;
+          for (var i = 1; i <= ops; i++) {
+            inactive.set(i);
+          }
+        },
+        metrics: (state) => state.metrics,
+        teardown: (state) => state.dispose(),
+      );
+
+  BenchmarkCase _buildSelectiveBranchSwitch(int ops) => BenchmarkCase.withSetup(
+    name: 'selectiveBranchSwitch',
+    operations: ops,
+    setup: () => _AlienSelectiveSwitchState(),
+    warmup: (state) {
+      for (var i = 1; i <= ops; i++) {
+        state.step(i);
+      }
+    },
+    body: (state) {
+      state.resetCounters();
+      for (var i = 1; i <= ops; i++) {
+        state.step(i);
+      }
+    },
+    metrics: (state) => state.metrics,
+    teardown: (state) => state.dispose(),
+  );
 }
 
 final class _AlienReadState {
@@ -367,6 +409,104 @@ final class _AlienFanOutState {
 
   void dispose() {
     _scope();
+  }
+}
+
+final class _AlienSelectiveInactiveState {
+  _AlienSelectiveInactiveState() {
+    Computed<int> prev = computed<int>((_) {
+      inactiveEvals++;
+      return (inactive() + 1) & 0x3fffffff;
+    });
+    for (var s = 1; s < 5; s++) {
+      final parent = prev;
+      prev = computed<int>((_) {
+        inactiveEvals++;
+        return (parent() + 1) & 0x3fffffff;
+      });
+    }
+    final m5 = prev;
+    final sink = computed<int>((_) => cond() ? active() : m5());
+    _eff = effect(() {
+      checksum = (checksum + sink()) & 0x3fffffff;
+      notifications++;
+    });
+  }
+
+  final WritableSignal<bool> cond = signal<bool>(true);
+  final WritableSignal<int> active = signal<int>(10);
+  final WritableSignal<int> inactive = signal<int>(0);
+  late final Effect _eff;
+  int checksum = 0;
+  int notifications = 0;
+  int inactiveEvals = 0;
+
+  void resetCounters() {
+    checksum = 0;
+    notifications = 0;
+    inactiveEvals = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'checksum': checksum,
+    'notifications': notifications,
+    'inactiveEvals': inactiveEvals,
+  };
+
+  void dispose() {
+    _eff();
+  }
+}
+
+final class _AlienSelectiveSwitchState {
+  _AlienSelectiveSwitchState() {
+    final sharedDerived = computed<int>((_) => (shared() + 1) & 0x3fffffff);
+    final leftBranch = computed<int>(
+      (_) => (sharedDerived() * 2 + leftSrc()) & 0x3fffffff,
+    );
+    final rightBranch = computed<int>(
+      (_) => (sharedDerived() * 3 + rightSrc()) & 0x3fffffff,
+    );
+    final sink = computed<int>((_) => cond() ? leftBranch() : rightBranch());
+    _eff = effect(() {
+      checksum = (checksum + sink()) & 0x3fffffff;
+      notifications++;
+    });
+  }
+
+  final WritableSignal<bool> cond = signal<bool>(true);
+  final WritableSignal<int> shared = signal<int>(0);
+  final WritableSignal<int> leftSrc = signal<int>(1);
+  final WritableSignal<int> rightSrc = signal<int>(2);
+  late final Effect _eff;
+  int checksum = 0;
+  int notifications = 0;
+
+  void step(int i) {
+    final nextCond = (i & 1) == 0;
+    startBatch();
+    cond.set(nextCond);
+    shared.set(i);
+    if (nextCond) {
+      leftSrc.set(i);
+    } else {
+      rightSrc.set(i);
+    }
+    endBatch();
+  }
+
+  void resetCounters() {
+    checksum = 0;
+    notifications = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'checksum': checksum,
+    'notifications': notifications,
+  };
+
+  void dispose() {
+    _eff();
   }
 }
 

@@ -441,9 +441,11 @@ String _formatSummaryMarkdown({
     ..writeln('Propagation & Rebuild Integrity:')
     ..writeln(
       '| Target | diamondGlitch notifications (glitches) | '
-      'widgetRowSlice100 rebuilds | widgetBatchMultiWrite recomputes / rebuilds |',
+      'widgetRowSlice100 rebuilds | widgetBatchMultiWrite recomputes / rebuilds | '
+      'selectiveInactiveWrite evals (notifs) | '
+      'widgetSelectiveSwitch branchEvals / rebuilds |',
     )
-    ..writeln('| --- | --- | --- | --- |');
+    ..writeln('| --- | --- | --- | --- | --- | --- |');
   for (final id in targetOrder) {
     final cases = _indexCases(byId[id]!);
     final diamondMetrics =
@@ -452,11 +454,17 @@ String _formatSummaryMarkdown({
         cases['widgetRowSlice100']!['metrics']! as Map<String, Object?>;
     final batchMetrics =
         cases['widgetBatchMultiWrite']!['metrics']! as Map<String, Object?>;
+    final inactiveMetrics =
+        cases['selectiveInactiveWrite']!['metrics']! as Map<String, Object?>;
+    final switchMetrics =
+        cases['widgetSelectiveSwitch']!['metrics']! as Map<String, Object?>;
     buf.writeln(
       '| $id | '
       '${diamondMetrics['count']} (${diamondMetrics['glitches']} glitches) | '
       '${rowMetrics['rebuilds']} | '
-      '${batchMetrics['recomputes']} / ${batchMetrics['rebuilds']} |',
+      '${batchMetrics['recomputes']} / ${batchMetrics['rebuilds']} | '
+      '${inactiveMetrics['inactiveEvals']} (${inactiveMetrics['count']}) | '
+      '${switchMetrics['branchEvals']} / ${switchMetrics['rebuilds']} |',
     );
   }
 

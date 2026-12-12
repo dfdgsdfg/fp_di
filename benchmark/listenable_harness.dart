@@ -57,6 +57,8 @@ final class ListenableWorkloadConfig {
     'wideFanOut100',
     'widgetRowSlice100',
     'widgetBatchMultiWrite',
+    'selectiveInactiveWrite',
+    'widgetSelectiveSwitch',
   ];
 
   /// Builds the canonical configuration and precomputes oracle expectations.
@@ -70,6 +72,8 @@ final class ListenableWorkloadConfig {
       'wideFanOut100': quick ? 500 : 5000,
       'widgetRowSlice100': quick ? 20 : 100,
       'widgetBatchMultiWrite': quick ? 20 : 100,
+      'selectiveInactiveWrite': quick ? 5000 : 100000,
+      'widgetSelectiveSwitch': quick ? 20 : 100,
     };
 
     final expectations = <String, ListenableWorkloadExpectation>{
@@ -85,6 +89,14 @@ final class ListenableWorkloadConfig {
       ),
       'widgetBatchMultiWrite': ListenableWorkloadExpectation(
         expectedCount: ops['widgetBatchMultiWrite']!,
+      ),
+      'selectiveInactiveWrite': const ListenableWorkloadExpectation(
+        expectedCount: 0,
+        strictCount: false,
+        expectedFinalValue: 10,
+      ),
+      'widgetSelectiveSwitch': ListenableWorkloadExpectation(
+        expectedCount: ops['widgetSelectiveSwitch']!,
       ),
     };
 

@@ -39,6 +39,8 @@ final class FpListenableBenchmarkAdapter implements ListenableBenchmarkAdapter {
         _buildWideFanOut100(config.opsFor('wideFanOut100')),
         _buildWidgetRowSlice100(config.opsFor('widgetRowSlice100')),
         _buildWidgetBatchMultiWrite(config.opsFor('widgetBatchMultiWrite')),
+        _buildSelectiveInactiveWrite(config.opsFor('selectiveInactiveWrite')),
+        _buildWidgetSelectiveSwitch(config.opsFor('widgetSelectiveSwitch')),
       ];
 
   BenchmarkCase _buildReadAttached(int ops) => BenchmarkCase.withSetup(
@@ -306,6 +308,67 @@ final class FpListenableBenchmarkAdapter implements ListenableBenchmarkAdapter {
       state.dispose();
     },
   );
+
+  BenchmarkCase _buildSelectiveInactiveWrite(int ops) =>
+      BenchmarkCase.withSetup(
+        name: 'selectiveInactiveWrite',
+        operations: ops,
+        setup: () => _FpSelectiveInactiveState(),
+        warmup: (state) {
+          for (var i = 1; i <= ops; i++) {
+            state.inactive.value = i;
+          }
+        },
+        body: (state) {
+          state.resetCounters();
+          final inactive = state.inactive;
+          for (var i = 1; i <= ops; i++) {
+            inactive.value = i;
+          }
+        },
+        metrics: (state) => state.metrics,
+        teardown: (state) => state.dispose(),
+      );
+
+  BenchmarkCase _buildWidgetSelectiveSwitch(int ops) => BenchmarkCase.withSetup(
+    name: 'widgetSelectiveSwitch',
+    operations: ops,
+    setup: () async {
+      final state = _FpWidgetSelectiveState();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ValueListenableBuilder<int>(
+            valueListenable: state.sink,
+            builder: (_, val, _) {
+              state.rebuilds++;
+              state.lastBuilt = val;
+              return Text('$val');
+            },
+          ),
+        ),
+      );
+      return state;
+    },
+    warmup: (state) async {
+      for (var f = 0; f < ops; f++) {
+        state.stepBatch();
+        await tester.pump();
+      }
+    },
+    body: (state) async {
+      state.beginSample();
+      for (var f = 0; f < ops; f++) {
+        state.stepBatch();
+        await tester.pump();
+      }
+    },
+    metrics: (state) => state.metrics,
+    teardown: (state) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    },
+  );
 }
 
 final class _FpReadState {
@@ -538,6 +601,113 @@ final class _FpWidgetBatchState {
     b.dispose();
     c.dispose();
     d.dispose();
+  }
+}
+
+final class _FpSelectiveInactiveState {
+  _FpSelectiveInactiveState() {
+    SignalValueListenable<int> cur = inactive;
+    for (var s = 0; s < 5; s++) {
+      cur = cur.map<int>((x) {
+        inactiveEvals++;
+        return (x + 1) & 0x3fffffff;
+      });
+    }
+    sink = cond.choose(onTrue: active, onFalse: cur);
+    finalValue = sink.value;
+    _listener = () {
+      final v = sink.value;
+      count++;
+      finalValue = v;
+    };
+    sink.addListener(_listener);
+  }
+
+  final BatchValueNotifier<bool> cond = BatchValueNotifier<bool>(true);
+  final BatchValueNotifier<int> active = BatchValueNotifier<int>(10);
+  final BatchValueNotifier<int> inactive = BatchValueNotifier<int>(0);
+  late final SignalValueListenable<int> sink;
+  late final VoidCallback _listener;
+  int count = 0;
+  int inactiveEvals = 0;
+  int finalValue = 0;
+
+  void resetCounters() {
+    count = 0;
+    inactiveEvals = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'finalValue': finalValue,
+    'count': count,
+    'inactiveEvals': inactiveEvals,
+  };
+
+  void dispose() {
+    sink.removeListener(_listener);
+    cond.dispose();
+    active.dispose();
+    inactive.dispose();
+  }
+}
+
+final class _FpWidgetSelectiveState {
+  _FpWidgetSelectiveState() {
+    final sharedDerived = shared.map<int>((x) => (x + 1) & 0x3fffffff);
+    final leftBranch = (sharedDerived, leftSrc).zip.mapN<int>((s, l) {
+      branchEvals++;
+      return (s * 2 + l) & 0x3fffffff;
+    });
+    final rightBranch = (sharedDerived, rightSrc).zip.mapN<int>((s, r) {
+      branchEvals++;
+      return (s * 3 + r) & 0x3fffffff;
+    });
+    sink = cond.choose(onTrue: leftBranch, onFalse: rightBranch);
+  }
+
+  final BatchValueNotifier<bool> cond = BatchValueNotifier<bool>(true);
+  final BatchValueNotifier<int> shared = BatchValueNotifier<int>(0);
+  final BatchValueNotifier<int> leftSrc = BatchValueNotifier<int>(0);
+  final BatchValueNotifier<int> rightSrc = BatchValueNotifier<int>(0);
+  late final SignalValueListenable<int> sink;
+  int step = 0;
+  int rebuilds = 0;
+  int branchEvals = 0;
+  int lastBuilt = 0;
+
+  void beginSample() {
+    rebuilds = 0;
+    branchEvals = 0;
+  }
+
+  void stepBatch() {
+    final v = ++step;
+    ListenableBatch.run(() {
+      cond.value = (v & 1) == 0;
+      shared.value = v;
+      leftSrc.value = v;
+      rightSrc.value = v;
+    });
+  }
+
+  Map<String, Object?> get metrics {
+    final expected = (step & 1) == 0
+        ? ((3 * step + 2) & 0x3fffffff)
+        : ((4 * step + 3) & 0x3fffffff);
+    return <String, Object?>{
+      'finalValue': lastBuilt,
+      'finalValueMatches': lastBuilt == expected,
+      'count': rebuilds,
+      'rebuilds': rebuilds,
+      'branchEvals': branchEvals,
+    };
+  }
+
+  void dispose() {
+    cond.dispose();
+    shared.dispose();
+    leftSrc.dispose();
+    rightSrc.dispose();
   }
 }
 

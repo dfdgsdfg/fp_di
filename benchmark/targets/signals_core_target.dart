@@ -37,6 +37,8 @@ final class SignalsCoreBenchmarkAdapter implements SignalBenchmarkAdapter {
     _buildDiamondDagBatch(config.opsFor('diamondDagBatch'), config.batchPool),
     _buildWideFanOut100(config.opsFor('wideFanOut100')),
     _buildNoopWriteElision(config.opsFor('noopWriteElision')),
+    _buildSelectiveInactiveWrite(config.opsFor('selectiveInactiveWrite')),
+    _buildSelectiveBranchSwitch(config.opsFor('selectiveBranchSwitch')),
   ];
 
   BenchmarkCase _buildReadAttached(int ops) => BenchmarkCase.withSetup(
@@ -282,6 +284,46 @@ final class SignalsCoreBenchmarkAdapter implements SignalBenchmarkAdapter {
     metrics: (state) => state.metrics,
     teardown: (state) => state.dispose(),
   );
+
+  BenchmarkCase _buildSelectiveInactiveWrite(int ops) =>
+      BenchmarkCase.withSetup(
+        name: 'selectiveInactiveWrite',
+        operations: ops,
+        setup: () => _SignalsSelectiveInactiveState(),
+        warmup: (state) {
+          for (var i = 1; i <= ops; i++) {
+            state.inactive.value = i;
+          }
+        },
+        body: (state) {
+          state.resetCounters();
+          final inactive = state.inactive;
+          for (var i = 1; i <= ops; i++) {
+            inactive.value = i;
+          }
+        },
+        metrics: (state) => state.metrics,
+        teardown: (state) => state.dispose(),
+      );
+
+  BenchmarkCase _buildSelectiveBranchSwitch(int ops) => BenchmarkCase.withSetup(
+    name: 'selectiveBranchSwitch',
+    operations: ops,
+    setup: () => _SignalsSelectiveSwitchState(),
+    warmup: (state) {
+      for (var i = 1; i <= ops; i++) {
+        state.step(i);
+      }
+    },
+    body: (state) {
+      state.resetCounters();
+      for (var i = 1; i <= ops; i++) {
+        state.step(i);
+      }
+    },
+    metrics: (state) => state.metrics,
+    teardown: (state) => state.dispose(),
+  );
 }
 
 final class _SignalsReadState {
@@ -400,6 +442,129 @@ final class _SignalsFanOutState {
       node.dispose();
     }
     src.dispose();
+  }
+}
+
+final class _SignalsSelectiveInactiveState {
+  _SignalsSelectiveInactiveState() {
+    Computed<int> prev = computed<int>(() {
+      inactiveEvals++;
+      return (inactive.value + 1) & 0x3fffffff;
+    });
+    _chain.add(prev);
+    for (var s = 1; s < 5; s++) {
+      final parent = prev;
+      prev = computed<int>(() {
+        inactiveEvals++;
+        return (parent.value + 1) & 0x3fffffff;
+      });
+      _chain.add(prev);
+    }
+    final m5 = prev;
+    sink = computed<int>(() => cond.value ? active.value : m5.value);
+    _cleanup = effect(() {
+      checksum = (checksum + sink.value) & 0x3fffffff;
+      notifications++;
+    });
+  }
+
+  final Signal<bool> cond = signal<bool>(true);
+  final Signal<int> active = signal<int>(10);
+  final Signal<int> inactive = signal<int>(0);
+  final List<Computed<int>> _chain = <Computed<int>>[];
+  late final Computed<int> sink;
+  late final EffectCleanup _cleanup;
+  int checksum = 0;
+  int notifications = 0;
+  int inactiveEvals = 0;
+
+  void resetCounters() {
+    checksum = 0;
+    notifications = 0;
+    inactiveEvals = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'checksum': checksum,
+    'notifications': notifications,
+    'inactiveEvals': inactiveEvals,
+  };
+
+  void dispose() {
+    _cleanup();
+    sink.dispose();
+    for (final c in _chain.reversed) {
+      c.dispose();
+    }
+    cond.dispose();
+    active.dispose();
+    inactive.dispose();
+  }
+}
+
+final class _SignalsSelectiveSwitchState {
+  _SignalsSelectiveSwitchState() {
+    sharedDerived = computed<int>(() => (shared.value + 1) & 0x3fffffff);
+    leftBranch = computed<int>(
+      () => (sharedDerived.value * 2 + leftSrc.value) & 0x3fffffff,
+    );
+    rightBranch = computed<int>(
+      () => (sharedDerived.value * 3 + rightSrc.value) & 0x3fffffff,
+    );
+    sink = computed<int>(
+      () => cond.value ? leftBranch.value : rightBranch.value,
+    );
+    _cleanup = effect(() {
+      checksum = (checksum + sink.value) & 0x3fffffff;
+      notifications++;
+    });
+  }
+
+  final Signal<bool> cond = signal<bool>(true);
+  final Signal<int> shared = signal<int>(0);
+  final Signal<int> leftSrc = signal<int>(1);
+  final Signal<int> rightSrc = signal<int>(2);
+  late final Computed<int> sharedDerived;
+  late final Computed<int> leftBranch;
+  late final Computed<int> rightBranch;
+  late final Computed<int> sink;
+  late final EffectCleanup _cleanup;
+  int checksum = 0;
+  int notifications = 0;
+
+  void step(int i) {
+    final nextCond = (i & 1) == 0;
+    batch(() {
+      cond.value = nextCond;
+      shared.value = i;
+      if (nextCond) {
+        leftSrc.value = i;
+      } else {
+        rightSrc.value = i;
+      }
+    });
+  }
+
+  void resetCounters() {
+    checksum = 0;
+    notifications = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'checksum': checksum,
+    'notifications': notifications,
+  };
+
+  void dispose() {
+    _cleanup();
+    sink.dispose();
+    rightBranch.dispose();
+    leftBranch.dispose();
+    sharedDerived.dispose();
+    cond.dispose();
+    shared.dispose();
+    leftSrc.dispose();
+    rightSrc.dispose();
   }
 }
 
