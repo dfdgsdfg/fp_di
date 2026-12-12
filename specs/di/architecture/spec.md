@@ -143,7 +143,8 @@ functions or variables.
 |---|---|
 | `Component`, `ComponentBase` | The unnamed constructor `Component<A>(dependency:, key:, debugLabel:)` for a `Dependency` and the constructor `Component.value(value:, key:, debugLabel:)`; the key type must equal `A`. `ComponentBase` is the sealed, non-generic element type of a list of components |
 | `Dependency1` to `Dependency8` | Classes that read N keys and create the value with `create` and an optional `dispose`, like Provider's `ProxyProvider2`; each is a `Dependency` of its value type |
-| `Dependency` | The unnamed constructor `Dependency(create:, dispose:)` for zero inputs; the constructors `require`, `require2` to `require8`, and `maybe`; the instance methods `map(create, dispose:)` and `lazy()`; the `mapN(create, dispose:)` extension for record values, and a `zip` extension on records of 2 to 8 `Dependency` values |
+| `Dependency` | The unnamed constructor `Dependency(create:, dispose:)` for zero inputs; the constructors `require`, `require2` to `require8`, and `maybe`; the instance methods `map(create, dispose:)` and `lazy()`; the `mapN(create, dispose:)` extension for record values; a `zip` extension on records of 2 to 8 `Dependency` values; and selective combinators `select`, `branch`, `choose`, `when`, and `orElse` |
+| `DiChoice`, `DiLeft`, `DiRight` | Zero-dependency sealed sum type and variants for typed selective branching (`Dependency<DiChoice<A, B>>`) |
 | `Module` | Constructors `Module`, `Module.all`; operator `+`; edits `replacing<T>`, `without<T>`, and `where`; derived shape `publishes`, `requires`, and `reads`; `origins`, the label of the module that listed each member; independent members activate concurrently; the contents of a scope, created by `Scope.initialize` |
 | `Scope` | The unnamed constructor `Scope({module})` for a root scope and `child({module})`, which declare the contents; `initialize`, `isInitialized`, `module`, `node`, `nodes`, `findNode`, `get`, `maybeGet`, `describe`, and `dispose`. A `ComponentNode` from `node` or `nodes` exposes `whenActive` and `missing` |
 | `ScopeProvider` | The constructors `ScopeProvider.listenable(scope:)` for a `ValueListenable<Scope>` and `ScopeProvider.fixed(scope:)` for one `Scope`, and no unnamed constructor; `of` for the current scope of the closest provider, with `key:`, `nodeKey:`, or `listenToScope:` for the rebuild, and `maybeOf` with the same arguments, which returns null when no provider is above |
@@ -163,8 +164,8 @@ one of these three names. A new public type MUST follow the rule of its row.
 
 | Rule | Names |
 |---|---|
-| A general word that stands alone takes the prefix `Di` | `DiKey`, `DiError`, `DiException`, `DiFailure` |
-| A name that adds a word to a `Di` name keeps the prefix | `DiCollectionKey`, `DiSetKey`, `DiMapKey`, `DiMapEntryKey`, `DiListenerException` |
+| A general word that stands alone takes the prefix `Di` | `DiKey`, `DiChoice`, `DiError`, `DiException`, `DiFailure` |
+| A name that adds a word to a `Di` name keeps the prefix | `DiCollectionKey`, `DiSetKey`, `DiMapKey`, `DiMapEntryKey`, `DiListenerException`, `DiLeft`, `DiRight` |
 | A tooling shape-graph type takes the domain prefix | `DiShapeGraph`, `DiShapeEdge`, `DiShapeEdgeKind` |
 | A name that starts with a word of the library has no prefix | `Scope`, `ScopeProvider`, `ScopeState`, `ScopePhase`, `NodeState`, `NodePhase`, `Component`, `ComponentNode`, `Dependency`, `Module`, `Lazy`, `SlowMutation`, `SlowMutationListener`, `CancellationToken` |
 | A concrete error, exception, or failure names its condition and has no prefix | `DuplicateKeyError`, `ReentrantMutationError`, `OutsideActivationError`, `ActivationException`, `ScopeFailure` |
@@ -195,7 +196,7 @@ The public API has four layers. Each layer follows one style, and the
 
 | Layer | Types | Style | Flutter counterpart |
 |---|---|---|---|
-| Dependency | `Dependency`, `Dependency1` to `Dependency8` | Immutable values: `Dependency(create:, dispose:)` and a `DependencyN` class for the common read-and-create case, and combinators (`map`, `mapN`, `lazy`, `zip`) | The expressions that compute values |
+| Dependency | `Dependency`, `Dependency1` to `Dependency8`, `DiChoice` | Immutable values: `Dependency(create:, dispose:)`, `DependencyN`, `DiChoice` (`DiLeft`, `DiRight`), and combinators (`map`, `mapN`, `lazy`, `zip`, `select`, `branch`, `choose`, `when`, `orElse`) | The expressions that compute values |
 | Declaration | `Component<T>`, `Module`, `Scope` | Flutter declaration: the type argument first, named arguments, `initialize` and `dispose` | A widget and its constructor arguments |
 | Instance | `ComponentNode`, the node tree of a scope | Lifecycle objects that the runtime creates | An element and its state |
 | Observation | `ScopeState`, `NodeState`, `ScopePhase`, `NodePhase`, `SlowMutation`, `DiShapeGraph`; the members `describe`, `missing`, `state`, `activationException`, `findNode`, `isDisposed`, and `addListener` | Read-only values and listeners; a read starts no mutation | A `Listenable`, and diagnostic output such as `toStringDeep` |
@@ -245,8 +246,8 @@ of a map, as `map[id]` does.
 
 | Form | Members | Reason |
 |---|---|---|
-| Algebraic chain | `Dependency.map`, `mapN`, `lazy`, `zip` | Each step builds a new value of the algebra |
-| Named argument | Every constructor and configuration argument: `dependency`, `key`, and `debugLabel` of `Component`, `value` of `Component.value`, `components` and `debugLabel` of `Module`, `modules` and `debugLabel` of `Module.all`, `collapsed` of `DiShapeGraph.toMermaid`, `key` and `component` of `replacing` and `without`, `module` of `Scope` and `child`, `name` of `DiKey`, `DiSetKey`, and `DiMapKey`, `key` of `Component.into` and of the collection reads `requireSet`, `maybeSet`, `requireMap`, and `maybeMap`, `key1` to `key8` of `Dependency.require2` to `require8` and of `Dependency1` to `Dependency8` | Dart and Flutter name configuration arguments; the explicit type argument of a constructor constrains each key |
+| Algebraic chain | `Dependency.map`, `mapN`, `lazy`, `zip`, `select`, `branch`, `choose`, `when`, `orElse` | Each step builds a new value of the algebra |
+| Named argument | Every constructor and configuration argument: `dependency`, `key`, and `debugLabel` of `Component`, `value` of `Component.value`, `components` and `debugLabel` of `Module`, `modules` and `debugLabel` of `Module.all`, `collapsed` of `DiShapeGraph.toMermaid`, `key` and `component` of `replacing` and `without`, `module` of `Scope` and `child`, `name` of `DiKey`, `DiSetKey`, and `DiMapKey`, `key` of `Component.into` and of the collection reads `requireSet`, `maybeSet`, `requireMap`, and `maybeMap`, `key1` to `key8` of `Dependency.require2` to `require8` and of `Dependency1` to `Dependency8`, `onLeft` and `onRight` of `branch`, `onTrue` and `onFalse` of `choose` | Dart and Flutter name configuration arguments; the explicit type argument of a constructor constrains each key |
 
 Dart infers one type argument from all the arguments of a call. A call that
 takes a value and a key can therefore widen the type to a common supertype,

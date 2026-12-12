@@ -8,7 +8,7 @@ depends_on: ["specs/signal/architecture/spec.md", "specs/signal/core/spec.md", "
 
 # Algebraic ValueListenable Composition — Design
 
-[Requirements](requirements.md) · [Decision log](log.md)
+[Requirements](requirements.md) · [Known gaps](gap.md) · [Decision log](log.md)
 
 Architecture: [Project architecture](../architecture/spec.md). Pure-Dart core: [Signal algebra](../core/spec.md).
 
@@ -29,9 +29,10 @@ Every `BatchValueNotifier`, `readOnly` view, concrete `*ValueListenable`, and co
 | **Functor** | `dep.map(f)` | `listenable.map(f, equals:, debugLabel:)` (shortcut for `MapValueListenable`) |
 | **Deduplication** | Explicit scope phase transitions | `listenable.distinct(equals:, debugLabel:)` (shortcut for `DistinctValueListenable`) |
 | **Applicative product** | `(d1, d2).zip.mapN((a, b) => ...)` (2..8) | `(v1, v2).zip.mapN((a, b) => ...)` (2..8, shortcut for `CombiningValueListenable2..8`) |
-| **API boundary** | Functional chaining for algebra; named args for `Component` / `Module` / `Scope` | Functional chaining for `map` / `zip` / `mapN` / `distinct` / `asValueListenable` / `asSignal`; named args for `*ValueListenable`, `BatchValueNotifier`, `ValueListenableSelector` |
+| **Selective branching** | `DiChoice` (`DiLeft`, `DiRight`), `.select`, `.branch`, `.choose`, `.when`, `.orElse` (`Under`/`Over` conditional gating) | `SignalChoice` (`SignalLeft`, `SignalRight`), `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, `OrElseValueListenable`, `.select`, `.branch`, `.choose`, `.when`, `.orElse` (static rank/shape over-approximation + active-branch-only subscriptions) |
+| **API boundary** | Functional chaining for algebra; named args for `Component` / `Module` / `Scope` | Functional chaining for `map` / `zip` / `mapN` / `distinct` / `select` / `branch` / `choose` / `when` / `orElse` / `asValueListenable` / `asSignal`; named args for `*ValueListenable`, `BatchValueNotifier`, `ValueListenableSelector` |
 | **Static graph tooling** | `package:fp_di/tooling.dart` `DiShapeGraph.of(module)` (`toMermaid`, `toJsonObject`, `toJson`) | `package:fp_listenable/tooling.dart` `ValueShapeGraph.of(root)` wrapping `SignalShapeGraph` (`nodes`, `sources`, `depth`, `nodeCount`, `hasDiamond`, `toMermaid`, `toJsonObject`, `toJson`) |
-| **Law verification** | `laws_test.dart` (`kiri_check` property tests) | Algebraic law property tests in `fp_listenable` |
+| **Law verification** | `laws_test.dart` (`temporal_prop` property tests) | Algebraic law property tests in `fp_listenable` (`temporal_prop`) |
 
 ## Context & Boundaries
 
@@ -51,9 +52,9 @@ flowchart LR
     subgraph Lib["package:fp_listenable (Flutter Adapter)"]
         Source["BatchValueNotifier / BatchValueNotifiable / ListenableBatch (-> SignalBatch)"]
         Unit["ConstantValueListenable / ValueEquals"]
-        Classes["MapValueListenable / DistinctValueListenable / CombiningValueListenable2..8 (extends *Signal)"]
+        Classes["MapValueListenable / DistinctValueListenable / CombiningValueListenable2..8 / SelectValueListenable / BranchValueListenable / IfValueListenable / OrElseValueListenable (extends *Signal)"]
         Bridge["asValueListenable() / asSignal() + Expando Bridge"]
-        Ext["ValueListenableAlgebra (.map, .distinct) + Record .zip / .mapN"]
+        Ext["ValueListenableAlgebra (.map, .distinct) + Record .zip/.mapN + Selective (.select, .branch, .choose, .when, .orElse)"]
         Selector["ValueListenableSelector"]
         Tooling["package:fp_listenable/tooling.dart (ValueShapeGraph)"]
     end
@@ -132,6 +133,8 @@ extension ValueListenableSignalBridge<T> on ValueListenable<T> {
   Signal<T> asSignal();
 }
 ```
+
+`package:fp_listenable/fp_listenable.dart` also re-exports `SignalChoice`, `SignalLeft`, and `SignalRight` from `package:fp_signal/fp_signal.dart` so Flutter callers construct selective choice inputs without an extra import.
 
 ### 2. Batch Participation Contract and `BatchValueNotifier` (`package:fp_listenable/fp_listenable.dart`)
 
@@ -254,11 +257,85 @@ final class CombiningValueListenable3<TIn1, TIn2, TIn3, TOut>
        );
 }
 // Symmetric classes defined for CombiningValueListenable4 through CombiningValueListenable8.
+
+/// Selective choice combinator extending [SelectSignal] and implementing
+/// [SignalValueListenable].
+final class SelectValueListenable<TLeft, TOut>
+    extends SelectSignal<TLeft, TOut>
+    implements SignalValueListenable<TOut> {
+  SelectValueListenable({
+    required ValueListenable<SignalChoice<TLeft, TOut>> selector,
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  }) : super(
+         selector: selector.asSignal(),
+         onLeft: onLeft.asSignal(),
+         equals: equals,
+         debugLabel: debugLabel,
+       );
+}
+
+/// Two-way selective branch extending [BranchSignal] and implementing
+/// [SignalValueListenable].
+final class BranchValueListenable<TLeft, TRight, TOut>
+    extends BranchSignal<TLeft, TRight, TOut>
+    implements SignalValueListenable<TOut> {
+  BranchValueListenable({
+    required ValueListenable<SignalChoice<TLeft, TRight>> selector,
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    required ValueListenable<TOut Function(TRight value)> onRight,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  }) : super(
+         selector: selector.asSignal(),
+         onLeft: onLeft.asSignal(),
+         onRight: onRight.asSignal(),
+         equals: equals,
+         debugLabel: debugLabel,
+       );
+}
+
+/// Boolean conditional listenable extending [IfSignal] and implementing
+/// [SignalValueListenable].
+final class IfValueListenable<TOut> extends IfSignal<TOut>
+    implements SignalValueListenable<TOut> {
+  IfValueListenable({
+    required ValueListenable<bool> condition,
+    required ValueListenable<TOut> onTrue,
+    required ValueListenable<TOut> onFalse,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  }) : super(
+         condition: condition.asSignal(),
+         onTrue: onTrue.asSignal(),
+         onFalse: onFalse.asSignal(),
+         equals: equals,
+         debugLabel: debugLabel,
+       );
+}
+
+/// Nullable fallback listenable extending [OrElseSignal] and implementing
+/// [SignalValueListenable].
+final class OrElseValueListenable<T extends Object> extends OrElseSignal<T>
+    implements SignalValueListenable<T> {
+  OrElseValueListenable({
+    required ValueListenable<T?> source,
+    required ValueListenable<T> fallback,
+    ValueEquals<T>? equals,
+    String? debugLabel,
+  }) : super(
+         source: source.asSignal(),
+         fallback: fallback.asSignal(),
+         equals: equals,
+         debugLabel: debugLabel,
+       );
+}
 ```
 
 ### 4. Algebraic Chaining Extensions (`package:fp_listenable/fp_listenable.dart`)
 
-Extensions construct `MapValueListenable`, `DistinctValueListenable`, and `CombiningValueListenable2..8` directly and return `ValueListenable<TOut>`:
+Extensions construct `MapValueListenable`, `DistinctValueListenable`, `CombiningValueListenable2..8`, `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, and `OrElseValueListenable` directly and return `ValueListenable<TOut>` (or `SignalValueListenable<TOut>` for selective combinators):
 
 ```dart
 extension ValueListenableAlgebra<T> on ValueListenable<T> {
@@ -296,12 +373,103 @@ extension ValueListenableOfRecord2<A, B> on ValueListenable<(A, B)> {
   });
 }
 // Symmetric extensions defined for ValueListenableRecord3..8 and ValueListenableOfRecord3..8.
+
+extension ValueListenableChoiceSelective<TLeft, TRight>
+    on ValueListenable<SignalChoice<TLeft, TRight>> {
+  /// Constructs a [SelectValueListenable<TLeft, TRight>].
+  SignalValueListenable<TRight> select(
+    ValueListenable<TRight Function(TLeft value)> onLeft, {
+    ValueEquals<TRight>? equals,
+    String? debugLabel,
+  });
+
+  /// Constructs a [BranchValueListenable<TLeft, TRight, TOut>].
+  SignalValueListenable<TOut> branch<TOut>({
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    required ValueListenable<TOut Function(TRight value)> onRight,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+/// Disambiguating selective choice extensions when both `fp_signal` and
+/// `fp_listenable` are imported.
+extension SignalValueListenableChoiceSelective<TLeft, TRight>
+    on SignalValueListenable<SignalChoice<TLeft, TRight>> {
+  SignalValueListenable<TRight> select(
+    ValueListenable<TRight Function(TLeft value)> onLeft, {
+    ValueEquals<TRight>? equals,
+    String? debugLabel,
+  });
+
+  SignalValueListenable<TOut> branch<TOut>({
+    required ValueListenable<TOut Function(TLeft value)> onLeft,
+    required ValueListenable<TOut Function(TRight value)> onRight,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+extension ValueListenableBoolSelective on ValueListenable<bool> {
+  /// Constructs an [IfValueListenable<TOut>].
+  SignalValueListenable<TOut> choose<TOut>({
+    required ValueListenable<TOut> onTrue,
+    required ValueListenable<TOut> onFalse,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  });
+
+  /// Constructs an [IfValueListenable<TOut?>] yielding `null` when false.
+  SignalValueListenable<TOut?> when<TOut>(
+    ValueListenable<TOut> onTrue, {
+    ValueEquals<TOut?>? equals,
+    String? debugLabel,
+  });
+}
+
+/// Disambiguating boolean selective extension when both `fp_signal` and
+/// `fp_listenable` are imported.
+extension SignalValueListenableBoolSelective on SignalValueListenable<bool> {
+  SignalValueListenable<TOut> choose<TOut>({
+    required ValueListenable<TOut> onTrue,
+    required ValueListenable<TOut> onFalse,
+    ValueEquals<TOut>? equals,
+    String? debugLabel,
+  });
+
+  SignalValueListenable<TOut?> when<TOut>(
+    ValueListenable<TOut> onTrue, {
+    ValueEquals<TOut?>? equals,
+    String? debugLabel,
+  });
+}
+
+extension ValueListenableNullableSelective<T extends Object> on ValueListenable<T?> {
+  /// Constructs an [OrElseValueListenable<T>].
+  SignalValueListenable<T> orElse(
+    ValueListenable<T> fallback, {
+    ValueEquals<T>? equals,
+    String? debugLabel,
+  });
+}
+
+/// Disambiguating nullable selective extension when both `fp_signal` and
+/// `fp_listenable` are imported.
+extension SignalValueListenableNullableSelective<T extends Object>
+    on SignalValueListenable<T?> {
+  SignalValueListenable<T> orElse(
+    ValueListenable<T> fallback, {
+    ValueEquals<T>? equals,
+    String? debugLabel,
+  });
+}
 ```
 
 ### 5. Static DAG Shape Tooling (`package:fp_listenable/tooling.dart`)
 
 Mirrors `DiShapeGraph` from `package:fp_di/tooling.dart` without attaching listeners or evaluating transforms.
-Labels follow the shape labels of [Signal algebra](../core/spec.md#5-static-dag-shape-tooling-packagefp_signaltoolingdart). An unlabelled `BatchValueNotifier<int>.readOnly` view has the label `BatchValueNotifier<int>.readOnly`. A plain external listenable has the label of its runtime type, such as `ValueNotifier<int>`, and never the label of an internal adapter type:
+Labels follow the shape labels of [Signal algebra](../core/spec.md#5-static-dag-shape-tooling-packagefp_signaltoolingdart). An unlabelled `BatchValueNotifier<int>.readOnly` view has the label `BatchValueNotifier<int>.readOnly`. A plain external listenable has the label of its runtime type, such as `ValueNotifier<int>`, and never the label of an internal adapter type.
+For selective nodes (`SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, `OrElseValueListenable`), `ValueShapeGraph.of` over-approximates every declared static branch (including `hasDiamond`) while preserving original external `ValueListenable` sources and un-unwrapped `readOnly` views, rendering conditional branch edges as dashed arrows (`-.->`) in `toMermaid()`:
 
 ```dart
 /// Immutable static descriptor of one node in a composed [ValueListenable] DAG.
@@ -511,6 +679,12 @@ For pure, referentially transparent transforms (`f`, `g`) without external mutat
 | **Diamond glitch-freedom** | `a` -> (`b`, `c`) -> `(b, c).zip.mapN(f)` | `f` evaluates and downstream listeners fire at most once per `a` change |
 | **Batch coalescing** | `ListenableBatch.run(() { x.value = x1; y.value = y1; })` | Active `(x, y).zip` observes only `(x1, y1)`, never `(x1, y0)`; a throw inside the callback does not roll back `x1` or `y1` |
 | **Zero-leak purity** | Constructing `expr` without `addListener` (or after `removeListener` to 0) | Upstream listener count remains `0` |
+| **Selective identity** | `v.select(ValueListenables.constant((a) => a))` `≡` `v.map(unwrapChoice)` | Holds for pure `SignalChoice<T, T>` inputs where `unwrapChoice` extracts either branch |
+| **Selective short-circuit** | `ValueListenables.constant(SignalChoice.right(b)).select(h)` `≡` `ValueListenables.constant(b)` | `h` attaches `0` listeners and evaluates `0` times; symmetric `SignalLeft(a)` matches `h.map((fn) => fn(a))` |
+| **Selective distributivity** | `c.choose(onTrue: t, onFalse: f).map(g)` `≡` `c.choose(onTrue: t.map(g), onFalse: f.map(g))` | Holds when `g` is extensional with respect to `==` (naturality), and under canonical constant-choice distribution over `select` (`ValueListenables.constant(choice).select(...)`) per Mokhov et al. §2.1 |
+| **Branch / Choose / When / OrElse equivalence** | `v.branch(onLeft: l, onRight: r)`, `c.choose(onTrue: t, onFalse: f)`, `c.when(t)`, `n.orElse(fb)` | Equivalent to `SelectValueListenable` / `IfValueListenable` lowering with identical active-branch detachment |
+| **Selective associativity** | Nested `select` reassociation (Mokhov et al., ICFP 2019) | Extensional equality of `.value` and listener emissions across random write histories |
+| **Extensional Applicative parity** | `v.select(h)` / `c.choose(onTrue: t, onFalse: f)` vs `.zip.mapN` | Matches Applicative outputs on pure total inputs while inactive branches stay detached and unevaluated |
 
 ## Runtime Behavior
 
@@ -567,6 +741,7 @@ sequenceDiagram
 2. **External Flutter `ValueListenable` adaptation**: Calling `.asSignal()` on a plain external `ValueListenable<T>` (such as `ValueNotifier<T>` or `TextEditingController`) uses a process-wide `Expando` to return one cached adapter for each instance and type argument. A new adapter **MUST NOT** replace the cached adapter of another type argument. Each adapter implements `SignalBridge<T>`: all adapters of one listenable share one opaque `sourceIdentity`, so `fp_signal` schedules them as one rank-0 source, and each adapter labels the runtime type of the listenable (for example `ValueNotifier<int>`) in `ValueShapeGraph`. The adapters keep one shared rank-0 node for each listenable, ensuring diamonds and `ListenableBatch.run` / `SignalBatch.run` deduplication over external Flutter listenables remain glitch-free without leaking memory. Direct listeners attached to a plain Flutter `ValueNotifier` still fire synchronously on write; `ListenableBatch.run` defers and deduplicates all downstream derived nodes.
 3. **`readOnly` & `ValueShapeGraph` encapsulation**: `BatchValueNotifier.readOnly` implements both `ValueListenable<T>` and `Signal<T>` while rejecting casts to `MutableSignal<T>`, `BatchValueNotifier<T>`, `BatchSignalNotifiable<T>`, and `BatchValueNotifiable<T>`. `ValueShapeGraph.of(root)` delegates to `SignalShapeGraph.of(root.asSignal())` while surfacing original external `ValueListenable` sources and un-unwrapped `readOnly` views.
 4. **Widget selector contract**: `ValueListenableSelector` **MUST** attach in `initState`, skip `setState` when selected output is equal per `equals`/`==`, re-subscribe cleanly in `didUpdateWidget` if `valueListenable` changes, re-evaluate `selector(valueListenable.value)` immediately whenever `valueListenable` or `selector` changes (preventing stale item data when a reused widget binds a new key or filter), reuse static `child`, and detach in `State.dispose()`.
+5. **Delegated selective branching**: `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, and `OrElseValueListenable` delegate static rank over-approximation, active-branch-only attach/detach (including external Flutter `ValueListenable` adapters via `SignalBridge`), two-stage mid-flush pulls, `SignalBatch.run` attach reconciliation, attach-new-before-detach-old switching, exception isolation, and detached short-circuiting directly to [Signal algebra](../core/spec.md#internal-push-pull-engine-contracts).
 
 ### Performance Cost Bounds and Adapter Overhead
 
@@ -632,3 +807,8 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Layer:** lint + static-analysis
   - **Target:** `specs/signal/listenable` and `packages/fp_listenable`
   - **Pass:** `dart run agents/scripts/validate_specs.dart --final specs/signal/listenable`, `dart run agents/scripts/check_vocabulary.dart --prose`, and `dart analyze` exit `0` with zero warnings or issues.
+- <a id="v-t-rt-vl-010"></a>**V-T-RT-VL-010** — `[test]` Selective ValueListenable laws, active-branch listener isolation, batched switching, and Flutter widgets
+  - **Layer:** unit + property + widget (building on [`V-T-RT-SG-009`](../core/requirements.md#v-t-rt-sg-009))
+  - **Target:** `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, `OrElseValueListenable`, `.select` / `.branch` / `.choose` / `.when` / `.orElse`, active-branch-only attachment over external Flutter `ValueListenable` sources, `ListenableBatch.run` switches, `ValueShapeGraph`, and `ValueListenableBuilder` / `ValueListenableSelector`
+  - **Files:** `packages/fp_listenable/test/laws_test.dart`, `packages/fp_listenable/test/selective_test.dart`, `packages/fp_listenable/test/stateful_property_test.dart`, `packages/fp_listenable/test/shape_graph_test.dart`
+  - **Pass:** Selective laws (including distributivity) hold across generated histories; inactive Flutter `ValueNotifier` / `TextEditingController` branches hold `0` listeners; `ListenableBatch.run` branch switches trigger at most `1` widget rebuild; `ValueShapeGraph.of` over-approximates every static branch with `0` listeners attached; and `SelectSignal`, `BranchSignal`, `IfSignal`, and `OrElseSignal` core guarantees pass via [`V-T-RT-SG-009`](../core/requirements.md#v-t-rt-sg-009).

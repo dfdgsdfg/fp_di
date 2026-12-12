@@ -8,7 +8,7 @@ id_prefix: "RT-SG"
 
 # Algebraic Signal Composition — Requirements
 
-[Design](spec.md) · [Decision log](log.md)
+[Design](spec.md) · [Known gaps](gap.md) · [Decision log](log.md)
 
 ## Problem Statement
 
@@ -20,7 +20,7 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
 ## Scope
 
 - Pure-Dart synchronous time-axis interface (`Signal<T>`) with zero Flutter dependency and method signatures compatible with Flutter `ValueListenable<T>` (`value`, `addListener`, `removeListener`).
-- Pure algebraic composition: constant unit, functor transformation, multi-input tuple product (arity 2 through 8), record-spread mapping, and equality deduplication.
+- Pure algebraic composition: constant unit, functor transformation, multi-input tuple product (arity 2 through 8), record-spread mapping, equality deduplication, and Selective Applicative conditional branching (`SignalChoice`, `SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`, `.select`, `.branch`, `.choose`, `.when`, `.orElse`) with static rank/shape over-approximation and dynamic active-branch-only subscriptions.
 - Subclassable `base` derived classes and built-in mutable source signals (`MutableSignal<T>`) exposing a stable non-writable `readOnly` view, allowing platform adapters such as `fp_listenable` to inherit one engine without duplication.
 - Extensible batch-participant contract (`BatchSignalNotifiable<T>`) and a synchronous deferred coalescing batch coordinator (`SignalBatch`) with commit-before-notify semantics. A batch flushes its staged writes on return or throw without rollback.
 - Automatic reference-counted `0->1` / `1->0` upstream lifecycle with zero subscriptions allocated before first observation.
@@ -35,7 +35,7 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
 
 - Flutter SDK types, `ValueListenable` / `ValueNotifier` bridges, and Flutter widget bindings (owned by [ValueListenable algebra](../listenable/requirements.md)).
 - Asynchronous stream operators such as debounce, throttle, take, or async flat-mapping.
-- Ambient global read tracking or monadic dynamic dependency switching.
+- Ambient global read tracking or unbounded monadic dynamic dependency creation (`flatMap`); static-DAG Selective Applicative branching over fixed upstream branches is in scope.
 - Mutable reactive collection types such as observable lists, maps, or sets.
 - Dependency injection scope activation and rollback protocols (owned by [Runtime lifecycle](../../di/lifecycle/requirements.md)).
 
@@ -131,6 +131,24 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
   - Postconditions:
     - Deep chains, wide fan-outs, dense ranks, and deep diamonds scale linearly or near-linearly rather than quadratically or exponentially.
 
+- <a id="r-uc-rt-sg-007"></a>**R-UC-RT-SG-007** — Selective Applicative conditional branching and active-branch-only subscriptions
+  - Actor: library consumer or platform adapter author
+  - Trigger: constructing, observing, reading, or updating a conditional branch over fixed upstream signals (`SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`, `.select`, `.branch`, `.choose`, `.when`, `.orElse`)
+  - Main flow:
+    - Constructing a selective signal **MUST NOT** attach upstream listeners or evaluate selector, condition, or branch transforms eagerly.
+    - Static rank calculation and `SignalShapeGraph.of` **MUST** include the selector or condition and every declared branch as an over-approximation so topological rank stays fixed across runtime branch switches.
+    - While attached, a selective signal **MUST** attach to its selector or condition and only to the currently selected active branch (attaching to no handler branch when `SelectSignal` observes `SignalRight`, when `IfSignal` resolves `.when` as false, or when `OrElseSignal` receives a non-null left value), keeping every inactive branch detached.
+    - When a selector or condition changes the active branch during a flush, mid-flush pull, or initial `0 -> 1` attach inside `SignalBatch.run` (including transient write-and-revert or rejected asynchronous batches), the selective signal **MUST** attach to the new active branch before detaching the previous branch so shared ancestors stay continuously attached, re-validate its active branch slot against settled values during Phase 2 flush, evaluate the new branch against settled wave values without glitches, suppress downstream notification when the output is equal per `equals`/`==`, and notify downstream listeners at most once per wave.
+    - Mid-flush pulls on an attached selective node **MUST** run in two stages (pulling the selector or condition first, then pulling only the chosen active branch), and **MUST NOT** pull an inactive branch even when another listener attaches that branch separately.
+    - While detached, reading `.value` (both outside and inside `SignalBatch.run` batch memos) **MUST** validate and evaluate only the selector or condition and the currently selected branch, skipping inactive branch reads, recomputing when the active branch slot switches even if the target branch version did not change, and preserving non-poisoning batch reads inside `SignalBatch.run`.
+    - For pure, referentially transparent transforms and handlers, selective combinators **MUST** satisfy Selective Applicative identity, short-circuiting on constant `SignalRight` or `SignalLeft`, selective distributivity, equivalence among `BranchSignal` / `IfSignal` / `OrElseSignal` / `.choose` / `.when` / `.orElse` and nested `SelectSignal`, selective associativity, and extensional equivalence to Applicative combination.
+  - Alternative flows:
+    - When a branch shares the same backing identity as the selector, condition, or previous branch, the runtime **MUST** deduplicate parent subscriptions and **MUST NOT** drop a still-needed subscription on a branch switch.
+    - If attaching or evaluating the newly selected branch throws during initial attach or during a branch switch, the runtime **MUST** unwind any edges attached by that attempt, preserve the prior active branch subscription and cached value on a switch (or remain cleanly detached on initial attach), and propagate the exception.
+    - Built-in selective classes (`SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`) **MUST** use `base class` modifiers so platform adapters can extend them without duplicating scheduling or ref-counting logic.
+  - Postconditions:
+    - Inactive branches hold zero subscriptions from the selective node, execute zero evaluations while unselected, and preserve fixed-rank diamond glitch-freedom and static shape inspection.
+
 ## Verification
 
 - <a id="v-t-rt-sg-001"></a>**V-T-RT-SG-001** `[test]` Given generated signal DAGs (arity 2 through 8) and random write sequences, when algebraic law checks run on pure Dart VM, then functor identity, functor composition, product associativity, unit elimination, and idempotent deduplication hold across all generated histories. Covers: `R-US-RT-SG-001`, `R-UC-RT-SG-001`.
@@ -142,3 +160,4 @@ Pure-Dart synchronous time-varying observables **MUST** exist as a first-class a
 - <a id="v-t-rt-sg-007"></a>**V-T-RT-SG-007** `[test]` Given the bounded finite-state TLA+ model of the push-pull scheduler, Phase 1a/1b commit-before-notify, attach/detach lifecycle, detached multi-hop memoization, and flush exception cleanup, when TLC explores all conforming, progress, witness, and fault-injected scenarios, then every safety invariant and fair progress property holds while every witness triggers and every negative control violates its expected property. Covers: `R-US-RT-SG-002`, `R-US-RT-SG-003`, `R-UC-RT-SG-002`, `R-UC-RT-SG-003`, `R-UC-RT-SG-004`.
 - <a id="v-t-rt-sg-008"></a>**V-T-RT-SG-008** `[test]` Given large chain, 10,000-hop deep chain, wide fan-out, dense-rank, multi-source batch, cached-read, static-shape, 12-layer detached batch diamond, and 100-layer attached and detached diamond fixtures, when sequential cost-bound tests run under `test_core.dart`, then every fixture completes within its generous upper bound separating linear or near-linear scaling from quadratic or exponential blowup without a stack overflow, the detached batch diamond computes each layer at most once, and the suite prints elapsed timings for reproducible measurement. Covers: `R-US-RT-SG-002`, `R-US-RT-SG-003`, `R-UC-RT-SG-006`.
 - <a id="v-l-rt-sg-001"></a>**V-L-RT-SG-001** `[lint]` Given the `specs/signal/core` topic and pure-Dart `fp_signal` package, when strict spec validation, Flutter-independence dependency checks, vocabulary checks, and `dart analyze` run, then zero Flutter SDK imports exist in `fp_signal`, validation reports zero warnings, and static analysis reports zero issues. Covers: `R-US-RT-SG-001`, `R-US-RT-SG-003`, `R-UC-RT-SG-001`, `R-UC-RT-SG-005`.
+- <a id="v-t-rt-sg-009"></a>**V-T-RT-SG-009** `[test]` Given pure and stateful `SelectSignal`, `BranchSignal`, `IfSignal`, and `OrElseSignal` graphs over `MutableSignal`, `readOnly` views, custom `BatchSignalNotifiable`, `ConstantSignal`, and external `Signal` inputs (including an externally attached inactive branch, attach inside `SignalBatch.run` with write-and-revert or async rejection, and short-circuiting detached batch reads), when Selective Applicative laws (including distributivity), attach/detach lifecycles, shared-ancestor branch switches, two-stage mid-flush pulls, batched switches, error-recovery switches, 10,000-hop selective chains, `SignalShapeGraph.of`, stateful PBT, and `Listenable` formal model scenarios run, then all Selective laws hold, inactive branches retain zero listeners and zero evaluations, shared ancestors do not transiently detach during a switch, batched and mid-flush switches remain glitch-free and reconcile reverted `SignalBatch.run` attaches cleanly, exceptions keep prior state intact, and static shape exports include every declared branch with zero listener attachments. Covers: `R-US-RT-SG-001`, `R-US-RT-SG-002`, `R-US-RT-SG-003`, `R-UC-RT-SG-007`.

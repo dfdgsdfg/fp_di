@@ -8,7 +8,7 @@ depends_on: ["specs/signal/architecture/spec.md", "specs/verification/test/spec.
 
 # Algebraic Signal Composition — Design
 
-[Requirements](requirements.md) · [Decision log](log.md)
+[Requirements](requirements.md) · [Known gaps](gap.md) · [Decision log](log.md)
 
 Architecture: [Project architecture](../architecture/spec.md). Flutter binding sibling: [ValueListenable algebra](../listenable/spec.md).
 
@@ -30,9 +30,10 @@ Derived classes and `MutableSignal<T>` use Dart `base class` modifiers so downst
 | **Functor** | `dep.map(f)` | `signal.map(f, equals:, debugLabel:)` (shortcut for `MapSignal`) |
 | **Deduplication** | Explicit scope phase transitions | `signal.distinct(equals:, debugLabel:)` (shortcut for `DistinctSignal`) |
 | **Applicative product** | `(d1, d2).zip.mapN((a, b) => ...)` (2..8) | `(s1, s2).zip.mapN((a, b) => ...)` (2..8, shortcut for `CombiningSignal2..8`) |
-| **API boundary** | Functional chaining for algebra; named args for `Component` / `Module` / `Scope` | Functional chaining for `map` / `zip` / `mapN` / `distinct`; named args for `*Signal`, `MutableSignal` |
+| **Selective branching** | `DiChoice` (`DiLeft`, `DiRight`), `.select`, `.branch`, `.choose`, `.when`, `.orElse` (`Under`/`Over` conditional gating) | `SignalChoice` (`SignalLeft`, `SignalRight`), `SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`, `.select`, `.branch`, `.choose`, `.when`, `.orElse` (static rank/shape over-approximation + active-branch-only subscriptions) |
+| **API boundary** | Functional chaining for algebra; named args for `Component` / `Module` / `Scope` | Functional chaining for `map` / `zip` / `mapN` / `distinct` / `select` / `branch` / `choose` / `when` / `orElse`; named args for `*Signal`, `MutableSignal` |
 | **Static graph tooling** | `package:fp_di/tooling.dart` `DiShapeGraph.of(module)` (`toMermaid`, `toJsonObject`, `toJson`) | `package:fp_signal/tooling.dart` `SignalShapeGraph.of(root)` (`sources`, `depth`, `nodeCount`, `hasDiamond`, `nodes`, `toMermaid`, `toJsonObject`, `toJson`) |
-| **Law verification** | `laws_test.dart` (`kiri_check` property tests) | Algebraic law and stateful property tests in pure Dart |
+| **Law verification** | `laws_test.dart` (`temporal_prop` property tests) | Algebraic law and stateful property tests in pure Dart (`temporal_prop`) |
 
 ## Context & Boundaries
 
@@ -46,8 +47,8 @@ flowchart LR
     subgraph PureDart["package:fp_signal (Dart SDK only)"]
         SignalIf["Signal<T> / ConstantSignal / SignalEquals"]
         Source["MutableSignal / BatchSignalNotifiable / SignalBatch"]
-        Combinators["base class MapSignal / DistinctSignal / CombiningSignal2..8"]
-        Ext["SignalAlgebra (.map, .distinct) + Record .zip / .mapN"]
+        Combinators["base class MapSignal / DistinctSignal / CombiningSignal2..8 / SelectSignal / BranchSignal / IfSignal / OrElseSignal"]
+        Ext["SignalAlgebra (.map, .distinct) + Record .zip/.mapN + Selective (.select, .branch, .choose, .when, .orElse)"]
         Scheduler["Two-phase Push-Pull Scheduler (rank 0 + rank 1..N DAG) + Expando"]
         Tooling["package:fp_signal/tooling.dart (SignalShapeGraph)"]
     end
@@ -137,6 +138,33 @@ The scheduler and `SignalShapeGraph` **MUST** treat all `SignalBridge` views wit
 A diamond over two such views therefore attaches one upstream listener and notifies once for each change.
 The `sourceIdentity` is an `Expando` key, so it **MUST NOT** be a `String`, a `num`, a `bool`, `null`, or a record.
 It **SHOULD** be an opaque object that gives no access to a writable source.
+
+```dart
+/// Disjoint sum value used by Selective Applicative signal combinators.
+sealed class SignalChoice<TLeft, TRight> {
+  const SignalChoice();
+
+  const factory SignalChoice.left(TLeft value) = SignalLeft<TLeft, TRight>;
+  const factory SignalChoice.right(TRight value) = SignalRight<TLeft, TRight>;
+}
+
+/// Left branch holding an input [value] for a selective handler.
+final class SignalLeft<TLeft, TRight> extends SignalChoice<TLeft, TRight> {
+  final TLeft value;
+
+  const SignalLeft(this.value);
+}
+
+/// Right branch carrying an already settled output [value] that short-circuits
+/// downstream selective handlers.
+final class SignalRight<TLeft, TRight> extends SignalChoice<TLeft, TRight> {
+  final TRight value;
+
+  const SignalRight(this.value);
+}
+```
+
+Both `SignalLeft` and `SignalRight` implement structural `==` and `hashCode` over their `value`.
 
 ### 2. Batch Participation Contract and `MutableSignal` (`package:fp_signal/fp_signal.dart`)
 
@@ -295,11 +323,57 @@ base class CombiningSignal3<TIn1, TIn2, TIn3, TOut> implements Signal<TOut> {
   });
 }
 // Symmetric base classes defined for CombiningSignal4 through CombiningSignal8.
+
+/// Selective choice combinator over a [selector] yielding [SignalChoice<TLeft, TOut>].
+///
+/// Attaches to [onLeft] only while [selector] resolves to [SignalLeft].
+base class SelectSignal<TLeft, TOut> implements Signal<TOut> {
+  SelectSignal({
+    required Signal<SignalChoice<TLeft, TOut>> selector,
+    required Signal<TOut Function(TLeft value)> onLeft,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+/// Two-way selective branch over a [selector] yielding [SignalChoice<TLeft, TRight>].
+///
+/// Attaches only to [onLeft] when [SignalLeft] is active, or [onRight] when [SignalRight] is active.
+base class BranchSignal<TLeft, TRight, TOut> implements Signal<TOut> {
+  BranchSignal({
+    required Signal<SignalChoice<TLeft, TRight>> selector,
+    required Signal<TOut Function(TLeft value)> onLeft,
+    required Signal<TOut Function(TRight value)> onRight,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+/// Boolean conditional signal attaching only to [onTrue] or [onFalse].
+base class IfSignal<TOut> implements Signal<TOut> {
+  IfSignal({
+    required Signal<bool> condition,
+    required Signal<TOut> onTrue,
+    required Signal<TOut> onFalse,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+/// Nullable fallback signal attaching to [fallback] only while [source] is `null`.
+base class OrElseSignal<T extends Object> implements Signal<T> {
+  OrElseSignal({
+    required Signal<T?> source,
+    required Signal<T> fallback,
+    SignalEquals<T>? equals,
+    String? debugLabel,
+  });
+}
 ```
 
 ### 4. Algebraic Chaining Extensions (`package:fp_signal/fp_signal.dart`)
 
-Extensions construct `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` directly and return `Signal<TOut>`:
+Extensions construct `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, `SelectSignal`, `BranchSignal`, `IfSignal`, and `OrElseSignal` directly and return `Signal<TOut>`:
 
 ```dart
 extension SignalAlgebra<T> on Signal<T> {
@@ -336,6 +410,50 @@ extension SignalOfRecord2<A, B> on Signal<(A, B)> {
   });
 }
 // Symmetric extensions defined for SignalRecord3..8 and SignalOfRecord3..8.
+
+extension SignalChoiceSelective<TLeft, TRight>
+    on Signal<SignalChoice<TLeft, TRight>> {
+  /// Constructs a [SelectSignal<TLeft, TRight>] applying [onLeft] only for [SignalLeft].
+  Signal<TRight> select(
+    Signal<TRight Function(TLeft value)> onLeft, {
+    SignalEquals<TRight>? equals,
+    String? debugLabel,
+  });
+
+  /// Constructs a [BranchSignal<TLeft, TRight, TOut>] selecting between [onLeft] and [onRight].
+  Signal<TOut> branch<TOut>({
+    required Signal<TOut Function(TLeft value)> onLeft,
+    required Signal<TOut Function(TRight value)> onRight,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+}
+
+extension SignalBoolSelective on Signal<bool> {
+  /// Constructs an [IfSignal<TOut>] selecting between [onTrue] and [onFalse].
+  Signal<TOut> choose<TOut>({
+    required Signal<TOut> onTrue,
+    required Signal<TOut> onFalse,
+    SignalEquals<TOut>? equals,
+    String? debugLabel,
+  });
+
+  /// Constructs an [IfSignal<TOut?>] evaluating [onTrue] only when `this` is `true`, and yielding `null` otherwise.
+  Signal<TOut?> when<TOut>(
+    Signal<TOut> onTrue, {
+    SignalEquals<TOut?>? equals,
+    String? debugLabel,
+  });
+}
+
+extension SignalNullableSelective<T extends Object> on Signal<T?> {
+  /// Constructs an [OrElseSignal<T>] yielding `this` when non-null, or [fallback] otherwise.
+  Signal<T> orElse(
+    Signal<T> fallback, {
+    SignalEquals<T>? equals,
+    String? debugLabel,
+  });
+}
 ```
 
 ### 5. Static DAG Shape Tooling (`package:fp_signal/tooling.dart`)
@@ -343,7 +461,9 @@ extension SignalOfRecord2<A, B> on Signal<(A, B)> {
 Mirrors `DiShapeGraph` from `package:fp_di/tooling.dart` without attaching listeners or evaluating transforms.
 A `ConstantSignal` without `debugLabel` **MUST** have the label `constant<Type>`, where `Type` is the runtime type of its value. The label never interpolates the value, so a shape export does not leak private data, copy a large collection, or call a throwing `toString`.
 A `readOnly` view without a `debugLabel` on its signal **MUST** have the label `<Type>.readOnly`, where `Type` is the runtime type of the backing signal (for example `MutableSignal<int>.readOnly`).
-A `SignalBridge` **MUST** have its `debugLabel` as its label, or its runtime type when `debugLabel` is `null`:
+A `SignalBridge` **MUST** have its `debugLabel` as its label, or its runtime type when `debugLabel` is `null`.
+Unlabelled selective nodes **MUST** use default labels `select<TLeft, TOut>`, `branch<TLeft, TRight, TOut>`, `if<TOut>`, and `orElse<T>`.
+For selective nodes (`SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`), `SignalShapeGraph.of` **MUST** over-approximate structure by walking every declared static input (selector or condition plus every declared branch) with zero listener attachments and zero transform evaluations. Because mutually exclusive branches stay in the static over-approximation, `hasDiamond` also reflects a static over-approximation when two branches share an upstream source. In `toMermaid()`, unconditional selector, condition, or `source` edges **SHOULD** render as solid arrows (`-->`) while conditional branch edges (`onLeft`, `onRight`, `onTrue`, `onFalse`, `fallback`) **SHOULD** render as dashed arrows (`-.->`):
 
 ```dart
 /// Immutable static descriptor of one node in a composed [Signal] DAG.
@@ -453,6 +573,12 @@ For pure, referentially transparent transforms (`f`, `g`) without external mutat
 | **Diamond glitch-freedom** | `a` -> (`b`, `c`) -> `(b, c).zip.mapN(f)` | `f` evaluates and downstream listeners fire at most once per `a` change |
 | **Batch coalescing** | `SignalBatch.run(() { x.value = x1; y.value = y1; })` | Active `(x, y).zip` observes only `(x1, y1)`, never `(x1, y0)`; a throw inside the callback does not roll back `x1` or `y1` |
 | **Zero-leak purity** | Constructing `expr` without `addListener` (or after `removeListener` to 0) | Upstream listener count remains `0` |
+| **Selective identity** | `x.select(Signals.constant((a) => a))` `≡` `x.map(unwrapChoice)` | Holds for pure `SignalChoice<T, T>` inputs where `unwrapChoice` extracts either branch |
+| **Selective short-circuit** | `Signals.constant(SignalChoice.right(b)).select(h)` `≡` `Signals.constant(b)` | `h` attaches `0` listeners and evaluates `0` times; symmetric `SignalLeft(a)` matches `h.map((fn) => fn(a))` |
+| **Selective distributivity** | `c.choose(onTrue: t, onFalse: f).map(g)` `≡` `c.choose(onTrue: t.map(g), onFalse: f.map(g))` | Holds when `g` is extensional with respect to `==` (naturality), and under canonical constant-choice distribution over `select` (`Signals.constant(choice).select(...)`) per Mokhov et al. §2.1 |
+| **Branch / Choose / When / OrElse equivalence** | `x.branch(onLeft: l, onRight: r)`, `c.choose(onTrue: t, onFalse: f)`, `c.when(t)`, `n.orElse(fb)` | Equivalent to `SelectSignal` / `IfSignal` lowering with identical active-branch detachment |
+| **Selective associativity** | Nested `select` reassociation (Mokhov et al., ICFP 2019) | Extensional equality of `.value` and listener emissions across random write histories |
+| **Extensional Applicative parity** | `x.select(h)` / `c.choose(onTrue: t, onFalse: f)` vs `.zip.mapN` | Matches Applicative outputs on pure total inputs while inactive branches stay detached and unevaluated |
 
 ## Runtime Behavior
 
@@ -501,9 +627,35 @@ sequenceDiagram
     end
 ```
 
+### Selective Branch Switching (Glitch-Free)
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant Cond as Condition (rank 0)
+    participant Inactive as FalseBranchSource (rank 0, detached)
+    participant S as SignalBatch Scheduler
+    participant If as IfSignal (fixed rank)
+    participant Old as TrueBranch (detached on switch)
+    participant L as Downstream Listener
+
+    Note over If,Old: Condition == true; only Cond and Old are attached
+    C->>S: SignalBatch.run(depth = 1)
+    C->>Cond: value = false
+    C->>Inactive: value = v2
+    C->>S: SignalBatch.run(depth = 0 -> flush)
+    S->>Cond: Phase 1a: commitBatch() -> true
+    S->>Inactive: Phase 1a: commitBatch() -> true (version advances)
+    S->>Cond: Phase 1b: notifyBatchListeners() -> enqueue If
+    S->>If: Phase 2: evaluate Condition -> switch true to false
+    If->>Inactive: attach FalseBranch first (0 -> 1, reads settled v2)
+    If->>Old: detach OldBranch second (1 -> 0; shared ancestors keep >= 1)
+    If->>L: notifyListeners() once with settled v2
+```
+
 ### Internal Push-Pull Engine Contracts
 
-1. **Pure construction**: `ConstantSignal`, `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, and `.map` / `.distinct` / `.zip` / `.mapN` **MUST NOT** call `addListener` on inputs or evaluate transforms during construction.
+1. **Pure construction**: `ConstantSignal`, `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, `SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`, and `.map` / `.distinct` / `.zip` / `.mapN` / `.select` / `.branch` / `.choose` / `.when` / `.orElse` **MUST NOT** call `addListener` on inputs or evaluate transforms during construction.
 2. **Automatic ref-counted attach/detach**: A derived node **MUST** attach listeners to its direct inputs only when its listener count transitions `0 -> 1` (cascading upward), and **MUST** remove those listeners when its count transitions `1 -> 0` (cascading upward). Each newly attached ancestor **MUST** refresh after its own parents attach. When a parent attach or a refresh throws, `addListener` **MUST** remove every edge that the call attached, in reverse order, remove the listener, and rethrow, so a retry starts from a clean detached state.
 3. **Version-stamped detached memoization**: Every `BatchSignalNotifiable` and derived node tracks a monotonic integer `version`, and derived nodes record upstream versions or snapshots at last evaluation. Reading `.value` while `Detached` **MUST** validate upstream versions (for `BatchSignalNotifiable`, `readOnly` views, and derived nodes) or input snapshot values (for plain external `Signal` inputs) up to the sources, skip recomputation when unchanged, and propagate exceptions without mutating the prior cached value or leaving dirty flags stuck (when an initial evaluation throws before any cache exists, the node **MUST** remain uninitialized and retry on the next read). While `SignalBatch.isBatching` is true, detached `.value` reads **MUST** evaluate against current staged upstream values without committing staged values or input versions into cached state, preventing cache poisoning if a later write in the same batch reverts to the original committed value. Each reachable detached node **MUST** compute at most once for each outermost read, through a memo that the outermost read owns. A detached read **MUST NOT** refresh an attached derived ancestor outside the flush path: during a flush that allows pulls, it pulls the ancestor through `_pullIfStaleDuringFlush`, which marks the ancestor for notification; otherwise the ancestor keeps its committed snapshot.
 4. **Two-phase topological flush, batch reads & re-entrancy**: Every node computes `rank = max(input.rank) + 1` statically from its immutable DAG inputs (`0` for `MutableSignal`, `MutableSignal.readOnly`, custom `BatchSignalNotifiable`, `ConstantSignal`, and external adapters). Inside `SignalBatch.run` (before Phase 1 begins), `MutableSignal.value` **MUST** return its latest staged value while `version` increments, downstream notifications, and attached derived recomputations defer until Phase 1 flush, and reading `.value` on an attached derived node **MUST** return its last committed cached snapshot. When `SignalBatch.schedule(notifiable)` runs outside `SignalBatch.run`, or when the outermost `SignalBatch.run` exits inside `finally`, the scheduler **MUST** execute a two-phase flush:
@@ -523,6 +675,13 @@ sequenceDiagram
    - `SignalShapeGraph.of` memoizes visited nodes by backing identity and computes path counts iteratively in reverse post-order (`O(V + E)`).
    - Attach, detach, detached validation, batch reads, mid-flush pulls, and `SignalShapeGraph.of` use explicit stacks instead of recursion, so a chain of 10,000 hops does not overflow the call stack.
    - `(a, b, ...).zip.mapN(f)` fuses directly into a single `CombiningSignal2..8` without an intermediate tuple `MapSignal` node, and Phase 2 propagation evaluates unexposed single-consumer `MapSignal` / `DistinctSignal` chains in a flat in-place loop without heap churn when no lower-rank node is pending in `_dirtyHeap`.
+9. **Selective Applicative branching & active-branch lifecycle**: `SelectSignal`, `BranchSignal`, `IfSignal`, and `OrElseSignal` compute their static `rank` across all declared static inputs (`max(allStaticInputs.rank) + 1`), keeping `rank` invariant across runtime branch switches, while managing upstream listeners dynamically for only the selector/condition and currently active branch:
+   - **Initial `0 -> 1` attach (including inside `SignalBatch.run`)**: Attach first to the selector or condition (and refresh it if attached for the first time), read its settled value (or staged value when `SignalBatch.isBatching` is true) to determine the active branch slot (`none`, `branch1`, or `branch2`), and attach only to that active branch (skipping `ConstantSignal` and any branch sharing the same backing identity as the selector or condition). When attached inside `SignalBatch.run` (`lastVersions[0] == -1`), Phase 2 flush **MUST** re-validate the active branch slot against the committed wave values so transient write-and-revert sequences or rejected `Future` batches never leave the wrong branch attached. If attaching or evaluating throws, unwind every edge attached by that call in reverse order and restore the node to `Detached`.
+   - **Glitch-free branch switch (`Phase 2` or two-stage mid-flush pull)**: Mid-flush pulls on an attached selective node **MUST** run in two stages: pull the selector or condition first, read its settled value to identify the target branch, and pull or attach only that target branch (never pulling an inactive branch even if another downstream listener attaches it elsewhere). When the selector or condition flips to a different active branch slot, attach to the new active branch **before** detaching the previous active branch so shared ancestors transition `1 -> 2 -> 1` without a transient `0` drop, evaluate the new active branch against the current wave's settled values, and only then detach the previous active branch (skipping detach when the previous branch shares a backing identity with the selector/condition or new branch). On a single-branch evaluation update without a slot change, recompute using the already-attached active branch.
+   - **Exception isolation during switch**: If attaching or evaluating the newly selected branch throws during a branch switch, unwind any edges attached for the new branch, preserve the prior active branch subscription and prior valid cached value, and rethrow so the scheduler performs its normal `finally` abort cleanup. If detaching an old external branch during `removeListener` throws after the new branch committed, isolate the failure without corrupting the newly committed active slot.
+   - **Full `1 -> 0` detach**: Detach the currently active branch (when distinct and attached) and the selector/condition, clearing active-branch tracking state.
+   - **Short-circuiting detached `.value` reads (outside and inside batches)**: Validate and read the selector or condition first, then validate and read only the selected active branch without validating or evaluating inactive branches; inside `SignalBatch.run`, `_evaluateDetachedInBatch` **MUST** evaluate only the selector/condition and the selected branch into the outermost batch memo. Record the active branch slot alongside its version or snapshot and recompute whenever `activeSlot` changes even if the newly selected branch's `version` equals its previous stored value.
+   - **Iterative stack safety**: Attach, detach, detached validation, batch reads, mid-flush pulls, and `SignalShapeGraph.of` traverse selective nodes using explicit stacks so a 10,000-hop selective chain never overflows the call stack.
 
 ### Performance Cost Bounds and Reproducible Runs
 
@@ -531,8 +690,8 @@ sequenceDiagram
 
 ## Constraints & Trade-offs
 
-- **Pure-Dart `base class` hierarchy for zero-duplication adapters**: Making `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, and `CombiningSignal2..8` `base` classes with `SignalListener = void Function()` lets `fp_listenable` implement `ValueListenable<T>` and `ValueNotifier<T>` by direct inheritance (`extends *Signal implements ValueListenable`) without duplicating the push-pull scheduler, version tracking, or ref-counting logic, while preserving rank encapsulation against unauthorized `implements`.
-- **Static Applicative over ambient dynamic tracking**: Omitting monadic runtime dependency switching (`flatMap` or implicit `.value` read tracking) keeps the dependency graph a static DAG so `SignalShapeGraph` inspects structure without execution and rank-based topological flushes require zero dynamic edge rewiring.
+- **Pure-Dart `base class` hierarchy for zero-duplication adapters**: Making `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, `SelectSignal`, `BranchSignal`, `IfSignal`, and `OrElseSignal` `base` classes with `SignalListener = void Function()` lets `fp_listenable` implement `ValueListenable<T>` and `ValueNotifier<T>` by direct inheritance (`extends *Signal implements ValueListenable`) without duplicating the push-pull scheduler, version tracking, or ref-counting logic, while preserving rank encapsulation against unauthorized `implements`.
+- **Static Selective Applicative over ambient dynamic tracking or monadic `flatMap`**: Omitting monadic runtime dependency switching (`flatMap` or implicit `.value` read tracking) keeps the dependency graph statically bounded with fixed topological ranks and `SignalShapeGraph` over-approximation, while Selective Applicative (`SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`) enables short-circuiting inactive-branch detachment without Dart tuple-plumbing overhead (`Arrow`). Because a failed branch switch unwinds the new branch subscription to keep the prior branch alive, fixes inside the unwound branch will not notify the selective node until the selector/condition or retained branch updates. Also, Dart closures allocated inside `.map` carry reference equality for `==`, so `Signal<TOut Function(TLeft)>` handlers in `SelectSignal`/`BranchSignal` rely on the downstream node's output `equals` to suppress redundant notifications (prefer `IfSignal` / `OrElseSignal` / `.choose` / `.when` / `.orElse` when no input payload closure is needed).
 - **Sibling pure-Dart core boundary**: Keeping `fp_signal` free of Flutter and `fp_di` preserves the same core/adapter symmetry established between `fp_di` and `fp_di_flutter`.
 
 ## Verification
@@ -540,7 +699,7 @@ sequenceDiagram
 Every criterion in [requirements.md](requirements.md#verification) binds to automated checks covering `fp_signal` following [Test specification](../../verification/test/spec.md) and [Formal verification](../../verification/formal/spec.md):
 
 - <a id="v-t-rt-sg-001"></a>**V-T-RT-SG-001** — `[test]` Algebraic law property suite
-  - **Layer:** unit + property (`kiri_check`, Dart VM)
+  - **Layer:** unit + property (`temporal_prop`, Dart VM)
   - **Target:** `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, and `map` / `distinct` / `zip` / `mapN`
   - **Files:** `packages/fp_signal/test/laws_test.dart`
   - **Pass:** generated pure DAGs and random write histories satisfy functor identity, functor composition, product associativity (arity 2..8), left/right unit, and idempotent `distinct`.
@@ -555,7 +714,7 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Files:** `packages/fp_signal/test/memoization_test.dart`
   - **Pass:** repeated attached/detached reads (including multi-hop detached chains) increment transform call count at most once per version change; equal outputs emit `0` downstream notifications and retain the previously cached value instance (`identical`); unobserved writes invoke custom `equals` `0` times; thrown transform errors propagate without corrupting prior cache, and initial-read throws leave the node uninitialized for subsequent retry.
 - <a id="v-t-rt-sg-004"></a>**V-T-RT-SG-004** — `[test]` Diamond glitch-freedom, custom `BatchSignalNotifiable`, external adaptation, and `SignalBatch.run()` recovery
-  - **Layer:** unit + fuzz (`kiri_check`, Dart VM)
+  - **Layer:** unit + fuzz (`temporal_prop`, Dart VM)
   - **Target:** two-phase rank-ordered scheduler, custom `BatchSignalNotifiable` + `SignalBatch.schedule`, external `Signal` `Expando`, `SignalBatch.run()` staged reads, detached non-poisoning, mid-flush consistency, nested re-entrant batches, wave limit guard, and exception recovery
   - **Files:** `packages/fp_signal/test/diamond_batch_test.dart`, `packages/fp_signal/test/regression_test.dart` (two-phase custom sources, abort cleanup, error masking, async rejection, detached reads mid-flush, and `SignalBridge` identity)
   - **Pass:** generated and fixed diamond graphs expose staged writes via `.value` inside `SignalBatch.run()`, keep attached derived nodes on committed snapshots until flush, do not poison detached caches across `1 -> 2 -> 1` writes, execute Phase 1a commits before Phase 1b notifications, evaluate derived nodes and invoke listeners at most once per wave, pull on demand when read mid-flush, merge nested `SignalBatch.run` writes into the next wave, skip nodes detached mid-flush, throw `StateError` past 100 re-entrant waves, and recover scheduler state cleanly after exceptions.
@@ -564,8 +723,8 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Target:** `SignalShapeGraph.of`, `sources`, `depth`, `nodeCount`, `hasDiamond`, `nodes`, `toMermaid`, `toJsonObject`, `toJson`
   - **Files:** `packages/fp_signal/test/shape_graph_test.dart`, `packages/fp_signal/test/regression_test.dart` (constant, `readOnly`, and `SignalBridge` labels)
   - **Pass:** shape metadata and JSON/Mermaid exports match expected topology with `0` transform calls and `0` upstream listener attachments, `sources` never unwraps `readOnly` views, and graphs mixing a `MutableSignal` and its `readOnly` view deduplicate them across `nodeCount` / `hasDiamond` / exports.
-- <a id="v-t-rt-sg-006"></a>**V-T-RT-SG-006** — `[test]` Stateful model-based property suite (`kiri_check/stateful_test`)
-  - **Layer:** stateful property (`kiri_check`, Dart VM)
+- <a id="v-t-rt-sg-006"></a>**V-T-RT-SG-006** — `[test]` Stateful model-based property suite (`temporal_prop`)
+  - **Layer:** stateful property (`temporal_prop`, Dart VM)
   - **Target:** interleaved lifecycle, batching, coalescing, mid-flush pulls, re-entrancy, disposal, and static shape over generated signal DAGs
   - **Files:** `packages/fp_signal/test/stateful_property_test.dart`
   - **Pass:** all generated command sequences satisfy reference-model equivalence, at-most-once evaluation/notification per wave, exact listener ref-counting, and all coverage floors.
@@ -583,3 +742,8 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Layer:** lint + static-analysis
   - **Target:** `specs/signal/core` and `packages/fp_signal`
   - **Pass:** `dart run agents/scripts/validate_specs.dart --final specs/signal/core`, `dart run agents/scripts/check_vocabulary.dart --prose`, zero `package:flutter/*` dependencies/imports in `packages/fp_signal`, and `dart analyze` exit `0` with zero warnings or issues.
+- <a id="v-t-rt-sg-009"></a>**V-T-RT-SG-009** — `[test]` Selective Applicative laws, active-branch lifecycle, glitch-free switching, and static shape over-approximation
+  - **Layer:** unit + property + formal (`temporal_prop`, Dart VM)
+  - **Target:** `SignalChoice`, `SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`, `.select` / `.branch` / `.choose` / `.when` / `.orElse`, active-branch-only attach/detach, `SignalBatch.run` attach reconciliation, two-stage mid-flush pull, attach-new-before-detach-old switching, exception rollback on failed branch switch, short-circuiting detached reads, `SignalShapeGraph`, and `Listenable` selective model scenarios
+  - **Files:** `packages/fp_signal/test/laws_test.dart`, `packages/fp_signal/test/selective_test.dart`, `packages/fp_signal/test/stateful_property_test.dart`, `packages/fp_signal/test/shape_graph_test.dart`, `packages/fp_signal/test/cost_test.dart`, `verification/test/tla_port_listenable_test.dart`
+  - **Pass:** Selective laws (including distributivity) hold across generated histories; inactive branches retain `0` upstream listeners and `0` transform evaluations; shared ancestors stay continuously attached across switches; two-stage mid-flush pulls ignore externally attached inactive branches; batched attaches reconcile reverted or rejected batches cleanly; detached batch reads short-circuit; failed branch switches retain the prior active branch and cache cleanly; 10,000-hop selective chains pass without stack overflow; `SignalShapeGraph.of` over-approximates all declared branches with `0` listener attachments; and `Listenable` selective model scenarios pass.

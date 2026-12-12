@@ -8,7 +8,7 @@ id_prefix: "RT-VL"
 
 # Algebraic ValueListenable Composition — Requirements
 
-[Design](spec.md) · [Decision log](log.md)
+[Design](spec.md) · [Known gaps](gap.md) · [Decision log](log.md)
 
 ## Problem Statement
 
@@ -20,7 +20,7 @@ Flutter `ValueListenable<T>` **MUST** adapt the pure-Dart synchronous time-axis 
 ## Scope
 
 - Flutter `ValueListenable<T>` adapter layer extending the pure-Dart `fp_signal` core: derived `*ValueListenable` combinators inheriting `fp_signal` base classes and `BatchValueNotifier<T>` extending `MutableSignal<T>` while implementing `ValueNotifier<T>` and `BatchValueNotifiable<T>`.
-- Pure algebraic composition over `ValueListenable<T>`: constant unit, functor transformation, multi-input tuple product (arity 2 through 8), record-spread mapping, and equality deduplication.
+- Pure algebraic composition over `ValueListenable<T>`: constant unit, functor transformation, multi-input tuple product (arity 2 through 8), record-spread mapping, equality deduplication, and Selective Applicative conditional branching (`SignalChoice`, `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, `OrElseValueListenable`, `.select`, `.branch`, `.choose`, `.when`, `.orElse`) delegating to [`R-UC-RT-SG-007`](../core/requirements.md#r-uc-rt-sg-007).
 - Built-in `BatchValueNotifier<T>` exposing a non-writable native `ValueListenable<T>` `readOnly` view that also implements `Signal<T>`.
 - An extensible batch-participant contract (`BatchValueNotifiable<T>`) extending `BatchSignalNotifiable<T>` and delegating `ListenableBatch.run` / `ListenableBatch.schedule` to `SignalBatch` so pure-Dart signals and Flutter listenables share one coalescing batch coordinator.
 - Bidirectional zero-duplication bridges between `Signal<T>` and `ValueListenable<T>` (`asValueListenable()` and `asSignal()`) preserving identity, `readOnly` encapsulation, and shared-root diamond deduplication.
@@ -121,6 +121,19 @@ Flutter `ValueListenable<T>` **MUST** adapt the pure-Dart synchronous time-axis 
   - Postconditions:
     - Unmounted widgets retain no live listeners, static children do not rebuild needlessly, and host abstractions keep write encapsulation.
 
+- <a id="r-uc-rt-vl-007"></a>**R-UC-RT-VL-007** — Selective Applicative conditional branching over `ValueListenable<T>`
+  - Actor: Flutter developer
+  - Trigger: constructing, observing, reading, or updating a conditional branch over `ValueListenable<T>` or bridged `Signal<T>` sources (`SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, `OrElseValueListenable`, `.select`, `.branch`, `.choose`, `.when`, `.orElse`)
+  - Main flow:
+    - Selective `ValueListenable` classes **MUST** extend their `fp_signal` `base class` counterparts and implement `SignalValueListenable<TOut>` with zero duplicated scheduling or ref-counting logic, inheriting [`R-UC-RT-SG-007`](../core/requirements.md#r-uc-rt-sg-007).
+    - While attached, inactive Flutter `ValueListenable` branches (including plain `ValueNotifier` or `TextEditingController` inputs adapted via `.asSignal()`) **MUST** hold zero listeners from the selective node until selected, and branch switches inside `ListenableBatch.run` or `SignalBatch.run` **MUST** remain glitch-free.
+    - `ValueShapeGraph.of` **MUST** report every declared branch as a static over-approximation while preserving original external `ValueListenable` sources and un-unwrapped `readOnly` views with zero listener attachments.
+    - Re-exporting `SignalChoice`, `SignalLeft`, and `SignalRight` from `package:fp_listenable/fp_listenable.dart` **MUST** allow Flutter callers to construct selective choice expressions without a separate `fp_signal` import.
+  - Alternative flows:
+    - Disambiguating chaining extensions on `SignalValueListenable<SignalChoice<TLeft, TRight>>`, `SignalValueListenable<bool>`, and `SignalValueListenable<T?>` **MUST** resolve `.select`, `.branch`, `.choose`, `.when`, and `.orElse` cleanly when both `fp_signal` and `fp_listenable` are imported.
+  - Postconditions:
+    - Flutter widgets wired to selective observables rebuild only on active-branch updates or branch switches that change the output value, and inactive external listenables hold zero listeners.
+
 ## Verification
 
 - <a id="v-t-rt-vl-001"></a>**V-T-RT-VL-001** `[test]` Given generated observable DAGs (arity 2 through 8) and random write sequences, when algebraic law checks run, then functor identity, functor composition, product associativity, unit elimination, and idempotent deduplication hold across all generated histories. Covers: `R-US-RT-VL-001`, `R-UC-RT-VL-001`.
@@ -133,3 +146,4 @@ Flutter `ValueListenable<T>` **MUST** adapt the pure-Dart synchronous time-axis 
 - <a id="v-t-rt-vl-008"></a>**V-T-RT-VL-008** `[test]` Given the bounded finite-state TLA+ model of the shared push-pull scheduler, attach/detach lifecycle, detached memoization, and flush exception cleanup (shared with [V-T-RT-SG-007](../core/requirements.md#v-t-rt-sg-007)), when TLC explores all conforming, progress, witness, and fault-injected scenarios, then every safety invariant and fair progress property holds while every witness triggers and every negative control violates its expected property. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-002`, `R-UC-RT-VL-003`, `R-UC-RT-VL-004`.
 - <a id="v-t-rt-vl-009"></a>**V-T-RT-VL-009** `[test]` Given equivalent pure-Dart `fp_signal` and Flutter `fp_listenable` chains and 50-layer diamonds plus a 100-row `ValueListenableSelector` widget tree, when adapter cost tests run in `test/cost_test.dart`, then `fp_listenable` preserves linear and near-linear scaling ([R-UC-RT-SG-006](../core/requirements.md#r-uc-rt-sg-006)) within generous bounds and single-row updates trigger only one extra selector rebuild per update. Covers: `R-US-RT-VL-002`, `R-UC-RT-VL-004`, `R-UC-RT-VL-006`.
 - <a id="v-l-rt-vl-001"></a>**V-L-RT-VL-001** `[lint]` Given the spec topic and `fp_listenable` package, when strict spec validation, vocabulary checks, and static analysis run, then validation passes with zero warnings and `dart analyze` reports zero issues. Covers: `R-US-RT-VL-001`, `R-US-RT-VL-003`, `R-UC-RT-VL-005`.
+- <a id="v-t-rt-vl-010"></a>**V-T-RT-VL-010** `[test]` Given `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, and `OrElseValueListenable` graphs over `BatchValueNotifier`, `readOnly` views, plain Flutter `ValueNotifier` or `TextEditingController` branches, and bridged `Signal<T>` inputs, when Selective Applicative laws (including distributivity), active-branch-only listener attachment and detachment, batched `ListenableBatch.run` branch switches, Flutter widget rebuild checks, and `ValueShapeGraph.of` inspection run over [`V-T-RT-SG-009`](../core/requirements.md#v-t-rt-sg-009), then Selective laws hold, inactive Flutter listenable branches retain zero listeners, batched switches trigger at most one widget rebuild, and `ValueShapeGraph.of` reports every static branch without attaching listeners. Covers: `R-US-RT-VL-001`, `R-US-RT-VL-002`, `R-US-RT-VL-003`, `R-UC-RT-VL-007`.

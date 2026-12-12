@@ -94,7 +94,7 @@ flowchart LR
 |---|---|
 | Typed binding identity, collection keys, and entry keys | [DiKey, DiMapEntryKey, DiSetKey, DiMapKey](../../../packages/fp_di/lib/src/model/key.dart) |
 | Component, publication, and live nodes | [Component](../../../packages/fp_di/lib/src/model/component.dart) |
-| Key reads, their shape, and the program of steps | [Dependency](../../../packages/fp_di/lib/src/model/dependency.dart) |
+| Key reads, their shape, and the program of steps | [Dependency](../../../packages/fp_di/lib/src/model/dependency.dart) and `DiChoice` (`packages/fp_di/lib/src/model/choice.dart`, planned in [G-RT-LC-016](gap.md#g-rt-lc-016)) |
 | Scope API, interpreter, staging, graph | [Scope](../../../packages/fp_di/lib/src/runtime/scope.dart), [runtime](../../../packages/fp_di/lib/src/runtime/runtime.dart), [runtime mutation queue](../../../packages/fp_di/lib/src/runtime/runtime_mutation_queue.dart), [runtime change broadcaster](../../../packages/fp_di/lib/src/runtime/runtime_change_broadcaster.dart), [runtime state](../../../packages/fp_di/lib/src/runtime/runtime_state.dart), [runtime activation](../../../packages/fp_di/lib/src/runtime/runtime_activation.dart), [runtime journal](../../../packages/fp_di/lib/src/runtime/runtime_journal.dart), [state values](../../../packages/fp_di/lib/src/model/state.dart), [slow-mutation report](../../../packages/fp_di/lib/src/model/change.dart) |
 | Module value, edits, and shape | [Module](../../../packages/fp_di/lib/src/model/module.dart) |
 | Order exploration for tests (designed, not implemented; G-RT-LC-014) | `package:fp_di/testing.dart` |
@@ -120,31 +120,48 @@ component is a publisher of a key that the component reads.
 
 ## Shape Algebra
 
-Write `requires(c)` for required keys, `optional(c)` for optional reads, and
-`publishes(c)` for publications. Write `reads(c) = requires(c) ∪ optional(c)` for
-all plain reads. The collection reads below add the collection keys to
-`reads`. `Component<A>(d)` abbreviates `Component<A>(dependency: d)`, `Component(d)` stands for a component of any
+Write `requires(c)` for unconditional required keys, `conditionalRequires(c)` for keys required only on selected branches, `optional(c)` for optional reads, and `publishes(c)` for publications. Write `reads(c) = requires(c) ∪ conditionalRequires(c) ∪ optional(c)` for all plain reads. Collection reads add `collectionKeys(c)`, `conditionalCollectionKeys(c)`, and `optionalCollectionKeys(c)` to `reads(c)` as stated below. `Component<A>(d)` abbreviates `Component<A>(dependency: d)`, `Component(d)` stands for a component of any
 `A`, `Component.effect(d)` abbreviates `Component.effect(dependency: d)`, and `Module([…])` abbreviates `Module(components:
 […])`.
 
 ```text
-requires(Dependency.require(k)) = {k}          optional(Dependency.require(k)) = ∅
+requires(Dependency.require(k)) = {k}          conditionalRequires(Dependency.require(k)) = ∅
 requires(Dependency.maybe(k))   = ∅            optional(Dependency.maybe(k))   = {k}
 requires(Dependency.requireN(k1, …, kn)) = {k1, …, kn}
 shape(DependencyN(k1, …, kn, create, dispose)) = shape(Dependency.requireN(k1, …, kn))
 requires(zip(d1, …, dn)) = requires(d1) ∪ … ∪ requires(dn)
+conditionalRequires(zip(d1, …, dn)) = (conditionalRequires(d1) ∪ … ∪ conditionalRequires(dn)) \ requires(zip(d1, …, dn))
 optional(zip(d1, …, dn)) = optional(d1) ∪ … ∪ optional(dn)
 shape(zipPar(d1, …, dn)) = shape(zip(d1, …, dn))
-requires(Dependency(create, dispose)) = optional(Dependency(create, dispose)) = ∅
+requires(Dependency(create, dispose)) = conditionalRequires(Dependency(create, dispose)) = optional(Dependency(create, dispose)) = ∅
 shape(map(d, f, dispose)) = shape(lazy(d)) = shape(d)
-requires(Component(d)) = requires(d)    optional(Component(d)) = optional(d)
+
+// Selective Under/Over bounds:
+// Under captures unconditional keys across all paths; Over captures all reachable reads.
+requires(d.select(onLeft)) = requires(d)
+conditionalRequires(d.select(onLeft)) = (conditionalRequires(d) ∪ requires(onLeft) ∪ conditionalRequires(onLeft)) \ requires(d)
+optional(d.select(onLeft)) = optional(d) ∪ optional(onLeft)
+
+requires(d.branch(onLeft, onRight)) = requires(d) ∪ (requires(onLeft) ∩ requires(onRight))
+conditionalRequires(d.branch(onLeft, onRight)) =
+  (conditionalRequires(d) ∪ (requires(onLeft) ⊕ requires(onRight)) ∪ conditionalRequires(onLeft) ∪ conditionalRequires(onRight))
+  \ requires(d.branch(onLeft, onRight))
+optional(d.branch(onLeft, onRight)) = optional(d) ∪ optional(onLeft) ∪ optional(onRight)
+
+shape(d.choose(onTrue: a, onFalse: b)) = shape(d.branch(onLeft: a, onRight: b))
+shape(d.when(b))                       = shape(d.select(b))
+shape(d.orElse(b))                     = shape(d.select(b))
+
+requires(Component(d)) = requires(d)    conditionalRequires(Component(d)) = conditionalRequires(d)    optional(Component(d)) = optional(d)
 publishes(Component<A>(d)) = {DiKey<A>()}    publishes(Component<A>(d, key: k)) = {k}
 publishes(Component.effect(d)) = ∅
-requires(Component.effect(d)) = requires(d)    optional(Component.effect(d)) = optional(d)
+requires(Component.effect(d)) = requires(d)    conditionalRequires(Component.effect(d)) = conditionalRequires(d)    optional(Component.effect(d)) = optional(d)
 publishes(m) = publishes(c1) ∪ … ∪ publishes(cn)        for m = Module([c1, …, cn])
 requires(m) = ⋃i ( requires(ci) \ ⋃j≠i publishes(cj) )
 reads(m)    = ⋃i ( reads(ci) \ ⋃j≠i publishes(cj) )     so requires(m) ⊆ reads(m)
 ```
+
+For every `Dependency` and `Component`, `requires(c) ∩ conditionalRequires(c) = ∅` MUST hold (`A ⊕ B` denotes the symmetric difference `(A \ B) ∪ (B \ A)`). When both branches of `branch`, or both `onTrue` and `onFalse` of `choose`, unconditionally require the same key `k`, that key is unconditional (`k ∈ requires`) rather than conditional (`k ∉ conditionalRequires`).
 
 An effect keeps the reads of its `Dependency`, so it waits for and reacts to
 its keys like any component. A member that must wait for an effect needs a
@@ -152,6 +169,8 @@ component that publishes a token type, as a token key orders two members.
 A `Dependency` never publishes, so no rule subtracts a publication from a
 requirement. A component that requires a key and publishes the same key still
 needs another publisher of that key.
+
+Because `requires` holds `Under` keys only, `UndeclaredKeyError` and `Module.requiring` / `withoutRequiring` ignore `conditionalRequires`. Because `reads` holds `Over` keys, `initialize` scheduling order and `DiShapeGraph` see every key that any branch might read. Every runtime trace's actual read set `ActualReads` satisfies `requires ⊆ ActualReads ⊆ reads`.
 
 A component of `Dependency(create:, dispose:)` reads no key, so it never waits
 and is created again only when its own node activates again. The runtime runs
@@ -218,16 +237,25 @@ reads add the collection keys to `reads(c)`.
 ```text
 collectionKeys(Dependency.requireSet(K)) = collectionKeys(Dependency.requireMap(K)) = {K}
 optionalCollectionKeys(Dependency.maybeSet(K)) = optionalCollectionKeys(Dependency.maybeMap(K)) = {K}
-requires, optional of a collection read = ∅
+requires, conditionalRequires, optional of a collection read = ∅
 collectionKeys(zip(d1, …, dn)) = collectionKeys(d1) ∪ … ∪ collectionKeys(dn)
+conditionalCollectionKeys(zip(d1, …, dn)) = (conditionalCollectionKeys(d1) ∪ … ∪ conditionalCollectionKeys(dn)) \ collectionKeys(zip(d1, …, dn))
 optionalCollectionKeys(zip(d1, …, dn)) = optionalCollectionKeys(d1) ∪ … ∪ optionalCollectionKeys(dn)
-collectionKeys, optionalCollectionKeys of zipPar(d1, …, dn) = those of zip(d1, …, dn)
-shape(map(d, f, dispose)) = shape(lazy(d)) = shape(d)        including both collection sets
+collectionKeys, conditionalCollectionKeys, optionalCollectionKeys of zipPar(d1, …, dn) = those of zip(d1, …, dn)
+collectionKeys(d.select(onLeft)) = collectionKeys(d)
+conditionalCollectionKeys(d.select(onLeft)) = (conditionalCollectionKeys(d) ∪ collectionKeys(onLeft) ∪ conditionalCollectionKeys(onLeft)) \ collectionKeys(d)
+optionalCollectionKeys(d.select(onLeft)) = optionalCollectionKeys(d) ∪ optionalCollectionKeys(onLeft)
+collectionKeys(d.branch(onLeft, onRight)) = collectionKeys(d) ∪ (collectionKeys(onLeft) ∩ collectionKeys(onRight))
+conditionalCollectionKeys(d.branch(onLeft, onRight)) =
+  (conditionalCollectionKeys(d) ∪ (collectionKeys(onLeft) ⊕ collectionKeys(onRight)) ∪ conditionalCollectionKeys(onLeft) ∪ conditionalCollectionKeys(onRight))
+  \ collectionKeys(d.branch(onLeft, onRight))
+optionalCollectionKeys(d.branch(onLeft, onRight)) = optionalCollectionKeys(d) ∪ optionalCollectionKeys(onLeft) ∪ optionalCollectionKeys(onRight)
+shape(map(d, f, dispose)) = shape(lazy(d)) = shape(d)        including conditional and collection sets
 contributesTo(Component.into(K, d)) = {K}      publishes(Component.into(K, d)) = ∅
-reads(c) = requires(c) ∪ optional(c) ∪ collectionKeys(c) ∪ optionalCollectionKeys(c)
+reads(c) = requires(c) ∪ conditionalRequires(c) ∪ optional(c) ∪ collectionKeys(c) ∪ conditionalCollectionKeys(c) ∪ optionalCollectionKeys(c)
 requires(m) = ⋃i ( requires(ci) \ ⋃j≠i publishes(cj) )                        unchanged
-reads(m)    = ⋃i ( (requires(ci) ∪ optional(ci)) \ ⋃j≠i publishes(cj) )
-              ∪ ⋃i ( collectionKeys(ci) ∪ optionalCollectionKeys(ci) )
+reads(m)    = ⋃i ( (requires(ci) ∪ conditionalRequires(ci) ∪ optional(ci)) \ ⋃j≠i publishes(cj) )
+              ∪ ⋃i ( collectionKeys(ci) ∪ conditionalCollectionKeys(ci) ∪ optionalCollectionKeys(ci) )
 contributes(m) = { K ↦ |{ i : K ∈ contributesTo(ci) }| : K ∈ ⋃i contributesTo(ci) }
 ```
 
@@ -254,6 +282,12 @@ law about modules compares their members and origins.
 | Reassociation | `((a, b).zip, c).zip` and `(a, (b, c).zip).zip` publish the same values, as `((x, y), z)` and `(x, (y, z))` | As for Functor |
 | Reverse release | A disposal runs the dispose functions of a chain of steps, or of a chain of components, in reverse creation order | As for Functor |
 | Rollback | When step `j` of a chain throws, no later step runs, and the dispose functions of the earlier steps run in reverse order before `initialize` throws | As for Functor |
+| Selective identity | `d.select(Dependency<B Function(A)>(create: () => (a) => f(a)))` yields the same value as `d.map((e) => switch (e) { DiLeft(:final value) => f(value), DiRight(:final value) => value })` | V-T-RT-LC-046, no cancellation |
+| Selective right short-circuit | `pure(DiRight(b)).select(onLeft)` yields `b` and executes zero `create` or `dispose` effects from `onLeft` (non-rigid) | V-T-RT-LC-046, no cancellation |
+| Selective left application | `pure(DiLeft(a)).select(fnDep)` runs `fnDep` and returns `fn(a)` | V-T-RT-LC-046, no cancellation |
+| Selective branch functoriality | `d.map(mapLeftRight).branch(onLeft: l, onRight: r)` matches `d.branch` with mapped branches | V-T-RT-LC-046, no cancellation |
+| Selective associativity | Nested `select` over `DiChoice<A, DiChoice<B, C>>` reassociates to the canonical single-sum form ([Mokhov et al. §3](researches/selective-applicative.researches.md)) | V-T-RT-LC-046, no cancellation |
+| Under/Over shape soundness | `requires(c) ∩ conditionalRequires(c) = ∅`, `collectionKeys(c) ∩ conditionalCollectionKeys(c) = ∅`, and `requires(c) ⊆ ActualReads ⊆ reads(c)` | V-T-RT-LC-046 |
 
 A `map` step is a cancellation checkpoint. When a cancellation arrives between
 two steps, `d.map((x) => x)` stops where `d` completes, so the functor laws
@@ -485,8 +519,8 @@ cancellation itself.
 ### Withdrawal and committed views
 
 For every external read, the committed view records the publisher
-identity or optional absence at activation. A `Dependency` reads every key of
-its shape, so every read is recorded. Required and optional reads
+identity or optional absence at activation. An unconditional `Dependency` reads every key of
+its shape, while a selective `Dependency` records only the external reads executed during its committed episode, including explicit `null` for evaluated `maybe` reads and memberships for evaluated collection reads. Required and optional reads
 MUST remain distinct for eligibility.
 
 ```mermaid
@@ -515,9 +549,7 @@ Permanent disposal disposes the owner even if cleanup reports failure.
 ### Reconciliation and stability
 
 `resolve(scope, key)` selects the nearest available binding. A node's target is
-absent if a required external key is missing; otherwise it is the tuple of
-resolved identities for its declared external reads, including optional
-absence. A missing required external key makes the node wait.
+absent if an unconditional or chosen-branch required external key is missing. Otherwise, for a committed node, target comparison (`coreTargetChanged`) compares ONLY the plain keys recorded in `committed` (including explicit `null` for evaluated optional reads) and the collection keys recorded in `committedMembership`, never unchosen declared keys from dead selective branches. A missing required external key makes the node wait.
 
 Reconciliation MUST include target changes caused by its own activations and
 withdrawals. Each pass rebuilds the active nodes whose targets changed, then
@@ -778,6 +810,128 @@ independent dispose functions or dependency ordering: queue serialization alone
 does not prove safe selective removal. Serialization covers runtime mutations
 only; see the host obligation under [Cancellation](#cancellation) for effects issued
 outside the queue.
+
+### Selective composition
+
+Selective Applicative combinators extend `Dependency` with static conditional branching (`R-UC-RT-LC-035`, `R-UC-RT-LC-036`) without losing static shape inspection (`DiShapeGraph`, `Module.requiring`) or adding monadic `flatMap`. The design adapts Mokhov et al. ([research note](researches/selective-applicative.researches.md)).
+
+#### Public sum type and combinators
+
+`fp_di` defines a zero-dependency sealed sum type `DiChoice<L, R>` in `choice.dart` and extension combinators on `Dependency` in `dependency.dart`.
+
+```dart
+sealed class DiChoice<L, R> {
+  const DiChoice();
+
+  const factory DiChoice.left(L value) = DiLeft<L, R>;
+  const factory DiChoice.right(R value) = DiRight<L, R>;
+}
+
+final class DiLeft<L, R> extends DiChoice<L, R> {
+  const DiLeft(this.value);
+  final L value;
+}
+
+final class DiRight<L, R> extends DiChoice<L, R> {
+  const DiRight(this.value);
+  final R value;
+}
+
+extension DependencyChoice<A, B> on Dependency<DiChoice<A, B>> {
+  Dependency<B> select(
+    Dependency<FutureOr<B> Function(A value)> onLeft, {
+    FutureOr<void> Function(B value)? dispose,
+  });
+
+  Dependency<C> branch<C>({
+    required Dependency<FutureOr<C> Function(A value)> onLeft,
+    required Dependency<FutureOr<C> Function(B value)> onRight,
+    FutureOr<void> Function(C value)? dispose,
+  });
+}
+
+extension DependencyBool on Dependency<bool> {
+  Dependency<R> choose<R>({
+    required Dependency<R> onTrue,
+    required Dependency<R> onFalse,
+  });
+
+  Dependency<R?> when<R>(Dependency<R> onTrue);
+}
+
+extension DependencyNullable<A extends Object> on Dependency<A?> {
+  Dependency<A> orElse(Dependency<A> fallback);
+}
+```
+
+Both `DiLeft` and `DiRight` **MUST** implement structural `==` and `hashCode` over their `value` (matching `SignalLeft` and `SignalRight`).
+`choose`, `when`, and `orElse` omit a `dispose` parameter because their branches are already `Dependency` values carrying their own `dispose`, whereas `select` and `branch` invoke transform functions (`FutureOr<C> Function(...)`) to create a new value.
+
+`DiLeft` and `DiRight` MUST implement structural `==` and `hashCode` over `value` while preserving the variant tag (`DiLeft(x) != DiRight(x)`, `DiLeft(x) == DiLeft(y)` iff `x == y`, and `DiRight(x) == DiRight(y)` iff `x == y`).
+
+Example usage selecting a backend adapter without activating or requiring the unused implementation:
+
+```dart
+final analyticsComponent = Component<Analytics>(
+  dependency: Dependency<bool>.require(key: useCloudKey).choose<Analytics>(
+    onTrue: Dependency<Analytics>.require(key: cloudAnalyticsKey),
+    onFalse: Dependency<Analytics>(
+      create: LocalAnalytics.new,
+      dispose: (a) => a.close(),
+    ),
+  ),
+);
+```
+
+#### Interpreter execution and ownership
+
+1. The interpreter evaluates the discriminant `Dependency` first.
+2. Before checking branch keys or starting branch steps, the interpreter evaluates `context.checkpoint()` to enforce cancellation.
+3. For `select`:
+   - `DiRight(value)` yields `value` directly. The runtime skips `onLeft` and does NOT invoke `select`'s `dispose` callback on that `DiRight` value (ownership of `DiRight` remains with the discriminant step that produced it).
+   - `DiLeft(value)` checks `onLeft`'s `Under` keys, runs `onLeft` to obtain `fn`, and MUST evaluate `context.checkpoint()` BEFORE invoking `fn(value)`. When `dispose` is provided, the interpreter MUST invoke `fn(value)` through `context.acquire(() => fn(value), dispose: dispose)` so that when an asynchronous `fn(value)` settles, its `dispose` lease registers in the activation journal immediately upon settlement, BEFORE any subsequent `context.checkpoint()` can throw `ActivationCanceledException`.
+4. For `branch`:
+   - Evaluates only `onLeft` on `DiLeft` or only `onRight` on `DiRight` to obtain `fn`.
+   - MUST evaluate `context.checkpoint()` BEFORE invoking `fn(value)`. When `dispose` is provided, the interpreter MUST invoke `fn(value)` through `context.acquire(() => fn(value), dispose: dispose)` so that an asynchronous `fn(value)` registers its `dispose` lease in the activation journal immediately upon settlement, BEFORE any subsequent `context.checkpoint()` can throw `ActivationCanceledException`.
+5. `choose`, `when`, and `orElse` lower to `select` / `branch`:
+   - `choose` runs only `onTrue` or only `onFalse`.
+   - `when` yields `null` on `false` without running `onTrue`.
+   - `orElse` yields the non-null discriminant value directly without running `fallback`.
+6. Reverse release order applies across the executed path only: teardown releases `select`/`branch` output first (when applicable), then the chosen branch's acquisitions in reverse order, and finally the discriminant's acquisitions in reverse order.
+
+#### Under/Over conditional gating and branch-unsatisfied dormancy
+
+Because `Under` (`requires` + `collectionKeys`) gates pre-activation and `UndeclaredKeyError`, a node MAY start its activation while a key in `conditionalRequires` or `conditionalCollectionKeys` is absent.
+
+```mermaid
+sequenceDiagram
+  participant R as Runtime
+  participant D as Discriminant
+  participant B as Chosen branch
+  R->>D: run discriminant (Under keys resolved)
+  D-->>R: result selects branch B
+  R->>R: checkpoint()
+  alt all Under keys of branch B resolve
+    R->>B: read branch keys and run setup
+    B-->>R: value
+    R->>R: commit (tracked reads = actual reads only)
+  else any Under key of branch B is absent
+    R->>D: rollback episode-prefix leases (reverse order)
+    Note over R: park dormant (waiting); missing = unresolved keys of B
+    Note over R: re-evaluate only on missing-key resolve or any prefix read/membership change
+  end
+```
+
+When a chosen branch's `Under` keys (`requires` or `collectionKeys`) fail to resolve at the branch check:
+
+1. **Episode-prefix rollback**: The runtime rolls back all acquisitions recorded across the entire activation episode prefix up to the unsatisfied branch — including preceding `zip` steps, outer discriminants and branches, and inner discriminants in nested selective compositions — in reverse composition order. If rollback succeeds, NO activation failure (`ActivationException`) is emitted to `Scope.errors` and `ComponentNode.activationException` remains `null`. If a `dispose` function throws during rollback, the failure goes to `Scope.errors` and blocks automatic retries according to the cleanup-failure rule (`Blocked`).
+2. **Dormant wait state**: The node transitions to `waiting` (`ComponentNode.missing` returns the unresolved keys of the chosen branch in declaration order; `Scope.get` throws `UnavailableKeyException` with empty `failedNodeStates`).
+3. **Targeted wakeup (no thrashing)**: The node stores a `dynamicWaitTarget` consisting of (a) every external read executed across the entire activation episode prefix up to the unsatisfied branch — including bound plain reads (`k -> publisher`), unbound optional reads (`k -> null`), and collection reads (`collection -> membership` plus each contribution's resolved publisher or `null`) — and (b) the unresolved `missing` keys of the unsatisfied branch. Subsequent reconciliations MUST re-evaluate the node ONLY when a key in `missing` resolves (or its strict collection membership changes) OR any recorded prefix entry in `dynamicWaitTarget` changes resolution or membership (including `null -> publisher` when a previously unbound `maybe(k)` resolves, or a collection contributor arriving or leaving). Unrelated scope mutations MUST NOT re-run the activation prefix.
+4. **Dead-branch isolation once committed**: After commit, `coreTargetChanged` MUST compare ONLY the plain keys recorded in `committed` (which stores `k -> null` explicitly whenever `maybe(k)` evaluated as absent) and the collection keys recorded in `committedMembership` from that committed episode, and MUST NOT iterate static `declaredPlainReads` or static `collectionKeys ∪ optionalCollectionKeys`. Therefore, an already-active or later-published key read only by an unchosen branch's `maybe(k)`, `maybeSet(K)`, or `maybeMap(K)` MUST NOT make `coreTargetChanged` return `true`, MUST NOT trigger `DependencyCycleError.unsettled`, and MUST NOT cause spurious reactivation. Withdrawing or disposing a publisher of an unchosen dead branch MUST NOT deactivate the committed node.
+5. **Conservative in-flight cancellation**: While an activation is still running its discriminant (before committing its actual reads), a withdrawal request for any key in the node's `Over` set (`reads`) cancels the episode token defensively so stale bindings cannot commit.
+6. **`zipPar` interaction**: When one branch of a `zipPar` hits an unsatisfied chosen branch, that branch triggers an internal branch-unsatisfied cancellation on the `zipPar` group's child token, waits for started sibling branches to settle, rolls back started branches concurrently without reporting an error, and parks the node in the same dormant `waiting` state.
+7. **`Dependency.lazy()` interaction**: At activation time, `Dependency.lazy()` snapshots each `k ∈ conditionalRequires` with `maybeGet(k)` and snapshots each `K ∈ conditionalCollectionKeys` as its active optional elements together with a completeness flag (`true` iff every visible contribution of a set key is active, or every visible id of a map key resolves; an empty collection with zero visible contributions is complete). All snapshotted keys (including `k -> null`) and conditional collection memberships and resolved publishers are recorded in the owner's committed reads so the owner deactivates before any snapshotted publisher releases and reactivates when an absent conditional key resolves or a conditional collection's membership or contributor resolution changes. Inside `Lazy.force()`, a strict `require(k)` on a `null` conditional snapshot OR a strict `requireSet(K)` / `requireMap(K)` on an incomplete conditional collection snapshot MUST throw `UnavailableKeyException` for that key without caching the failure; an optional `maybeSet(K)` / `maybeMap(K)` on that key reads the active partial snapshot.
+8. **Self-check and DevTools inspector alignment**: Runtime debug assertions (`ReadsWithinShape` inside `require<T>()`) **MUST** allow `declaredRequires ∪ declaredConditionalRequires` (and `collectionKeys ∪ conditionalCollectionKeys`) for strict reads inside selective branches, and `runtime_inspector` **MUST** classify edges caused solely by conditional keys as `conditionalRequire` and `conditionalCollection`.
 
 ### Scope declaration and initialization
 
@@ -1234,7 +1388,7 @@ check can tell the types apart, so the name carries the identity.
 The core value types are `bool`, `int`, `double`, `num`, `String`, `BigInt`,
 `DateTime`, `Duration`, `Uri`, `Symbol`, `RegExp`, and `Object`, each also in its
 nullable form. The `Component` constructor checks its key and every `DiKey`
-in `requires` and `optional` (R-UC-RT-LC-025). A `DiKey` without a name of a
+in `requires`, `conditionalRequires`, and `optional` (R-UC-RT-LC-025). This includes keys inside unchosen selective branches. A `DiKey` without a name of a
 core value type MUST fail there with an `ArgumentError`, as a key of the wrong
 type does. Collection keys and map entries always have a name, so the check
 skips them. An extension type over another type, such as a `Map` or a class,
@@ -1368,8 +1522,8 @@ An edge `from → to` states that `initialize` makes member `from` wait for
 member `to`. It uses the scheduling rule of
 [Scope declaration and initialization](#scope-declaration-and-initialization):
 a read of a key that `to` publishes, a collection read of a set key that `to`
-contributes to, or of a map key whose entry `to` publishes. Optional reads
-count, because the schedule waits for them too. A member never waits for
+contributes to, or of a map key whose entry `to` publishes. Conditional and optional reads
+count, because the schedule waits for all `Over` reads. A member never waits for
 itself. An ancestor member gets no edge, because `initialize` of the module
 does not wait for it.
 
@@ -1384,8 +1538,10 @@ of activations that run one after another. The export states no durations.
 and `duplicates` the keys that two members publish, so a check script reports
 every problem of a variant before `initialize` throws for the first. The JSON
 names its `format` (`fp_di.shape`) and `version` (2), and lists each member in
-`nodes` with its `id`. A new field keeps the version; a changed or removed field
+`nodes` with its `id`. Each node also includes optional additive arrays `conditionalRequires` and `conditionalCollections` for selective branches (the schema `version` remains `2` because existing consumers ignore unknown fields). A new field keeps the version; a changed or removed field
 changes it. Keys appear as their `toString`.
+
+When a member reads the same key in multiple modes across branches, `DiShapeGraph.of` MUST emit only the single strongest edge kind per `(from, to, key)` triple, using precedence `require > conditionalRequire > optional` for plain keys and `collection > conditionalCollection > optionalCollection` for collection keys. Schema `version` 2 of `fp_di.shape` treats `edges[*].kind` as an open enum, so consumers SHOULD handle unrecognized edge kinds gracefully. Because `conditionalRequire` and `conditionalCollection` appear only in modules that use selective combinators, existing tools on non-selective modules remain unaffected.
 
 `toMermaid()` returns the members and the edges as the text of a Mermaid
 `flowchart`, for a reader. Each member is one node. The
@@ -1397,8 +1553,10 @@ member that waits for nothing is at the top.
 | Kind of the edge | Line | Text on the line |
 |---|---|---|
 | `require` | `-->` | none |
+| `conditionalRequire` | `-.->` | none |
 | `optional` | `-.->` | none |
 | `collection` | `==>` | the collection key |
+| `conditionalCollection` | `-.->` | the collection key |
 | `optionalCollection` | `-.->` | the collection key |
 
 A label is quoted. The characters `"`, `#`, `&`, `<`, `>`, and the backtick
@@ -1443,7 +1601,7 @@ read has no node.
 | Reads between two nodes | Line |
 |---|---|
 | At least one `require` or `collection` read | `-->`, with the number of reads |
-| Only `optional` and `optionalCollection` reads | `-.->`, with the number of reads |
+| Only `conditionalRequire`, `conditionalCollection`, `optional`, and `optionalCollection` reads | `-.->`, with the number of reads |
 | Reads between members of one node | none |
 
 The number counts each edge of the module and each read that crosses a scope
@@ -2575,6 +2733,33 @@ conforms.
 - **Pass:** the checks `NoDisposalWhileHeld`, `NoSetupAfterRequest`, `OpenHoldsCurrent`, `IgnoredHoldsReported`, and `HeldFuturesComplete` hold for every case, and the run reaches the coverage floors of the holds. Each defect makes its control of [V-T-VR-TEST-006](../../verification/test/requirements.md#v-t-vr-test-006) report its check.
 - **Evidence:** present
 
+### <a id="v-t-rt-lc-044"></a>V-T-RT-LC-044 — `[test]` Selective branching, execution, and shape export
+
+- **Layer:** Unit
+- **Target:** `DiChoice`, `select`, `branch`, `choose`, `when`, `orElse`, `Dependency.lazy()`, `zipPar`, core-value-type check, and `DiShapeGraph` in [Selective composition](#selective-composition) and [Shape export](#shape-export)
+- **Files:** `packages/fp_di/test/selective_test.dart`, `packages/fp_di/test/shape_graph_test.dart`
+- **Fixtures:** Discriminant dependencies returning `DiLeft`/`DiRight`, `bool`, and nullable values; `DiLeft`/`DiRight` value-equality pairs; gated side-effecting branches with counted `create`, `dispose`, and asynchronous `fn(value)` canceled in flight; a failing chosen branch; an unchosen branch that throws if evaluated and references an unnamed `DiKey<int>`; `Dependency.lazy()` over partial `conditionalCollectionKeys` (one contributor active, one dormant); `zipPar` wrappers; a module with multi-mode key reads exported with `DiShapeGraph.of`.
+- **Pass:** `DiLeft` and `DiRight` implement structural `==` and `hashCode` (`DiLeft(x) != DiRight(x)`); only the discriminant and chosen branch execute `create` and register `dispose`; checkpoint halts canceled branch before invoking `fn`; asynchronous `fn(value)` canceled in flight registers its `dispose` lease immediately upon settlement before any later checkpoint throws, leaking zero leases; `select` skips `dispose` on `DiRight`; failed chosen branch rolls back in reverse order; unchosen `DiKey<int>` fails `Component` construction with `ArgumentError`; `Lazy.force()` rejects missing snapshotted branch keys and incomplete conditional collection snapshots with `UnavailableKeyException` on strict `requireSet`/`requireMap` while returning partial snapshots on `maybeSet`/`maybeMap` and tracking captured publishers; `DiShapeGraph` deduplicates per-`(from, to, key)` edges by precedence (`require > conditionalRequire > optional` and `collection > conditionalCollection > optionalCollection`), draws conditional edges as `-.->`, and emits `conditionalRequires` and `conditionalCollections` in JSON.
+- **Evidence:** missing — not implemented; see [G-RT-LC-016](gap.md#g-rt-lc-016).
+
+### <a id="v-t-rt-lc-045"></a>V-T-RT-LC-045 — `[test]` Under/Over conditional gating, dormancy, and withdrawal
+
+- **Layer:** Unit
+- **Target:** `Under`/`Over` activation gating, branch-unsatisfied dormancy, targeted wakeup, and withdrawal isolation in [Selective composition](#selective-composition)
+- **Files:** `packages/fp_di/test/selective_test.dart`
+- **Fixtures:** Modules whose alternate branch reads an undeclared key or an ancestor key published later; an unchosen branch reading an already-active or later-published `maybe(k)`; a discriminant reading an unbound `maybe(k) == null` that selects an unsatisfied branch before `k` arrives; preceding `zip` steps and nested selective steps before an unsatisfied inner branch; counted discriminant `create`/`dispose`; unrelated child scope mutations; post-commit withdrawal of an unchosen branch publisher; withdrawal of an unchosen `Over` key while the discriminant waits on a gate; a `zipPar` enclosing an unsatisfied selective branch.
+- **Pass:** `initialize` does not throw `UndeclaredKeyError` for keys only in `conditionalRequires`; `Module.requiring` and `withoutRequiring` filter by `Under` (`requires`); `coreTargetChanged` compares only the committed episode's evaluated reads so active or late-published optional keys in an unchosen branch neither trigger `DependencyCycleError.unsettled` nor reactivate the node; an unsatisfied branch rolls back the entire episode prefix (preceding `zip` steps, outer branches, and inner discriminants) cleanly without emitting an activation failure and sets `ComponentNode.missing` to the unresolved branch keys; unrelated mutations do not re-run the activation prefix; resolving a missing key, resolving a previously unbound `maybe(k) == null` read in `dynamicWaitTarget`, or changing a discriminant publisher commits the node; withdrawing an unchosen branch key after commit does not deactivate the node; withdrawing an `Over` key in flight cancels the activation defensively; unsatisfied branch inside `zipPar` cancels siblings and parks dormant cleanly.
+- **Evidence:** missing — not implemented; see [G-RT-LC-016](gap.md#g-rt-lc-016).
+
+### <a id="v-t-rt-lc-046"></a>V-T-RT-LC-046 — `[test]` Laws of Selective Applicative composition
+
+- **Layer:** Unit, property-based
+- **Target:** Selective laws and `Under`/`Over` soundness in [Shape Algebra](#shape-algebra)
+- **Files:** `packages/fp_di/test/laws_test.dart`
+- **Fixtures:** `temporal_prop` generators of selective `Dependency` trees (`DiChoice`, `bool`, nullable) over named keys, set/map collection keys, nested `select`, `branch`, and `zip` compositions, evaluated for both static shapes and non-canceled `Scope` activations recording runtime key reads.
+- **Pass:** Identity, right short-circuit, left application, branch functoriality, associativity, and ergonomic reductions hold across generated cases; `requires ∩ conditionalRequires = ∅` and `collectionKeys ∩ conditionalCollectionKeys = ∅`; every runtime read trace satisfies `Under ⊆ ActualReads ⊆ Over`.
+- **Evidence:** missing — not implemented; see [G-RT-LC-016](gap.md#g-rt-lc-016).
+
 ### <a id="v-l-rt-lc-001"></a>V-L-RT-LC-001 — `[lint]` Static analysis
 
 - **Layer:** Static analysis
@@ -2641,9 +2826,12 @@ its tree and the functions of their components. The decisions are recorded:
 [the read of a scope](log.md#2026-11-12-decision--read-the-module-of-a-scope-with-scopemodule)
 and [the module in the value](log.md#2026-11-12-decision--hold-the-module-of-each-scope-in-its-scopestate).
 
+Selective composition trades zero-cost branch discovery for an extra discriminant rollback when a chosen branch lacks an `Over`-only key, and `Dependency.lazy()` conservatively tracks `Over` snapshot keys on the owner so publisher withdrawal remains dependent-first. Excluding monadic `flatMap` bounds every dependency edge to a finite static graph. The trade-off is [recorded](log.md#2026-12-12-decision--add-selective-applicative-composition-with-underover-conditional-gating).
+
 ## References
 
 - [Paper research](researches/spatiotemporal-composability.researches.md).
 - [Parallel dependency effects research and candidate contracts](researches/parallel-dependency-effects.researches.md).
+- [Selective Applicative Functors research](researches/selective-applicative.researches.md): ICFP 2019 semantics and `Under`/`Over` conditional gating design.
 - [Effect independence and key commutativity](researches/effect-independence.researches.md): the obligation behind concurrent members, concurrent teardown, and `zipPar`, and a candidate check derived from shapes.
 - [Implementation lifecycle guide](../../../packages/fp_di/doc/lifecycle.md).

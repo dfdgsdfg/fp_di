@@ -74,14 +74,18 @@ flowchart LR
    `ValueListenable<T>`. One instance in `fp_listenable` implements both
    interfaces directly with zero forwarding overhead.
 2. **Engine inheritance**: `fp_signal` declares `MutableSignal<T>`, `MapSignal`,
-   `DistinctSignal`, and `CombiningSignal2`..`CombiningSignal8` as `base class`
-   types. `fp_listenable` subclasses them and delegates `ListenableBatch` to
+   `DistinctSignal`, `CombiningSignal2`..`CombiningSignal8`, `SelectSignal`,
+   `BranchSignal`, `IfSignal`, and `OrElseSignal` as `base class` types.
+   `fp_listenable` subclasses them and delegates `ListenableBatch` to
    `SignalBatch`, keeping one scheduler and one reference-counting mechanism.
 3. **Types-only namespaces**: Every public library exports types and
-   extensions only, with no top-level functions or variables. Chaining
-   extensions cover algebraic combinators and bridges (`map`, `distinct`, `zip`,
-   `mapN`, `asSignal`, `asValueListenable`), while constructors and widgets use
-   named configuration arguments.
+   extensions only, with no top-level functions or variables. Both packages share
+   the `Choice` sum convention (`SignalChoice`, `SignalLeft`, `SignalRight`)
+   with `fp_di` (`DiChoice`, `DiLeft`, `DiRight`). Chaining extensions cover
+   algebraic combinators and bridges (`map`, `distinct`, `zip`, `mapN`,
+   `select`, `branch`, `choose`, `when`, `orElse`, `asSignal`,
+   `asValueListenable`), while constructors and widgets use named configuration
+   arguments (`onLeft`, `onRight`, `onTrue`, `onFalse`).
 4. **Non-executing tooling**: `package:fp_signal/tooling.dart` and
    `package:fp_listenable/tooling.dart` inspect static graph shapes without
    registering upstream listeners or evaluating transform callbacks.
