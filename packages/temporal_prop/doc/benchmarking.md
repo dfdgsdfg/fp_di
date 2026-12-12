@@ -49,6 +49,13 @@ Find stateful retention bugs and minimize the leaky sequence automatically via `
 2. Configure `warmupCycles` (stabilize initial caches) and `measureCycles` (observe steady-state growth or retained highs). Set `freshVmPerCycle: true` to catch static/global leaks across `dispose` boundaries.
 3. Pass `maxGrowth`, `maxGrowthPerCycle`, or `maxRetained`: any violating candidate sequence is shrunk via DDMin into a minimal `MemoryRetentionCounterexample` (or throws `MemoryRetentionFailure`).
 
+## Extending with Custom Harnesses
+
+- Implement `MemorySampler` (`captureBefore`, `captureAfter`, `close`) for custom allocators or FFI heaps, or combine multiple samplers via `CompositeMemorySampler`.
+- Target an external VM isolate with `VmServiceMemorySampler.connect(serviceWebSocketUri: ..., isolateId: ...)`, or resolve the first active isolate automatically when `isolateId` is omitted.
+- Enforce domain bounds with `BenchmarkCase(..., metricBudgets: {'retainedObjects': 0})`.
+- Stream trial/shrink telemetry with `onTrialComplete` / `onShrinkStep` and turn saved JSON failures into regression tests via `MemoryRetentionCounterexample.fromJsonString` + `replayMemoryRetentionCounterexample`.
+
 ## Pitfalls to Avoid
 
 - Do not fail shared CI builds on raw wall-clock thresholds from `Stopwatch`.

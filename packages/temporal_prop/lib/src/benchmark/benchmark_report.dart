@@ -294,7 +294,11 @@ final class BenchmarkCaseResult {
   /// Optional median allocated bytes budget.
   final int? maxAllocatedBytes;
 
-  /// Whether [elapsedMs].median and all configured memory budgets passed.
+  /// Optional upper-bound budgets applied to numeric entries in [metrics].
+  final Map<String, double> metricBudgets;
+
+  /// Whether [elapsedMs].median and all configured latency, memory, and custom
+  /// metric budgets passed.
   final bool passed;
 
   /// Optional aggregated memory profile for this benchmark case.
@@ -314,6 +318,7 @@ final class BenchmarkCaseResult {
     required this.maxRssDeltaBytes,
     required this.maxHeapDeltaBytes,
     required this.maxAllocatedBytes,
+    required this.metricBudgets,
     required this.passed,
     required this.memory,
     required this.metrics,
@@ -330,6 +335,7 @@ final class BenchmarkCaseResult {
     int? maxRssDeltaBytes,
     int? maxHeapDeltaBytes,
     int? maxAllocatedBytes,
+    Map<String, num> metricBudgets = const <String, num>{},
     BenchmarkMemoryStats? memory,
     Map<String, Object?> metrics = const <String, Object?>{},
   }) {
@@ -345,6 +351,8 @@ final class BenchmarkCaseResult {
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
     );
+    final frozenBudgets = freezeMetricBudgets(metricBudgets);
+    final frozenMetrics = Map<String, Object?>.unmodifiable(metrics);
     final stats = BenchmarkSampleStats.fromSamples(sampleElapsedMs, unit: 'ms');
     final safeMedianMs = stats.median <= 0 ? 1e-6 : stats.median;
     final opsPerSec = operations * 1000.0 / safeMedianMs;
@@ -352,10 +360,12 @@ final class BenchmarkCaseResult {
     final passed = _passesAllBudgets(
       elapsedMs: stats,
       memory: memory,
+      metrics: frozenMetrics,
       maxMedianMs: maxMedianMs,
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: frozenBudgets,
     );
     return BenchmarkCaseResult._(
       name: name,
@@ -368,28 +378,50 @@ final class BenchmarkCaseResult {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: frozenBudgets,
       passed: passed,
       memory: memory,
-      metrics: Map<String, Object?>.unmodifiable(metrics),
+      metrics: frozenMetrics,
     );
   }
 
+  /// Validates and freezes a numeric metric budget map for
+  /// [BenchmarkCaseResult] and [BenchmarkCase].
+  static Map<String, double> freezeMetricBudgets(Map<String, num> budgets) {
+    if (budgets.isEmpty) return const <String, double>{};
+    final out = <String, double>{};
+    for (final entry in budgets.entries) {
+      final v = entry.value.toDouble();
+      if (!v.isFinite) {
+        throw ArgumentError.value(
+          entry.value,
+          'metricBudgets[${entry.key}]',
+          'Must be finite',
+        );
+      }
+      out[entry.key] = v;
+    }
+    return Map<String, double>.unmodifiable(out);
+  }
+
   /// Returns a copy of this result evaluated against [maxMedianMs] while
-  /// preserving any existing memory budgets.
+  /// preserving any existing memory and custom metric budgets.
   BenchmarkCaseResult withBudget(double? maxMedianMs) => withBudgets(
     maxMedianMs: maxMedianMs,
     maxRssDeltaBytes: maxRssDeltaBytes,
     maxHeapDeltaBytes: maxHeapDeltaBytes,
     maxAllocatedBytes: maxAllocatedBytes,
+    metricBudgets: metricBudgets,
   );
 
-  /// Returns a copy of this result evaluated against the supplied latency and
-  /// memory budgets.
+  /// Returns a copy of this result evaluated against the supplied latency,
+  /// memory, and custom metric budgets.
   BenchmarkCaseResult withBudgets({
     double? maxMedianMs,
     int? maxRssDeltaBytes,
     int? maxHeapDeltaBytes,
     int? maxAllocatedBytes,
+    Map<String, num>? metricBudgets,
   }) {
     _validateBudgets(
       maxMedianMs: maxMedianMs,
@@ -397,6 +429,9 @@ final class BenchmarkCaseResult {
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
     );
+    final resolvedBudgets = metricBudgets == null
+        ? this.metricBudgets
+        : freezeMetricBudgets(metricBudgets);
     return BenchmarkCaseResult._(
       name: name,
       operations: operations,
@@ -408,13 +443,16 @@ final class BenchmarkCaseResult {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: resolvedBudgets,
       passed: _passesAllBudgets(
         elapsedMs: elapsedMs,
         memory: memory,
+        metrics: metrics,
         maxMedianMs: maxMedianMs,
         maxRssDeltaBytes: maxRssDeltaBytes,
         maxHeapDeltaBytes: maxHeapDeltaBytes,
         maxAllocatedBytes: maxAllocatedBytes,
+        metricBudgets: resolvedBudgets,
       ),
       memory: memory,
       metrics: metrics,
@@ -433,6 +471,7 @@ final class BenchmarkCaseResult {
     if (maxRssDeltaBytes != null) 'maxRssDeltaBytes': maxRssDeltaBytes,
     if (maxHeapDeltaBytes != null) 'maxHeapDeltaBytes': maxHeapDeltaBytes,
     if (maxAllocatedBytes != null) 'maxAllocatedBytes': maxAllocatedBytes,
+    if (metricBudgets.isNotEmpty) 'metricBudgets': metricBudgets,
     'passed': passed,
     if (memory != null) 'memory': memory!.toJson(),
     if (metrics.isNotEmpty) 'metrics': metrics,
@@ -441,10 +480,12 @@ final class BenchmarkCaseResult {
   static bool _passesAllBudgets({
     required BenchmarkSampleStats elapsedMs,
     required BenchmarkMemoryStats? memory,
+    required Map<String, Object?> metrics,
     required double? maxMedianMs,
     required int? maxRssDeltaBytes,
     required int? maxHeapDeltaBytes,
     required int? maxAllocatedBytes,
+    required Map<String, double> metricBudgets,
   }) {
     if (maxMedianMs != null && elapsedMs.median > maxMedianMs) return false;
     if (maxRssDeltaBytes != null) {
@@ -458,6 +499,12 @@ final class BenchmarkCaseResult {
     if (maxAllocatedBytes != null) {
       final alloc = memory?.allocatedBytes;
       if (alloc == null || alloc.median > maxAllocatedBytes) return false;
+    }
+    for (final entry in metricBudgets.entries) {
+      final raw = metrics[entry.key];
+      if (raw is! num) return false;
+      final actual = raw.toDouble();
+      if (!actual.isFinite || actual > entry.value) return false;
     }
     return true;
   }
@@ -601,6 +648,16 @@ final class BenchmarkSuiteReport {
       addMemReason('rssDelta', r.maxRssDeltaBytes, r.memory?.rssDeltaBytes);
       addMemReason('heapDelta', r.maxHeapDeltaBytes, r.memory?.heapDeltaBytes);
       addMemReason('alloc', r.maxAllocatedBytes, r.memory?.allocatedBytes);
+      for (final entry in r.metricBudgets.entries) {
+        final raw = r.metrics[entry.key];
+        if (raw is! num || !raw.toDouble().isFinite) {
+          reasons.add('metric ${entry.key}=unmeasured, budget=${entry.value}');
+        } else if (raw.toDouble() > entry.value) {
+          reasons.add(
+            'metric ${entry.key}=${raw.toDouble()}, budget=${entry.value}',
+          );
+        }
+      }
       details.add('${r.name} (${reasons.join('; ')})');
     }
     throw BenchmarkSuiteFailure(

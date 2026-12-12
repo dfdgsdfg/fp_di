@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:temporal_prop/temporal_prop.dart';
@@ -37,6 +39,25 @@ final class _FakeMemorySampler implements MemorySampler {
   @override
   void close() {
     events.add('close');
+  }
+}
+
+final class _ThrowingCloseSampler implements MemorySampler {
+  bool closed = false;
+
+  @override
+  String get name => 'throwing_close';
+
+  @override
+  MemorySnapshot captureBefore() => const MemorySnapshot();
+
+  @override
+  MemorySnapshot captureAfter() => const MemorySnapshot();
+
+  @override
+  void close() {
+    closed = true;
+    throw StateError('close failed');
   }
 }
 
@@ -467,6 +488,162 @@ void main() {
         await sampler.close();
       }
     });
+
+    test('connects to explicit isolateId or remote getVM over '
+        'serviceWebSocketUri and rejects blank isolateId', () async {
+      await expectLater(
+        () => VmServiceMemorySampler.connect(isolateId: '  '),
+        throwsArgumentError,
+      );
+
+      final currentIsolateId = developer.Service.getIsolateId(Isolate.current);
+      expect(currentIsolateId, isNotNull);
+
+      final explicitSampler = await VmServiceMemorySampler.connect(
+        isolateId: currentIsolateId,
+        collectClassAllocations: false,
+      );
+      try {
+        expect(explicitSampler.isolateId, currentIsolateId);
+        final snap = await explicitSampler.captureAfter();
+        expect(snap.heapUsageBytes, greaterThan(0));
+      } finally {
+        await explicitSampler.close();
+      }
+
+      var info = await developer.Service.getInfo();
+      var enabledHere = false;
+      if (info.serverWebSocketUri == null) {
+        info = await developer.Service.controlWebServer(
+          enable: true,
+          silenceOutput: true,
+        );
+        enabledHere = info.serverWebSocketUri != null;
+      }
+      try {
+        final wsUri = info.serverWebSocketUri!;
+        final remoteSampler = await VmServiceMemorySampler.connect(
+          serviceWebSocketUri: wsUri,
+          collectClassAllocations: false,
+        );
+        try {
+          expect(remoteSampler.isolateId, isNotEmpty);
+          final snap = await remoteSampler.captureAfter();
+          expect(snap.heapUsageBytes, greaterThan(0));
+        } finally {
+          await remoteSampler.close();
+        }
+      } finally {
+        if (enabledHere) {
+          await developer.Service.controlWebServer(
+            enable: false,
+            silenceOutput: true,
+          );
+        }
+      }
+    });
+  });
+
+  group('CompositeMemorySampler & metricBudgets', () {
+    test(
+      'CompositeMemorySampler merges snapshots, sums overlapping class maps, '
+      'and closes every child even on error',
+      () async {
+        final s1 = _FakeMemorySampler(
+          befores: const [MemorySnapshot(rssBytes: 1000, heapUsageBytes: 2000)],
+          afters: const [
+            MemorySnapshot(
+              rssBytes: 2000,
+              heapUsageBytes: 2500,
+              classAllocatedBytes: {'A': 100, 'B': 50},
+              classAllocatedInstances: {'A': 2, 'B': 1},
+            ),
+          ],
+        );
+        final s2 = _ThrowingCloseSampler();
+        final s3 = _FakeMemorySampler(
+          befores: const [MemorySnapshot(externalUsageBytes: 300)],
+          afters: const [
+            MemorySnapshot(
+              externalUsageBytes: 900,
+              allocatedBytes: 400,
+              allocatedInstances: 5,
+              classAllocatedBytes: {'A': 40, 'C': 260},
+              classAllocatedInstances: {'A': 1, 'C': 4},
+            ),
+          ],
+        );
+
+        final composite = CompositeMemorySampler([s1, s2, s3]);
+        expect(composite.name, 'fake_mem+throwing_close+fake_mem');
+        final before = await composite.captureBefore();
+        final after = await composite.captureAfter();
+        final sample = MemorySample.between(before, after);
+        expect(sample.rssDeltaBytes, 1000);
+        expect(sample.heapDeltaBytes, 500);
+        expect(sample.externalDeltaBytes, 600);
+        expect(sample.allocatedBytes, 400);
+        expect(sample.classAllocatedBytes, {'A': 140, 'B': 50, 'C': 260});
+        expect(sample.classAllocatedInstances, {'A': 3, 'B': 1, 'C': 4});
+
+        await expectLater(() => composite.close(), throwsStateError);
+        expect(s1.events, contains('close'));
+        expect(s3.events, contains('close'));
+        expect(s2.closed, isTrue);
+      },
+    );
+
+    test('BenchmarkCase metricBudgets enforces numeric upper bounds and fails '
+        'unmeasured metrics', () async {
+      const runner = BenchmarkRunner(
+        defaultSamples: 1,
+        defaultWarmupSamples: 0,
+      );
+      final report = await runner.runSuite('metric_budget_suite', [
+        BenchmarkCase.sync(
+          name: 'within_budget',
+          operations: 5,
+          body: () {},
+          metricBudgets: const {'retainedEntries': 2},
+          metrics: () => const {'retainedEntries': 2},
+        ),
+        BenchmarkCase.withInput<int>(
+          name: 'over_budget',
+          operations: 5,
+          input: Gen.constant(1),
+          body: (_) {},
+          metricBudgets: const {'retainedEntries': 1},
+          metrics: (_) => const {'retainedEntries': 4},
+        ),
+        BenchmarkCase.custom(
+          name: 'missing_metric',
+          operations: 5,
+          metricBudgets: const {'retainedEntries': 0},
+          run: () => BenchmarkCaseResult.fromElapsedMs(
+            name: 'missing_metric',
+            operations: 5,
+            sampleElapsedMs: const [1.0],
+          ),
+        ),
+      ]);
+
+      expect(report.caseByName('within_budget').passed, isTrue);
+      expect(report.caseByName('over_budget').passed, isFalse);
+      expect(report.caseByName('missing_metric').passed, isFalse);
+      expect(
+        () => report.assertAllPassed(),
+        throwsA(
+          isA<BenchmarkSuiteFailure>().having(
+            (e) => e.message.toString(),
+            'message',
+            allOf(
+              contains('metric retainedEntries=4.0, budget=1.0'),
+              contains('metric retainedEntries=unmeasured, budget=0.0'),
+            ),
+          ),
+        ),
+      );
+    });
   });
 
   group('memoryRetentionPropertyTest & runMemoryRetentionCheck', () {
@@ -641,6 +818,86 @@ void main() {
         }
       },
     );
+
+    test('emits onTrialComplete/onShrinkStep hooks, round-trips counterexample '
+        'JSON, and replays fixed vs reproducing VMs', () async {
+      final trials = <MemoryRetentionTrialEvent>[];
+      final shrinks = <({int attempt, int stepCount, bool accepted})>[];
+
+      final leakyGen = TemporalGenerator<_StatefulCacheVm>(
+        name: 'ReplayableLeak',
+        create: (_, _) => _StatefulCacheVm(),
+        actions: [
+          PbtAction.sync('open', (vm) => vm.open()),
+          PbtAction.sync('closeClean', (vm) => vm.closeClean()),
+          PbtAction.sync('abortWithLeak', (vm) => vm.abortWithLeak()),
+        ],
+      );
+
+      final report = await runMemoryRetentionCheck<_StatefulCacheVm>(
+        generator: leakyGen,
+        measure: (vm) => vm.retainedEntries,
+        metricName: 'retainedEntries',
+        unit: 'entries',
+        runs: 25,
+        maxSteps: 10,
+        warmupCycles: 1,
+        measureCycles: 3,
+        onCycleEnd: (vm) => vm.clearActive(),
+        maxGrowth: 0,
+        seed: 2026,
+        onTrialComplete: trials.add,
+        onShrinkStep: (attempt, stepCount, accepted) => shrinks.add((
+          attempt: attempt,
+          stepCount: stepCount,
+          accepted: accepted,
+        )),
+      );
+      expect(report.passed, isFalse);
+      expect(trials, isNotEmpty);
+      expect(trials.last.violated, isTrue);
+      expect(shrinks, isNotEmpty);
+      expect(shrinks.any((s) => s.accepted), isTrue);
+
+      final restored = MemoryRetentionCounterexample.fromJsonString(
+        report.counterexample!.toJsonString(),
+      );
+      expect(
+        restored.minimalSteps.length,
+        report.counterexample!.shrunkStepCount,
+      );
+
+      final reproduced =
+          await replayMemoryRetentionCounterexample<_StatefulCacheVm>(
+            counterexample: restored,
+            generator: leakyGen,
+            measure: (vm) => vm.retainedEntries,
+            onCycleEnd: (vm) => vm.clearActive(),
+            maxGrowth: 0,
+          );
+      expect(reproduced.reproduced, isTrue);
+      expect(reproduced.totalGrowth, greaterThan(0));
+
+      final fixedGen = TemporalGenerator<_StatefulCacheVm>(
+        name: 'FixedReplay',
+        create: (_, _) => _StatefulCacheVm(),
+        actions: [
+          PbtAction.sync('open', (vm) => vm.open()),
+          PbtAction.sync('closeClean', (vm) => vm.closeClean()),
+          // Bug fixed: abort now delegates cleanly to closeClean().
+          PbtAction.sync('abortWithLeak', (vm) => vm.closeClean()),
+        ],
+      );
+      final fixed = await replayMemoryRetentionCounterexample<_StatefulCacheVm>(
+        counterexample: restored,
+        generator: fixedGen,
+        measure: (vm) => vm.retainedEntries,
+        onCycleEnd: (vm) => vm.clearActive(),
+        maxGrowth: 0,
+      );
+      expect(fixed.reproduced, isFalse);
+      expect(fixed.totalGrowth, 0);
+    });
 
     test('validates arguments cleanly', () async {
       final gen = TemporalGenerator<_StatefulCacheVm>(

@@ -63,6 +63,38 @@ final class MemorySnapshot {
       classAllocatedBytes.isEmpty &&
       classAllocatedInstances.isEmpty;
 
+  /// Merges this snapshot with [other], with later non-null readings taking
+  /// precedence and per-class allocation maps summing overlapping entries.
+  MemorySnapshot merge(MemorySnapshot other) {
+    Map<String, int> mergeMap(Map<String, int> a, Map<String, int> b) {
+      if (a.isEmpty) return b;
+      if (b.isEmpty) return a;
+      final out = <String, int>{...a};
+      for (final entry in b.entries) {
+        out[entry.key] = (out[entry.key] ?? 0) + entry.value;
+      }
+      return Map<String, int>.unmodifiable(out);
+    }
+
+    return MemorySnapshot(
+      rssBytes: other.rssBytes ?? rssBytes,
+      maxRssBytes: other.maxRssBytes ?? maxRssBytes,
+      heapUsageBytes: other.heapUsageBytes ?? heapUsageBytes,
+      heapCapacityBytes: other.heapCapacityBytes ?? heapCapacityBytes,
+      externalUsageBytes: other.externalUsageBytes ?? externalUsageBytes,
+      allocatedBytes: other.allocatedBytes ?? allocatedBytes,
+      allocatedInstances: other.allocatedInstances ?? allocatedInstances,
+      classAllocatedBytes: mergeMap(
+        classAllocatedBytes,
+        other.classAllocatedBytes,
+      ),
+      classAllocatedInstances: mergeMap(
+        classAllocatedInstances,
+        other.classAllocatedInstances,
+      ),
+    );
+  }
+
   /// Serializes populated readings to a JSON-compatible map.
   Map<String, Object?> toJson() => <String, Object?>{
     if (rssBytes != null) 'rssBytes': rssBytes,
@@ -190,4 +222,113 @@ abstract interface class MemorySampler {
 
   /// Releases any transport or observer resources owned by this sampler.
   FutureOr<void> close();
+}
+
+/// Composes multiple [MemorySampler] probes sequentially and merges their
+/// [MemorySnapshot] readings into one unified sample.
+final class CompositeMemorySampler implements MemorySampler {
+  /// Ordered child samplers queried on every capture.
+  final List<MemorySampler> samplers;
+
+  @override
+  final String name;
+
+  /// Creates a [CompositeMemorySampler] over non-empty [samplers].
+  CompositeMemorySampler(List<MemorySampler> samplers, {String? name})
+    : samplers = List<MemorySampler>.unmodifiable(samplers),
+      name = name ?? samplers.map((s) => s.name).join('+') {
+    if (this.samplers.isEmpty) {
+      throw ArgumentError.value(samplers, 'samplers', 'Must not be empty');
+    }
+  }
+
+  FutureOr<MemorySnapshot> _captureAll(
+    FutureOr<MemorySnapshot> Function(MemorySampler sampler) read,
+  ) {
+    MemorySnapshot? acc;
+    for (var i = 0; i < samplers.length; i++) {
+      final res = read(samplers[i]);
+      if (res is Future<MemorySnapshot>) {
+        return _finishCaptureAsync(acc, i, res, read);
+      }
+      acc = acc == null ? res : acc.merge(res);
+    }
+    return acc ?? const MemorySnapshot();
+  }
+
+  Future<MemorySnapshot> _finishCaptureAsync(
+    MemorySnapshot? initialAcc,
+    int startIndex,
+    Future<MemorySnapshot> currentFuture,
+    FutureOr<MemorySnapshot> Function(MemorySampler sampler) read,
+  ) async {
+    final first = await currentFuture;
+    var acc = initialAcc == null ? first : initialAcc.merge(first);
+    for (var i = startIndex + 1; i < samplers.length; i++) {
+      final next = await read(samplers[i]);
+      acc = acc.merge(next);
+    }
+    return acc;
+  }
+
+  @override
+  FutureOr<MemorySnapshot> captureBefore() =>
+      _captureAll((s) => s.captureBefore());
+
+  @override
+  FutureOr<MemorySnapshot> captureAfter() =>
+      _captureAll((s) => s.captureAfter());
+
+  @override
+  FutureOr<void> close() {
+    Object? firstError;
+    StackTrace? firstStack;
+    for (var i = 0; i < samplers.length; i++) {
+      try {
+        final res = samplers[i].close();
+        if (res is Future<void>) {
+          return _finishCloseAsync(i, res, firstError, firstStack);
+        }
+      } on Object catch (err, st) {
+        if (firstError == null) {
+          firstError = err;
+          firstStack = st;
+        }
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
+  }
+
+  Future<void> _finishCloseAsync(
+    int startIndex,
+    Future<void> currentFuture,
+    Object? errSoFar,
+    StackTrace? stackSoFar,
+  ) async {
+    var firstError = errSoFar;
+    var firstStack = stackSoFar;
+    try {
+      await currentFuture;
+    } on Object catch (err, st) {
+      if (firstError == null) {
+        firstError = err;
+        firstStack = st;
+      }
+    }
+    for (var i = startIndex + 1; i < samplers.length; i++) {
+      try {
+        await samplers[i].close();
+      } on Object catch (err, st) {
+        if (firstError == null) {
+          firstError = err;
+          firstStack = st;
+        }
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
+  }
 }

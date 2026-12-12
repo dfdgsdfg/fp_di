@@ -42,6 +42,9 @@ final class BenchmarkCase {
   /// Optional median allocated bytes budget.
   final int? maxAllocatedBytes;
 
+  /// Optional upper-bound budgets applied to numeric entries in `metrics`.
+  final Map<String, double> metricBudgets;
+
   /// Optional per-case memory sampler overriding
   /// [BenchmarkRunner.memorySampler].
   final MemorySampler? memorySampler;
@@ -57,6 +60,7 @@ final class BenchmarkCase {
     this.maxRssDeltaBytes,
     this.maxHeapDeltaBytes,
     this.maxAllocatedBytes,
+    this.metricBudgets = const <String, double>{},
     this.memorySampler,
     required _CaseRunner run,
   }) : _run = run;
@@ -118,6 +122,7 @@ final class BenchmarkCase {
     required int? maxRssDeltaBytes,
     required int? maxHeapDeltaBytes,
     required int? maxAllocatedBytes,
+    required Map<String, double> metricBudgets,
     required MemorySampler? sampler,
     required FutureOr<S> Function() prepare,
     required FutureOr<void> Function(S state) body,
@@ -176,6 +181,7 @@ final class BenchmarkCase {
         maxRssDeltaBytes: maxRssDeltaBytes,
         maxHeapDeltaBytes: maxHeapDeltaBytes,
         maxAllocatedBytes: maxAllocatedBytes,
+        metricBudgets: metricBudgets,
         memory: memoryStats,
         metrics: metrics?.call(state) ?? const <String, Object?>{},
       );
@@ -197,6 +203,7 @@ final class BenchmarkCase {
     int? maxRssDeltaBytes,
     int? maxHeapDeltaBytes,
     int? maxAllocatedBytes,
+    Map<String, num> metricBudgets = const <String, num>{},
     MemorySampler? memorySampler,
     Map<String, Object?> Function()? metrics,
   }) {
@@ -209,6 +216,9 @@ final class BenchmarkCase {
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
     );
+    final frozenMetricBudgets = BenchmarkCaseResult.freezeMetricBudgets(
+      metricBudgets,
+    );
     return BenchmarkCase._(
       name: name,
       operations: operations,
@@ -218,6 +228,7 @@ final class BenchmarkCase {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: frozenMetricBudgets,
       memorySampler: memorySampler,
       run:
           ({
@@ -240,6 +251,7 @@ final class BenchmarkCase {
                 maxRssDeltaBytes: maxRssDeltaBytes,
                 maxHeapDeltaBytes: maxHeapDeltaBytes,
                 maxAllocatedBytes: maxAllocatedBytes,
+                metricBudgets: frozenMetricBudgets,
                 sampler: sampler,
                 prepare: () => null,
                 warmup: warmup == null ? null : (_) => warmup(),
@@ -266,6 +278,7 @@ final class BenchmarkCase {
               maxRssDeltaBytes: maxRssDeltaBytes,
               maxHeapDeltaBytes: maxHeapDeltaBytes,
               maxAllocatedBytes: maxAllocatedBytes,
+              metricBudgets: frozenMetricBudgets,
               metrics: metrics?.call() ?? const <String, Object?>{},
             );
           },
@@ -285,6 +298,7 @@ final class BenchmarkCase {
     int? maxRssDeltaBytes,
     int? maxHeapDeltaBytes,
     int? maxAllocatedBytes,
+    Map<String, num> metricBudgets = const <String, num>{},
     MemorySampler? memorySampler,
     Map<String, Object?> Function()? metrics,
   }) {
@@ -297,6 +311,9 @@ final class BenchmarkCase {
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
     );
+    final frozenMetricBudgets = BenchmarkCaseResult.freezeMetricBudgets(
+      metricBudgets,
+    );
     return BenchmarkCase._(
       name: name,
       operations: operations,
@@ -306,6 +323,7 @@ final class BenchmarkCase {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: frozenMetricBudgets,
       memorySampler: memorySampler,
       run:
           ({
@@ -354,6 +372,7 @@ final class BenchmarkCase {
               maxRssDeltaBytes: maxRssDeltaBytes,
               maxHeapDeltaBytes: maxHeapDeltaBytes,
               maxAllocatedBytes: maxAllocatedBytes,
+              metricBudgets: frozenMetricBudgets,
               memory: memoryStats,
               metrics: metrics?.call() ?? const <String, Object?>{},
             );
@@ -379,6 +398,7 @@ final class BenchmarkCase {
     int? maxRssDeltaBytes,
     int? maxHeapDeltaBytes,
     int? maxAllocatedBytes,
+    Map<String, num> metricBudgets = const <String, num>{},
     MemorySampler? memorySampler,
     Map<String, Object?> Function(S state)? metrics,
   }) {
@@ -391,6 +411,9 @@ final class BenchmarkCase {
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
     );
+    final frozenMetricBudgets = BenchmarkCaseResult.freezeMetricBudgets(
+      metricBudgets,
+    );
     return BenchmarkCase._(
       name: name,
       operations: operations,
@@ -400,6 +423,7 @@ final class BenchmarkCase {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: frozenMetricBudgets,
       memorySampler: memorySampler,
       run:
           ({
@@ -420,6 +444,7 @@ final class BenchmarkCase {
               maxRssDeltaBytes: maxRssDeltaBytes,
               maxHeapDeltaBytes: maxHeapDeltaBytes,
               maxAllocatedBytes: maxAllocatedBytes,
+              metricBudgets: frozenMetricBudgets,
               sampler: memorySampler ?? suiteMemorySampler,
               prepare: setup,
               warmup: warmup,
@@ -452,6 +477,7 @@ final class BenchmarkCase {
     int? maxRssDeltaBytes,
     int? maxHeapDeltaBytes,
     int? maxAllocatedBytes,
+    Map<String, num> metricBudgets = const <String, num>{},
     MemorySampler? memorySampler,
     Map<String, Object?> Function(I value)? metrics,
   }) {
@@ -467,6 +493,9 @@ final class BenchmarkCase {
     if (inputSize < 0) {
       throw ArgumentError.value(inputSize, 'inputSize', 'Must be >= 0');
     }
+    final frozenMetricBudgets = BenchmarkCaseResult.freezeMetricBudgets(
+      metricBudgets,
+    );
     return BenchmarkCase._(
       name: name,
       operations: operations,
@@ -476,6 +505,7 @@ final class BenchmarkCase {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: frozenMetricBudgets,
       memorySampler: memorySampler,
       run:
           ({
@@ -497,6 +527,7 @@ final class BenchmarkCase {
               maxRssDeltaBytes: maxRssDeltaBytes,
               maxHeapDeltaBytes: maxHeapDeltaBytes,
               maxAllocatedBytes: maxAllocatedBytes,
+              metricBudgets: frozenMetricBudgets,
               sampler: memorySampler ?? suiteMemorySampler,
               prepare: () =>
                   input.generate(Random(effectiveSeed), size: inputSize).value,
@@ -510,7 +541,8 @@ final class BenchmarkCase {
   }
 
   /// Wraps a custom measurement routine returning a [BenchmarkCaseResult],
-  /// applying configured latency and memory budgets when supplied.
+  /// applying configured latency, memory, and custom metric budgets when
+  /// supplied.
   factory BenchmarkCase.custom({
     required String name,
     int operations = 1,
@@ -518,6 +550,7 @@ final class BenchmarkCase {
     int? maxRssDeltaBytes,
     int? maxHeapDeltaBytes,
     int? maxAllocatedBytes,
+    Map<String, num> metricBudgets = const <String, num>{},
     required FutureOr<BenchmarkCaseResult> Function() run,
   }) {
     _validateCaseConfig(
@@ -526,6 +559,9 @@ final class BenchmarkCase {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+    );
+    final frozenMetricBudgets = BenchmarkCaseResult.freezeMetricBudgets(
+      metricBudgets,
     );
     int? stricterInt(int? a, int? b) {
       if (a == null) return b;
@@ -540,6 +576,7 @@ final class BenchmarkCase {
       maxRssDeltaBytes: maxRssDeltaBytes,
       maxHeapDeltaBytes: maxHeapDeltaBytes,
       maxAllocatedBytes: maxAllocatedBytes,
+      metricBudgets: frozenMetricBudgets,
       run:
           ({
             required defaultWarmupSamples,
@@ -567,10 +604,20 @@ final class BenchmarkCase {
               maxAllocatedBytes,
               result.maxAllocatedBytes,
             );
+            final mergedMetricBudgets = <String, double>{
+              ...result.metricBudgets,
+            };
+            for (final entry in frozenMetricBudgets.entries) {
+              final existing = mergedMetricBudgets[entry.key];
+              mergedMetricBudgets[entry.key] = existing == null
+                  ? entry.value
+                  : (existing < entry.value ? existing : entry.value);
+            }
             if (effectiveMs == result.maxMedianMs &&
                 effectiveRss == result.maxRssDeltaBytes &&
                 effectiveHeap == result.maxHeapDeltaBytes &&
-                effectiveAlloc == result.maxAllocatedBytes) {
+                effectiveAlloc == result.maxAllocatedBytes &&
+                frozenMetricBudgets.isEmpty) {
               return result;
             }
             return result.withBudgets(
@@ -578,6 +625,7 @@ final class BenchmarkCase {
               maxRssDeltaBytes: effectiveRss,
               maxHeapDeltaBytes: effectiveHeap,
               maxAllocatedBytes: effectiveAlloc,
+              metricBudgets: mergedMetricBudgets,
             );
           },
     );

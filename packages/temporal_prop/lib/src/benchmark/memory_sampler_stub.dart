@@ -36,6 +36,9 @@ final class VmServiceMemorySampler implements MemorySampler {
   @override
   String get name => 'vm_service';
 
+  /// Target VM Service isolate ID (`''` on non-`dart:io` runtimes).
+  String get isolateId => '';
+
   /// Always throws [UnsupportedError] on runtimes without `dart:io`.
   static Future<VmServiceMemorySampler> connect({
     bool gcBeforeCapture = true,
@@ -45,6 +48,7 @@ final class VmServiceMemorySampler implements MemorySampler {
     bool Function(String className, String? libraryUri)? classFilter,
     bool autoEnableVmService = true,
     Uri? serviceWebSocketUri,
+    String? isolateId,
     Duration rpcTimeout = const Duration(seconds: 10),
   }) => Future<VmServiceMemorySampler>.error(
     UnsupportedError('VmServiceMemorySampler requires the Dart VM (dart:io).'),
@@ -59,6 +63,7 @@ final class VmServiceMemorySampler implements MemorySampler {
     bool Function(String className, String? libraryUri)? classFilter,
     bool autoEnableVmService = true,
     Uri? serviceWebSocketUri,
+    String? isolateId,
     Duration rpcTimeout = const Duration(seconds: 10),
   }) async => null;
 

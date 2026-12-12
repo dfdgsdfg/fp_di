@@ -115,6 +115,46 @@ final class MemoryRetentionCounterexample {
     'minimalSteps': [for (final step in minimalSteps) step.toJson()],
   };
 
+  /// Deserializes a [MemoryRetentionCounterexample] from JSON produced by
+  /// [toJson].
+  factory MemoryRetentionCounterexample.fromJson(Map<String, Object?> json) {
+    final rawReadings = json['cycleReadings'] as List<dynamic>? ?? const [];
+    final rawSteps = json['minimalSteps'] as List<dynamic>? ?? const [];
+    final steps = <RecordedPbtStep>[
+      for (final raw in rawSteps)
+        RecordedPbtStep.fromJson((raw as Map).cast<String, Object?>()),
+    ];
+    return MemoryRetentionCounterexample(
+      seed: (json['seed'] as num).toInt(),
+      runIndex: (json['runIndex'] as num).toInt(),
+      createSeed: (json['createSeed'] as num).toInt(),
+      metricName: json['metricName'] as String,
+      unit: json['unit'] as String,
+      baseline: (json['baseline'] as num).toInt(),
+      cycleReadings: [for (final v in rawReadings) (v as num).toInt()],
+      totalGrowth: (json['totalGrowth'] as num).toInt(),
+      growthPerCycle: (json['growthPerCycle'] as num).toDouble(),
+      originalStepCount:
+          (json['originalStepCount'] as num?)?.toInt() ?? steps.length,
+      shrinkAttempts: (json['shrinkAttempts'] as num?)?.toInt() ?? 0,
+      minimalSteps: steps,
+      reason: json['reason'] as String,
+    );
+  }
+
+  /// Parses a JSON-encoded [MemoryRetentionCounterexample].
+  factory MemoryRetentionCounterexample.fromJsonString(String source) {
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException(
+        'Expected JSON object for MemoryRetentionCounterexample',
+      );
+    }
+    return MemoryRetentionCounterexample.fromJson(
+      decoded.cast<String, Object?>(),
+    );
+  }
+
   /// Returns formatted indented JSON for this counterexample.
   String toJsonString() => const JsonEncoder.withIndent('  ').convert(toJson());
 
@@ -245,6 +285,100 @@ final class MemoryRetentionReport {
   );
 }
 
+/// Per-trial summary event emitted via `onTrialComplete`.
+final class MemoryRetentionTrialEvent {
+  /// Zero-based trial index.
+  final int runIndex;
+
+  /// Number of generated candidate steps executed per cycle in this trial.
+  final int stepCount;
+
+  /// Baseline reading captured immediately after warmup cycles.
+  final int baseline;
+
+  /// Ordered readings captured after each measured cycle.
+  final List<int> cycleReadings;
+
+  /// Signed growth (`cycleReadings.last - baseline`).
+  final int totalGrowth;
+
+  /// Average growth per measured cycle.
+  final double growthPerCycle;
+
+  /// Whether this trial exceeded a configured retention bound.
+  final bool violated;
+
+  /// Creates a [MemoryRetentionTrialEvent].
+  MemoryRetentionTrialEvent({
+    required this.runIndex,
+    required this.stepCount,
+    required this.baseline,
+    required List<int> cycleReadings,
+    required this.totalGrowth,
+    required this.growthPerCycle,
+    required this.violated,
+  }) : cycleReadings = List<int>.unmodifiable(cycleReadings);
+}
+
+/// Outcome returned by [replayMemoryRetentionCounterexample].
+final class MemoryRetentionReplayResult {
+  /// Measured metric name.
+  final String metricName;
+
+  /// Measurement unit.
+  final String unit;
+
+  /// Baseline reading captured immediately after warmup cycles.
+  final int baseline;
+
+  /// Ordered readings captured after each replayed cycle.
+  final List<int> cycleReadings;
+
+  /// Signed growth (`cycleReadings.last - baseline`).
+  final int totalGrowth;
+
+  /// Average growth per measured cycle.
+  final double growthPerCycle;
+
+  /// Whether the configured retention violation reproduced on replay.
+  final bool reproduced;
+
+  /// Reproduced failure reason, or `null` when [reproduced] is `false`.
+  final String? reason;
+
+  /// Creates a [MemoryRetentionReplayResult].
+  MemoryRetentionReplayResult({
+    required this.metricName,
+    required this.unit,
+    required this.baseline,
+    required List<int> cycleReadings,
+    required this.totalGrowth,
+    required this.growthPerCycle,
+    required this.reproduced,
+    this.reason,
+  }) : cycleReadings = List<int>.unmodifiable(cycleReadings);
+
+  /// Serializes this replay outcome to a JSON-compatible map.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'metricName': metricName,
+    'unit': unit,
+    'baseline': baseline,
+    'cycleReadings': cycleReadings,
+    'totalGrowth': totalGrowth,
+    'growthPerCycle': growthPerCycle,
+    'reproduced': reproduced,
+    if (reason != null) 'reason': reason,
+  };
+
+  /// Formats a human-readable summary of this replay result.
+  String formatSummary() =>
+      '[MemoryRetentionReplay ${reproduced ? 'REPRODUCED' : 'FIXED'}] '
+      '$metricName ($unit): baseline=$baseline$unit '
+      'readings=$cycleReadings$unit '
+      'growth=$totalGrowth$unit (${growthPerCycle.toStringAsFixed(2)}/cycle)'
+      '${reason == null ? '' : ' — $reason'}';
+}
+
 /// Assertion error thrown by [memoryRetentionPropertyTest] when a retention
 /// bound fails.
 final class MemoryRetentionFailure extends AssertionError {
@@ -262,54 +396,22 @@ final class MemoryRetentionFailure extends AssertionError {
   String toString() => message?.toString() ?? counterexample.formatSummary();
 }
 
-/// Runs a shrinkable property-based memory retention check over [generator].
-///
-/// Provide either [measure] (deterministic custom counter such as live map
-/// entries or open subscriptions) or [memorySampler] (`RssMemorySampler` or
-/// `VmServiceMemorySampler`), along with at least one threshold (`maxGrowth`,
-/// `maxGrowthPerCycle`, or `maxRetained`).
-Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
+void _validateRetentionSetup<VM>({
   required TemporalGenerator<VM> generator,
-  FutureOr<int> Function(VM vm)? measure,
-  MemorySampler? memorySampler,
-  RetentionMetricKind? samplerMetric,
-  String? metricName,
-  String? unit,
-  int runs = 30,
-  int maxSteps = 20,
-  int warmupCycles = 1,
-  int measureCycles = 3,
-  bool freshVmPerCycle = false,
-  FutureOr<void> Function(VM vm)? onCycleEnd,
-  int? maxGrowth,
-  double? maxGrowthPerCycle,
-  int? maxRetained,
-  bool requireMonotonicGrowth = false,
-  int? seed,
-  bool shrink = true,
-  int maxShrinkAttempts = 120,
-  String? artifactDir,
-  Map<String, Object?>? provenance,
-  Map<String, String> sourceHashes = const <String, String>{},
-}) async {
-  if (runs < 1) {
-    throw ArgumentError.value(runs, 'runs', 'Must be >= 1');
-  }
-  if (maxSteps < 1) {
-    throw ArgumentError.value(maxSteps, 'maxSteps', 'Must be >= 1');
-  }
+  required FutureOr<int> Function(VM vm)? measure,
+  required MemorySampler? memorySampler,
+  required RetentionMetricKind? samplerMetric,
+  required int warmupCycles,
+  required int measureCycles,
+  required int? maxGrowth,
+  required double? maxGrowthPerCycle,
+  required int? maxRetained,
+}) {
   if (warmupCycles < 0) {
     throw ArgumentError.value(warmupCycles, 'warmupCycles', 'Must be >= 0');
   }
   if (measureCycles < 1) {
     throw ArgumentError.value(measureCycles, 'measureCycles', 'Must be >= 1');
-  }
-  if (maxShrinkAttempts < 0) {
-    throw ArgumentError.value(
-      maxShrinkAttempts,
-      'maxShrinkAttempts',
-      'Must be >= 0',
-    );
   }
   if ((measure == null) == (memorySampler == null)) {
     throw ArgumentError('Specify exactly one of measure or memorySampler.');
@@ -346,6 +448,64 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
     throw StateError('PBT action names must be unique');
   }
   validateTemporalPrefixes(generator.initialPrefixes, generator.actions.length);
+}
+
+/// Runs a shrinkable property-based memory retention check over [generator].
+///
+/// Provide either [measure] (deterministic custom counter such as live map
+/// entries or open subscriptions) or [memorySampler] (`RssMemorySampler` or
+/// `VmServiceMemorySampler`), along with at least one threshold (`maxGrowth`,
+/// `maxGrowthPerCycle`, or `maxRetained`).
+Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
+  required TemporalGenerator<VM> generator,
+  FutureOr<int> Function(VM vm)? measure,
+  MemorySampler? memorySampler,
+  RetentionMetricKind? samplerMetric,
+  String? metricName,
+  String? unit,
+  int runs = 30,
+  int maxSteps = 20,
+  int warmupCycles = 1,
+  int measureCycles = 3,
+  bool freshVmPerCycle = false,
+  FutureOr<void> Function(VM vm)? onCycleEnd,
+  int? maxGrowth,
+  double? maxGrowthPerCycle,
+  int? maxRetained,
+  bool requireMonotonicGrowth = false,
+  int? seed,
+  bool shrink = true,
+  int maxShrinkAttempts = 120,
+  void Function(MemoryRetentionTrialEvent event)? onTrialComplete,
+  void Function(int attempt, int stepCount, bool accepted)? onShrinkStep,
+  String? artifactDir,
+  Map<String, Object?>? provenance,
+  Map<String, String> sourceHashes = const <String, String>{},
+}) async {
+  if (runs < 1) {
+    throw ArgumentError.value(runs, 'runs', 'Must be >= 1');
+  }
+  if (maxSteps < 1) {
+    throw ArgumentError.value(maxSteps, 'maxSteps', 'Must be >= 1');
+  }
+  if (maxShrinkAttempts < 0) {
+    throw ArgumentError.value(
+      maxShrinkAttempts,
+      'maxShrinkAttempts',
+      'Must be >= 0',
+    );
+  }
+  _validateRetentionSetup<VM>(
+    generator: generator,
+    measure: measure,
+    memorySampler: memorySampler,
+    samplerMetric: samplerMetric,
+    warmupCycles: warmupCycles,
+    measureCycles: measureCycles,
+    maxGrowth: maxGrowth,
+    maxGrowthPerCycle: maxGrowthPerCycle,
+    maxRetained: maxRetained,
+  );
 
   final effectiveKind = measure != null
       ? RetentionMetricKind.custom
@@ -426,6 +586,17 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
       if (initialEval.growthPerCycle > maxObservedGrowthPerCycle) {
         maxObservedGrowthPerCycle = initialEval.growthPerCycle;
       }
+      onTrialComplete?.call(
+        MemoryRetentionTrialEvent(
+          runIndex: runIndex,
+          stepCount: candidateSteps.length,
+          baseline: initialEval.baseline,
+          cycleReadings: initialEval.cycleReadings,
+          totalGrowth: initialEval.totalGrowth,
+          growthPerCycle: initialEval.growthPerCycle,
+          violated: initialEval.violationReason != null,
+        ),
+      );
 
       if (initialEval.violationReason != null) {
         var bestSteps = candidateSteps;
@@ -437,7 +608,7 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
             if (candidate.isEmpty || shrinkAttempts >= maxShrinkAttempts) {
               return false;
             }
-            shrinkAttempts++;
+            final attempt = ++shrinkAttempts;
             final res = await _evaluateSequence<VM>(
               steps: candidate,
               generator: generator,
@@ -457,11 +628,12 @@ Future<MemoryRetentionReport> runMemoryRetentionCheck<VM>({
               maxRetained: maxRetained,
               requireMonotonicGrowth: requireMonotonicGrowth,
             );
-            if (res.violationReason != null) {
+            final accepted = res.violationReason != null;
+            onShrinkStep?.call(attempt, candidate.length, accepted);
+            if (accepted) {
               bestEval = res;
-              return true;
             }
-            return false;
+            return accepted;
           }
 
           // DDMin chunk removal while keeping non-empty sequences.
@@ -623,6 +795,8 @@ Future<MemoryRetentionReport> memoryRetentionPropertyTest<VM>({
   int? seed,
   bool shrink = true,
   int maxShrinkAttempts = 120,
+  void Function(MemoryRetentionTrialEvent event)? onTrialComplete,
+  void Function(int attempt, int stepCount, bool accepted)? onShrinkStep,
   String? artifactDir,
   Map<String, Object?>? provenance,
   Map<String, String> sourceHashes = const <String, String>{},
@@ -647,6 +821,8 @@ Future<MemoryRetentionReport> memoryRetentionPropertyTest<VM>({
     seed: seed,
     shrink: shrink,
     maxShrinkAttempts: maxShrinkAttempts,
+    onTrialComplete: onTrialComplete,
+    onShrinkStep: onShrinkStep,
     artifactDir: artifactDir,
     provenance: provenance,
     sourceHashes: sourceHashes,
@@ -658,6 +834,80 @@ Future<MemoryRetentionReport> memoryRetentionPropertyTest<VM>({
     );
   }
   return report;
+}
+
+/// Replays a previously captured [counterexample] against [generator] to verify
+/// whether the retention violation still reproduces or has been fixed.
+Future<MemoryRetentionReplayResult> replayMemoryRetentionCounterexample<VM>({
+  required MemoryRetentionCounterexample counterexample,
+  required TemporalGenerator<VM> generator,
+  FutureOr<int> Function(VM vm)? measure,
+  MemorySampler? memorySampler,
+  RetentionMetricKind? samplerMetric,
+  int warmupCycles = 1,
+  int? measureCycles,
+  bool freshVmPerCycle = false,
+  FutureOr<void> Function(VM vm)? onCycleEnd,
+  int? maxGrowth,
+  double? maxGrowthPerCycle,
+  int? maxRetained,
+  bool requireMonotonicGrowth = false,
+}) async {
+  final effectiveCycles =
+      measureCycles ??
+      (counterexample.cycleReadings.isNotEmpty
+          ? counterexample.cycleReadings.length
+          : 3);
+  _validateRetentionSetup<VM>(
+    generator: generator,
+    measure: measure,
+    memorySampler: memorySampler,
+    samplerMetric: samplerMetric,
+    warmupCycles: warmupCycles,
+    measureCycles: effectiveCycles,
+    maxGrowth: maxGrowth,
+    maxGrowthPerCycle: maxGrowthPerCycle,
+    maxRetained: maxRetained,
+  );
+  final effectiveKind = measure != null
+      ? RetentionMetricKind.custom
+      : await _resolveSamplerMetricKind(memorySampler!, samplerMetric);
+  final resolvedMetricName = counterexample.metricName.isNotEmpty
+      ? counterexample.metricName
+      : _defaultMetricName(effectiveKind);
+  final resolvedUnit = counterexample.unit.isNotEmpty
+      ? counterexample.unit
+      : _defaultUnit(effectiveKind);
+
+  final res = await _evaluateSequence<VM>(
+    steps: counterexample.minimalSteps,
+    generator: generator,
+    initialStateSpec: initialStateSpecOf(generator),
+    createSeed: counterexample.createSeed,
+    warmupCycles: warmupCycles,
+    measureCycles: effectiveCycles,
+    freshVmPerCycle: freshVmPerCycle,
+    onCycleEnd: onCycleEnd,
+    measure: measure,
+    memorySampler: memorySampler,
+    metricKind: effectiveKind,
+    metricName: resolvedMetricName,
+    unit: resolvedUnit,
+    maxGrowth: maxGrowth,
+    maxGrowthPerCycle: maxGrowthPerCycle,
+    maxRetained: maxRetained,
+    requireMonotonicGrowth: requireMonotonicGrowth,
+  );
+  return MemoryRetentionReplayResult(
+    metricName: resolvedMetricName,
+    unit: resolvedUnit,
+    baseline: res.baseline,
+    cycleReadings: res.cycleReadings,
+    totalGrowth: res.totalGrowth,
+    growthPerCycle: res.growthPerCycle,
+    reproduced: res.violationReason != null,
+    reason: res.violationReason,
+  );
 }
 
 Future<RetentionMetricKind> _resolveSamplerMetricKind(

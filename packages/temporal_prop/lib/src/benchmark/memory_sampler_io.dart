@@ -62,13 +62,16 @@ final class VmServiceMemorySampler implements MemorySampler {
   final Duration rpcTimeout;
 
   final WebSocket _socket;
-  final String _isolateId;
+  String _isolateId;
   final bool _enabledWebServer;
   final Map<String, Completer<Map<String, Object?>>> _pending =
       <String, Completer<Map<String, Object?>>>{};
   late final StreamSubscription<Object?> _subscription;
   var _nextRpcId = 1;
   var _closed = false;
+
+  /// Target VM Service isolate ID profiled by this sampler.
+  String get isolateId => _isolateId;
 
   VmServiceMemorySampler._({
     required WebSocket socket,
@@ -94,8 +97,12 @@ final class VmServiceMemorySampler implements MemorySampler {
   @override
   String get name => 'vm_service';
 
-  /// Connects to the active isolate's Dart VM Service WebSocket, throwing
+  /// Connects to the target isolate's Dart VM Service WebSocket, throwing
   /// [StateError] when VM Service profiling cannot be initialized.
+  ///
+  /// When [isolateId] is provided, that isolate is profiled directly; otherwise
+  /// when [serviceWebSocketUri] is supplied without [isolateId], the first
+  /// active isolate returned by `getVM` is selected.
   static Future<VmServiceMemorySampler> connect({
     bool gcBeforeCapture = true,
     bool gcAfterCapture = true,
@@ -104,6 +111,7 @@ final class VmServiceMemorySampler implements MemorySampler {
     bool Function(String className, String? libraryUri)? classFilter,
     bool autoEnableVmService = true,
     Uri? serviceWebSocketUri,
+    String? isolateId,
     Duration rpcTimeout = const Duration(seconds: 10),
   }) async {
     if (topClasses < 0) {
@@ -112,12 +120,20 @@ final class VmServiceMemorySampler implements MemorySampler {
     if (rpcTimeout <= Duration.zero) {
       throw ArgumentError.value(rpcTimeout, 'rpcTimeout', 'Must be > 0');
     }
-
-    final isolateId = developer.Service.getIsolateId(Isolate.current);
-    if (isolateId == null) {
-      throw StateError(
-        'Cannot resolve current isolate ID from dart:developer Service.',
-      );
+    String? targetIsolateId;
+    if (isolateId != null) {
+      final trimmed = isolateId.trim();
+      if (trimmed.isEmpty) {
+        throw ArgumentError.value(isolateId, 'isolateId', 'Must be non-empty');
+      }
+      targetIsolateId = trimmed;
+    } else if (serviceWebSocketUri == null) {
+      targetIsolateId = developer.Service.getIsolateId(Isolate.current);
+      if (targetIsolateId == null) {
+        throw StateError(
+          'Cannot resolve current isolate ID from dart:developer Service.',
+        );
+      }
     }
 
     var wsUri = serviceWebSocketUri;
@@ -158,9 +174,9 @@ final class VmServiceMemorySampler implements MemorySampler {
       rethrow;
     }
 
-    return VmServiceMemorySampler._(
+    final sampler = VmServiceMemorySampler._(
       socket: socket,
-      isolateId: isolateId,
+      isolateId: targetIsolateId ?? '',
       enabledWebServer: enabledWebServer,
       gcBeforeCapture: gcBeforeCapture,
       gcAfterCapture: gcAfterCapture,
@@ -169,6 +185,31 @@ final class VmServiceMemorySampler implements MemorySampler {
       classFilter: classFilter,
       rpcTimeout: rpcTimeout,
     );
+
+    if (targetIsolateId == null) {
+      try {
+        final vm = await sampler._rpc('getVM', const <String, Object?>{});
+        final isolates = vm['isolates'];
+        String? firstId;
+        if (isolates is List) {
+          for (final entry in isolates) {
+            if (entry is Map && entry['id'] is String) {
+              firstId = entry['id'] as String;
+              break;
+            }
+          }
+        }
+        if (firstId == null || firstId.isEmpty) {
+          throw StateError('No active isolate found on remote VM Service.');
+        }
+        sampler._isolateId = firstId;
+      } on Object {
+        await sampler.close();
+        rethrow;
+      }
+    }
+
+    return sampler;
   }
 
   /// Best-effort variant of [connect] returning `null` if the VM Service is
@@ -181,6 +222,7 @@ final class VmServiceMemorySampler implements MemorySampler {
     bool Function(String className, String? libraryUri)? classFilter,
     bool autoEnableVmService = true,
     Uri? serviceWebSocketUri,
+    String? isolateId,
     Duration rpcTimeout = const Duration(seconds: 10),
   }) async {
     try {
@@ -192,6 +234,7 @@ final class VmServiceMemorySampler implements MemorySampler {
         classFilter: classFilter,
         autoEnableVmService: autoEnableVmService,
         serviceWebSocketUri: serviceWebSocketUri,
+        isolateId: isolateId,
         rpcTimeout: rpcTimeout,
       );
     } on Object {

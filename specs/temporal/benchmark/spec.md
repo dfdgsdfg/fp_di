@@ -74,8 +74,8 @@ flowchart LR
 
 | File | Public Types / Responsibilities |
 |---|---|
-| `packages/temporal_prop/lib/src/benchmark/memory_sampler.dart` | `MemorySnapshot`, `MemorySample` (`MemorySample.between`), `MemorySampler` (`captureBefore`, `captureAfter`, `close`), conditional export of `RssMemorySampler` and `VmServiceMemorySampler`. |
-| `packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart` | `RssMemorySampler` (`ProcessInfo.currentRss`/`maxRss`) and `VmServiceMemorySampler` (`connect`, `tryConnect`, `getAllocationProfile` JSON-RPC over `WebSocket`, `classFilter`, `topClasses`, `gcBeforeCapture`/`gcAfterCapture`). |
+| `packages/temporal_prop/lib/src/benchmark/memory_sampler.dart` | `MemorySnapshot` (`merge`), `MemorySample` (`MemorySample.between`), `MemorySampler` (`captureBefore`, `captureAfter`, `close`), `CompositeMemorySampler`, conditional export of `RssMemorySampler` and `VmServiceMemorySampler`. |
+| `packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart` | `RssMemorySampler` (`ProcessInfo.currentRss`/`maxRss`) and `VmServiceMemorySampler` (`connect`, `tryConnect`, `isolateId`, `getVM`/`getAllocationProfile` JSON-RPC over `WebSocket`, `classFilter`, `topClasses`, `gcBeforeCapture`/`gcAfterCapture`). |
 | `packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart` | Web-safe stubs (`isSupported == false`, `tryConnect` returns `null`, `connect` throws `UnsupportedError`). |
 
 - `VmServiceMemorySampler` guards `class['library']` checks (`lib is Map && lib['type'] == '@Library'`) because VM internal classes return a `@Instance` Null object for `library`.
@@ -84,18 +84,18 @@ flowchart LR
 ### 2. Benchmark Statistics, Diff, and Artifacts (`benchmark_report.dart`, `benchmark_runner.dart`, `benchmark_diff.dart`, `artifact_bundle.dart`)
 
 - `BenchmarkMemoryStats`: aggregates per-sample `rssDeltaBytes`, `heapDeltaBytes`, `externalDeltaBytes` (`allowNegative: true`), `peakRssBytes`, `liveHeapBytes`, `allocatedBytes`, `allocatedInstances` (`allowNegative: false`), and `topAllocatedClassesBytes`.
-- `BenchmarkCaseResult`: adds `memory`, `maxRssDeltaBytes`, `maxHeapDeltaBytes`, `maxAllocatedBytes`, and `withBudgets(...)`.
-- `BenchmarkRunner` & `BenchmarkCase`: accept optional `memorySampler` (case overrides runner) and memory budgets across `sync`, `async`, `withSetup`, `withInput`, and `custom`.
+- `BenchmarkCaseResult`: adds `memory`, `maxRssDeltaBytes`, `maxHeapDeltaBytes`, `maxAllocatedBytes`, `metricBudgets`, and `withBudgets(...)`.
+- `BenchmarkRunner` & `BenchmarkCase`: accept optional `memorySampler` (case overrides runner), memory budgets, and `metricBudgets` across `sync`, `async`, `withSetup`, `withInput`, and `custom`.
 - `BenchmarkDiff` & `BenchmarkCaseDiff`: compare `rssDeltaBytes`, `heapDeltaBytes`, and `allocatedBytes` medians using `memoryRegressionThreshold` (default `0.10`), `memoryImprovementThreshold` (default `0.10`), and `minMemoryBaselineBytes` (default `4096`), exposing `hasMemoryRegressions`, `memoryRegressions`, and `memoryImprovements`.
 - `TemporalArtifactBundle`: appends memory columns to `benchmarks.csv` and Markdown benchmark tables whenever any case includes `'memory'`.
 
 ### 3. Shrinkable Memory Retention PBT (`memory_retention.dart`)
 
 - `RetentionMetricKind`: `custom`, `liveHeapBytes`, `rssBytes`, `allocatedBytes`, `allocatedInstances`.
-- `runMemoryRetentionCheck<VM>` & `memoryRetentionPropertyTest<VM>`:
+- `runMemoryRetentionCheck<VM>`, `memoryRetentionPropertyTest<VM>`, & `replayMemoryRetentionCounterexample<VM>`:
   - Accept a `TemporalGenerator<VM>` and either `measure` or `memorySampler` (mutually exclusive; validated upfront).
-  - Support `warmupCycles`, `measureCycles`, `freshVmPerCycle`, `onCycleEnd`, `maxGrowth`, `maxGrowthPerCycle`, `maxRetained`, `requireMonotonicGrowth`, `shrink`, `maxShrinkAttempts`, and `artifactDir`.
-  - Reuse `TemporalGenerator` action execution semantics (including `PbtAction.withInput`, `TemporalGenerator.withInitialState`, and `AsyncFuzzController` pending drain) and emit `TemporalArtifactBundle` (`manifest.json`, `report.json`, `report.md`, `counterexample.json`).
+  - Support `warmupCycles`, `measureCycles`, `freshVmPerCycle`, `onCycleEnd`, `onTrialComplete`, `onShrinkStep`, `maxGrowth`, `maxGrowthPerCycle`, `maxRetained`, `requireMonotonicGrowth`, `shrink`, `maxShrinkAttempts`, and `artifactDir`.
+  - Support JSON counterexample serialization (`MemoryRetentionCounterexample.fromJson` / `fromJsonString`) and deterministic fixed-or-reproducing replay (`MemoryRetentionReplayResult`), plus `TemporalArtifactBundle` (`manifest.json`, `report.json`, `report.md`, `counterexample.json`).
 
 ## Runtime Behavior
 
