@@ -27,3 +27,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Relocating `ViewModel` into Flutter `dangular_view_model` left pure-Dart `dangular_fp_di` without `ViewModel` types.
 - Decision: Keep `withStateMachineLifecycle` and `stateMachineComponent` in pure-Dart `dangular_fp_di` and move `viewModelComponent` into `packages/dangular/`.
 - Consequences: `dangular_fp_di` remains pure Dart with zero Flutter dependency, while `package:dangular/dangular.dart` continues exporting `viewModelComponent`.
+
+## [2026-12-12] decision | Simplify cancelTokenFromFpDi onto algebraic CancelToken.fromFuture
+
+- Context: `dangular_state_machine` introduced an algebraic `CancelToken` lattice with `CancelToken.fromFuture` and `ExternalCancelReason`.
+- Decision: Implement `cancelTokenFromFpDi` directly with `CancelToken.cancelled` and `CancelToken.fromFuture(..., reason: ExternalCancelReason(...))` while retaining `FpDiCancelTokenAdapter` for explicit early `dispose()` detach.
+- Consequences: `cancelTokenFromFpDi` allocates zero `CancelTokenController` wrapper for standard DI wiring and exposes `ExternalCancelReason` uniformly.

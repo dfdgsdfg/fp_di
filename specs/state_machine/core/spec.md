@@ -94,20 +94,44 @@ flowchart LR
   - `void onCommandStart(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
   - `void onCommandComplete(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
   - `void onCommandError(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, Object error, StackTrace stackTrace);`
-  - `void onCommandCancel(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
+  - `void onCommandCancel(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, CancelReason reason);`
   - Registers seamlessly through `registerObserver` / constructor `observers` with zero extra registration API, remains strictly read-only, isolates thrown observer exceptions from command execution and cleanup, and **MAY** be sub-interfaced by host applications via `implements` (for example, `abstract interface class AppCommandObserver implements CommandObserver`); concrete observers use `implements` and declare all interface methods.
 
-### 2. Cooperative Cancellation (`lib/src/cancel/`)
+### 2. Algebraic Cooperative Cancellation (`lib/src/cancel/`)
 
-- `abstract interface class CancelToken`:
+- `final class CancelGroup`: immutable cross-command cancellation group identity (`const CancelGroup([this.debugLabel])`).
+- `sealed class CancelReason`: immutable value-equality reason ADT capturing the cause of cancellation:
+  - `DisposedCancelReason` (`const CancelReason.disposed()`)
+  - `SupersededCancelReason` (`const CancelReason.superseded([Object? byEvent])`)
+  - `TimedOutCancelReason` (`const CancelReason.timedOut(Duration duration)`)
+  - `GroupCancelReason` (`const CancelReason.groupCancelled(CancelGroup group, [Object? byEvent])`)
+  - `SignalCancelReason` (`const CancelReason.signalTriggered([String? label])`)
+  - `ExternalCancelReason` (`const CancelReason.external([Object? cause, String? message])`)
+  - `CombinedCancelReason` (`const CancelReason.combined(List<CancelReason> causes)`)
+- `abstract interface class CancelToken` (bounded distributive lattice over monotone one-shot cancellation):
   - `bool get isCancelled;`
+  - `CancelReason? get reason;`
+  - `Future<CancelReason> get whenCancelled;`
   - `VoidCallback addListener(VoidCallback onCancel);` (fires immediately if already cancelled)
+  - Static constructors:
+    - `CancelToken.never`: bottom identity (`isCancelled == false`).
+    - `CancelToken.cancelled([CancelReason? reason])`: top absorbing constant (`ExternalCancelReason()` by default).
+    - `CancelToken.any(Iterable<CancelToken> tokens)`: join with `never` identity, `cancelled` absorption (first-wins left-to-right), idempotent deduplication, and nested flattening.
+    - `CancelToken.all(Iterable<CancelToken> tokens)`: meet with `cancelled` identity, `never` absorption, and `CombinedCancelReason` upon all inputs cancelling.
+    - `CancelToken.timeout(Duration duration)`: lazy timer starting on observation and cancelling its timer if all listeners detach without `whenCancelled` waiters before expiry.
+    - `CancelToken.fromFuture(Future<void> trigger, {CancelReason? reason})`: settles on normal or error completion.
+    - `CancelToken.when(Signal<bool> predicate, {CancelReason? reason})`: first-hitting-time `fp_signal` bridge cancelling synchronously once `predicate.value` is `true` and staying latched even if `predicate.value` later flips `false`.
+  - Invariant: composite lattice nodes (`any`, `all`, `timeout`, `when`) attach upstream subscriptions lazily while observed and detach immediately upon terminal cancellation or zero remaining listeners, eliminating manual `dispose()` leaks on derived tokens.
+- `extension CancelTokenAlgebra on CancelToken`:
+  - `CancelToken operator |(CancelToken other)` (`CancelToken.any([this, other])`).
+  - `CancelToken operator &(CancelToken other)` (`CancelToken.all([this, other])`).
+  - `Signal<bool> asSignal({String? debugLabel})` and `Signal<CancelReason?> asReasonSignal({String? debugLabel})` returning `ConstantSignal` for terminal tokens or a `SignalBridge` participating in `fp_signal` diamond deduplication and clearing listeners when cancelled.
 - `final class CancelTokenController implements CancelToken`:
   - `CancelTokenController({CancelToken? parent})` — links to `parent` and
-    auto-cancels synchronously when `parent` cancels; unsubscribes on `dispose()`.
-  - `CancelToken get token;` (read-only view)
-  - `void cancel();` (idempotent; marks cancelled before invoking listeners so
-    reentrant checks observe `isCancelled == true`, snapshots listener list).
+    auto-cancels synchronously with `parent.reason ?? const ExternalCancelReason()`
+    when `parent` cancels; unsubscribes on `dispose()`.
+  - `CancelToken get token;` (read-only view forwarding `isCancelled`, `reason`, `whenCancelled`, `addListener`).
+  - `void cancel([CancelReason? reason]);` (idempotent; marks cancelled with `reason` before invoking listeners so reentrant checks observe `isCancelled == true`, snapshots listener list).
   - `void dispose();`
 
 ### 3. Unified State Storage over `fp_signal` (`lib/src/state/`)
@@ -208,13 +232,15 @@ flowchart LR
   attaches initial `observers`, notifies `onCreate`; **never** runs `init()`).
 - Protected `void overrideSelector<R>(StateSelector<S?, R> selector, Signal<R> replacement)`
   forwards to the underlying `MutableStateSource<S>` for `onInit()` overrides.
-- `void on<Ev extends E>(Command<S, Ev> command)` registers a typed `Command<S, Ev>`
-  enforcing `Ev extends E` at compile time before `init()` (throws `StateError` if
+- `void on<Ev extends E>(Command<S, Ev> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const []})` registers a typed `Command<S, Ev>`
+  enforcing `Ev extends E` at compile time before `init()`, subscribing its runs to `cancelGroups` and cancelling `cancelsGroups` synchronously on start (throws `StateError` if
   called after `init()` or during/after `dispose()`).
-- `void onDelegated(Command<dynamic, dynamic> command)` registers a supertype-state
+- `void onDelegated(Command<dynamic, dynamic> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const []})` registers a supertype-state
   reusable command (`Command<SBase, EBase>`) or unwrapped `DelegatableEvent`
-  handler before `init()` (throws `StateError` if called after `init()` or
+  handler before `init()` with optional `cancelGroups` / `cancelsGroups` (throws `StateError` if called after `init()` or
   during/after `dispose()`).
+- `void cancelGroup(CancelGroup group, {CancelReason? reason})` cancels active, queued, and debounced commands registered in `group` and rotates `group` to a fresh active generation.
+- Algebraic cancel composition: machine `cancelToken` is composed as `parentCancelToken | _disposeCancel.token` (cancelling `_disposeCancel` with `DisposedCancelReason` on `dispose()`), and each started command run binds `CancelToken.any([machine.cancelToken, jobCancel.token, ...groupTokens])` cleanly without leaking parent listeners.
 - `@protected Object? unwrapEvent(E event)`: single-step default unwraps `DelegatableEvent` (`event is DelegatableEvent ? event.event : null`). `unwrapEvent` executes only after `_inactive` and `!_initialized` guards, at most once per scheduled event inside `_reportError` isolation. `StateMachineObserver.onEvent` always receives the originally dispatched `scheduled` event. Deterministic runner lookup resolves in three stages:
   1. Stage 1: O(1) exact `scheduled.runtimeType` in `_runners` -> `(runner, scheduled)`.
   2. Stage 2: when `unwrapped != null && !identical(unwrapped, scheduled)` and `_runners[unwrapped.runtimeType]` exists -> `(runner, unwrapped)`.
@@ -242,7 +268,7 @@ flowchart LR
   receive the identical bound context instance.
 - `CommandObserver` dispatch contract per started run (all `CommandObserver` callbacks receive `matchedEvent`, i.e. `_Job.event`, matching `CommandContext.event`, while `StateMachineObserver.onEvent` keeps receiving outer `scheduled`):
   1. **Start**: `onCommandStart(this, command, matchedEvent)` fires once at the start of `_Runner._start` **before** `command.bindContext(source)` so every started run — including `bindContext` failures — has a paired start notification (throwing `onCommandStart` observers are isolated).
-  2. **Cancel**: `onCommandCancel(this, command, matchedEvent)` fires **synchronously** when the command's `CancelToken` cancels (`restartable` supersession, `parentCancelToken`, or `dispose()`), at most once per started run and before `dispose()` clears `_observers`. `onCommandCancel` suppresses `onCommandComplete` and **MAY coexist** with `onCommandError` if an uncaught exception also occurs before or after cancellation.
+  2. **Cancel**: `onCommandCancel(this, command, matchedEvent, reason)` fires **synchronously** when the command's `CancelToken` cancels (`SupersededCancelReason` on `restartable` supersession, `GroupCancelReason` on cross-command group cancel, `parentCancelToken` reason, or `DisposedCancelReason` on `dispose()`), at most once per started run and before `dispose()` clears `_observers`. `onCommandCancel` suppresses `onCommandComplete` and **MAY coexist** with `onCommandError` if an uncaught exception also occurs before or after cancellation.
   3. **Error (deduplicated)**: For each uncaught exception thrown by `bindContext`, `before`, `execute`, `command.onError`, or `after` (invoked once per uncaught throw across chained failures), `CommandObserver.onCommandError(this, command, matchedEvent, error, stackTrace)` fires for registered `CommandObserver` instances, `StateMachineObserver.onError(this, error, stackTrace)` fires **only for observers that do not implement `CommandObserver`** (preventing duplicate error reporting on a single `CommandObserver` instance), and `machine.onError(error, stackTrace)` runs once. Non-command machine errors (`onInit`, `onDispose`, disposers, unregistered events, `scheduleEvent`, `unwrapEvent`, and `context.reportError`) continue dispatching `StateMachineObserver.onError` to all registered observers including `CommandObserver` instances.
   4. **Complete**: `onCommandComplete(this, command, matchedEvent)` fires once **only after `command.after(context)` finishes cleanly** with zero uncaught errors across the entire run (`bindContext`, `before`, `execute`, `command.onError`, `after`) and zero cancellation.
 - `@protected void registerDisposer(FutureOr<void> Function() disposer)` —
@@ -333,13 +359,13 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; exact `runtimeType` takes priority over base `matches(event)`, guarded single-call `unwrapEvent` isolates exceptions and settles outer, unwrapped, and `scheduleEvent`-transformed `CompletableEvent` completers while passing `matchedEvent` to `CommandContext.event` and outer `scheduled` to `StateMachineObserver.onEvent`, and cancelled commands report `emit.isDone == true` and drop late emissions.
 - **Evidence:** present.
 
-#### <a id="v-t-sm-core-003"></a>V-T-SM-CORE-003 — `[test]` Hierarchical cancellation and stream binding (`onEach`/`forEach`)
+#### <a id="v-t-sm-core-003"></a>V-T-SM-CORE-003 — `[test]` Algebraic `CancelToken` lattice, `CancelGroup` propagation, `fp_signal` bridges, and `onEach`/`forEach`
 
 - **Layer:** unit (Dart VM)
-- **Target:** `CancelTokenController`, `CommandEmitter.onEach`, `CommandEmitter.forEach`
+- **Target:** `CancelToken`, `CancelTokenAlgebra`, `CancelReason`, `CancelGroup`, `CancelTokenController`, `CommandEmitter.onEach`, `CommandEmitter.forEach`
 - **Files:** `packages/dangular_state_machine/test/cancellation_test.dart`
-- **Fakes / Fixtures:** parent `CancelTokenController` and broadcast/single-subscription streams
-- **Pass:** cancelling parent token or disposing machine cancels child command tokens synchronously, closes active `onEach`/`forEach` subscriptions, and blocks post-cancel emissions.
+- **Fakes / Fixtures:** parent `CancelTokenController`, `CancelGroup` tokens, `MutableSignal<bool>`, and broadcast/single-subscription streams
+- **Pass:** lattice laws (`never`, `cancelled`, `|`/`any`, `&`/`all`, flattening, diamond deduplication) and lazy auto-detach hold; `timeout` and `fromFuture` settle with expected `CancelReason` and cancel unused timers; `CancelToken.when(Signal<bool>)` and `asSignal()`/`asReasonSignal()` bridge synchronously with `fp_signal`; `CancelGroup` cancels active, queued, and debounced peer commands while rotating cleanly across generations; cancelling parent tokens or disposing machine cancels child command tokens synchronously with exact `CancelReason`, closes active `onEach`/`forEach` subscriptions, and blocks post-cancel emissions.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-004"></a>V-T-SM-CORE-004 — `[test]` Custom `scheduleEvent` and `CompletableEvent` settlement
@@ -357,7 +383,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Target:** `ShadowStateMixin`, `ShadowStateAccess`, `ExternalChannelMixin`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter`, `PeriodicEventMixin`, `PeriodicEventControllable`, `Command`, `onDelegated`, `CommandStateMachine.capability`, `StateMachineObserver`, `CommandObserver`
 - **Files:** `packages/dangular_state_machine/test/mixins_and_observer_test.dart`
 - **Fakes / Fixtures:** recording `StateMachineObserver`, recording and throwing `CommandObserver`, multi-mixin machine, supertype-state `Command`, and custom `CommandContext` returned from `bindContext`
-- **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; mixins satisfy their ISP contracts; supertype `onDelegated` commands update concrete machine state; custom `bindContext` instance reaches `before`, `execute`, `onError`, and `after` intact (`command.onError` runs after error reporting only on uncaught `before`/`execute` errors and skips when `cancelToken.isCancelled == true`); `CommandObserver` receives `matchedEvent`, fires `onCommandStart` before `bindContext`, fires synchronous single-shot `onCommandCancel` (suppressing `onCommandComplete` and coexisting with `onCommandError`), fires `onCommandComplete` only after clean `after`, and deduplicates `onCommandError` vs `StateMachineObserver.onError` per throw while non-command errors still hit all observers and observer exceptions isolate cleanly; `capability<T>()` returns `null` for `Object` fallback and when disposing/disposed (machine and mixins) while resolving subtype entries and exact overrides cleanly; debug `init()` asserts concrete `eventType` (rejecting `dynamic`, `Object`, `Object?`); nullable state changes forward without cast failures and post-disposing observer registrations are ignored.
+- **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; mixins satisfy their ISP contracts; supertype `onDelegated` commands update concrete machine state; custom `bindContext` instance reaches `before`, `execute`, `onError`, and `after` intact (`command.onError` runs after error reporting only on uncaught `before`/`execute` errors and skips when `cancelToken.isCancelled == true`); `CommandObserver` receives `matchedEvent`, fires `onCommandStart` before `bindContext`, fires synchronous single-shot `onCommandCancel` with exact `CancelReason` (suppressing `onCommandComplete` and coexisting with `onCommandError`), fires `onCommandComplete` only after clean `after`, and deduplicates `onCommandError` vs `StateMachineObserver.onError` per throw while non-command errors still hit all observers and observer exceptions isolate cleanly; `capability<T>()` returns `null` for `Object` fallback and when disposing/disposed (machine and mixins) while resolving subtype entries and exact overrides cleanly; debug `init()` asserts concrete `eventType` (rejecting `dynamic`, `Object`, `Object?`); nullable state changes forward without cast failures and post-disposing observer registrations are ignored.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-core-006"></a>V-T-SM-CORE-006 — `[test]` `fp_signal` backing, async replay `.stream`, and `StateSelector<S, R>` caching

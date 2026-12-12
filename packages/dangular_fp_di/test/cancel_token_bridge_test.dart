@@ -37,6 +37,10 @@ void main() {
         final source = CancellationController()..cancel();
         final token = cancelTokenFromFpDi(source.token);
         expect(token.isCancelled, isTrue);
+        expect(
+          token.reason,
+          const ExternalCancelReason(null, 'fp_di activation canceled'),
+        );
         expect(token, isNot(isA<CancelTokenController>()));
         var calls = 0;
         token.addListener(() => calls++);
@@ -59,10 +63,34 @@ void main() {
         source.cancel();
         await source.token.whenCanceled;
         expect(token.isCancelled, isTrue);
+        expect(
+          token.reason,
+          const ExternalCancelReason(null, 'fp_di activation canceled'),
+        );
         expect(calls, 1);
         expect(removed, 0);
         token.addListener(() => calls++);
         expect(calls, 2);
+      },
+    );
+
+    test(
+      'bridged token composes algebraically with other CancelTokens',
+      () async {
+        final source = CancellationController();
+        final manual = CancelTokenController();
+        final combined = cancelTokenFromFpDi(source.token) | manual.token;
+        var cancelled = false;
+        combined.addListener(() => cancelled = true);
+        expect(cancelled, isFalse);
+
+        source.cancel();
+        await combined.whenCancelled;
+        expect(cancelled, isTrue);
+        expect(
+          combined.reason,
+          const ExternalCancelReason(null, 'fp_di activation canceled'),
+        );
       },
     );
 

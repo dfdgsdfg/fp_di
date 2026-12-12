@@ -55,10 +55,13 @@ flowchart LR
 ### 1. Pure-Dart `dangular_fp_di` (`packages/dangular_fp_di/lib/src/`)
 
 - Cancellation bridge (`lib/src/cancel_token_bridge.dart`):
-  - `FpDiCancelTokenAdapter` / `CancelToken cancelTokenFromFpDi(fp_di.CancellationToken source)`:
-    creates a `CancelTokenController` that cancels immediately if
-    `source.isCanceled` is true, or cancels once when `source.whenCanceled`
-    completes. Exposes the read-only `CancelToken` view (`controller.token`).
+  - `CancelToken cancelTokenFromFpDi(fp_di.CancellationToken source)`:
+    returns `CancelToken.cancelled(const ExternalCancelReason(null, 'fp_di activation canceled'))`
+    if `source.isCanceled` is true, or `CancelToken.fromFuture(source.whenCanceled, reason: ...)`
+    otherwise, yielding an algebraic leaf requiring zero manual `dispose()`.
+  - `FpDiCancelTokenAdapter`: retains an explicit `dispose()` handle over
+    `CancelTokenController` for callers needing manual detach without
+    canceling `token`.
   - `Dependency<CancelToken> dangularCancelToken()`: wraps
     `Dependency.cancellation().map(cancelTokenFromFpDi)` so any `Dependency`
     can zip/combine activation cancellation into a `StateMachine` or `ViewModel`
@@ -164,7 +167,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Target:** `cancelTokenFromFpDi`, `dangularCancelToken`
 - **Files:** `packages/dangular_fp_di/test/cancel_token_bridge_test.dart`
 - **Fakes / Fixtures:** `fp_di.CancellationController`, `fp_di.Scope`, test `CommandStateMachine` with async cancellable command
-- **Pass:** pre-canceled tokens map to cancelled `CancelToken`; live cancellation fires listeners once and cancels in-flight commands on `Scope.dispose()`.
+- **Pass:** pre-canceled tokens map to cancelled `CancelToken` with `ExternalCancelReason`; live cancellation fires listeners once and cancels in-flight commands on `Scope.dispose()` including algebraic `|` compositions.
 - **Evidence:** present.
 
 #### <a id="v-t-bd-fpdi-002"></a>V-T-BD-FPDI-002 — `[test]` Lifecycle-managed `StateMachine` components

@@ -8,11 +8,12 @@ nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification]
+    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, cancelled, group, groups, cancels, reason, timeout, timed, future, never, signal, algebra, external, disposed, superseded, combined, triggered, cause, causes, duration, message, label, disposer, unregister, capability, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateSelector`, `MutableStateSource`) over `fp_signal`, executing isolated
-      `Command` handlers under explicit `EventPolicy` rules, `CancelToken`, and capability mixins.
+      `Command` handlers under explicit `EventPolicy` rules, algebraic `CancelToken` / `CancelReason` /
+      `CancelGroup` propagation, and capability mixins.
     domain: state_machine
     bindings:
       - type: spec
@@ -29,6 +30,15 @@ nodes:
       - type: file
         path: packages/dangular_state_machine/lib/src/cancel/contract.dart
         symbol: CancelToken
+      - type: file
+        path: packages/dangular_state_machine/lib/src/cancel/contract.dart
+        symbol: CancelReason
+      - type: file
+        path: packages/dangular_state_machine/lib/src/cancel/contract.dart
+        symbol: CancelGroup
+      - type: file
+        path: packages/dangular_state_machine/lib/src/cancel/contract.dart
+        symbol: CancelTokenAlgebra
       - type: file
         path: packages/dangular_state_machine/lib/src/state/state_emitter.dart
         symbol: StateEmitter

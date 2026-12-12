@@ -368,7 +368,8 @@ void main() {
       _RestartEvent(gate: gate1, throwAfterCancel: true),
     );
     await Future<void>.delayed(Duration.zero);
-    final r2 = machine.addCompletable(_RestartEvent(gate: gate2));
+    final newerRestart = _RestartEvent(gate: gate2);
+    final r2 = machine.addCompletable(newerRestart);
     gate1.complete();
     await r1;
     gate2.complete();
@@ -377,6 +378,7 @@ void main() {
       cmdObs.events.where((e) => e == 'cancel:$_RestartEvent'),
       hasLength(1),
     );
+    expect(cmdObs.cancelReasons, [SupersededCancelReason(newerRestart)]);
     expect(
       cmdObs.events.where((e) => e == 'complete:$_RestartEvent'),
       hasLength(1),
@@ -399,11 +401,13 @@ void main() {
     // 7. dispose() fires onCommandCancel synchronously BEFORE clearing
     // observers, even when async after is pending.
     cmdObs.events.clear();
+    cmdObs.cancelReasons.clear();
     final asyncAfterGate = Completer<void>();
     unawaited(machine.addCompletable(_DisposeCancelEvent(asyncAfterGate)));
     await Future<void>.delayed(Duration.zero);
     final disposeFuture = machine.dispose();
     expect(cmdObs.events, contains('cancel:$_DisposeCancelEvent'));
+    expect(cmdObs.cancelReasons, contains(const DisposedCancelReason()));
     asyncAfterGate.complete();
     await disposeFuture;
 
@@ -748,6 +752,7 @@ final class _CommandObsMachine extends CommandStateMachine<int, Object> {
 
 final class _RecordingCommandObserver implements CommandObserver {
   final List<String> events = [];
+  final List<CancelReason> cancelReasons = [];
   @override
   void onCreate(StateMachine<dynamic, dynamic> sm) {}
   @override
@@ -800,7 +805,11 @@ final class _RecordingCommandObserver implements CommandObserver {
     StateMachine<dynamic, dynamic> sm,
     Command<dynamic, dynamic> command,
     Object? event,
-  ) => events.add('cancel:${event.runtimeType}');
+    CancelReason reason,
+  ) {
+    events.add('cancel:${event.runtimeType}');
+    cancelReasons.add(reason);
+  }
 }
 
 final class _ThrowingCommandObserver implements CommandObserver {
@@ -847,5 +856,6 @@ final class _ThrowingCommandObserver implements CommandObserver {
     StateMachine<dynamic, dynamic> sm,
     Command<dynamic, dynamic> command,
     Object? event,
+    CancelReason reason,
   ) => throw StateError('obs-cancel-boom');
 }

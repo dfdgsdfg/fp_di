@@ -34,15 +34,17 @@ abstract class CommandStateMachine<S, E>
              initialState: initialState,
              overrides: selectorOverrides,
            ),
-       _ownsEmitter = stateEmitter == null,
-       _cancel = CancelTokenController(parent: parentCancelToken) {
+       _ownsEmitter = stateEmitter == null {
+    _machineCancelToken = parentCancelToken == null
+        ? _disposeCancel.token
+        : (parentCancelToken | _disposeCancel.token);
     if (stateEmitter != null) {
       for (final entry in selectorOverrides) {
         stateEmitter.overrideSelector(entry.selector, entry.replacement);
       }
     }
     _observers.addAll(observers);
-    _cancel.addListener(_cancelWork);
+    _detachMachineCancel = _machineCancelToken.addListener(_cancelWork);
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       _notify(() => observer.onCreate(this));
     }
@@ -59,12 +61,15 @@ abstract class CommandStateMachine<S, E>
 
   final MutableStateSource<S> _emitter;
   final bool _ownsEmitter;
-  final CancelTokenController _cancel;
+  final CancelTokenController _disposeCancel = CancelTokenController();
+  late final CancelToken _machineCancelToken;
+  VoidCallback? _detachMachineCancel;
+  final _groupControllers = <CancelGroup, CancelTokenController>{};
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
   final _disposers = <FutureOr<void> Function()>[];
   final _capabilities = <Type, Object>{};
-  final _registeredCommands = <Command<S, dynamic>>[];
-  final _registeredDelegatedCommands = <Command<dynamic, dynamic>>[];
+  final _registeredCommands = <_RegisteredCommand>[];
+  final _registeredDelegatedCommands = <_RegisteredCommand>[];
   final _runners = <Type, _Runner<S, E>>{};
   final _orderedRunners = <_Runner<S, E>>[];
   final _pending = <_Settlement>{};
@@ -82,20 +87,44 @@ abstract class CommandStateMachine<S, E>
   bool _disposed = false;
 
   /// Registers a typed [command] handling events of type [Ev] before [init].
-  void on<Ev extends E>(Command<S, Ev> command) {
+  ///
+  /// Commands subscribed to [cancelGroups] cancel synchronously when any of
+  /// those groups cancels; [cancelsGroups] are cancelled when this command
+  /// starts executing.
+  void on<Ev extends E>(
+    Command<S, Ev> command, {
+    Iterable<CancelGroup> cancelGroups = const [],
+    Iterable<CancelGroup> cancelsGroups = const [],
+  }) {
     if (_initialized || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
     }
-    _registeredCommands.add(command);
+    _registeredCommands.add(
+      _RegisteredCommand(
+        command,
+        Set<CancelGroup>.unmodifiable(cancelGroups),
+        Set<CancelGroup>.unmodifiable(cancelsGroups),
+      ),
+    );
   }
 
   /// Registers a reusable supertype-state or delegated [command] before
   /// [init].
-  void onDelegated(Command<dynamic, dynamic> command) {
+  void onDelegated(
+    Command<dynamic, dynamic> command, {
+    Iterable<CancelGroup> cancelGroups = const [],
+    Iterable<CancelGroup> cancelsGroups = const [],
+  }) {
     if (_initialized || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
     }
-    _registeredDelegatedCommands.add(command);
+    _registeredDelegatedCommands.add(
+      _RegisteredCommand(
+        command,
+        Set<CancelGroup>.unmodifiable(cancelGroups),
+        Set<CancelGroup>.unmodifiable(cancelsGroups),
+      ),
+    );
   }
 
   @override
@@ -108,8 +137,42 @@ abstract class CommandStateMachine<S, E>
   bool get isDisposed => _disposed;
 
   /// Token cancelled when this machine is disposed or its parent cancels.
-  CancelToken get cancelToken => _cancel.token;
-  bool get _inactive => _disposing || _disposed || _cancel.isCancelled;
+  CancelToken get cancelToken => _machineCancelToken;
+  bool get _inactive =>
+      _disposing || _disposed || _machineCancelToken.isCancelled;
+
+  /// Cancels active, queued, and debounced commands joined to [group] with
+  /// [reason], and rotates [group] to a fresh active generation.
+  void cancelGroup(CancelGroup group, {CancelReason? reason}) =>
+      _cancelGroup(group, reason ?? GroupCancelReason(group));
+
+  CancelToken _groupToken(CancelGroup group) =>
+      (_groupControllers[group] ??= CancelTokenController()).token;
+
+  void _cancelGroup(
+    CancelGroup group,
+    CancelReason reason, {
+    _Job? excludeJob,
+  }) {
+    if (_disposing || _disposed) return;
+    final previous = _groupControllers.remove(group);
+    final cancelledJobs = <_Job>[];
+    for (final runner in _orderedRunners) {
+      if (runner.cancelGroups.contains(group)) {
+        runner.prepareGroupCancel(cancelledJobs, excludeJob: excludeJob);
+      }
+    }
+    try {
+      previous?.cancel(reason);
+    } catch (error, stack) {
+      _reportError(error, stack);
+    } finally {
+      previous?.dispose();
+    }
+    for (final job in cancelledJobs) {
+      job.settle();
+    }
+  }
 
   @override
   FutureOr<void> init() {
@@ -117,10 +180,11 @@ abstract class CommandStateMachine<S, E>
     if (_inactive) return null;
     final registered = <Type, _Runner<S, E>>{};
     final ordered = <_Runner<S, E>>[];
-    for (final command in <Command<dynamic, dynamic>>[
+    for (final entry in <_RegisteredCommand>[
       ..._registeredCommands,
       ..._registeredDelegatedCommands,
     ]) {
+      final command = entry.command;
       assert(
         command.eventType != dynamic &&
             command.eventType != Object &&
@@ -131,7 +195,12 @@ abstract class CommandStateMachine<S, E>
       if (registered.containsKey(command.eventType)) {
         throw StateError('Duplicate command for ${command.eventType}.');
       }
-      final runner = _Runner<S, E>(this, command);
+      final runner = _Runner<S, E>(
+        this,
+        command,
+        cancelGroups: entry.cancelGroups,
+        cancelsGroups: entry.cancelsGroups,
+      );
       registered[command.eventType] = runner;
       ordered.add(runner);
     }
@@ -306,7 +375,7 @@ abstract class CommandStateMachine<S, E>
     final completion = Completer<void>();
     _disposeFuture = completion.future;
     try {
-      _cancel.cancel();
+      _disposeCancel.cancel(const DisposedCancelReason());
     } catch (error, stack) {
       _reportError(error, stack);
     }
@@ -321,7 +390,13 @@ abstract class CommandStateMachine<S, E>
     _disposers.clear();
     void finish() {
       if (_ownsEmitter) _emitter.close();
-      _cancel.dispose();
+      _detachMachineCancel?.call();
+      _detachMachineCancel = null;
+      _disposeCancel.dispose();
+      for (final groupController in _groupControllers.values) {
+        groupController.dispose();
+      }
+      _groupControllers.clear();
       _disposed = true;
       _disposing = false;
       assert(() {
@@ -357,8 +432,9 @@ abstract class CommandStateMachine<S, E>
   }
 
   void _cancelWork() {
+    final reason = _machineCancelToken.reason ?? const DisposedCancelReason();
     for (final runner in _runners.values) {
-      runner.cancel();
+      runner.cancel(reason);
     }
     for (final settlement in List<_Settlement>.of(_pending)) {
       settlement.complete();
@@ -544,10 +620,14 @@ abstract class CommandStateMachine<S, E>
     }
   }
 
-  void _notifyCommandCancel(Command<dynamic, dynamic> command, Object? event) {
+  void _notifyCommandCancel(
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) {
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       if (observer is CommandObserver) {
-        _notify(() => observer.onCommandCancel(this, command, event));
+        _notify(() => observer.onCommandCancel(this, command, event, reason));
       }
     }
   }
@@ -761,10 +841,26 @@ final class _Job {
   }
 }
 
+final class _RegisteredCommand {
+  const _RegisteredCommand(this.command, this.cancelGroups, this.cancelsGroups);
+
+  final Command<dynamic, dynamic> command;
+  final Set<CancelGroup> cancelGroups;
+  final Set<CancelGroup> cancelsGroups;
+}
+
 final class _Runner<S, E> {
-  _Runner(this.machine, this.command);
+  _Runner(
+    this.machine,
+    this.command, {
+    required this.cancelGroups,
+    required this.cancelsGroups,
+  });
+
   final CommandStateMachine<S, E> machine;
   final Command<dynamic, dynamic> command;
+  final Set<CancelGroup> cancelGroups;
+  final Set<CancelGroup> cancelsGroups;
   final _queue = Queue<_Job>();
   final _active = <_Job>{};
   _Job? _debounced;
@@ -808,7 +904,7 @@ final class _Runner<S, E> {
       case EventPolicyKind.restartable:
         for (final active in List<_Job>.of(_active)) {
           try {
-            active.cancel?.cancel();
+            active.cancel?.cancel(SupersededCancelReason(job.event));
           } catch (error, stack) {
             machine._reportError(error, stack);
           }
@@ -828,20 +924,40 @@ final class _Runner<S, E> {
   }
 
   void _start(_Job job) {
-    final controller = job.cancel = CancelTokenController(
-      parent: machine.cancelToken,
-    );
+    for (final group in cancelsGroups) {
+      machine._cancelGroup(
+        group,
+        GroupCancelReason(group, job.event),
+        excludeJob: job,
+      );
+    }
+    if (machine._inactive) {
+      job.settle();
+      return;
+    }
+    final controller = job.cancel = CancelTokenController();
+    final effectiveToken = cancelGroups.isEmpty
+        ? (machine.cancelToken | controller.token)
+        : CancelToken.any(<CancelToken>[
+            machine.cancelToken,
+            controller.token,
+            for (final group in cancelGroups) machine._groupToken(group),
+          ]);
     _active.add(job);
-    final source = _Context<S, E>(machine, job.event, controller.token);
+    final source = _Context<S, E>(machine, job.event, effectiveToken);
     var cancelled = false;
     var hasError = false;
     void notifyCancel() {
       if (cancelled) return;
       cancelled = true;
-      machine._notifyCommandCancel(command, job.event);
+      machine._notifyCommandCancel(
+        command,
+        job.event,
+        effectiveToken.reason ?? const ExternalCancelReason(),
+      );
     }
 
-    final removeCancelListener = controller.token.addListener(notifyCancel);
+    final removeCancelListener = effectiveToken.addListener(notifyCancel);
     machine._notifyCommandStart(command, job.event);
 
     void finish() {
@@ -853,7 +969,9 @@ final class _Runner<S, E> {
         machine._notifyCommandComplete(command, job.event);
       }
       job.settle();
-      if (_queue.isNotEmpty && !machine._inactive) _start(_queue.removeFirst());
+      if (_active.isEmpty && _queue.isNotEmpty && !machine._inactive) {
+        _start(_queue.removeFirst());
+      }
     }
 
     final CommandContext<dynamic, dynamic> context;
@@ -914,7 +1032,25 @@ final class _Runner<S, E> {
     }
   }
 
-  void cancel() {
+  void prepareGroupCancel(List<_Job> cancelledJobs, {_Job? excludeJob}) {
+    _timer?.cancel();
+    _timer = null;
+    if (_debounced != null) {
+      cancelledJobs.add(_debounced!);
+      _debounced = null;
+    }
+    if (_queue.isNotEmpty) {
+      cancelledJobs.addAll(_queue);
+      _queue.clear();
+    }
+    for (final job in List<_Job>.of(_active)) {
+      if (identical(job, excludeJob)) continue;
+      _active.remove(job);
+      cancelledJobs.add(job);
+    }
+  }
+
+  void cancel(CancelReason reason) {
     _timer?.cancel();
     _timer = null;
     _debounced?.settle();
@@ -925,7 +1061,7 @@ final class _Runner<S, E> {
     _queue.clear();
     for (final job in List<_Job>.of(_active)) {
       try {
-        job.cancel?.cancel();
+        job.cancel?.cancel(reason);
       } catch (error, stack) {
         machine._reportError(error, stack);
       }

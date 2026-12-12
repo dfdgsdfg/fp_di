@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:temporal_prop/temporal_prop.dart';
 
+import '../cancel/contract.dart';
 import '../command/contract.dart';
 import '../state/contract.dart';
 
@@ -121,10 +122,12 @@ abstract interface class CommandObserver implements StateMachineObserver {
     StackTrace stackTrace,
   );
 
-  /// Called synchronously at most once when an active [command] run cancels.
+  /// Called synchronously at most once when an active [command] run cancels
+  /// with [reason].
   void onCommandCancel(
     StateMachine<dynamic, dynamic> sm,
     Command<dynamic, dynamic> command,
     Object? event,
+    CancelReason reason,
   );
 }

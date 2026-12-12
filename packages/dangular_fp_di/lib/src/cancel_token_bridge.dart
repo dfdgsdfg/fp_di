@@ -3,11 +3,17 @@ import 'dart:async';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:fp_di/fp_di.dart';
 
-/// Bridges activation cancellation to a read-only state machine token.
-CancelToken cancelTokenFromFpDi(CancellationToken source) =>
-    FpDiCancelTokenAdapter(source).token;
+const _fpDiCancelledReason = ExternalCancelReason(
+  null,
+  'fp_di activation canceled',
+);
 
-/// Adapts an `fp_di` [CancellationToken] to a read-only [CancelToken].
+/// Bridges activation cancellation to a read-only algebraic [CancelToken].
+CancelToken cancelTokenFromFpDi(CancellationToken source) => source.isCanceled
+    ? CancelToken.cancelled(_fpDiCancelledReason)
+    : CancelToken.fromFuture(source.whenCanceled, reason: _fpDiCancelledReason);
+
+/// Adapts an `fp_di` [CancellationToken] into a detachable [CancelToken].
 final class FpDiCancelTokenAdapter {
   /// Creates an adapter that forwards cancellation from [source].
   FpDiCancelTokenAdapter(CancellationToken source)
@@ -19,9 +25,13 @@ final class FpDiCancelTokenAdapter {
   ) : _controller = controller,
       token = controller.token {
     if (source.isCanceled) {
-      _controller!.cancel();
+      _controller!.cancel(_fpDiCancelledReason);
     } else {
-      unawaited(source.whenCanceled.then((_) => _controller?.cancel()));
+      unawaited(
+        source.whenCanceled.then(
+          (_) => _controller?.cancel(_fpDiCancelledReason),
+        ),
+      );
     }
   }
 
