@@ -20,6 +20,9 @@ final class CancelScope {
   /// First causal reason for cancellation, or `null` while active.
   CancelReason? get reason => _source.reason;
 
+  /// Future completing with the winning [CancelReason] once cancelled.
+  Future<CancelReason> get whenCancelled => _source.whenCancelled;
+
   /// Cancels this scope synchronously with optional [reason].
   void cancel([CancelReason? reason]) => _source.cancel(reason);
 

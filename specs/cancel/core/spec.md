@@ -56,14 +56,14 @@ flowchart LR
 - `abstract interface class CancelToken`:
   - `bool get isCancelled;`
   - `CancelReason? get reason;`
-  - `Future<CancelReason> get whenCancelled;` (isolated per `Zone.current` via `Map<Zone, Completer<CancelReason>>` in latching nodes so a dead zone never stalls a live zone)
+  - `Future<CancelReason> get whenCancelled;` (per-`Zone` waiter isolation via `Map<Zone, Completer<CancelReason>>` once `cancel()` or `latch()` triggers, so a dead `Zone` never stalls a live `Zone` after settlement)
   - `CancelListener addListener(CancelListener onCancel);`
   - Static lattice constructors: `CancelToken.never` (bottom),
     `CancelToken.cancelled([CancelReason? reason])` (top),
     `CancelToken.any(Iterable<CancelToken>)` (join),
     `CancelToken.all(Iterable<CancelToken>)` (meet),
-    `CancelToken.timeout(Duration)` (lazy observed timer), and
-    `CancelToken.fromFuture(Future<void>, {CancelReason? reason})`.
+    `CancelToken.timeout(Duration)` (lazy timer bound to the first observing `Zone` for `FakeAsync` compatibility), and
+    `CancelToken.fromFuture(Future<void>, {CancelReason? reason})` (binds its `trigger` continuation to the construction `Zone`).
 - `extension CancelTokenAlgebra on CancelToken`: `operator |`, `operator &`,
   and `void throwIfCancelled()`.
 

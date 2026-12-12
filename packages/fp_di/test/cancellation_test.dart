@@ -728,5 +728,47 @@ void main() {
       expect(completed, isFalse);
       expect(identical(CancellationToken.none, none), isTrue);
     });
+
+    test('Dependency.cancellation exposes a read-only token view', () async {
+      const strKey = DiKey<String>(name: 'ro_str');
+      const intKey = DiKey<int>(name: 'ro_int');
+      CancellationToken? capturedFirst;
+      CancellationToken? capturedSecond;
+      final scope = Scope(
+        module: Module(
+          components: [
+            Component<String>(
+              key: strKey,
+              dependency: Dependency.cancellation().map((token) {
+                capturedFirst = token;
+                return 'ok';
+              }),
+            ),
+            Component<int>(
+              key: intKey,
+              dependency:
+                  (
+                    Dependency.require<String>(key: strKey),
+                    Dependency.cancellation(),
+                  ).zip.mapN((_, token) {
+                    capturedSecond = token;
+                    return 1;
+                  }),
+            ),
+          ],
+        ),
+      );
+      await scope.initialize();
+      expect(capturedFirst, isNotNull);
+      expect(capturedFirst.runtimeType.toString(), isNot('CancellationSource'));
+      expect(capturedSecond, isNotNull);
+      expect(
+        capturedSecond.runtimeType.toString(),
+        isNot('CancellationSource'),
+      );
+      await scope.dispose();
+      expect(capturedFirst!.isCanceled, isTrue);
+      expect(capturedSecond!.isCanceled, isTrue);
+    });
   });
 }

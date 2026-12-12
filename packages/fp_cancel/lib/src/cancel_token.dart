@@ -247,6 +247,10 @@ abstract interface class CancelToken {
 
   /// Deadline token that arms a timer while observed and expires after
   /// [duration].
+  ///
+  /// The internal `Timer` binds to the first observing `Zone` so `FakeAsync`
+  /// tests advance deadlines deterministically; once latched, pending
+  /// [whenCancelled] waiters resolve independently in their respective zones.
   static CancelToken timeout(Duration duration) {
     if (duration <= Duration.zero) {
       return cancelled(TimedOutCancelReason(duration));
@@ -255,6 +259,10 @@ abstract interface class CancelToken {
   }
 
   /// Leaf token cancelling when [trigger] completes or fails.
+  ///
+  /// Attachment of the continuation callback to [trigger] binds to the
+  /// construction `Zone`; once latched, pending [whenCancelled] waiters resolve
+  /// independently in their respective zones.
   static CancelToken fromFuture(Future<void> trigger, {CancelReason? reason}) =>
       _FutureCancelToken(trigger, reason);
 

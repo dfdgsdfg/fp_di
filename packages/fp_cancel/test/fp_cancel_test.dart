@@ -209,12 +209,14 @@ void main() {
       // Active child scope receives parent scope cancellation synchronously.
       late CancelToken activeChildToken;
       await CancelScope.run<void>((scope) async {
+        final scopeDone = scope.whenCancelled;
         await scope.child<void>((child) {
           activeChildToken = child.token;
           scope.cancel(const ExternalCancelReason('parent-cancelled'));
           expect(child.isCancelled, isTrue);
           expect(child.reason, const ExternalCancelReason('parent-cancelled'));
         });
+        expect(await scopeDone, const ExternalCancelReason('parent-cancelled'));
       });
       expect(
         activeChildToken.reason,

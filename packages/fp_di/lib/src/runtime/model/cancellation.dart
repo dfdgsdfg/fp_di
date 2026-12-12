@@ -28,7 +28,7 @@ final class CancellationController {
   final CancellationSource _source = CancellationSource();
 
   /// The token to pass to the cancelable function.
-  late final CancellationToken token = _ControlledToken(this);
+  CancellationToken get token => _source.token;
 
   /// Whether [cancel] was called.
   bool get isCanceled => _source.isCanceled;
@@ -37,20 +37,23 @@ final class CancellationController {
   void cancel() => _source.cancel(CancelReason.owner);
 }
 
-final class _ControlledToken implements CancellationToken {
-  _ControlledToken(this._controller);
+final class _SourceCancellationToken implements CancellationToken {
+  const _SourceCancellationToken(this._source);
 
-  final CancellationController _controller;
-
-  @override
-  bool get isCanceled => _controller.isCanceled;
+  final CancellationSource _source;
 
   @override
-  Future<void> get whenCanceled => _controller._source.whenCanceled;
+  bool get isCanceled => _source.isCanceled;
+
+  @override
+  Future<void> get whenCanceled => _source.whenCanceled;
 }
 
 /// The runtime's side of a [CancellationToken]. Not part of the public API.
 final class CancellationSource implements CancellationToken {
+  /// Read-only view hiding mutation methods from downstream callers.
+  late final CancellationToken token = _SourceCancellationToken(this);
+
   /// The completers of [whenCanceled] that wait for the cancellation, one for
   /// each zone that asked. A completer completes by a microtask of the zone
   /// that created it, so a listener of another zone cannot share it: that zone

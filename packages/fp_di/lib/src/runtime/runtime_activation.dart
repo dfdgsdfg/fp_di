@@ -66,16 +66,17 @@ final class _RuntimeActivation implements DiContext {
     _token?.cancel(reason);
   }
 
-  /// Lazily creates the [CancellationToken] only when requested by
-  /// `Dependency.cancellation()`.
+  /// Lazily creates the [CancellationToken] read-only view only when
+  /// requested by `Dependency.cancellation()`.
   @override
   CancellationToken get cancellation {
     final existing = _token;
-    if (existing != null) return existing;
+    if (existing != null) return existing.token;
     final created = CancellationSource();
     final why = _cancelReason;
     if (why != null) created.cancel(why);
-    return _token = created;
+    _token = created;
+    return created.token;
   }
 
   @override
