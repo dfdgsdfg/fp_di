@@ -291,4 +291,97 @@ void main() {
     expect(result.stderr, contains('Usage:'));
     expect(result.stdout, isEmpty);
   });
+
+  test('state_machine_harness quick JSON emits 6 workloads cleanly', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/state_machine_harness.dart',
+      '--quick',
+      '--json',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    final report = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+    expect(report['targetId'], 'dangular_state_machine');
+    expect(report['quick'], isTrue);
+    expect(report['oracleVerified'], isTrue);
+    final suite = report['suite'] as Map<String, dynamic>;
+    final cases = suite['benchmarks'] as List<dynamic>;
+    expect(cases.length, 6);
+    for (final rawCase in cases) {
+      final c = rawCase as Map<String, dynamic>;
+      expect(c['passed'], isTrue, reason: '${c['name']}');
+      expect((c['opsPerSec'] as num) > 0, isTrue, reason: '${c['name']}');
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test(
+    'state_machine_compare runs dangular_state_machine cleanly offline',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'benchmark/state_machine_compare.dart',
+        '--targets',
+        'dangular_state_machine',
+        '--quick',
+        '--json',
+      ], workingDirectory: _workspaceRoot().path);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      final report =
+          jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      expect(report['quick'], isTrue);
+      final targets = report['targets'] as List<dynamic>;
+      expect(targets.length, 1);
+      final first = targets.single as Map<String, dynamic>;
+      expect(first['targetId'], 'dangular_state_machine');
+      expect(first['oracleVerified'], isTrue);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'state_machine_compare unknown arguments fail fast with usage',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'benchmark/state_machine_compare.dart',
+        '--unknown',
+      ], workingDirectory: _workspaceRoot().path);
+      expect(result.exitCode, 64);
+      expect(result.stderr, contains('Usage:'));
+      expect(result.stdout, isEmpty);
+    },
+  );
+
+  test('view_model_compare runs dangular_view_model cleanly offline', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/view_model_compare.dart',
+      '--targets',
+      'dangular_view_model',
+      '--quick',
+      '--json',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    final report = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+    expect(report['quick'], isTrue);
+    final targets = report['targets'] as List<dynamic>;
+    expect(targets.length, 1);
+    final first = targets.single as Map<String, dynamic>;
+    expect(first['targetId'], 'dangular_view_model');
+    expect(first['oracleVerified'], isTrue);
+    final cases =
+        (first['suite'] as Map<String, dynamic>)['benchmarks'] as List<dynamic>;
+    expect(cases.length, 5);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('view_model_compare unknown arguments fail fast with usage', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/view_model_compare.dart',
+      '--unknown',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 64);
+    expect(result.stderr, contains('Usage:'));
+    expect(result.stdout, isEmpty);
+  });
 }

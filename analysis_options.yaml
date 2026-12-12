@@ -8,6 +8,8 @@ analyzer:
     - benchmark/.signal_runner/**
     - benchmark/.listenable_runner/**
     - benchmark/.di_runner/**
+    - benchmark/.sm_runner/**
+    - benchmark/.vm_runner/**
     - benchmark/targets/**
     - tmp/**
   language:
