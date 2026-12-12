@@ -56,7 +56,7 @@ flowchart LR
 - `abstract interface class CancelToken`:
   - `bool get isCancelled;`
   - `CancelReason? get reason;`
-  - `Future<CancelReason> get whenCancelled;`
+  - `Future<CancelReason> get whenCancelled;` (isolated per `Zone.current` via `Map<Zone, Completer<CancelReason>>` in latching nodes so a dead zone never stalls a live zone)
   - `CancelListener addListener(CancelListener onCancel);`
   - Static lattice constructors: `CancelToken.never` (bottom),
     `CancelToken.cancelled([CancelReason? reason])` (top),
@@ -72,6 +72,7 @@ flowchart LR
 - `final class CancelSource implements CancelToken`:
   - `CancelSource({CancelToken? parent})`
   - `CancelToken get token` (read-only view hiding mutation methods)
+  - `Future<CancelReason> get whenCancelled` (isolated per `Zone.current` via `Map<Zone, Completer<CancelReason>>`)
   - `void cancel([CancelReason? reason])`
   - `void dispose()` (detaches parent subscription without cancelling)
 
@@ -79,6 +80,7 @@ flowchart LR
 
 - `final class CancelScope`:
   - `CancelToken get token`, `bool get isCancelled`, `CancelReason? get reason`
+  - `Future<CancelReason> get whenCancelled` (isolated per `Zone.current` via `Map<Zone, Completer<CancelReason>>`)
   - `void cancel([CancelReason? reason])`
   - `FutureOr<R> runTask<R>(CancelTask<R> task)`
   - `FutureOr<R> child<R>(FutureOr<R> Function(CancelScope scope) action, {Duration? timeout, CancelReason? exitReason})`
@@ -111,8 +113,8 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Layer:** unit (Dart VM)
 - **Target:** `CancelSource`, `CancelScope`, `CancelledException`, `CancelTokenAlgebra.throwIfCancelled`
 - **Files:** `packages/fp_cancel/test/fp_cancel_test.dart`
-- **Fakes / Fixtures:** parent/child `CancelSource` instances, `CancelScope.run`, `CancelScope.withTimeout`, throwing listeners
-- **Pass:** parent cancellation propagates synchronously with exact reason; detached sources stay active; throwing listeners do not skip siblings; exiting `CancelScope.run` detaches timers and cancels `scope.token` even on error; `CancelScope.withTimeout` preserves sync fast paths and rejects expired async actions cleanly.
+- **Fakes / Fixtures:** parent/child `CancelSource` instances, `CancelScope.run`, `CancelScope.withTimeout`, throwing listeners, and manual dead-`Zone` harnesses
+- **Pass:** parent cancellation propagates synchronously with exact reason; detached sources stay active; throwing listeners do not skip siblings; exiting `CancelScope.run` detaches timers and cancels `scope.token` even on error; `CancelScope.withTimeout` preserves sync fast paths and rejects expired async actions cleanly; `whenCancelled` waited inside a dead `Zone` never blocks `whenCancelled` completion in a live `Zone` for `CancelSource` or composite `CancelToken`s.
 - **Evidence:** present.
 
 #### <a id="v-t-fp-cnl-003"></a>V-T-FP-CNL-003 — `[test]` `CancelTask<T>` fast path, sibling cancel, and recovery

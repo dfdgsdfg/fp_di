@@ -53,12 +53,30 @@ final class _RuntimeActivation implements DiContext {
 
   bool tearingDown = false;
 
-  /// Canceled when the disposal of the owner is requested and when this
-  /// activation deactivates.
-  final CancellationSource token = CancellationSource();
+  CancellationSource? _token;
+  CancelReason? _cancelReason;
 
+  bool get isCanceled => _cancelReason != null;
+  CancelReason? get cancelReason => _cancelReason;
+
+  /// Cancels this activation for [reason].
+  void cancel(CancelReason reason) {
+    if (_cancelReason != null) return;
+    _cancelReason = reason;
+    _token?.cancel(reason);
+  }
+
+  /// Lazily creates the [CancellationToken] only when requested by
+  /// `Dependency.cancellation()`.
   @override
-  CancellationToken get cancellation => token;
+  CancellationToken get cancellation {
+    final existing = _token;
+    if (existing != null) return existing;
+    final created = CancellationSource();
+    final why = _cancelReason;
+    if (why != null) created.cancel(why);
+    return _token = created;
+  }
 
   @override
   bool get ownerDisposalRequested => node.disposalRequested;
@@ -66,13 +84,13 @@ final class _RuntimeActivation implements DiContext {
   @override
   void checkpoint() {
     if (RuntimeFaults.injects(RuntimeDefect.skipCheckpoint)) return;
-    if (token.isCanceled) throw ActivationCanceledException();
+    if (isCanceled) throw ActivationCanceledException();
   }
 
   /// Cancels this activation because a value it reads is being withdrawn.
   /// The node then waits for every such withdrawal to finish.
   void cancelForWithdrawal([Iterable<_RuntimeNode>? roots]) {
-    token.cancel(CancelReason.withdrawal);
+    cancel(CancelReason.withdrawal);
     final pendingRoots =
         roots ??
         [

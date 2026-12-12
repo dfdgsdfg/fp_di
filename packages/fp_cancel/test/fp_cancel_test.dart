@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:fp_cancel/fp_cancel.dart';
 import 'package:test/test.dart';
@@ -264,6 +265,79 @@ void main() {
         ),
       );
     });
+
+    test(
+      'dead zone waiter never stalls live zone whenCancelled on source',
+      () async {
+        final fake = _ManualZone();
+        final source = CancelSource();
+        late Future<CancelReason> deadWait;
+        await fake.run(() async {
+          deadWait = source.token.whenCancelled;
+        });
+        unawaited(deadWait);
+
+        final liveWait = source.token.whenCancelled;
+        source.cancel(const ExternalCancelReason('live-zone'));
+        expect(
+          await liveWait.timeout(const Duration(seconds: 2)),
+          const ExternalCancelReason('live-zone'),
+        );
+
+        // Polling strictly within an isolated manual zone settles without
+        // external help.
+        final zonedSource = CancelSource();
+        await fake.runStrict(() async {
+          final waiting = zonedSource.token.whenCancelled;
+          zonedSource.cancel(const DisposedCancelReason());
+          expect(await waiting, const DisposedCancelReason());
+        });
+      },
+    );
+
+    test(
+      'dead zone waiter never stalls composite lattice whenCancelled',
+      () async {
+        final fake = _ManualZone();
+        final a = CancelSource();
+        final b = CancelSource();
+        final anyToken = a.token | b.token;
+        final allToken = a.token & b.token;
+        final timeoutToken = CancelToken.timeout(
+          const Duration(milliseconds: 15),
+        );
+
+        await fake.run(() async {
+          unawaited(anyToken.whenCancelled);
+          unawaited(allToken.whenCancelled);
+          unawaited(timeoutToken.whenCancelled);
+        });
+
+        final liveAny = anyToken.whenCancelled;
+        final liveAll = allToken.whenCancelled;
+        final liveTimeout = timeoutToken.whenCancelled;
+
+        a.cancel(const ExternalCancelReason('a'));
+        expect(
+          await liveAny.timeout(const Duration(seconds: 2)),
+          const ExternalCancelReason('a'),
+        );
+
+        b.cancel(const ExternalCancelReason('b'));
+        expect(
+          await liveAll.timeout(const Duration(seconds: 2)),
+          const CombinedCancelReason([
+            ExternalCancelReason('a'),
+            ExternalCancelReason('b'),
+          ]),
+        );
+
+        expect(
+          await liveTimeout.timeout(const Duration(seconds: 2)),
+          const TimedOutCancelReason(Duration(milliseconds: 15)),
+        );
+      },
+    );
   });
 
   group('V-T-FP-CNL-003 CancelTask<T> composition & concurrency', () {
@@ -383,4 +457,67 @@ void main() {
       },
     );
   });
+}
+
+/// Forks a zone whose microtasks enqueue locally and stop draining once [run]
+/// completes, modeling a dead flutter/test zone.
+final class _ManualZone {
+  _ManualZone() {
+    zone = Zone.current.fork(
+      specification: ZoneSpecification(
+        scheduleMicrotask: (self, parent, zone, callback) {
+          _queue.add(callback);
+        },
+      ),
+    );
+  }
+
+  late final Zone zone;
+  final Queue<void Function()> _queue = Queue<void Function()>();
+
+  Future<T> run<T>(Future<T> Function() body) =>
+      _run(body, realEventLoop: true);
+
+  Future<T> runStrict<T>(Future<T> Function() body) =>
+      _run(body, realEventLoop: false);
+
+  Future<T> _run<T>(
+    Future<T> Function() body, {
+    required bool realEventLoop,
+  }) async {
+    final future = zone.run(body);
+    var done = false;
+    late T value;
+    Object? error;
+    StackTrace? stackTrace;
+    unawaited(
+      future.then<void>(
+        (v) {
+          value = v;
+          done = true;
+        },
+        onError: (Object e, StackTrace s) {
+          error = e;
+          stackTrace = s;
+          done = true;
+        },
+      ),
+    );
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (!done) {
+      while (_queue.isNotEmpty && !done) {
+        _queue.removeFirst()();
+      }
+      if (done) break;
+      if (!realEventLoop) {
+        throw StateError('Zone body stalled without real event loop help.');
+      }
+      if (DateTime.now().isAfter(deadline)) {
+        throw StateError('Zone body timed out.');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    if (error != null) Error.throwWithStackTrace(error!, stackTrace!);
+    return value;
+  }
 }

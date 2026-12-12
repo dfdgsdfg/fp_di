@@ -47,7 +47,7 @@ final class _Runtime {
       running: [for (final node in inFlight) node.label],
       ignoringCancellation: [
         for (final node in inFlight)
-          if (node.inFlight!.token.isCanceled) node.label,
+          if (node.inFlight!.isCanceled) node.label,
       ],
       disposing: _releasing,
       queued: mutations.queued,
@@ -799,8 +799,8 @@ final class _Runtime {
       _commitActivation(node, activation);
       return const CoreCommitted();
     } on BranchUnsatisfiedSignal catch (signal) {
-      if (activation.token.reason == null) {
-        activation.token.cancel(CancelReason.deactivation);
+      if (activation.cancelReason == null) {
+        activation.cancel(CancelReason.deactivation);
         for (final dependency in activation.dependencies) {
           dependency.dependents.remove(node);
         }
@@ -1007,8 +1007,8 @@ final class _Runtime {
     _RuntimeNode node,
     _RuntimeActivation activation,
   ) {
-    final canceledBy = activation.token.reason;
-    if (canceledBy == null) activation.token.cancel(CancelReason.failure);
+    final canceledBy = activation.cancelReason;
+    if (canceledBy == null) activation.cancel(CancelReason.failure);
     for (final dependency in activation.dependencies) {
       dependency.dependents.remove(node);
     }
@@ -1111,7 +1111,7 @@ final class _Runtime {
     scope.requestDisposal();
     for (final node in nodes) {
       if (node.scope.disposalRequested) {
-        node.inFlight?.token.cancel(CancelReason.owner);
+        node.inFlight?.cancel(CancelReason.owner);
       }
     }
   }
@@ -1144,7 +1144,7 @@ final class _Runtime {
   /// Cancels the activation of [node] in flight, at the `dispose` call.
   void requestNodeDisposal(_RuntimeNode node) {
     node.disposeRequested = true;
-    node.inFlight?.token.cancel(CancelReason.owner);
+    node.inFlight?.cancel(CancelReason.owner);
     _requestWithdrawal(node);
   }
 
@@ -1368,7 +1368,7 @@ final class _Runtime {
   void _beginRelease(_RuntimeNode node) {
     node.deactivating = true;
     // The token of an activation lives as long as the activation.
-    node.activationContext?.token.cancel(CancelReason.deactivation);
+    node.activationContext?.cancel(CancelReason.deactivation);
 
     // Leave the publisher set before waiting on dependents. Their releases
     // run first, while this node's values are still alive.

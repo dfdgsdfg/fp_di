@@ -348,9 +348,13 @@ final class _CancelledToken implements CancelToken {
 }
 
 abstract base class _LatchingCancelToken implements CancelToken {
-  final _listeners = LinkedHashSet<CancelListener>.identity();
-  Completer<CancelReason>? _whenCancelledCompleter;
+  LinkedHashSet<CancelListener>? _listeners;
+  // One completer per awaiting Zone keeps a dead Zone from stalling live Zones.
+  Map<Zone, Completer<CancelReason>>? _waiters;
   CancelReason? _latchedReason;
+
+  bool get hasListeners => _listeners != null && _listeners!.isNotEmpty;
+  bool get hasWaiters => _waiters != null && _waiters!.isNotEmpty;
 
   @override
   bool get isCancelled => reason != null;
@@ -367,9 +371,16 @@ abstract base class _LatchingCancelToken implements CancelToken {
   Future<CancelReason> get whenCancelled {
     final current = reason;
     if (current != null) return Future<CancelReason>.value(current);
-    _whenCancelledCompleter ??= Completer<CancelReason>();
+    final waiter = (_waiters ??= <Zone, Completer<CancelReason>>{}).putIfAbsent(
+      Zone.current,
+      Completer<CancelReason>.new,
+    );
     ensureAttached();
-    return _whenCancelledCompleter!.future;
+    final latched = _latchedReason;
+    if (latched != null && !waiter.isCompleted) {
+      waiter.complete(latched);
+    }
+    return waiter.future;
   }
 
   @override
@@ -381,14 +392,20 @@ abstract base class _LatchingCancelToken implements CancelToken {
     // Give each registration an independent identity so detaching one copy
     // preserves other registrations of the same callback.
     void wrapper() => onCancel();
-    _listeners.add(wrapper);
+    (_listeners ??= LinkedHashSet<CancelListener>.identity()).add(wrapper);
     ensureAttached();
-    if (_latchedReason != null && _listeners.remove(wrapper)) {
-      onCancel();
-      return _noop;
+    if (_latchedReason != null) {
+      final current = _listeners;
+      if (current != null && current.remove(wrapper)) {
+        if (current.isEmpty) _listeners = null;
+        onCancel();
+        return _noop;
+      }
     }
     return () {
-      if (_listeners.remove(wrapper) && _listeners.isEmpty) {
+      final current = _listeners;
+      if (current != null && current.remove(wrapper) && current.isEmpty) {
+        _listeners = null;
         maybeDetach();
       }
     };
@@ -398,12 +415,20 @@ abstract base class _LatchingCancelToken implements CancelToken {
     if (_latchedReason != null) return;
     _latchedReason = cancelReason;
     detachUpstreams();
-    final completer = _whenCancelledCompleter;
-    _whenCancelledCompleter = null;
-    if (completer != null && !completer.isCompleted) {
-      completer.complete(cancelReason);
+    final waiters = _waiters?.values.toList(growable: false);
+    _waiters = null;
+    if (waiters != null) {
+      for (final waiter in waiters) {
+        if (!waiter.isCompleted) {
+          waiter.complete(cancelReason);
+        }
+      }
     }
-    _dispatchCancelListeners(_listeners);
+    final listeners = _listeners;
+    _listeners = null;
+    if (listeners != null && listeners.isNotEmpty) {
+      _dispatchCancelListeners(listeners);
+    }
   }
 }
 
@@ -448,9 +473,7 @@ final class _AnyCancelToken extends _LatchingCancelToken {
 
   @override
   void maybeDetach() {
-    if (_latchedReason != null ||
-        _listeners.isNotEmpty ||
-        _whenCancelledCompleter != null) {
+    if (_latchedReason != null || hasListeners || hasWaiters) {
       return;
     }
     final detaches = _detaches;
@@ -528,9 +551,7 @@ final class _AllCancelToken extends _LatchingCancelToken {
 
   @override
   void maybeDetach() {
-    if (_latchedReason != null ||
-        _listeners.isNotEmpty ||
-        _whenCancelledCompleter != null) {
+    if (_latchedReason != null || hasListeners || hasWaiters) {
       return;
     }
     final detaches = _detaches;
@@ -572,9 +593,7 @@ final class _TimeoutCancelToken extends _LatchingCancelToken {
 
   @override
   void maybeDetach() {
-    if (_latchedReason != null ||
-        _listeners.isNotEmpty ||
-        _whenCancelledCompleter != null) {
+    if (_latchedReason != null || hasListeners || hasWaiters) {
       return;
     }
     _timer?.cancel();

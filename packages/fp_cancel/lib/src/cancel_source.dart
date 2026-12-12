@@ -12,8 +12,9 @@ final class CancelSource implements CancelToken {
     );
   }
 
-  final _listeners = LinkedHashSet<CancelListener>.identity();
-  Completer<CancelReason>? _whenCancelledCompleter;
+  LinkedHashSet<CancelListener>? _listeners;
+  // One completer per awaiting Zone keeps a dead Zone from stalling live Zones.
+  Map<Zone, Completer<CancelReason>>? _waiters;
   CancelListener? _detach;
   CancelReason? _reason;
 
@@ -30,7 +31,9 @@ final class CancelSource implements CancelToken {
   Future<CancelReason> get whenCancelled {
     final current = _reason;
     if (current != null) return Future<CancelReason>.value(current);
-    return (_whenCancelledCompleter ??= Completer<CancelReason>()).future;
+    return (_waiters ??= <Zone, Completer<CancelReason>>{})
+        .putIfAbsent(Zone.current, Completer<CancelReason>.new)
+        .future;
   }
 
   @override
@@ -41,8 +44,13 @@ final class CancelSource implements CancelToken {
     }
     // A wrapper gives each registration an independent identity.
     void listener() => onCancel();
-    _listeners.add(listener);
-    return () => _listeners.remove(listener);
+    (_listeners ??= LinkedHashSet<CancelListener>.identity()).add(listener);
+    return () {
+      final current = _listeners;
+      if (current != null && current.remove(listener) && current.isEmpty) {
+        _listeners = null;
+      }
+    };
   }
 
   /// Cancels [token] with optional [reason] and notifies listeners.
@@ -52,16 +60,22 @@ final class CancelSource implements CancelToken {
     _reason = resolved;
     _detach?.call();
     _detach = null;
-    final completer = _whenCancelledCompleter;
-    _whenCancelledCompleter = null;
-    if (completer != null && !completer.isCompleted) {
-      completer.complete(resolved);
+    final waiters = _waiters?.values.toList(growable: false);
+    _waiters = null;
+    if (waiters != null) {
+      for (final waiter in waiters) {
+        if (!waiter.isCompleted) {
+          waiter.complete(resolved);
+        }
+      }
     }
-    final listeners = List<CancelListener>.of(_listeners);
-    _listeners.clear();
+    final listeners = _listeners;
+    _listeners = null;
+    if (listeners == null || listeners.isEmpty) return;
+    final snapshot = List<CancelListener>.of(listeners);
     Object? firstError;
     StackTrace? firstStack;
-    for (final listener in listeners) {
+    for (final listener in snapshot) {
       try {
         listener();
       } catch (error, stack) {
