@@ -52,7 +52,6 @@ const _publicLibraries = <String>[
   'packages/temporal_prop_flutter/lib/models.dart',
   'packages/fp_path/lib/fp_path.dart',
   'packages/dangular_state_machine/lib/dangular_state_machine.dart',
-  'packages/dangular_state_machine/lib/view_model.dart',
   'packages/dangular_state_machine/lib/verification.dart',
   'packages/dangular_view_model/lib/dangular_view_model.dart',
   'packages/dangular_router/lib/dangular_router.dart',

@@ -23,10 +23,10 @@ final class _Wait extends Command<int, bool> {
 
 final class _Machine extends CommandStateMachine<int, bool> {
   _Machine(CancelToken token, this.command)
-    : super(initialState: 0, parentCancelToken: token);
+    : super(initialState: 0, parentCancelToken: token) {
+    on(command);
+  }
   final _Wait command;
-  @override
-  List<Command<int, dynamic>> get commands => [command];
 }
 
 void main() {

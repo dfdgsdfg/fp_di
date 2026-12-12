@@ -21,7 +21,9 @@ final class _IncCmd extends dangular.ViewCommand<int, String, _CounterEvent> {
 
 final class _UmbrellaVm
     extends dangular.CommandViewModel<int, String, _CounterEvent> {
-  _UmbrellaVm() : super(initialState: 0);
+  _UmbrellaVm() : super(initialState: 0) {
+    on(_IncCmd());
+  }
 
   @override
   dangular.TemporalSpec<int, String, _CounterEvent, dynamic, dynamic>?
@@ -29,9 +31,6 @@ final class _UmbrellaVm
     'non-negative',
     holds: (s) => !s.hasState || s.state! >= 0,
   );
-
-  @override
-  List<dangular.Command<int, dynamic>> get commands => [_IncCmd()];
 }
 
 void main() {

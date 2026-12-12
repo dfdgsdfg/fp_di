@@ -26,3 +26,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Requiring `buildTemporalSpec()` on every verified `CommandStateMachine` or `CommandViewModel` placed long specification expressions inside production runtime classes even when tests only needed design-time verification.
 - Decision: Add optional `spec:` factories to `DirectFiniteModelConfig` and `StateMachineVerifier` (`.direct`, `.withModel`, `.pbtOnly`) with precedence `verifier.spec ?? config.spec ?? vm.buildTemporalSpec()`, keeping `buildTemporalSpec()` opt-in for live debug monitoring.
 - Consequences: Production `StateMachine` and `ViewModel` classes remain concise and free of verification imports by default, while `buildTemporalSpec()` stays tree-shaken in release AOT builds when omitted or guarded under `assert(...)`.
+
+## [2026-12-12] decision | Capture Track A transition/notification channels via CommandStateMachine hooks
+
+- Context: Moving `ViewModel` into Flutter `dangular_view_model` removed `ViewModel`, `TransitionReadable`, and `ViewModelObserver` from `dangular_state_machine`, yet `DirectFiniteModelConfig` still needed to record transition status and notification channels for any `CommandStateMachine` or `CommandViewModel` verified on Track A.
+- Decision: Add lightweight temporal channel hooks (`currentTemporalStatus`, `recordTemporalTransition`, `recordTemporalNotification`, and internal `attachMachineChannelTap`) directly on `CommandStateMachine`, replacing `ViewModelObserver` usage inside `direct_finite_model.dart`.
+- Consequences: `dangular_state_machine/verification.dart` retains zero Flutter dependencies while verifying both pure-Dart `CommandStateMachine` and Flutter `CommandViewModel` subclasses identically.

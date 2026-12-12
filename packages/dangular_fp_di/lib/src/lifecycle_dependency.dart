@@ -1,4 +1,4 @@
-import 'package:dangular_state_machine/view_model_contract.dart';
+import 'package:dangular_state_machine/contract.dart';
 import 'package:fp_di/fp_di.dart';
 
 /// Lifecycle helpers for [StateMachine] dependencies in `fp_di`.
@@ -30,19 +30,5 @@ Component<SM> stateMachineComponent<SM extends StateMachine<dynamic, dynamic>>({
 }) => Component<SM>(
   dependency: dependency.withStateMachineLifecycle(autoInit: autoInit),
   key: key,
-  debugLabel: debugLabel,
-);
-
-/// Wraps a [ViewModel] dependency in a lifecycle-managed [Component].
-Component<VM>
-viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>({
-  required Dependency<VM> dependency,
-  DiKey<VM>? key,
-  bool autoInit = true,
-  String? debugLabel,
-}) => stateMachineComponent<VM>(
-  dependency: dependency,
-  key: key,
-  autoInit: autoInit,
   debugLabel: debugLabel,
 );

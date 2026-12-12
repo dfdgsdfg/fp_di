@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model.dart';
+import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
 /// Assert-only [ViewModelObserver] attaching an external [TemporalSpec] to

@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model.dart';
-import 'package:test/test.dart';
+import 'package:dangular_state_machine/verification.dart';
+import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 class TestVm extends CommandViewModel<int, String, Object> {
   TestVm({
@@ -10,15 +11,12 @@ class TestVm extends CommandViewModel<int, String, Object> {
     super.notificationSink,
     super.selectorOverrides,
     super.transitionSelectorOverrides,
-  }) : super(initialState: 0);
+  }) : super(initialState: 0) {
+    on(const Increment());
+    on(const Batch());
+  }
 
-  late final flag = registerSignal<bool>(false);
-
-  @override
-  List<Command<int, dynamic>> get commands => [
-    const Increment(),
-    const Batch(),
-  ];
+  late final flag = registerNotifier<bool>(false);
 }
 
 class Increment extends ViewCommand<int, String, int> {
@@ -46,7 +44,7 @@ class Batch extends ViewCommand<int, String, BatchStep> {
   Type get eventType => BatchStep;
   @override
   void execute(ViewCommandContext<int, String, BatchStep> context) {
-    SignalBatch.run(() {
+    ListenableBatch.run(() {
       context.emit(context.currentState + 10);
       context.emitTransition(TransitionStatus.busy);
     });
@@ -87,12 +85,12 @@ class RecordingObserver implements ViewModelObserver {
 }
 
 final class _CustomChannels implements ViewChannels<String> {
-  final _transition = SeededStateEmitter<TransitionStatus>(
+  final _transition = SeededListenableStateEmitter<TransitionStatus>(
     initialState: TransitionStatus.init,
   );
   final notices = <String>[];
   @override
-  SeededStateSource<TransitionStatus> get transition => _transition;
+  SeededListenableStateSource<TransitionStatus> get transition => _transition;
   @override
   void emitTransition(TransitionStatus status) => _transition.emit(status);
   @override
@@ -103,10 +101,58 @@ final class _CustomChannels implements ViewChannels<String> {
 final class _ChannelHost extends CommandStateMachine<int, int> {
   _ChannelHost(this.channels) : super(initialState: 0) {
     registerCapability<ViewChannels<String>>(channels);
+    on(const Increment());
   }
   final _CustomChannels channels;
+}
+
+final class _OverrideOnInitVm extends CommandViewModel<int, String, int> {
+  _OverrideOnInitVm({
+    super.initialState,
+    super.selectorOverrides,
+    super.transitionSelectorOverrides,
+    this.initOverride,
+    this.transitionInitOverride,
+  });
+
+  final Signal<int>? initOverride;
+  final Signal<bool>? transitionInitOverride;
+
+  static final doubledToken = StateSelector<int?, int>(
+    (source) => source.map((v) => (v ?? 0) * 2),
+  );
+
+  static final busyToken = StateSelector<TransitionStatus, bool>(
+    (source) => source.map((status) => status.isBusy),
+  );
+
   @override
-  List<Command<int, dynamic>> get commands => [const Increment()];
+  void onInit() {
+    if (initOverride != null) {
+      overrideSelector(doubledToken, initOverride!);
+    }
+    if (transitionInitOverride != null) {
+      overrideTransitionSelector(busyToken, transitionInitOverride!);
+    }
+  }
+}
+
+final class _BoundedVm extends CommandViewModel<int, String, String> {
+  _BoundedVm() : super(initialState: 0) {
+    on(_StepToOne());
+  }
+}
+
+final class _StepToOne extends ViewCommand<int, String, String> {
+  @override
+  Type get eventType => String;
+  @override
+  void execute(ViewCommandContext<int, String, String> context) {
+    context.emitTransition(TransitionStatus.busy);
+    context.emit(1);
+    context.emitTransition(TransitionStatus.idle);
+    context.emitNotification('stepped');
+  }
 }
 
 void main() {
@@ -125,12 +171,16 @@ void main() {
     expect(TransitionStatus.failure.isFailure, isTrue);
     expect(TransitionStatus.idle.isIdle, isTrue);
     final transitions = <TransitionStatus>[];
+    final listenableTransitions = <TransitionStatus>[];
     final states = <int>[];
     final notices = <String>[];
     final stateDone = Completer<void>();
     final transitionDone = Completer<void>();
     final noticeDone = Completer<void>();
     final detach = vm.transition.listen(transitions.add);
+    void onListenableTransition() =>
+        listenableTransitions.add(vm.transition.listenable.value);
+    vm.transition.listenable.addListener(onListenableTransition);
     final stateSub = vm.state.stream.listen(
       states.add,
       onDone: stateDone.complete,
@@ -147,6 +197,10 @@ void main() {
     await vm.addCompletable(3);
     expect(vm.state.value, 3);
     expect(transitions, [TransitionStatus.busy, TransitionStatus.idle]);
+    expect(listenableTransitions, [
+      TransitionStatus.busy,
+      TransitionStatus.idle,
+    ]);
     await Future<void>.delayed(Duration.zero);
     expect(states, [0, 3]);
     expect(notices, ['done']);
@@ -166,6 +220,7 @@ void main() {
       TransitionStatus.idle,
       'later',
     ]);
+    vm.transition.listenable.removeListener(onListenableTransition);
     await vm.dispose();
     await Future.wait([
       stateDone.future,
@@ -187,19 +242,19 @@ void main() {
   });
 
   test(
-    'registerSignal and SignalBatch commit atomically and dispose',
+    'registerNotifier and ListenableBatch commit atomically and dispose',
     () async {
       final vm = TestVm()..init();
       final combined = (
-        vm.state.signal,
-        vm.transition.signal,
+        vm.state.listenable,
+        vm.transition.listenable,
         vm.flag.readOnly,
       ).zip.mapN((s, t, f) => '$s:${t.name}:$f');
       final log = <String>[];
       void record() => log.add(combined.value);
       combined.addListener(record);
 
-      SignalBatch.run(() {
+      ListenableBatch.run(() {
         vm.flag.value = true;
         vm.add(BatchStep());
       });
@@ -208,10 +263,82 @@ void main() {
       combined.removeListener(record);
       await vm.dispose();
       expect(vm.flag.isDisposed, isTrue);
-      final lateSlot = vm.registerSignal<int>(1);
+      final lateSlot = vm.registerNotifier<int>(1);
       expect(lateSlot.isDisposed, isTrue);
     },
   );
+
+  test(
+    'CommandViewModel transition/selector overrides initialize cleanly',
+    () async {
+      final vm = _OverrideOnInitVm(
+        initialState: 2,
+        selectorOverrides: [
+          _OverrideOnInitVm.doubledToken.overrideWith(Signals.constant(50)),
+        ],
+        initOverride: Signals.constant(77),
+        transitionInitOverride: Signals.constant(true),
+      )..init();
+      expect(vm.state.selectBy(_OverrideOnInitVm.doubledToken).value, 77);
+      expect(
+        vm.transition.selectSeeded(_OverrideOnInitVm.busyToken).value,
+        isTrue,
+      );
+      await vm.dispose();
+
+      final ctorVm = _OverrideOnInitVm(
+        initialState: 1,
+        transitionSelectorOverrides: [
+          _OverrideOnInitVm.busyToken.overrideWith(Signals.constant(true)),
+        ],
+      );
+      expect(
+        ctorVm.transition.selectSeeded(_OverrideOnInitVm.busyToken).value,
+        isTrue,
+      );
+      await ctorVm.dispose();
+    },
+  );
+
+  test('CommandViewModel verifies Track A status and notification channels via '
+      'StateMachineVerifier', () async {
+    final verifier =
+        StateMachineVerifier.direct<
+          _BoundedVm,
+          int,
+          String,
+          String,
+          dynamic,
+          dynamic
+        >(
+          spec: () => TemporalSpec.all([
+            TemporalSpec.invariant(
+              'bounded-one',
+              holds: (s) => s.hasState && s.state! >= 0 && s.state! <= 1,
+            ),
+            TemporalSpec.leadsTo(
+              'settles-idle',
+              trigger: (s) => s.event != null,
+              target: (s) =>
+                  s.status == TemporalTransitionStatus.idle &&
+                  s.notification == 'stepped',
+            ),
+          ]),
+          config: DirectFiniteModelConfig(
+            create: _BoundedVm.new,
+            probes: [
+              EventProbe.finite(name: 'step', values: const ['go']),
+            ],
+          ),
+          pbtConfig: const StateMachinePbtConfig(
+            runs: 10,
+            maxSteps: 5,
+            seed: 9,
+          ),
+        );
+    final report = await verifier.verifyAll();
+    expect(report.passed, isTrue, reason: report.formatSummary());
+  });
 
   test('shared channels survive child disposal and bubble', () async {
     final emitter = SeededStateEmitter<TransitionStatus>(
@@ -419,7 +546,8 @@ final class _TranslatingChannels implements ViewChannels<Object> {
   _TranslatingChannels(this._host);
   final CommandViewModel<_ScreenState, String, _ScreenLoadEvent> _host;
   @override
-  SeededStateSource<TransitionStatus> get transition => _host.transition;
+  SeededListenableStateSource<TransitionStatus> get transition =>
+      _host.transition;
   @override
   void emitTransition(TransitionStatus status) => _host.emitTransition(status);
   @override
@@ -431,15 +559,11 @@ final class _DelegatedScreenVm
     extends CommandViewModel<_ScreenState, String, _ScreenLoadEvent> {
   _DelegatedScreenVm() : super(initialState: const _ScreenState(0)) {
     registerCapability<ViewChannels<Object>>(_TranslatingChannels(this));
+    onDelegated(_DelegatedViewCommand(hookLog, capturedViewContexts));
   }
 
   final hookLog = <String>[];
   final capturedViewContexts = <_AppViewContext>[];
-
-  @override
-  List<Command<dynamic, dynamic>> get delegatedCommands => [
-    _DelegatedViewCommand(hookLog, capturedViewContexts),
-  ];
 }
 
 class _AsyncDisposeVm extends CommandViewModel<int, String, int> {

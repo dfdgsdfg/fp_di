@@ -13,13 +13,13 @@ tags: [architecture, dart, flutter, boundaries]
 
 `dangular` is a composable five-package Dart and Flutter architecture suite
 consisting of one functional-programming algebraic library (`fp_path`) and four
-OOP/Flutter architecture libraries (`dangular_state_machine` with pure-Dart
-`view_model.dart` and `verification.dart`, `dangular_view_model` for Flutter
-over `fp_listenable`, `dangular_router`, and `dangular_overlay`). Core packages
-run purely on the Dart VM (`fp_path` with zero deps; `dangular_state_machine`
+OOP/Flutter architecture libraries (`dangular_state_machine` over `fp_signal`
+with `verification.dart`, `dangular_view_model` hosting `ViewModel` over
+`fp_listenable`, `dangular_router`, and `dangular_overlay`). Core packages run
+purely on the Dart VM (`fp_path` with zero deps; `dangular_state_machine`
 depending on pure-Dart `fp_signal` and `temporal_prop`), while Flutter packages
-layer UI bindings (`fp_listenable` + `ViewModelScope`), routing, and overlay
-orchestration strictly on top of core public contracts.
+layer UI `ViewModel` bindings (`fp_listenable` + `ViewModelScope`), routing, and
+overlay orchestration strictly on top of core public contracts.
 
 This specification answers [the workspace architecture requirements](requirements.md)
 and records durable structural choices in [the decision log](log.md).
@@ -45,8 +45,8 @@ flowchart LR
     end
     subgraph suite[dangular Workspace Packages]
       path[fp_path - Pure Dart]
-      sm[dangular_state_machine - Pure Dart + view_model.dart]
-      vm[dangular_view_model - Flutter]
+      sm[dangular_state_machine - Pure Dart]
+      vm[dangular_view_model - Flutter ViewModel]
       rtr[dangular_router - Flutter]
       ovl[dangular_overlay - Flutter]
     end
@@ -82,10 +82,11 @@ flowchart LR
 - Every cross-package import **MUST** target a package's root public library
   (`package:<pkg>/<pkg>.dart`) or declared public sub-library
   (`package:dangular_state_machine/contract.dart`,
-  `package:dangular_state_machine/view_model.dart`,
-  `package:dangular_state_machine/view_model_contract.dart`,
-  `package:dangular_state_machine/verification.dart`). Cross-package `src/`
-  imports **MUST NOT** exist.
+  `package:dangular_state_machine/verification.dart`,
+  `package:dangular_view_model/contract.dart`,
+  `package:dangular/contract.dart`,
+  `package:dangular/testing.dart`). Cross-package `src/` imports **MUST NOT**
+  exist.
 - `dangular_router` **MUST NOT** depend on `dangular_overlay` or
   `dangular_view_model`; router state management runs directly on
   `dangular_state_machine`.

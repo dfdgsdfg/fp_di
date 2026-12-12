@@ -1,8 +1,14 @@
-/// Flutter bindings for pure-Dart ViewModels over `fp_listenable`.
+/// Flutter ViewModel engine and bindings over `dangular_state_machine` and
+/// `fp_listenable`.
 library;
 
-export 'package:dangular_state_machine/view_model.dart';
+export 'package:dangular_state_machine/dangular_state_machine.dart';
 export 'package:fp_listenable/fp_listenable.dart';
 
+export 'contract.dart';
 export 'src/bindings.dart';
+export 'src/view_model/command_view_model.dart';
+export 'src/view_model/fake_view_model.dart';
+export 'src/view_model/listenable_state_emitter.dart';
+export 'src/view_model/temporal_transition_mapper.dart';
 export 'src/widgets.dart';

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_fp_di/dangular_fp_di.dart';
-import 'package:dangular_state_machine/view_model.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
@@ -25,10 +25,6 @@ final class _Machine extends CommandStateMachine<int, Object> {
 
   @override
   void onDispose() => events.add('machine dispose');
-}
-
-final class _Vm extends CommandViewModel<int, String, Object> {
-  _Vm() : super(initialState: 0);
 }
 
 void main() {
@@ -149,29 +145,5 @@ void main() {
       expect(machine.initCount, 1);
       await scope.dispose();
     });
-
-    test(
-      'view model helper manages the full lifecycle and a custom key',
-      () async {
-        final vm = _Vm();
-        final key = DiKey<_Vm>(name: 'vm');
-        final scope = Scope(
-          module: Module(
-            components: [
-              viewModelComponent<_Vm>(
-                key: key,
-                debugLabel: 'vm',
-                dependency: Dependency(create: () => vm),
-              ),
-            ],
-          ),
-        );
-        await scope.initialize();
-        expect(scope.get<_Vm>(key: key), same(vm));
-        expect(vm.isInitialized, isTrue);
-        await scope.dispose();
-        expect(vm.isDisposed, isTrue);
-      },
-    );
   });
 }

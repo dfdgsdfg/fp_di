@@ -4,7 +4,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class Vm extends CommandViewModel<int, String, String> {
-  Vm() : super(initialState: 0);
+  Vm() : super(initialState: 0) {
+    on(Increment());
+  }
   bool monitoredAtInit = false;
   int disposals = 0;
 
@@ -17,16 +19,15 @@ final class Vm extends CommandViewModel<int, String, String> {
   }
 
   @override
-  List<Command<int, dynamic>> get commands => [Increment()];
-
-  @override
   void onDispose() {
     disposals++;
   }
 }
 
 final class SpecBoundVm extends CommandViewModel<int, String, String> {
-  SpecBoundVm({this.specOverride}) : super(initialState: 0);
+  SpecBoundVm({this.specOverride}) : super(initialState: 0) {
+    on(Increment());
+  }
 
   final TemporalSpec<int, String, String, int, bool> Function()? specOverride;
   int specBuilds = 0;
@@ -49,9 +50,6 @@ final class SpecBoundVm extends CommandViewModel<int, String, String> {
         null;
     emitNotification('spec-bound-init');
   }
-
-  @override
-  List<Command<int, dynamic>> get commands => [Increment()];
 
   @override
   void onDispose() {

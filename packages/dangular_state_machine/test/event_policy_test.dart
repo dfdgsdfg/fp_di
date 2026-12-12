@@ -38,12 +38,12 @@ final class _Inline extends Command<int, int> {
 final class _Machine extends CommandStateMachine<int, Object> {
   _Machine(EventPolicy policy) : super(initialState: 0) {
     command = _Command(policy, started, contexts);
+    on(command);
+    on(_Inline());
   }
   late final _Command command;
   final started = <int>[];
   final contexts = <CommandContext<int, _Event>>[];
-  @override
-  List<Command<int, dynamic>> get commands => [command, _Inline()];
 }
 
 Future<void> _flush() => Future<void>.delayed(Duration.zero);
@@ -450,34 +450,31 @@ final class _ThreeStageObserver implements StateMachineObserver {
 
 final class _ThreeStageMachine extends CommandStateMachine<int, Object> {
   _ThreeStageMachine(List<Object> observedEvents)
-    : super(initialState: 0, observers: [_ThreeStageObserver(observedEvents)]);
+    : super(initialState: 0, observers: [_ThreeStageObserver(observedEvents)]) {
+    on(_ExactSubCommand());
+    on(_BaseEventCommand(baseStarted));
+    on(_InnerExactCommand());
+  }
   final baseStarted = <int>[];
-  @override
-  List<Command<int, dynamic>> get commands => [
-    _ExactSubCommand(),
-    _BaseEventCommand(baseStarted),
-    _InnerExactCommand(),
-  ];
 }
 
 final class _BindFailMachine extends CommandStateMachine<int, int> {
-  _BindFailMachine(this.policy, this.errors) : super(initialState: 0);
+  _BindFailMachine(this.policy, this.errors) : super(initialState: 0) {
+    on(_BindFailCommand(policy));
+  }
   final EventPolicy policy;
   final List<Object> errors;
-  @override
-  List<Command<int, dynamic>> get commands => [_BindFailCommand(policy)];
   @override
   void onError(Object error, StackTrace stackTrace) => errors.add(error);
 }
 
 final class _UnwrapTestMachine extends CommandStateMachine<int, Object> {
-  _UnwrapTestMachine(this.errors) : super(initialState: 0);
+  _UnwrapTestMachine(this.errors) : super(initialState: 0) {
+    on(_InnerExactCommand());
+  }
   final List<Object> errors;
   int unwrapCalls = 0;
   bool throwOnUnwrap = false;
-
-  @override
-  List<Command<int, dynamic>> get commands => [_InnerExactCommand()];
 
   @override
   Object? unwrapEvent(Object event) {
@@ -494,11 +491,10 @@ final class _UnwrapTestMachine extends CommandStateMachine<int, Object> {
 
 final class _TransformingScheduleMachine
     extends CommandStateMachine<int, Object> {
-  _TransformingScheduleMachine() : super(initialState: 0);
+  _TransformingScheduleMachine() : super(initialState: 0) {
+    on(_InnerExactCommand());
+  }
   _InnerExactCompletable? transformedInner;
-
-  @override
-  List<Command<int, dynamic>> get commands => [_InnerExactCommand()];
 
   @override
   FutureOr<void> scheduleEvent(
@@ -528,8 +524,8 @@ final class _NullableObjectCommand extends Command<int, Object?> {
 }
 
 final class _WildcardCommandMachine extends CommandStateMachine<int, Object?> {
-  _WildcardCommandMachine(this.command) : super(initialState: 0);
-  final Command<int, dynamic> command;
-  @override
-  List<Command<int, dynamic>> get commands => [command];
+  _WildcardCommandMachine(Command<int, dynamic> command)
+    : super(initialState: 0) {
+    onDelegated(command);
+  }
 }

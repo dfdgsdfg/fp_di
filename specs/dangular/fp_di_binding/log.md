@@ -21,3 +21,9 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Move `DiViewModelScope`, `SessionRouterController`, and `FpDiSessionRouterController` into `packages/dangular/` and retire `packages/dangular_fp_di_flutter/`, while keeping pure-Dart `dangular_fp_di` separate.
 - Consequences: Flutter callers import `package:dangular/dangular.dart` for DI, routing, overlays, ViewModels, and temporal scopes in one place, while core packages remain `fp_di`-free.
 - Supersedes: `dangular_fp_di_flutter` in `Isolate fp_di integration into pure-Dart and Flutter binding packages` (`2026-12-06`).
+
+## [2026-12-12] decision | Move viewModelComponent from pure-Dart dangular_fp_di into Flutter dangular umbrella
+
+- Context: Relocating `ViewModel` into Flutter `dangular_view_model` left pure-Dart `dangular_fp_di` without `ViewModel` types.
+- Decision: Keep `withStateMachineLifecycle` and `stateMachineComponent` in pure-Dart `dangular_fp_di` and move `viewModelComponent` into `packages/dangular/`.
+- Consequences: `dangular_fp_di` remains pure Dart with zero Flutter dependency, while `package:dangular/dangular.dart` continues exporting `viewModelComponent`.

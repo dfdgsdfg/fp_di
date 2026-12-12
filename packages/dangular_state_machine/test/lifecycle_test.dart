@@ -11,13 +11,13 @@ final class _Set extends Command<int, int> {
 }
 
 final class _Machine extends CommandStateMachine<int, int> {
-  _Machine({super.stateEmitter});
+  _Machine({super.stateEmitter, bool duplicate = false}) {
+    on(_Set());
+    if (duplicate) on(_Set());
+  }
   final calls = <String>[];
   Completer<void>? initialization;
   Completer<void>? cleanup;
-  bool duplicate = false;
-  @override
-  List<Command<int, dynamic>> get commands => [_Set(), if (duplicate) _Set()];
   @override
   FutureOr<void> onInit() {
     calls.add('init');
@@ -105,11 +105,12 @@ void main() {
   });
 
   test('duplicate concrete event types reject registration atomically', () {
-    final machine = _Machine()..duplicate = true;
-    expect(machine.init, throwsStateError);
-    expect(machine.isInitialized, isFalse);
-    machine.duplicate = false;
-    machine.init();
+    final duplicate = _Machine(duplicate: true);
+    expect(duplicate.init, throwsStateError);
+    expect(duplicate.isInitialized, isFalse);
+    duplicate.dispose();
+
+    final machine = _Machine()..init();
     expect(machine.calls, ['init']);
     machine.dispose();
   });
@@ -227,6 +228,19 @@ void main() {
       cleanup.complete();
       await disposing;
       expect(observer.calls, isEmpty);
+    },
+  );
+
+  test(
+    'on and onDelegated reject registration after init or dispose',
+    () async {
+      final machine = _Machine();
+      await machine.init();
+      expect(() => machine.on(_Set()), throwsStateError);
+      expect(() => machine.onDelegated(_Set()), throwsStateError);
+      await machine.dispose();
+      expect(() => machine.on(_Set()), throwsStateError);
+      expect(() => machine.onDelegated(_Set()), throwsStateError);
     },
   );
 }

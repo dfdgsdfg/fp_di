@@ -59,3 +59,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Consolidate `dangular_fp_di_flutter` and `dangular_temporal_flutter` into `packages/dangular/`, re-exporting core runtime APIs through `lib/dangular.dart` (and `lib/contract.dart`) while isolating `StateMachineVerifier`, `ModelChecker`, `FakeViewModel`, `TemporalTestZone`, and Flutter temporal test matchers in `lib/testing.dart`. Keep pure-Dart `dangular_fp_di` independent for non-Flutter targets.
 - Consequences: Flutter apps get a single-import full-stack umbrella without losing pure-Dart core isolation or release AOT zero-cost guarantees.
 - Supersedes: `dangular_fp_di_flutter` and `dangular_temporal_flutter` in `Provide optional fp_di and fp_temporal binding packages above the core suite` (`2026-12-06`).
+
+## [2026-12-12] decision | Align StateMachine with fp_signal and ViewModel with fp_listenable, moving viewModelComponent to dangular
+
+- Context: Keeping pure-Dart `ViewModel` inside `dangular_state_machine` over `fp_signal` separated `ViewModel` from Flutter's `fp_listenable` value listenables, while `dangular_fp_di` carried `viewModelComponent` solely for that sub-library.
+- Decision: Keep `dangular_state_machine` purely for `StateMachine` over `fp_signal`, relocate `ViewModel` into `dangular_view_model` over `fp_listenable` (`lib/contract.dart` + `lib/dangular_view_model.dart`), retire `dangular_state_machine/view_model.dart` and `view_model_contract.dart`, keep `stateMachineComponent` in pure-Dart `dangular_fp_di`, and host `viewModelComponent` in `packages/dangular/`.
+- Consequences: Symmetric layer separation between pure-Dart domain state machines (`fp_signal`) and Flutter ViewModels (`fp_listenable`), with cleaner cross-package boundaries.
+- Supersedes: `dangular_state_machine/lib/view_model.dart` in `Integrate fp_signal/fp_listenable and consolidate ViewModel into dangular_state_machine and Flutter dangular_view_model` (`2026-12-07`).

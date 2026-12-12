@@ -132,8 +132,8 @@ nodes:
     kind: component
     definition: >-
       Pure-Dart OOP contract-first state machine engine over fp_signal with first-class temporal_prop
-      specs, commands, concurrency policies, cooperative cancellation, scheduling, capability mixins,
-      and lib/verification.dart exploration drivers.
+      specs, on(command) registration, concurrency policies, cooperative cancellation, scheduling,
+      capability mixins, and lib/verification.dart exploration drivers.
     domain: architecture
     bindings:
       - type: package
@@ -150,9 +150,9 @@ nodes:
   dangular_view_model:
     kind: component
     definition: >-
-      Provider-free Flutter bindings for dangular_state_machine/view_model.dart over fp_listenable with
-      ViewModelScope (vmOf/readVm), StateSource listenable/selector bridges, notification listener, and event
-      transform builder.
+      Provider-free Flutter ViewModel engine and bindings over fp_listenable and dangular_state_machine with
+      CommandViewModel, FakeViewModel, ListenableStateEmitter, registerNotifier, ViewModelScope (vmOf/readVm),
+      notification listener, and event transform builder.
     domain: architecture
     bindings:
       - type: package
@@ -195,7 +195,7 @@ nodes:
   dangular_fp_di:
     kind: component
     definition: >-
-      Pure-Dart fp_di lifecycle and cancellation bindings for dangular_state_machine and dangular_view_model.
+      Pure-Dart fp_di lifecycle and cancellation bindings for dangular_state_machine.
     domain: architecture
     bindings:
       - type: package

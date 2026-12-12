@@ -77,12 +77,16 @@ final class _ResetCommand
   }
 }
 
-/// Pure-Dart command view model driving [CounterApp].
+/// Flutter-bound command view model driving [CounterApp].
 final class CounterViewModel
     extends CommandViewModel<CounterState, String, CounterEvent> {
   /// Creates a [CounterViewModel].
   CounterViewModel({int initialCount = 0})
-    : super(initialState: CounterState(initialCount));
+    : super(initialState: CounterState(initialCount)) {
+    on(_IncrementCommand());
+    on(_DecrementCommand());
+    on(_ResetCommand());
+  }
 
   /// Selects the numeric count from nullable [CounterState].
   static final StateSelector<CounterState?, int> countSelector =
@@ -100,14 +104,6 @@ final class CounterViewModel
 
   /// Whether `onDispose` has run.
   bool didRunOnDispose = false;
-
-  @override
-  List<Command<CounterState, dynamic>> get commands =>
-      <Command<CounterState, dynamic>>[
-        _IncrementCommand(),
-        _DecrementCommand(),
-        _ResetCommand(),
-      ];
 
   @override
   void onDispose() {

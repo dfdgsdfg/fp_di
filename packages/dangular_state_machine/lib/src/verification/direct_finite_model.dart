@@ -7,8 +7,6 @@ import '../machine/command_state_machine.dart';
 import '../machine/contract.dart';
 import '../mixins/contract.dart';
 import '../mixins/external_channel_mixin.dart';
-import '../view_model/contract.dart';
-import '../view_model/temporal_transition_mapper.dart';
 import 'event_probe.dart';
 
 /// Equality-comparable state snapshot captured during Track A finite lift.
@@ -214,13 +212,22 @@ _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
       final stepMachine = config.create();
       final recorder = _DirectStepRecorder<N, ExtN>();
       stepMachine.registerObserver(recorder);
-      final removeTap = stepMachine is ExternalChannelMixin
+      final removeExtTap = stepMachine is ExternalChannelMixin
           ? attachExternalNotificationTap<ExtN>(
               stepMachine
                   as ExternalChannelMixin<dynamic, ExtN, dynamic, dynamic>,
               (n) => recorder.extNotification = n,
             )
           : null;
+      final removeChannelTap = attachMachineChannelTap(
+        stepMachine,
+        onTransition: (_) => recorder.statusChanged = true,
+        onNotification: (n) {
+          if (n is N) {
+            recorder.notification = n;
+          }
+        },
+      );
       late final DirectMachineSnapshot<S> nextSnapshot;
       late final ({E? event, ExtE? extEvent}) sent;
       try {
@@ -234,7 +241,8 @@ _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
         }
         nextSnapshot = _snapshotOf(stepMachine, config.canonicalizeState);
       } finally {
-        removeTap?.call();
+        removeChannelTap();
+        removeExtTap?.call();
         _syncDispose(stepMachine);
       }
 
@@ -486,13 +494,10 @@ DirectMachineSnapshot<S> _snapshotOf<S>(
   final state = hasState && raw != null && canonicalize != null
       ? canonicalize(raw)
       : raw;
-  final status = sm is TransitionReadable
-      ? (sm as TransitionReadable).transition.value.toTemporalTransitionStatus()
-      : TemporalTransitionStatus.init;
   return DirectMachineSnapshot<S>(
     state: state,
     hasState: hasState,
-    status: status,
+    status: sm.currentTemporalStatus,
     disposed: sm.isDisposed,
   );
 }
@@ -536,7 +541,7 @@ final class _DirectEdge<S, N, E, ExtE, ExtN> {
   final bool statusChanged;
 }
 
-final class _DirectStepRecorder<N, ExtN> implements ViewModelObserver {
+final class _DirectStepRecorder<N, ExtN> implements StateMachineObserver {
   bool stateChanged = false;
   bool statusChanged = false;
   N? notification;
@@ -577,22 +582,4 @@ final class _DirectStepRecorder<N, ExtN> implements ViewModelObserver {
 
   @override
   void onDispose(StateMachine<dynamic, dynamic> sm) {}
-
-  @override
-  void onTransition(
-    ViewModel<dynamic, dynamic, dynamic> vm,
-    TransitionStatus status,
-  ) {
-    statusChanged = true;
-  }
-
-  @override
-  void onNotification(
-    ViewModel<dynamic, dynamic, dynamic> vm,
-    Object notification,
-  ) {
-    if (notification is N) {
-      this.notification = notification as N;
-    }
-  }
 }

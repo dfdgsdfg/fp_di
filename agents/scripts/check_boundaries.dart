@@ -20,10 +20,10 @@
 // 6. `dangular_router` MUST NOT depend on or import `dangular_overlay`.
 // 7. `dangular_view_model` MUST NOT depend on `provider`,
 //    `dangular_router`, or `dangular_overlay`.
-// 8. Every `contract.dart` and `view_model_contract.dart` under
-//    `packages/dangular/lib/` or `packages/dangular_*/lib/` imports/exports
-//    only SDK, allowed kernel/Flutter/signal contracts, or other contract
-//    files, and forms a cycle-free DAG.
+// 8. Every `contract.dart` under `packages/dangular/lib/` or
+//    `packages/dangular_*/lib/` imports/exports only SDK, allowed
+//    kernel/Flutter/signal/temporal contracts, or other contract files, and
+//    forms a cycle-free DAG.
 // 9. `packages/dangular/lib/dangular.dart` and `contract.dart` do not leak
 //    verification/testing APIs (`testing.dart`, `verification.dart`,
 //    `ModelChecker`, `TemporalGenerator`, or `widgetPropertyTest`).
@@ -260,8 +260,6 @@ void _checkStateMachineBarrelIsolation(Directory root, List<String> errors) {
   const runtimeBarrels = <String>[
     'packages/dangular_state_machine/lib/dangular_state_machine.dart',
     'packages/dangular_state_machine/lib/contract.dart',
-    'packages/dangular_state_machine/lib/view_model.dart',
-    'packages/dangular_state_machine/lib/view_model_contract.dart',
   ];
   for (final rel in runtimeBarrels) {
     final file = File('${root.path}/$rel');
@@ -325,8 +323,7 @@ int _checkContractDag(Directory root, List<String> errors) {
     if (!libDir.existsSync()) continue;
     for (final entity in libDir.listSync(recursive: true)) {
       if (entity is! File) continue;
-      if (!entity.path.endsWith('/contract.dart') &&
-          !entity.path.endsWith('/view_model_contract.dart')) {
+      if (!entity.path.endsWith('/contract.dart')) {
         continue;
       }
       final rel = entity.path.substring(rootPrefix.length);
@@ -340,6 +337,8 @@ int _checkContractDag(Directory root, List<String> errors) {
             uri == 'package:fp_di/fp_di.dart' ||
             uri == 'package:fp_signal/fp_signal.dart' ||
             uri == 'package:fp_listenable/fp_listenable.dart' ||
+            uri == 'package:temporal_prop/formula.dart' ||
+            uri == 'package:temporal_prop/trace.dart' ||
             uri == 'package:temporal_prop/temporal_prop.dart') {
           continue;
         }
@@ -348,8 +347,7 @@ int _checkContractDag(Directory root, List<String> errors) {
           final targetPkg = parts.first;
           final targetPath = parts.skip(1).join('/');
           if ((targetPkg == 'dangular' || targetPkg.startsWith('dangular_')) &&
-              (targetPath == 'contract.dart' ||
-                  targetPath == 'view_model_contract.dart')) {
+              targetPath == 'contract.dart') {
             deps.add('packages/$targetPkg/lib/$targetPath');
             continue;
           }
@@ -358,9 +356,7 @@ int _checkContractDag(Directory root, List<String> errors) {
           );
           continue;
         }
-        if (uri == 'contract.dart' ||
-            uri.endsWith('/contract.dart') ||
-            uri == 'view_model_contract.dart') {
+        if (uri == 'contract.dart' || uri.endsWith('/contract.dart')) {
           final resolved = entity.parent.uri.resolve(uri).toFilePath();
           if (!resolved.startsWith(rootPrefix)) {
             errors.add('$rel: contract URI escapes workspace: $uri');

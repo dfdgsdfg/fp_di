@@ -1,9 +1,24 @@
 import 'dart:async';
 
+import 'package:dangular_fp_di/dangular_fp_di.dart';
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
+
+/// Wraps a [ViewModel] dependency in a lifecycle-managed [Component].
+Component<VM>
+viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>({
+  required Dependency<VM> dependency,
+  DiKey<VM>? key,
+  bool autoInit = true,
+  String? debugLabel,
+}) => stateMachineComponent<VM>(
+  dependency: dependency,
+  key: key,
+  autoInit: autoInit,
+  debugLabel: debugLabel,
+);
 
 /// Provides a DI-resolved [ViewModel] to its subtree via [ViewModelScope].
 class DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>

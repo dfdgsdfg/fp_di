@@ -63,9 +63,12 @@ abstract class CommandStateMachine<S, E>
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
   final _disposers = <FutureOr<void> Function()>[];
   final _capabilities = <Type, Object>{};
+  final _registeredCommands = <Command<S, dynamic>>[];
+  final _registeredDelegatedCommands = <Command<dynamic, dynamic>>[];
   final _runners = <Type, _Runner<S, E>>{};
   final _orderedRunners = <_Runner<S, E>>[];
   final _pending = <_Settlement>{};
+  _MachineChannelTap? _channelTap;
   TemporalSpec<S, dynamic, E, dynamic, dynamic> Function()?
   _constructorTemporalSpec;
   String? _temporalMonitorName;
@@ -78,12 +81,23 @@ abstract class CommandStateMachine<S, E>
   bool _disposing = false;
   bool _disposed = false;
 
-  /// Commands declared directly by this state machine.
-  List<Command<S, dynamic>> get commands => const [];
+  /// Registers a typed [command] handling events of type [Ev] before [init].
+  void on<Ev extends E>(Command<S, Ev> command) {
+    if (_initialized || _disposing || _disposed) {
+      throw StateError('Cannot register commands after initialization.');
+    }
+    _registeredCommands.add(command);
+  }
 
-  /// Commands delegated to this state machine, including supertype-state
-  /// reusable commands.
-  List<Command<dynamic, dynamic>> get delegatedCommands => const [];
+  /// Registers a reusable supertype-state or delegated [command] before
+  /// [init].
+  void onDelegated(Command<dynamic, dynamic> command) {
+    if (_initialized || _disposing || _disposed) {
+      throw StateError('Cannot register commands after initialization.');
+    }
+    _registeredDelegatedCommands.add(command);
+  }
+
   @override
   StateSource<S> get state => _emitter;
   @override
@@ -104,8 +118,8 @@ abstract class CommandStateMachine<S, E>
     final registered = <Type, _Runner<S, E>>{};
     final ordered = <_Runner<S, E>>[];
     for (final command in <Command<dynamic, dynamic>>[
-      ...commands,
-      ...delegatedCommands,
+      ..._registeredCommands,
+      ..._registeredDelegatedCommands,
     ]) {
       assert(
         command.eventType != dynamic &&
@@ -197,6 +211,30 @@ abstract class CommandStateMachine<S, E>
         initialState: _emitter.hasValue ? _emitter.value : null,
       ),
     );
+  }
+
+  /// Current temporal transition status reported to monitors and Track A
+  /// exploration snapshots.
+  TemporalTransitionStatus get currentTemporalStatus =>
+      TemporalTransitionStatus.init;
+
+  /// Records a transition [status] on this machine's owned monitor and tap.
+  void recordTemporalTransition(TemporalTransitionStatus status) {
+    _channelTap?.onTransition?.call(status);
+    assert(() {
+      recordOwnedTemporalAction(this, (m) => m.onTransitionStatus(status));
+      return true;
+    }());
+  }
+
+  /// Records a one-shot [notification] on this machine's owned monitor and
+  /// tap.
+  void recordTemporalNotification(Object? notification) {
+    _channelTap?.onNotification?.call(notification);
+    assert(() {
+      recordOwnedTemporalAction(this, (m) => m.onNotification(notification));
+      return true;
+    }());
   }
 
   /// Hook invoked when an uncaught [TemporalViolation] surfaces outside a
@@ -1090,4 +1128,30 @@ void reportMachineTemporalViolation(
     machine.onTemporalViolation(violation, stackTrace);
     return true;
   }());
+}
+
+final class _MachineChannelTap {
+  const _MachineChannelTap({this.onTransition, this.onNotification});
+
+  final void Function(TemporalTransitionStatus status)? onTransition;
+  final void Function(Object? notification)? onNotification;
+}
+
+/// Package-internal hook attaching synchronous transition and notification
+/// channel taps to [machine] during Track A exploration.
+VoidCallback attachMachineChannelTap(
+  CommandStateMachine<dynamic, dynamic> machine, {
+  void Function(TemporalTransitionStatus status)? onTransition,
+  void Function(Object? notification)? onNotification,
+}) {
+  final tap = _MachineChannelTap(
+    onTransition: onTransition,
+    onNotification: onNotification,
+  );
+  machine._channelTap = tap;
+  return () {
+    if (identical(machine._channelTap, tap)) {
+      machine._channelTap = null;
+    }
+  };
 }

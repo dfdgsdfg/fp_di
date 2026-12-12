@@ -1,27 +1,27 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
-final class _HostVm extends CommandViewModel<int, String, String>
+final class _HostVm extends CommandStateMachine<int, String>
     with ExternalChannelMixin<int, bool, int, String> {
   _HostVm({
     required this.specFactory,
     this.onViolationOverride,
     super.onTemporalViolation,
-  }) : super(initialState: 0);
+  }) : super(initialState: 0) {
+    registerCapability<_HostVm>(this);
+    on(_Act());
+  }
 
-  final TemporalSpec<int, String, String, int, bool> Function() specFactory;
+  final TemporalSpec<int, dynamic, String, int, bool> Function() specFactory;
   final void Function(TemporalViolation v, StackTrace st)? onViolationOverride;
   final domainErrors = <Object>[];
 
   @override
-  TemporalSpec<int, String, String, int, bool>? buildTemporalSpec() =>
+  TemporalSpec<int, dynamic, String, int, bool>? buildTemporalSpec() =>
       specFactory();
-
-  @override
-  List<Command<int, dynamic>> get commands => [_Act()];
 
   @override
   void handleExternalEvent(int event) {
@@ -44,27 +44,28 @@ final class _HostVm extends CommandViewModel<int, String, String>
   }
 }
 
-final class _Act extends ViewCommand<int, String, String> {
+final class _Act extends Command<int, String> {
   @override
   Type get eventType => String;
 
   @override
-  void execute(ViewCommandContext<int, String, String> context) {
+  void execute(CommandContext<int, String> context) {
+    final host = context.capability<_HostVm>()!;
     switch (context.event) {
       case 'inc':
         context.emit(context.currentState + 1);
       case 'notify':
-        context.emitNotification('bad');
+        host.recordTemporalNotification('bad');
       case 'busy':
-        context.emitTransition(TransitionStatus.failure);
+        host.recordTemporalTransition(TemporalTransitionStatus.failure);
       case 'throw':
         throw StateError('domain-error');
     }
   }
 }
 
-TemporalSpec<int, String, String, int, bool> _strictSpec() =>
-    TemporalSpec<int, String, String, int, bool>.invariant(
+TemporalSpec<int, dynamic, String, int, bool> _strictSpec() =>
+    TemporalSpec<int, dynamic, String, int, bool>.invariant(
       'strict',
       holds: (s) =>
           (!s.hasState || s.state! == 0) &&
@@ -117,11 +118,11 @@ void main() {
         onTemporalViolation: (v, _) => caught.add(v),
       );
       final monitor =
-          TemporalRegistry.monitorOf<int, String, String, int, bool>(vm);
+          TemporalRegistry.monitorOf<int, dynamic, String, int, bool>(vm);
       expect(monitor, isNull);
       await vm.init();
       final liveMonitor =
-          TemporalRegistry.monitorOf<int, String, String, int, bool>(vm)!;
+          TemporalRegistry.monitorOf<int, dynamic, String, int, bool>(vm)!;
       if (trigger == 'ext') {
         vm.onExternalEvent(-1);
       } else {

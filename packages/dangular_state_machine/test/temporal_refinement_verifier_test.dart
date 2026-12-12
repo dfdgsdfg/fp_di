@@ -1,35 +1,34 @@
 import 'dart:async';
 
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/verification.dart';
-import 'package:dangular_state_machine/view_model.dart';
 import 'package:test/test.dart';
 
 enum _Phase { idle, loading, ready, failed }
 
-final class _FetchVm extends CommandViewModel<_Phase, String, String> {
+final class _FetchVm extends CommandStateMachine<_Phase, String> {
   _FetchVm(
     this.fuzz, {
     required this.specFactory,
     this.buggyExtraIncrement = false,
     this.divergeOnLoad = false,
-  }) : super(initialState: _Phase.idle);
+  }) : super(initialState: _Phase.idle) {
+    on(_LoadCmd(fuzz));
+  }
 
   final AsyncFuzzController fuzz;
-  final TemporalSpec<_Phase, String, String, dynamic, dynamic> Function()
+  final TemporalSpec<_Phase, dynamic, String, dynamic, dynamic> Function()
   specFactory;
   final bool buggyExtraIncrement;
   final bool divergeOnLoad;
   int loadCount = 0;
 
   @override
-  TemporalSpec<_Phase, String, String, dynamic, dynamic>? buildTemporalSpec() =>
-      specFactory();
-
-  @override
-  List<Command<_Phase, dynamic>> get commands => [_LoadCmd(fuzz)];
+  TemporalSpec<_Phase, dynamic, String, dynamic, dynamic>?
+  buildTemporalSpec() => specFactory();
 }
 
-final class _LoadCmd extends ViewCommand<_Phase, String, String> {
+final class _LoadCmd extends Command<_Phase, String> {
   _LoadCmd(this.fuzz);
 
   final AsyncFuzzController fuzz;
@@ -41,15 +40,13 @@ final class _LoadCmd extends ViewCommand<_Phase, String, String> {
   EventPolicy get policy => const EventPolicy.droppable();
 
   @override
-  Future<void> execute(
-    ViewCommandContext<_Phase, String, String> context,
-  ) async {
+  Future<void> execute(CommandContext<_Phase, String> context) async {
     final vm = context.capability<_FetchVm>()!;
     if (vm.divergeOnLoad) {
       context.emit(_Phase.ready);
       return;
     }
-    context.emitTransition(TransitionStatus.busy);
+    vm.recordTemporalTransition(TemporalTransitionStatus.busy);
     context.emit(_Phase.loading);
     try {
       await fuzz.schedule<void>(
@@ -64,11 +61,11 @@ final class _LoadCmd extends ViewCommand<_Phase, String, String> {
         return;
       }
       context.emit(_Phase.ready);
-      context.emitTransition(TransitionStatus.idle);
+      vm.recordTemporalTransition(TemporalTransitionStatus.idle);
     } catch (_) {
       if (context.cancelToken.isCancelled) return;
       context.emit(_Phase.failed);
-      context.emitTransition(TransitionStatus.failure);
+      vm.recordTemporalTransition(TemporalTransitionStatus.failure);
     }
   }
 }
@@ -102,11 +99,11 @@ TemporalModel<_Phase> _abstractFetchModel() => TemporalModel<_Phase>(
   fairness: [FairnessConstraint.weakFair('completeLoad')],
 );
 
-TemporalSnapshot<_Phase, String, String, dynamic, dynamic> _projectPhase(
+TemporalSnapshot<_Phase, dynamic, String, dynamic, dynamic> _projectPhase(
   _Phase state, {
   _Phase? prevState,
   String? actionName,
-}) => TemporalSnapshot<_Phase, String, String, dynamic, dynamic>(
+}) => TemporalSnapshot<_Phase, dynamic, String, dynamic, dynamic>(
   stepIndex: actionName == null ? 0 : 1,
   kind: actionName == null
       ? TemporalStepKind.create
@@ -126,7 +123,7 @@ TemporalSnapshot<_Phase, String, String, dynamic, dynamic> _projectPhase(
 TemporalModelBinding<
   _TestableFetchVm,
   _Phase,
-  String,
+  dynamic,
   String,
   dynamic,
   dynamic,
@@ -193,7 +190,8 @@ void main() {
 
   test('V-T-SM-TMP-004: failing lifted spec replays counterexample into '
       'confirmed and diverged outcomes', () async {
-    TemporalSpec<_Phase, String, String, dynamic, dynamic> forbidFailedSpec() =>
+    TemporalSpec<_Phase, dynamic, String, dynamic, dynamic>
+    forbidFailedSpec() =>
         TemporalSpec.never('never-failed', (s) => s.state == _Phase.failed);
 
     // Defective concrete VM reaches _Phase.failed -> ReplayOutcome.confirmed.

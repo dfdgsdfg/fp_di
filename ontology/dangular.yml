@@ -1,13 +1,14 @@
 version: 1
 description: >-
-  Domain concepts of contract-first state machines and view models (dangular_state_machine over fp_signal
-  and temporal_prop, Flutter dangular_view_model over fp_listenable), queued routing and overlay
-  orchestration (dangular_router, dangular_overlay), and optional fp_di and temporal_prop_flutter bindings.
+  Domain concepts of contract-first state machines (dangular_state_machine over fp_signal and
+  temporal_prop), Flutter view models (dangular_view_model over fp_listenable), queued routing and
+  overlay orchestration (dangular_router, dangular_overlay), and optional fp_di and temporal_prop_flutter
+  bindings.
 nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values]
+    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, disposer, unregister, capability, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateSelector`, `MutableStateSource`) over `fp_signal`, executing isolated
@@ -49,22 +50,22 @@ nodes:
     term: View model
     identifiers: [view, channels, notifications, fake, throttle, vm, read, listenable]
     definition: >-
-      A pure-Dart UI state machine (`ViewModel`, `CommandViewModel`, `FakeViewModel`) adding
-      `SeededStateSource<TransitionStatus>`, `ViewChannels`, and one-shot notifications, bound to Flutter
-      via `ViewModelScope` (`vmOf`/`readVm`), `fp_listenable` adapters, `ViewModelNotificationListener`, and
-      `ViewEventTransformBuilder`.
+      A Flutter UI state machine (`ViewModel`, `CommandViewModel`, `FakeViewModel`) in `dangular_view_model`
+      over `fp_listenable`, adding `SeededListenableStateSource<TransitionStatus>`, `ListenableStateSource`,
+      `registerNotifier`, `ViewChannels`, and one-shot notifications alongside `ViewModelScope` (`vmOf`/`readVm`),
+      `ViewModelNotificationListener`, and `ViewEventTransformBuilder`.
     domain: state_machine
     bindings:
       - type: spec
         path: specs/state_machine/view_model/spec.md
       - type: file
-        path: packages/dangular_state_machine/lib/src/view_model/command_view_model.dart
+        path: packages/dangular_view_model/lib/src/view_model/command_view_model.dart
         symbol: CommandViewModel
       - type: file
-        path: packages/dangular_state_machine/lib/src/view_model/contract.dart
+        path: packages/dangular_view_model/lib/src/view_model/contract.dart
         symbol: ViewChannels
       - type: file
-        path: packages/dangular_state_machine/lib/src/view_model/fake_view_model.dart
+        path: packages/dangular_view_model/lib/src/view_model/fake_view_model.dart
         symbol: FakeViewModel
       - type: file
         path: packages/dangular_view_model/lib/src/bindings.dart
@@ -74,7 +75,7 @@ nodes:
         symbol: ViewModelNotificationListener
     evidence:
       - specs/state_machine/view_model/spec.md
-      - packages/dangular_state_machine/lib/src/view_model/command_view_model.dart
+      - packages/dangular_view_model/lib/src/view_model/command_view_model.dart
       - packages/dangular_view_model/lib/src/bindings.dart
   queued_router:
     kind: concept

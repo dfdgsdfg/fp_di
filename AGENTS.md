@@ -104,11 +104,10 @@ split, shared responsibilities, and paper adoption.
   and URI matching (`specs/path/`). It MUST NOT depend on Flutter or sibling
   packages.
 - `packages/dangular_state_machine/` owns the pure-Dart OOP contract-first
-  state machine engine over `fp_signal`, first-class `temporal_prop`
-  spec/verification (`lib/verification.dart`), and the pure-Dart ViewModel
-  sub-libraries (`lib/view_model.dart`, `lib/view_model_contract.dart`);
-  `packages/dangular_view_model/` owns provider-free Flutter scope and
-  `fp_listenable` bindings (`specs/state_machine/`).
+  state machine engine over `fp_signal` and first-class `temporal_prop`
+  spec/verification (`lib/verification.dart`); `packages/dangular_view_model/`
+  owns Flutter `ViewModel` (`CommandViewModel`, `FakeViewModel`), provider-free
+  `ViewModelScope`, and native `fp_listenable` bindings (`specs/state_machine/`).
 - `packages/dangular_router/` and `packages/dangular_overlay/` own event-queued
   navigation and declarative overlay orchestration (`specs/router/`).
 - `packages/dangular_fp_di/` owns pure-Dart `fp_di` bindings; `packages/dangular/`
@@ -155,9 +154,9 @@ split, shared responsibilities, and paper adoption.
 - Temporal example: `examples/membership_episode_example/`
 - Path & Dangular APIs: `packages/fp_path/lib/fp_path.dart`,
   `packages/dangular_state_machine/lib/dangular_state_machine.dart`,
-  `packages/dangular_state_machine/lib/view_model.dart`,
   `packages/dangular_state_machine/lib/verification.dart`,
   `packages/dangular_view_model/lib/dangular_view_model.dart`,
+  `packages/dangular_view_model/lib/contract.dart`,
   `packages/dangular_router/lib/dangular_router.dart`,
   `packages/dangular_overlay/lib/dangular_overlay.dart`,
   `packages/dangular_fp_di/lib/dangular_fp_di.dart`,

@@ -75,13 +75,11 @@ class _Machine extends CommandStateMachine<int, Object>
         PeriodicEventMixin<int, Object> {
   _Machine({super.observers}) : super(initialState: 0) {
     registerCapability<int>(42);
+    on(_TickCommand());
+    onDelegated(_Delegate(aspects));
   }
   final aspects = <String>[];
   final ticks = <_Tick>[];
-  @override
-  List<Command<int, dynamic>> get commands => [_TickCommand()];
-  @override
-  List<Command<int, dynamic>> get delegatedCommands => [_Delegate(aspects)];
   @override
   void handleExternalEvent(String event) {
     if (isDisposing || isDisposed) return;
@@ -547,15 +545,11 @@ final class _ExtendedMachine extends CommandStateMachine<_ConcreteState, Object>
         PeriodicEventMixin<_ConcreteState, Object> {
   _ExtendedMachine() : super(initialState: const _ConcreteState(10)) {
     registerCapability<_SubCapability>(_SubCapability());
+    onDelegated(_DelegatedBaseCommand(recordedContexts));
+    onDelegated(_DelegatedForEachCommand());
   }
 
   final recordedContexts = <_CustomAppContext>[];
-
-  @override
-  List<Command<dynamic, dynamic>> get delegatedCommands => [
-    _DelegatedBaseCommand(recordedContexts),
-    _DelegatedForEachCommand(),
-  ];
 
   @override
   void handleExternalEvent(String event) {}
@@ -580,9 +574,10 @@ final class _NonNullSet extends Command<int?, int> {
 }
 
 final class _NullableMachine extends CommandStateMachine<int?, int?> {
-  _NullableMachine({super.observers}) : super(initialState: 0);
-  @override
-  List<Command<int?, dynamic>> get commands => [_NullableSet(), _NonNullSet()];
+  _NullableMachine({super.observers}) : super(initialState: 0) {
+    on(_NullableSet());
+    on(_NonNullSet());
+  }
 }
 
 final class _InnerRun {
@@ -732,20 +727,17 @@ final class _DisposeCancelCommand extends Command<int, _DisposeCancelEvent> {
 
 final class _CommandObsMachine extends CommandStateMachine<int, Object> {
   _CommandObsMachine({required this.trace, super.observers})
-    : super(initialState: 0);
+    : super(initialState: 0) {
+    on(_InnerRunCommand(trace));
+    on(_BindSequenceCommand());
+    on(_ChainFailCommand(trace, orderLog));
+    on(_AfterFailCommand());
+    on(_RestartCmd(trace));
+    on(_DisposeCancelCommand());
+  }
   final List<String> trace;
   final List<Object> machineErrors = [];
   final List<String> orderLog = [];
-
-  @override
-  List<Command<int, dynamic>> get commands => [
-    _InnerRunCommand(trace),
-    _BindSequenceCommand(),
-    _ChainFailCommand(trace, orderLog),
-    _AfterFailCommand(),
-    _RestartCmd(trace),
-    _DisposeCancelCommand(),
-  ];
 
   @override
   void onError(Object error, StackTrace stackTrace) {

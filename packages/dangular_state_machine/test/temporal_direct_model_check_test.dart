@@ -1,7 +1,7 @@
 import 'dart:async';
 
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/verification.dart';
-import 'package:dangular_state_machine/view_model.dart';
 import 'package:test/test.dart';
 
 sealed class _CounterEvent {
@@ -20,55 +20,56 @@ final class _Reset extends _CounterEvent {
   String toString() => 'reset';
 }
 
-final class _FiniteCounterVm
-    extends CommandViewModel<int, String, _CounterEvent> {
-  _FiniteCounterVm({required this.specFactory}) : super(initialState: 0);
+final class _FiniteCounterVm extends CommandStateMachine<int, _CounterEvent> {
+  _FiniteCounterVm({required this.specFactory}) : super(initialState: 0) {
+    registerCapability<_FiniteCounterVm>(this);
+    on(_IncCmd());
+    on(_ResetCmd());
+  }
 
-  final TemporalSpec<int, String, _CounterEvent, dynamic, dynamic> Function()
+  final TemporalSpec<int, dynamic, _CounterEvent, dynamic, dynamic> Function()
   specFactory;
 
   @override
-  TemporalSpec<int, String, _CounterEvent, dynamic, dynamic>?
+  TemporalSpec<int, dynamic, _CounterEvent, dynamic, dynamic>?
   buildTemporalSpec() => specFactory();
-
-  @override
-  List<Command<int, dynamic>> get commands => [_IncCmd(), _ResetCmd()];
 }
 
-final class _IncCmd extends ViewCommand<int, String, _CounterEvent> {
+final class _IncCmd extends Command<int, _CounterEvent> {
   @override
   Type get eventType => _Inc;
 
   @override
-  void execute(ViewCommandContext<int, String, _CounterEvent> context) {
+  void execute(CommandContext<int, _CounterEvent> context) {
     if (context.currentState < 3) {
-      context.emitTransition(TransitionStatus.busy);
+      final host = context.capability<_FiniteCounterVm>();
+      host?.recordTemporalTransition(TemporalTransitionStatus.busy);
       context.emit(context.currentState + 1);
-      context.emitTransition(TransitionStatus.idle);
+      host?.recordTemporalTransition(TemporalTransitionStatus.idle);
     }
   }
 }
 
-final class _ResetCmd extends ViewCommand<int, String, _CounterEvent> {
+final class _ResetCmd extends Command<int, _CounterEvent> {
   @override
   Type get eventType => _Reset;
 
   @override
-  void execute(ViewCommandContext<int, String, _CounterEvent> context) {
+  void execute(CommandContext<int, _CounterEvent> context) {
+    final host = context.capability<_FiniteCounterVm>();
     context.emit(0);
-    context.emitNotification('reset');
+    host?.recordTemporalNotification('reset');
   }
 }
 
 final class _AsyncMachine extends CommandStateMachine<int, String> {
-  _AsyncMachine() : super(initialState: 0);
+  _AsyncMachine() : super(initialState: 0) {
+    on(_AsyncCmd());
+  }
 
   @override
   TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
       const TemporalSpec.empty();
-
-  @override
-  List<Command<int, dynamic>> get commands => [_AsyncCmd()];
 }
 
 final class _AsyncCmd extends Command<int, String> {
@@ -83,14 +84,13 @@ final class _AsyncCmd extends Command<int, String> {
 }
 
 final class _TimerMachine extends CommandStateMachine<int, String> {
-  _TimerMachine() : super(initialState: 0);
+  _TimerMachine() : super(initialState: 0) {
+    on(_TimerCmd());
+  }
 
   @override
   TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
       const TemporalSpec.empty();
-
-  @override
-  List<Command<int, dynamic>> get commands => [_TimerCmd()];
 }
 
 final class _TimerCmd extends Command<int, String> {
@@ -104,14 +104,13 @@ final class _TimerCmd extends Command<int, String> {
 }
 
 final class _UnboundedMachine extends CommandStateMachine<int, String> {
-  _UnboundedMachine() : super(initialState: 0);
+  _UnboundedMachine() : super(initialState: 0) {
+    on(_UnboundedInc());
+  }
 
   @override
   TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
       const TemporalSpec.empty();
-
-  @override
-  List<Command<int, dynamic>> get commands => [_UnboundedInc()];
 }
 
 final class _UnboundedInc extends Command<int, String> {
@@ -123,12 +122,11 @@ final class _UnboundedInc extends Command<int, String> {
       context.emit(context.currentState + 1);
 }
 
-final class _PureCounterVm
-    extends CommandViewModel<int, String, _CounterEvent> {
-  _PureCounterVm() : super(initialState: 0);
-
-  @override
-  List<Command<int, dynamic>> get commands => [_IncCmd(), _ResetCmd()];
+final class _PureCounterVm extends CommandStateMachine<int, _CounterEvent> {
+  _PureCounterVm() : super(initialState: 0) {
+    on(_IncCmd());
+    on(_ResetCmd());
+  }
 }
 
 void main() {
@@ -138,7 +136,7 @@ void main() {
         StateMachineVerifier.direct<
           _FiniteCounterVm,
           int,
-          String,
+          dynamic,
           _CounterEvent,
           dynamic,
           dynamic
@@ -182,7 +180,7 @@ void main() {
         StateMachineVerifier.direct<
           _FiniteCounterVm,
           int,
-          String,
+          dynamic,
           _CounterEvent,
           dynamic,
           dynamic
@@ -212,7 +210,7 @@ void main() {
         StateMachineVerifier.direct<
           _FiniteCounterVm,
           int,
-          String,
+          dynamic,
           _CounterEvent,
           dynamic,
           dynamic
@@ -328,7 +326,7 @@ void main() {
     'external spec: lets pure VMs without buildTemporalSpec pass checkModel, '
     'verifyAll, and override machine specs',
     () async {
-      TemporalSpec<int, String, _CounterEvent, dynamic, dynamic> pureSpec() =>
+      TemporalSpec<int, dynamic, _CounterEvent, dynamic, dynamic> pureSpec() =>
           TemporalSpec.all([
             TemporalSpec.invariant(
               'bounded',
@@ -346,7 +344,7 @@ void main() {
           StateMachineVerifier.direct<
             _PureCounterVm,
             int,
-            String,
+            dynamic,
             _CounterEvent,
             dynamic,
             dynamic
@@ -376,7 +374,7 @@ void main() {
           StateMachineVerifier.direct<
             _PureCounterVm,
             int,
-            String,
+            dynamic,
             _CounterEvent,
             dynamic,
             dynamic
@@ -404,7 +402,7 @@ void main() {
           StateMachineVerifier.direct<
             _FiniteCounterVm,
             int,
-            String,
+            dynamic,
             _CounterEvent,
             dynamic,
             dynamic

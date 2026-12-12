@@ -61,14 +61,11 @@ final class FilterViewModel
         ),
       ) {
     registerCapability<FilterViewModel>(this);
+    on(_QueryChangedCommand());
   }
 
   /// Number of [QueryChanged] commands actually delivered after filtering.
   int handledQueries = 0;
-
-  @override
-  List<Command<FilterState, dynamic>> get commands =>
-      <Command<FilterState, dynamic>>[_QueryChangedCommand()];
 }
 
 void main() => runApp(const SearchFilterApp());

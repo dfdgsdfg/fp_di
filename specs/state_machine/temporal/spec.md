@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "State Machine Temporal Verification — Spec"
-description: "Design of first-class temporal_prop integration in dangular_state_machine: spec-bound CommandStateMachine and CommandViewModel, ExternalChannelMixin auto-recording, verification.dart dual-track ModelChecker and Stateful PBT engine, and Flutter scope unification."
+description: "Design of first-class temporal_prop integration in dangular_state_machine: spec-bound CommandStateMachine and dangular_view_model CommandViewModel, ExternalChannelMixin auto-recording, verification.dart dual-track ModelChecker and Stateful PBT engine, and Flutter scope unification."
 tags: [state-machine, view-model, temporal, verification, pbt, model-checker]
 ---
 
@@ -35,7 +35,7 @@ flowchart LR
   testHarness["Dart VM Tests and CI Exploration"]
 
   smRuntime --> fpsig
-  smRuntime -->|assert-only oracle| fptmp
+    smRuntime -->|assert-only oracle| fptmp
   smVerify --> fptmp
   vmFlutter --> smRuntime
   rtrFlutter --> smRuntime
@@ -49,7 +49,7 @@ flowchart LR
 
 This spec reflects the implemented architecture:
 - `packages/dangular_state_machine/pubspec.yaml` declares runtime dependencies solely on `fp_signal` and `temporal_prop` (zero Flutter, `fp_di`, or `provider` dependencies).
-- Pure-Dart `dangular_temporal` retired once `CommandStateMachine`, `CommandViewModel`, and `ExternalChannelMixin` internalized its observer and external-channel bridges.
+- Pure-Dart `dangular_temporal` retired once `CommandStateMachine`, `dangular_view_model`'s `CommandViewModel`, and `ExternalChannelMixin` internalized its observer and external-channel bridges.
 - `dangular` depends on `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `dangular_overlay`, `dangular_fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, and `flutter`.
 - `agents/scripts/check_boundaries.dart`, [state machine core spec](../core/spec.md), [enterprise stack architecture](../../dangular/architecture/spec.md), and [temporal_prop binding spec](../../dangular/temporal_binding/spec.md) enforce this contract.
 
@@ -67,7 +67,7 @@ This spec reflects the implemented architecture:
    - An optional constructor parameter `TemporalSpec<S, dynamic, E, dynamic, dynamic> Function()? temporalSpec` (for static or closed-over specs that do not touch `this`) **MAY** attach during construction so `onCreate` captures pre-`init()` activity immediately.
 4. **Full 5-Type Reification Without Generic Bloat**:
    - `CommandStateMachine<S, E>` exposes `TemporalSpec<S, dynamic, E, dynamic, dynamic>? buildTemporalSpec() => null;`.
-   - `CommandViewModel<S, N, E>` covariantly refines the return type to `TemporalSpec<S, N, E, dynamic, dynamic>?`.
+   - `CommandViewModel<S, N, E>` (in `dangular_view_model`) covariantly refines the return type to `TemporalSpec<S, N, E, dynamic, dynamic>?`.
    - Concrete machines that mix in `ExternalChannelMixin<EE, EN, S, E>` covariantly return `TemporalSpec<S, N, E, EE, EN>`.
    - Attachment invokes `resolvedSpec.createMonitor(...)` on the runtime spec object, preserving concrete `<S, N, E, ExtE, ExtN>` generics inside the stored `TemporalMonitor`, while `ExternalChannelMixin<EE, EN, S, E>` records directly through `TemporalRegistry.record<S, dynamic, E, EE, EN>`.
 5. **Dual-Track State-Space Exploration**:
@@ -76,20 +76,20 @@ This spec reflects the implemented architecture:
 
 ## Building Blocks
 
-### 1. First-Class Spec Contracts & Engine Integration (`packages/dangular_state_machine/lib/`)
+### 1. First-Class Spec Contracts & Engine Integration (`packages/dangular_state_machine/lib/` & `packages/dangular_view_model/`)
 
 | File | Symbol | Responsibility |
 |---|---|---|
-| `lib/contract.dart` | `TemporalSpecifiable<S, N, E, ExtE, ExtN>` | Pure ISP facet exposing `bool get hasOwnTemporalMonitor`, `void attachTemporalMonitor()`, and `TemporalSpec<S, N, E, ExtE, ExtN>? buildTemporalSpec()` |
-| `lib/src/machine/command_state_machine.dart` | `CommandStateMachine<S, E>` | Implements `TemporalSpecifiable<S, dynamic, E, dynamic, dynamic>`; accepts optional constructor `temporalSpec`, `temporalMonitorName`, `onTemporalViolation`; adds `@protected buildTemporalSpec()`, `@protected onTemporalViolation(TemporalViolation, StackTrace)`, `attachTemporalMonitor()`, and `hasOwnTemporalMonitor` |
-| `lib/src/view_model/command_view_model.dart` | `CommandViewModel<S, N, E>` | Covariantly refines `buildTemporalSpec()` to `TemporalSpec<S, N, E, dynamic, dynamic>?`; forwards `emitTransition` (via `TransitionStatus` mapping) and `emitNotification` inside `assert(...)`; isolates `TemporalViolation` in `_notifyView` |
-| `lib/src/mixins/external_channel_mixin.dart` | `ExternalChannelMixin<EE, EN, S, E>` | Template Method split: concrete `onExternalEvent(EE event)` guards `_inactive`, records `onExternalEvent` inside `assert(...)`, and delegates to `@protected void handleExternalEvent(EE event)`; `emitExternalNotification(EN notification)` records `onExternalNotification` inside `assert(...)` |
+| `packages/dangular_state_machine/lib/contract.dart` | `TemporalSpecifiable<S, N, E, ExtE, ExtN>` | Pure ISP facet exposing `bool get hasOwnTemporalMonitor`, `void attachTemporalMonitor()`, and `TemporalSpec<S, N, E, ExtE, ExtN>? buildTemporalSpec()` |
+| `packages/dangular_state_machine/lib/src/machine/command_state_machine.dart` | `CommandStateMachine<S, E>` | Implements `TemporalSpecifiable<S, dynamic, E, dynamic, dynamic>`; accepts optional constructor `temporalSpec`, `temporalMonitorName`, `onTemporalViolation`; adds `@protected buildTemporalSpec()`, `@protected onTemporalViolation(TemporalViolation, StackTrace)`, `@protected currentTemporalStatus`, `recordTemporalTransition`, `recordTemporalNotification`, `attachTemporalMonitor()`, and `hasOwnTemporalMonitor` |
+| `packages/dangular_view_model/lib/src/view_model/command_view_model.dart` | `CommandViewModel<S, N, E>` | Covariantly refines `buildTemporalSpec()` to `TemporalSpec<S, N, E, dynamic, dynamic>?`; overrides `currentTemporalStatus`; forwards `emitTransition` and `emitNotification` via `recordTemporalTransition` / `recordTemporalNotification` inside `assert(...)`; isolates `TemporalViolation` in `_notifyView` |
+| `packages/dangular_state_machine/lib/src/mixins/external_channel_mixin.dart` | `ExternalChannelMixin<EE, EN, S, E>` | Template Method split: concrete `onExternalEvent(EE event)` guards `_inactive`, records `onExternalEvent` inside `assert(...)`, and delegates to `@protected void handleExternalEvent(EE event)`; `emitExternalNotification(EN notification)` records `onExternalNotification` inside `assert(...)` |
 
 - **Channel Recording Order & Ownership**:
   - `attachTemporalMonitor()` is idempotent inside `assert(...)`: if no monitor is registered yet and `buildTemporalSpec()` returns non-null, it attaches via `resolvedSpec.createMonitor` with `initialState: state.valueOrNull` and marks `_ownsTemporalMonitor = true`.
   - `add` / `addCompletable` record `onEvent(scheduled)` on the machine monitor inside `assert(...)` when `scheduled is E`.
   - `_emit(next)` records `onStateChange(next)` inside `assert(...)`.
-  - `emitTransition(status)` records `onTransitionStatus(status.toTemporalTransitionStatus())` and `emitNotification(n)` records `onNotification(n)` inside `assert(...)`.
+  - `CommandViewModel.emitTransition(status)` calls `recordTemporalTransition` and `emitNotification(n)` calls `recordTemporalNotification` inside `assert(...)` (forwarding both to the active monitor and any registered verification channel tap).
   - `dispose()` records `onDispose()` inside `assert(...)` and calls `TemporalRegistry.detach(this)` in a `finally` block before clearing internal monitor ownership.
 - **`TemporalViolation` Isolation**:
   - `_reportError`, `_reportCommandError`, and `_notifyView` inspect `error is TemporalViolation` inside `assert(...)`:
@@ -108,7 +108,7 @@ This spec reflects the implemented architecture:
   - `ExternalEventProbe<VM, ExtE>` — `.finite(...)` and `.generated(...)` probes targeting `ExternalEventSink<ExtE>.onExternalEvent`.
 - **Track A — `DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN>` & `DirectMachineSnapshot<S>`**:
   - Accepts `SM Function() create`, `List<EventProbe<SM, E>> probes`, optional `TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec`, optional `List<ExternalEventProbe<SM, ExtE>> externalProbes`, optional `S Function(S)? canonicalizeState`, and `ModelChecker checker`.
-  - Explores reachable concrete states by initializing a fresh isolated machine per candidate path prefix (or resetting via `create()` + `init()`), asserting synchronous command settlement (zero pending `Future` results), executing each enabled finite probe value, capturing `DirectMachineSnapshot<S>` (equality-comparable wrapper over `state`, `transitionStatus`, and step channel metadata), building a `TemporalModel<DirectMachineSnapshot<S>>`, and lifting the resolved spec (`specOverride ?? config.spec ?? vm.buildTemporalSpec()`) via `TemporalSpecBridge.lift`.
+  - Explores reachable concrete states by initializing a fresh isolated machine per candidate path prefix (or resetting via `create()` + `init()`), asserting synchronous command settlement (zero pending `Future` results), executing each enabled finite probe value, capturing `DirectMachineSnapshot<S>` via `sm.currentTemporalStatus` and an internal `attachMachineChannelTap` channel tap (without depending on `ViewModel`), building a `TemporalModel<DirectMachineSnapshot<S>>`, and lifting the resolved spec (`specOverride ?? config.spec ?? vm.buildTemporalSpec()`) via `TemporalSpecBridge.lift`.
   - Throws `StateError` with actionable diagnostics when no spec is provided, a probed step yields an unsettled `Future`, or non-finite state blowup exceeds `checker.maxStates`.
 - **Track B — `TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M>`**:
   - Pairs `TemporalModel<M> model`, `M Function(VM vm) abstractOf`, `SnapshotProjector<M, S, N, E, ExtE, ExtN> project`, and `Map<String, PbtAction<VM>> actions` (optionally constructed from `EventProbe` / `ExternalEventProbe` + `AsyncFuzzController` completion bindings).

@@ -5,10 +5,9 @@ import 'package:dangular/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _PlainVm extends CommandViewModel<int, String, String> {
-  _PlainVm() : super(initialState: 0);
-
-  @override
-  List<Command<int, dynamic>> get commands => [_Inc()];
+  _PlainVm() : super(initialState: 0) {
+    on(_Inc());
+  }
 }
 
 final class _Inc extends Command<int, String> {

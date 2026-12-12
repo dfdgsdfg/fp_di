@@ -75,16 +75,13 @@ final class WorkspaceViewModel
     extends CommandViewModel<int, String, WorkspaceEvent> {
   /// Creates a [WorkspaceViewModel] configured with [config].
   WorkspaceViewModel({this.config = const WorkspaceConfig()})
-    : super(initialState: 0);
+    : super(initialState: 0) {
+    on(_IncrementCommand(config.step));
+    on(_ResetCommand());
+  }
 
   /// DI-injected step configuration.
   final WorkspaceConfig config;
-
-  @override
-  List<Command<int, dynamic>> get commands => <Command<int, dynamic>>[
-    _IncrementCommand(config.step),
-    _ResetCommand(),
-  ];
 }
 
 /// Home route hosting the DI-resolved [WorkspaceViewModel].

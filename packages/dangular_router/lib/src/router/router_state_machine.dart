@@ -22,15 +22,27 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     List<Command<RouterState, dynamic>> extraCommands = const [],
     super.observers,
     super.parentCancelToken,
-  }) : _extraCommands = List.unmodifiable(extraCommands),
-       super(initialState: RouterState(stack: initialRoutes));
+  }) : super(initialState: RouterState(stack: initialRoutes)) {
+    for (final type in const [
+      PushRouterEvent,
+      PopRouterEvent,
+      PopUntilRouterEvent,
+      ReplaceTopRouterEvent,
+      SetStackRouterEvent,
+      ResolveRawPathRouterEvent,
+    ]) {
+      if (!extraCommands.any((c) => c.eventType == type)) {
+        on(_RouterCommand(type, this));
+      }
+    }
+    extraCommands.forEach(onDelegated);
+  }
 
   /// Optional parser used by [ResolveRawPathRouterEvent].
   final RouteParser? parser;
 
   /// Optional resolver used by [ResolveRawPathRouterEvent].
   final RouteResolver<dynamic>? resolver;
-  final List<Command<RouterState, dynamic>> _extraCommands;
   final _queue = Queue<_QueueEntry>();
   _QueueEntry? _active;
 
@@ -38,27 +50,6 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
   Future<bool> Function()? onSystemBack;
   @override
   RouterState get currentState => state.value;
-
-  @override
-  List<Command<RouterState, dynamic>> get commands {
-    final defaults = <Command<RouterState, dynamic>>[
-      for (final type in [
-        PushRouterEvent,
-        PopRouterEvent,
-        PopUntilRouterEvent,
-        ReplaceTopRouterEvent,
-        SetStackRouterEvent,
-        ResolveRawPathRouterEvent,
-      ])
-        _RouterCommand(type, this),
-    ];
-    return [
-      ...defaults.where(
-        (d) => !_extraCommands.any((c) => c.eventType == d.eventType),
-      ),
-      ..._extraCommands,
-    ];
-  }
 
   @override
   Future<void> pushRoute(

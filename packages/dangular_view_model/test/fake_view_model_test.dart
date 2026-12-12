@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model.dart';
-import 'package:test/test.dart';
+import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'view_model_test.dart' show RecordingObserver;
 
@@ -80,7 +80,7 @@ void main() {
         observers: [observer],
         selectorOverrides: [selector.overrideWith(override)],
       );
-      expect(vm.state.selectBy(selector).value, 'fake');
+      expect(vm.state.selectListenable(selector).value, 'fake');
       vm.emitState(null);
       vm.emitState(7);
       expect(observer.calls, ['create', (null, null), (null, 7)]);

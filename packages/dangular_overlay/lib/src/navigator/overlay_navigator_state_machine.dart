@@ -13,13 +13,23 @@ class OverlayNavigatorStateMachine
   OverlayNavigatorStateMachine({
     bool? debugModeOverride,
     List<Command<OverlayNavigatorState, dynamic>> extraCommands = const [],
-  }) : _extraCommands = List.unmodifiable(extraCommands),
-       debugMode = _debugEnabled(debugModeOverride),
-       super(initialState: OverlayNavigatorState());
+  }) : debugMode = _debugEnabled(debugModeOverride),
+       super(initialState: OverlayNavigatorState()) {
+    for (final type in const [
+      PushOverlayEvent,
+      PopOverlayEvent,
+      PopAllOverlayEvent,
+      RouteChangedOverlayEvent,
+    ]) {
+      if (!extraCommands.any((command) => command.eventType == type)) {
+        on(_OverlayCommand(type, this));
+      }
+    }
+    extraCommands.forEach(onDelegated);
+  }
 
   /// Whether debug-only overlay routes are accepted when pushed.
   final bool debugMode;
-  final List<Command<OverlayNavigatorState, dynamic>> _extraCommands;
 
   @override
   OverlayNavigatorState get currentState => state.value;
@@ -52,19 +62,6 @@ class OverlayNavigatorStateMachine
     }());
     return enabled;
   }
-
-  @override
-  List<Command<OverlayNavigatorState, dynamic>> get commands => [
-    for (final type in [
-      PushOverlayEvent,
-      PopOverlayEvent,
-      PopAllOverlayEvent,
-      RouteChangedOverlayEvent,
-    ])
-      if (!_extraCommands.any((command) => command.eventType == type))
-        _OverlayCommand(type, this),
-    ..._extraCommands,
-  ];
 
   void _apply(CommandContext<OverlayNavigatorState, OverlayNavigatorEvent> c) {
     final old = c.currentState;

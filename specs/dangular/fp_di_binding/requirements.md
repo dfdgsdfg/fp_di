@@ -28,17 +28,20 @@ preserve core suite isolation.
 ## Scope
 
 - Pure-Dart `dangular_fp_di` package depending only on `fp_di` and
-  `dangular_state_machine` (including its `view_model.dart` sub-library):
+  `dangular_state_machine`:
   - Cooperative cancellation bridge converting `fp_di.CancellationToken` into
     `dangular_state_machine.CancelToken`, plus a `Dependency<CancelToken>` helper.
-  - Lifecycle-managed `Dependency` and `Component` helpers for `StateMachine`
-    and `ViewModel` instances that invoke `init()` on activation, roll back via
-    `dispose()` if `init()` fails, and invoke `dispose()` on component teardown.
+  - Lifecycle-managed `Dependency` and `Component` helpers (`withStateMachineLifecycle`,
+    `stateMachineComponent`) for `StateMachine` instances that invoke `init()` on
+    activation, roll back via `dispose()` if `init()` fails, and invoke
+    `dispose()` on component teardown.
   - Reactive `StateSource` adapter exposing an `fp_di.Scope` key lookup as a
     `dangular_state_machine.StateSource` with clean listener detach.
 - Flutter umbrella `dangular` package (`packages/dangular/`, re-exporting
   `dangular_fp_di`, `fp_di`, `fp_di_flutter`, `dangular_view_model`,
   `dangular_router`, and `flutter`):
+  - `viewModelComponent` typed convenience wrapper over `stateMachineComponent`
+    for `dangular_view_model` `ViewModel` instances.
   - `DiViewModelScope<VM>` widget bridging `ScopeProvider` to `ViewModelScope`
     for both ancestor-owned (`fp_di` scope) and widget-owned child `Scope`
     lifecycles, with loading/fallback handling while nodes are not active.

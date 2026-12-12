@@ -1,9 +1,11 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model_contract.dart';
+import 'package:dangular_state_machine/contract.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fp_listenable/fp_listenable.dart';
+
+import 'view_model/contract.dart';
 
 /// Provides a [ViewModel] of type [VM] to descendant widgets and manages its
 /// lifecycle when owned.

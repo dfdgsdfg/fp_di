@@ -73,14 +73,16 @@ class _Observer implements StateMachineObserver {
 
 class _Machine extends CommandStateMachine<int, _Work> {
   _Machine(CancelToken parent, _Observer observer)
-    : super(initialState: -1, parentCancelToken: parent, observers: [observer]);
-  @override
-  List<Command<int, dynamic>> get commands => const [
-    _Run(_Inline, EventPolicy.inline()),
-    _Run(_Sequential, EventPolicy.sequential()),
-    _Run(_Restartable, EventPolicy.restartable()),
-    _Run(_Droppable, EventPolicy.droppable()),
-  ];
+    : super(
+        initialState: -1,
+        parentCancelToken: parent,
+        observers: [observer],
+      ) {
+    on(const _Run(_Inline, EventPolicy.inline()));
+    on(const _Run(_Sequential, EventPolicy.sequential()));
+    on(const _Run(_Restartable, EventPolicy.restartable()));
+    on(const _Run(_Droppable, EventPolicy.droppable()));
+  }
 }
 
 Future<void> _flush() async {

@@ -1,34 +1,25 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:test/test.dart';
 
 final _doubledToken = StateSelector<int?, int>(
   (source) => source.map((v) => (v ?? 0) * 2),
 );
 
-final _busyToken = StateSelector<TransitionStatus, bool>(
-  (source) => source.map((status) => status.isBusy),
-);
-
-final class _OverrideOnInitVm extends CommandViewModel<int, String, int> {
-  _OverrideOnInitVm({
+final class _OverrideOnInitMachine extends CommandStateMachine<int, int> {
+  _OverrideOnInitMachine({
     super.initialState,
     super.selectorOverrides,
     this.initOverride,
-    this.transitionInitOverride,
   });
 
   final Signal<int>? initOverride;
-  final Signal<bool>? transitionInitOverride;
 
   @override
   void onInit() {
     if (initOverride != null) {
       overrideSelector(_doubledToken, initOverride!);
-    }
-    if (transitionInitOverride != null) {
-      overrideTransitionSelector(_busyToken, transitionInitOverride!);
     }
   }
 }
@@ -212,27 +203,17 @@ void main() {
         expect(identical(plain.selectBy(token), first), isTrue);
 
         // Constructor override can still be overridden before first read.
-        final vm = _OverrideOnInitVm(
+        final machine = _OverrideOnInitMachine(
           initialState: 2,
           selectorOverrides: [_doubledToken.overrideWith(Signals.constant(50))],
           initOverride: Signals.constant(77),
-          transitionInitOverride: Signals.constant(true),
         )..init();
-        expect(vm.state.selectBy(_doubledToken).value, 77);
-        expect(vm.transition.selectSeeded(_busyToken).value, isTrue);
-
-        // Transition selector overrides work via constructor as well.
-        final ctorTransitionOverrideVm = _OverrideOnInitVm(initialState: 1);
-        expect(
-          ctorTransitionOverrideVm.transition.selectSeeded(_busyToken).value,
-          isFalse,
-        );
-        await ctorTransitionOverrideVm.dispose();
+        expect(machine.state.selectBy(_doubledToken).value, 77);
 
         // Close clears caches and post-close selectBy does not retain entries.
         plain.close();
         expect(plain.selectBy(token).value, 6);
-        await vm.dispose();
+        await machine.dispose();
       },
     );
   });

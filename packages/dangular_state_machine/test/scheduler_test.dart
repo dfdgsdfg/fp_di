@@ -21,15 +21,15 @@ final class _Command extends Command<int, _Event> {
 }
 
 final class _Queued extends CommandStateMachine<int, _Event> {
-  _Queued() : super(initialState: 0);
+  _Queued() : super(initialState: 0) {
+    on(_Command());
+  }
   final scheduled = <bool>[];
   final errors = <Object>[];
   final gates = <Completer<void>>[];
   bool asynchronousDrop = false;
   bool schedulerFailure = false;
   Future<void> _tail = Future<void>.value();
-  @override
-  List<Command<int, dynamic>> get commands => [_Command()];
   @override
   FutureOr<void> scheduleEvent(
     _Event event,

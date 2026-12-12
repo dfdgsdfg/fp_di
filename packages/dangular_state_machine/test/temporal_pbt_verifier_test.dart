@@ -1,7 +1,7 @@
 import 'dart:async';
 
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/verification.dart';
-import 'package:dangular_state_machine/view_model.dart';
 import 'package:test/test.dart';
 
 final class _SearchState {
@@ -31,7 +31,7 @@ final class _SearchState {
       'SearchState(active=$activeRequests, q=$lastQuery, res=$resultCount)';
 }
 
-final class _SearchVm extends CommandViewModel<_SearchState, String, String>
+final class _SearchVm extends CommandStateMachine<_SearchState, String>
     with ExternalChannelMixin<String, String, _SearchState, String> {
   _SearchVm(this.fuzz, {this.injectRaceBug = false})
     : super(
@@ -42,6 +42,7 @@ final class _SearchVm extends CommandViewModel<_SearchState, String, String>
         ),
       ) {
     registerCapability<_SearchVm>(this);
+    on(_SearchCmd(fuzz));
   }
 
   final AsyncFuzzController fuzz;
@@ -49,7 +50,7 @@ final class _SearchVm extends CommandViewModel<_SearchState, String, String>
   int inFlight = 0;
 
   @override
-  TemporalSpec<_SearchState, String, String, String, String>?
+  TemporalSpec<_SearchState, dynamic, String, String, String>?
   buildTemporalSpec() => TemporalSpec.all([
     TemporalSpec.invariant(
       'non-negative-active',
@@ -68,26 +69,21 @@ final class _SearchVm extends CommandViewModel<_SearchState, String, String>
   ]);
 
   @override
-  List<Command<_SearchState, dynamic>> get commands => [_SearchCmd(fuzz)];
-
-  @override
   void handleExternalEvent(String event) {
     emitExternalNotification('ext:$event');
   }
 }
 
-final class _PureCounterVm extends CommandViewModel<int, String, String> {
-  _PureCounterVm({this.injectDefect = false}) : super(initialState: 0);
+final class _PureCounterVm extends CommandStateMachine<int, String> {
+  _PureCounterVm({this.injectDefect = false}) : super(initialState: 0) {
+    registerCapability<_PureCounterVm>(this);
+    on(_PureStepCmd(injectDefect: injectDefect));
+  }
 
   final bool injectDefect;
-
-  @override
-  List<Command<int, dynamic>> get commands => [
-    _PureStepCmd(injectDefect: injectDefect),
-  ];
 }
 
-final class _PureStepCmd extends ViewCommand<int, String, String> {
+final class _PureStepCmd extends Command<int, String> {
   _PureStepCmd({required this.injectDefect});
 
   final bool injectDefect;
@@ -96,15 +92,16 @@ final class _PureStepCmd extends ViewCommand<int, String, String> {
   Type get eventType => String;
 
   @override
-  void execute(ViewCommandContext<int, String, String> context) {
+  void execute(CommandContext<int, String> context) {
+    final host = context.capability<_PureCounterVm>()!;
     final next = injectDefect ? context.currentState + 5 : 1;
-    context.emitTransition(TransitionStatus.busy);
+    host.recordTemporalTransition(TemporalTransitionStatus.busy);
     context.emit(next);
-    context.emitTransition(TransitionStatus.idle);
+    host.recordTemporalTransition(TemporalTransitionStatus.idle);
   }
 }
 
-final class _SearchCmd extends ViewCommand<_SearchState, String, String> {
+final class _SearchCmd extends Command<_SearchState, String> {
   _SearchCmd(this.fuzz);
 
   final AsyncFuzzController fuzz;
@@ -116,9 +113,7 @@ final class _SearchCmd extends ViewCommand<_SearchState, String, String> {
   EventPolicy get policy => const EventPolicy.restartable();
 
   @override
-  Future<void> execute(
-    ViewCommandContext<_SearchState, String, String> context,
-  ) async {
+  Future<void> execute(CommandContext<_SearchState, String> context) async {
     final vm = context.capability<_SearchVm>()!;
     var settled = false;
     void release() {
@@ -131,7 +126,7 @@ final class _SearchCmd extends ViewCommand<_SearchState, String, String> {
       context.cancelToken.addListener(release);
     }
     vm.inFlight++;
-    context.emitTransition(TransitionStatus.busy);
+    vm.recordTemporalTransition(TemporalTransitionStatus.busy);
     context.emit(
       _SearchState(
         activeRequests: vm.inFlight,
@@ -154,7 +149,7 @@ final class _SearchCmd extends ViewCommand<_SearchState, String, String> {
           resultCount: context.currentState.resultCount + 1,
         ),
       );
-      context.emitTransition(TransitionStatus.idle);
+      vm.recordTemporalTransition(TemporalTransitionStatus.idle);
     } catch (_) {
       release();
       if (context.cancelToken.isCancelled) return;
@@ -165,7 +160,7 @@ final class _SearchCmd extends ViewCommand<_SearchState, String, String> {
           resultCount: context.currentState.resultCount,
         ),
       );
-      context.emitTransition(TransitionStatus.failure);
+      vm.recordTemporalTransition(TemporalTransitionStatus.failure);
     }
   }
 }
@@ -189,11 +184,12 @@ TemporalModel<_AbstractSearch> _searchModel() => TemporalModel<_AbstractSearch>(
   fairness: [FairnessConstraint.weakFair('complete')],
 );
 
-TemporalSnapshot<_SearchState, String, String, String, String> _projectAbstract(
+TemporalSnapshot<_SearchState, dynamic, String, String, String>
+_projectAbstract(
   _AbstractSearch state, {
   _AbstractSearch? prevState,
   String? actionName,
-}) => TemporalSnapshot<_SearchState, String, String, String, String>(
+}) => TemporalSnapshot<_SearchState, dynamic, String, String, String>(
   stepIndex: actionName == null ? 0 : 1,
   kind: actionName == null
       ? TemporalStepKind.create
@@ -218,7 +214,7 @@ TemporalSnapshot<_SearchState, String, String, String, String> _projectAbstract(
 TemporalModelBinding<
   _SearchVm,
   _SearchState,
-  String,
+  dynamic,
   String,
   String,
   String,
@@ -302,7 +298,7 @@ void main() {
           StateMachineVerifier.pbtOnly<
             _SearchVm,
             _SearchState,
-            String,
+            dynamic,
             String,
             String,
             String
@@ -345,7 +341,7 @@ void main() {
           StateMachineVerifier.pbtOnly<
             _SearchVm,
             _SearchState,
-            String,
+            dynamic,
             String,
             String,
             String
@@ -393,7 +389,7 @@ void main() {
   test(
     'external spec: works with StateMachineVerifier.pbtOnly on pure VMs',
     () async {
-      TemporalSpec<int, String, String, dynamic, dynamic> spec() =>
+      TemporalSpec<int, dynamic, String, dynamic, dynamic> spec() =>
           TemporalSpec.all([
             TemporalSpec.invariant(
               'bounded-one',
@@ -410,7 +406,7 @@ void main() {
           StateMachineVerifier.pbtOnly<
             _PureCounterVm,
             int,
-            String,
+            dynamic,
             String,
             dynamic,
             dynamic
@@ -436,7 +432,7 @@ void main() {
           StateMachineVerifier.pbtOnly<
             _PureCounterVm,
             int,
-            String,
+            dynamic,
             String,
             dynamic,
             dynamic

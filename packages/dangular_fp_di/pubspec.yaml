@@ -1,5 +1,5 @@
 name: dangular_fp_di
-description: Pure-Dart fp_di lifecycle and cancellation bindings for dangular_state_machine and dangular_view_model.
+description: Pure-Dart fp_di lifecycle and cancellation bindings for dangular_state_machine.
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_fp_di
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues

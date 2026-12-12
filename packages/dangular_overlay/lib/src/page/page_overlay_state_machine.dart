@@ -10,9 +10,18 @@ class PageOverlayStateMachine
   /// Creates a [PageOverlayStateMachine].
   PageOverlayStateMachine({
     List<Command<PageOverlayState, dynamic>> extraCommands = const [],
-  }) : _extraCommands = List.unmodifiable(extraCommands),
-       super(initialState: PageOverlayState());
-  final List<Command<PageOverlayState, dynamic>> _extraCommands;
+  }) : super(initialState: PageOverlayState()) {
+    for (final type in const [
+      PushPageOverlayEvent,
+      PopPageOverlayEvent,
+      PopAllPageOverlaysEvent,
+    ]) {
+      if (!extraCommands.any((command) => command.eventType == type)) {
+        on(_PageCommand(type, this));
+      }
+    }
+    extraCommands.forEach(onDelegated);
+  }
   @override
   bool get isAlive => isInitialized && !isDisposing && !isDisposed;
   @override
@@ -29,17 +38,6 @@ class PageOverlayStateMachine
       add(PopPageOverlayEvent(id, result));
   @override
   void popAllPageOverlays() => add(const PopAllPageOverlaysEvent());
-  @override
-  List<Command<PageOverlayState, dynamic>> get commands => [
-    for (final type in [
-      PushPageOverlayEvent,
-      PopPageOverlayEvent,
-      PopAllPageOverlaysEvent,
-    ])
-      if (!_extraCommands.any((command) => command.eventType == type))
-        _PageCommand(type, this),
-    ..._extraCommands,
-  ];
   void _apply(CommandContext<PageOverlayState, PageOverlayEvent> c) {
     final old = c.currentState.stack;
     final removed = <PageOverlayRoute<dynamic>>[];

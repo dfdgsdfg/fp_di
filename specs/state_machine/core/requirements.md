@@ -20,13 +20,12 @@ operations after disposal, and require repetitive `super.init()` /
 The suite needs a pure-Dart OOP state machine core depending only on
 `fp_signal` (`packages/fp_signal/`) and `temporal_prop`
 (`packages/temporal_prop/`) that exposes minimal public interfaces
-first, isolates each event handler into a composable command object, backs
-`StateEmitter<S>` with synchronous `fp_signal` reactivity + batched updates +
-asynchronous replay streams + lazy `StateSelector<S, R>` caching, enforces
-hierarchical cooperative cancellation, hosts the pure-Dart ViewModel
-sub-library (`view_model.dart`) and temporal verification sub-library
-(`verification.dart`), and provides safe mixin capabilities without
-Flutter or `rxdart` dependencies.
+first, isolates each event handler into a composable command object registered via
+`on<Ev extends E>(Command<S, Ev>)`, backs `StateEmitter<S>` with synchronous
+`fp_signal` reactivity + batched updates + asynchronous replay streams + lazy
+`StateSelector<S, R>` caching, enforces hierarchical cooperative cancellation,
+hosts the temporal verification sub-library (`verification.dart`), and provides
+safe mixin capabilities without Flutter or `rxdart` dependencies.
 
 ## Scope
 
@@ -50,13 +49,13 @@ Flutter or `rxdart` dependencies.
   `Command.matches(event)` inheritance subtype fallback), per-command concurrency
   policies (`inline`, `concurrent`, `sequential`, `restartable`, `droppable`,
   `debounceSequential`, `debounceRestartable`, `debounceDroppable`), stream
-  binding helpers (`onEach` / `forEach`), supertype-state `delegatedCommands`
-  (`Command<dynamic, dynamic>`), `bindContext`-driven custom `CommandContext`
-  propagation across all four execution hooks (`before`, `execute`, `onError`,
-  `after` — omitting exception-based `afterSuccess` / `afterFailure` because core
-  engines cannot infer domain business success for value-based error styles
-  such as `Either<Failure, R>`), and subtype-compatible `capability<T>()`
-  lookup.
+  binding helpers (`onEach` / `forEach`), `on<Ev extends E>(Command<S, Ev>)` and
+  supertype-state `onDelegated(Command<dynamic, dynamic>)` constructor
+  registration, `bindContext`-driven custom `CommandContext` propagation across
+  all four execution hooks (`before`, `execute`, `onError`, `after` — omitting
+  exception-based `afterSuccess` / `afterFailure` because core engines cannot
+  infer domain business success for value-based error styles such as
+  `Either<Failure, R>`), and subtype-compatible `capability<T>()` lookup.
 - Machine-wide event scheduling hook (`scheduleEvent`) and awaitable
   `CompletableEvent` completion semantics.
 - Hierarchical cooperative cancellation (`parentCancelToken` -> machine ->
@@ -67,10 +66,8 @@ Flutter or `rxdart` dependencies.
   so cleanup cannot be skipped).
 - Composable capability mixins: shadow (un-emittable) state, external mediator
   channel, and periodic heartbeat events.
-- Pure-Dart ViewModel sub-library (`lib/view_model.dart`) specializing
-  `CommandStateMachine` for UI channels while keeping `dangular_state_machine.dart`
-  free of UI concepts (detailed UI/Flutter contract in
-  [view model requirements](../view_model/requirements.md)).
+- Clear boundary keeping Flutter UI channels, `ViewModel`, and `fp_listenable`
+  inside `dangular_view_model` ([view model requirements](../view_model/requirements.md)).
 
 ## Out of Scope
 

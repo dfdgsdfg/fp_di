@@ -33,7 +33,7 @@ C4 component view within a **Flutter application isolate**.
 ```mermaid
 flowchart LR
   subgraph core[dangular Suite]
-    sm[dangular_state_machine + view_model.dart]
+    sm[dangular_state_machine]
     vm[dangular_view_model - Flutter]
     rtr[dangular_router]
   end
@@ -59,7 +59,7 @@ flowchart LR
 - `class TemporalViewModelObserver<S, N, E, ExtE, ExtN> implements ViewModelObserver`:
   - Provides an external `assert`-only `ViewModelObserver` fallback for
     ViewModels that do not declare a self-owned spec via `TemporalSpecifiable`.
-  - Uses `TemporalTransitionStatusMapper` from `package:dangular_state_machine/view_model.dart`
+  - Uses `TemporalTransitionStatusMapper` from `package:dangular_view_model/dangular_view_model.dart`
     to map `TransitionStatus` 1:1 to `TemporalTransitionStatus`.
   - Isolates `TemporalViolation` in `onError`, `onTransition`, and `onNotification`
     so violations never recurse into `monitor.onFailure` and surface cleanly via

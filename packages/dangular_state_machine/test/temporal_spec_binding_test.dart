@@ -1,9 +1,10 @@
-import 'package:dangular_state_machine/view_model.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 final class _FieldInitOrderMachine extends CommandStateMachine<int, String> {
   _FieldInitOrderMachine() : super(initialState: 0) {
+    on(_SetInt());
     builtBeforeConstructorFinished = buildCount > 0;
   }
 
@@ -19,9 +20,6 @@ final class _FieldInitOrderMachine extends CommandStateMachine<int, String> {
       holds: (s) => !s.hasState || s.state! <= _maxAllowed,
     );
   }
-
-  @override
-  List<Command<int, dynamic>> get commands => [_SetInt()];
 }
 
 final class _SetInt extends Command<int, String> {
@@ -33,14 +31,17 @@ final class _SetInt extends Command<int, String> {
       context.emit(int.parse(context.event));
 }
 
-final class _FullChannelVm extends CommandViewModel<int, String, String>
+final class _FullChannelVm extends CommandStateMachine<int, String>
     with ExternalChannelMixin<int, bool, int, String> {
-  _FullChannelVm({super.temporalMonitorName}) : super(initialState: 0);
+  _FullChannelVm({super.temporalMonitorName}) : super(initialState: 0) {
+    registerCapability<_FullChannelVm>(this);
+    on(_VmCmd());
+  }
 
   @override
-  TemporalSpec<int, String, String, int, bool>? buildTemporalSpec() =>
-      TemporalSpec<int, String, String, int, bool>.all([
-        TemporalSpec<int, String, String, int, bool>.leadsTo(
+  TemporalSpec<int, dynamic, String, int, bool>? buildTemporalSpec() =>
+      TemporalSpec<int, dynamic, String, int, bool>.all([
+        TemporalSpec<int, dynamic, String, int, bool>.leadsTo(
           'ext-response',
           trigger: (s) => s.externalEvent != null,
           target: (s) => s.externalNotification == true,
@@ -48,43 +49,39 @@ final class _FullChannelVm extends CommandViewModel<int, String, String>
       ], debugLabel: 'full-vm');
 
   @override
-  List<Command<int, dynamic>> get commands => [_VmCmd()];
-
-  @override
   void handleExternalEvent(int event) {
     emitExternalNotification(event > 0);
   }
 }
 
-final class _VmCmd extends ViewCommand<int, String, String> {
+final class _VmCmd extends Command<int, String> {
   @override
   Type get eventType => String;
 
   @override
-  void execute(ViewCommandContext<int, String, String> context) {
+  void execute(CommandContext<int, String> context) {
+    final host = context.capability<_FullChannelVm>()!;
     if (context.event == 'fail') {
-      context.emitTransition(TransitionStatus.failure);
+      host.recordTemporalTransition(TemporalTransitionStatus.failure);
       throw StateError('domain-failure');
     }
-    context.emitTransition(TransitionStatus.busy);
+    host.recordTemporalTransition(TemporalTransitionStatus.busy);
     context.emit(context.currentState + 1);
-    context.emitNotification('step:${context.currentState}');
-    context.emitTransition(TransitionStatus.idle);
+    host.recordTemporalNotification('step:${context.currentState}');
+    host.recordTemporalTransition(TemporalTransitionStatus.idle);
   }
 }
 
 final class _ConstructorSpecMachine extends CommandStateMachine<int, String> {
-  _ConstructorSpecMachine({super.temporalSpec}) : super(initialState: 0);
-
-  @override
-  List<Command<int, dynamic>> get commands => [_SetInt()];
+  _ConstructorSpecMachine({super.temporalSpec}) : super(initialState: 0) {
+    on(_SetInt());
+  }
 }
 
 final class _NullSpecMachine extends CommandStateMachine<int, String> {
-  _NullSpecMachine() : super(initialState: 0);
-
-  @override
-  List<Command<int, dynamic>> get commands => [_SetInt()];
+  _NullSpecMachine() : super(initialState: 0) {
+    on(_SetInt());
+  }
 }
 
 void main() {
@@ -165,13 +162,13 @@ void main() {
         final vm = _FullChannelVm(temporalMonitorName: 'custom-vm');
         await vm.init();
         final monitor =
-            TemporalRegistry.monitorOf<int, String, String, int, bool>(vm);
+            TemporalRegistry.monitorOf<int, dynamic, String, int, bool>(vm);
         expect(monitor, isNotNull);
         expect(monitor!.name, 'custom-vm');
 
         await vm.addCompletable('go');
-        for (final status in TransitionStatus.values) {
-          vm.emitTransition(status);
+        for (final status in TemporalTransitionStatus.values) {
+          vm.recordTemporalTransition(status);
         }
         vm.onExternalEvent(7);
         await vm.addCompletable('fail');

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dangular_fp_di/dangular_fp_di.dart';
-import 'package:dangular_state_machine/view_model.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_path/fp_path.dart';
 import 'package:temporal_prop/temporal_prop.dart';
@@ -222,10 +222,10 @@ final class _Emit extends Command<int, int> {
 }
 
 final class _Machine extends CommandStateMachine<int, int> {
-  _Machine(this.command) : super(initialState: 0);
+  _Machine(this.command) : super(initialState: 0) {
+    on(command);
+  }
   final Command<int, int> command;
-  @override
-  List<Command<int, dynamic>> get commands => [command];
   @override
   void onError(Object error, StackTrace stackTrace) =>
       Error.throwWithStackTrace(error, stackTrace);
@@ -286,26 +286,36 @@ Future<Map<String, Object?>> _dispatch(int n) async {
   return result;
 }
 
-final class _ChannelCommand extends ViewCommand<int, int, int> {
+final class _ChannelCommand extends Command<int, int> {
   @override
   Type get eventType => int;
   @override
-  void execute(ViewCommandContext<int, int, int> context) {
-    context.emitTransition(TransitionStatus.busy);
+  void execute(CommandContext<int, int> context) {
+    final host = context.capability<_ChannelHost>()!;
+    host.transition.emit(TemporalTransitionStatus.busy);
     context.emit(context.event);
-    context.emitNotification(context.event);
-    context.emitTransition(TransitionStatus.idle);
+    host.notifications.add(context.event);
+    host.transition.emit(TemporalTransitionStatus.idle);
   }
 }
 
-final class _Vm extends CommandViewModel<int, int, int> {
-  _Vm() : super(initialState: 0);
-  @override
-  List<Command<int, dynamic>> get commands => [_ChannelCommand()];
+final class _ChannelHost extends CommandStateMachine<int, int> {
+  _ChannelHost() : super(initialState: 0) {
+    registerCapability<_ChannelHost>(this);
+    registerDisposer(transition.close);
+    registerDisposer(notifications.close);
+    on(_ChannelCommand());
+  }
+
+  final SeededStateEmitter<TemporalTransitionStatus> transition =
+      SeededStateEmitter<TemporalTransitionStatus>(
+        initialState: TemporalTransitionStatus.init,
+      );
+  final StreamController<int> notifications = StreamController<int>.broadcast();
 }
 
 Future<Map<String, Object?>> _channels(int n) async {
-  final vm = _Vm();
+  final vm = _ChannelHost();
   await vm.init();
   var states = 0;
   var transitions = 0;
@@ -313,7 +323,7 @@ Future<Map<String, Object?>> _channels(int n) async {
   final stateOff = vm.state.listen((_) => states++);
   final transitionOff = vm.transition.listen((_) => transitions++);
   final drained = Completer<void>();
-  final subscription = vm.notification.listen((_) {
+  final subscription = vm.notifications.stream.listen((_) {
     if (++notifications == n) drained.complete();
   });
   final watch = Stopwatch()..start();
@@ -392,7 +402,7 @@ Future<Map<String, Object?>> _lifecycle(int cycles) async {
 String _aotSource(bool temporal, int iterations) =>
     '''
 import 'dart:convert';
-import 'package:dangular_state_machine/view_model.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 ${temporal ? "import 'package:temporal_prop/temporal_prop.dart';" : ''}
 final class Step extends Command<int, int> {
   @override
@@ -400,14 +410,14 @@ final class Step extends Command<int, int> {
   @override
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
-final class Vm extends CommandViewModel<int, int, int> {
-  Vm() : super(initialState: 0);
-  @override
-  List<Command<int, dynamic>> get commands => [Step()];
+final class Vm extends CommandStateMachine<int, int> {
+  Vm() : super(initialState: 0) {
+    on(Step());
+  }
   ${temporal ? """
   @override
-  TemporalSpec<int, int, int, dynamic, dynamic>? buildTemporalSpec() =>
-      TemporalSpec<int, int, int, dynamic, dynamic>.invariant(
+  TemporalSpec<int, dynamic, int, dynamic, dynamic>? buildTemporalSpec() =>
+      TemporalSpec<int, dynamic, int, dynamic, dynamic>.invariant(
         '$_sentinel',
         holds: (s) => !s.hasState || s.state! >= 0,
         debugLabel: '$_sentinel',

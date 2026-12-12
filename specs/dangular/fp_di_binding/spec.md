@@ -15,8 +15,8 @@ tags: [fp-di, binding, di, lifecycle, flutter]
 integration between the sibling `fp_di` / `fp_di_flutter` packages and the
 `dangular` suite without adding `fp_di` dependencies to any core package.
 `dangular_fp_di` stays pure Dart (bridging cancellation tokens,
-`StateMachine`/`ViewModel` component lifecycles, and reactive `StateSource`
-reads), while `packages/dangular/` hosts `DiViewModelScope`,
+`StateMachine` component lifecycles, and reactive `StateSource` reads), while
+`packages/dangular/` hosts `viewModelComponent`, `DiViewModelScope`,
 `SessionRouterController`, and `FpDiSessionRouterController`.
 
 This design fulfills [the fp_di binding requirements](requirements.md) and
@@ -29,7 +29,7 @@ C4 component view within a **Dart or Flutter application isolate**.
 ```mermaid
 flowchart LR
   subgraph core[Core dangular Suite - Zero fp_di deps]
-    sm[dangular_state_machine + view_model.dart]
+    sm[dangular_state_machine]
     vm[dangular_view_model - Flutter]
     rtr[dangular_router]
   end
@@ -73,8 +73,6 @@ flowchart LR
   - `Component<SM> stateMachineComponent<SM extends StateMachine<dynamic, dynamic>>({required Dependency<SM> dependency, DiKey<SM>? key, bool autoInit = true, String? debugLabel})`:
     convenience constructor creating an `fp_di.Component<SM>` with
     `dependency.withStateMachineLifecycle(autoInit: autoInit)`.
-  - `Component<VM> viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>(...)`:
-    typed convenience alias for `ViewModel` components.
 - Reactive `Scope` key adapter (`lib/src/scope_state_source.dart`):
   - `final class ScopeKeyStateSource<T> implements StateSource<T?>`:
     - Constructor takes `Scope scope`, `{DiKey<T>? key}`.
@@ -90,6 +88,8 @@ flowchart LR
 
 ### 2. Flutter Umbrella DI Adapters (`packages/dangular/lib/src/`)
 
+- `Component<VM> viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>(...)` (`lib/src/scope/di_view_model_scope.dart`):
+  - Typed convenience helper wrapping `stateMachineComponent<VM>` for `dangular_view_model`'s `ViewModel`.
 - `DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>` (`lib/src/scope/di_view_model_scope.dart`):
   - Default constructor `DiViewModelScope({DiKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
     - Observes `context.watchMaybeDiNode<VM>(key: key)` from the closest
@@ -167,12 +167,12 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** pre-canceled tokens map to cancelled `CancelToken`; live cancellation fires listeners once and cancels in-flight commands on `Scope.dispose()`.
 - **Evidence:** present.
 
-#### <a id="v-t-bd-fpdi-002"></a>V-T-BD-FPDI-002 — `[test]` Lifecycle-managed `StateMachine` and `ViewModel` components
+#### <a id="v-t-bd-fpdi-002"></a>V-T-BD-FPDI-002 — `[test]` Lifecycle-managed `StateMachine` components
 
 - **Layer:** unit (Dart VM)
-- **Target:** `withStateMachineLifecycle`, `stateMachineComponent`, `viewModelComponent`
+- **Target:** `withStateMachineLifecycle`, `stateMachineComponent`
 - **Files:** `packages/dangular_fp_di/test/lifecycle_dependency_test.dart`
-- **Fakes / Fixtures:** tracking `CommandStateMachine`, `CommandViewModel`, and failing-init `CommandStateMachine`
+- **Fakes / Fixtures:** tracking `CommandStateMachine` and failing-init `CommandStateMachine`
 - **Pass:** `init()` runs before publication; throwing `init()` triggers `dispose()` during rollback; normal `Scope.dispose()` disposes machines strictly before their dependencies release.
 - **Evidence:** present.
 

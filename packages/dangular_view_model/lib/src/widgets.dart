@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/view_model_contract.dart';
 import 'package:flutter/widgets.dart';
+
+import 'view_model/contract.dart';
 
 /// Listens to notifications from a [NotificationReadable] (such as a
 /// [ViewModel]) or [Stream] and invokes [onNotification].

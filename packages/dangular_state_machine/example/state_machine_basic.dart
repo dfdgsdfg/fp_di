@@ -117,14 +117,10 @@ final class _ClearSearchCommand extends Command<SearchState, ClearSearch> {
 final class SearchStateMachine
     extends CommandStateMachine<SearchState, SearchEvent> {
   /// Creates a [SearchStateMachine].
-  SearchStateMachine() : super(initialState: const SearchState());
-
-  @override
-  List<Command<SearchState, dynamic>> get commands =>
-      <Command<SearchState, dynamic>>[
-        _SearchSubmittedCommand(),
-        _ClearSearchCommand(),
-      ];
+  SearchStateMachine() : super(initialState: const SearchState()) {
+    on(_SearchSubmittedCommand());
+    on(_ClearSearchCommand());
+  }
 }
 
 Future<void> main() async {

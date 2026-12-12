@@ -1,4 +1,4 @@
-import 'package:temporal_prop/temporal_prop.dart';
+import 'package:dangular_state_machine/contract.dart';
 
 import 'contract.dart';
 

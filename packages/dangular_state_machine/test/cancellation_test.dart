@@ -34,11 +34,11 @@ final class _Binding extends Command<int, bool> {
 }
 
 final class _Machine extends CommandStateMachine<int, bool> {
-  _Machine(this.command, {super.parentCancelToken}) : super(initialState: 0);
+  _Machine(this.command, {super.parentCancelToken}) : super(initialState: 0) {
+    on(command);
+  }
   final _Binding command;
   final errors = <Object>[];
-  @override
-  List<Command<int, dynamic>> get commands => [command];
   @override
   void onError(Object error, StackTrace stackTrace) => errors.add(error);
 }

@@ -1,13 +1,10 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:fp_signal/fp_signal.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 
-import '../command/contract.dart';
-import '../machine/contract.dart';
-import '../state/contract.dart';
-import '../state/state_emitter.dart';
 import 'contract.dart';
+import 'listenable_state_emitter.dart';
 
 /// An imperative view model without a command registry or dependency container.
 class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
@@ -20,11 +17,11 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     List<StateSelectorOverride<TransitionStatus, Object?>>
         transitionSelectorOverrides =
         const [],
-  }) : _state = StateEmitter<S>(
+  }) : _state = ListenableStateEmitter<S>(
          initialState: initialState,
          overrides: selectorOverrides,
        ),
-       _transition = SeededStateEmitter<TransitionStatus>(
+       _transition = SeededListenableStateEmitter<TransitionStatus>(
          initialState: TransitionStatus.init,
          overrides: transitionSelectorOverrides,
        ) {
@@ -33,8 +30,8 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     }
   }
 
-  final StateEmitter<S> _state;
-  final SeededStateEmitter<TransitionStatus> _transition;
+  final ListenableStateEmitter<S> _state;
+  final SeededListenableStateEmitter<TransitionStatus> _transition;
   final _notifications = StreamController<N>.broadcast();
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
 
@@ -46,19 +43,26 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
   Future<void>? _disposal;
 
   @override
-  StateSource<S> get state => _state;
+  ListenableStateSource<S> get state => _state;
+
   @override
-  SeededStateSource<TransitionStatus> get transition => _transition;
+  SeededListenableStateSource<TransitionStatus> get transition => _transition;
+
   @override
   Stream<N> get notification => _notifications.stream;
+
   @override
   bool get isBusy => transition.value.isBusy;
+
   @override
   bool get isInitialized => _initialized;
+
   @override
   bool get isDisposing => _disposing;
+
   @override
   bool get isDisposed => _disposed;
+
   bool get _inactive => _disposing || _disposed;
 
   /// Registers a replacement [Signal] for state [selector] before its first

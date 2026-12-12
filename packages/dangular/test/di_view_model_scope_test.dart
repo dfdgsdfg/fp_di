@@ -14,7 +14,9 @@ final class _Set extends Command<int, int> {
 }
 
 final class _Vm extends CommandViewModel<int, String, Object> {
-  _Vm(int value, {this.gate, this.failure}) : super(initialState: value);
+  _Vm(int value, {this.gate, this.failure}) : super(initialState: value) {
+    on(_Set());
+  }
   final Completer<void>? gate;
   final Object? failure;
   bool disposed = false;
@@ -28,8 +30,6 @@ final class _Vm extends CommandViewModel<int, String, Object> {
 
   @override
   void onDispose() => disposed = true;
-  @override
-  List<Command<int, dynamic>> get commands => [_Set()];
 }
 
 Widget _reader() => Builder(
