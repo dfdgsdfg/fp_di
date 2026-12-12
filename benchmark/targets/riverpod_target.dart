@@ -36,7 +36,10 @@ final class RiverpodBenchmarkAdapter implements DiBenchmarkAdapter {
   final String version;
 
   @override
-  Map<String, String> get skippedWorkloads => const <String, String>{};
+  Map<String, String> get skippedWorkloads => const <String, String>{
+    'selectiveDynamicGate':
+        'No static Under/Over speculative parking with prefix rollback',
+  };
 
   @override
   List<BenchmarkCase> buildCases(DiWorkloadConfig config) => <BenchmarkCase>[
@@ -46,6 +49,7 @@ final class RiverpodBenchmarkAdapter implements DiBenchmarkAdapter {
     _buildAsyncDag16(config.opsFor('asyncDag16Boot')),
     _buildSessionChurn(config.opsFor('sessionScopeChurn')),
     _buildReactivePropagate(config.opsFor('reactivePropagate')),
+    _buildSelectiveBranchSwitch(config.opsFor('selectiveBranchSwitch')),
   ];
 
   BenchmarkCase _buildHotLookupRoot(int ops) =>
@@ -236,6 +240,29 @@ final class RiverpodBenchmarkAdapter implements DiBenchmarkAdapter {
         name: 'reactivePropagate',
         operations: ops,
         setup: () => _RiverpodReactiveState(),
+        warmup: (state) async {
+          for (var i = 0; i < 4; i++) {
+            await state.runOnce();
+          }
+          state.resetCounters();
+        },
+        body: (state) async {
+          state.resetCounters();
+          var acc = 0;
+          for (var i = 0; i < ops; i++) {
+            final total = await state.runOnce();
+            acc = (acc + total) & 0x3fffffff;
+          }
+          state.checksum = acc;
+        },
+        metrics: (state) => state.metrics,
+      );
+
+  BenchmarkCase _buildSelectiveBranchSwitch(int ops) =>
+      BenchmarkCase.withSetup<_RiverpodSelectiveSwitchState>(
+        name: 'selectiveBranchSwitch',
+        operations: ops,
+        setup: () => _RiverpodSelectiveSwitchState(),
         warmup: (state) async {
           for (var i = 0; i < 4; i++) {
             await state.runOnce();
@@ -617,6 +644,57 @@ final class _RiverpodReactiveState {
     final after = c.read(_leaf).v;
     c.dispose();
     return before + after;
+  }
+
+  void resetCounters() {
+    checksum = 0;
+    disposes = 0;
+  }
+
+  Map<String, Object?> get metrics => <String, Object?>{
+    'checksum': checksum,
+    'disposes': disposes,
+  };
+}
+
+final class _RiverpodSelectiveSwitchState {
+  int checksum = 0;
+  int disposes = 0;
+
+  late final _flag = Provider<DiSelFlag>((ref) => const DiSelFlag(false));
+  late final _left = Provider<DiSelLeftDep>((ref) => const DiSelLeftDep(100));
+  late final _right = Provider<DiSelRightDep>((ref) => const DiSelRightDep(20));
+  late final _out = Provider<DiSelBranchOut>((ref) {
+    ref.onDispose(() => disposes++);
+    return ref.watch(_flag).enabled
+        ? DiSelBranchOut(ref.watch(_left).v * 2 + 1)
+        : DiSelBranchOut(ref.watch(_right).v * 3 + 2);
+  });
+  late final _leaf = Provider<DiSelLeaf>((ref) {
+    ref.onDispose(() => disposes++);
+    return DiSelLeaf(ref.watch(_out).v + 10);
+  });
+
+  Future<int> runOnce() async {
+    final c = ProviderContainer(
+      overrides: [
+        _flag.overrideWithValue(const DiSelFlag(true)),
+        _right.overrideWithValue(const DiSelRightDep(25)),
+      ],
+    );
+    final before = c.read(_leaf).v;
+    c.updateOverrides([
+      _flag.overrideWithValue(const DiSelFlag(true)),
+      _right.overrideWithValue(const DiSelRightDep(20)),
+    ]);
+    final afterDead = c.read(_leaf).v;
+    c.updateOverrides([
+      _flag.overrideWithValue(const DiSelFlag(false)),
+      _right.overrideWithValue(const DiSelRightDep(20)),
+    ]);
+    final afterSwitch = c.read(_leaf).v;
+    c.dispose();
+    return before + afterDead + afterSwitch;
   }
 
   void resetCounters() {

@@ -28,6 +28,9 @@ final class GetItBenchmarkAdapter implements DiBenchmarkAdapter {
   @override
   Map<String, String> get skippedWorkloads => const <String, String>{
     'reactivePropagate': 'Service locator has no reactive invalidation graph',
+    'selectiveBranchSwitch':
+        'Service locator has no reactive conditional graph',
+    'selectiveDynamicGate': 'Service locator has no conditional dynamic gating',
   };
 
   @override

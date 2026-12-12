@@ -284,6 +284,51 @@ final class DiReactLeaf {
   final int v;
 }
 
+/// Selective discriminant flag for conditional branch benchmarks.
+final class DiSelFlag {
+  /// Creates a [DiSelFlag].
+  const DiSelFlag(this.enabled);
+
+  /// Whether the true branch is selected.
+  final bool enabled;
+}
+
+/// Selective left/true branch dependency for conditional branch benchmarks.
+final class DiSelLeftDep {
+  /// Creates a [DiSelLeftDep].
+  const DiSelLeftDep(this.v);
+
+  /// Payload integer.
+  final int v;
+}
+
+/// Selective right/false branch dependency for conditional branch benchmarks.
+final class DiSelRightDep {
+  /// Creates a [DiSelRightDep].
+  const DiSelRightDep(this.v);
+
+  /// Payload integer.
+  final int v;
+}
+
+/// Selective branch output node for conditional branch benchmarks.
+final class DiSelBranchOut {
+  /// Creates a [DiSelBranchOut].
+  const DiSelBranchOut(this.v);
+
+  /// Payload integer.
+  final int v;
+}
+
+/// Selective downstream leaf node for conditional branch benchmarks.
+final class DiSelLeaf {
+  /// Creates a [DiSelLeaf].
+  const DiSelLeaf(this.v);
+
+  /// Payload integer.
+  final int v;
+}
+
 /// Deterministic oracle expectation for a DI benchmark workload.
 final class DiWorkloadExpectation {
   /// Expected masked checksum accumulated across timed operations.
@@ -327,6 +372,8 @@ final class DiWorkloadConfig {
     'asyncDag16Boot',
     'sessionScopeChurn',
     'reactivePropagate',
+    'selectiveBranchSwitch',
+    'selectiveDynamicGate',
   ];
 
   /// Builds canonical workload counts and exact deterministic oracles.
@@ -338,6 +385,8 @@ final class DiWorkloadConfig {
       'asyncDag16Boot': quick ? 30 : 300,
       'sessionScopeChurn': quick ? 40 : 400,
       'reactivePropagate': quick ? 40 : 400,
+      'selectiveBranchSwitch': quick ? 40 : 400,
+      'selectiveDynamicGate': quick ? 40 : 400,
     };
 
     final expectations = <String, DiWorkloadExpectation>{
@@ -347,6 +396,12 @@ final class DiWorkloadConfig {
       'asyncDag16Boot': _expectDag16(ops['asyncDag16Boot']!),
       'sessionScopeChurn': _expectSessionChurn(ops['sessionScopeChurn']!),
       'reactivePropagate': _expectReactivePropagate(ops['reactivePropagate']!),
+      'selectiveBranchSwitch': _expectSelectiveBranchSwitch(
+        ops['selectiveBranchSwitch']!,
+      ),
+      'selectiveDynamicGate': _expectSelectiveDynamicGate(
+        ops['selectiveDynamicGate']!,
+      ),
     };
 
     return DiWorkloadConfig._(
@@ -443,6 +498,25 @@ final class DiWorkloadConfig {
       acc = (acc + 114) & 0x3fffffff;
     }
     return DiWorkloadExpectation(checksum: acc, disposes: ops * 6);
+  }
+
+  static DiWorkloadExpectation _expectSelectiveBranchSwitch(int ops) {
+    var acc = 0;
+    for (var i = 0; i < ops; i++) {
+      // before = (100 * 2 + 1) + 10 = 211; afterDead = 211;
+      // afterSwitch = (20 * 3 + 2) + 10 = 72 -> 494
+      acc = (acc + 494) & 0x3fffffff;
+    }
+    return DiWorkloadExpectation(checksum: acc, disposes: ops * 4);
+  }
+
+  static DiWorkloadExpectation _expectSelectiveDynamicGate(int ops) {
+    var acc = 0;
+    for (var i = 0; i < ops; i++) {
+      // DiSelRightDep(20).v + 5 = 25
+      acc = (acc + 25) & 0x3fffffff;
+    }
+    return DiWorkloadExpectation(checksum: acc, disposes: ops * 3);
   }
 }
 
@@ -553,6 +627,8 @@ final class FpDiBenchmarkAdapter implements DiBenchmarkAdapter {
     ),
     _buildSessionChurn(config.opsFor('sessionScopeChurn')),
     _buildReactivePropagate(config.opsFor('reactivePropagate')),
+    _buildSelectiveBranchSwitch(config.opsFor('selectiveBranchSwitch')),
+    _buildSelectiveDynamicGate(config.opsFor('selectiveDynamicGate')),
   ];
 
   BenchmarkCase _buildHotLookupRoot(int ops) =>
@@ -971,6 +1047,157 @@ final class FpDiBenchmarkAdapter implements DiBenchmarkAdapter {
     await root.dispose();
     return before + after;
   }
+
+  BenchmarkCase _buildSelectiveBranchSwitch(int ops) =>
+      BenchmarkCase.withSetup<_CounterState<void>>(
+        name: 'selectiveBranchSwitch',
+        operations: ops,
+        setup: () => _CounterState<void>(),
+        warmup: (state) async {
+          for (var i = 0; i < 4; i++) {
+            await _runSelectiveSwitchOnce(state);
+          }
+          state.resetCounters();
+        },
+        body: (state) async {
+          state.resetCounters();
+          var acc = 0;
+          for (var i = 0; i < ops; i++) {
+            final total = await _runSelectiveSwitchOnce(state);
+            acc = (acc + total) & 0x3fffffff;
+          }
+          state.checksum = acc;
+        },
+        metrics: (state) => state.metrics,
+      );
+
+  Future<int> _runSelectiveSwitchOnce(_CounterState<void> state) async {
+    void onDispose(Object _) => state.disposes++;
+    final root = Scope(
+      module: Module(
+        components: [
+          Component<DiSelFlag>.value(value: const DiSelFlag(false)),
+          Component<DiSelLeftDep>.value(value: const DiSelLeftDep(100)),
+          Component<DiSelRightDep>.value(value: const DiSelRightDep(20)),
+        ],
+      ),
+    );
+    await root.initialize();
+    final child = root.child(
+      module: Module(
+        components: [
+          Component<DiSelFlag>.value(value: const DiSelFlag(true)),
+          Component<DiSelRightDep>.value(value: const DiSelRightDep(25)),
+          Component<DiSelBranchOut>(
+            dependency: Dependency.require<DiSelFlag>()
+                .map<bool>((f) => f.enabled)
+                .choose<DiSelBranchOut>(
+                  onTrue: Dependency.require<DiSelLeftDep>()
+                      .map<DiSelBranchOut>(
+                        (l) => DiSelBranchOut(l.v * 2 + 1),
+                        dispose: onDispose,
+                      ),
+                  onFalse: Dependency.require<DiSelRightDep>()
+                      .map<DiSelBranchOut>(
+                        (r) => DiSelBranchOut(r.v * 3 + 2),
+                        dispose: onDispose,
+                      ),
+                ),
+          ),
+          Component<DiSelLeaf>(
+            dependency: Dependency1<DiSelBranchOut, DiSelLeaf>(
+              create: (o) => DiSelLeaf(o.v + 10),
+              dispose: onDispose,
+            ),
+          ),
+        ],
+      ),
+    );
+    await child.initialize();
+    final before = child.get<DiSelLeaf>().v;
+    // Unchosen branch dependency withdrawal should not disturb active nodes.
+    await child
+        .node<DiSelRightDep>(key: const DiKey<DiSelRightDep>())
+        .dispose();
+    final afterDead = child.get<DiSelLeaf>().v;
+    // Discriminant withdrawal switches to the false branch (root right dep).
+    await child.node<DiSelFlag>(key: const DiKey<DiSelFlag>()).dispose();
+    final afterSwitch = child.get<DiSelLeaf>().v;
+    await root.dispose();
+    return before + afterDead + afterSwitch;
+  }
+
+  BenchmarkCase _buildSelectiveDynamicGate(
+    int ops,
+  ) => BenchmarkCase.withSetup<_CounterState<(Scope, Module)>>(
+    name: 'selectiveDynamicGate',
+    operations: ops,
+    setup: () async {
+      final state = _CounterState<(Scope, Module)>();
+      void onDispose(Object _) => state.disposes++;
+      final root = Scope(
+        module: Module(
+          components: [
+            Component<DiSelFlag>.value(value: const DiSelFlag(false)),
+            Component<DiSelRightDep>.value(value: const DiSelRightDep(20)),
+          ],
+        ),
+      );
+      await root.initialize();
+      final childModule = Module(
+        components: [
+          Component<DiSelFlag>.value(value: const DiSelFlag(true)),
+          Component<DiSelBranchOut>(
+            dependency: Dependency.require<DiSelFlag>()
+                .map<bool>((f) => f.enabled, dispose: onDispose)
+                .choose<DiSelBranchOut>(
+                  onTrue: Dependency.require<DiSelLeftDep>()
+                      .map<DiSelBranchOut>(
+                        (d) => DiSelBranchOut(d.v + 5),
+                        dispose: onDispose,
+                      ),
+                  onFalse: Dependency.require<DiSelRightDep>()
+                      .map<DiSelBranchOut>(
+                        (r) => DiSelBranchOut(r.v + 5),
+                        dispose: onDispose,
+                      ),
+                ),
+          ),
+        ],
+      );
+      state.payload = (root, childModule);
+      return state;
+    },
+    warmup: (state) async {
+      final (root, childModule) = state.payload!;
+      for (var i = 0; i < 4; i++) {
+        final child = root.child(module: childModule);
+        await child.initialize();
+        await child.node<DiSelFlag>(key: const DiKey<DiSelFlag>()).dispose();
+        child.get<DiSelBranchOut>();
+        await child.dispose();
+      }
+      state.resetCounters();
+    },
+    body: (state) async {
+      state.resetCounters();
+      final (root, childModule) = state.payload!;
+      var acc = 0;
+      for (var i = 0; i < ops; i++) {
+        final child = root.child(module: childModule);
+        await child.initialize();
+        // Discriminant withdrawal wakes parked node from DiSelLeftDep wait
+        // and switches to root's DiSelFlag(false) -> DiSelRightDep(20) + 5.
+        await child.node<DiSelFlag>(key: const DiKey<DiSelFlag>()).dispose();
+        final v = child.get<DiSelBranchOut>().v;
+        await child.dispose();
+        acc = (acc + v) & 0x3fffffff;
+      }
+      state.checksum = acc;
+    },
+    metrics: (state) => state.metrics,
+    teardown: (state) => state.payload?.$1.dispose(),
+  );
 }
 
 final class _FpLookupState {

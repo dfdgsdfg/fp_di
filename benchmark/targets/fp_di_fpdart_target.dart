@@ -27,7 +27,12 @@ final class FpDiFpdartBenchmarkAdapter implements DiBenchmarkAdapter {
   final String version;
 
   @override
-  Map<String, String> get skippedWorkloads => const <String, String>{};
+  Map<String, String> get skippedWorkloads => const <String, String>{
+    'selectiveBranchSwitch':
+        'Selective Applicative combinators are not implemented in fp_di_fpdart',
+    'selectiveDynamicGate':
+        'Selective Applicative combinators are not implemented in fp_di_fpdart',
+  };
 
   @override
   List<BenchmarkCase> buildCases(DiWorkloadConfig config) => <BenchmarkCase>[

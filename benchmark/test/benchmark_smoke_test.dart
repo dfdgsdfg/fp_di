@@ -231,7 +231,7 @@ void main() {
   });
 
   test(
-    'di_harness quick JSON emits all 6 workloads with verified oracle',
+    'di_harness quick JSON emits all 8 workloads with verified oracle',
     () async {
       final result = await Process.run(Platform.resolvedExecutable, [
         'run',
@@ -247,7 +247,7 @@ void main() {
       expect(report['oracleVerified'], isTrue);
       final suite = report['suite'] as Map<String, dynamic>;
       final cases = suite['benchmarks'] as List<dynamic>;
-      expect(cases.length, 6);
+      expect(cases.length, 8);
       for (final rawCase in cases) {
         final c = rawCase as Map<String, dynamic>;
         expect(c['passed'], isTrue, reason: '${c['name']}');
