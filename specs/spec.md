@@ -20,9 +20,11 @@ contract.
 | `di` | [DI architecture](di/architecture/spec.md) | Package split (`fp_di` / `fp_di_flutter`), widget-scope ownership, and paper adoption |
 | `di` | [Runtime lifecycle](di/lifecycle/spec.md) | Activation, rollback, dependency targets, and withdrawal |
 | `di` | [DevTools extension](di/devtools/spec.md) | Inspector protocol that a debug build serves, and the DevTools extension app that shows it |
+| `di` | [DI temporal contracts](di/temporal/spec.md) | Contract-only `temporal_prop_core` surface in `package:fp_di/temporal.dart` (`DiTemporalSpecs`, `ScopeTemporalEvent`, `DiTemporalSpecifiable`, `DiTemporalSpecLift`) and isolated `package:fp_di/testing.dart` `TemporalScope` observer |
 | `signal` | [Signal architecture](signal/architecture/spec.md) | Package split (`fp_signal` / `fp_listenable`), engine inheritance, and `tooling.dart` boundary |
 | `signal` | [Signal core](signal/core/spec.md) | Pure-Dart synchronous time-axis type (`Signal<T>`), algebraic composition, batching, and static DAG shape tooling (`fp_signal`) |
 | `signal` | [ValueListenable adapter](signal/listenable/spec.md) | Flutter `ValueListenable<T>` adapter over `fp_signal`, bidirectional bridges, and inline widget selection (`fp_listenable`) |
+| `signal` | [Signal temporal contracts](signal/temporal/spec.md) | Contract-only `temporal_prop_core` surface in `package:fp_signal/temporal.dart` & `package:fp_listenable/temporal.dart` (`SignalTemporalSpec`, `SignalTemporalSpecs`, `SignalTemporalSpecifiable`) and isolated `testing.dart` temporal observers |
 | `temporal` | [Temporal architecture](temporal/architecture/spec.md) | Package split (`temporal_prop` / `temporal_prop_flutter`), algebraic `TemporalSpec` values, release AOT zero-cost boundary, and `tooling.dart` |
 | `temporal` | [Runtime monitor](temporal/monitor/spec.md) | Unified 6+2 channel `TemporalSnapshot`, Quint-style formula AST, online ptLTL/LTLf evaluation, bounded liveness, and `TemporalTestZone` |
 | `temporal` | [Verification checker](temporal/checker/spec.md) | Explicit-state BFS, Tarjan SCC `WF`/`SF` fairness, built-in composable lifecycle modules, and stateful PBT with shrinking |
@@ -37,6 +39,7 @@ contract.
 | `state_machine` | [State machine core](state_machine/core/spec.md) | Pure-Dart contract-first state machine over `fp_signal`, `StateEmitter` replay streams & `StateSelector` cache, commands, policies, cancellation, mixins, and `view_model.dart` (`dangular_state_machine`) |
 | `state_machine` | [View model & Flutter binding](state_machine/view_model/spec.md) | Pure-Dart `view_model.dart` channels (`TransitionStatus`, `FakeViewModel`, `registerSignal`) and Flutter binding over `fp_listenable` (`ViewModelScope`, `StateSource.listenable`, `ValueListenableSelector`, notification listener, event transform builder in `dangular_view_model`) |
 | `state_machine` | [Temporal verification](state_machine/temporal/spec.md) | First-class `temporal_prop` integration in `dangular_state_machine`: spec-bound `CommandStateMachine`/`CommandViewModel`, `ExternalChannelMixin` auto-recording, and `verification.dart` exhaustive `ModelChecker`, refinement, and Stateful PBT pipelines |
+| `state_machine` | [Cross-command coordination](state_machine/coordination/spec.md) | Pure-Dart two-axis coordination (`ExecutionLane`, `CommandCoordination` horizontal concurrency; `CommandPlan` vertical flows), `OverlayPlanSteps` bridge (`dangular_overlay`), static DAG validation, and derived temporal invariants (`dangular_state_machine`) |
 | `router` | [Router](router/core/spec.md) | Event-queued `RouterDelegate`, `Parse -> Resolve -> Apply`, page caching, session detach, exit tracking, stray modal detection, and opt-in web sync (`dangular_router`) |
 | `router` | [Overlay orchestration](router/overlay/spec.md) | Declarative overlay routes, z-order lanes, `allowedRoutes`, priority `OverlayScheduler`, `RouterOverlayMediator`, and page-scoped overlays (`dangular_overlay`) |
 
