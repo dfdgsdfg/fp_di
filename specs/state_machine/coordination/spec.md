@@ -84,14 +84,14 @@ flowchart LR
 |---|---|---|---|
 | **Cancellation** | `CancelToken`, `CancelGroup` | Bounded Distributive Lattice (`fp_cancel`) | Order-independent `any`/`all` composition with identities `never`/`cancelled` and distributive propagation |
 | **Horizontal Concurrency** | `CommandCoordination`, `ExecutionLane` | Bounded Partial Join-Semilattice + Finite DAG | Associative, commutative, idempotent `merge`/`+` with `none()`; distinct-lane `ArgumentError`; static `afterLanes` DAG validation in `init()` |
-| **Vertical Sequence** | `CommandPlan<S, E>` | Selective-first Interaction Tree with Left-Zero | Monoid (`empty`, `then`/`sequence`), inspectable `when` branches, dynamic `branch`/`awaitEffect`, Left-Zero short-circuit (`0 >> p == 0`), cancellation distribution |
+| **Vertical Sequence** | `CommandPlan<S, E>` | Selective-first Interaction Tree with Recovery & Cleanup | Monoid (`empty`, `then`/`sequence`), inspectable `when` branches, dynamic `branch`/`awaitEffect`, recoverable failure (`recover`), absorbing cancellation (`cancel`), and uninterruptible finalization (`ensure`) |
 
 ### 2. Public Contracts, Runtime Scheduler, and Verification Bridge
 
 | File | Symbol | Responsibility |
 |---|---|---|
 | `packages/dangular_state_machine/lib/src/coordination/contract.dart` | `ExecutionLane`, `CommandCoordination` | Identity lane handle and immutable, composable horizontal coordination value exported via `contract.dart` and `dangular_state_machine.dart` |
-| `packages/dangular_state_machine/lib/src/coordination/command_plan.dart` | `CommandPlan`, `CommandPlanContext`, `PlanDropBehavior`, `PlanOutcome` | Immutable vertical Selective-first AST (`empty`, `dispatch`, `sequence`, `when`, `branch`, `guard`, `awaitEffect`) and execution outcome exported via `contract.dart` and `dangular_state_machine.dart` |
+| `packages/dangular_state_machine/lib/src/coordination/command_plan.dart` | `CommandPlan`, `CommandPlanContext`, `PlanDropBehavior`, `PlanOutcome` | Immutable vertical Selective-first AST (`empty`, `dispatch`, `sequence`, `when`, `branch`, `guard`, `awaitEffect`, `recover`, `ensure`) and execution outcome exported via `contract.dart` and `dangular_state_machine.dart` |
 | `packages/dangular_state_machine/lib/src/machine/command_state_machine.dart` | `on`, `onDelegated`, `onPlan`, `runPlan`, `init`, `_CoordinationCoordinator` | Registers commands and plans, validates static lane graphs in `init()`, runs barriers, lane FIFO queues, and sequential plan execution |
 | `packages/dangular_overlay/lib/src/coordination/overlay_plan_steps.dart` | `OverlayPlanSteps` | Pure adapter (`show`, `schedule`) translating `OverlayNavigator` and `OverlayScheduler` prompts into `CommandPlan.awaitEffect` steps, exported via `dangular_overlay.dart` |
 | `packages/dangular_state_machine/lib/src/verification/coordination_spec.dart` | `buildCoordinationTemporalSpec` | Reads registered coordination and plan metadata to synthesize `TemporalSpec` safety invariants exported via `verification.dart` |
@@ -207,15 +207,46 @@ sealed class CommandPlan<S, E> {
     next,
   }) = _AwaitEffectPlan<S, E, R>;
 
+  /// Intercepts [PlanOutcome.failed] from [body] without catching cancellation.
+  const factory CommandPlan.recover(
+    CommandPlan<S, E> body,
+    CommandPlan<S, E> Function(
+      Object error,
+      StackTrace stackTrace,
+      CommandPlanContext<S, E> context,
+    )
+    onError,
+  ) = _RecoverPlan<S, E>;
+
+  /// Runs [cleanup] unconditionally once [body] starts, holding settlement.
+  const factory CommandPlan.ensure(
+    CommandPlan<S, E> body,
+    CommandPlan<S, E> cleanup,
+  ) = _EnsurePlan<S, E>;
+
   CommandPlan<S, E> then(CommandPlan<S, E> next) =>
       CommandPlan<S, E>.sequence([this, next]);
+
+  CommandPlan<S, E> recover(
+    CommandPlan<S, E> Function(
+      Object error,
+      StackTrace stackTrace,
+      CommandPlanContext<S, E> context,
+    )
+    onError,
+  ) => CommandPlan<S, E>.recover(this, onError);
+
+  CommandPlan<S, E> ensure(CommandPlan<S, E> cleanup) =>
+      CommandPlan<S, E>.ensure(this, cleanup);
 }
 ```
 
 - **Algebraic Laws of `CommandPlan`**:
   - Monoid Identity & Associativity: `CommandPlan.empty().then(p)` and `p.then(CommandPlan.empty())` execute equivalently to `p`; `(a.then(b)).then(c)` executes identically to `a.then(b.then(c))`.
   - Selective Static Visibility: `CommandPlan.when` retains both `thenPlan` and `elsePlan` as inspectable AST values, preferring `when` over opaque `branch` closures whenever dynamic payload binding is unnecessary. After checking cancellation, the runner **MUST** evaluate `predicate` once and execute only the selected subtree.
-  - Left-Zero Short-Circuiting (`0 >> p == 0`): If a step terminates in `cancelled`, `failed`, `PlanDropBehavior.abort`, or `guard == false`, the runner **MUST** skip all remaining tail steps, **MUST NOT** evaluate trailing `when`, `branch`, or `guard` closures, and **MUST** return `PlanOutcome.cancelled`, `PlanOutcome.failed`, or `PlanOutcome.dropped`.
+  - Left-Zero Short-Circuiting (`0 >> p == 0`): If a step terminates in `cancelled`, `failed`, `PlanDropBehavior.abort`, or `guard == false`, the runner **MUST** skip all remaining sequential tail steps, **MUST NOT** evaluate trailing `when`, `branch`, or `guard` closures, and **MUST** propagate `PlanOutcome.cancelled`, `PlanOutcome.failed`, or `PlanOutcome.dropped` to enclosing `recover` or `ensure` nodes.
+  - Recoverable Failure vs Absorbing Cancellation: `CommandPlan.recover(body, onError)` **MUST** catch unhandled failures inside `body` (`fail.recover(f) == f(err, st, ctx)`), running the fallback plan under the active scoped `CancelToken`. By contrast, cancellation is an absorbing zero (`cancel.recover(f) == cancel`), and `dropped.recover(f) == dropped`: `recover` **MUST NOT** intercept `PlanOutcome.cancelled` or `PlanOutcome.dropped`. If no `recover` catches an error (or the fallback plan fails), the runner reports the error via `CommandStateMachine.onError` and settles as `PlanOutcome.failed`.
+  - Uninterruptible Finalization (`ensure`): Once execution enters `body.ensure(cleanup)`, `cleanup` **MUST** execute unconditionally upon `body` exit (whether `body` ends in `completed`, `failed`, `cancelled`, or `dropped`) inside an uninterruptible finalization window (`CancelToken.never`, carrying `ancestorRunIds`, and ignoring cancelled session `CancelGroup` tokens so cleanup dispatches complete). When `cleanup` finishes normally, the runner **MUST** preserve `body`'s original `failed` or `cancelled` outcome; if `cleanup` itself throws an unhandled error, the runner reports it via `CommandStateMachine.onError` and upgrades a `completed` outcome to `PlanOutcome.failed`. The plan's settlement handle **MUST** remain pending until `cleanup` settles so `cancelAndAwaitGroups` replacements await cleanup completion before starting.
   - Cancellation Distribution (`cancel(a >> b, t) == cancel(a, t) >> cancel(b, t)`): Cancelling the scoped `CancelToken` propagates to every child `dispatch` step and active `awaitEffect`, invoking `onCancel` synchronously before settlement.
   - Ancestor Transparency (Lane Re-entrancy): Every internal dispatch carries its active `ancestorRunIds` down the plan tree. Target checks for `dropWhileLanes`, `dropWhileGroups`, `afterLanes`, `afterGroups`, and target-lane ownership exclusion treat `ancestorRunIds` as owned rather than blocking work, preventing self-deadlock and self-drop while serializing against unrelated external runs.
 
@@ -295,7 +326,9 @@ Future<PlanOutcome> runPlan(
   - **Lane Mutual Exclusion**: for every declared `ExecutionLane`, at most one non-ancestor run chain holds that lane at any trace step.
   - **After-Barrier Ordering**: when command B depends on active handle H via `afterLanes` or `afterGroups`, B's `before`/`execute` never enters `Running` before H finishes `after` cleanup and settles.
   - **Cleanup-Before-Start (`cancelAndAwaitGroups`)**: when command B replaces active run A in a `cancelAndAwaitGroups` target group, B never begins `before`/`execute` before A finishes its `after` cleanup and any active `CommandPlan` invokes `awaitEffect.onCancel`.
-  - **Plan Tail Safety**: once a `CommandPlan` run transitions to `cancelled`, `failed`, or `PlanDropBehavior.abort`, no trailing `dispatch`, `when`, `branch`, `guard`, or `awaitEffect` step from that run ever starts.
+  - **Plan Tail Safety**: once a `CommandPlan` run transitions to `cancelled`, `failed`, or `PlanDropBehavior.abort`, no trailing sequential `dispatch`, `when`, `branch`, `guard`, or `awaitEffect` step from that run ever starts.
+  - **Absorbing Cancellation**: no `recover` fallback executes after a `CommandPlan` run transitions to `cancelled`.
+  - **Ensure Before Replacement**: for `cancelAndAwaitGroups`, no replacement command begins `before` or `execute` while a cancelled plan's `ensure` cleanup remains active.
 
 ## Runtime Behavior
 
@@ -414,10 +447,10 @@ sequenceDiagram
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
   - **Assertion:** `init()` throws `StateError` for self-lane `afterLanes` and cyclic `afterLanes` graphs; `buildCoordinationTemporalSpec` passes Stateful PBT on conforming machines and fails with counterexamples on injected lane overlap or cleanup-before-start violations.
   - **Evidence:** missing — not yet implemented
-- <a id="v-t-sm-ord-005"></a>**V-T-SM-ORD-005** `[test]` `CommandPlan` monoid, Selective `when`, Left-Zero, and re-entrancy laws
+- <a id="v-t-sm-ord-005"></a>**V-T-SM-ORD-005** `[test]` `CommandPlan` monoid, Selective `when`, `recover`/`ensure`, and re-entrancy laws
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-005`
   - **Artifact:** `packages/dangular_state_machine/test/command_plan_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
-  - **Assertion:** `CommandPlan` satisfies identity (`empty`), associativity (`then`/`sequence`), Left-Zero short-circuiting, and cancellation distribution laws; `CommandPlan.when` exposes both `thenPlan` and `elsePlan` subtrees statically while evaluating only the chosen branch; `guard == false`, child errors, `PlanDropBehavior.abort`, and mid-flight cancellation skip all tail steps; `PlanDropBehavior.continuePlan` advances safely; nested child `dispatch` sharing the parent `ExecutionLane` runs without deadlock or `dropWhileLanes` self-drop; and `buildCoordinationTemporalSpec` verifies plan tail safety under PBT.
+  - **Assertion:** `CommandPlan` satisfies identity (`empty`), associativity (`then`/`sequence`), Left-Zero short-circuiting, and cancellation distribution laws; `recover` intercepts only `PlanOutcome.failed` without running after `cancelled` or `dropped`; `ensure` completes uninterruptible cleanup on failure and cancellation while preserving original outcome and holding `cancelAndAwaitGroups` replacement start until cleanup finishes; `CommandPlan.when` exposes both `thenPlan` and `elsePlan` subtrees statically while evaluating only the chosen branch; `guard == false`, child errors, `PlanDropBehavior.abort`, and mid-flight cancellation skip all tail steps; `PlanDropBehavior.continuePlan` advances safely; nested child `dispatch` sharing the parent `ExecutionLane` runs without deadlock or `dropWhileLanes` self-drop; and `buildCoordinationTemporalSpec` verifies plan tail safety, absorbing cancellation, and ensure-before-replacement under PBT.
   - **Evidence:** missing — not yet implemented
 - <a id="v-t-sm-ord-006"></a>**V-T-SM-ORD-006** `[test]` `OverlayPlanSteps` sequential bridging and cancellation cleanup
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-006`
