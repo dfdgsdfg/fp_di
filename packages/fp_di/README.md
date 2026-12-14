@@ -472,6 +472,9 @@ The laws are about `fp_di` itself. They do not import the theorems of the
   | [`diagnostics.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/diagnostics.dart) | `describe`, `missing`, `whenActive`, and a forgotten key |
   | [`reactive.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/reactive.dart) | A nearer publisher reaches only its readers |
 
+- Using [`fpdart`](https://pub.dev/packages/fpdart)? [`doc/fpdart_interop.md`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/doc/fpdart_interop.md)
+  shows `Option`/`Either`/`TaskEither`/`ReaderTaskEither` adapters over `contract.dart`,
+  `Either` ↔ `DiChoice` selective wiring, and cooperative `CancelToken` cancellation.
 - The [specifications](https://github.com/dfdgsdfg/fp_di/blob/main/specs/spec.md) state the requirements, the
   design, and the decisions.
 

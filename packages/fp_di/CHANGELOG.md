@@ -8,6 +8,9 @@
   compatibility.
 - Added OOP delegating bases `ScopeBase` and `ComponentNodeBase<A>`, plus
   public `ScopeState` and `NodeState` factory constructors.
+- Added [`doc/fpdart_interop.md`](doc/fpdart_interop.md) documenting `fpdart`
+  adapters over `package:fp_di/contract.dart`, `ScopeBase`, `DiChoice`, and
+  `CancelToken`.
 
 ## 0.5.0
 
