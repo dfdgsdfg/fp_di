@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../resolver/contract.dart';
 import '../route/contract.dart';
 import '../router/contract.dart';
+import 'route_transition.dart';
 
 /// Flutter [RouterDelegate] synchronizing an [AppRouter] with [Navigator].
 class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
@@ -16,8 +17,16 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
     this.enableWebUrlSync = false,
     GlobalKey<NavigatorState>? navigatorKey,
     List<NavigatorObserver> observers = const [],
+    this.pageDecorator,
+    this.onTransition,
   }) : navigatorKey = navigatorKey ?? GlobalKey<NavigatorState>(),
        observers = List.unmodifiable(observers) {
+    _resolvedObservers = onTransition == null
+        ? this.observers
+        : List<NavigatorObserver>.unmodifiable([
+            _TransitionNavigatorObserver(this),
+            ...this.observers,
+          ]);
     _unlisten = router.state.listen((_) => _stateChanged());
   }
 
@@ -35,13 +44,28 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
 
   /// Observers attached to the managed [Navigator].
   final List<NavigatorObserver> observers;
+
+  /// Optional wrapper decorating newly constructed [Page] objects.
+  final Page<dynamic> Function(AppRoute route, Page<dynamic> page)?
+  pageDecorator;
+
+  /// Optional callback notified on Navigator push, pop, remove, and replace.
+  final void Function(RouteTransition transition)? onTransition;
+
+  late final List<NavigatorObserver> _resolvedObservers;
   final _pages = <String, Page<dynamic>>{};
   void Function()? _unlisten;
   List<AppRoute>? _cachedStack;
   List<Page<dynamic>>? _cachedPages;
+  bool _navigatorCanHandleSystemBack = false;
   bool _acceptedInitialPath = false;
   bool _notificationPending = false;
   bool _disposed = false;
+
+  /// Decorates [page] produced for [route] before passing it to [Navigator].
+  @protected
+  Page<dynamic> decoratePage(AppRoute route, Page<dynamic> page) =>
+      pageDecorator?.call(route, page) ?? page;
 
   String _cacheKey(List<AppRoute> stack, int index) {
     final route = stack[index];
@@ -80,18 +104,27 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
         activeKeys.add(key);
         return _pages.putIfAbsent(
           key,
-          () => stack[index].buildPage(ValueKey<String>(key)),
+          () => decoratePage(
+            stack[index],
+            stack[index].buildPage(ValueKey<String>(key)),
+          ),
         );
       }, growable: false);
       _pages.removeWhere((key, _) => !activeKeys.contains(key));
       _cachedStack = stack;
       _cachedPages = pages;
     }
-    return Navigator(
-      key: navigatorKey,
-      pages: pages,
-      observers: observers,
-      onDidRemovePage: _didRemovePage,
+    return NotificationListener<NavigationNotification>(
+      onNotification: (notification) {
+        _navigatorCanHandleSystemBack = notification.canHandlePop;
+        return false;
+      },
+      child: Navigator(
+        key: navigatorKey,
+        pages: pages,
+        observers: _resolvedObservers,
+        onDidRemovePage: _didRemovePage,
+      ),
     );
   }
 
@@ -106,12 +139,24 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
     }
   }
 
+  bool _isPlainRootUri(Uri uri) =>
+      (uri.path.isEmpty || uri.path == '/') && !uri.hasQuery;
+
   @override
   Future<void> setInitialRoutePath(String configuration) async {
     if (_disposed || router.isDisposed || router.isDisposing) return;
-    if (_acceptedInitialPath || Uri.parse(configuration).path == '/') return;
-    if (Uri.parse(configuration).path.isEmpty) return;
+    if (_acceptedInitialPath) return;
+    final uri = Uri.parse(configuration);
+    if (_isPlainRootUri(uri)) return;
     _acceptedInitialPath = true;
+    await setNewRoutePath(configuration);
+  }
+
+  @override
+  Future<void> setRestoredRoutePath(String configuration) async {
+    if (_disposed || router.isDisposed || router.isDisposing) return;
+    final uri = Uri.parse(configuration);
+    if (_isPlainRootUri(uri)) return;
     await setNewRoutePath(configuration);
   }
 
@@ -138,6 +183,12 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
         : null;
     if (handler != null && await handler()) return true;
     if (_disposed || router.isDisposed || router.isDisposing) return false;
+    if (_navigatorCanHandleSystemBack &&
+        await (navigatorKey.currentState?.maybePop() ??
+            Future<bool>.value(false))) {
+      return true;
+    }
+    if (_disposed || router.isDisposed || router.isDisposing) return false;
     if (!router.currentState.canPop) return false;
     await router.pop();
     return true;
@@ -152,8 +203,74 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
     _pages.clear();
     _cachedStack = null;
     _cachedPages = null;
+    _navigatorCanHandleSystemBack = false;
     super.dispose();
   }
+}
+
+final class _TransitionNavigatorObserver extends NavigatorObserver {
+  _TransitionNavigatorObserver(this._delegate);
+
+  final AppRouterDelegate _delegate;
+
+  void _emit(
+    RouteStackMutationType type,
+    Route<dynamic>? involved,
+    String reason,
+  ) {
+    final callback = _delegate.onTransition;
+    if (callback == null || _delegate._disposed) return;
+    final state = _delegate.router.currentState;
+    callback(
+      RouteTransition(
+        type: type,
+        arriving: state.currentRoute,
+        departing: _findRoute(involved, state.stack),
+        stack: state.stack,
+        reason: reason,
+      ),
+    );
+  }
+
+  AppRoute? _findRoute(Route<dynamic>? route, List<AppRoute> stack) {
+    final name = route?.settings.name;
+    if (name == null) return null;
+    for (var i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].path.toString() == name || stack[i].key == name) {
+        return stack[i];
+      }
+    }
+    return null;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _emit(
+    RouteStackMutationType.push,
+    previousRoute,
+    'didPush: ${route.settings.name}',
+  );
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _emit(
+    RouteStackMutationType.pop,
+    route,
+    'didPop: ${route.settings.name}',
+  );
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _emit(
+    RouteStackMutationType.pop,
+    route,
+    'didRemove: ${route.settings.name}',
+  );
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      _emit(
+        RouteStackMutationType.replaceTop,
+        oldRoute,
+        'didReplace: ${newRoute?.settings.name}',
+      );
 }
 
 /// Minimal [RouteInformationParser] forwarding [RouteInformation.uri] strings.

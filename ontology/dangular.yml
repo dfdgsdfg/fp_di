@@ -133,11 +133,11 @@ nodes:
   queued_router:
     kind: concept
     term: Queued router
-    identifiers: [router, routes, route, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back]
+    identifiers: [router, routes, route, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back, pageable]
     definition: >-
       An event-queued Flutter navigation state machine (`RouterStateMachine`, `AppRouterDelegate`) running
       `Parse -> Resolve -> Apply` via `PatternRouteParser`, `SessionRouterProxy`, `RouteExitTracker`,
-      and `StrayModalRouteDetector`.
+      `StrayModalRouteDetector`, `RouterHistoryStore`, and `RouterNavigatorObserver`.
     domain: router
     bindings:
       - type: spec
@@ -155,14 +155,29 @@ nodes:
         path: packages/dangular_router/lib/src/resolver/contract.dart
         symbol: RouteResolver
       - type: file
+        path: packages/dangular_router/lib/src/route/contract.dart
+        symbol: RouterPageable
+      - type: file
         path: packages/dangular_router/lib/src/router/session_router_proxy.dart
         symbol: SessionRouterProxy
+      - type: file
+        path: packages/dangular_router/lib/src/router/router_history_store.dart
+        symbol: RouterHistoryStore
       - type: file
         path: packages/dangular_router/lib/src/delegate/route_exit_tracker.dart
         symbol: RouteExitTracker
       - type: file
         path: packages/dangular_router/lib/src/delegate/stray_modal_route_detector.dart
         symbol: StrayModalRouteDetector
+      - type: file
+        path: packages/dangular_router/lib/src/delegate/popup_route_classifier.dart
+        symbol: PopupRouteKind
+      - type: file
+        path: packages/dangular_router/lib/src/delegate/router_navigator_observer.dart
+        symbol: RouterNavigatorObserver
+      - type: file
+        path: packages/dangular_router/lib/src/delegate/route_transition.dart
+        symbol: RouteTransition
     evidence:
       - specs/router/core/spec.md
       - packages/dangular_router/lib/src/router/router_state_machine.dart

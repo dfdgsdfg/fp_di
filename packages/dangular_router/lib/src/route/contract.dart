@@ -43,3 +43,15 @@ abstract class AppRoute {
   /// Builds the Flutter [Page] corresponding to this route for [pageKey].
   Page<dynamic> buildPage(LocalKey pageKey);
 }
+
+/// Read-only route metadata interface implemented by router [Page]s.
+abstract interface class RouterPageable {
+  /// Concrete canonical path of this page, or `null` for transient pages.
+  CanonicalPath<Object?>? get path;
+
+  /// Pattern path associated with this page, when explicitly supplied.
+  PatternPath<Object?>? get patternPath;
+
+  /// Pattern label for analytics and screen-class attribution.
+  String? get patternPathName;
+}

@@ -61,8 +61,14 @@ flowchart LR
   - `CanonicalPath<Object?> get path;`
   - `String get key;` (deterministic identity key for `Page` cache & remount)
   - `Page<dynamic> buildPage(LocalKey pageKey);`
-- `class RouterModalPage<T> extends Page<T>` (marker base for URL-addressable
-  modals exempt from `StrayModalRouteDetector`).
+- `abstract interface class RouterPageable`: exposes read-only page metadata
+  (`path`, `patternPath`, `patternPathName`) for observers.
+- `class RouterMaterialPage<T> extends MaterialPage<T> implements RouterPageable`
+  and `class NoTransitionAppPage<T> extends Page<T> implements RouterPageable`:
+  provide `withChild(Widget child)` copy helpers for `decoratePage` hooks.
+- `class RouterModalPage<T> extends Page<T>` (supports optional `builder`,
+  `barrierDismissible`, and `barrierColor` via `RawDialogRoute`, or custom
+  `createRoute`) and `abstract class RouterModalRoute<T> extends AppRoute`.
 
 ### 2. Queued `RouterStateMachine` (`lib/src/router/`)
 
@@ -77,9 +83,9 @@ flowchart LR
   (default `sequential`).
 - `class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent> implements AppRouter, SystemBackHandleable`:
   - Overrides `scheduleEvent` with a single FIFO command queue supporting
-    `sequential`, `restartable` (cancelling/dropping queued same-type pending
-    work), and `droppable` (dropping incoming event if same type is active or
-    queued).
+    `sequential`, `restartable` (dropping queued same-type pending work), and
+    `droppable` (dropping incoming event if same type is active or queued),
+    resolving `DelegatableEvent` wrappers to the unwrapped event runtime type.
   - Guarantees every scheduled `CompletableEvent` settles on completion, error,
     drop, or machine disposal.
   - Enforces invariants: `SetStackRouterEvent.routes` non-empty, `PopRouterEvent`
@@ -88,7 +94,8 @@ flowchart LR
 
 ### 3. `Parse -> Resolve -> Apply` (`lib/src/parser/`, `lib/src/resolver/`)
 
-- `abstract interface class RouteParser` (`PatternRouteParser` default implementation):
+- `abstract interface class RouteParser` (`PatternRouteParser` default
+  implementation with optional `onAliasMatched` legacy-alias hook):
   - `RouteParseResult parseResult(Uri uri);`
 
 - `sealed class RouteParseResult`:
@@ -107,13 +114,18 @@ flowchart LR
 - Implements `RouterDelegate<String>` with `ChangeNotifier`, listening to
   `AppRouter.state` and deferring `notifyListeners()` via microtask if
   triggered mid-build.
-- Page cache: `cacheKey = '${route.key}#$index#${route.path}'`; evicts keys not
-  in the active stack on rebuild.
-- `setInitialRoutePath`: accepts non-root initial platform paths at most once
-  per delegate lifecycle, preventing stale Flutter `Router.restoreState` replays.
-- `popRoute()`: awaits `onSystemBack?.call()` first; if `true`, consumes back;
-  else if `canPop`, dispatches `PopRouterEvent` and returns `true`; else returns
-  `false`.
+- Page cache: `cacheKey = '${route.key}#$index#${route.path}'`; runs
+  `decoratePage(route, page)` (or `pageDecorator`) on page creation and evicts
+  stale keys on rebuild.
+- `setInitialRoutePath`: accepts non-root initial paths and root `/` paths with
+  query parameters at most once per delegate lifecycle; `setRestoredRoutePath`
+  forwards restored non-root or query-bearing paths.
+- `popRoute()`: awaits `onSystemBack?.call()` first, then calls
+  `Navigator.maybePop()` when `NavigationNotification.canHandlePop` is true
+  (`PopScope` or nested routes), then dispatches `PopRouterEvent` if `canPop`,
+  or returns `false`.
+- Optional `onTransition` callback emits `RouteTransition` snapshots on
+  Navigator push, pop, remove, and replace callbacks.
 - Opt-in Web adapter: `PassThroughRouteInformationParser` (`RouteInformationParser<String>`)
   and `enableWebUrlSync` flag exposing `currentConfiguration` as `currentPath.toString()`.
 
@@ -127,9 +139,18 @@ flowchart LR
   `Route` entries and exposes `Future<bool> waitForExit(bool Function(Route<dynamic>) matcher, {Duration timeout = const Duration(milliseconds: 1500)})`
   plus `dispose()`. `waitForExit` resolves `true` immediately when no matching
   routes remain mounted or `false` on `timeout` or `dispose()`.
+- `enum PopupRouteKind { routerModalPage, materialInternal, stray }`,
+  `classifyPopupRoute`, and `defaultMaterialInternalPopupPrefixes` classify
+  `PopupRoute` pushes on the `Navigator`.
 - `final class StrayModalRouteDetector extends NavigatorObserver`: inspects
-  `didPush`; if `route is PopupRoute` and `route.settings is! RouterModalPage`,
-  invokes `onStrayModalDetected(route)` (and asserts in debug mode by default).
+  `didPush`; when `classifyPopupRoute` returns `PopupRouteKind.stray`, invokes
+  `onStrayModalDetected(route)` (and asserts in debug mode by default).
+- `class RouterNavigatorObserver extends NavigatorObserver`: exposes
+  `pageableOf`, `latest`, a lazy broadcast `transitions` stream of
+  `NavigatorTransitionRecord`, and idempotent `dispose()`.
+- `final class RouterHistoryStore`: records deduplicated `RouterHistoryEntry`
+  snapshots in a bounded `StateEmitter`-backed ring buffer (`maxEntries`,
+  `matchingPattern`, `clear()`, and idempotent `dispose()`).
 
 ## Algebraic Invariants
 
@@ -219,6 +240,15 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/dangular_router/test/router_state_machine_test.dart`
 - **Fakes / Fixtures:** external plain `class` subclass of `RouterEvent` and plain `class` subclass of `RouterStateMachine`
 - **Pass:** an external top-level `RouterEvent` subclass dispatches through the router FIFO queue to an `extraCommands` handler and settles `addCompletable`; plain `class` subclassing of `RouterStateMachine` compiles without `base` or `final`.
+- **Evidence:** present
+
+#### <a id="v-t-nv-rtr-006"></a>V-T-NV-RTR-006 — `[test]` `PopScope`, `decoratePage`, popup allowlist, observability, and `DelegatableEvent` parity
+
+- **Layer:** unit / widget (`flutter test`)
+- **Target:** `AppRouterDelegate`, `RouterMaterialPage`, `NoTransitionAppPage`, `RouterModalRoute`, `StrayModalRouteDetector`, `RouterNavigatorObserver`, `RouterHistoryStore`, `PatternRouteParser`, `RouterStateMachine`
+- **Files:** `packages/dangular_router/test/router_parity_features_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`
+- **Fakes / Fixtures:** `MaterialApp.router` with `PopScope`, `DropdownButton`, `PopupMenuButton`, `DelegatableEvent` wrappers, and `_TaggedRoute` leak fixtures
+- **Pass:** `PopScope` intercepts back after `onSystemBack`, `decoratePage` wraps pages once per identity, Material internal popups avoid false positives, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
 - **Evidence:** present
 
 #### <a id="v-l-nv-rtr-001"></a>V-L-NV-RTR-001 — `[lint]` Router isolation from overlay and static analysis

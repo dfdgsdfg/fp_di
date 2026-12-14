@@ -82,9 +82,14 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(SetStackRouterEvent(routes, policy: policy));
 
+  Type _queueEventType(RouterEvent event) {
+    final unwrapped = unwrapEvent(event);
+    return unwrapped == null ? event.runtimeType : unwrapped.runtimeType;
+  }
+
   bool _queueHasType(Type type) {
     for (final entry in _queue) {
-      if (entry.event.runtimeType == type) return true;
+      if (_queueEventType(entry.event) == type) return true;
     }
     return false;
   }
@@ -93,7 +98,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     if (_queue.isEmpty) return;
     List<_QueueEntry>? dropped;
     _queue.removeWhere((entry) {
-      if (entry.event.runtimeType == type) {
+      if (_queueEventType(entry.event) == type) {
         (dropped ??= <_QueueEntry>[]).add(entry);
         return true;
       }
@@ -126,7 +131,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     required bool shouldComplete,
   }) {
     if (isDisposed || isDisposing || cancelToken.isCancelled) return null;
-    final type = event.runtimeType;
+    final type = _queueEventType(event);
     if (event.policy == RouterQueuePolicy.droppable &&
         (_activeType == type || _queueHasType(type))) {
       return null;
@@ -180,7 +185,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
           !cancelToken.isCancelled) {
         final entry = _queue.removeFirst();
         _active = entry;
-        _activeType = entry.event.runtimeType;
+        _activeType = _queueEventType(entry.event);
         var syncDone = false;
         try {
           final result = entry.run(entry.event);

@@ -769,5 +769,89 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    test('Probe 7c: RouterHistoryStore ring eviction and NavigatorObserver '
+        'dispose release evicted route payloads', () async {
+      final router = RouterStateMachine(
+        initialRoutes: [_TaggedRoute('root', _TaggedPayload('stayRoot7c'))],
+      );
+      await router.init();
+      final store = RouterHistoryStore(router, maxEntries: 3);
+      final observer = RouterNavigatorObserver();
+      final evictedTracker = DisposalLeakTracker();
+      final remainderTracker = DisposalLeakTracker();
+      await _pumpHistoryRingEviction(
+        evictedTracker,
+        remainderTracker,
+        router,
+        store,
+      );
+
+      // Live ring buffer (maxEntries: 3) evicted hist_0..hist_4 prior.
+      final midReport = await evictedTracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(midReport.hasLeaks, isFalse, reason: midReport.formatSummary());
+      expect(midReport.finalizedCount, midReport.createdCount);
+
+      await _disposeAndTrackRemainder(remainderTracker, store, observer);
+
+      final finalReport = await remainderTracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(
+        finalReport.hasLeaks,
+        isFalse,
+        reason: finalReport.formatSummary(),
+      );
+      expect(finalReport.finalizedCount, finalReport.createdCount);
+
+      await router.dispose();
+    });
   });
+}
+
+Future<void> _pumpHistoryRingEviction(
+  DisposalLeakTracker evictedTracker,
+  DisposalLeakTracker remainderTracker,
+  RouterStateMachine router,
+  RouterHistoryStore store,
+) async {
+  for (var i = 0; i < 6; i++) {
+    final p = _TaggedPayload('hist_$i');
+    final r = _TaggedRoute('hist_$i', p);
+    final tracker = i < 5 ? evictedTracker : remainderTracker;
+    tracker
+      ..trackCreated(p, label: p.tag)
+      ..trackCreated(r, label: 'histRoute_$i');
+    await router.pushRoute(r);
+    await router.pop();
+    if (i < 5) {
+      tracker
+        ..trackDisposed(r)
+        ..trackDisposed(p);
+    }
+  }
+}
+
+Future<void> _disposeAndTrackRemainder(
+  DisposalLeakTracker tracker,
+  RouterHistoryStore store,
+  RouterNavigatorObserver observer,
+) async {
+  final sub = observer.transitions.listen((_) {});
+  for (final entry in store.current.entries) {
+    for (final route in entry.stack) {
+      if (route is _TaggedRoute && route.key.startsWith('hist_')) {
+        tracker
+          ..trackDisposed(route)
+          ..trackDisposed(route.payload);
+      }
+    }
+  }
+  store.dispose();
+  observer.dispose();
+  await sub.cancel();
 }
