@@ -129,6 +129,7 @@ final class _ConstEval<Ctx> extends PastEvaluator<Ctx> {
   _ConstEval(this.value);
 
   @override
+  @pragma('vm:prefer-inline')
   bool step(Ctx ctx) => value;
 
   @override
@@ -152,6 +153,7 @@ final class _AtomEval<Ctx> extends PastEvaluator<Ctx> {
   _AtomEval(this.predicate);
 
   @override
+  @pragma('vm:prefer-inline')
   bool step(Ctx ctx) => predicate(ctx);
 
   @override
@@ -541,6 +543,7 @@ final class _SinceEval<Ctx> extends PastEvaluator<Ctx> {
 
 /// Exposes whether the top-level antecedent of an implication triggered on the
 /// most recent step (used for vacuity coverage tracking).
+@pragma('vm:prefer-inline')
 bool impliesAntecedentTriggered<Ctx>(PastEvaluator<Ctx> evaluator) {
   if (evaluator is _ImpliesEval<Ctx>) {
     return evaluator.lastAntecedent;
@@ -578,6 +581,7 @@ final class PastStateKey {
   }
 
   /// Returns the bit at [index].
+  @pragma('vm:prefer-inline')
   bool operator [](int index) {
     RangeError.checkValidIndex(index, this, 'index', bitCount);
     return (_words[index ~/ _wordBits] >> (index % _wordBits)) & 1 == 1;
@@ -588,6 +592,7 @@ final class PastStateKey {
       List<bool>.unmodifiable([for (var i = 0; i < bitCount; i++) this[i]]);
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! PastStateKey ||
@@ -602,9 +607,11 @@ final class PastStateKey {
   }
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => _hash;
 
   @override
+  @pragma('vm:never-inline')
   String toString() {
     final buf = StringBuffer('PastStateKey(');
     for (var i = 0; i < bitCount; i++) {
@@ -619,6 +626,7 @@ final class _BitWriter {
   final List<int> _words = <int>[];
   int _count = 0;
 
+  @pragma('vm:prefer-inline')
   void add(bool bit) {
     final offset = _count % PastStateKey._wordBits;
     if (offset == 0) _words.add(0);
@@ -636,5 +644,12 @@ final class _BitReader {
 
   _BitReader(this._key);
 
-  bool next() => _key[_index++];
+  @pragma('vm:prefer-inline')
+  bool next() {
+    final index = _index++;
+    return (_key._words[index ~/ PastStateKey._wordBits] >>
+                (index % PastStateKey._wordBits)) &
+            1 ==
+        1;
+  }
 }

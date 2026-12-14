@@ -137,7 +137,11 @@ final class TemporalZoneSession {
   void unregisterMonitor(ManagedTemporalMonitor monitor) {
     if (monitor is _ArchivedMonitorCoverage) return;
     if (!monitors.remove(monitor)) return;
+    _archiveMonitorCoverage(monitor);
+  }
 
+  @pragma('vm:never-inline')
+  void _archiveMonitorCoverage(ManagedTemporalMonitor monitor) {
     final cov = monitor.coverage;
     final sortedEntries = cov.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
@@ -172,6 +176,7 @@ final class TemporalZoneSession {
   }
 
   /// Records [violation] and rethrows it when [throwOnViolation] is `true`.
+  @pragma('vm:never-inline')
   void reportViolation(TemporalViolation violation) {
     violations.add(violation);
     if (throwOnViolation) {

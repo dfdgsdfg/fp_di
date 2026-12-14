@@ -1265,8 +1265,35 @@ Future<void> awaitBoundedPbtAction(
   String actionName, {
   int fuzzDeadlockTurns = 4,
   int maxNonFuzzTurns = 500,
+}) {
+  if (pending is! Future<void>) return Future<void>.value();
+  return _awaitBoundedPbtActionSlow(
+    pending,
+    fuzz,
+    actionName,
+    fuzzDeadlockTurns: fuzzDeadlockTurns,
+    maxNonFuzzTurns: maxNonFuzzTurns,
+  );
+}
+
+@pragma('vm:prefer-inline')
+FutureOr<void> _awaitBoundedPbtActionFast(
+  FutureOr<void> pending,
+  AsyncFuzzController fuzz,
+  String actionName,
+) {
+  if (pending is! Future<void>) return null;
+  return _awaitBoundedPbtActionSlow(pending, fuzz, actionName);
+}
+
+@pragma('vm:never-inline')
+Future<void> _awaitBoundedPbtActionSlow(
+  Future<void> pending,
+  AsyncFuzzController fuzz,
+  String actionName, {
+  int fuzzDeadlockTurns = 4,
+  int maxNonFuzzTurns = 500,
 }) async {
-  if (pending is! Future<void>) return;
   var done = false;
   Object? error;
   StackTrace? stack;
@@ -1351,15 +1378,24 @@ Future<_RunResult> _executeRun<VM>({
             created = true;
             await AsyncFuzzController.flushMicrotasks();
 
-            Future<void> runStep(RecordedPbtStep step) =>
+            void onClassify(String label) {
+              classifications[label] = (classifications[label] ?? 0) + 1;
+            }
+
+            void onTag(String category, String value) {
+              final bucket = tags.putIfAbsent(category, () => <String, int>{});
+              bucket[value] = (bucket[value] ?? 0) + 1;
+            }
+
+            FutureOr<void> runStep(RecordedPbtStep step) =>
                 executeRecordedPbtStep<VM>(
                   instance: instance,
                   actions: actions,
                   fuzz: fuzz,
                   step: step,
                   stats: stats,
-                  classifications: classifications,
-                  tags: tags,
+                  onClassify: onClassify,
+                  onTag: onTag,
                 );
 
             if (replaySteps == null &&
@@ -1383,11 +1419,13 @@ Future<_RunResult> _executeRun<VM>({
                   stepSeed: rng.nextInt(0x7fffffff),
                 );
                 steps.add(step);
-                await runStep(step);
+                final res = runStep(step);
+                if (res is Future<void>) await res;
                 if (session.violations.isNotEmpty) break;
                 const yieldStep = RecordedYieldStep();
                 steps.add(yieldStep);
-                await runStep(yieldStep);
+                final yieldRes = runStep(yieldStep);
+                if (yieldRes is Future<void>) await yieldRes;
               }
             }
 
@@ -1418,7 +1456,8 @@ Future<_RunResult> _executeRun<VM>({
                 yieldNext = picked.scheduleYield;
               }
               steps.add(step);
-              await runStep(step);
+              final stepRes = runStep(step);
+              if (stepRes is Future<void>) await stepRes;
             }
 
             if (session.violations.isEmpty && drainBeforeCheck) {
@@ -1898,8 +1937,13 @@ PbtAction<VM> resolveRecordedPbtAction<VM>(
   return actions[actionIndex];
 }
 
+void _noopClassify(String _) {}
+
+void _noopTag(String _, String _) {}
+
 /// Package-internal helper executing one [RecordedPbtStep] against [instance].
-Future<void> executeRecordedPbtStep<VM>({
+@pragma('vm:prefer-inline')
+FutureOr<void> executeRecordedPbtStep<VM>({
   required VM instance,
   required List<PbtAction<VM>> actions,
   required AsyncFuzzController fuzz,
@@ -1907,20 +1951,30 @@ Future<void> executeRecordedPbtStep<VM>({
   Map<String, PbtActionStats>? stats,
   Map<String, int>? classifications,
   Map<String, Map<String, int>>? tags,
-}) async {
+  void Function(String label)? onClassify,
+  void Function(String category, String value)? onTag,
+}) {
   PbtContext buildStepContext(int stepSeed) => PbtContext(
     rng: Random(stepSeed),
     fuzz: fuzz,
-    onClassify: (label) {
-      if (classifications != null) {
-        classifications[label] = (classifications[label] ?? 0) + 1;
-      }
-    },
-    onTag: (category, value) {
-      if (tags == null) return;
-      final bucket = tags.putIfAbsent(category, () => <String, int>{});
-      bucket[value] = (bucket[value] ?? 0) + 1;
-    },
+    onClassify:
+        onClassify ??
+        (classifications != null
+            ? (label) {
+                classifications[label] = (classifications[label] ?? 0) + 1;
+              }
+            : _noopClassify),
+    onTag:
+        onTag ??
+        (tags != null
+            ? (category, value) {
+                final bucket = tags.putIfAbsent(
+                  category,
+                  () => <String, int>{},
+                );
+                bucket[value] = (bucket[value] ?? 0) + 1;
+              }
+            : _noopTag),
   );
 
   switch (step) {
@@ -1935,9 +1989,9 @@ Future<void> executeRecordedPbtStep<VM>({
         actionName,
         step.description,
       );
-      if (!action.isEnabled(instance)) return;
+      if (!action.isEnabled(instance)) return null;
       if (stats != null) stats[action.name]!.executed++;
-      await awaitBoundedPbtAction(
+      return _awaitBoundedPbtActionFast(
         action.execute(instance, buildStepContext(stepSeed)),
         fuzz,
         action.name,
@@ -1956,7 +2010,7 @@ Future<void> executeRecordedPbtStep<VM>({
         step.description,
         isInputStep: true,
       );
-      if (!action.isEnabled(instance)) return;
+      if (!action.isEnabled(instance)) return null;
       final spec = action._inputSpec;
       if (spec == null) {
         throw StateError(
@@ -1966,7 +2020,7 @@ Future<void> executeRecordedPbtStep<VM>({
       }
       if (stats != null) stats[action.name]!.executed++;
       final splitSeed = _splitInputStepSeed(stepSeed);
-      await awaitBoundedPbtAction(
+      return _awaitBoundedPbtActionFast(
         spec.executeStep(
           instance,
           buildStepContext(splitSeed.ctxSeed),
@@ -1978,9 +2032,10 @@ Future<void> executeRecordedPbtStep<VM>({
         action.name,
       );
     case RecordedCompletePendingStep(:final pendingIndex, :final asError):
-      await fuzz.completeAt(pendingIndex, asError: asError);
+      fuzz.completeAt(pendingIndex, asError: asError);
+      return null;
     case RecordedYieldStep():
-      await AsyncFuzzController.flushMicrotasks();
+      return AsyncFuzzController.flushMicrotasks();
   }
 }
 

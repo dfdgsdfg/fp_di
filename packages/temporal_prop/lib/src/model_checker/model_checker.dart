@@ -251,6 +251,7 @@ final class ModelChecker {
     }
   }
 
+  @pragma('vm:prefer-inline')
   Object? _dedupKeyFor<S>(TemporalModel<S> model, S state) {
     if (model.canonicalize != null) return model.canonicalize!(state);
     if (model.stateView != null) return model.stateView!(state);
@@ -573,6 +574,15 @@ final class ModelChecker {
     var truncated = false;
     var constrained = false;
 
+    final actionConstraint = model.actionConstraint;
+    final stateConstraint = model.stateConstraint;
+    final hasActionConstraint = actionConstraint != null;
+    final hasStateConstraint = stateConstraint != null;
+    final transitions = model.transitions;
+    final hasTransitions = transitions.isNotEmpty;
+    final unconstrained = !hasActionConstraint && !hasStateConstraint;
+
+    @pragma('vm:never-inline')
     int registerState(
       Object? key,
       PastStateKey? historyKey,
@@ -593,6 +603,7 @@ final class ModelChecker {
       return id;
     }
 
+    @pragma('vm:never-inline')
     List<ModelTraceStep<S>> reconstructPath(int targetId) {
       final revIds = <int>[];
       int? cur = targetId;
@@ -611,11 +622,11 @@ final class ModelChecker {
       ];
     }
 
+    @pragma('vm:never-inline')
     void recordWitnessesWithTrace(
       S state,
       List<ModelTraceStep<S>> Function() buildTrace,
     ) {
-      if (model.witnesses.isEmpty) return;
       List<ModelTraceStep<S>>? cached;
       for (final witness in model.witnesses) {
         if (witnessTraces.containsKey(witness.name)) continue;
@@ -626,17 +637,60 @@ final class ModelChecker {
       }
     }
 
-    void recordWitnesses(S state, int id) =>
-        recordWitnessesWithTrace(state, () => reconstructPath(id));
+    final hasWitnesses = model.witnesses.isNotEmpty;
+
+    @pragma('vm:prefer-inline')
+    void recordWitnesses(S state, int id) {
+      if (!hasWitnesses) return;
+      recordWitnessesWithTrace(state, () => reconstructPath(id));
+    }
 
     Map<String, List<ModelTraceStep<S>>> snapshotWitnesses() =>
         witnessTraces.isEmpty
         ? const {}
         : Map<String, List<ModelTraceStep<S>>>.unmodifiable(witnessTraces);
 
+    @pragma('vm:never-inline')
+    ModelCheckResult<S> buildEdgeViolation({
+      required int fromId,
+      required int nextDepth,
+      required String actionName,
+      required S next,
+      required String violatedProperty,
+      required String violationKind,
+      required String reason,
+    }) {
+      final prefix = reconstructPath(fromId).toList(growable: true)
+        ..add(
+          ModelTraceStep<S>(
+            index: nextDepth,
+            actionName: actionName,
+            state: next,
+          ),
+        );
+      final unmodifiablePrefix = List<ModelTraceStep<S>>.unmodifiable(prefix);
+      if (hasWitnesses) {
+        recordWitnessesWithTrace(next, () => unmodifiablePrefix);
+      }
+      return ModelCheckResult<S>(
+        modelName: model.name,
+        passed: false,
+        truncated: truncated,
+        constrained: constrained,
+        statesExplored: idToState.length,
+        transitionsExplored: transitionsExplored,
+        maxDepthReached: max(maxDepthReached, nextDepth),
+        violatedProperty: violatedProperty,
+        violationKind: violationKind,
+        reason: reason,
+        counterexample: unmodifiablePrefix,
+        witnesses: snapshotWitnesses(),
+      );
+    }
+
     // 1. Seed initial states and check invariants on them.
     for (final init in model.initialStates) {
-      if (model.stateConstraint != null && !model.stateConstraint!(init)) {
+      if (hasStateConstraint && !stateConstraint(init)) {
         constrained = true;
         continue;
       }
@@ -696,112 +750,97 @@ final class ModelChecker {
       var complete = true;
       for (final action in model.actions) {
         if (!action.isEnabled(state)) continue;
-        final rawSuccessors = action.step(state).toList(growable: false);
-        if (rawSuccessors.isEmpty) continue;
-        hasRawSuccessor = true;
 
-        final admissible = <S>[];
-        var fairnessEnabled = false;
-        for (final next in rawSuccessors) {
-          final stepCtx = ModelStepContext<S>(
-            prevState: state,
-            state: next,
-            actionName: action.name,
-          );
-          if (model.actionConstraint != null &&
-              !model.actionConstraint!(stepCtx)) {
-            constrained = true;
-            complete = false;
-            continue;
-          }
-          // TLA+ <<A>>_s fairness: an action is fairness-enabled at [state]
-          // when an action-constraint-admissible successor changes state,
-          // even if stateConstraint or maxStates later prunes it.
-          if (next != state) {
-            fairnessEnabled = true;
-          }
-          if (model.stateConstraint != null && !model.stateConstraint!(next)) {
-            constrained = true;
-            complete = false;
-            continue;
-          }
-          admissible.add(next);
-        }
-        if (fairnessEnabled) {
-          enabledActionsOf[u].add(action.name);
-        }
-        if (admissible.isEmpty) continue;
+        final Iterable<S> successorsToProcess;
+        if (unconstrained) {
+          successorsToProcess = action.step(state);
+        } else {
+          final rawSuccessors = action.step(state).toList(growable: false);
+          if (rawSuccessors.isEmpty) continue;
+          hasRawSuccessor = true;
 
-        for (final next in admissible) {
+          final admissible = <S>[];
+          var fairnessEnabled = false;
+          for (final next in rawSuccessors) {
+            if (hasActionConstraint) {
+              final stepCtx = ModelStepContext<S>(
+                prevState: state,
+                state: next,
+                actionName: action.name,
+              );
+              if (!actionConstraint(stepCtx)) {
+                constrained = true;
+                complete = false;
+                continue;
+              }
+            }
+            // TLA+ <<A>>_s fairness: an action is fairness-enabled at [state]
+            // when an action-constraint-admissible successor changes state,
+            // even if stateConstraint or maxStates later prunes it.
+            if (next != state) {
+              fairnessEnabled = true;
+            }
+            if (hasStateConstraint && !stateConstraint(next)) {
+              constrained = true;
+              complete = false;
+              continue;
+            }
+            admissible.add(next);
+          }
+          if (fairnessEnabled) {
+            enabledActionsOf[u].add(action.name);
+          }
+          if (admissible.isEmpty) continue;
+          successorsToProcess = admissible;
+        }
+
+        var fairnessAdded = false;
+        for (final next in successorsToProcess) {
+          if (unconstrained) {
+            hasRawSuccessor = true;
+            if (!fairnessAdded && next != state) {
+              fairnessAdded = true;
+              enabledActionsOf[u].add(action.name);
+            }
+          }
           transitionsExplored++;
 
           // Check transition properties on edge (state, action, next).
-          final stepCtx = ModelStepContext<S>(
-            prevState: state,
-            state: next,
-            actionName: action.name,
-          );
-          final transFailure = _checkTransitions(model.transitions, stepCtx);
-          if (transFailure != null) {
-            final prefix = reconstructPath(u).toList(growable: true)
-              ..add(
-                ModelTraceStep<S>(
-                  index: depth + 1,
-                  actionName: action.name,
-                  state: next,
-                ),
+          if (hasTransitions) {
+            final stepCtx = ModelStepContext<S>(
+              prevState: state,
+              state: next,
+              actionName: action.name,
+            );
+            final transFailure = _checkTransitions(transitions, stepCtx);
+            if (transFailure != null) {
+              return buildEdgeViolation(
+                fromId: u,
+                nextDepth: depth + 1,
+                actionName: action.name,
+                next: next,
+                violatedProperty: transFailure.name,
+                violationKind: 'Transition',
+                reason:
+                    'Action "${action.name}" violated '
+                    '${transFailure.describe()}',
               );
-            final unmodifiablePrefix = List<ModelTraceStep<S>>.unmodifiable(
-              prefix,
-            );
-            recordWitnessesWithTrace(next, () => unmodifiablePrefix);
-            return ModelCheckResult<S>(
-              modelName: model.name,
-              passed: false,
-              truncated: truncated,
-              constrained: constrained,
-              statesExplored: idToState.length,
-              transitionsExplored: transitionsExplored,
-              maxDepthReached: max(maxDepthReached, depth + 1),
-              violatedProperty: transFailure.name,
-              violationKind: 'Transition',
-              reason:
-                  'Action "${action.name}" violated ${transFailure.describe()}',
-              counterexample: unmodifiablePrefix,
-              witnesses: snapshotWitnesses(),
-            );
+            }
           }
 
           final stepped = advance(history, state, action.name, next);
           final pathFailure = stepped.failure;
           if (pathFailure != null) {
-            final prefix = reconstructPath(u).toList(growable: true)
-              ..add(
-                ModelTraceStep<S>(
-                  index: depth + 1,
-                  actionName: action.name,
-                  state: next,
-                ),
-              );
-            final unmodifiablePrefix = List<ModelTraceStep<S>>.unmodifiable(
-              prefix,
-            );
-            recordWitnessesWithTrace(next, () => unmodifiablePrefix);
-            return ModelCheckResult<S>(
-              modelName: model.name,
-              passed: false,
-              truncated: truncated,
-              constrained: constrained,
-              statesExplored: idToState.length,
-              transitionsExplored: transitionsExplored,
-              maxDepthReached: max(maxDepthReached, depth + 1),
+            return buildEdgeViolation(
+              fromId: u,
+              nextDepth: depth + 1,
+              actionName: action.name,
+              next: next,
               violatedProperty: pathFailure.name,
               violationKind: 'Invariant',
               reason:
                   'Action "${action.name}" reached a state that violates '
                   '${pathFailure.describe()}',
-              counterexample: unmodifiablePrefix,
-              witnesses: snapshotWitnesses(),
             );
           }
 
@@ -906,6 +945,7 @@ final class ModelChecker {
     );
   }
 
+  @pragma('vm:prefer-inline')
   AlwaysProperty<S>? _checkInvariants<S>(
     List<AlwaysProperty<S>> invariants,
     S state,
@@ -920,6 +960,7 @@ final class ModelChecker {
     return null;
   }
 
+  @pragma('vm:prefer-inline')
   TransitionProperty<ModelStepContext<S>>? _checkTransitions<S>(
     List<TransitionProperty<ModelStepContext<S>>> transitions,
     ModelStepContext<S> ctx,

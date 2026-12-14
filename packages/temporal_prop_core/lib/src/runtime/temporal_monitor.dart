@@ -76,6 +76,10 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
 
   final List<_CompiledProperty<S, N, E, ExtE, ExtN>> _compiled = [];
   final Map<String, TemporalPropertyCoverage> _coverage = {};
+  late final _ViolationCallback<S, N, E, ExtE, ExtN> _violationEmitter =
+      _emitViolation;
+  late final _TimerScheduler<S, N, E, ExtE, ExtN> _timerScheduler =
+      _scheduleLivenessTimer;
 
   int _stepIndex = 0;
   S? _currentState;
@@ -316,6 +320,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     session?.unregisterMonitor(this);
   }
 
+  @pragma('vm:prefer-inline')
   void _ensureCreated() {
     if (!_created) {
       onCreate();
@@ -377,19 +382,31 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     );
     _trace.add(snapshot);
 
-    void evaluateAll(_ViolationCallback<S, N, E, ExtE, ExtN> sink) {
-      for (final compiled in _compiled) {
-        compiled.evaluate(snapshot, sink, _scheduleLivenessTimer);
+    final compiledList = _compiled;
+    final length = compiledList.length;
+    if (emit != null) {
+      for (var i = 0; i < length; i++) {
+        compiledList[i].evaluate(snapshot, emit, _timerScheduler);
+      }
+      return;
+    }
+    TemporalViolation? firstThrown;
+    for (var i = 0; i < length; i++) {
+      try {
+        compiledList[i].evaluate(snapshot, _violationEmitter, _timerScheduler);
+      } on TemporalViolation catch (v) {
+        firstThrown ??= v;
       }
     }
-
-    if (emit != null) {
-      evaluateAll(emit);
-    } else {
-      _runCheckingBatch(evaluateAll);
+    if (firstThrown != null) {
+      _rethrowViolation(firstThrown);
     }
   }
 
+  @pragma('vm:never-inline')
+  Never _rethrowViolation(TemporalViolation violation) => throw violation;
+
+  @pragma('vm:never-inline')
   Timer? _scheduleLivenessTimer(
     Duration duration,
     _LivenessCompiled<S, N, E, ExtE, ExtN> compiled,
@@ -413,6 +430,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     );
   }
 
+  @pragma('vm:never-inline')
   void _emitViolation(
     SnapshotProperty<S, N, E, ExtE, ExtN> property,
     TemporalPropertyCoverage cov, {
@@ -629,6 +647,7 @@ abstract class _LivenessCompiled<S, N, E, ExtE, ExtN>
 
   void onObligationTimedOut() {}
 
+  @pragma('vm:prefer-inline')
   bool checkStepBound(
     int currentStep,
     _ViolationCallback<S, N, E, ExtE, ExtN> onViolation,

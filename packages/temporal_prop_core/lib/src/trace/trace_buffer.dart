@@ -20,13 +20,16 @@ final class TraceRingBuffer<T> {
   bool get isEmpty => _length == 0;
 
   /// Appends [item], evicting the oldest entry if full.
+  @pragma('vm:prefer-inline')
   void add(T item) {
-    final index = (_head + _length) % capacity;
+    var index = _head + _length;
+    if (index >= capacity) index -= capacity;
     _buffer[index] = item;
     if (_length < capacity) {
       _length++;
     } else {
-      _head = (_head + 1) % capacity;
+      final nextHead = _head + 1;
+      _head = nextHead == capacity ? 0 : nextHead;
     }
   }
 
@@ -95,6 +98,7 @@ final class TemporalViolation extends AssertionError {
        );
 
   /// Formats [trace] snapshots into a [TemporalViolation].
+  @pragma('vm:never-inline')
   factory TemporalViolation.fromSnapshots({
     required String monitorName,
     required String propertyName,
@@ -114,6 +118,7 @@ final class TemporalViolation extends AssertionError {
     formattedTrace: [for (final s in trace) s.formatStep()],
   );
 
+  @pragma('vm:never-inline')
   static String _formatMessage({
     required String monitorName,
     required String propertyName,
