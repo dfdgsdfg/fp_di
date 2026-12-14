@@ -206,7 +206,9 @@ final class _TypedContext<S, E> implements CommandContext<S, E> {
   _TypedContext(this.source);
   final CommandContext<dynamic, dynamic> source;
   @override
-  late final CommandEmitter<S> emit = _AdaptedCommandEmitter<S>(source.emit);
+  late final CommandEmitter<S> emit = source.emit is CommandEmitter<S>
+      ? source.emit as CommandEmitter<S>
+      : _AdaptedCommandEmitter<S>(source.emit);
   @override
   E get event => source.event as E;
   @override

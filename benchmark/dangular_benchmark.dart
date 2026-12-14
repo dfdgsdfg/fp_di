@@ -403,21 +403,21 @@ String _aotSource(bool temporal, int iterations) =>
     '''
 import 'dart:convert';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-${temporal ? "import 'package:temporal_prop/temporal_prop.dart';" : ''}
+${temporal ? "import 'package:dangular_state_machine/temporal.dart';" : ''}
 final class Step extends Command<int, int> {
   @override
   Type get eventType => int;
   @override
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
-final class Vm extends CommandStateMachine<int, int> {
+final class Vm extends CommandStateMachine<int, int>${temporal ? ' implements StateMachineTemporalSpecifiable<int, Never, int, Never, Never>' : ''} {
   Vm() : super(initialState: 0) {
     on(Step());
   }
   ${temporal ? """
   @override
-  TemporalSpec<int, dynamic, int, dynamic, dynamic>? buildTemporalSpec() =>
-      TemporalSpec<int, dynamic, int, dynamic, dynamic>.invariant(
+  StateMachineTemporalSpec<int, int> get temporalSpec =>
+      StateMachineTemporalSpec<int, int>.invariant(
         '$_sentinel',
         holds: (s) => !s.hasState || s.state! >= 0,
         debugLabel: '$_sentinel',

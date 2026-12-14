@@ -163,6 +163,7 @@ bool _runnerHasPackages(Directory root, List<_ExternalSmTargetSpec> targets) {
   );
   if (!lockFile.existsSync() || !configFile.existsSync()) return false;
   final lockText = lockFile.readAsStringSync();
+  if (!lockText.contains('  temporal_prop_core:')) return false;
   for (final spec in targets) {
     for (final pkg in spec.pubPackages.keys) {
       if (!lockText.contains('  $pkg:')) return false;
@@ -209,6 +210,8 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('    path: ../../packages/fp_signal')
     ..writeln('  temporal_prop:')
     ..writeln('    path: ../../packages/temporal_prop')
+    ..writeln('  temporal_prop_core:')
+    ..writeln('    path: ../../packages/temporal_prop_core')
     ..writeln('  dangular_state_machine:')
     ..writeln('    path: ../../packages/dangular_state_machine');
 
@@ -437,6 +440,8 @@ Future<void> main(List<String> args) async {
     if (!ready && cli.fetch) {
       await _prepareRunnerWorkspace(root, requestedExternal);
       ready = true;
+    } else if (ready) {
+      await _prepareRunnerWorkspace(root, requestedExternal);
     }
 
     for (final spec in requestedExternal) {
