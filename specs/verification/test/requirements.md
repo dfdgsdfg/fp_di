@@ -40,7 +40,7 @@ more of these orders and keep each failure reproducible.
 - Random histories that mix callbacks on gates with callbacks that settle synchronously or in a microtask, optional and collection reads, a tree of scopes with shadowed keys, calls into the runtime from callbacks, listeners, and the `errors` stream, and the cause of a lookup without a value.
 - Persistent fuzz run manifests, source provenance, coverage counts, and failure reports.
 - Persistent benchmark manifests, source provenance, operation timings, and sample statistics.
-- Seeded randomized meta-PBT law tests for `temporal_prop` internals (`packages/temporal_prop/test/meta_laws_test.dart`): `PastEvaluator` denotational equivalence, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness graph laws, and DDMin 1-minimality.
+- Seeded randomized meta-PBT law tests for `temporal_prop_core` and `temporal_prop` internals (`packages/temporal_prop_core/test/core_meta_laws_test.dart`, `packages/temporal_prop/test/meta_laws_test.dart`): `PastEvaluator` denotational equivalence, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness graph laws, and DDMin 1-minimality.
 - Reproducible `temporal_prop` performance and AOT zero-cost benchmark suite (`benchmark/temporal_benchmark.dart`) and smoke verification (`packages/temporal_prop/test/benchmark_smoke_test.dart`).
 - Deterministic seeded PBT suites across `fp_path`, `dangular_state_machine`, `dangular_router`, and `dangular_overlay` (`fp_path_pbt_test.dart`, `state_machine_pbt_test.dart`, `router_pbt_test.dart`, `overlay_pbt_test.dart`).
 - Reproducible `dangular` benchmark CLI (`benchmark/dangular_benchmark.dart`), smoke verification (`benchmark/test/benchmark_smoke_test.dart`), and Flutter `ValueListenableSelector` partial-rebuild scaling verification (`listenable_scaling_benchmark_test.dart`).
@@ -126,7 +126,7 @@ more of these orders and keep each failure reproducible.
 
 - <a id="r-uc-vr-ql-001"></a>**R-UC-VR-QL-001** — Verify `PastEvaluator` against denotational ptLTL semantics
   - Actor: automated test suite
-  - Trigger: running `packages/temporal_prop/test/meta_laws_test.dart`
+  - Trigger: running `packages/temporal_prop_core/test/core_meta_laws_test.dart`
   - Preconditions: Seeded random generator of `TemporalExpr` ASTs (`const`, `atom`, `not`, `and`, `or`, `implies`, `iff`, `once`, `historically`, `previously`, `since`) and boolean traces
   - Main flow: For at least 200 randomly generated nested formulas and traces, the online $O(1)$ `PastEvaluator` output at every index `i` **MUST** equal an independent offline denotational reference function over `trace[0..i]`. Calling `reset()` **MUST** restore exact equivalence on a fresh trace.
   - Alternative flows: Purely propositional implications with guarded throwing predicates on the right branch **MUST** remain short-circuited without throwing.
@@ -134,7 +134,7 @@ more of these orders and keep each failure reproducible.
 
 - <a id="r-uc-vr-ql-002"></a>**R-UC-VR-QL-002** — Verify `TemporalSpec` algebra, `ModelChecker` graph laws, and DDMin 1-minimality
   - Actor: automated test suite
-  - Trigger: running `packages/temporal_prop/test/meta_laws_test.dart`
+  - Trigger: running `packages/temporal_prop_core/test/core_meta_laws_test.dart` and `packages/temporal_prop/test/meta_laws_test.dart`
   - Preconditions: Seeded random generators for `TemporalSpec` lists, finite directed graphs, and failing PBT step sequences
   - Main flow: Randomized `TemporalSpec` checks **MUST** verify monoid identity, associativity, `without`/`where` order preservation, and `overriddenBy` replacement invariants. Randomized graph checks **MUST** verify that `ModelChecker` safety counterexamples match exact shortest-path length and that adding `WF`/`SF` fairness monotonically preserves or expands passing liveness verdicts (`none => WF => SF`), with every returned Lasso containing valid transitions in the model. Randomized shrinker checks **MUST** verify subsequence preservation, target-property reproduction, and 1-minimality.
   - Alternative flows: Graphs with zero violations pass cleanly without false positives.

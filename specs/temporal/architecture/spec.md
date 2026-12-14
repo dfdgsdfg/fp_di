@@ -228,14 +228,14 @@ module and contravariant functor over `SnapshotProperty` items:
 - **Target:** `packages/temporal_prop/pubspec.yaml`, `packages/temporal_prop/lib/`, `packages/temporal_prop_flutter/lib/`
 - **Files:** [`packages/temporal_prop/pubspec.yaml`](../../../packages/temporal_prop/pubspec.yaml), [`packages/temporal_prop_flutter/pubspec.yaml`](../../../packages/temporal_prop_flutter/pubspec.yaml)
 - **Fixtures:** workspace analyzer config [`analysis_options.yaml`](../../../analysis_options.yaml)
-- **Pass:** `dart analyze` reports 0 issues; `packages/temporal_prop/pubspec.yaml` contains no `dependencies:` block; no core file imports `package:flutter`; `temporal_prop_flutter` imports only `package:temporal_prop/temporal_prop.dart`.
+- **Pass:** `dart analyze` reports 0 issues; `packages/temporal_prop_core/pubspec.yaml` contains `dependencies: {}`; no core file imports `package:flutter`; `temporal_prop_flutter` imports only public entry points of `temporal_prop`.
 - **Evidence:** present
 
 ### <a id="v-t-ar-tp-002"></a>V-T-AR-TP-002 — `[test]` Algebraic laws of `TemporalSpec`
 
 - **Layer:** unit
 - **Target:** `TemporalSpec` (atomic constructors, `+`, `empty`, `prefixed`, `when`, `whenExpr`, `contramap*`, `without`, `overriddenBy`)
-- **Files:** [`packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart`](../../../packages/temporal_prop/test/temporal_spec_laws_and_tooling_test.dart)
+- **Files:** [`packages/temporal_prop_core/test/temporal_spec_laws_test.dart`](../../../packages/temporal_prop_core/test/temporal_spec_laws_test.dart)
 - **Fixtures:** pure `TemporalSpec<int, String, String, void, void>` and composite product-state fixtures
 - **Pass:** Monoid identity/associativity, duplicate-name rejection, `prefixed` composition/distributivity, `when`/`whenExpr` guard semantics, contravariant functor identity/composition/nullable-substate safety, `without`, and `overriddenBy` all pass.
 - **Evidence:** present
