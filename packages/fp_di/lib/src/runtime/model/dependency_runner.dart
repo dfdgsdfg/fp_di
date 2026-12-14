@@ -30,6 +30,7 @@ FutureOr<A> runComponent<A>(Component<A> component, DiContext context) {
 }
 
 /// Runs [dependency] in an activation. Only the runtime calls it.
+@pragma('vm:prefer-inline')
 FutureOr<A> runDependency<A>(Dependency<A> dependency, DiContext context) =>
     _run<A>(dependencyStepOf(dependency), context);
 
@@ -183,6 +184,7 @@ FutureOr<A> _run<A>(DependencyStep<A> step, DiContext context) {
   }
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishMapAsync<A>(
   MapStep<Object?, Object?> step,
   Future<Object?> pending,
@@ -196,6 +198,7 @@ Future<A> _finishMapAsync<A>(
       as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishZipLeftAsync<A>(
   ZipStep<Object?, Object?> step,
   Future<Object?> pendingLeft,
@@ -207,6 +210,7 @@ Future<A> _finishZipLeftAsync<A>(
   return (left, right) as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishZipRightAsync<A>(
   Object? left,
   Future<Object?> pendingRight,
@@ -215,6 +219,7 @@ Future<A> _finishZipRightAsync<A>(
   return (left, right) as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishZipMap2LeftAsync<A>(
   ZipMap2Step<Object?, Object?, Object?> step,
   Future<Object?> pendingLeft,
@@ -230,6 +235,7 @@ Future<A> _finishZipMap2LeftAsync<A>(
       as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishZipMap2RightAsync<A>(
   ZipMap2Step<Object?, Object?, Object?> step,
   Object? left,
@@ -244,6 +250,7 @@ Future<A> _finishZipMap2RightAsync<A>(
       as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishZipAllAsync<A>(
   ZipAllStep<Object?> step,
   List<Object?> values,
@@ -267,6 +274,7 @@ Future<A> _finishZipAllAsync<A>(
   return await step.build(values) as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishSelectAsync<A>(
   SelectStep<Object?, Object?> step,
   Future<DiChoice<Object?, Object?>> pending,
@@ -291,6 +299,7 @@ Future<A> _finishSelectAsync<A>(
   }
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishSelectApplyAsync<A>(
   SelectStep<Object?, Object?> step,
   Object? leftValue,
@@ -305,6 +314,7 @@ Future<A> _finishSelectApplyAsync<A>(
       as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishBranchAsync<A>(
   BranchStep<Object?, Object?, Object?> step,
   Future<DiChoice<Object?, Object?>> pending,
@@ -341,6 +351,7 @@ Future<A> _finishBranchAsync<A>(
       as A;
 }
 
+@pragma('vm:never-inline')
 Future<A> _finishBranchApplyAsync<A>(
   BranchStep<Object?, Object?, Object?> step,
   bool isLeft,

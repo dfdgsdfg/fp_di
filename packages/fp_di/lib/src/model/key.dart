@@ -46,19 +46,23 @@ final class DiKey<T> implements DiKeyBase {
   final String? name;
 
   @override
+  @pragma('vm:prefer-inline')
   Type get type => T;
 
   /// Equal to another plain [DiKey] of the same type and name. A
   /// [DiMapEntryKey] and a key of another kind are never equal, even with the
   /// same type and name.
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
-      other is DiKey &&
-      other is! DiMapEntryKey &&
-      other.type == T &&
-      other.name == name;
+      identical(this, other) ||
+      (other is DiKey &&
+          other is! DiMapEntryKey &&
+          other.type == T &&
+          other.name == name);
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => Object.hash(T, name);
 
   /// Whether this key has no name and its type is a core value type, such as
@@ -118,13 +122,16 @@ final class DiMapEntryKey<T> extends DiKey<T> {
   /// Equal to another [DiMapEntryKey] of the same type, id, and map key. A
   /// plain [DiKey] is never equal, even with the same type and name.
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
-      other is DiMapEntryKey &&
-      other.type == T &&
-      other.name == name &&
-      other.mapKey == mapKey;
+      identical(this, other) ||
+      (other is DiMapEntryKey &&
+          other.type == T &&
+          other.name == name &&
+          other.mapKey == mapKey);
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => Object.hash(T, name, mapKey);
 
   @override
@@ -149,6 +156,7 @@ sealed class DiCollectionKey<T> implements DiKeyBase {
 
   /// The element type.
   @override
+  @pragma('vm:prefer-inline')
   Type get type => T;
 }
 
@@ -165,10 +173,13 @@ final class DiSetKey<T> extends DiCollectionKey<T> {
   const DiSetKey({required super.name});
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
-      other is DiSetKey && other.type == T && other.name == name;
+      identical(this, other) ||
+      (other is DiSetKey && other.type == T && other.name == name);
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => Object.hash(DiSetKey, T, name);
 
   @override
@@ -197,10 +208,13 @@ final class DiMapKey<T> extends DiCollectionKey<T> {
   DiMapEntryKey<T> entryKey(String id) => DiMapEntryKey<T>._(this, id);
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
-      other is DiMapKey && other.type == T && other.name == name;
+      identical(this, other) ||
+      (other is DiMapKey && other.type == T && other.name == name);
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => Object.hash(DiMapKey, T, name);
 
   @override

@@ -57,6 +57,7 @@ final class _RuntimeActivation implements DiContext {
   bool _controllerDisposed = false;
   RuntimeCancelReason? _cancelReason;
 
+  @pragma('vm:prefer-inline')
   bool get isCanceled =>
       _cancelReason != null || (_controller?.isCancelled ?? false);
   RuntimeCancelReason? get cancelReason => _cancelReason;
@@ -97,10 +98,14 @@ final class _RuntimeActivation implements DiContext {
   bool get ownerDisposalRequested => node.disposalRequested;
 
   @override
+  @pragma('vm:prefer-inline')
   void checkpoint() {
     if (RuntimeFaults.injects(RuntimeDefect.skipCheckpoint)) return;
-    if (isCanceled) throw ActivationCanceledException();
+    if (isCanceled) _throwCanceled();
   }
+
+  @pragma('vm:never-inline')
+  Never _throwCanceled() => throw ActivationCanceledException();
 
   /// Cancels this activation because a value it reads is being withdrawn.
   /// The node then waits for every such withdrawal to finish.
@@ -122,8 +127,14 @@ final class _RuntimeActivation implements DiContext {
 
   /// A read of a publisher whose withdrawal is pending cancels this
   /// activation, so it never commits against a departing value.
+  @pragma('vm:prefer-inline')
   void _readOf(_RuntimePublisher publisher) {
     if (runtime.pendingWithdrawals.isEmpty) return;
+    _readOfSlow(publisher);
+  }
+
+  @pragma('vm:never-inline')
+  void _readOfSlow(_RuntimePublisher publisher) {
     final roots = runtime.withdrawalsOf(publisher).toList();
     if (roots.isNotEmpty) cancelForWithdrawal(roots);
   }

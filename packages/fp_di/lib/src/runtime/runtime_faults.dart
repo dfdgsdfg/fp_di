@@ -143,6 +143,7 @@ abstract final class RuntimeFaults {
   static bool selfChecksMuted = false;
 
   /// Whether [fault] is set. It is always false when assertions are disabled.
+  @pragma('vm:prefer-inline')
   static bool breaks(RuntimeSelfCheckFault fault) {
     var set = false;
     assert(() {
@@ -153,6 +154,7 @@ abstract final class RuntimeFaults {
   }
 
   /// Whether [value] is set. It is always false when assertions are disabled.
+  @pragma('vm:prefer-inline')
   static bool injects(RuntimeDefect value) {
     var set = false;
     assert(() {

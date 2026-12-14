@@ -708,15 +708,17 @@ final class _RuntimeScopeHandle implements Scope {
   }
 
   @override
+  @pragma('vm:prefer-inline')
   T get<T>({DiKey<T>? key}) {
     _checkActive();
     final actual = key ?? DiKey<T>();
     final publisher = _scope.resolve(actual);
-    if (publisher == null) throw _runtime.unavailable(_scope, actual);
+    if (publisher == null) _throwUnavailable(actual);
     return publisher.value as T;
   }
 
   @override
+  @pragma('vm:prefer-inline')
   T? maybeGet<T>({DiKey<T>? key}) {
     _checkActive();
     final publisher = _scope.resolve(key ?? DiKey<T>());
@@ -817,9 +819,17 @@ final class _RuntimeScopeHandle implements Scope {
     _runtime.changes.remove(_scope, listener);
   }
 
+  @pragma('vm:prefer-inline')
   void _checkActive() {
-    if (_scope.disposed || _scope.disposing) throw DisposedScopeError();
+    if (_scope.disposed || _scope.disposing) _throwDisposed();
   }
+
+  @pragma('vm:never-inline')
+  Never _throwDisposed() => throw DisposedScopeError();
+
+  @pragma('vm:never-inline')
+  Never _throwUnavailable(DiKey<Object?> actual) =>
+      throw _runtime.unavailable(_scope, actual);
 
   /// The public view of [node], listed in `nodes`.
   ComponentNode<A> _handleOf<A>(_RuntimeNode node) => createComponentNode<A>(
@@ -984,6 +994,7 @@ final class _RuntimeScope
 
   int _flags = 0;
 
+  @pragma('vm:prefer-inline')
   bool _hasFlag(int bit) => (_flags & bit) != 0;
   void _setFlag(int bit, bool value) {
     _flags = value ? (_flags | bit) : (_flags & ~bit);
@@ -993,12 +1004,14 @@ final class _RuntimeScope
   set _initialized(bool value) => _setFlag(_flagInitialized, value);
 
   @override
+  @pragma('vm:prefer-inline')
   bool get initialized => _hasFlag(_flagInitialized);
 
   /// The `initialize` mutation of this scope runs.
   set _initializing(bool value) => _setFlag(_flagInitializing, value);
 
   @override
+  @pragma('vm:prefer-inline')
   bool get initializing => _hasFlag(_flagInitializing);
 
   /// The nodes of this scope in declaration order, from their creation by
@@ -1041,12 +1054,14 @@ final class _RuntimeScope
   set _disposing(bool value) => _setFlag(_flagDisposing, value);
 
   @override
+  @pragma('vm:prefer-inline')
   bool get disposing => _hasFlag(_flagDisposing);
 
   /// The disposal mutation released the nodes of this scope.
   set _disposed(bool value) => _setFlag(_flagDisposed, value);
 
   @override
+  @pragma('vm:prefer-inline')
   bool get disposed => _hasFlag(_flagDisposed);
 
   /// `dispose` was called, and its mutation has not finished. Set at the
@@ -1054,6 +1069,7 @@ final class _RuntimeScope
   set _disposeRequested(bool value) => _setFlag(_flagDisposeRequested, value);
 
   @override
+  @pragma('vm:prefer-inline')
   bool get disposeRequested => _hasFlag(_flagDisposeRequested);
 
   /// `initialize` creates the nodes and starts to run.
@@ -1164,9 +1180,10 @@ final class _RuntimeScope
 
   /// The nearest available publisher of [key], from this scope to the root.
   /// A publisher that [excludeOwner] owns does not count.
+  @pragma('vm:prefer-inline')
   _RuntimePublisher? resolve(DiKeyBase key, {_RuntimeNode? excludeOwner}) {
     if (RuntimeFaults.injects(RuntimeDefect.farthestBinding)) {
-      return coreResolve(this, key, excludeOwner: excludeOwner, farthest: true);
+      return _resolveFarthest(key, excludeOwner: excludeOwner);
     }
     if (parent == null) {
       final publisher = bindings[key];
@@ -1177,16 +1194,29 @@ final class _RuntimeScope
           ? publisher
           : null;
     }
-    final version = runtime.bindingVersion;
-    if (_resolveCacheVersion != version) {
-      _resolveCache?.clear();
-      _resolveCacheVersion = version;
-    } else if (_resolveCache != null) {
-      final cached = _resolveCache![key];
+    final cache = _resolveCache;
+    if (_resolveCacheVersion == runtime.bindingVersion && cache != null) {
+      final cached = cache[key];
       if (cached != null &&
           (excludeOwner == null || !identical(cached.owner, excludeOwner))) {
         return cached;
       }
+    }
+    return _resolveSlow(key, excludeOwner: excludeOwner);
+  }
+
+  @pragma('vm:never-inline')
+  _RuntimePublisher? _resolveFarthest(
+    DiKeyBase key, {
+    _RuntimeNode? excludeOwner,
+  }) => coreResolve(this, key, excludeOwner: excludeOwner, farthest: true);
+
+  @pragma('vm:never-inline')
+  _RuntimePublisher? _resolveSlow(DiKeyBase key, {_RuntimeNode? excludeOwner}) {
+    final version = runtime.bindingVersion;
+    if (_resolveCacheVersion != version) {
+      _resolveCache?.clear();
+      _resolveCacheVersion = version;
     }
     for (
       _RuntimeScope? current = this;
@@ -1207,5 +1237,6 @@ final class _RuntimeScope
   }
 
   @override
+  @pragma('vm:prefer-inline')
   _RuntimePublisher? bindingOf(DiKeyBase key) => bindings[key];
 }
