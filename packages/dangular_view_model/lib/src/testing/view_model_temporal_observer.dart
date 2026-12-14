@@ -26,7 +26,7 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     this._onTemporalViolation,
   );
 
-  final ViewModel<S, N, E> _viewModel;
+  ViewModel<S, N, E>? _viewModel;
   final TemporalMonitor<S, N, E, ExtE, ExtN> _monitor;
   final bool _captureInitial;
   final bool _registerInRegistry;
@@ -47,7 +47,10 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     final resolvedName =
         name ?? spec.debugLabel ?? viewModel.runtimeType.toString();
     late final TemporalMonitor<S, N, E, ExtE, ExtN> monitor;
-    if (registerInRegistry && TemporalRegistry.enabled) {
+    if (registerInRegistry &&
+        TemporalRegistry.enabled &&
+        !viewModel.isDisposing &&
+        !viewModel.isDisposed) {
       TemporalRegistry.attach<S, N, E, ExtE, ExtN>(
         viewModel,
         build: () {
@@ -273,9 +276,23 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     if (_disposed) return;
     _disposed = true;
     try {
-      _viewModel.unregisterObserver(this);
-      if (_registerInRegistry) {
-        TemporalRegistry.detach(_viewModel);
+      final viewModel = _viewModel;
+      _viewModel = null;
+      if (viewModel != null) {
+        viewModel.unregisterObserver(this);
+        if (_registerInRegistry &&
+            identical(
+              TemporalRegistry.monitorOf<
+                dynamic,
+                dynamic,
+                dynamic,
+                dynamic,
+                dynamic
+              >(viewModel),
+              _monitor,
+            )) {
+          TemporalRegistry.detach(viewModel);
+        }
       }
     } finally {
       _monitor.disposeMonitor();

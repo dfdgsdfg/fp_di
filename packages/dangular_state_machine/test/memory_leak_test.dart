@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/src/machine/command_state_machine.dart'
+    show attachMachineChannelTap;
 import 'package:dangular_state_machine/src/mixins/external_channel_mixin.dart'
     show attachExternalNotificationTap;
 import 'package:dangular_state_machine/testing.dart';
@@ -270,11 +272,209 @@ final class _PayloadObserver implements StateMachineObserver {
   void onDispose(StateMachine<dynamic, dynamic> machine) {}
 }
 
+final class _ThrowingObserver implements StateMachineObserver {
+  _ThrowingObserver(this.payload, {required this.throwOnDispose});
+  final _TaggedPayload payload;
+  final bool throwOnDispose;
+  int disposals = 0;
+
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> machine) {}
+
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> machine, Object event) {}
+
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> machine,
+    Object? previous,
+    Object? next,
+  ) {}
+
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> machine,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> machine) {
+    disposals++;
+    if (throwOnDispose) {
+      throw StateError('dispose observer boom ${payload.tag}');
+    }
+  }
+}
+
+final class _ThrowingListenerCancelToken implements CancelToken {
+  _ThrowingListenerCancelToken(this.payload);
+  final _TaggedPayload payload;
+
+  @override
+  bool get isCancelled => false;
+
+  @override
+  CancelReason? get reason => null;
+
+  @override
+  Future<CancelReason> get whenCancelled => Completer<CancelReason>().future;
+
+  @override
+  CancelListener addListener(CancelListener onCancel) {
+    throw StateError('bind listener failed ${payload.tag}');
+  }
+}
+
+final class _ThrowingBindMachine extends CommandStateMachine<int, int> {
+  _ThrowingBindMachine(
+    _TaggedPayload timeoutPayload,
+    _TaggedPayload tokenPayload,
+  ) : super(initialState: 0) {
+    on(
+      _TimeoutInnerIntCmd(timeoutPayload)
+          .withTimeout(const Duration(hours: 1))
+          .withScopedCancel((_) => _ThrowingListenerCancelToken(tokenPayload)),
+    );
+  }
+
+  final List<Object> errors = <Object>[];
+
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
+}
+
+final class _TimeoutInnerIntCmd extends Command<int, int> {
+  const _TimeoutInnerIntCmd(this.payload);
+  final _TaggedPayload payload;
+
+  @override
+  void execute(CommandContext<int, int> context) {
+    context.emit(context.currentState + payload.tag.length);
+  }
+}
+
+final class _SmChurnHarness {
+  final CancelSource parent = CancelSource();
+  final List<WeakReference<Object>> _refs = <WeakReference<Object>>[];
+  int _counter = 0;
+
+  void churnCycle() {
+    final step = ++_counter;
+    final payload = _TaggedPayload('smChurn_$step');
+    final cap = _TaggedPayload('smChurnCap_$step');
+    final machine = _LeakMachine(
+      parentCancelToken: parent.token,
+      commandPayload: payload,
+    )..registerCapability<_TaggedPayload>(cap);
+    final obs =
+        StateMachineTemporalObserver.attach<
+          Object?,
+          Object?,
+          _LeakEvent,
+          _TaggedPayload,
+          _TaggedPayload
+        >(
+          machine,
+          spec:
+              TemporalSpec<
+                Object?,
+                Object?,
+                _LeakEvent,
+                _TaggedPayload,
+                _TaggedPayload
+              >.invariant('nonEmpty', holds: (_) => payload.bytes.isNotEmpty),
+        );
+    final sel = StateSelector<Object?, int>(
+      (src) => src.map((v) => v.hashCode),
+    );
+    final derived = machine.state.selectBy(sel);
+    void listener() {}
+    derived.addListener(listener);
+    machine.init();
+    machine.add(_SetStateEv('v_$step'));
+    expect(derived.value, isNotNull);
+    derived.removeListener(listener);
+    obs.dispose();
+    final disposed = machine.dispose();
+    expect(disposed, isNull);
+    _refs
+      ..add(WeakReference<Object>(payload))
+      ..add(WeakReference<Object>(cap))
+      ..add(WeakReference<Object>(machine))
+      ..add(WeakReference<Object>(obs))
+      ..add(WeakReference<Object>(derived));
+  }
+
+  int countAliveRefs() {
+    var alive = 0;
+    for (final ref in _refs) {
+      if (ref.target != null) alive++;
+    }
+    return alive;
+  }
+
+  void dispose() {
+    parent.dispose();
+  }
+}
+
+final class _ThrowingRegisterMachine extends _PayloadMachine {
+  @override
+  void registerObserver(StateMachineObserver observer) {
+    throw StateError('registerObserver rejected');
+  }
+}
+
+void _addSurvivingListener(_PayloadMachine machine, List<int> seenB) {
+  machine.state.listen((v) => seenB.add(v));
+  machine.state.stream.listen((v) => seenB.add(v));
+}
+
+void _addDisposedListeners(
+  DisposalLeakTracker tracker,
+  _PayloadMachine machine,
+) {
+  final pListen = _TaggedPayload('nonLifoListen');
+  final pStream = _TaggedPayload('nonLifoStream');
+  final offA = machine.state.listen((_) => pListen.tag);
+  final subA = machine.state.stream.listen((_) => pStream.tag);
+  offA();
+  unawaited(subA.cancel());
+  tracker
+    ..trackCreated(pListen, label: pListen.tag)
+    ..trackCreated(pStream, label: pStream.tag)
+    ..trackDisposed(pListen)
+    ..trackDisposed(pStream);
+}
+
+final class _ShadowCapMachine extends CommandStateMachine<int, int>
+    with ShadowStateMixin<Object?, int, int>, PeriodicEventMixin<int, int> {
+  _ShadowCapMachine() : super(initialState: 0) {
+    on(_IncShadowCmd());
+  }
+
+  @override
+  int periodicEvent() => 1;
+}
+
+final class _IncShadowCmd extends Command<int, int> {
+  @override
+  void execute(CommandContext<int, int> context) {
+    context.emit(context.currentState + context.event);
+  }
+}
+
 final class _PayloadMachine extends CommandStateMachine<int, int>
-    with ExternalChannelMixin<int, _TaggedPayload, int, int> {
+    with
+        ExternalChannelMixin<int, _TaggedPayload, int, int>,
+        PeriodicEventMixin<int, int> {
   _PayloadMachine() : super(initialState: 0) {
     on(_IncCmd(this));
   }
+
+  @override
+  int periodicEvent() => 1;
 
   @override
   void handleExternalEvent(int event) {}
@@ -635,31 +835,331 @@ _setupObserverDetachesMachine(DisposalLeakTracker tracker) async {
   return obs;
 }
 
+void _setupOverwriteProbe(
+  DisposalLeakTracker tracker,
+  _ShadowCapMachine machine,
+  StateSelector<int?, Object?> selToken,
+) {
+  final cap1 = _TaggedPayload('capOld');
+  final cap2 = _TaggedPayload('capNew');
+  machine.registerCapability<_TaggedPayload>(cap1);
+  machine.registerCapability<_TaggedPayload>(cap2);
+  expect(identical(machine.capability<_TaggedPayload>(), cap2), isTrue);
+
+  final shadow1 = _TaggedPayload('shadowOld');
+  final shadow2 = _TaggedPayload('shadowNew');
+  machine.shadowState = shadow1;
+  machine.shadowState = shadow2;
+  expect(identical(machine.shadowState, shadow2), isTrue);
+
+  final overridePayload1 = _TaggedPayload('sigOld');
+  final overrideSignal1 = MutableSignal<Object?>(overridePayload1);
+  final overridePayload2 = _TaggedPayload('sigNew');
+  final overrideSignal2 = MutableSignal<Object?>(overridePayload2);
+  machine.overrideSelector(selToken, overrideSignal1.readOnly);
+  machine.overrideSelector(selToken, overrideSignal2.readOnly);
+  expect(
+    identical(machine.state.selectBy(selToken).value, overridePayload2),
+    isTrue,
+  );
+
+  tracker
+    ..trackCreated(cap1, label: cap1.tag)
+    ..trackCreated(shadow1, label: shadow1.tag)
+    ..trackCreated(overridePayload1, label: overridePayload1.tag)
+    ..trackDisposed(cap1)
+    ..trackDisposed(shadow1)
+    ..trackDisposed(overridePayload1);
+}
+
+StateMachineTemporalObserver<int, int, int, int, _TaggedPayload>
+_setupRegistryOverwriteProbe(
+  DisposalLeakTracker tracker,
+  _PayloadMachine machine,
+) {
+  final oldPayload = _TaggedPayload('regOldSpec');
+  final oldObs =
+      StateMachineTemporalObserver.attach<int, int, int, int, _TaggedPayload>(
+        machine,
+        registerInRegistry: true,
+        spec: TemporalSpec<int, int, int, int, _TaggedPayload>.invariant(
+          'regOld',
+          holds: (_) => oldPayload.bytes.isNotEmpty,
+        ),
+      );
+  tracker
+    ..trackCreated(oldObs, label: 'oldRegObs')
+    ..trackCreated(oldPayload, label: oldPayload.tag);
+
+  final newObs =
+      StateMachineTemporalObserver.attach<int, int, int, int, _TaggedPayload>(
+        machine,
+        registerInRegistry: true,
+        spec: TemporalSpec<int, int, int, int, _TaggedPayload>.invariant(
+          'regNew',
+          holds: (_) => true,
+        ),
+      );
+  oldObs.dispose();
+  tracker
+    ..trackDisposed(oldObs)
+    ..trackDisposed(oldPayload);
+  return newObs;
+}
+
+Future<void> _setupExceptionTeardownProbe(DisposalLeakTracker tracker) async {
+  final throwDispPayload = _TaggedPayload('throwDisposer');
+  final siblingDispPayload = _TaggedPayload('siblingDisposer');
+  final throwObsPayload = _TaggedPayload('throwObs');
+  final siblingObsPayload = _TaggedPayload('siblingObs');
+  final siblingObs = _ThrowingObserver(
+    siblingObsPayload,
+    throwOnDispose: false,
+  );
+  final throwingObs = _ThrowingObserver(throwObsPayload, throwOnDispose: true);
+
+  final machine = _LeakMachine(
+    initialState: 'boot',
+    commandPayload: _TaggedPayload('exCmd'),
+  );
+  var siblingRan = 0;
+  machine.registerDisposer(() {
+    siblingRan += siblingDispPayload.tag.length;
+  });
+  machine.registerDisposer(() {
+    throw StateError('disposer boom ${throwDispPayload.tag}');
+  });
+  machine.registerObserver(throwingObs);
+  machine.registerObserver(siblingObs);
+  await machine.init();
+  await machine.dispose();
+  expect(siblingRan, greaterThan(0));
+  expect(siblingObs.disposals, 1);
+
+  tracker
+    ..trackCreated(throwDispPayload, label: throwDispPayload.tag)
+    ..trackCreated(siblingDispPayload, label: siblingDispPayload.tag)
+    ..trackCreated(throwObsPayload, label: throwObsPayload.tag)
+    ..trackCreated(siblingObsPayload, label: siblingObsPayload.tag)
+    ..trackDisposed(throwDispPayload)
+    ..trackDisposed(siblingDispPayload)
+    ..trackDisposed(throwObsPayload)
+    ..trackDisposed(siblingObsPayload);
+
+  // Inner .withTimeout(1h) must tear down when outer bindContext throws.
+  final timeoutPayload = _TaggedPayload('innerTimeout');
+  final tokenPayload = _TaggedPayload('outerThrowToken');
+  final bindMachine = _ThrowingBindMachine(timeoutPayload, tokenPayload);
+  await bindMachine.init();
+  await bindMachine.addCompletable(1);
+  expect(bindMachine.errors, hasLength(1));
+  await bindMachine.dispose();
+
+  tracker
+    ..trackCreated(timeoutPayload, label: timeoutPayload.tag)
+    ..trackCreated(tokenPayload, label: tokenPayload.tag)
+    ..trackDisposed(timeoutPayload)
+    ..trackDisposed(tokenPayload);
+
+  // Observer attach rolling back when registerObserver throws synchronously.
+  final failHost = _ThrowingRegisterMachine()..init();
+  final failSpecPayload = _TaggedPayload('failRegisterSpec');
+  tracker.trackCreated(failSpecPayload, label: failSpecPayload.tag);
+  expect(
+    () =>
+        StateMachineTemporalObserver.attach<int, int, int, int, _TaggedPayload>(
+          failHost,
+          registerInRegistry: true,
+          spec: TemporalSpec<int, int, int, int, _TaggedPayload>.invariant(
+            'alwaysOkRollback',
+            holds: (_) => failSpecPayload.bytes.isNotEmpty,
+          ),
+        ),
+    throwsStateError,
+  );
+  expect(
+    TemporalRegistry.monitorOf<dynamic, dynamic, dynamic, dynamic, dynamic>(
+      failHost,
+    ),
+    isNull,
+  );
+  // Also verify throwing inside onTemporalViolation leaves machine intact and
+  // detaches cleanly.
+  final violationHost = _PayloadMachine()..init();
+  final obsViolation =
+      StateMachineTemporalObserver.attach<int, int, int, int, _TaggedPayload>(
+        violationHost,
+        registerInRegistry: true,
+        spec: TemporalSpec<int, int, int, int, _TaggedPayload>.invariant(
+          'failOnCreate',
+          holds: (_) => false,
+        ),
+        onTemporalViolation: (v, _) => throw v,
+      );
+  obsViolation.dispose();
+  await violationHost.dispose();
+  tracker.trackDisposed(failSpecPayload);
+  await failHost.dispose();
+}
+
+void _setupNonLifoListeners(
+  DisposalLeakTracker tracker,
+  _PayloadMachine machine,
+  List<int> seenB,
+) {
+  _addDisposedListeners(tracker, machine);
+  _addSurvivingListener(machine, seenB);
+}
+
+void _setupLateAttachAfterDisposal(
+  DisposalLeakTracker tracker,
+  _PayloadMachine disposedMachine,
+) {
+  final lateCap = _TaggedPayload('lateCap');
+  final lateObsPayload = _TaggedPayload('lateObs');
+  final lateObs = _PayloadObserver(lateObsPayload);
+  final lateDisposer = _TaggedPayload('lateDisposer');
+  final lateListen = _TaggedPayload('lateListen');
+  final lateStream = _TaggedPayload('lateStream');
+  final lateChannel = _TaggedPayload('lateChannel');
+  final lateExtTap = _TaggedPayload('lateExtTap');
+  final lateSpecPayload = _TaggedPayload('lateSpec');
+
+  disposedMachine.registerCapability<_TaggedPayload>(lateCap);
+  expect(disposedMachine.capability<_TaggedPayload>(), isNull);
+  disposedMachine.registerObserver(lateObs);
+  disposedMachine.registerDisposer(() => lateDisposer.tag);
+  final offListen = disposedMachine.state.listen((_) => lateListen.tag);
+  final subStream = disposedMachine.state.stream.listen((_) => lateStream.tag);
+  final offTap = attachMachineChannelTap(
+    disposedMachine,
+    onTransition: (_) => lateChannel.tag,
+    onNotification: (_) => lateChannel.tag,
+  );
+  final offExt = attachExternalNotificationTap<_TaggedPayload>(
+    disposedMachine,
+    (_) => lateExtTap.tag,
+  );
+  disposedMachine.startPeriodicEvent(const Duration(milliseconds: 5));
+  final lateTemporalObs =
+      StateMachineTemporalObserver.attach<int, int, int, int, _TaggedPayload>(
+        disposedMachine,
+        registerInRegistry: true,
+        spec: TemporalSpec<int, int, int, int, _TaggedPayload>.invariant(
+          'lateInv',
+          holds: (_) => lateSpecPayload.bytes.isNotEmpty,
+        ),
+      );
+  lateTemporalObs.dispose();
+  offListen();
+  unawaited(subStream.cancel());
+  offTap();
+  offExt();
+
+  tracker
+    ..trackCreated(lateCap, label: lateCap.tag)
+    ..trackCreated(lateObs, label: 'lateObs')
+    ..trackCreated(lateObsPayload, label: lateObsPayload.tag)
+    ..trackCreated(lateDisposer, label: lateDisposer.tag)
+    ..trackCreated(lateListen, label: lateListen.tag)
+    ..trackCreated(lateStream, label: lateStream.tag)
+    ..trackCreated(lateChannel, label: lateChannel.tag)
+    ..trackCreated(lateExtTap, label: lateExtTap.tag)
+    ..trackCreated(lateSpecPayload, label: lateSpecPayload.tag)
+    ..trackDisposed(lateCap)
+    ..trackDisposed(lateObs)
+    ..trackDisposed(lateObsPayload)
+    ..trackDisposed(lateDisposer)
+    ..trackDisposed(lateListen)
+    ..trackDisposed(lateStream)
+    ..trackDisposed(lateChannel)
+    ..trackDisposed(lateExtTap)
+    ..trackDisposed(lateSpecPayload);
+}
+
+Future<
+  StateMachineTemporalObserver<
+    Object?,
+    Object?,
+    _LeakEvent,
+    _TaggedPayload,
+    _TaggedPayload
+  >
+>
+_setupRingBufferAndDebounceEviction(
+  DisposalLeakTracker tracker,
+  _LeakMachine machine,
+) async {
+  final obs =
+      StateMachineTemporalObserver.attach<
+        Object?,
+        Object?,
+        _LeakEvent,
+        _TaggedPayload,
+        _TaggedPayload
+      >(
+        machine,
+        spec:
+            TemporalSpec<
+              Object?,
+              Object?,
+              _LeakEvent,
+              _TaggedPayload,
+              _TaggedPayload
+            >.invariant('ringHistory', maxTraceHistory: 8, holds: (_) => true),
+      );
+
+  for (var i = 0; i < 60; i++) {
+    final p = _TaggedPayload('ring_$i');
+    await machine.addCompletable(_SetStateEv(p));
+    machine.onExternalEvent(p);
+    if (i < 48) {
+      tracker
+        ..trackCreated(p, label: p.tag)
+        ..trackDisposed(p);
+    }
+  }
+  expect(obs.monitor.trace.length, lessThanOrEqualTo(8));
+
+  for (var i = 0; i < 30; i++) {
+    final dp = _TaggedPayload('deb_$i');
+    if (i < 29) {
+      unawaited(machine.addCompletable(_DebounceEv(dp)));
+      if (i < 20) {
+        tracker
+          ..trackCreated(dp, label: dp.tag)
+          ..trackDisposed(dp);
+      }
+    } else {
+      await machine.addCompletable(_DebounceEv(dp));
+    }
+  }
+  return obs;
+}
+
 void main() {
+  setUp(() => TemporalRegistry.enabled = true);
+  tearDown(() => TemporalRegistry.enabled = false);
+
   group('dangular_state_machine memory leak hunting', () {
-    test('out-of-order temporal and external taps detach cleanly without '
-        'retaining disposed callbacks', () async {
+    test('Probe 1a: long-lived parentCancelToken releases disposed initialized '
+        'and uninitialized child machines', () async {
       final tracker = DisposalLeakTracker();
-      final machine = _PayloadMachine()..init();
+      final parentSource = CancelSource();
 
-      final obsB = _setupOutOfOrderTemporalTap(tracker, machine);
-      final (detachB, seenB) = _setupOutOfOrderExternalTap(tracker, machine);
+      await _setupChildMachineChurn(tracker, parentSource.token);
 
-      final report = await tracker.collectLeaks(gcCycles: 3);
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
       expect(report.hasLeaks, isFalse, reason: report.formatSummary());
-
-      // Surviving tap B must still be connected and functional.
-      final survivingPayload = _TaggedPayload('stillAlive');
-      machine.emitExternalNotification(survivingPayload);
-      expect(seenB, ['stillAlive']);
-
-      detachB();
-      obsB.dispose();
-      await machine.dispose();
+      expect(report.finalizedCount, report.createdCount);
+      parentSource.dispose();
     });
 
-    test('ephemeral StateSelector objects collect while const and static '
-        'selectors remain identically cached', () async {
+    test('Probe 1b: ephemeral StateSelector objects and transient jobs collect '
+        'while maxGrowth remains 0', () async {
       final tracker = DisposalLeakTracker();
       final machine = _PayloadMachine()..init();
 
@@ -674,8 +1174,12 @@ void main() {
 
       _setupEphemeralSelectors(tracker, machine);
 
-      final report = await tracker.collectLeaks(gcCycles: 3);
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
       expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+      expect(report.finalizedCount, report.createdCount);
 
       expect(
         identical(machine.state.selectBy(_constPlusTenSelector), c1),
@@ -686,56 +1190,194 @@ void main() {
         isTrue,
       );
       await machine.dispose();
-    });
 
-    test('disposed CommandStateMachine shell releases commands, slots, '
-        'capabilities, observers, hung futures, and batch payloads', () async {
-      final tracker = DisposalLeakTracker();
-      final retainedShell = await _setupDisposedRetainedShell(tracker);
-
-      final report = await tracker.collectLeaks(gcCycles: 3);
-      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
-      expect(retainedShell.isDisposed, isTrue);
-    });
-
-    test('long-lived parentCancelToken releases disposed initialized and '
-        'uninitialized child machines', () async {
-      final tracker = DisposalLeakTracker();
-      final parentSource = CancelSource();
-
-      await _setupChildMachineChurn(tracker, parentSource.token);
-
-      final report = await tracker.collectLeaks(gcCycles: 3);
-      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
-      parentSource.dispose();
-    });
-
-    test('long-lived machine collects transient jobs, cancelled subscriptions, '
-        'unregistered observers, and event payloads', () async {
-      final tracker = DisposalLeakTracker();
       final cmdPayload = _TaggedPayload('liveRootCmd');
-      final machine = _LeakMachine(
+      final liveMachine = _LeakMachine(
         initialState: 'boot',
         commandPayload: cmdPayload,
       );
-      await machine.init();
+      await liveMachine.init();
+      await _setupTransientChurnOnLiveMachine(tracker, liveMachine);
 
-      await _setupTransientChurnOnLiveMachine(tracker, machine);
+      final transientReport = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(
+        transientReport.hasLeaks,
+        isFalse,
+        reason: transientReport.formatSummary(),
+      );
+      expect(transientReport.finalizedCount, transientReport.createdCount);
+      expect(liveMachine.isDisposed, isFalse);
+      await liveMachine.dispose();
 
-      final report = await tracker.collectLeaks(gcCycles: 3);
+      final retentionReport =
+          await memoryRetentionPropertyTest<_SmChurnHarness>(
+            generator: TemporalGenerator<_SmChurnHarness>(
+              name: 'SmRepeatedChildChurn',
+              create: (_, _) => _SmChurnHarness(),
+              dispose: (h) => h.dispose(),
+              actions: [PbtAction.sync('churnCycle', (h) => h.churnCycle())],
+            ),
+            measure: (h) => h.countAliveRefs(),
+            metricName: 'aliveSmRefs',
+            unit: 'refs',
+            runs: 8,
+            maxSteps: 6,
+            warmupCycles: 1,
+            measureCycles: 3,
+            onCycleEnd: (_) => DisposalLeakTracker.forceGc(cycles: 2),
+            maxGrowth: 0,
+            maxRetained: 0,
+            seed: 2026,
+          );
+      expect(retentionReport.passed, isTrue);
+      expect(retentionReport.maxObservedGrowth, 0);
+    });
+
+    test('Probe 2: held disposed CommandStateMachine shell and observer '
+        'handle release retained graphs', () async {
+      final tracker = DisposalLeakTracker();
+      final retainedShell = await _setupDisposedRetainedShell(tracker);
+
+      final shellReport = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(
+        shellReport.hasLeaks,
+        isFalse,
+        reason: shellReport.formatSummary(),
+      );
+      expect(shellReport.finalizedCount, shellReport.createdCount);
+      expect(retainedShell.isDisposed, isTrue);
+
+      final obs = await _setupObserverDetachesMachine(tracker);
+      final obsReport = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(obsReport.hasLeaks, isFalse, reason: obsReport.formatSummary());
+      expect(obsReport.finalizedCount, obsReport.createdCount);
+      expect(obs.isDisposed, isTrue);
+    });
+
+    test('Probe 3: capability, shadow state, selector override, and registry '
+        'overwrites release replaced objects', () async {
+      final tracker = DisposalLeakTracker();
+      final machine = _ShadowCapMachine()..init();
+      final selToken = StateSelector<int?, Object?>(
+        (s) => s.map((v) => v ?? 0),
+      );
+
+      _setupOverwriteProbe(tracker, machine, selToken);
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
       expect(report.hasLeaks, isFalse, reason: report.formatSummary());
-      expect(machine.isDisposed, isFalse);
+      expect(report.finalizedCount, report.createdCount);
+      await machine.dispose();
+
+      final regMachine = _PayloadMachine()..init();
+      final newObs = _setupRegistryOverwriteProbe(tracker, regMachine);
+      final regReport = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(regReport.hasLeaks, isFalse, reason: regReport.formatSummary());
+      expect(regReport.finalizedCount, regReport.createdCount);
+      expect(
+        TemporalRegistry.monitorOf<dynamic, dynamic, dynamic, dynamic, dynamic>(
+          regMachine,
+        ),
+        same(newObs.monitor),
+      );
+      newObs.dispose();
+      await regMachine.dispose();
+    });
+
+    test('Probe 4: exceptions during dispose, bindContext, and onCreate '
+        'complete remaining cleanups without leaks', () async {
+      final tracker = DisposalLeakTracker();
+      await _setupExceptionTeardownProbe(tracker);
+
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+      expect(report.finalizedCount, report.createdCount);
+    });
+
+    test('Probe 5: out-of-order temporal, external tap, and listener '
+        'detaches release callbacks while siblings stay active', () async {
+      final tracker = DisposalLeakTracker();
+      final machine = _PayloadMachine()..init();
+
+      final obsB = _setupOutOfOrderTemporalTap(tracker, machine);
+      final (detachB, seenB) = _setupOutOfOrderExternalTap(tracker, machine);
+      final listenerValues = <int>[];
+      _setupNonLifoListeners(tracker, machine, listenerValues);
+
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+      expect(report.finalizedCount, report.createdCount);
+
+      final survivingPayload = _TaggedPayload('stillAlive');
+      machine.emitExternalNotification(survivingPayload);
+      expect(seenB, ['stillAlive']);
+      machine.add(7);
+      await Future<void>.delayed(Duration.zero);
+      expect(listenerValues, isNotEmpty);
+
+      detachB();
+      obsB.dispose();
       await machine.dispose();
     });
 
-    test('disposed StateMachineTemporalObserver handle does not retain '
-        'disposed machine', () async {
+    test('Probe 6: late attach of capabilities, observers, listeners, taps, '
+        'and timers after disposal retains nothing', () async {
       final tracker = DisposalLeakTracker();
-      final obs = await _setupObserverDetachesMachine(tracker);
+      final disposedMachine = _PayloadMachine()..init();
+      await disposedMachine.dispose();
 
-      final report = await tracker.collectLeaks(gcCycles: 3);
+      _setupLateAttachAfterDisposal(tracker, disposedMachine);
+
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
       expect(report.hasLeaks, isFalse, reason: report.formatSummary());
-      expect(obs.isDisposed, isTrue);
+      expect(report.finalizedCount, report.createdCount);
+      expect(disposedMachine.isDisposed, isTrue);
+    });
+
+    test('Probe 7: steady-state observer ring-buffer and debounce eviction '
+        'collect overwritten payloads', () async {
+      final tracker = DisposalLeakTracker();
+      final machine = _LeakMachine(
+        initialState: 'boot',
+        commandPayload: _TaggedPayload('ringRootCmd'),
+      );
+      await machine.init();
+
+      final obs = await _setupRingBufferAndDebounceEviction(tracker, machine);
+
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+      expect(report.finalizedCount, report.createdCount);
+      expect(machine.isDisposed, isFalse);
+
+      obs.dispose();
+      await machine.dispose();
     });
   });
 }

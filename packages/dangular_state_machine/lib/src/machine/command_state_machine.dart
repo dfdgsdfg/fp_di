@@ -246,6 +246,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   /// Registers a [capability] instance keyed by [T].
   void registerCapability<T extends Object>(T capability) {
+    if (_isClosing) return;
     _capabilities[T] = capability;
   }
 

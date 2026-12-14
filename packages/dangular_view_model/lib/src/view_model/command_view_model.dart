@@ -121,8 +121,10 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   void _onCommittedTransition(TransitionStatus status) {
     if (isDisposing || isDisposed) return;
     notifyMachineTransition(status.name);
-    for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
-      _notifyView(() => observer.onTransition(this, status));
+    if (_viewObservers.isNotEmpty) {
+      for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
+        _notifyView(() => observer.onTransition(this, status));
+      }
     }
   }
 
@@ -132,7 +134,7 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     _notifications.add(notification);
     _notificationSink?.add(notification);
     notifyMachineNotification(notification);
-    if (notification != null) {
+    if (notification != null && _viewObservers.isNotEmpty) {
       for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
         _notifyView(
           () => observer.onNotification(this, notification as Object),

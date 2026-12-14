@@ -20,3 +20,4 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   lints: ^6.0.0
+  temporal_prop: ^0.1.0

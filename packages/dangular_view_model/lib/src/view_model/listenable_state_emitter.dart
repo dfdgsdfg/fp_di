@@ -115,7 +115,10 @@ final class ListenableStateEmitter<S>
   ) => _source.overrideSelector(selector, replacement);
 
   @override
-  void close() => _source.close();
+  void close() {
+    _listenable = null;
+    _source.close();
+  }
 }
 
 /// Mutable seeded [SeededListenableStateSource] backed by
@@ -213,5 +216,8 @@ final class SeededListenableStateEmitter<S>
   ) => _source.overrideSelectorSeeded(selector, replacement);
 
   @override
-  void close() => _source.close();
+  void close() {
+    _listenable = null;
+    _source.close();
+  }
 }

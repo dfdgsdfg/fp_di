@@ -59,7 +59,10 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     final resolvedName =
         name ?? spec.debugLabel ?? machine.runtimeType.toString();
     late final TemporalMonitor<S, N, E, ExtE, ExtN> monitor;
-    if (registerInRegistry && TemporalRegistry.enabled) {
+    if (registerInRegistry &&
+        TemporalRegistry.enabled &&
+        !machine.isDisposing &&
+        !machine.isDisposed) {
       TemporalRegistry.attach<S, N, E, ExtE, ExtN>(
         machine,
         build: () {
@@ -273,7 +276,17 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
       _machine = null;
       if (machine != null) {
         machine.unregisterObserver(this);
-        if (_registerInRegistry) {
+        if (_registerInRegistry &&
+            identical(
+              TemporalRegistry.monitorOf<
+                dynamic,
+                dynamic,
+                dynamic,
+                dynamic,
+                dynamic
+              >(machine),
+              _monitor,
+            )) {
           TemporalRegistry.detach(machine);
         }
       }

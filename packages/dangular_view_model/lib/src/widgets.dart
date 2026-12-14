@@ -60,7 +60,9 @@ class _NotificationListenerState<N>
 
   @override
   void dispose() {
-    unawaited(_subscription?.cancel());
+    final subscription = _subscription;
+    _subscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
     super.dispose();
   }
 
@@ -179,6 +181,9 @@ class _TransformState<T> extends State<ViewEventTransformBuilder<T>> {
   @override
   void dispose() {
     _timer?.cancel();
+    _timer = null;
+    _previous = null;
+    _hasPrevious = false;
     super.dispose();
   }
 
