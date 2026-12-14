@@ -99,8 +99,10 @@ final class StateMachineVerifier<
     this.spec,
     this.directConfig,
     this.binding,
+    TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M> Function()? bindingFactory,
     this.dispose,
-  }) : _create = create;
+  }) : _create = create,
+       _bindingFactory = bindingFactory;
 
   /// Creates a Track A verifier for pure synchronous finite machines.
   static StateMachineVerifier<VM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
@@ -115,6 +117,7 @@ final class StateMachineVerifier<
         create: (_, _) => config.create(),
         spec: spec,
         directConfig: config,
+        bindingFactory: config.toModelBinding,
         eventProbes: config.probes,
         externalProbes: config.externalProbes,
         extraActions: extraActions,
@@ -165,6 +168,14 @@ final class StateMachineVerifier<
   );
 
   final VM Function(Random rng, AsyncFuzzController fuzz) _create;
+  final TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M> Function()?
+  _bindingFactory;
+  TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M>? _cachedBinding;
+
+  bool get _hasModel => binding != null || _bindingFactory != null;
+
+  TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M>? _resolveBinding() =>
+      binding ?? (_cachedBinding ??= _bindingFactory?.call());
 
   /// Optional external [TemporalSpec] factory overriding
   /// `VM.buildTemporalSpec`.
@@ -293,11 +304,11 @@ final class StateMachineVerifier<
   }
 
   TemporalRefinement<VM, M> _requireRefinement() {
-    final b = binding;
+    final b = _resolveBinding();
     if (b == null) {
       throw StateError(
-        'Track B TemporalModelBinding is required for counterexample replay '
-        'and refinement checks.',
+        'Track A DirectFiniteModelConfig or Track B TemporalModelBinding is '
+        'required for counterexample replay and refinement checks.',
       );
     }
     return TemporalRefinement<VM, M>(
@@ -314,15 +325,7 @@ final class StateMachineVerifier<
   /// Stage 1: Runs Track A or Track B `ModelChecker` exploration with an
   /// explicit `spec:` or the machine's own `buildTemporalSpec()`.
   ModelCheckResult<M> checkModel() {
-    final direct = directConfig;
-    if (direct != null) {
-      return runDirectFiniteModelCheck<VM, S, N, E, ExtE, ExtN>(
-            direct,
-            specOverride: spec,
-          )
-          as ModelCheckResult<M>;
-    }
-    final b = binding;
+    final b = _resolveBinding();
     if (b == null) {
       throw StateError(
         'checkModel() requires either DirectFiniteModelConfig (Track A) or '
@@ -355,8 +358,8 @@ final class StateMachineVerifier<
     return b.checker.verify<M>(lifted);
   }
 
-  /// Stage 2: Replays a failing Track B [ModelCheckResult] on concrete [VM]
-  /// instances inside `TemporalTestZone`.
+  /// Stage 2: Replays a failing [ModelCheckResult] on concrete [VM] instances
+  /// inside `TemporalTestZone`.
   Future<CounterexampleReplayResult<M>> replayCounterexample(
     ModelCheckResult<M> result, {
     int lassoUnrolls = 2,
@@ -371,7 +374,7 @@ final class StateMachineVerifier<
   );
 
   /// Stage 3: Runs step-level `TemporalRefinement` conformance with DDMin
-  /// shrinking against the Track B binding.
+  /// shrinking against the resolved model binding.
   Future<RefinementCheckResult<M>> checkRefinement({
     int? runs,
     int? maxSteps,
@@ -380,10 +383,11 @@ final class StateMachineVerifier<
     bool? checkGuards,
     bool? shrink,
   }) {
-    final b = binding;
+    final b = _resolveBinding();
     if (b == null) {
       throw StateError(
-        'checkRefinement() requires a Track B TemporalModelBinding.',
+        'checkRefinement() requires a Track A config or Track B '
+        'TemporalModelBinding.',
       );
     }
     return runRefinementCheck<VM, M>(
@@ -405,10 +409,15 @@ final class StateMachineVerifier<
     int? seed,
     bool? shrink,
   }) {
-    final b = binding;
+    final b = (binding != null || pbtConfig.useBfsPrefixes)
+        ? _resolveBinding()
+        : _cachedBinding;
+    final includeRawProbes = directConfig == null || b == null;
     final probeActions = <PbtAction<VM>>[
-      for (final probe in eventProbes) eventProbeToPbtAction<VM, E>(probe),
-      for (final probe in externalProbes) _externalProbeAction(probe),
+      if (includeRawProbes) ...[
+        for (final probe in eventProbes) eventProbeToPbtAction<VM, E>(probe),
+        for (final probe in externalProbes) _externalProbeAction(probe),
+      ],
       ...extraActions,
       if (pbtConfig.policyStressBurst && eventProbes.isNotEmpty)
         _policyStressBurstAction(),
@@ -469,20 +478,19 @@ final class StateMachineVerifier<
   }
 
   /// Runs the four-stage verification pipeline (`checkModel` ->
-  /// `replayCounterexample` on Track B failure -> `checkRefinement` ->
+  /// `replayCounterexample` on failure -> `checkRefinement` ->
   /// `checkProperties`) and returns an aggregated [VerificationReport].
   Future<VerificationReport<M>> verifyAll({int lassoUnrolls = 2}) async {
-    final ModelCheckResult<M>? modelResult =
-        (directConfig != null || binding != null) ? checkModel() : null;
+    final ModelCheckResult<M>? modelResult = _hasModel ? checkModel() : null;
     CounterexampleReplayResult<M>? replayResult;
-    if (modelResult != null && !modelResult.passed && binding != null) {
+    if (modelResult != null && !modelResult.passed && _hasModel) {
       replayResult = await replayCounterexample(
         modelResult,
         lassoUnrolls: lassoUnrolls,
         seed: pbtConfig.seed ?? 0,
       );
     }
-    final RefinementCheckResult<M>? refinementResult = binding != null
+    final RefinementCheckResult<M>? refinementResult = _hasModel
         ? await checkRefinement()
         : null;
     final PropertyCheckResult propertyResult = await checkProperties();

@@ -7,9 +7,10 @@ import '../machine/command_state_machine.dart';
 import '../machine/contract.dart';
 import '../mixins/contract.dart';
 import '../mixins/external_channel_mixin.dart';
-import '../temporal/state_machine_temporal.dart';
 import '../testing/state_machine_temporal_observer.dart';
 import 'event_probe.dart';
+import 'state_machine_verifier.dart';
+import 'temporal_model_binding.dart';
 
 /// Equality-comparable state snapshot captured during Track A finite lift.
 final class DirectMachineSnapshot<S> {
@@ -103,6 +104,11 @@ final class DirectFiniteModelConfig<
 
   /// Optional display name for the derived `TemporalModel`.
   final String? modelName;
+
+  /// Explores reachable synchronous states and synthesizes a 0-stutter
+  /// (`allowStuttering: false`) Track B [TemporalModelBinding].
+  TemporalModelBinding<SM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
+  toModelBinding() => _buildDirectModelBinding<SM, S, N, E, ExtE, ExtN>(this);
 }
 
 /// Runs Track A direct finite state-space discovery and lifts [specOverride],
@@ -118,17 +124,29 @@ ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
 >(
   DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config, {
   TemporalSpec<S, N, E, ExtE, ExtN> Function()? specOverride,
-}) {
+}) => StateMachineVerifier.direct<SM, S, N, E, ExtE, ExtN>(
+  config: config,
+  spec: specOverride,
+).checkModel();
+
+TemporalModelBinding<SM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
+_buildDirectModelBinding<
+  SM extends CommandStateMachine<S, E>,
+  S,
+  N,
+  E,
+  ExtE,
+  ExtN
+>(DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config) {
   final actions = _expandFiniteActions(config.probes, config.externalProbes);
   final prevEnabled = TemporalRegistry.enabled;
   TemporalRegistry.enabled = false;
   var timerAttempted = false;
   try {
     return runZoned(
-      () => _exploreAndVerify<SM, S, N, E, ExtE, ExtN>(
+      () => _exploreToBinding<SM, S, N, E, ExtE, ExtN>(
         config,
         actions,
-        specOverride: specOverride,
         checkTimer: () {
           if (timerAttempted) {
             throw StateError(_asyncDiagnostic('Timer creation'));
@@ -151,31 +169,17 @@ ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
   }
 }
 
-ModelCheckResult<DirectMachineSnapshot<S>>
-_exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
+TemporalModelBinding<SM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
+_exploreToBinding<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
   DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config,
   List<_DirectAction<SM, S, E, ExtE>> actions, {
-  TemporalSpec<S, N, E, ExtE, ExtN> Function()? specOverride,
   required void Function() checkTimer,
 }) {
   final sm0 = config.create();
   late final DirectMachineSnapshot<S> initialSnapshot;
-  late final TemporalSpec<S, dynamic, E, dynamic, dynamic> rawSpec;
   try {
     _syncInit(sm0);
     checkTimer();
-    final spec =
-        specOverride?.call() ??
-        config.spec?.call() ??
-        _extractHostSpec<S, E>(sm0);
-    if (spec == null) {
-      throw StateError(
-        'DirectFiniteModelConfig requires either an explicit spec or '
-        '${sm0.runtimeType} to implement StateMachineTemporalSpecifiable '
-        'with a non-null temporalSpec.',
-      );
-    }
-    rawSpec = spec;
     initialSnapshot = _snapshotOf(sm0, config.canonicalizeState);
   } finally {
     _syncDispose(sm0);
@@ -296,16 +300,16 @@ _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
     isTerminalState: config.checkDeadlock ? (s) => s.disposed : null,
   );
 
-  TemporalSnapshot<ST, NT, ET, ExtET, ExtNT> project<ST, NT, ET, ExtET, ExtNT>(
+  TemporalSnapshot<S, N, E, ExtE, ExtN> project(
     DirectMachineSnapshot<S> state, {
     DirectMachineSnapshot<S>? prevState,
     String? actionName,
   }) {
     if (prevState == null || actionName == null) {
-      return TemporalSnapshot<ST, NT, ET, ExtET, ExtNT>(
+      return TemporalSnapshot<S, N, E, ExtE, ExtN>(
         stepIndex: 0,
         kind: TemporalStepKind.create,
-        state: state.state as ST?,
+        state: state.state,
         hasState: state.hasState,
         status: state.status,
         disposed: state.disposed,
@@ -313,12 +317,12 @@ _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
     }
     final edge = edges[prevState]?[actionName];
     if (edge == null) {
-      return TemporalSnapshot<ST, NT, ET, ExtET, ExtNT>(
+      return TemporalSnapshot<S, N, E, ExtE, ExtN>(
         stepIndex: 1,
         kind: TemporalStepKind.stateChange,
         label: actionName,
-        prevState: prevState.state as ST?,
-        state: state.state as ST?,
+        prevState: prevState.state,
+        state: state.state,
         hasState: state.hasState,
         status: state.status,
         disposed: state.disposed,
@@ -344,47 +348,52 @@ _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
     } else {
       kind = TemporalStepKind.stateChange;
     }
-    return TemporalSnapshot<ST, NT, ET, ExtET, ExtNT>(
+    return TemporalSnapshot<S, N, E, ExtE, ExtN>(
       stepIndex: 1,
       kind: kind,
       label: actionName,
-      prevState: prevState.state as ST?,
-      state: state.state as ST?,
+      prevState: prevState.state,
+      state: state.state,
       hasState: state.hasState,
-      event: edge.event as ET?,
-      notification: edge.notification as NT?,
+      event: edge.event,
+      notification: edge.notification,
       status: state.status,
-      externalEvent: edge.extEvent as ExtET?,
-      externalNotification: edge.extNotification as ExtNT?,
+      externalEvent: edge.extEvent,
+      externalNotification: edge.extNotification,
       failure: edge.failure,
       disposed: state.disposed,
     );
   }
 
-  final TemporalModel<DirectMachineSnapshot<S>> lifted;
-  if (rawSpec is TemporalSpec<S, N, E, ExtE, ExtN>) {
-    lifted =
-        TemporalSpecBridge.lift<DirectMachineSnapshot<S>, S, N, E, ExtE, ExtN>(
-          baseModel,
-          rawSpec,
-          project: project<S, N, E, ExtE, ExtN>,
-        );
-  } else {
-    lifted =
-        TemporalSpecBridge.lift<
-          DirectMachineSnapshot<S>,
-          S,
-          dynamic,
-          E,
-          dynamic,
-          dynamic
-        >(
-          baseModel,
-          rawSpec,
-          project: project<S, dynamic, E, dynamic, dynamic>,
-        );
-  }
-  return config.checker.verify<DirectMachineSnapshot<S>>(lifted);
+  final pbtActions = <String, PbtAction<SM>>{
+    for (final action in actions)
+      action.name: PbtAction<SM>.guided(
+        name: action.name,
+        weight: action.weight,
+        guard: (sm) =>
+            !sm.isDisposing && !sm.isDisposed && action.isEnabled(sm),
+        run: (sm, _) {
+          action.dispatch(sm);
+        },
+      ),
+  };
+
+  return TemporalModelBinding<
+    SM,
+    S,
+    N,
+    E,
+    ExtE,
+    ExtN,
+    DirectMachineSnapshot<S>
+  >(
+    model: baseModel,
+    abstractOf: (sm) => _snapshotOf(sm, config.canonicalizeState),
+    project: project,
+    actions: Map<String, PbtAction<SM>>.unmodifiable(pbtActions),
+    checker: config.checker,
+    allowStuttering: false,
+  );
 }
 
 List<_DirectAction<SM, S, E, ExtE>>
@@ -419,6 +428,7 @@ _expandFiniteActions<SM extends CommandStateMachine<S, E>, S, E, ExtE>(
       actions.add(
         _DirectAction<SM, S, E, ExtE>(
           name: name,
+          weight: probe.weight,
           isEnabled: probe.isEnabled,
           dispatch: (sm) {
             sm.add(value);
@@ -444,6 +454,7 @@ _expandFiniteActions<SM extends CommandStateMachine<S, E>, S, E, ExtE>(
       actions.add(
         _DirectAction<SM, S, E, ExtE>(
           name: name,
+          weight: probe.weight,
           isEnabled: (sm) =>
               sm is ExternalEventSink<ExtE> && probe.isEnabled(sm),
           dispatch: (sm) {
@@ -506,27 +517,6 @@ DirectMachineSnapshot<S> _snapshotOf<S>(
   );
 }
 
-TemporalSpec<S, dynamic, E, dynamic, dynamic>? _extractHostSpec<S, E>(
-  CommandStateMachine<S, E> machine,
-) {
-  final Object host = machine;
-  if (host
-      is! StateMachineTemporalSpecifiable<
-        dynamic,
-        dynamic,
-        dynamic,
-        dynamic,
-        dynamic
-      >) {
-    return null;
-  }
-  final resolved = host.temporalSpec;
-  if (resolved is TemporalSpec<S, dynamic, E, dynamic, dynamic>) {
-    return resolved;
-  }
-  return null;
-}
-
 String _asyncDiagnostic(String detail) =>
     '$detail detected during Track A DirectFiniteModelConfig exploration. '
     'Track A requires synchronous finite state machines; use Track B '
@@ -535,11 +525,13 @@ String _asyncDiagnostic(String detail) =>
 final class _DirectAction<SM, S, E, ExtE> {
   const _DirectAction({
     required this.name,
+    required this.weight,
     required this.isEnabled,
     required this.dispatch,
   });
 
   final String name;
+  final int weight;
   final bool Function(SM sm) isEnabled;
   final ({E? event, ExtE? extEvent}) Function(SM sm) dispatch;
 }

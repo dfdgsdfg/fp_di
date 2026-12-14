@@ -161,6 +161,34 @@ final class _PureCounterVm extends CommandStateMachine<int, _CounterEvent> {
   }
 }
 
+final class _HiddenStateVm extends CommandStateMachine<int, String> {
+  _HiddenStateVm() : super(initialState: 0) {
+    on(_HiddenStepCmd(this));
+  }
+
+  int _visits = 0;
+}
+
+final class _HiddenStepCmd extends Command<int, String> {
+  _HiddenStepCmd(this.vm);
+  final _HiddenStateVm vm;
+
+  @override
+  Type get eventType => String;
+
+  @override
+  void execute(CommandContext<int, String> context) {
+    vm._visits++;
+    if (vm._visits == 3) {
+      context.emit(9);
+    } else if (context.currentState == 0) {
+      context.emit(1);
+    } else {
+      context.emit(0);
+    }
+  }
+}
+
 void main() {
   test('V-T-SM-TMP-003: conforming finite sync ViewModel passes exhaustive '
       'BFS and fairness-aware liveness check', () {
@@ -454,5 +482,117 @@ void main() {
     final overriddenResult = machineOverridden.checkModel();
     expect(overriddenResult.passed, isFalse);
     expect(overriddenResult.violatedProperty, 'override-strict-cap');
+  });
+
+  test('Track A unifies onto 0-stutter TemporalModelBinding for replay, '
+      'hidden-state refinement rejection, and BFS-seeded PBT', () async {
+    final config =
+        DirectFiniteModelConfig<
+          _FiniteCounterVm,
+          int,
+          dynamic,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        >(
+          create: () => _FiniteCounterVm(
+            specFactory: () => TemporalSpec.invariant(
+              'below-three',
+              holds: (s) => !s.hasState || s.state! < 3,
+            ),
+          ),
+          probes: [
+            EventProbe.finite(
+              name: 'dispatch',
+              values: const [_Inc(), _Reset()],
+            ),
+          ],
+        );
+
+    final binding = config.toModelBinding();
+    expect(binding.allowStuttering, isFalse);
+    expect(
+      binding.actions.keys,
+      containsAll(['dispatch(inc)', 'dispatch(reset)']),
+    );
+
+    // Failing Track A model check supports Track B replayCounterexample.
+    final failingVerifier = StateMachineVerifier.direct(config: config);
+    final modelResult = failingVerifier.checkModel();
+    expect(modelResult.passed, isFalse);
+    final replay = await failingVerifier.replayCounterexample(modelResult);
+    expect(replay.outcome, ReplayOutcome.confirmed);
+    expect(replay.violation?.propertyName, 'below-three');
+
+    // Passing Track A verifier supports BFS-prefixed PBT cleanly.
+    final bfsVerifier = StateMachineVerifier.direct(
+      config:
+          DirectFiniteModelConfig<
+            _PureCounterVm,
+            int,
+            dynamic,
+            _CounterEvent,
+            dynamic,
+            dynamic
+          >(
+            create: _PureCounterVm.new,
+            spec: () => TemporalSpec.leadsTo(
+              'can-reset',
+              trigger: (s) => s.state == 3,
+              target: (s) => s.state == 0,
+              allowDispose: true,
+            ),
+            probes: [
+              EventProbe.finite(
+                name: 'dispatch',
+                values: const [_Inc(), _Reset()],
+              ),
+            ],
+            fairness: [FairnessConstraint.weakFair('dispatch(reset)')],
+          ),
+      pbtConfig: const StateMachinePbtConfig(
+        runs: 15,
+        maxSteps: 10,
+        seed: 31,
+        useBfsPrefixes: true,
+        requireTriggered: ['can-reset'],
+        checkQuiescence: false,
+      ),
+    );
+    final bfsReport = await bfsVerifier.verifyAll();
+    expect(bfsReport.passed, isTrue, reason: bfsReport.formatSummary());
+
+    // Hidden-state quotient violation passes shallow BFS but fails
+    // checkRefinement() / verifyAll().
+    final hiddenVerifier =
+        StateMachineVerifier.direct<
+          _HiddenStateVm,
+          int,
+          dynamic,
+          String,
+          dynamic,
+          dynamic
+        >(
+          config: DirectFiniteModelConfig(
+            create: _HiddenStateVm.new,
+            spec: () => TemporalSpec.invariant(
+              'shallow-zero-one',
+              holds: (s) => s.state == 0 || s.state == 1,
+            ),
+            probes: [
+              EventProbe.finite(name: 'step', values: const ['tick']),
+            ],
+          ),
+          pbtConfig: const StateMachinePbtConfig(
+            runs: 10,
+            maxSteps: 6,
+            seed: 5,
+            checkQuiescence: false,
+          ),
+        );
+    expect(hiddenVerifier.checkModel().passed, isTrue);
+    final refinement = await hiddenVerifier.checkRefinement();
+    expect(refinement.passed, isFalse);
+    expect(refinement.failure?.kind, RefinementFailureKind.illegalTransition);
   });
 }

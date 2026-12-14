@@ -125,7 +125,7 @@ Cross-command orchestration combines three concurrency layers (`EventPolicy` per
 
 `dangular_state_machine/verification.dart` connects live `CommandStateMachine` / `CommandViewModel` instances to `temporal_prop`:
 
-- **Track A single-edge quotient (`DirectFiniteModelConfig`):** Maps one synchronous event dispatch onto one transition `(prevSnapshot -> nextSnapshot)` keyed by `(state, hasState, status, disposed)`. Track A preserves `TemporalSpec` validity **only** when:
+- **Track A single-edge 0-stutter quotient (`DirectFiniteModelConfig`):** Synthesizes a 0-stutter (`allowStuttering: false`) Track B `TemporalModelBinding` via `toModelBinding()`, mapping one synchronous event dispatch onto one transition `(prevSnapshot -> nextSnapshot)` keyed by `(state, hasState, status, disposed)`. Because `StateMachineVerifier` runs unified `checkRefinement()` on synthesized Track A bindings, hidden-state divergence across multi-step traces is caught directly; overall, Track A preserves `TemporalSpec` validity **only** when:
   1. Every probed command settles synchronously without async gaps,
   2. The machine owns zero hidden state outside `state` and `currentTemporalStatus` (no unprojected `ShadowStateMixin` or private mutable fields affecting transitions), and
   3. Evaluated properties depend only on per-event settled snapshots rather than intra-command intermediate steps (`busy -> idle` transitions or multiple notifications within one event).
