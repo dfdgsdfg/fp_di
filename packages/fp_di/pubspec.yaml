@@ -1,6 +1,6 @@
 name: fp_di
 description: "Algebraic, lifecycle-aware dependency injection for Dart: dependencies are create/dispose pairs that compose."
-version: 0.7.0
+version: 0.7.1
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_di
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
 topics:
@@ -13,9 +13,9 @@ environment:
 
 dependencies:
   fp_cancel: ^0.2.0
-  temporal_prop_core: ^0.1.1
+  temporal_prop_core: ^0.1.2
 
 dev_dependencies:
   lints: ^6.0.0
-  temporal_prop: ^0.1.0
+  temporal_prop: ^0.1.4
   test: ^1.25.0

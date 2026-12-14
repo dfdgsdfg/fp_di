@@ -1,3 +1,9 @@
+## 0.7.1
+
+- Requires `fp_di` `^0.7.1` (post-disposal hold/lazy retention fixes and lookup
+  hot-path optimizations).
+- Updated dev dependency `temporal_prop_flutter: ^0.1.3`.
+
 ## 0.7.0
 
 - Requires `fp_di` `^0.7.0`.

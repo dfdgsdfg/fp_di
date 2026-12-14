@@ -1,3 +1,17 @@
+## 0.7.1
+
+- Fixed post-disposal memory retention in `LazyHolder`, `_RuntimeDisposeHold`,
+  `_TemporalDisposeHold`, and `TemporalScope` (`_childSpec` and
+  `_onTemporalViolation` closures), with a 7-pattern `notGced` regression suite.
+- Optimized lookup and activation hot paths with `@pragma('vm:prefer-inline')`
+  and `@pragma('vm:never-inline')` fast/cold splits across `Scope.get` /
+  `maybeGet`, `_RuntimeScope.resolve`, `DiKey` equality/hashing (with
+  `identical` short-circuit), `RuntimeFaults` release DCE,
+  `RuntimeActivation.checkpoint` / `_readOf`, and `dependency_runner` async
+  helpers.
+- Updated dependencies to `temporal_prop_core: ^0.1.2` and dev dependency
+  `temporal_prop: ^0.1.4`.
+
 ## 0.7.0
 
 - Added pure-Dart temporal contract entrypoint `package:fp_di/temporal.dart`
