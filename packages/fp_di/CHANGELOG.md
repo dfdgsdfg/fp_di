@@ -1,3 +1,22 @@
+## 0.7.0
+
+- Added pure-Dart temporal contract entrypoint `package:fp_di/temporal.dart`
+  (`temporal_prop_core: ^0.1.1`), exporting `ScopeTemporalEvent`,
+  `DiTemporalSnapshot`, `DiTemporalSpec`, `DiTemporalSpecifiable`,
+  `DiTemporalSpecs`, `DiTemporalSpecLift.liftTo`, and `show`-restricted contract
+  types from `package:temporal_prop_core/contract.dart` with zero runtime
+  monitors or top-level helpers.
+- Added isolated test/debug observer entrypoint `package:fp_di/testing.dart`
+  providing `TemporalScope extends ScopeBase` (`TemporalScope(...)`,
+  `TemporalScope.attachHost`, and release-AOT tree-shakeable
+  `TemporalScope.wrap`), `TemporalMonitor`, `TemporalTestZone`, and
+  `TemporalZoneSession`.
+- Hardened `DiTemporalSpecs.lifecycle()` (`holdsCloseBeforeDisposed` handling
+  ancestor `dispose(ignoreHolds: true)` via `IgnoredHoldsException`),
+  `DiTemporalSpecs.nodeActiveRequiresKey()` (`NodePhase.deactivating` publisher
+  release lifetime), and `TemporalScope.dispose()` violation isolation, verified
+  with release AOT tree-shaking tests, `ModelChecker`, and stateful PBT.
+
 ## 0.6.0
 
 - Added pure contract entrypoint `package:fp_di/contract.dart` (re-exporting

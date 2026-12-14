@@ -65,8 +65,10 @@ releases it last. The list order does not matter.
 [Motivation](https://github.com/dfdgsdfg/fp_di#motivation) compares fp_di with other containers and explains the
 paper that the design adapts.
 
-The core package depends only on `fp_cancel` (zero-dependency pure Dart) and
-does not import Flutter.
+The core package depends only on `fp_cancel` and `temporal_prop_core` (both
+zero-dependency pure Dart; `package:fp_di/fp_di.dart` and
+`package:fp_di/contract.dart` import zero temporal symbols) and does not import
+Flutter.
 [`fp_di_flutter`](https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_di_flutter) publishes a scope to the widget tree.
 
 ## Dependencies are values
@@ -434,6 +436,31 @@ The laws are about `fp_di` itself. They do not import the theorems of the
   components is a new child scope.
 - Each member publishes when it commits. Publish one record under one key when
   several values must become visible together.
+
+## Temporal contracts and testing
+
+Declare reusable pure-Dart temporal invariants in `package:fp_di/temporal.dart`
+(`DiTemporalSpec`, `DiTemporalSpecs`, `ScopeTemporalEvent`) without importing
+runtime monitors into production barrels, and attach `TemporalScope` from
+`package:fp_di/testing.dart` in tests or `assert`-guarded roots (`TemporalScope.wrap`
+tree-shakes cleanly in release AOT builds):
+
+```dart
+import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/testing.dart';
+
+final spec = DiTemporalSpecs.all([
+  DiTemporalSpecs.lifecycle(disposalWithinSteps: 16),
+  DiTemporalSpecs.nodeActiveRequiresKey(repoKey, authKey),
+]);
+
+await TemporalTestZone.capture(() async {
+  final scope = TemporalScope(Scope(module: appModule), spec: spec);
+  await scope.initialize();
+  await scope.dispose();
+  scope.checkQuiescence();
+});
+```
 
 ## Learn more
 

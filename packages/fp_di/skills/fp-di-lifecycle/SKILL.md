@@ -57,3 +57,7 @@ Apply these invariants when initializing, nesting, observing, or disposing a
   `NodeState`, and `Scope.addListener(...)`.
 - Diagnose initialization or wiring errors using `describe()`, `missing()`, and
   `whenActive(...)` rather than ad hoc print debugging.
+- Declare reusable safety and liveness contracts via `DiTemporalSpecs` in
+  `package:fp_di/temporal.dart` and attach `TemporalScope` /
+  `TemporalScope.wrap` from `package:fp_di/testing.dart` inside tests or
+  debug roots (zero overhead in release AOT builds).

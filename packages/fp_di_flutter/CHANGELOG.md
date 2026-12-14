@@ -1,3 +1,10 @@
+## 0.7.0
+
+- Requires `fp_di` `^0.7.0`.
+- Verified `TemporalScope` (`package:fp_di/testing.dart`) interoperability with
+  `ScopeProvider`, `ScopeBoundary`, and `temporal_prop_flutter`
+  `widgetPropertyTest`.
+
 ## 0.6.0
 
 - Requires `fp_di` `^0.6.0`.
