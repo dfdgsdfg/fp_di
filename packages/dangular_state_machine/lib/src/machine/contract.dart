@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:temporal_prop/temporal_prop.dart';
-
 import '../cancel/contract.dart';
 import '../command/contract.dart';
 import '../state/contract.dart';
@@ -46,18 +44,6 @@ abstract interface class ObserverManageable {
 
   /// Unregisters a previously registered [observer].
   void unregisterObserver(StateMachineObserver observer);
-}
-
-/// Capability facet for hosts that declare a self-owned [TemporalSpec].
-abstract interface class TemporalSpecifiable<S, N, E, ExtE, ExtN> {
-  /// Whether this host currently owns an attached [TemporalMonitor].
-  bool get hasOwnTemporalMonitor;
-
-  /// Attaches a [TemporalMonitor] from [buildTemporalSpec] in debug builds.
-  void attachTemporalMonitor();
-
-  /// Returns the [TemporalSpec] governing this host, or `null`.
-  TemporalSpec<S, N, E, ExtE, ExtN>? buildTemporalSpec();
 }
 
 /// Lifecycle-aware event-driven state machine composing ISP facets.

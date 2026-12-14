@@ -30,10 +30,9 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
   @override
   void onExternalEvent(EE event) {
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
-    assert(() {
-      recordAnyTemporalAction(this, (m) => m.onExternalEvent(event));
-      return true;
-    }());
+    if (event != null) {
+      notifyExternalEvent(this, event as Object);
+    }
     handleExternalEvent(event);
   }
 
@@ -48,13 +47,9 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     externalNotifications;
     _externalController!.add(notification);
     _directExternalNotificationHook?.call(notification);
-    assert(() {
-      recordAnyTemporalAction(
-        this,
-        (m) => m.onExternalNotification(notification),
-      );
-      return true;
-    }());
+    if (notification != null) {
+      notifyExternalNotification(this, notification as Object);
+    }
   }
 
   @override

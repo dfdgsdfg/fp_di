@@ -148,13 +148,22 @@ void main() {
     }
 
     if (pkg == 'dangular_state_machine') {
-      const allowed = {'fp_cancel', 'fp_signal', 'temporal_prop'};
+      const allowed = {
+        'fp_cancel',
+        'fp_signal',
+        'temporal_prop_core',
+        'temporal_prop',
+      };
       final unexpected = runtimeDeps.difference(allowed);
-      final missing = allowed.difference(runtimeDeps);
+      final missing = {
+        'fp_cancel',
+        'fp_signal',
+        'temporal_prop_core',
+      }.difference(runtimeDeps);
       if (unexpected.isNotEmpty || missing.isNotEmpty) {
         errors.add(
-          'packages/$pkg/pubspec.yaml: expected exact runtime dependencies '
-          'fp_cancel, fp_signal, temporal_prop, '
+          'packages/$pkg/pubspec.yaml: expected runtime dependencies '
+          'fp_cancel, fp_signal, temporal_prop_core (+ optional temporal_prop), '
           'found ${runtimeDeps.join(', ')}',
         );
       }
@@ -165,6 +174,7 @@ void main() {
         'dangular_state_machine',
         'fp_listenable',
         'flutter',
+        'temporal_prop_core',
       });
       if (unexpected.isNotEmpty) {
         errors.add(
@@ -244,6 +254,7 @@ void main() {
   }
 
   _checkStateMachineBarrelIsolation(root, errors);
+  _checkViewModelTemporalBoundaries(root, errors);
   _checkDangularBarrelIsolation(root, errors);
   _checkTemporalPropCoreBoundaries(root, errors);
   _checkFpDiTemporalBoundaries(root, errors);
@@ -265,23 +276,141 @@ void main() {
 }
 
 void _checkStateMachineBarrelIsolation(Directory root, List<String> errors) {
-  const runtimeBarrels = <String>[
-    'packages/dangular_state_machine/lib/dangular_state_machine.dart',
-    'packages/dangular_state_machine/lib/contract.dart',
-  ];
-  for (final rel in runtimeBarrels) {
-    final file = File('${root.path}/$rel');
-    if (!file.existsSync()) continue;
-    final text = file.readAsStringSync();
+  final rootPrefix = '${root.path}/';
+  final smLib = Directory('${root.path}/packages/dangular_state_machine/lib');
+  if (!smLib.existsSync()) return;
+
+  for (final entity in smLib.listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final rel = entity.path.substring(rootPrefix.length);
+    final text = entity.readAsStringSync();
+    final isCore =
+        rel ==
+            'packages/dangular_state_machine/lib/dangular_state_machine.dart' ||
+        rel == 'packages/dangular_state_machine/lib/contract.dart' ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/cancel/') ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/command/') ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/machine/') ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/mixins/') ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/state/');
+    final isTemporal =
+        rel == 'packages/dangular_state_machine/lib/temporal.dart' ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/temporal/');
+    final isTesting =
+        rel == 'packages/dangular_state_machine/lib/testing.dart' ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/testing/');
+
     for (final match in _importOrExportPattern.allMatches(text)) {
       final uri = match.group(1)!;
-      if (uri.contains('verification') ||
-          uri == 'package:temporal_prop/temporal_prop.dart' ||
-          uri == 'package:temporal_prop/model_checker.dart' ||
-          uri == 'package:temporal_prop/pbt.dart' ||
-          uri == 'package:temporal_prop/bridge.dart') {
+      if (isCore &&
+          (uri.startsWith('package:temporal_prop') ||
+              uri.contains('temporal.dart') ||
+              uri.contains('testing.dart') ||
+              uri.contains('verification') ||
+              uri.contains('src/temporal/') ||
+              uri.contains('src/testing/') ||
+              uri.contains('src/verification/'))) {
         errors.add(
-          '$rel: runtime barrel MUST NOT export verification URI $uri',
+          '$rel: core dangular_state_machine barrel MUST NOT import/export $uri',
+        );
+      }
+      if (isTemporal &&
+          (uri == 'package:temporal_prop_core/runtime.dart' ||
+              uri == 'package:temporal_prop_core/temporal_prop_core.dart' ||
+              uri.startsWith('package:temporal_prop/') ||
+              uri == 'package:fp_signal/testing.dart' ||
+              uri.contains('runtime/') ||
+              uri.contains('testing.dart') ||
+              uri.contains('verification') ||
+              uri.contains('src/testing/'))) {
+        errors.add(
+          '$rel: dangular_state_machine temporal contract MUST NOT '
+          'import/export $uri',
+        );
+      }
+      if (isTesting &&
+          (uri.startsWith('package:temporal_prop/') ||
+              uri.contains('verification'))) {
+        errors.add(
+          '$rel: dangular_state_machine testing barrel MUST NOT '
+          'import/export $uri',
+        );
+      }
+    }
+    if (rel == 'packages/dangular_state_machine/lib/temporal.dart') {
+      final contractExport = RegExp(
+        r'''export\s+['"]package:temporal_prop_core/contract\.dart['"]([^;]*);''',
+        multiLine: true,
+      ).firstMatch(text);
+      if (contractExport == null ||
+          !contractExport.group(1)!.contains('show')) {
+        errors.add(
+          '$rel: temporal_prop_core/contract.dart re-export MUST use '
+          'explicit show restrictions',
+        );
+      }
+    }
+  }
+}
+
+void _checkViewModelTemporalBoundaries(Directory root, List<String> errors) {
+  final rootPrefix = '${root.path}/';
+  final vmLib = Directory('${root.path}/packages/dangular_view_model/lib');
+  if (!vmLib.existsSync()) return;
+
+  for (final entity in vmLib.listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final rel = entity.path.substring(rootPrefix.length);
+    final text = entity.readAsStringSync();
+    final isCore =
+        rel == 'packages/dangular_view_model/lib/dangular_view_model.dart' ||
+        rel == 'packages/dangular_view_model/lib/contract.dart' ||
+        (rel.startsWith('packages/dangular_view_model/lib/src/') &&
+            !rel.startsWith('packages/dangular_view_model/lib/src/temporal/') &&
+            !rel.startsWith('packages/dangular_view_model/lib/src/testing/'));
+    final isTemporal =
+        rel == 'packages/dangular_view_model/lib/temporal.dart' ||
+        rel.startsWith('packages/dangular_view_model/lib/src/temporal/');
+    final isTesting =
+        rel == 'packages/dangular_view_model/lib/testing.dart' ||
+        rel.startsWith('packages/dangular_view_model/lib/src/testing/');
+
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.startsWith('package:temporal_prop/') ||
+          uri.startsWith('package:temporal_prop_flutter/')) {
+        errors.add('$rel: dangular_view_model MUST NOT import/export $uri');
+      }
+      if (isCore &&
+          (uri.startsWith('package:temporal_prop_core/') ||
+              uri == 'package:dangular_state_machine/temporal.dart' ||
+              uri == 'package:dangular_state_machine/testing.dart' ||
+              uri == 'package:fp_listenable/temporal.dart' ||
+              uri == 'package:fp_listenable/testing.dart' ||
+              uri.contains('temporal.dart') ||
+              uri.contains('testing.dart') ||
+              uri.contains('src/temporal/') ||
+              uri.contains('src/testing/'))) {
+        errors.add(
+          '$rel: core dangular_view_model barrel MUST NOT import/export $uri',
+        );
+      }
+      if (isTemporal &&
+          (uri == 'package:temporal_prop_core/runtime.dart' ||
+              uri == 'package:temporal_prop_core/temporal_prop_core.dart' ||
+              uri == 'package:dangular_state_machine/testing.dart' ||
+              uri == 'package:fp_listenable/testing.dart' ||
+              uri.contains('testing.dart') ||
+              uri.contains('runtime.dart') ||
+              uri.contains('src/testing/'))) {
+        errors.add(
+          '$rel: dangular_view_model temporal contract MUST NOT '
+          'import/export $uri',
+        );
+      }
+      if (isTesting && uri.startsWith('package:temporal_prop/')) {
+        errors.add(
+          '$rel: dangular_view_model testing barrel MUST NOT import/export $uri',
         );
       }
     }
@@ -301,13 +430,13 @@ void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
       final uri = match.group(1)!;
       if (uri == 'testing.dart' ||
           uri.endsWith('/testing.dart') ||
+          uri == 'temporal.dart' ||
+          uri.endsWith('/temporal.dart') ||
+          uri.contains('src/temporal/') ||
           uri.contains('verification') ||
-          uri == 'package:temporal_prop/temporal_prop.dart' ||
-          uri == 'package:temporal_prop/model_checker.dart' ||
-          uri == 'package:temporal_prop/pbt.dart' ||
-          uri == 'package:temporal_prop/bridge.dart') {
+          uri.startsWith('package:temporal_prop')) {
         errors.add(
-          '$rel: runtime barrel MUST NOT export verification/testing URI $uri',
+          '$rel: runtime barrel MUST NOT export temporal/verification URI $uri',
         );
       }
     }
@@ -318,6 +447,25 @@ void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
         '$rel: runtime barrel MUST NOT export temporal_prop_flutter test '
         'matchers or runners',
       );
+    }
+  }
+
+  final dangularTemporal = File(
+    '${root.path}/packages/dangular/lib/temporal.dart',
+  );
+  if (dangularTemporal.existsSync()) {
+    final text = dangularTemporal.readAsStringSync();
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.contains('runtime.dart') ||
+          uri.contains('testing.dart') ||
+          uri.startsWith('package:temporal_prop/') ||
+          uri.startsWith('package:temporal_prop_flutter/')) {
+        errors.add(
+          'packages/dangular/lib/temporal.dart: contract barrel MUST NOT '
+          'export $uri',
+        );
+      }
     }
   }
 }

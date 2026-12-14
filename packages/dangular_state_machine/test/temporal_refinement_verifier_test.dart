@@ -6,7 +6,15 @@ import 'package:test/test.dart';
 
 enum _Phase { idle, loading, ready, failed }
 
-final class _FetchVm extends CommandStateMachine<_Phase, String> {
+final class _FetchVm extends CommandStateMachine<_Phase, String>
+    implements
+        StateMachineTemporalSpecifiable<
+          _Phase,
+          dynamic,
+          String,
+          dynamic,
+          dynamic
+        > {
   _FetchVm(
     this.fuzz, {
     required this.specFactory,
@@ -24,8 +32,8 @@ final class _FetchVm extends CommandStateMachine<_Phase, String> {
   int loadCount = 0;
 
   @override
-  TemporalSpec<_Phase, dynamic, String, dynamic, dynamic>?
-  buildTemporalSpec() => specFactory();
+  TemporalSpec<_Phase, dynamic, String, dynamic, dynamic>? get temporalSpec =>
+      specFactory();
 }
 
 final class _LoadCmd extends Command<_Phase, String> {
@@ -46,7 +54,7 @@ final class _LoadCmd extends Command<_Phase, String> {
       context.emit(_Phase.ready);
       return;
     }
-    vm.recordTemporalTransition(TemporalTransitionStatus.busy);
+    vm.notifyMachineTransition('busy');
     context.emit(_Phase.loading);
     try {
       await fuzz.schedule<void>(
@@ -61,11 +69,11 @@ final class _LoadCmd extends Command<_Phase, String> {
         return;
       }
       context.emit(_Phase.ready);
-      vm.recordTemporalTransition(TemporalTransitionStatus.idle);
+      vm.notifyMachineTransition('idle');
     } catch (_) {
       if (context.cancelToken.isCancelled) return;
       context.emit(_Phase.failed);
-      vm.recordTemporalTransition(TemporalTransitionStatus.failure);
+      vm.notifyMachineTransition('failure');
     }
   }
 }

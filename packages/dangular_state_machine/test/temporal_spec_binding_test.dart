@@ -1,8 +1,10 @@
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:temporal_prop/temporal_prop.dart';
+import 'package:dangular_state_machine/testing.dart';
 import 'package:test/test.dart';
 
-final class _FieldInitOrderMachine extends CommandStateMachine<int, String> {
+final class _FieldInitOrderMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
   _FieldInitOrderMachine() : super(initialState: 0) {
     on(_SetInt());
     builtBeforeConstructorFinished = buildCount > 0;
@@ -13,9 +15,9 @@ final class _FieldInitOrderMachine extends CommandStateMachine<int, String> {
   late final bool builtBeforeConstructorFinished;
 
   @override
-  TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() {
+  StateMachineTemporalSpec<int, String>? get temporalSpec {
     buildCount++;
-    return TemporalSpec<int, dynamic, String, dynamic, dynamic>.invariant(
+    return StateMachineTemporalSpecs.invariant<int, String>(
       'bounded',
       holds: (s) => !s.hasState || s.state! <= _maxAllowed,
     );
@@ -32,16 +34,17 @@ final class _SetInt extends Command<int, String> {
 }
 
 final class _FullChannelVm extends CommandStateMachine<int, String>
-    with ExternalChannelMixin<int, bool, int, String> {
-  _FullChannelVm({super.temporalMonitorName}) : super(initialState: 0) {
+    with ExternalChannelMixin<int, bool, int, String>
+    implements StateMachineTemporalSpecifiable<int, String, String, int, bool> {
+  _FullChannelVm() : super(initialState: 0) {
     registerCapability<_FullChannelVm>(this);
     on(_VmCmd());
   }
 
   @override
-  TemporalSpec<int, dynamic, String, int, bool>? buildTemporalSpec() =>
-      TemporalSpec<int, dynamic, String, int, bool>.all([
-        TemporalSpec<int, dynamic, String, int, bool>.leadsTo(
+  TemporalSpec<int, String, String, int, bool>? get temporalSpec =>
+      TemporalSpec<int, String, String, int, bool>.all([
+        TemporalSpec<int, String, String, int, bool>.leadsTo(
           'ext-response',
           trigger: (s) => s.externalEvent != null,
           target: (s) => s.externalNotification == true,
@@ -62,95 +65,60 @@ final class _VmCmd extends Command<int, String> {
   void execute(CommandContext<int, String> context) {
     final host = context.capability<_FullChannelVm>()!;
     if (context.event == 'fail') {
-      host.recordTemporalTransition(TemporalTransitionStatus.failure);
+      host.notifyMachineTransition('failure');
       throw StateError('domain-failure');
     }
-    host.recordTemporalTransition(TemporalTransitionStatus.busy);
+    host.notifyMachineTransition('busy');
     context.emit(context.currentState + 1);
-    host.recordTemporalNotification('step:${context.currentState}');
-    host.recordTemporalTransition(TemporalTransitionStatus.idle);
+    host.notifyMachineNotification('step:${context.currentState}');
+    host.notifyMachineTransition('idle');
   }
 }
 
-final class _ConstructorSpecMachine extends CommandStateMachine<int, String> {
-  _ConstructorSpecMachine({super.temporalSpec}) : super(initialState: 0) {
-    on(_SetInt());
-  }
-}
-
-final class _NullSpecMachine extends CommandStateMachine<int, String> {
+final class _NullSpecMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
   _NullSpecMachine() : super(initialState: 0) {
     on(_SetInt());
   }
+
+  @override
+  StateMachineTemporalSpec<int, String>? get temporalSpec => null;
 }
 
 void main() {
-  test(
-    'V-T-SM-TMP-001: lazy attachment defers buildTemporalSpec until init and '
-    'is idempotent',
-    () async {
-      await TemporalTestZone.capture(() async {
-        final machine = _FieldInitOrderMachine();
-        expect(machine.builtBeforeConstructorFinished, isFalse);
-        expect(machine.buildCount, 0);
-        expect(machine.hasOwnTemporalMonitor, isFalse);
-        expect(
-          TemporalRegistry.monitorOf<int, dynamic, String, dynamic, dynamic>(
-            machine,
-          ),
-          isNull,
-        );
-
-        await machine.init();
-        expect(machine.buildCount, 1);
-        expect(machine.hasOwnTemporalMonitor, isTrue);
-
-        // Repeated explicit attachTemporalMonitor() is a no-op.
-        machine.attachTemporalMonitor();
-        expect(machine.buildCount, 1);
-
-        await machine.addCompletable('3');
-        expect(machine.state.value, 3);
-
-        await machine.dispose();
-        expect(machine.hasOwnTemporalMonitor, isFalse);
-        expect(
-          TemporalRegistry.monitorOf<int, dynamic, String, dynamic, dynamic>(
-            machine,
-          ),
-          isNull,
-        );
-      });
-    },
-  );
-
-  test('constructor temporalSpec attaches immediately when enabled and lazily '
-      'when enabled later', () async {
+  test('V-T-SM-TMP-001: attachHost evaluates temporalSpec lazily after '
+      'constructor fields initialize', () async {
     await TemporalTestZone.capture(() async {
-      final immediate = _ConstructorSpecMachine(
-        temporalSpec: () => const TemporalSpec.empty(debugLabel: 'ctor'),
+      final machine = _FieldInitOrderMachine();
+      expect(machine.builtBeforeConstructorFinished, isFalse);
+      expect(machine.buildCount, 0);
+      expect(
+        TemporalRegistry.monitorOf<int, Never, String, Never, Never>(machine),
+        isNull,
       );
-      expect(immediate.hasOwnTemporalMonitor, isTrue);
-      final mon =
-          TemporalRegistry.monitorOf<int, dynamic, String, dynamic, dynamic>(
-            immediate,
-          );
-      expect(mon, isNotNull);
-      expect(mon!.name, 'ctor');
-      await immediate.dispose();
-      expect(immediate.hasOwnTemporalMonitor, isFalse);
-    });
 
-    TemporalRegistry.enabled = false;
-    final deferred = _ConstructorSpecMachine(
-      temporalSpec: () => const TemporalSpec.empty(debugLabel: 'deferred'),
-    );
-    expect(deferred.hasOwnTemporalMonitor, isFalse);
+      final observer =
+          StateMachineTemporalObserver.attachHost<
+            int,
+            Never,
+            String,
+            Never,
+            Never
+          >(machine, registerInRegistry: true);
+      expect(observer, isNotNull);
+      expect(machine.buildCount, 1);
 
-    await TemporalTestZone.capture(() async {
-      await deferred.init();
-      expect(deferred.hasOwnTemporalMonitor, isTrue);
-      await deferred.dispose();
+      await machine.init();
+      await machine.addCompletable('3');
+      expect(machine.state.value, 3);
+
+      await machine.dispose();
+      expect(observer!.isDisposed, isTrue);
+      expect(
+        TemporalRegistry.monitorOf<int, Never, String, Never, Never>(machine),
+        isNull,
+      );
     });
   });
 
@@ -159,16 +127,25 @@ void main() {
     'in order',
     () async {
       final violations = await TemporalTestZone.capture(() async {
-        final vm = _FullChannelVm(temporalMonitorName: 'custom-vm');
-        await vm.init();
+        final vm = _FullChannelVm();
+        final observer =
+            StateMachineTemporalObserver.attachHost<
+              int,
+              String,
+              String,
+              int,
+              bool
+            >(vm, name: 'custom-vm', registerInRegistry: true)!;
         final monitor =
-            TemporalRegistry.monitorOf<int, dynamic, String, int, bool>(vm);
+            TemporalRegistry.monitorOf<int, String, String, int, bool>(vm);
         expect(monitor, isNotNull);
+        expect(monitor, same(observer.monitor));
         expect(monitor!.name, 'custom-vm');
 
+        await vm.init();
         await vm.addCompletable('go');
-        for (final status in TemporalTransitionStatus.values) {
-          vm.recordTemporalTransition(status);
+        for (final status in const ['init', 'busy', 'idle', 'failure']) {
+          vm.notifyMachineTransition(status);
         }
         vm.onExternalEvent(7);
         await vm.addCompletable('fail');
@@ -208,38 +185,62 @@ void main() {
 
         await vm.dispose();
         expect(monitor.trace.last.kind, TemporalStepKind.dispose);
-        expect(vm.hasOwnTemporalMonitor, isFalse);
+        expect(observer.isDisposed, isTrue);
+        expect(
+          TemporalRegistry.monitorOf<int, String, String, int, bool>(vm),
+          isNull,
+        );
       });
       expect(violations, isEmpty);
     },
   );
 
-  test('null-spec and disabled registry allocate zero monitors', () async {
-    await TemporalTestZone.capture(() async {
-      final nullSpec = _NullSpecMachine();
-      await nullSpec.init();
-      expect(nullSpec.hasOwnTemporalMonitor, isFalse);
+  test(
+    'null-spec attachHost and core machine init allocate zero monitors',
+    () async {
+      await TemporalTestZone.capture(() async {
+        final nullSpec = _NullSpecMachine();
+        final nullObserver =
+            StateMachineTemporalObserver.attachHost<
+              int,
+              Never,
+              String,
+              Never,
+              Never
+            >(nullSpec);
+        expect(nullObserver, isNull);
+        await nullSpec.init();
+        expect(
+          TemporalRegistry.monitorOf<
+            dynamic,
+            dynamic,
+            dynamic,
+            dynamic,
+            dynamic
+          >(nullSpec),
+          isNull,
+        );
+        await nullSpec.addCompletable('10');
+        await nullSpec.dispose();
+      });
+
+      final coreOnly = _FieldInitOrderMachine();
+      await coreOnly.init();
+      expect(coreOnly.buildCount, 0);
       expect(
-        TemporalRegistry.monitorOf<dynamic, dynamic, dynamic, dynamic, dynamic>(
-          nullSpec,
-        ),
+        TemporalRegistry.monitorOf<int, Never, String, Never, Never>(coreOnly),
         isNull,
       );
-      await nullSpec.addCompletable('10');
-      await nullSpec.dispose();
-    });
-
-    TemporalRegistry.enabled = false;
-    final disabled = _FieldInitOrderMachine();
-    await disabled.init();
-    expect(disabled.buildCount, 0);
-    expect(disabled.hasOwnTemporalMonitor, isFalse);
-    await disabled.dispose();
-  });
+      await coreOnly.dispose();
+    },
+  );
 
   test('dispose surfaces unresolved liveness obligations', () async {
     final violations = await TemporalTestZone.capture(() async {
       final vm = _FullChannelVm();
+      StateMachineTemporalObserver.attachHost<int, String, String, int, bool>(
+        vm,
+      );
       await vm.init();
       vm.onExternalEvent(-1);
       await vm.dispose();

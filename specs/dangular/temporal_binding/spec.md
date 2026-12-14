@@ -11,20 +11,9 @@ tags: [temporal, binding, verification, monitoring, flutter]
 
 ## Overview
 
-The full-stack Flutter umbrella `dangular` binds `temporal_prop` /
-`temporal_prop_flutter` to `dangular`'s widget scope and router contracts.
-Pure-Dart `dangular_temporal` retired into `dangular_state_machine` ([State Machine Temporal Verification](../../state_machine/temporal/spec.md)),
-and Flutter adapters consolidated into `packages/dangular/`, unifying
-`TemporalViewModelScope` (sharing the monitor of spec-bound
-`TemporalSpecifiable` ViewModels with optional `spec:` or falling back to
-`TemporalViewModelObserver`), `TemporalWidgetScope`, and
-`TemporalRouterVisibilityObserver` strictly inside Dart `assert(...)` blocks.
-Runtime exports live in `lib/dangular.dart`, while verification and test
-helpers (`StateMachineVerifier`, `TemporalTestZone`, matchers) live in
-`lib/testing.dart`.
+The full-stack Flutter umbrella `dangular` separates zero-temporal production runtime APIs (`package:dangular/dangular.dart`) from contract-only `package:dangular/temporal.dart` (`fp_di/temporal.dart`, `fp_listenable/temporal.dart`, `dangular_view_model/temporal.dart`) and test/debug monitoring in `package:dangular/testing.dart` (`TemporalViewModelScope`, `TemporalViewModelObserver`, `TemporalRouterVisibilityObserver`, `StateMachineVerifier`, `TemporalTestZone`).
 
-This design fulfills [the temporal_prop binding requirements](requirements.md)
-and records durable choices in [the decision log](log.md).
+This design fulfills [the temporal_prop binding requirements](requirements.md) and records durable choices in [the decision log](log.md).
 
 ## Context & Boundaries
 
@@ -38,11 +27,11 @@ flowchart LR
     rtr[dangular_router]
   end
   subgraph ext[Sibling temporal_prop Suite]
-    dt[temporal_prop - Pure Dart]
-    dtf[temporal_prop_flutter - Flutter]
+    dt["temporal_prop_core and temporal_prop (Pure Dart)"]
+    dtf["temporal_prop_flutter (Flutter)"]
   end
   subgraph bind[dangular Full-Stack Flutter Umbrella]
-    bdtf[dangular]
+    bdtf["dangular (temporal.dart + testing.dart)"]
   end
   sm --> dt
   bdtf --> sm
@@ -54,47 +43,28 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Fallback ViewModel Observer (`packages/dangular/lib/src/temporal/temporal_view_model_observer.dart`)
+### 1. External ViewModel Observer (`packages/dangular/lib/src/temporal/temporal_view_model_observer.dart`, exported via `testing.dart`)
 
-- `class TemporalViewModelObserver<S, N, E, ExtE, ExtN> implements ViewModelObserver`:
-  - Provides an external `assert`-only `ViewModelObserver` fallback for
-    ViewModels that do not declare a self-owned spec via `TemporalSpecifiable`.
-  - Uses `TemporalTransitionStatusMapper` from `package:dangular_view_model/dangular_view_model.dart`
-    to map `TransitionStatus` 1:1 to `TemporalTransitionStatus`.
-  - Isolates `TemporalViolation` in `onError`, `onTransition`, and `onNotification`
-    so violations never recurse into `monitor.onFailure` and surface cleanly via
-    `TemporalTestZone`, `onViolation`, or `Zone.current.handleUncaughtError`.
+- `class TemporalViewModelObserver<S, N, E, ExtE, ExtN> implements ViewModelObserver, ExternalChannelObserver`:
+  - Provides an external `assert`-only `ViewModelObserver` + `ExternalChannelObserver` attaching a `TemporalSpec` to any `ViewModel` via `temporal_prop_core/runtime.dart`.
+  - Uses `TemporalTransitionStatusMapper` from `package:dangular_view_model/temporal.dart` to map `TransitionStatus` 1:1 to `TemporalTransitionStatus`.
+  - Guards `onCreate` against double creation across `attachTo` and `registerObserver`, forwards `onExternalEvent` and `onExternalNotification`, and isolates `TemporalViolation` in `onError`, `onTransition`, `onNotification`, and external callbacks.
   - Detaches via `TemporalRegistry.detach(sm)` on `onDispose` or `detachFrom`.
 
-### 2. Flutter Umbrella Temporal Adapters (`packages/dangular/lib/src/temporal/`)
+### 2. Flutter Umbrella Temporal Scopes (`packages/dangular/lib/src/temporal/`, exported via `testing.dart`)
 
 - `TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>` (`lib/src/temporal/temporal_view_model_scope.dart`):
   - Owned constructor `TemporalViewModelScope({required VM Function(BuildContext) create, TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec, bool autoInit = true, Object? paramKey, String? monitorName, void Function(TemporalViolation)? onViolation, required Widget child})`:
     - Wraps `ViewModelScope<VM>(create: ..., autoInit: autoInit, ...)`.
-    - Inside `assert(...)`, if `vm` implements `TemporalSpecifiable` with a
-      non-null spec (`attachTemporalMonitor()` sets `hasOwnTemporalMonitor == true`),
-      shares the VM-owned monitor; otherwise requires `spec != null` and attaches
-      `TemporalViewModelObserver` before `init()`.
+    - Inside `assert(...)`, reuses any monitor already registered in `TemporalRegistry.monitorOf(vm)`, or resolves `widget.spec ?? host.temporalSpec` (from `StateMachineTemporalSpecifiable`) before `init()` and attaches `TemporalViewModelObserver` (throwing `StateError` if absent).
     - Wraps `child` in `TemporalWidgetScope<dynamic, dynamic, dynamic, dynamic, dynamic>(host: vm, paramKey: paramKey, builder: (_) => child)`.
   - Non-owning constructor `TemporalViewModelScope.value({required VM viewModel, TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec, Object? paramKey, String? monitorName, void Function(TemporalViolation)? onViolation, required Widget child})`:
     - Wraps `ViewModelScope<VM>.value(viewModel: viewModel, ...)`.
-    - Inside `assert(...)`, attaches the VM's own monitor or fallback observer on
-      mount, wraps `child` in `TemporalWidgetScope`, and on unmount detaches only
-      when `!vm.hasOwnTemporalMonitor` without disposing `viewModel`.
+    - Inside `assert(...)`, reuses a pre-attached monitor or attaches `TemporalViewModelObserver`, wraps `child` in `TemporalWidgetScope`, and on unmount detaches only observers attached by this scope without disposing `viewModel` or pre-existing caller monitors.
 - `TemporalRouterVisibilityObserver` (`lib/src/temporal/temporal_router_visibility_observer.dart`):
-  - Constructor takes `AppRouter router`, `TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic> widgetObserver`,
-    and `bool Function(AppRoute route) matchesRoute` (plus convenience factory
-    `.forPattern(PatternPath<Object?> patternPath, ...)` matching `route.patternPath == patternPath`).
-  - Inside `assert(...)`:
-    - Subscribes to `router.state` and inspects `router.currentState.stack`.
-    - Computes whether a matching route is present and topmost (`stack.isNotEmpty && matchesRoute(stack.last)`).
-    - Emits `widgetObserver.onRouteCovered()` only on transition from top to
-      covered (route present below top); emits `widgetObserver.onRouteRevealed()`
-      only on transition from covered back to top.
-    - `dispose()` detaches the `router.state` listener cleanly (idempotent).
-- Test matchers (`isTemporalViolation`, `containsTemporalViolation`) and
-  verification/testing runners live in `package:dangular/testing.dart`, keeping
-  `package:dangular/dangular.dart` free of test/verification drivers.
+  - Constructor takes `AppRouter router`, `TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic> widgetObserver`, and `bool Function(AppRoute route) matchesRoute` (plus `.forPattern(PatternPath<Object?> patternPath, ...)`).
+  - Subscribes to `router.state` inside `assert(...)`, emitting `onRouteCovered()` / `onRouteRevealed()` only on top <-> covered transitions and detaching cleanly on `dispose()`.
+- Contract-only `package:dangular/temporal.dart` exports `fp_di/temporal.dart`, `fp_listenable/temporal.dart`, and `dangular_view_model/temporal.dart`; production `package:dangular/dangular.dart` exports zero `temporal_prop*` or `testing.dart` symbols.
 
 ## Runtime Behavior
 

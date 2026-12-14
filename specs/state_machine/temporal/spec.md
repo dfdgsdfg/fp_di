@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "State Machine Temporal Verification — Spec"
-description: "Design of first-class temporal_prop integration in dangular_state_machine: spec-bound CommandStateMachine and dangular_view_model CommandViewModel, ExternalChannelMixin auto-recording, verification.dart dual-track ModelChecker and Stateful PBT engine, and Flutter scope unification."
+description: "Design of three-barrel temporal_prop_core integration across dangular_state_machine and dangular_view_model: zero-temporal core barrels, contract-only temporal.dart with Signal/Listenable lifting, isolated testing.dart observers, and verification.dart exploration."
 tags: [state-machine, view-model, temporal, verification, pbt, model-checker]
 ---
 
@@ -11,92 +11,88 @@ tags: [state-machine, view-model, temporal, verification, pbt, model-checker]
 
 ## Overview
 
-First-class `temporal_prop` integration promotes temporal specifications and exploration into `dangular_state_machine` while keeping release AOT builds zero-cost. `CommandStateMachine<S, E>`, `CommandViewModel<S, N, E>`, and `ExternalChannelMixin<EE, EN, S, E>` bind a `TemporalSpec` directly, record all 6+2 channels strictly inside `assert(...)`, and expose a pure-Dart `lib/verification.dart` sub-library for dual-track `ModelChecker` exploration, counterexample replay, refinement conformance, and command-aware Stateful PBT.
+`dangular_state_machine` and `dangular_view_model` follow the workspace's symmetric three-barrel `temporal_prop_core` architecture established by [the DI temporal spec](../../di/temporal/spec.md) and [the signal temporal spec](../../signal/temporal/spec.md):
+
+1. **Core runtime barrels (`dangular_state_machine.dart`, `contract.dart`, `dangular_view_model.dart`, `dangular_view_model/contract.dart`)**: import zero `temporal_prop*` symbols, expose pure-Dart observers (`StateMachineObserver`, `ViewModelObserver`, `ExternalChannelObserver`) and channel taps, and incur zero release-AOT temporal cost.
+2. **Contract-only `temporal.dart` barrels (`package:dangular_state_machine/temporal.dart`, `package:dangular_view_model/temporal.dart`)**: import strictly `package:temporal_prop_core/contract.dart` (via explicit `show`), `package:fp_signal/temporal.dart`, and `package:fp_listenable/temporal.dart` to expose `StateMachineTemporalSpecifiable`, `StateMachineTemporalSpecs`, `ViewModelTemporalSpecifiable`, `ViewModelTemporalSpecs`, and `SignalTemporalSpec` / `StateSelector` lifting helpers.
+3. **Test-only `testing.dart` & verification barrels (`testing.dart`, `verification.dart`)**: isolate `StateMachineTemporalObserver`, `ViewModelTemporalObserver`, `SignalTemporalObserver` / `ListenableTemporalObserver` bridges, `TemporalTestZone`, `DirectFiniteModelConfig`, `TemporalModelBinding`, and Stateful PBT runners cleanly from production code.
 
 This design fulfills [the state machine temporal verification requirements](requirements.md), records durable choices in [the decision log](log.md), and builds on [the state machine core spec](../core/spec.md), [the view model spec](../view_model/spec.md), and [the spec-to-model bridge spec](../../temporal/bridge/spec.md).
 
 ## Context & Boundaries
 
-C4 component view within a **Dart or Flutter application isolate**. Pure-Dart `dangular_state_machine` depends only on `fp_signal` and `temporal_prop`, separating runtime barrels (`dangular_state_machine.dart`, `view_model.dart`) from the verification engine (`verification.dart`).
+C4 component view within a **Dart or Flutter application isolate**. Pure-Dart `dangular_state_machine` separates zero-temporal core barrels from contract-only `temporal.dart` (`temporal_prop_core/contract.dart`), external test observers in `testing.dart` (`temporal_prop_core/runtime.dart`), and verification harnesses in `verification.dart` (`temporal_prop`).
 
 ```mermaid
 flowchart LR
-  fpsig["fp_signal (Pure Dart)"]
-  fptmp["temporal_prop (Pure Dart)"]
+  fpsig["fp_signal (core + temporal.dart + testing.dart)"]
+  fplst["fp_listenable (core + temporal.dart + testing.dart)"]
+  tpcoreContract["temporal_prop_core/contract.dart"]
+  tpcoreRuntime["temporal_prop_core/runtime.dart"]
+  fptmp["temporal_prop (Pure Dart Exploration)"]
   fptmpf["temporal_prop_flutter (Flutter)"]
   subgraph smPkg["dangular_state_machine (Pure Dart)"]
-    smRuntime["Runtime Engine: CommandStateMachine, CommandViewModel, ExternalChannelMixin"]
-    smVerify["lib/verification.dart: StateMachineVerifier, Probes, Track A and B Runners"]
-    smVerify --> smRuntime
+    smCore["Core Runtime: CommandStateMachine, ExternalChannelObserver, Channel Tap"]
+    smTemp["temporal.dart: StateMachineTemporalSpecifiable, StateMachineTemporalSpecs"]
+    smTest["testing.dart: StateMachineTemporalObserver"]
+    smVerify["verification.dart: StateMachineVerifier, DirectFiniteModelConfig, PBT"]
+    smTest --> smCore
+    smTest --> smTemp
+    smVerify --> smCore
+    smVerify --> smTest
   end
-  vmFlutter["dangular_view_model (Flutter)"]
-  rtrFlutter["dangular_router (Flutter)"]
-  bindFlutter["dangular (Flutter Umbrella)"]
-  testHarness["Dart VM Tests and CI Exploration"]
+  vmCore["dangular_view_model (core + temporal.dart + testing.dart)"]
+  bindFlutter["dangular (temporal.dart + testing.dart)"]
 
-  smRuntime --> fpsig
-    smRuntime -->|assert-only oracle| fptmp
+  smTemp --> tpcoreContract
+  smTemp --> fpsig
+  smTest --> tpcoreRuntime
+  smTest --> fpsig
   smVerify --> fptmp
-  vmFlutter --> smRuntime
-  rtrFlutter --> smRuntime
-  bindFlutter --> vmFlutter
-  bindFlutter --> rtrFlutter
+  vmCore --> smPkg
+  vmCore --> fplst
+  bindFlutter --> vmCore
   bindFlutter --> fptmpf
-  testHarness --> smVerify
 ```
 
 ### Dependency Boundary Transition
 
-This spec reflects the implemented architecture:
-- `packages/dangular_state_machine/pubspec.yaml` declares runtime dependencies solely on `fp_signal` and `temporal_prop` (zero Flutter, `fp_di`, or `provider` dependencies).
-- Pure-Dart `dangular_temporal` retired once `CommandStateMachine`, `dangular_view_model`'s `CommandViewModel`, and `ExternalChannelMixin` internalized its observer and external-channel bridges.
-- `dangular` depends on `dangular_state_machine`, `dangular_view_model`, `dangular_router`, `dangular_overlay`, `dangular_fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, and `flutter`.
+This spec enforces the symmetric workspace boundary:
+- Core barrels (`dangular_state_machine.dart`, `dangular_state_machine/contract.dart`, `dangular_view_model.dart`, `dangular_view_model/contract.dart`, `dangular.dart`, `dangular/contract.dart`) **MUST NOT** import or export any `package:temporal_prop*` library, `temporal.dart`, `testing.dart`, or `verification.dart`.
+- Contract barrels (`package:dangular_state_machine/temporal.dart`, `package:dangular_view_model/temporal.dart`, `package:dangular/temporal.dart`) **MUST** import only pure contract types (`temporal_prop_core/contract.dart` with explicit `show` plus sibling `temporal.dart` barrels) and **MUST NOT** import `runtime.dart`, `testing.dart`, or `temporal_prop`.
+- `packages/dangular_state_machine/pubspec.yaml` declares runtime dependencies on `fp_cancel`, `fp_signal`, `temporal_prop_core`, and optional `temporal_prop` (used strictly inside `lib/verification.dart` and `lib/src/verification/`).
 - `agents/scripts/check_boundaries.dart`, [state machine core spec](../core/spec.md), [enterprise stack architecture](../../dangular/architecture/spec.md), and [temporal_prop binding spec](../../dangular/temporal_binding/spec.md) enforce this contract.
 
 ## Constraints & Solution Strategy
 
-1. **Single Concrete Engine Preservation & ISP Facets**:
-   - Follow the workspace naming contract in [the enterprise stack architecture](../../dangular/architecture/spec.md#abstract-type-naming--contract-composition): use `TemporalSpecifiable<S, N, E, ExtE, ExtN>` (`-able` capability facet) and noun value types (`EventProbe`, `TemporalModelBinding`, `StateMachineVerifier`).
-   - Do **NOT** fork `CommandStateMachine` or `CommandViewModel` into separate temporal subclasses and do **NOT** add `<ExtE, ExtN>` type parameters to `CommandStateMachine<S, E>` or `CommandViewModel<S, N, E>`.
-2. **Zero Release-AOT Overhead**:
-   - All `TemporalRegistry` lookups, `buildTemporalSpec()` invocations, `TemporalMonitor` allocations, and channel recordings execute strictly inside Dart `assert(...)` blocks.
-   - Runtime barrels (`dangular_state_machine.dart`, `contract.dart`, `view_model.dart`, `view_model_contract.dart`) **MUST NOT** export `StateMachineVerifier`, `ModelChecker`, or `TemporalGenerator`; verification drivers live exclusively in `lib/verification.dart` so production apps import only lightweight spec declarations and `assert`-stripped recording hooks.
-3. **Safe Lazy Spec Attachment**:
-   - `CommandStateMachine` constructor bodies run before subclass fields initialize, so invoking a virtual `buildTemporalSpec()` from `super(...)` would observe uninitialized `late` or `final` fields.
-   - Therefore, virtual `buildTemporalSpec()` attaches lazily on `init()` (prior to invoking `onInit()`) or on explicit `attachTemporalMonitor()`, recording the initial state snapshot at attachment time.
-   - An optional constructor parameter `TemporalSpec<S, dynamic, E, dynamic, dynamic> Function()? temporalSpec` (for static or closed-over specs that do not touch `this`) **MAY** attach during construction so `onCreate` captures pre-`init()` activity immediately.
-4. **Full 5-Type Reification Without Generic Bloat**:
-   - `CommandStateMachine<S, E>` exposes `TemporalSpec<S, dynamic, E, dynamic, dynamic>? buildTemporalSpec() => null;`.
-   - `CommandViewModel<S, N, E>` (in `dangular_view_model`) covariantly refines the return type to `TemporalSpec<S, N, E, dynamic, dynamic>?`.
-   - Concrete machines that mix in `ExternalChannelMixin<EE, EN, S, E>` covariantly return `TemporalSpec<S, N, E, EE, EN>`.
-   - Attachment invokes `resolvedSpec.createMonitor(...)` on the runtime spec object, preserving concrete `<S, N, E, ExtE, ExtN>` generics inside the stored `TemporalMonitor`, while `ExternalChannelMixin<EE, EN, S, E>` records directly through `TemporalRegistry.record<S, dynamic, E, EE, EN>`.
+1. **Zero-Temporal Core Engines & External Observer Hooks**:
+   - Production `CommandStateMachine<S, E>`, `CommandViewModel<S, N, E>`, and `ExternalChannelMixin<EE, EN, S, E>` declare zero `temporalSpec` parameters, fields, or `temporal_prop*` imports.
+   - Instead, core classes expose pure-Dart `StateMachineObserver`, `ViewModelObserver`, `ExternalChannelObserver`, `machineStatusTag`, and internal `attachMachineChannelTap` hooks used by `testing.dart` and `verification.dart`.
+2. **Release AOT Tree-Shaking & Contract-Only `temporal.dart`**:
+   - Domain classes implement `StateMachineTemporalSpecifiable<S, N, E, ExtE, ExtN>` or `ViewModelTemporalSpecifiable<S, N, E, ExtE, ExtN>` (pure `temporal_prop_core/contract.dart` getter `TemporalSpec<...>? get temporalSpec`), ignored completely by production runtime paths.
+   - Unreferenced `temporalSpec` getters and `StateMachineTemporalSpecs` expressions are eliminated completely by Dart AOT compilation.
+3. **Symmetric Signal & Listenable Spec Lifting**:
+   - `StateMachineTemporalSpecs` (`fromSignal`, `liftSignal`, `fromSignalHost`, `fromSelector`, plus `StateMachineSignalSpecLift`) lifts `fp_signal` 1-channel contracts onto 2-channel SM or 5-channel host contracts.
+   - `ViewModelTemporalSpecs` adds `fromTransitionSignal` alongside `fromSignal` and `fromSelector` for 3-channel `ViewModelTemporalSpec<S, N, E>` contracts.
+4. **Full 5-Type Reification & `TemporalViolation` Isolation in `testing.dart`**:
+   - `StateMachineTemporalObserver.attachHost` / `ViewModelTemporalObserver.attachHost` read `host.temporalSpec` lazily (after construction and `init()` field initialization) and invoke `spec.createMonitor` so full `<S, N, E, ExtE, ExtN>` runtime generics remain intact.
+   - Observers isolate `TemporalViolation` in `_guard` so violations never escape into `CommandStateMachine._notify` or domain `onFailure`/`onError` callbacks, surfacing directly via `TemporalTestZone`, `onTemporalViolation`, or `Zone.current.handleUncaughtError`.
 5. **Dual-Track State-Space Exploration**:
    - Track A (`DirectFiniteModelConfig`) provides zero-model exhaustive BFS/Tarjan-SCC exploration for pure synchronous finite state machines using finite event probes.
    - Track B (`TemporalModelBinding`) provides exhaustive exploration, counterexample replay, and step-by-step refinement conformance for async/IO-backed machines paired with an abstract `TemporalModel<M>`.
 
 ## Building Blocks
 
-### 1. First-Class Spec Contracts & Engine Integration (`packages/dangular_state_machine/lib/` & `packages/dangular_view_model/`)
+### 1. Three-Barrel Contracts, External Observers, and Bridges
 
 | File | Symbol | Responsibility |
 |---|---|---|
-| `packages/dangular_state_machine/lib/contract.dart` | `TemporalSpecifiable<S, N, E, ExtE, ExtN>` | Pure ISP facet exposing `bool get hasOwnTemporalMonitor`, `void attachTemporalMonitor()`, and `TemporalSpec<S, N, E, ExtE, ExtN>? buildTemporalSpec()` |
-| `packages/dangular_state_machine/lib/src/machine/command_state_machine.dart` | `CommandStateMachine<S, E>` | Implements `TemporalSpecifiable<S, dynamic, E, dynamic, dynamic>`; accepts optional constructor `temporalSpec`, `temporalMonitorName`, `onTemporalViolation`; adds `@protected buildTemporalSpec()`, `@protected onTemporalViolation(TemporalViolation, StackTrace)`, `@protected currentTemporalStatus`, `recordTemporalTransition`, `recordTemporalNotification`, `attachTemporalMonitor()`, and `hasOwnTemporalMonitor` |
-| `packages/dangular_view_model/lib/src/view_model/command_view_model.dart` | `CommandViewModel<S, N, E>` | Covariantly refines `buildTemporalSpec()` to `TemporalSpec<S, N, E, dynamic, dynamic>?`; overrides `currentTemporalStatus`; forwards `emitTransition` and `emitNotification` via `recordTemporalTransition` / `recordTemporalNotification` inside `assert(...)`; isolates `TemporalViolation` in `_notifyView` |
-| `packages/dangular_state_machine/lib/src/mixins/external_channel_mixin.dart` | `ExternalChannelMixin<EE, EN, S, E>` | Template Method split: concrete `onExternalEvent(EE event)` guards `_inactive`, records `onExternalEvent` inside `assert(...)`, and delegates to `@protected void handleExternalEvent(EE event)`; `emitExternalNotification(EN notification)` records `onExternalNotification` inside `assert(...)` |
-
-- **Channel Recording Order & Ownership**:
-  - `attachTemporalMonitor()` is idempotent inside `assert(...)`: if no monitor is registered yet and `buildTemporalSpec()` returns non-null, it attaches via `resolvedSpec.createMonitor` with `initialState: state.valueOrNull` and marks `_ownsTemporalMonitor = true`.
-  - `add` / `addCompletable` record `onEvent(scheduled)` on the machine monitor inside `assert(...)` when `scheduled is E`.
-  - `_emit(next)` records `onStateChange(next)` inside `assert(...)`.
-  - `CommandViewModel.emitTransition(status)` calls `recordTemporalTransition` and `emitNotification(n)` calls `recordTemporalNotification` inside `assert(...)` (forwarding both to the active monitor and any registered verification channel tap).
-  - `dispose()` records `onDispose()` inside `assert(...)` and calls `TemporalRegistry.detach(this)` in a `finally` block before clearing internal monitor ownership.
-- **`TemporalViolation` Isolation**:
-  - `_reportError`, `_reportCommandError`, and `_notifyView` inspect `error is TemporalViolation` inside `assert(...)`:
-    - A `TemporalViolation` **MUST NEVER** call `monitor.onFailure(error)` and **MUST NEVER** be swallowed silently.
-    - When an active `TemporalTestZone` captures violations (`throwOnViolation == false`), the zone records the violation cleanly.
-    - Otherwise, it invokes `onTemporalViolation(error, stackTrace)` when overridden or forwards to `Zone.current.handleUncaughtError(error, stackTrace)`.
-  - Non-violation domain errors continue calling `monitor.onFailure(error)` inside `assert(...)`.
+| `packages/dangular_state_machine/lib/src/mixins/contract.dart` | `ExternalChannelObserver` | Pure-Dart zero-temporal observer receiving `onExternalEvent` and `onExternalNotification` |
+| `packages/dangular_state_machine/lib/src/machine/command_state_machine.dart` | `machineStatusTag`, `notifyMachineTransition`, `notifyMachineNotification`, `attachMachineChannelTap` | Pure-Dart channel forwarding to internal taps and `ExternalChannelObserver`s |
+| `packages/dangular_state_machine/lib/temporal.dart` & `lib/src/temporal/state_machine_temporal.dart` | `StateMachineTemporalSpecifiable`, `StateMachineTemporalSpec`, `StateMachineTemporalSpecs`, `StateMachineSignalSpecLift` | Contract-only SM temporal specs (`temporal_prop_core/contract.dart` + `fp_signal/temporal.dart`) |
+| `packages/dangular_state_machine/lib/testing.dart` & `lib/src/testing/state_machine_temporal_observer.dart` | `StateMachineTemporalObserver` (`attach`, `attachHost`, `attachStateSignal`, `attachSelectorSignal`) | External runtime observer wiring all 6+2 channels and `SignalTemporalObserver` bridges with `TemporalViolation` isolation |
+| `packages/dangular_view_model/lib/temporal.dart` & `lib/src/temporal/view_model_temporal.dart` | `TemporalTransitionStatusMapper`, `ViewModelTemporalSpecifiable`, `ViewModelTemporalSpec`, `ViewModelTemporalSpecs` | Contract-only VM temporal specs (`fromSignal`, `fromSelector`, `fromTransitionSignal`) |
+| `packages/dangular_view_model/lib/testing.dart` & `lib/src/testing/view_model_temporal_observer.dart` | `ViewModelTemporalObserver` (`attach`, `attachHost`, `attachStateListenable`, `attachTransitionListenable`, `attachSelectorListenable`) | External VM observer wiring all 6+2 channels and `ListenableTemporalObserver` bridges |
 
 ### 2. Pure-Dart Verification Sub-Library (`lib/verification.dart` & `lib/src/verification/`)
 
@@ -108,7 +104,7 @@ This spec reflects the implemented architecture:
   - `ExternalEventProbe<VM, ExtE>` — `.finite(...)` and `.generated(...)` probes targeting `ExternalEventSink<ExtE>.onExternalEvent`.
 - **Track A — `DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN>` & `DirectMachineSnapshot<S>`**:
   - Accepts `SM Function() create`, `List<EventProbe<SM, E>> probes`, optional `TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec`, optional `List<ExternalEventProbe<SM, ExtE>> externalProbes`, optional `S Function(S)? canonicalizeState`, and `ModelChecker checker`.
-  - Explores reachable concrete states by initializing a fresh isolated machine per candidate path prefix (or resetting via `create()` + `init()`), asserting synchronous command settlement (zero pending `Future` results), executing each enabled finite probe value, capturing `DirectMachineSnapshot<S>` via `sm.currentTemporalStatus` and an internal `attachMachineChannelTap` channel tap (without depending on `ViewModel`), building a `TemporalModel<DirectMachineSnapshot<S>>`, and lifting the resolved spec (`specOverride ?? config.spec ?? vm.buildTemporalSpec()`) via `TemporalSpecBridge.lift`.
+  - Explores reachable concrete states by initializing a fresh isolated machine per candidate path prefix (or resetting via `create()` + `init()`), asserting synchronous command settlement (zero pending `Future` results), executing each enabled finite probe value, capturing `DirectMachineSnapshot<S>` via `parseMachineTransitionStatus(sm.machineStatusTag)` and an internal `attachMachineChannelTap` channel tap (without depending on `ViewModel`), building a `TemporalModel<DirectMachineSnapshot<S>>`, and lifting the resolved spec (`specOverride ?? config.spec ?? host.temporalSpec`) via `TemporalSpecBridge.lift`.
   - Throws `StateError` with actionable diagnostics when no spec is provided, a probed step yields an unsettled `Future`, or non-finite state blowup exceeds `checker.maxStates`.
 - **Track B — `TemporalModelBinding<VM, S, N, E, ExtE, ExtN, M>`**:
   - Pairs `TemporalModel<M> model`, `M Function(VM vm) abstractOf`, `SnapshotProjector<M, S, N, E, ExtE, ExtN> project`, and `Map<String, PbtAction<VM>> actions` (optionally constructed from `EventProbe` / `ExternalEventProbe` + `AsyncFuzzController` completion bindings).
@@ -116,20 +112,21 @@ This spec reflects the implemented architecture:
 - **PBT Configuration — `StateMachinePbtConfig`**:
   - Configures `runs`, `maxSteps`, `seed`, `AsyncInterleavingMode interleaving`, `double asyncErrorProbability`, `bool policyStressBurst` (back-to-back dispatches stressing `restartable` / `droppable` / `sequential` / `debounce*` commands), `bool includeMidFlightDispose`, `bool useBfsPrefixes`, `List<String> requireTriggered`, `bool drainBeforeCheck`, and `bool checkQuiescence`.
 - **Unified Driver — `StateMachineVerifier<VM, S, N, E, ExtE, ExtN, M>` & `VerificationReport<M>`**:
-  - Constructors `.direct`, `.withModel`, and `.pbtOnly` accept an optional `spec:` factory (`TemporalSpec<S, N, E, ExtE, ExtN> Function()?`) overriding `config.spec` and `vm.buildTemporalSpec()` (`verifier.spec ?? config.spec ?? vm.buildTemporalSpec()`).
+  - Constructors `.direct`, `.withModel`, and `.pbtOnly` accept an optional `spec:` factory (`TemporalSpec<S, N, E, ExtE, ExtN> Function()?`) overriding `config.spec` and `StateMachineTemporalSpecifiable.temporalSpec` (`verifier.spec ?? config.spec ?? vm.temporalSpec`).
+  - `StateMachineVerifier` attaches `StateMachineTemporalObserver` externally via `testing.dart` before `vm.init()` during PBT and Track B replay, and disposes it cleanly on VM disposal.
   - `ModelCheckResult<M> checkModel()` — runs Track A or Track B `ModelChecker` with the resolved `TemporalSpec` lifted onto the model.
   - `Future<CounterexampleReplayResult<M>> replayCounterexample(ModelCheckResult<M> result, {int lassoUnrolls = 2})` — replays failing Track B counterexamples against concrete `VM` instances inside `TemporalTestZone`.
   - `Future<RefinementCheckResult<M>> checkRefinement()` — runs `runRefinementCheck` with DDMin shrinking for Track B bindings.
   - `Future<PropertyCheckResult> checkProperties()` — synthesizes `TemporalGenerator<VM>` from probes and `StateMachinePbtConfig`, attaches the resolved `TemporalSpec` oracle before `vm.init()`, and runs `runTemporalGenerator`.
   - `Future<VerificationReport<M>> verifyAll()` — executes the four-stage verification pipeline (`checkModel` -> `replayCounterexample` on failure -> `checkRefinement` -> `checkProperties`) and returns an aggregated report carrying `ModelCheckResult`, optional `CounterexampleReplayResult`, optional `RefinementCheckResult`, `PropertyCheckResult`, `PbtActionStats`, and vacuity summaries.
 
-### 3. Flutter Bridge Unification (`packages/dangular/`)
+### 3. Flutter Bridge Unification (`package:dangular/testing.dart`)
 
 - `TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>` makes `spec` optional (`TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec`).
 - On mount inside `assert(...)`:
-  - If `vm is TemporalSpecifiable` with a non-null `buildTemporalSpec()` (or `hasOwnTemporalMonitor == true`), `TemporalViewModelScope` calls `vm.attachTemporalMonitor()` before `init()` without creating a competing observer.
-  - Otherwise, it requires `spec != null` and attaches an external `TemporalViewModelObserver`.
-- On `.value` unmount, `TemporalViewModelScope.value` detaches the monitor only when `vm.hasOwnTemporalMonitor` is `false`, preserving VM-owned monitors for caller-owned ViewModels.
+  - If `TemporalRegistry.monitorOf(vm) != null`, `TemporalViewModelScope` reuses that pre-attached caller monitor without attaching a duplicate observer.
+  - Otherwise, it resolves `widget.spec` or `(vm as StateMachineTemporalSpecifiable).temporalSpec` (throwing `StateError` if absent) and attaches `TemporalViewModelObserver` before `init()`.
+- On `.value` unmount, `TemporalViewModelScope.value` detaches the monitor only if this scope attached it, preserving any pre-existing caller-attached monitors.
 
 ## Runtime Behavior
 
@@ -169,53 +166,45 @@ sequenceDiagram
   Verifier-->>Test: VerificationReport
 ```
 
-### First-Class Spec Lifecycle and Channel Recording
+### External Observer Attachment & 6+2 Channel Forwarding (`testing.dart`)
 
 ```mermaid
 sequenceDiagram
   participant Caller
-  participant VM as CommandViewModel + ExternalChannelMixin
-  participant Reg as TemporalRegistry
+  participant Obs as "StateMachineTemporalObserver / ViewModelTemporalObserver"
+  participant VM as "CommandViewModel + ExternalChannelMixin"
   participant Mon as TemporalMonitor
 
-  Caller->>VM: construct() [pure, no virtual spec read]
-  Caller->>VM: init()
-  opt assert enabled and spec non-null
-    VM->>VM: buildTemporalSpec()
-    VM->>Reg: attachSpec(resolvedSpec.createMonitor)
-    Reg->>Mon: onCreate(initialState)
-  end
-  Caller->>VM: add(event)
-  VM->>Mon: onEvent(event) [assert]
-  VM->>Mon: onStateChange(next) / onTransitionStatus / onNotification [assert]
+  Caller->>Obs: attachHost(vm) or attach(vm, spec: ...)
+  Obs->>VM: attachMachineChannelTap + registerObserver(obs)
+  Obs->>Mon: onCreate(initialState)
+  Caller->>VM: init() & add(event)
+  VM->>Obs: onEvent / onChange / onTransition / onNotification
+  Obs->>Mon: record 4 channels in order
   Caller->>VM: onExternalEvent(extE)
-  VM->>Mon: onExternalEvent(extE) [assert]
-  VM->>VM: handleExternalEvent(extE)
-  VM->>Mon: onExternalNotification(extN) [assert]
+  VM->>Obs: onExternalEvent(extE) -> handleExternalEvent -> onExternalNotification(extN)
+  Obs->>Mon: forward external channels
   alt TemporalViolation occurs
-    VM-->>Caller: capture in TemporalTestZone or onTemporalViolation / Zone error
+    Obs-->>Caller: capture in TemporalTestZone or onTemporalViolation / Zone error
   else Domain error occurs
-    VM->>Mon: onFailure(error) [assert]
+    VM->>Obs: onError(domainError)
+    Obs->>Mon: onFailure(domainError)
   end
   Caller->>VM: dispose()
-  VM->>Mon: onDispose() and detach [assert]
+  VM->>Obs: onDispose() -> detach tap & monitor
 ```
 
 ## Trade-offs & Risks
 
-### Approach: First-class `temporal_prop` dependency in `dangular_state_machine` with isolated `verification.dart`
+### Approach: Three-Barrel `temporal_prop_core` Isolation vs Core Engine Coupling
 
 **Pros**
-- Eliminates duplicate `dangular_temporal` observer wiring and five-generic external-channel helpers.
-- Makes `TemporalSpec`, `ModelChecker`, `TemporalRefinement`, and Stateful PBT first-class capabilities of every state machine and ViewModel.
-- Keeps production runtime bundles lightweight and zero-cost by isolating `ModelChecker` / `TemporalGenerator` orchestration inside `lib/verification.dart` and gating runtime oracle recording inside `assert(...)`.
+- Aligns `dangular_state_machine` and `dangular_view_model` symmetrically with `fp_di`, `fp_signal`, and `fp_listenable` (`core` + contract-only `temporal.dart` + isolated `testing.dart`).
+- Structurally guarantees release AOT elimination of unreferenced `TemporalSpec` ASTs with zero runtime overhead on production machines.
+- Bridges `SignalTemporalSpec` and `ListenableTemporalObserver` cleanly into SM and VM verification.
 
 **Cons**
-- Adds `temporal_prop` to `dangular_state_machine` runtime dependencies (pure Dart only).
-- Requires updating `ExternalChannelMixin` subclasses to implement `handleExternalEvent` instead of overriding `onExternalEvent` directly.
-
-**Considered alternatives**
-- Keeping `temporal_prop` strictly in optional `dangular_temporal` — rejected: prevents first-class `TemporalSpec` inheritance on `CommandStateMachine`/`CommandViewModel`, requires manual external-channel helpers, and forces every test suite to manually assemble `TemporalSpecBridge`, `TemporalRefinement`, and `TemporalGenerator`.
+- Tests and `TemporalViewModelScope` attach `StateMachineTemporalObserver` / `ViewModelTemporalObserver` explicitly via `testing.dart` or `verification.dart` rather than relying on `CommandStateMachine.init()` self-attachment.
 
 ### Scope Boundary of Track A Direct Finite Lift
 
@@ -233,22 +222,22 @@ See [Workspace Algebraic Architecture](../../algebra/spec.md#5-track-a--track-b-
 
 All criteria bind directly to [requirements.md](requirements.md#verification).
 
-#### <a id="v-t-sm-tmp-001"></a>V-T-SM-TMP-001 — `[test]` Spec-bound lifecycle, lazy attachment, 5-type reification, and 6+2 channel recording
+#### <a id="v-t-sm-tmp-001"></a>V-T-SM-TMP-001 — `[test]` Contract `temporalSpec`, `attachHost`, 5-type reification, and 6+2 channel recording
 
 - **Layer:** unit (Dart VM)
-- **Target:** `TemporalSpecifiable`, `CommandStateMachine`, `CommandViewModel`, `ExternalChannelMixin`
+- **Target:** `StateMachineTemporalSpecifiable`, `StateMachineTemporalObserver`, `CommandStateMachine`, `ExternalChannelMixin`
 - **Files:** `packages/dangular_state_machine/test/temporal_spec_binding_test.dart`
-- **Fakes / Fixtures:** spec-bound `CommandStateMachine`, `CommandViewModel` with `ExternalChannelMixin`, `TemporalTestZone`
-- **Pass:** `buildTemporalSpec()` runs on `init()` / `attachTemporalMonitor()` after subclass fields initialize; all 6+2 channels (including `ExtE` and `ExtN`) record with preserved concrete types; `dispose()` records `onDispose` and detaches; release/null-spec paths allocate zero monitors.
+- **Fakes / Fixtures:** `StateMachineTemporalSpecifiable` `CommandStateMachine`, `ExternalChannelMixin` host, `TemporalTestZone`
+- **Pass:** `attachHost` evaluates `temporalSpec` lazily and preserves full `<S, N, E, ExtE, ExtN>` runtime generics; all 6+2 channels record in order and detach cleanly on `dispose()`.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-tmp-002"></a>V-T-SM-TMP-002 — `[test]` `TemporalViolation` isolation and error routing
 
 - **Layer:** unit (Dart VM)
-- **Target:** `CommandStateMachine` and `CommandViewModel` error boundaries
+- **Target:** `StateMachineTemporalObserver` and `CommandStateMachine` error boundaries
 - **Files:** `packages/dangular_state_machine/test/temporal_violation_isolation_test.dart`
 - **Fakes / Fixtures:** violating `TemporalSpec` machines emitting both domain errors and temporal violations
-- **Pass:** domain errors record via `onFailure`; `TemporalViolation` never recurses into `onFailure` and surfaces cleanly in `TemporalTestZone.capture`, `onTemporalViolation`, or `Zone.current.handleUncaughtError`.
+- **Pass:** domain errors record via `onFailure`; `TemporalViolation` never recurses into `onFailure` or domain `onError` and surfaces cleanly in `TemporalTestZone.capture`, `onTemporalViolation`, or `Zone.current.handleUncaughtError`.
 - **Evidence:** present.
 
 #### <a id="v-t-sm-tmp-003"></a>V-T-SM-TMP-003 — `[test]` Track A direct finite `ModelChecker` exploration
@@ -278,20 +267,29 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** synthesized probes uncover injected concurrency/cancellation violations and shrink traces with DDMin; `requireTriggered` rejects vacuous runs; `PbtActionStats` accurately tracks attempts, guard blocks, and executions; `verifyAll()` populates all report stages.
 - **Evidence:** present.
 
-#### <a id="v-t-sm-tmp-006"></a>V-T-SM-TMP-006 — `[test]` `TemporalViewModelScope` unification with spec-bound `ViewModel`
+#### <a id="v-t-sm-tmp-006"></a>V-T-SM-TMP-006 — `[test]` `TemporalViewModelScope` unification with `StateMachineTemporalSpecifiable` `ViewModel`
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalViewModelScope`, `TemporalViewModelScope.value`
 - **Files:** `packages/dangular/test/temporal_view_model_scope_test.dart`
-- **Fakes / Fixtures:** spec-bound `CommandViewModel`, `TemporalTestZone`, `testWidgets`
-- **Pass:** `TemporalViewModelScope` accepts omitted `spec:` for spec-bound VMs, shares one `TemporalMonitor` across widget render phases and VM channels, and `.value` unmount preserves VM-owned monitors.
+- **Fakes / Fixtures:** `ViewModelTemporalSpecifiable` `CommandViewModel`, `TemporalTestZone`, `testWidgets`
+- **Pass:** `TemporalViewModelScope` accepts omitted `spec:` for `StateMachineTemporalSpecifiable` VMs, shares one `TemporalMonitor` across widget render phases and VM channels, and `.value` unmount preserves pre-attached caller monitors.
 - **Evidence:** present.
 
-#### <a id="v-l-sm-tmp-001"></a>V-L-SM-TMP-001 — `[lint]` Pure-Dart `fp_signal` + `temporal_prop` dependency boundary and barrel isolation
+#### <a id="v-t-sm-tmp-007"></a>V-T-SM-TMP-007 — `[test]` Release AOT tree-shaking and `Signal`/`Listenable` lifting bridges
+
+- **Layer:** unit + AOT (`dart test` + `flutter test`)
+- **Target:** `StateMachineTemporalSpecifiable`, `StateMachineTemporalSpecs`, `ViewModelTemporalSpecs`, `StateMachineTemporalObserver`, `ViewModelTemporalObserver`
+- **Files:** `packages/dangular_state_machine/test/temporal_aot_treeshake_test.dart`, `packages/dangular_state_machine/test/signal_temporal_bridge_test.dart`, `packages/dangular_view_model/test/temporal_observer_test.dart`
+- **Fakes / Fixtures:** release `dart compile exe` probe binary, `SignalTemporalSpec`, `StateSelector`, `TransitionStatus` listenable
+- **Pass:** core SM construction allocates zero `TemporalRegistry` monitors even with `TemporalRegistry.enabled = true`, release AOT strips unreferenced `temporalSpec` AST sentinels, and `fromSignal` / `fromSelector` / `fromTransitionSignal` plus signal/listenable observer helpers record every change.
+- **Evidence:** present.
+
+#### <a id="v-l-sm-tmp-001"></a>V-L-SM-TMP-001 — `[lint]` Three-barrel `temporal_prop_core` dependency boundary and barrel isolation
 
 - **Layer:** static-analysis
-- **Target:** `packages/dangular_state_machine/`
-- **Files:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/pubspec.yaml`
+- **Target:** `packages/dangular_state_machine/`, `packages/dangular_view_model/`
+- **Files:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/pubspec.yaml`, `packages/dangular_view_model/pubspec.yaml`
 - **Fakes / Fixtures:** none
-- **Pass:** `dart run agents/scripts/check_boundaries.dart`, `dart analyze`, and `dart run agents/scripts/test_core.dart` exit 0 with only `fp_signal` and `temporal_prop` in `dangular_state_machine` dependencies and no `verification.dart` exports leaked through runtime barrels.
+- **Pass:** `dart run agents/scripts/check_boundaries.dart`, `dart analyze`, and `dart run agents/scripts/test_core.dart` exit 0 with zero `temporal_prop*` imports in core barrels, `temporal.dart` restricted to `temporal_prop_core/contract.dart` with explicit `show`, and `testing.dart` free of `verification.dart`.
 - **Evidence:** present.

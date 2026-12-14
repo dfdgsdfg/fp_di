@@ -2,31 +2,24 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:fp_signal/fp_signal.dart';
-import 'package:temporal_prop/temporal_prop.dart';
 
 import '../cancel/contract.dart';
 import '../command/contract.dart';
+import '../mixins/contract.dart';
 import '../state/contract.dart';
 import '../state/state_emitter.dart';
 import 'contract.dart';
 
 /// Command-driven [StateMachine] base. Override [onInit] and [onDispose].
-abstract class CommandStateMachine<S, E>
-    implements
-        StateMachine<S, E>,
-        TemporalSpecifiable<S, dynamic, E, dynamic, dynamic> {
-  /// Creates a [CommandStateMachine] with optional state, cancel token,
-  /// emitter, and optional [temporalSpec].
+abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
+  /// Creates a [CommandStateMachine] with optional initial state, cancel token,
+  /// observers, and emitter.
   CommandStateMachine({
     S? initialState,
     CancelToken? parentCancelToken,
     Iterable<StateMachineObserver> observers = const [],
     MutableStateSource<S>? stateEmitter,
     List<StateSelectorOverride<S?, Object?>> selectorOverrides = const [],
-    TemporalSpec<S, dynamic, E, dynamic, dynamic> Function()? temporalSpec,
-    String? temporalMonitorName,
-    void Function(TemporalViolation violation, StackTrace stackTrace)?
-    onTemporalViolation,
   }) : _emitter =
            stateEmitter ??
            StateEmitter<S>(
@@ -50,15 +43,6 @@ abstract class CommandStateMachine<S, E>
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       _notify(() => observer.onCreate(this));
     }
-    assert(() {
-      _constructorTemporalSpec = temporalSpec;
-      _temporalMonitorName = temporalMonitorName;
-      _onTemporalViolationCallback = onTemporalViolation;
-      if (temporalSpec != null) {
-        _attachSpec(temporalSpec());
-      }
-      return true;
-    }());
   }
 
   final MutableStateSource<S> _emitter;
@@ -78,12 +62,6 @@ abstract class CommandStateMachine<S, E>
   final _orderedRunners = <_Runner<S, E>>[];
   final _pending = <_Settlement>{};
   _MachineChannelTap? _channelTap;
-  TemporalSpec<S, dynamic, E, dynamic, dynamic> Function()?
-  _constructorTemporalSpec;
-  String? _temporalMonitorName;
-  void Function(TemporalViolation violation, StackTrace stackTrace)?
-  _onTemporalViolationCallback;
-  bool _ownsTemporalMonitor = false;
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
   bool _initialized = false;
@@ -208,10 +186,6 @@ abstract class CommandStateMachine<S, E>
     _runners.addAll(registered);
     _orderedRunners.addAll(ordered);
     _initialized = true;
-    assert(() {
-      attachTemporalMonitor();
-      return true;
-    }());
     final result = onInit();
     if (result is Future<void>) {
       _initFuture = result;
@@ -219,111 +193,17 @@ abstract class CommandStateMachine<S, E>
     }
   }
 
-  @override
-  bool get hasOwnTemporalMonitor {
-    var owned = false;
-    assert(() {
-      owned = _ownsTemporalMonitor;
-      return true;
-    }());
-    return owned;
+  /// Current transition status tag (`init`, `busy`, `idle`, or `failure`).
+  String get machineStatusTag => 'init';
+
+  /// Forwards a transition [statusTag] to synchronous internal channel taps.
+  void notifyMachineTransition(String statusTag) {
+    _channelTap?.onTransition?.call(statusTag);
   }
 
-  @override
-  TemporalSpec<S, dynamic, E, dynamic, dynamic>? buildTemporalSpec() =>
-      _constructorTemporalSpec?.call();
-
-  @override
-  void attachTemporalMonitor() {
-    assert(() {
-      if (!TemporalRegistry.enabled || _disposing || _disposed) return true;
-      if (TemporalRegistry.monitorOf<
-            dynamic,
-            dynamic,
-            dynamic,
-            dynamic,
-            dynamic
-          >(this) !=
-          null) {
-        return true;
-      }
-      final resolved = buildTemporalSpec();
-      if (resolved == null) return true;
-      _attachSpec(resolved);
-      return true;
-    }());
-  }
-
-  void _attachSpec(TemporalSpec<S, dynamic, E, dynamic, dynamic> resolved) {
-    if (!TemporalRegistry.enabled) return;
-    if (TemporalRegistry.monitorOf<dynamic, dynamic, dynamic, dynamic, dynamic>(
-          this,
-        ) !=
-        null) {
-      return;
-    }
-    late TemporalMonitor<S, dynamic, E, dynamic, dynamic> created;
-    TemporalRegistry.attach<S, dynamic, E, dynamic, dynamic>(
-      this,
-      build: () {
-        created = resolved.createMonitor(
-          name:
-              _temporalMonitorName ??
-              resolved.debugLabel ??
-              runtimeType.toString(),
-        );
-        return created;
-      },
-    );
-    _ownsTemporalMonitor = true;
-    _runTemporal(
-      () => created.onCreate(
-        initialState: _emitter.hasValue ? _emitter.value : null,
-      ),
-    );
-  }
-
-  /// Current temporal transition status reported to monitors and Track A
-  /// exploration snapshots.
-  TemporalTransitionStatus get currentTemporalStatus =>
-      TemporalTransitionStatus.init;
-
-  /// Records a transition [status] on this machine's owned monitor and tap.
-  void recordTemporalTransition(TemporalTransitionStatus status) {
-    _channelTap?.onTransition?.call(status);
-    assert(() {
-      recordOwnedTemporalAction(this, (m) => m.onTransitionStatus(status));
-      return true;
-    }());
-  }
-
-  /// Records a one-shot [notification] on this machine's owned monitor and
-  /// tap.
-  void recordTemporalNotification(Object? notification) {
+  /// Forwards a one-shot [notification] to synchronous internal channel taps.
+  void notifyMachineNotification(Object? notification) {
     _channelTap?.onNotification?.call(notification);
-    assert(() {
-      recordOwnedTemporalAction(this, (m) => m.onNotification(notification));
-      return true;
-    }());
-  }
-
-  /// Hook invoked when an uncaught [TemporalViolation] surfaces outside a
-  /// capturing [TemporalTestZone].
-  void onTemporalViolation(TemporalViolation violation, StackTrace stackTrace) {
-    final callback = _onTemporalViolationCallback;
-    if (callback != null) {
-      callback(violation, stackTrace);
-      return;
-    }
-    Zone.current.handleUncaughtError(violation, stackTrace);
-  }
-
-  void _runTemporal(void Function() action) {
-    try {
-      action();
-    } on TemporalViolation catch (violation, stack) {
-      onTemporalViolation(violation, stack);
-    }
   }
 
   /// Hook invoked once when [init] runs.
@@ -396,22 +276,6 @@ abstract class CommandStateMachine<S, E>
       _groupControllers.clear();
       _disposed = true;
       _disposing = false;
-      assert(() {
-        if (_ownsTemporalMonitor) {
-          try {
-            _runTemporal(
-              () => TemporalRegistry.record<S, dynamic, E, dynamic, dynamic>(
-                this,
-                (m) => m.onDispose(),
-              ),
-            );
-          } finally {
-            TemporalRegistry.detach(this);
-            _ownsTemporalMonitor = false;
-          }
-        }
-        return true;
-      }());
       for (final observer in List<StateMachineObserver>.of(_observers)) {
         _notify(() => observer.onDispose(this));
       }
@@ -496,17 +360,6 @@ abstract class CommandStateMachine<S, E>
         return null;
       }
       invoked = true;
-      assert(() {
-        if (_ownsTemporalMonitor) {
-          _runTemporal(
-            () => TemporalRegistry.record<S, dynamic, E, dynamic, dynamic>(
-              this,
-              (m) => m.onEvent(scheduled),
-            ),
-          );
-        }
-        return true;
-      }());
       for (final observer in List<StateMachineObserver>.of(_observers)) {
         if (scheduled != null) {
           _notify(() => observer.onEvent(this, scheduled as Object));
@@ -585,17 +438,6 @@ abstract class CommandStateMachine<S, E>
     if (_inactive) return;
     final previous = _emitter.valueOrNull;
     _emitter.emit(next);
-    assert(() {
-      if (_ownsTemporalMonitor) {
-        _runTemporal(
-          () => TemporalRegistry.record<S, dynamic, E, dynamic, dynamic>(
-            this,
-            (m) => m.onStateChange(next),
-          ),
-        );
-      }
-      return true;
-    }());
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       _notify(() => observer.onChange(this, previous, next));
     }
@@ -646,19 +488,6 @@ abstract class CommandStateMachine<S, E>
     Object error,
     StackTrace stack,
   ) {
-    var handledViolation = false;
-    var temporalViolation = false;
-    assert(() {
-      if (error is TemporalViolation) {
-        temporalViolation = true;
-        if (_ownsTemporalMonitor) {
-          handledViolation = true;
-          onTemporalViolation(error, stack);
-        }
-      }
-      return true;
-    }());
-    if (handledViolation) return;
     // Error reporting must not interrupt cleanup or settlement.
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       try {
@@ -671,40 +500,14 @@ abstract class CommandStateMachine<S, E>
         /* Isolate observers. */
       }
     }
-    if (!temporalViolation) {
-      try {
-        onError(error, stack);
-      } catch (_) {
-        /* Isolate error callbacks. */
-      }
-      assert(() {
-        if (_ownsTemporalMonitor) {
-          _runTemporal(
-            () => TemporalRegistry.record<S, dynamic, E, dynamic, dynamic>(
-              this,
-              (m) => m.onFailure(error),
-            ),
-          );
-        }
-        return true;
-      }());
+    try {
+      onError(error, stack);
+    } catch (_) {
+      /* Isolate error callbacks. */
     }
   }
 
   void _reportError(Object error, StackTrace stack) {
-    var handledViolation = false;
-    var temporalViolation = false;
-    assert(() {
-      if (error is TemporalViolation) {
-        temporalViolation = true;
-        if (_ownsTemporalMonitor) {
-          handledViolation = true;
-          onTemporalViolation(error, stack);
-        }
-      }
-      return true;
-    }());
-    if (handledViolation) return;
     // Error reporting must not interrupt cleanup or settlement.
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       try {
@@ -713,23 +516,10 @@ abstract class CommandStateMachine<S, E>
         /* Isolate observers. */
       }
     }
-    if (!temporalViolation) {
-      try {
-        onError(error, stack);
-      } catch (_) {
-        /* Isolate error callbacks. */
-      }
-      assert(() {
-        if (_ownsTemporalMonitor) {
-          _runTemporal(
-            () => TemporalRegistry.record<S, dynamic, E, dynamic, dynamic>(
-              this,
-              (m) => m.onFailure(error),
-            ),
-          );
-        }
-        return true;
-      }());
+    try {
+      onError(error, stack);
+    } catch (_) {
+      /* Isolate error callbacks. */
     }
   }
 
@@ -1188,58 +978,32 @@ final class _Emitter<S> implements CommandEmitter<S> {
   );
 }
 
-/// Package-internal hook attaching an external verification [spec] to
-/// [machine] as an owned monitor before `init()`.
-void attachExternalTemporalSpec<S, E>(
-  CommandStateMachine<S, E> machine,
-  TemporalSpec<S, dynamic, E, dynamic, dynamic> spec,
+/// Package-internal helper notifying registered [ExternalChannelObserver]s of
+/// an inbound [event].
+void notifyExternalEvent(
+  CommandStateMachine<dynamic, dynamic> machine,
+  Object event,
 ) {
-  assert(() {
-    if (!TemporalRegistry.enabled || machine._disposing || machine._disposed) {
-      return true;
+  for (final observer in List<StateMachineObserver>.of(machine._observers)) {
+    if (observer is ExternalChannelObserver) {
+      machine._notify(() => observer.onExternalEvent(machine, event));
     }
-    if (machine._ownsTemporalMonitor) {
-      TemporalRegistry.detach(machine);
-      machine._ownsTemporalMonitor = false;
-    }
-    machine._attachSpec(spec);
-    return true;
-  }());
+  }
 }
 
-/// Package-internal hook recording [action] on [machine]'s owned monitor.
-void recordOwnedTemporalAction<S, E>(
-  CommandStateMachine<S, E> machine,
-  void Function(TemporalMonitor<S, dynamic, E, dynamic, dynamic> monitor)
-  action,
+/// Package-internal helper notifying registered [ExternalChannelObserver]s of
+/// an outbound [notification].
+void notifyExternalNotification(
+  CommandStateMachine<dynamic, dynamic> machine,
+  Object notification,
 ) {
-  assert(() {
-    if (!machine._ownsTemporalMonitor) return true;
-    machine._runTemporal(
-      () => TemporalRegistry.record<S, dynamic, E, dynamic, dynamic>(
-        machine,
-        action,
-      ),
-    );
-    return true;
-  }());
-}
-
-/// Package-internal hook recording [action] on any attached monitor.
-void recordAnyTemporalAction<S, E>(
-  CommandStateMachine<S, E> machine,
-  void Function(TemporalMonitor<S, dynamic, E, dynamic, dynamic> monitor)
-  action,
-) {
-  assert(() {
-    machine._runTemporal(
-      () => TemporalRegistry.record<S, dynamic, E, dynamic, dynamic>(
-        machine,
-        action,
-      ),
-    );
-    return true;
-  }());
+  for (final observer in List<StateMachineObserver>.of(machine._observers)) {
+    if (observer is ExternalChannelObserver) {
+      machine._notify(
+        () => observer.onExternalNotification(machine, notification),
+      );
+    }
+  }
 }
 
 /// Package-internal helper reporting whether [machine] has unsettled work.
@@ -1249,41 +1013,40 @@ bool stateMachineHasPendingWork(
     machine._pending.isNotEmpty ||
     machine._runners.values.any((runner) => runner._hasPending);
 
-/// Package-internal helper forwarding a [TemporalViolation] through [machine]'s
-/// violation boundary without invoking domain error callbacks.
-void reportMachineTemporalViolation(
-  CommandStateMachine<dynamic, dynamic> machine,
-  TemporalViolation violation,
-  StackTrace stackTrace,
-) {
-  assert(() {
-    machine.onTemporalViolation(violation, stackTrace);
-    return true;
-  }());
-}
-
 final class _MachineChannelTap {
   const _MachineChannelTap({this.onTransition, this.onNotification});
 
-  final void Function(TemporalTransitionStatus status)? onTransition;
+  final void Function(String statusTag)? onTransition;
   final void Function(Object? notification)? onNotification;
 }
 
 /// Package-internal hook attaching synchronous transition and notification
-/// channel taps to [machine] during Track A exploration.
+/// channel taps to [machine] for external observers and Track A exploration.
 VoidCallback attachMachineChannelTap(
   CommandStateMachine<dynamic, dynamic> machine, {
-  void Function(TemporalTransitionStatus status)? onTransition,
+  void Function(String statusTag)? onTransition,
   void Function(Object? notification)? onNotification,
 }) {
-  final tap = _MachineChannelTap(
-    onTransition: onTransition,
-    onNotification: onNotification,
+  final previous = machine._channelTap;
+  late final _MachineChannelTap tap;
+  tap = _MachineChannelTap(
+    onTransition: onTransition == null && previous?.onTransition == null
+        ? null
+        : (statusTag) {
+            previous?.onTransition?.call(statusTag);
+            onTransition?.call(statusTag);
+          },
+    onNotification: onNotification == null && previous?.onNotification == null
+        ? null
+        : (notification) {
+            previous?.onNotification?.call(notification);
+            onNotification?.call(notification);
+          },
   );
   machine._channelTap = tap;
   return () {
     if (identical(machine._channelTap, tap)) {
-      machine._channelTap = null;
+      machine._channelTap = previous;
     }
   };
 }

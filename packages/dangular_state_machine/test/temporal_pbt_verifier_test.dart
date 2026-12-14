@@ -32,7 +32,15 @@ final class _SearchState {
 }
 
 final class _SearchVm extends CommandStateMachine<_SearchState, String>
-    with ExternalChannelMixin<String, String, _SearchState, String> {
+    with ExternalChannelMixin<String, String, _SearchState, String>
+    implements
+        StateMachineTemporalSpecifiable<
+          _SearchState,
+          dynamic,
+          String,
+          String,
+          String
+        > {
   _SearchVm(this.fuzz, {this.injectRaceBug = false})
     : super(
         initialState: const _SearchState(
@@ -51,7 +59,7 @@ final class _SearchVm extends CommandStateMachine<_SearchState, String>
 
   @override
   TemporalSpec<_SearchState, dynamic, String, String, String>?
-  buildTemporalSpec() => TemporalSpec.all([
+  get temporalSpec => TemporalSpec.all([
     TemporalSpec.invariant(
       'non-negative-active',
       holds: (s) => !s.hasState || s.state!.activeRequests >= 0,
@@ -95,9 +103,9 @@ final class _PureStepCmd extends Command<int, String> {
   void execute(CommandContext<int, String> context) {
     final host = context.capability<_PureCounterVm>()!;
     final next = injectDefect ? context.currentState + 5 : 1;
-    host.recordTemporalTransition(TemporalTransitionStatus.busy);
+    host.notifyMachineTransition('busy');
     context.emit(next);
-    host.recordTemporalTransition(TemporalTransitionStatus.idle);
+    host.notifyMachineTransition('idle');
   }
 }
 
@@ -126,7 +134,7 @@ final class _SearchCmd extends Command<_SearchState, String> {
       context.cancelToken.addListener(release);
     }
     vm.inFlight++;
-    vm.recordTemporalTransition(TemporalTransitionStatus.busy);
+    vm.notifyMachineTransition('busy');
     context.emit(
       _SearchState(
         activeRequests: vm.inFlight,
@@ -149,7 +157,7 @@ final class _SearchCmd extends Command<_SearchState, String> {
           resultCount: context.currentState.resultCount + 1,
         ),
       );
-      vm.recordTemporalTransition(TemporalTransitionStatus.idle);
+      vm.notifyMachineTransition('idle');
     } catch (_) {
       release();
       if (context.cancelToken.isCancelled) return;
@@ -160,7 +168,7 @@ final class _SearchCmd extends Command<_SearchState, String> {
           resultCount: context.currentState.resultCount,
         ),
       );
-      vm.recordTemporalTransition(TemporalTransitionStatus.failure);
+      vm.notifyMachineTransition('failure');
     }
   }
 }

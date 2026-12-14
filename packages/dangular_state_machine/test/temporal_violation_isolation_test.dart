@@ -1,26 +1,22 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:temporal_prop/temporal_prop.dart';
+import 'package:dangular_state_machine/testing.dart';
 import 'package:test/test.dart';
 
 final class _HostVm extends CommandStateMachine<int, String>
-    with ExternalChannelMixin<int, bool, int, String> {
-  _HostVm({
-    required this.specFactory,
-    this.onViolationOverride,
-    super.onTemporalViolation,
-  }) : super(initialState: 0) {
+    with ExternalChannelMixin<int, bool, int, String>
+    implements StateMachineTemporalSpecifiable<int, String, String, int, bool> {
+  _HostVm({required this.specFactory}) : super(initialState: 0) {
     registerCapability<_HostVm>(this);
     on(_Act());
   }
 
-  final TemporalSpec<int, dynamic, String, int, bool> Function() specFactory;
-  final void Function(TemporalViolation v, StackTrace st)? onViolationOverride;
+  final TemporalSpec<int, String, String, int, bool> Function() specFactory;
   final domainErrors = <Object>[];
 
   @override
-  TemporalSpec<int, dynamic, String, int, bool>? buildTemporalSpec() =>
+  TemporalSpec<int, String, String, int, bool>? get temporalSpec =>
       specFactory();
 
   @override
@@ -31,16 +27,6 @@ final class _HostVm extends CommandStateMachine<int, String>
   @override
   void onError(Object error, StackTrace stackTrace) {
     domainErrors.add(error);
-  }
-
-  @override
-  void onTemporalViolation(TemporalViolation violation, StackTrace stackTrace) {
-    final override = onViolationOverride;
-    if (override != null) {
-      override(violation, stackTrace);
-      return;
-    }
-    super.onTemporalViolation(violation, stackTrace);
   }
 }
 
@@ -55,17 +41,17 @@ final class _Act extends Command<int, String> {
       case 'inc':
         context.emit(context.currentState + 1);
       case 'notify':
-        host.recordTemporalNotification('bad');
+        host.notifyMachineNotification('bad');
       case 'busy':
-        host.recordTemporalTransition(TemporalTransitionStatus.failure);
+        host.notifyMachineTransition('failure');
       case 'throw':
         throw StateError('domain-error');
     }
   }
 }
 
-TemporalSpec<int, dynamic, String, int, bool> _strictSpec() =>
-    TemporalSpec<int, dynamic, String, int, bool>.invariant(
+TemporalSpec<int, String, String, int, bool> _strictSpec() =>
+    TemporalSpec<int, String, String, int, bool>.invariant(
       'strict',
       holds: (s) =>
           (!s.hasState || s.state! == 0) &&
@@ -88,6 +74,10 @@ void main() {
       late _HostVm vm;
       final violations = await TemporalTestZone.capture(() async {
         vm = _HostVm(specFactory: _strictSpec);
+        StateMachineTemporalObserver.attachHost<int, String, String, int, bool>(
+          vm,
+          registerInRegistry: true,
+        );
         await vm.init();
         await vm.addCompletable('inc');
         await vm.addCompletable('throw');
@@ -96,7 +86,6 @@ void main() {
 
       expect(violations.length, greaterThanOrEqualTo(2));
       expect(violations.every((v) => v.propertyName == 'strict'), isTrue);
-      // Domain error reached onError once; TemporalViolations never did.
       expect(vm.domainErrors, hasLength(1));
       expect(vm.domainErrors.single, isA<StateError>());
     },
@@ -113,16 +102,21 @@ void main() {
     test('V-T-SM-TMP-002: outside capture routes $trigger violation via '
         'onTemporalViolation without recursing into onFailure', () async {
       final caught = <TemporalViolation>[];
-      final vm = _HostVm(
-        specFactory: _strictSpec,
-        onTemporalViolation: (v, _) => caught.add(v),
-      );
-      final monitor =
-          TemporalRegistry.monitorOf<int, dynamic, String, int, bool>(vm);
-      expect(monitor, isNull);
+      final vm = _HostVm(specFactory: _strictSpec);
+      final observer =
+          StateMachineTemporalObserver.attachHost<
+            int,
+            String,
+            String,
+            int,
+            bool
+          >(
+            vm,
+            registerInRegistry: true,
+            onTemporalViolation: (v, _) => caught.add(v),
+          )!;
+      final liveMonitor = observer.monitor;
       await vm.init();
-      final liveMonitor =
-          TemporalRegistry.monitorOf<int, dynamic, String, int, bool>(vm)!;
       if (trigger == 'ext') {
         vm.onExternalEvent(-1);
       } else {
@@ -147,40 +141,39 @@ void main() {
     });
   }
 
-  test('V-T-SM-TMP-002: overridden onTemporalViolation and uncaught zone error '
-      'surface violations when constructor callback is absent', () async {
-    final overridden = <TemporalViolation>[];
-    final vm1 = _HostVm(
-      specFactory: _strictSpec,
-      onViolationOverride: (v, _) => overridden.add(v),
-    );
-    await vm1.init();
-    await vm1.addCompletable('inc');
-    expect(overridden, hasLength(1));
-    await vm1.dispose();
-
+  test('V-T-SM-TMP-002: uncaught zone error surfaces violations when '
+      'onTemporalViolation callback is absent', () async {
     final uncaught = <Object>[];
     await runZonedGuarded(() async {
-      final vm2 = _HostVm(specFactory: _strictSpec);
-      await vm2.init();
-      await vm2.addCompletable('inc');
-      await vm2.dispose();
+      final vm = _HostVm(specFactory: _strictSpec);
+      StateMachineTemporalObserver.attachHost<int, String, String, int, bool>(
+        vm,
+        registerInRegistry: true,
+      );
+      await vm.init();
+      await vm.addCompletable('inc');
+      await vm.dispose();
     }, (error, _) => uncaught.add(error));
     expect(uncaught, isNotEmpty);
     expect(uncaught.every((e) => e is TemporalViolation), isTrue);
   });
 
-  test('runManaged(throwOnViolation: true) surfaces violations via '
-      'onTemporalViolation', () async {
+  test('runManaged(throwOnViolation: true) surfaces violations via uncaught '
+      'zone error without entering domain onError', () async {
     final surfaced = <Object>[];
     await runZonedGuarded(() async {
+      final vm = _HostVm(specFactory: _strictSpec);
       final outcome = await TemporalTestZone.runManaged(() async {
-        final vm = _HostVm(specFactory: _strictSpec);
+        StateMachineTemporalObserver.attachHost<int, String, String, int, bool>(
+          vm,
+          registerInRegistry: true,
+        );
         await vm.init();
         await vm.addCompletable('inc');
         await vm.dispose();
       }, throwOnViolation: true);
       expect(outcome.session.violations, isNotEmpty);
+      expect(vm.domainErrors, isEmpty);
     }, (error, _) => surfaced.add(error));
     expect(surfaced, isNotEmpty);
     expect(surfaced.every((e) => e is TemporalViolation), isTrue);

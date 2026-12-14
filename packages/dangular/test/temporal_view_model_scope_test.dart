@@ -24,7 +24,8 @@ final class Vm extends CommandViewModel<int, String, String> {
   }
 }
 
-final class SpecBoundVm extends CommandViewModel<int, String, String> {
+final class SpecBoundVm extends CommandViewModel<int, String, String>
+    implements ViewModelTemporalSpecifiable<int, String, String, int, bool> {
   SpecBoundVm({this.specOverride}) : super(initialState: 0) {
     on(Increment());
   }
@@ -35,7 +36,7 @@ final class SpecBoundVm extends CommandViewModel<int, String, String> {
   int disposals = 0;
 
   @override
-  TemporalSpec<int, String, String, int, bool>? buildTemporalSpec() {
+  TemporalSpec<int, String, String, int, bool>? get temporalSpec {
     specBuilds++;
     return specOverride?.call() ??
         const TemporalSpec<int, String, String, int, bool>.empty(
@@ -295,11 +296,21 @@ void main() {
   );
 
   testWidgets(
-    'V-T-SM-TMP-006: .value scope with omitted spec: preserves VM-owned '
+    'V-T-SM-TMP-006: .value scope with omitted spec: preserves caller-attached '
     'monitor on unmount and swap',
     (tester) async {
       final first = SpecBoundVm()..init();
       final second = SpecBoundVm()..init();
+      final firstObs =
+          ViewModelTemporalObserver.attachHost<int, String, String, int, bool>(
+            first,
+            registerInRegistry: true,
+          )!;
+      final secondObs =
+          ViewModelTemporalObserver.attachHost<int, String, String, int, bool>(
+            second,
+            registerInRegistry: true,
+          )!;
       final firstMonitor = monitorOf(first);
 
       await tester.pumpWidget(
@@ -309,16 +320,17 @@ void main() {
         SpecScope.value(viewModel: second, child: const SizedBox()),
       );
       expect(first.disposals, 0);
-      expect(first.hasOwnTemporalMonitor, isTrue);
       expect(monitorOf(first), same(firstMonitor));
 
       await tester.pumpWidget(const SizedBox());
       expect(second.disposals, 0);
-      expect(second.hasOwnTemporalMonitor, isTrue);
+      expect(monitorOf(second), same(secondObs.monitor));
 
       await second.addCompletable('increment');
       expect(monitorOf(second).trace.any((s) => s.state == 1), isTrue);
 
+      firstObs.dispose();
+      secondObs.dispose();
       await first.dispose();
       await second.dispose();
     },

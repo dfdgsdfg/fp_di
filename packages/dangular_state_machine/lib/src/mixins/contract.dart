@@ -1,3 +1,5 @@
+import '../machine/contract.dart';
+
 /// Capability interface exposing mutable shadow state of type [U].
 abstract interface class ShadowStateAccess<U> {
   /// Current shadow state value.
@@ -35,4 +37,20 @@ abstract interface class PeriodicEventControllable {
 
   /// Cancels any active periodic event timer.
   void stopPeriodicEvent();
+}
+
+/// Pure-Dart observer receiving inbound and outbound external channel activity.
+abstract interface class ExternalChannelObserver
+    implements StateMachineObserver {
+  /// Called when [sm] receives an inbound [externalEvent].
+  void onExternalEvent(
+    StateMachine<dynamic, dynamic> sm,
+    Object externalEvent,
+  ) {}
+
+  /// Called after [sm] emits an outbound [externalNotification].
+  void onExternalNotification(
+    StateMachine<dynamic, dynamic> sm,
+    Object externalNotification,
+  ) {}
 }

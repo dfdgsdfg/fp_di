@@ -39,3 +39,5 @@ export 'src/verification/event_probe.dart';
 export 'src/verification/state_machine_pbt_config.dart';
 export 'src/verification/state_machine_verifier.dart';
 export 'src/verification/temporal_model_binding.dart';
+export 'temporal.dart';
+export 'testing.dart';

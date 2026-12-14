@@ -20,7 +20,15 @@ final class _Reset extends _CounterEvent {
   String toString() => 'reset';
 }
 
-final class _FiniteCounterVm extends CommandStateMachine<int, _CounterEvent> {
+final class _FiniteCounterVm extends CommandStateMachine<int, _CounterEvent>
+    implements
+        StateMachineTemporalSpecifiable<
+          int,
+          dynamic,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        > {
   _FiniteCounterVm({required this.specFactory}) : super(initialState: 0) {
     registerCapability<_FiniteCounterVm>(this);
     on(_IncCmd());
@@ -32,7 +40,7 @@ final class _FiniteCounterVm extends CommandStateMachine<int, _CounterEvent> {
 
   @override
   TemporalSpec<int, dynamic, _CounterEvent, dynamic, dynamic>?
-  buildTemporalSpec() => specFactory();
+  get temporalSpec => specFactory();
 }
 
 final class _IncCmd extends Command<int, _CounterEvent> {
@@ -43,9 +51,9 @@ final class _IncCmd extends Command<int, _CounterEvent> {
   void execute(CommandContext<int, _CounterEvent> context) {
     if (context.currentState < 3) {
       final host = context.capability<_FiniteCounterVm>();
-      host?.recordTemporalTransition(TemporalTransitionStatus.busy);
+      host?.notifyMachineTransition('busy');
       context.emit(context.currentState + 1);
-      host?.recordTemporalTransition(TemporalTransitionStatus.idle);
+      host?.notifyMachineTransition('idle');
     }
   }
 }
@@ -58,17 +66,25 @@ final class _ResetCmd extends Command<int, _CounterEvent> {
   void execute(CommandContext<int, _CounterEvent> context) {
     final host = context.capability<_FiniteCounterVm>();
     context.emit(0);
-    host?.recordTemporalNotification('reset');
+    host?.notifyMachineNotification('reset');
   }
 }
 
-final class _AsyncMachine extends CommandStateMachine<int, String> {
+final class _AsyncMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<
+          int,
+          dynamic,
+          String,
+          dynamic,
+          dynamic
+        > {
   _AsyncMachine() : super(initialState: 0) {
     on(_AsyncCmd());
   }
 
   @override
-  TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
+  TemporalSpec<int, dynamic, String, dynamic, dynamic>? get temporalSpec =>
       const TemporalSpec.empty();
 }
 
@@ -83,13 +99,21 @@ final class _AsyncCmd extends Command<int, String> {
   }
 }
 
-final class _TimerMachine extends CommandStateMachine<int, String> {
+final class _TimerMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<
+          int,
+          dynamic,
+          String,
+          dynamic,
+          dynamic
+        > {
   _TimerMachine() : super(initialState: 0) {
     on(_TimerCmd());
   }
 
   @override
-  TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
+  TemporalSpec<int, dynamic, String, dynamic, dynamic>? get temporalSpec =>
       const TemporalSpec.empty();
 }
 
@@ -103,13 +127,21 @@ final class _TimerCmd extends Command<int, String> {
   }
 }
 
-final class _UnboundedMachine extends CommandStateMachine<int, String> {
+final class _UnboundedMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<
+          int,
+          dynamic,
+          String,
+          dynamic,
+          dynamic
+        > {
   _UnboundedMachine() : super(initialState: 0) {
     on(_UnboundedInc());
   }
 
   @override
-  TemporalSpec<int, dynamic, String, dynamic, dynamic>? buildTemporalSpec() =>
+  TemporalSpec<int, dynamic, String, dynamic, dynamic>? get temporalSpec =>
       const TemporalSpec.empty();
 }
 
@@ -322,108 +354,105 @@ void main() {
     },
   );
 
-  test(
-    'external spec: lets pure VMs without buildTemporalSpec pass checkModel, '
-    'verifyAll, and override machine specs',
-    () async {
-      TemporalSpec<int, dynamic, _CounterEvent, dynamic, dynamic> pureSpec() =>
-          TemporalSpec.all([
-            TemporalSpec.invariant(
-              'bounded',
-              holds: (s) => s.hasState && s.state! >= 0 && s.state! <= 3,
-            ),
-            TemporalSpec.leadsTo(
-              'can-reset',
-              trigger: (s) => s.state == 3,
-              target: (s) => s.state == 0,
-              allowDispose: true,
-            ),
-          ]);
+  test('external spec: lets pure VMs without temporalSpec pass checkModel, '
+      'verifyAll, and override machine specs', () async {
+    TemporalSpec<int, dynamic, _CounterEvent, dynamic, dynamic> pureSpec() =>
+        TemporalSpec.all([
+          TemporalSpec.invariant(
+            'bounded',
+            holds: (s) => s.hasState && s.state! >= 0 && s.state! <= 3,
+          ),
+          TemporalSpec.leadsTo(
+            'can-reset',
+            trigger: (s) => s.state == 3,
+            target: (s) => s.state == 0,
+            allowDispose: true,
+          ),
+        ]);
 
-      final configVerifier =
-          StateMachineVerifier.direct<
-            _PureCounterVm,
-            int,
-            dynamic,
-            _CounterEvent,
-            dynamic,
-            dynamic
-          >(
-            config: DirectFiniteModelConfig(
-              create: _PureCounterVm.new,
-              spec: pureSpec,
-              probes: [
-                EventProbe.finite(
-                  name: 'dispatch',
-                  values: const [_Inc(), _Reset()],
-                ),
-              ],
-              fairness: [FairnessConstraint.weakFair('dispatch(reset)')],
-            ),
-            pbtConfig: const StateMachinePbtConfig(
-              runs: 10,
-              maxSteps: 10,
-              seed: 11,
-              checkQuiescence: false,
-            ),
-          );
-      final report = await configVerifier.verifyAll();
-      expect(report.passed, isTrue, reason: report.formatSummary());
+    final configVerifier =
+        StateMachineVerifier.direct<
+          _PureCounterVm,
+          int,
+          dynamic,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        >(
+          config: DirectFiniteModelConfig(
+            create: _PureCounterVm.new,
+            spec: pureSpec,
+            probes: [
+              EventProbe.finite(
+                name: 'dispatch',
+                values: const [_Inc(), _Reset()],
+              ),
+            ],
+            fairness: [FairnessConstraint.weakFair('dispatch(reset)')],
+          ),
+          pbtConfig: const StateMachinePbtConfig(
+            runs: 10,
+            maxSteps: 10,
+            seed: 11,
+            checkQuiescence: false,
+          ),
+        );
+    final report = await configVerifier.verifyAll();
+    expect(report.passed, isTrue, reason: report.formatSummary());
 
-      final failingVerifier =
-          StateMachineVerifier.direct<
-            _PureCounterVm,
-            int,
-            dynamic,
-            _CounterEvent,
-            dynamic,
-            dynamic
-          >(
-            config: DirectFiniteModelConfig(
-              create: _PureCounterVm.new,
-              spec: pureSpec,
-              probes: [
-                EventProbe.finite(
-                  name: 'dispatch',
-                  values: const [_Inc(), _Reset()],
-                ),
-              ],
-            ),
-            spec: () => TemporalSpec.invariant(
-              'strict-cap',
-              holds: (s) => s.hasState && s.state! < 3,
-            ),
-          );
-      final failed = failingVerifier.checkModel();
-      expect(failed.passed, isFalse);
-      expect(failed.violatedProperty, 'strict-cap');
+    final failingVerifier =
+        StateMachineVerifier.direct<
+          _PureCounterVm,
+          int,
+          dynamic,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        >(
+          config: DirectFiniteModelConfig(
+            create: _PureCounterVm.new,
+            spec: pureSpec,
+            probes: [
+              EventProbe.finite(
+                name: 'dispatch',
+                values: const [_Inc(), _Reset()],
+              ),
+            ],
+          ),
+          spec: () => TemporalSpec.invariant(
+            'strict-cap',
+            holds: (s) => s.hasState && s.state! < 3,
+          ),
+        );
+    final failed = failingVerifier.checkModel();
+    expect(failed.passed, isFalse);
+    expect(failed.violatedProperty, 'strict-cap');
 
-      final machineOverridden =
-          StateMachineVerifier.direct<
-            _FiniteCounterVm,
-            int,
-            dynamic,
-            _CounterEvent,
-            dynamic,
-            dynamic
-          >(
-            config: DirectFiniteModelConfig(
-              create: () => _FiniteCounterVm(specFactory: pureSpec),
-              probes: [
-                EventProbe.finite(
-                  name: 'dispatch',
-                  values: const [_Inc(), _Reset()],
-                ),
-              ],
-            ),
-            spec: () => TemporalSpec.invariant(
-              'override-strict-cap',
-              holds: (s) => s.hasState && s.state! < 3,
-            ),
-          );
-      final overriddenResult = machineOverridden.checkModel();
-      expect(overriddenResult.passed, isFalse);
-      expect(overriddenResult.violatedProperty, 'override-strict-cap');
-    },
-  );
+    final machineOverridden =
+        StateMachineVerifier.direct<
+          _FiniteCounterVm,
+          int,
+          dynamic,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        >(
+          config: DirectFiniteModelConfig(
+            create: () => _FiniteCounterVm(specFactory: pureSpec),
+            probes: [
+              EventProbe.finite(
+                name: 'dispatch',
+                values: const [_Inc(), _Reset()],
+              ),
+            ],
+          ),
+          spec: () => TemporalSpec.invariant(
+            'override-strict-cap',
+            holds: (s) => s.hasState && s.state! < 3,
+          ),
+        );
+    final overriddenResult = machineOverridden.checkModel();
+    expect(overriddenResult.passed, isFalse);
+    expect(overriddenResult.violatedProperty, 'override-strict-cap');
+  });
 }

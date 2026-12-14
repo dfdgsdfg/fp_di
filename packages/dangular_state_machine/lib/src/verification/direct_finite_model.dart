@@ -7,6 +7,8 @@ import '../machine/command_state_machine.dart';
 import '../machine/contract.dart';
 import '../mixins/contract.dart';
 import '../mixins/external_channel_mixin.dart';
+import '../temporal/state_machine_temporal.dart';
+import '../testing/state_machine_temporal_observer.dart';
 import 'event_probe.dart';
 
 /// Equality-comparable state snapshot captured during Track A finite lift.
@@ -81,7 +83,7 @@ final class DirectFiniteModelConfig<
   final List<EventProbe<SM, E>> probes;
 
   /// Optional external [TemporalSpec] factory overriding
-  /// `SM.buildTemporalSpec`.
+  /// `StateMachineTemporalSpecifiable.temporalSpec`.
   final TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec;
 
   /// Optional finite external event probes expanded into model actions.
@@ -104,8 +106,8 @@ final class DirectFiniteModelConfig<
 }
 
 /// Runs Track A direct finite state-space discovery and lifts [specOverride],
-/// [config.spec], or the machine's `buildTemporalSpec()` onto the discovered
-/// `TemporalModel`.
+/// [config.spec], or [StateMachineTemporalSpecifiable.temporalSpec] onto the
+/// discovered `TemporalModel`.
 ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
   SM extends CommandStateMachine<S, E>,
   S,
@@ -163,12 +165,14 @@ _exploreAndVerify<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
     _syncInit(sm0);
     checkTimer();
     final spec =
-        specOverride?.call() ?? config.spec?.call() ?? sm0.buildTemporalSpec();
+        specOverride?.call() ??
+        config.spec?.call() ??
+        _extractHostSpec<S, E>(sm0);
     if (spec == null) {
       throw StateError(
         'DirectFiniteModelConfig requires either an explicit spec or '
-        '${sm0.runtimeType}.buildTemporalSpec() to return a non-null '
-        'TemporalSpec.',
+        '${sm0.runtimeType} to implement StateMachineTemporalSpecifiable '
+        'with a non-null temporalSpec.',
       );
     }
     rawSpec = spec;
@@ -497,9 +501,30 @@ DirectMachineSnapshot<S> _snapshotOf<S>(
   return DirectMachineSnapshot<S>(
     state: state,
     hasState: hasState,
-    status: sm.currentTemporalStatus,
+    status: parseMachineTransitionStatus(sm.machineStatusTag),
     disposed: sm.isDisposed,
   );
+}
+
+TemporalSpec<S, dynamic, E, dynamic, dynamic>? _extractHostSpec<S, E>(
+  CommandStateMachine<S, E> machine,
+) {
+  final Object host = machine;
+  if (host
+      is! StateMachineTemporalSpecifiable<
+        dynamic,
+        dynamic,
+        dynamic,
+        dynamic,
+        dynamic
+      >) {
+    return null;
+  }
+  final resolved = host.temporalSpec;
+  if (resolved is TemporalSpec<S, dynamic, E, dynamic, dynamic>) {
+    return resolved;
+  }
+  return null;
 }
 
 String _asyncDiagnostic(String detail) =>

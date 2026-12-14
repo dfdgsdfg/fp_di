@@ -1,4 +1,5 @@
 import 'package:dangular/dangular.dart' as dangular;
+import 'package:dangular/temporal.dart' as dangular_temporal;
 import 'package:dangular/testing.dart' as dangular_testing;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,14 +21,22 @@ final class _IncCmd extends dangular.ViewCommand<int, String, _CounterEvent> {
 }
 
 final class _UmbrellaVm
-    extends dangular.CommandViewModel<int, String, _CounterEvent> {
+    extends dangular.CommandViewModel<int, String, _CounterEvent>
+    implements
+        dangular_temporal.ViewModelTemporalSpecifiable<
+          int,
+          String,
+          _CounterEvent,
+          dynamic,
+          dynamic
+        > {
   _UmbrellaVm() : super(initialState: 0) {
     on(_IncCmd());
   }
 
   @override
-  dangular.TemporalSpec<int, String, _CounterEvent, dynamic, dynamic>?
-  buildTemporalSpec() => dangular.TemporalSpec.invariant(
+  dangular_temporal.TemporalSpec<int, String, _CounterEvent, dynamic, dynamic>
+  get temporalSpec => dangular_temporal.TemporalSpec.invariant(
     'non-negative',
     holds: (s) => !s.hasState || s.state! >= 0,
   );

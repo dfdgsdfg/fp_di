@@ -1,4 +1,5 @@
 import 'package:dangular/dangular.dart';
+import 'package:dangular/testing.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

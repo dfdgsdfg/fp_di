@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:dangular_view_model/dangular_view_model.dart';
-import 'package:temporal_prop/temporal_prop.dart';
+import 'package:dangular_view_model/temporal.dart';
+import 'package:temporal_prop_core/runtime.dart';
 
 /// Assert-only [ViewModelObserver] attaching an external [TemporalSpec] to
-/// a [ViewModel] that does not bind its own spec via [TemporalSpecifiable].
+/// a [ViewModel] across all 6+2 channels.
 class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
-    implements ViewModelObserver {
+    implements ViewModelObserver, ExternalChannelObserver {
   /// Creates a view-model observer backed by the [spec] factory.
   TemporalViewModelObserver({
     required this.spec,
@@ -27,6 +28,8 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
   /// Whether uncaught violations propagate outside [TemporalTestZone].
   final bool surfaceUncaughtViolations;
 
+  final Expando<bool> _created = Expando<bool>('temporal_vm_observer_created');
+
   /// Attaches monitoring and registers this observer on [machine] in debug.
   void attachTo(StateMachine<S, E> machine) {
     assert(() {
@@ -40,6 +43,7 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
   void detachFrom(StateMachine<S, E> machine, {bool recordDispose = false}) {
     assert(() {
       machine.unregisterObserver(this);
+      _created[machine] = null;
       try {
         if (recordDispose) {
           TemporalRegistry.record<S, N, E, ExtE, ExtN>(
@@ -57,6 +61,8 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
   @override
   void onCreate(StateMachine<dynamic, dynamic> sm) {
     assert(() {
+      if (_created[sm] == true) return true;
+      _created[sm] = true;
       if (TemporalRegistry.monitorOf<
             dynamic,
             dynamic,
@@ -80,10 +86,14 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
   void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {
     assert(() {
       if (event is E) {
-        TemporalRegistry.record<S, N, E, ExtE, ExtN>(
-          sm,
-          (m) => m.onEvent(event as E),
-        );
+        try {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            sm,
+            (m) => m.onEvent(event as E),
+          );
+        } on TemporalViolation catch (error, stack) {
+          onError(sm, error, stack);
+        }
       }
       return true;
     }());
@@ -97,10 +107,14 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
   ) {
     assert(() {
       if (next is S) {
-        TemporalRegistry.record<S, N, E, ExtE, ExtN>(
-          sm,
-          (m) => m.onStateChange(next),
-        );
+        try {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            sm,
+            (m) => m.onStateChange(next),
+          );
+        } on TemporalViolation catch (error, stack) {
+          onError(sm, error, stack);
+        }
       }
       return true;
     }());
@@ -145,6 +159,46 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
   }
 
   @override
+  void onExternalEvent(
+    StateMachine<dynamic, dynamic> sm,
+    Object externalEvent,
+  ) {
+    assert(() {
+      if (externalEvent is ExtE) {
+        try {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            sm,
+            (m) => m.onExternalEvent(externalEvent as ExtE),
+          );
+        } on TemporalViolation catch (error, stack) {
+          onError(sm, error, stack);
+        }
+      }
+      return true;
+    }());
+  }
+
+  @override
+  void onExternalNotification(
+    StateMachine<dynamic, dynamic> sm,
+    Object externalNotification,
+  ) {
+    assert(() {
+      if (externalNotification is ExtN) {
+        try {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            sm,
+            (m) => m.onExternalNotification(externalNotification as ExtN),
+          );
+        } on TemporalViolation catch (error, stack) {
+          onError(sm, error, stack);
+        }
+      }
+      return true;
+    }());
+  }
+
+  @override
   void onError(
     StateMachine<dynamic, dynamic> sm,
     Object error,
@@ -160,10 +214,14 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
           Zone.current.handleUncaughtError(error, stackTrace);
         }
       } else {
-        TemporalRegistry.record<S, N, E, ExtE, ExtN>(
-          sm,
-          (m) => m.onFailure(error),
-        );
+        try {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            sm,
+            (m) => m.onFailure(error),
+          );
+        } on TemporalViolation catch (violation, stack) {
+          onError(sm, violation, stack);
+        }
       }
       return true;
     }());
@@ -172,8 +230,16 @@ class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
   @override
   void onDispose(StateMachine<dynamic, dynamic> sm) {
     assert(() {
+      _created[sm] = null;
       try {
-        TemporalRegistry.record<S, N, E, ExtE, ExtN>(sm, (m) => m.onDispose());
+        try {
+          TemporalRegistry.record<S, N, E, ExtE, ExtN>(
+            sm,
+            (m) => m.onDispose(),
+          );
+        } on TemporalViolation catch (error, stack) {
+          onError(sm, error, stack);
+        }
       } finally {
         TemporalRegistry.detach(sm);
       }

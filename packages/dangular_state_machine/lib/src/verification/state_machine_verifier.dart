@@ -5,6 +5,8 @@ import 'package:temporal_prop/temporal_prop.dart';
 
 import '../machine/command_state_machine.dart';
 import '../mixins/contract.dart';
+import '../temporal/state_machine_temporal.dart';
+import '../testing/state_machine_temporal_observer.dart';
 import 'direct_finite_model.dart';
 import 'event_probe.dart';
 import 'state_machine_pbt_config.dart';
@@ -189,23 +191,39 @@ final class StateMachineVerifier<
   /// Optional custom teardown callback replacing `vm.dispose()`.
   final FutureOr<void> Function(VM vm)? dispose;
 
+  final _attachedObservers =
+      Expando<
+        StateMachineTemporalObserver<
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic
+        >
+      >('state_machine_verifier_observer');
+
   TemporalSpec<S, N, E, ExtE, ExtN> Function()? get _effectiveSpec =>
       spec ?? directConfig?.spec;
 
   VM _createAndInit(Random rng, AsyncFuzzController fuzz) {
     final overrideSpec = _effectiveSpec;
-    final VM vm;
-    if (overrideSpec != null) {
-      final prevEnabled = TemporalRegistry.enabled;
-      TemporalRegistry.enabled = false;
-      try {
-        vm = _create(rng, fuzz);
-      } finally {
-        TemporalRegistry.enabled = prevEnabled;
-      }
-      attachExternalTemporalSpec<S, E>(vm, overrideSpec());
-    } else {
-      vm = _create(rng, fuzz);
+    final VM vm = _create(rng, fuzz);
+    final TemporalSpec<S, dynamic, E, dynamic, dynamic>? resolvedSpec =
+        overrideSpec?.call() ?? _extractHostSpec(vm);
+    if (resolvedSpec is TemporalSpec<S, N, E, ExtE, ExtN>) {
+      _attachedObservers[vm] =
+          StateMachineTemporalObserver.attach<S, N, E, ExtE, ExtN>(
+            vm,
+            spec: resolvedSpec,
+            registerInRegistry: true,
+          );
+    } else if (resolvedSpec != null) {
+      _attachedObservers[vm] =
+          StateMachineTemporalObserver.attach<S, dynamic, E, dynamic, dynamic>(
+            vm,
+            spec: resolvedSpec,
+            registerInRegistry: true,
+          );
     }
     if (!vm.isInitialized) {
       final result = vm.init();
@@ -214,8 +232,38 @@ final class StateMachineVerifier<
     return vm;
   }
 
-  FutureOr<void> _disposeVm(VM vm) =>
-      dispose != null ? dispose!(vm) : vm.dispose();
+  TemporalSpec<S, dynamic, E, dynamic, dynamic>? _extractHostSpec(VM vm) {
+    final Object host = vm;
+    if (host
+        is! StateMachineTemporalSpecifiable<
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic
+        >) {
+      return null;
+    }
+    final resolved = host.temporalSpec;
+    if (resolved is TemporalSpec<S, dynamic, E, dynamic, dynamic>) {
+      return resolved;
+    }
+    return null;
+  }
+
+  FutureOr<void> _disposeVm(VM vm) {
+    final result = dispose != null ? dispose!(vm) : vm.dispose();
+    void cleanup() {
+      _attachedObservers[vm]?.dispose();
+      _attachedObservers[vm] = null;
+    }
+
+    if (result is Future<void>) {
+      return result.whenComplete(cleanup);
+    }
+    cleanup();
+    return result;
+  }
 
   TemporalSpec<S, dynamic, E, dynamic, dynamic> _extractSpecForModel() {
     final overrideSpec = _effectiveSpec;
@@ -228,12 +276,12 @@ final class StateMachineVerifier<
     try {
       final initResult = vm.init();
       if (initResult is Future<void>) unawaited(initResult);
-      final machineSpec = vm.buildTemporalSpec();
+      final machineSpec = _extractHostSpec(vm);
       if (machineSpec == null) {
         throw StateError(
           'checkModel() requires either an explicit spec: parameter or '
-          '${vm.runtimeType}.buildTemporalSpec() to return a non-null '
-          'TemporalSpec.',
+          '${vm.runtimeType} to implement StateMachineTemporalSpecifiable '
+          'with a non-null temporalSpec.',
         );
       }
       return machineSpec;

@@ -28,3 +28,9 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Move `TemporalViewModelScope`, `TemporalViewModelObserver`, and `TemporalRouterVisibilityObserver` into `packages/dangular/` (retiring `dangular_temporal_flutter`), keep runtime exports in `lib/dangular.dart`, and expose `dangular_state_machine/verification.dart` plus `temporal_prop_flutter` test helpers/matchers in `lib/testing.dart`.
 - Consequences: Flutter apps get unified single-import access with preserved runtime vs testing barrel separation.
 - Supersedes: `dangular_temporal_flutter` in `Retire dangular_temporal into dangular_state_machine and keep dangular_temporal_flutter as the Flutter scope adapter` (`2026-12-11`).
+
+## [2026-12-14] decision | Isolate all temporal observers and scopes into dangular/testing.dart with contract-only dangular/temporal.dart
+
+- Context: Following the three-barrel `temporal_prop_core` migration in `fp_di`, `fp_signal`, `dangular_state_machine`, and `dangular_view_model`, keeping `TemporalViewModelObserver`, `TemporalViewModelScope`, and `temporal_prop` runtime re-exports inside `package:dangular/dangular.dart` undermined zero-temporal production runtime isolation.
+- Decision: Keep `package:dangular/dangular.dart` free of all `temporal_prop*` and observer/scope exports, add contract-only `package:dangular/temporal.dart`, export `TemporalViewModelScope`, `TemporalViewModelObserver`, and `TemporalRouterVisibilityObserver` from `package:dangular/testing.dart`, and resolve `StateMachineTemporalSpecifiable.temporalSpec` plus pre-attached `TemporalRegistry` monitors inside `TemporalViewModelScope`.
+- Consequences: Production `dangular` apps carry zero temporal dependencies in `dangular.dart`, contracts compose uniformly across `fp_di`, `fp_listenable`, and `dangular_view_model` via `dangular/temporal.dart`, and debug/test apps retain full unified widget, router, and VM instrumentation in `dangular/testing.dart`.

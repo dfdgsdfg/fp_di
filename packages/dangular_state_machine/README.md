@@ -3,8 +3,8 @@
 Pure-Dart OOP contract-first state machine engine backed by `fp_signal`, with
 `StateEmitter` / `SeededStateEmitter` replay streams, `StateSelector` caching,
 `on(command)` registration, concurrency policies, cooperative cancellation,
-scheduling, capability mixins, and first-class `temporal_prop` spec binding
-(`TemporalSpecifiable`, `verification.dart`).
+scheduling, capability mixins, and three-barrel `temporal_prop_core` spec
+integration (`temporal.dart`, `testing.dart`, `verification.dart`).
 
 See [specs/state_machine/core/spec.md](../../specs/state_machine/core/spec.md)
 and [specs/state_machine/temporal/spec.md](../../specs/state_machine/temporal/spec.md)

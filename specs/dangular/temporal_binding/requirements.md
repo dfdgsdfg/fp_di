@@ -38,19 +38,10 @@ semantics and core suite isolation.
   `dangular_overlay`, `dangular_fp_di`, `fp_path`, `fp_signal`, `fp_listenable`,
   `fp_di`, `fp_di_flutter`, `temporal_prop`, `temporal_prop_flutter`, and
   `flutter`):
-  - `TemporalViewModelObserver<S, N, E, ExtE, ExtN>` fallback observer for
-    ViewModels without a self-owned `TemporalSpec`, preserving `assert`-only
-    `TransitionStatus` mapping and `TemporalViolation` isolation.
-  - `TemporalViewModelScope` combining `ViewModelScope` (owned and `.value`),
-    auto-attachment for spec-bound `TemporalSpecifiable` ViewModels (or
-    fallback `TemporalViewModelObserver` when `spec:` is passed), and
-    `TemporalWidgetScope` inside `assert(...)` blocks (pass-through zero-cost
-    in release builds).
-  - `TemporalRouterVisibilityObserver` bridging `dangular_router.AppRouter`
-    stack transitions into `TemporalWidgetObserver.onRouteCovered()` and
-    `onRouteRevealed()` inside `assert(...)`.
-  - Separation between runtime `package:dangular/dangular.dart` and
-    testing/verification `package:dangular/testing.dart`.
+  - `TemporalViewModelObserver<S, N, E, ExtE, ExtN>` in `package:dangular/testing.dart`: attaches an external `TemporalSpec` to any `ViewModel` (`FakeViewModel` or `CommandViewModel`), mapping `TransitionStatus`, forwarding `ExternalChannelObserver` callbacks, and isolating `TemporalViolation`.
+  - `TemporalViewModelScope` in `package:dangular/testing.dart`: combines `ViewModelScope` (owned and `.value`), optional `spec:` fallback resolving `StateMachineTemporalSpecifiable.temporalSpec` (or reusing a pre-attached `TemporalRegistry` monitor), and `TemporalWidgetScope` inside `assert(...)`.
+  - `TemporalRouterVisibilityObserver` in `package:dangular/testing.dart`: bridges `dangular_router.AppRouter` stack transitions into `TemporalWidgetObserver.onRouteCovered()` and `onRouteRevealed()` inside `assert(...)`.
+  - Separation between zero-temporal production `package:dangular/dangular.dart`, contract-only `package:dangular/temporal.dart`, and test/verification `package:dangular/testing.dart`.
 
 ## Out of Scope
 

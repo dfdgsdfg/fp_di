@@ -24,6 +24,7 @@ dependencies:
   fp_path: ^0.1.0
   fp_signal: ^0.3.0
   temporal_prop: ^0.1.0
+  temporal_prop_core: ^0.1.0
   temporal_prop_flutter: ^0.1.0
 
 dev_dependencies:
