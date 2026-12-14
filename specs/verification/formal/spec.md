@@ -449,7 +449,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 - **Layer:** Runner unit + Lean 4 kernel check
 - **Target:** `verification/lean_evidence.dart`, `verification/check_lean.dart`, `verification/lean/Verification/Audit.lean`
 - **Files:** `verification/test/lean_evidence_test.dart`, `verification/lean/`
-- **Fixtures:** Synthetic `#print axioms` logs (`sorryAx`, `Lean.ofReduceBool`, missing theorems, report fixtures) plus live `verification/lean/` pilot modules (`PastEvaluator`, `Lattice`, `Coordination`, `CommandPlan`)
+- **Fixtures:** Synthetic `#print axioms` logs (`sorryAx`, `Lean.ofReduceBool`, missing theorems, wrapped multi-line axioms, report fixtures) plus live `verification/lean/` modules (`PastEvaluator`, `Lattice`, `Coordination`, `CommandPlan`, `GlitchFreedom`, `ShapeSoundness`)
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test/lean_evidence_test.dart` and `dart run verification/check_lean.dart` exit 0 with pinned `4.36.0`, zero `sorryAx`, and only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`).
 - **Evidence:** present
 

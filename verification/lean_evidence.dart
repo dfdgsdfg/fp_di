@@ -36,10 +36,12 @@ final class LeanAuditClassification {
 }
 
 final RegExp _dependsOnAxioms = RegExp(
-  r"^'([^']+)' depends on axioms: \[([^\]]*)\]\s*$",
+  r"^'([^']+)' depends on axioms: \[([^\]]*)\][ \t]*$",
+  multiLine: true,
 );
 final RegExp _noAxioms = RegExp(
-  r"^'([^']+)' does not depend on any axioms\s*$",
+  r"^'([^']+)' does not depend on any axioms[ \t]*$",
+  multiLine: true,
 );
 
 /// Extracts theorem names from `#print axioms <TheoremName>` directives.
@@ -58,24 +60,17 @@ List<String> extractExpectedTheorems(String auditSource) {
 /// Parses Lean `#print axioms` output lines into `theorem -> axioms` lists.
 Map<String, List<String>> parseAxiomAudit(String output) {
   final parsed = <String, List<String>>{};
-  for (final rawLine in output.split('\n')) {
-    final line = rawLine.trim();
-    if (line.isEmpty) continue;
-    final noAx = _noAxioms.firstMatch(line);
-    if (noAx != null) {
-      parsed[noAx.group(1)!] = const <String>[];
-      continue;
-    }
-    final dep = _dependsOnAxioms.firstMatch(line);
-    if (dep != null) {
-      final rawAxioms = dep.group(2)!;
-      final axioms = rawAxioms
-          .split(',')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList(growable: false);
-      parsed[dep.group(1)!] = axioms;
-    }
+  for (final noAx in _noAxioms.allMatches(output)) {
+    parsed[noAx.group(1)!] = const <String>[];
+  }
+  for (final dep in _dependsOnAxioms.allMatches(output)) {
+    final rawAxioms = dep.group(2)!;
+    final axioms = rawAxioms
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    parsed[dep.group(1)!] = axioms;
   }
   return parsed;
 }

@@ -33,6 +33,22 @@ import Verification
         ],
       });
     });
+
+    test('parses multi-line wrapped axiom lists', () {
+      const log = '''
+'Verification.StateMachine.Scheduler.waitFor_acyclic' depends on axioms: [propext]
+'Verification.StateMachine.Scheduler.progress_exists_unblocked' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+''';
+      expect(parseAxiomAudit(log), {
+        'Verification.StateMachine.Scheduler.waitFor_acyclic': const <String>[
+          'propext',
+        ],
+        'Verification.StateMachine.Scheduler.progress_exists_unblocked':
+            const <String>['propext', 'Classical.choice', 'Quot.sound'],
+      });
+    });
   });
 
   group('classifyLeanAudit', () {

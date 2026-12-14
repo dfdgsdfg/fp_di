@@ -47,3 +47,48 @@ import Verification
 #print axioms Verification.StateMachine.PlanDenot.recover_catches_failed
 #print axioms Verification.StateMachine.PlanDenot.ensure_runs_cleanup_unconditionally
 #print axioms Verification.StateMachine.PlanDenot.ensure_preserves_body_cancel_and_fail
+
+-- Tier 2: State Machine Scheduler (DAG Deadlock-Freedom & LaneMutex)
+#print axioms Verification.StateMachine.Scheduler.path_rank_lt
+#print axioms Verification.StateMachine.Scheduler.topoOrder_implies_acyclic
+#print axioms Verification.StateMachine.Scheduler.lexLt_trans
+#print axioms Verification.StateMachine.Scheduler.lexLt_irrefl
+#print axioms Verification.StateMachine.Scheduler.waitFor_decreases_measure
+#print axioms Verification.StateMachine.Scheduler.waitPath_decreases_measure
+#print axioms Verification.StateMachine.Scheduler.waitFor_acyclic
+#print axioms Verification.StateMachine.Scheduler.progress_exists_unblocked
+#print axioms Verification.StateMachine.Scheduler.step_preserves_lane_mutex
+#print axioms Verification.StateMachine.Scheduler.admission_snapshot_bounded_wait
+#print axioms Verification.StateMachine.Scheduler.negative_lock_held_barrier_deadlocks
+
+-- Tier 2: State Machine CommandPlan Small-Step Operational Semantics
+#print axioms Verification.StateMachine.SmallStep.ext_cancel_monotonic
+#print axioms Verification.StateMachine.SmallStep.step_preserves_violation
+#print axioms Verification.StateMachine.SmallStep.steps_preserve_violation
+#print axioms Verification.StateMachine.SmallStep.temporal_violation_never_absorbed
+#print axioms Verification.StateMachine.SmallStep.recover_never_catches_cancel
+#print axioms Verification.StateMachine.SmallStep.seq_tail_pruned_on_non_completed
+#print axioms Verification.StateMachine.SmallStep.ensure_cleanup_uninterruptible
+#print axioms Verification.StateMachine.SmallStep.nested_ensure_lifo_order
+
+-- Tier 3: Signal Arbitrary-DAG Static-Rank Glitch-Freedom & Quotient
+#print axioms Verification.Signal.denoteFuel_stable
+#print axioms Verification.Signal.denote_source
+#print axioms Verification.Signal.denote_map
+#print axioms Verification.Signal.denote_combine
+#print axioms Verification.Signal.denote_ifNode
+#print axioms Verification.Signal.flush_rank_exactness
+#print axioms Verification.Signal.at_most_one_eval_per_wave
+#print axioms Verification.Signal.selective_inactive_branch_irrelevant
+#print axioms Verification.Signal.equality_quotient_sound
+
+-- Tier 3: DI Arbitrary-Depth Selective Shape Soundness & Module.requiring Least Fixpoint
+#print axioms Verification.Di.shape_disjoint
+#print axioms Verification.Di.under_soundness
+#print axioms Verification.Di.over_soundness
+#print axioms Verification.Di.branch_tighter_than_select
+#print axioms Verification.Di.zip_shape_assoc
+#print axioms Verification.Di.removed_least_fixpoint
+#print axioms Verification.Di.withoutRequiring_no_absent_keys
+#print axioms Verification.Di.withoutRequiring_requires_subset
+#print axioms Verification.Di.removed_monotone
