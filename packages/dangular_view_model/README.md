@@ -15,3 +15,4 @@ for contracts and architecture.
 |---|---|---|
 | `example/main.dart` | `ViewModelScope`, `selectListenable`, `ViewModelNotificationListener` | `flutter test packages/dangular_view_model/test/example_test.dart` |
 | `example/search_transform.dart` | `ViewEventTransformBuilder.debounceDistinct` with `CommandViewModel` | `flutter test packages/dangular_view_model/test/example_test.dart` |
+| `example/media_coordination.dart` | `ExecutionLane`, `CancelGroup` barriers, `restartable`/`droppable`, `parentCancelToken` | `flutter test packages/dangular_view_model/test/example_test.dart` |

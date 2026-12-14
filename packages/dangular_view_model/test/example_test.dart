@@ -1,9 +1,11 @@
 // Widget tests executing every example under `packages/dangular_view_model/example/`
 // to guarantee the documented Flutter ViewModel flows work end-to-end.
+import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../example/main.dart' as counter_example;
+import '../example/media_coordination.dart' as media_example;
 import '../example/search_transform.dart' as search_example;
 
 void main() {
@@ -74,6 +76,86 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await vm.dispose();
+    },
+  );
+
+  testWidgets(
+    'media_coordination.dart enforces lanes, policies, cancel groups, and '
+    'parent cancellation',
+    (WidgetTester tester) async {
+      final sessionSource = CancelSource();
+      final vm = media_example.MediaPlayerViewModel(
+        stepDuration: const Duration(milliseconds: 40),
+        parentCancelToken: sessionSource.token,
+      );
+      await vm.init();
+      await tester.pumpWidget(
+        media_example.MediaCoordinationApp(viewModel: vm),
+      );
+
+      expect(find.text('Bootstrapped: false'), findsOneWidget);
+      expect(find.text('Track: None'), findsOneWidget);
+
+      // 1. Tap Bootstrap, queued Load Track A (afterLanes), and Seek 120s
+      //    (dropped while bootstrapLane is active).
+      await tester.tap(find.text('Bootstrap'));
+      await tester.tap(find.text('Load Track A'));
+      await tester.tap(find.text('Seek 120s'));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.text('Status: busy'), findsOneWidget);
+      expect(find.text('Bootstrapped: false'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 25));
+      expect(find.text('Bootstrapped: true'), findsOneWidget);
+      expect(find.text('Track: None'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 45));
+      expect(find.text('Track: Track A'), findsOneWidget);
+      expect(find.text('Position: 0s'), findsOneWidget);
+      expect(find.text('Status: idle'), findsOneWidget);
+
+      // 2. Overlapping restartable seeks supersede 120s with 240s.
+      await tester.tap(find.text('Seek 120s'));
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(find.text('Seek 240s'));
+      await tester.pump(const Duration(milliseconds: 25));
+      expect(find.text('Position: 0s'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.text('Position: 240s'), findsOneWidget);
+
+      // 3. Droppable Download Offline drops duplicate tap while active.
+      await tester.tap(find.text('Download Offline'));
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.tap(find.text('Download Offline'));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.text('Downloads: 1'), findsOneWidget);
+
+      // 4. Reboot cancels active Load Track B, runs after() cleanup, drops
+      //    mid-reboot seek, and emits RebootCompletedNotice.
+      await tester.tap(find.text('Load Track B'));
+      await tester.pump(const Duration(milliseconds: 15));
+      await tester.tap(find.text('Reboot'));
+      await tester.pump();
+      await tester.tap(find.text('Seek 120s'));
+      await tester.pump(const Duration(milliseconds: 45));
+
+      expect(vm.cleanedCancelledLoads, 1);
+      expect(find.text('Track: None'), findsOneWidget);
+      expect(find.text('Position: 0s'), findsOneWidget);
+      expect(find.text('Reboots: 1'), findsOneWidget);
+      expect(find.text('Notice: Reboot #1 ready'), findsOneWidget);
+
+      // 5. External parentCancelToken aborts active work cooperatively.
+      await tester.tap(find.text('Load Track A'));
+      await tester.pump(const Duration(milliseconds: 10));
+      sessionSource.cancel(const ExternalCancelReason('session-closed'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Track: None'), findsOneWidget);
+      expect(vm.cancelToken.isCancelled, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await vm.dispose();
+      sessionSource.dispose();
     },
   );
 }

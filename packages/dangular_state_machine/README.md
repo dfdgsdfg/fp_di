@@ -15,4 +15,6 @@ for contracts and architecture.
 | Example | Command | Focus |
 |---|---|---|
 | `example/state_machine_basic.dart` | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_basic.dart` | `CommandStateMachine`, `on(command)`, `EventPolicy.restartable`, `StateSelector` |
+| `example/state_machine_lanes_and_coordination.dart` | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart` | `ExecutionLane`, `CancelGroup`, coordination barriers, `EventPolicy.droppable`, `CommandObserver` |
+| `example/state_machine_cancellation_and_algebra.dart` | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_cancellation_and_algebra.dart` | `CommandAlgebra` (`focusState`, `contramapEvent`, `withTimeout`), `SignalCancelBridge`, `parentCancelToken`, `PeriodicEventMixin`, `ShadowStateMixin` |
 | `example/state_machine_temporal_verification.dart` | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_temporal_verification.dart` | Pure `CommandStateMachine`, external `TemporalSpec`, `StateMachineVerifier` |
