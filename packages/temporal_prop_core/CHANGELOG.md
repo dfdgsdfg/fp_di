@@ -1,3 +1,9 @@
+## 0.1.2
+
+- Added `TemporalZoneSession.unregisterMonitor` and lightweight archived coverage summaries so disposed `TemporalMonitor` instances (along with hosts, state payloads, trace snapshots, and closures) are released immediately while preserving `aggregateCoverage()`, `coverageByMonitor()`, and equal-name vacuity tracking.
+- Cleared `TemporalZoneSession._owningZone` in `disposeAllMonitors()`, guarded `TemporalZoneSession.registerMonitor` against late registration after `disposeAllMonitors()`, and prevented `TemporalMonitor` from scheduling new `within: Duration` liveness timers after `disposeMonitor()`.
+- Annotated hot fast paths (`TraceRingBuffer.add`, `_recordStep`, `PastEvaluator` leaf evaluators, `PastStateKey` bit operations) with `@pragma('vm:prefer-inline')` and split cold violation/timer/archive paths with `@pragma('vm:never-inline')` to reduce per-step overhead.
+
 ## 0.1.1
 
 - Added `bool hasInitialState = false` across `TemporalSink.onCreate`, `TemporalMonitor.onCreate`, `TemporalRegistry.attachSpec`, and `TemporalHostMixin.initTemporalMonitor` to record explicit initial `null` states for nullable state types, guarding non-nullable `S` with `ArgumentError`.

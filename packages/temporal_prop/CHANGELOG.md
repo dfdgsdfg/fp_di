@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Updated `temporal_prop_core` dependency constraint to `^0.1.2` (picking up post-disposal `TemporalZoneSession` / `TemporalMonitor` retention and late-attach fixes).
+- Expanded bundled `temporal-prop-hunt` Agent Skill with 7 canonical `notGced` memory leak hunting probe patterns and 3 Dart VM GC testing pitfalls (`_SuspendState` async frame pinning, VM Service `ObjectIdRing` retention, and concurrent `dart test` web server shutdown).
+- Added end-to-end `temporal_prop_core` `DisposalLeakTracker` and `memoryRetentionPropertyTest` regression coverage (`test/temporal_prop_core_leak_hunt_test.dart`).
+- Added `@pragma('vm:prefer-inline')` / `@pragma('vm:never-inline')` hot/cold splits and zero-allocation synchronous fast paths in `ModelChecker._explore` and `executeRecordedPbtStep`.
+
 ## 0.1.2
 
 - Extracted zero-dependency `temporal_prop_core` (`^0.1.0`) for pure contracts (`contract.dart`) and `assert`-guarded monitoring (`temporal_prop` re-exports `contract.dart`, `formula.dart`, `trace.dart`, `runtime.dart` with full backward compatibility).
