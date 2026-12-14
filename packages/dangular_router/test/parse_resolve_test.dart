@@ -51,6 +51,11 @@ void main() {
       ],
     ),
     RouteDefinition<()>(
+      pattern: PatternPath.root / 'single',
+      name: 'single',
+      builder: (path) => [TestRoute('single', path: path)],
+    ),
+    RouteDefinition<()>(
       pattern: PatternPath.root / 'empty',
       name: 'empty',
       builder: (_) => [],
@@ -237,6 +242,45 @@ void main() {
         ),
       );
       expect(router.currentState.currentRoute.key, 'stub');
+    },
+  );
+
+  test(
+    'ResolveRawPathRouterEvent skips state emit on no-op push and popUntil',
+    () async {
+      final router = ObservedRouter(
+        initialRoutes: [TestRoute('root')],
+        parser: parser(),
+        resolver: _Resolver(),
+      );
+      await router.init();
+      addTearDown(router.dispose);
+      await router.addCompletable(
+        ResolveRawPathRouterEvent(
+          Uri.parse('/single'),
+          entryType: _Entry.internal,
+          mutationType: RouteStackMutationType.push,
+        ),
+      );
+      var changes = 0;
+      final unlisten = router.state.listen((_) => changes++);
+      addTearDown(unlisten);
+      await router.addCompletable(
+        ResolveRawPathRouterEvent(
+          Uri.parse('/single'),
+          entryType: _Entry.internal,
+          mutationType: RouteStackMutationType.push,
+        ),
+      );
+      await router.addCompletable(
+        ResolveRawPathRouterEvent(
+          Uri.parse('/single'),
+          entryType: _Entry.internal,
+          mutationType: RouteStackMutationType.popUntil,
+        ),
+      );
+      expect(changes, 0);
+      expect(router.currentState.currentPath.toString(), '/single');
     },
   );
 }

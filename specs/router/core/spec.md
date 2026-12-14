@@ -120,13 +120,13 @@ flowchart LR
 ### 5. Session Safety & Stray Modal Detection (`lib/src/router/`, `lib/src/delegate/`)
 
 - `final class SessionRouterProxy implements AppRouter`: wraps an underlying
-  `AppRouter` during a session lifetime; once `detach()` is called, immediately
-  rejects/ignores all subsequent navigation dispatches and settles awaitable
-  calls without mutating the underlying router.
+  `AppRouter` during a session lifetime. On `detach()`, it detaches its lazy
+  state-mirror listener synchronously, freezes `state`, releases the underlying
+  `AppRouter`, and ignores subsequent dispatches.
 - `final class RouteExitTracker extends NavigatorObserver`: tracks active
-  `Route` entries and exposes `Future<bool> waitForExit(bool Function(Route<dynamic>) matcher, {Duration timeout = const Duration(milliseconds: 1500)})`,
-  resolving `true` immediately when no matching routes remain mounted or `false`
-  when `timeout` elapses.
+  `Route` entries and exposes `Future<bool> waitForExit(bool Function(Route<dynamic>) matcher, {Duration timeout = const Duration(milliseconds: 1500)})`
+  plus `dispose()`. `waitForExit` resolves `true` immediately when no matching
+  routes remain mounted or `false` on `timeout` or `dispose()`.
 - `final class StrayModalRouteDetector extends NavigatorObserver`: inspects
   `didPush`; if `route is PopupRoute` and `route.settings is! RouterModalPage`,
   invokes `onStrayModalDetected(route)` (and asserts in debug mode by default).

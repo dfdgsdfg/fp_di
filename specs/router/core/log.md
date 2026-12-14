@@ -26,3 +26,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `RouterStateMachine` accepts `extraCommands` for custom application navigation events, but declaring `RouterEvent` as `sealed` prevented external packages from defining top-level custom `RouterEvent` subclasses, and `base class RouterStateMachine` forced modifier propagation.
 - Decision: Declare `RouterEvent` as an open `abstract class` and `RouterStateMachine` as an open `class`.
 - Consequences: Applications can define first-class custom `RouterEvent` types handled via `extraCommands` and subclass `RouterStateMachine` without modifier friction.
+
+## [2026-12-14] decision | Harden router disposal cleanup and add sync scheduling fast-path
+
+- Context: Profiling and 7-probe leak analysis found redundant `_QueueEntry` allocations on idle synchronous navigation, `SessionRouterProxy` state listeners remaining attached after `detach()`, missing `RouteExitTracker.dispose()`, and linear pattern lookups in `PatternRouteParser`.
+- Decision: Add an idle synchronous fast-path and parent-cancel queue clearing in `RouterStateMachine`, make `SessionRouterProxy.state` a lazy mirror detached and released at `detach()`, add `RouteExitTracker.dispose()` and stale-route pruning, skip no-op emits in resolved mutations, and pre-index `PatternRouteParser`.
+- Consequences: Synchronous navigation avoids queue allocations while retaining strict FIFO ordering, post-detach listeners receive zero cross-session updates, and disposed routes and timers release cleanly.

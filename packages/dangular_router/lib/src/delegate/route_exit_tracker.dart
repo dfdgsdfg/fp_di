@@ -7,8 +7,11 @@ final class RouteExitTracker extends NavigatorObserver {
   final _mounted = <Route<dynamic>>{};
   final _waiters = <_ExitWaiter>{};
   Timer? _poll;
+  bool _disposed = false;
 
   void _track(Route<dynamic> route) {
+    if (_disposed) return;
+    _mounted.removeWhere((candidate) => candidate.navigator == null);
     _mounted.add(route);
     if (route is TransitionRoute<dynamic>) {
       unawaited(route.completed.then((_) => _unmounted(route)));
@@ -16,13 +19,16 @@ final class RouteExitTracker extends NavigatorObserver {
   }
 
   void _unmounted(Route<dynamic> route) {
+    if (_disposed) return;
     _mounted.remove(route);
     _checkWaiters();
   }
 
   void _checkWaiters() {
+    if (_disposed) return;
     // Plain routes and whole-Navigator disposal have no completion callback.
     _mounted.removeWhere((route) => route.navigator == null);
+    if (_waiters.isEmpty) return;
     for (final waiter in _waiters.toList()) {
       if (!_mounted.any(waiter.matcher)) _finish(waiter, true);
     }
@@ -38,6 +44,7 @@ final class RouteExitTracker extends NavigatorObserver {
   }
 
   void _exiting(Route<dynamic> route) {
+    if (_disposed) return;
     // TransitionRoute.completed resolves after its overlay entries unmount.
     if (route is TransitionRoute<dynamic>) return;
     scheduleMicrotask(_checkWaiters);
@@ -46,16 +53,18 @@ final class RouteExitTracker extends NavigatorObserver {
   /// Waits until no mounted route satisfies [matcher], or [timeout] elapses.
   ///
   /// Returns `true` if matching routes unmounted before [timeout], or `false`
-  /// on timeout.
+  /// on timeout or after [dispose].
   Future<bool> waitForExit(
     bool Function(Route<dynamic>) matcher, {
     Duration timeout = const Duration(milliseconds: 1500),
   }) {
+    if (_disposed) return Future<bool>.value(false);
     _checkWaiters();
     if (!_mounted.any(matcher)) return Future<bool>.value(true);
     final waiter = _ExitWaiter(matcher);
     _waiters.add(waiter);
     waiter.timer = Timer(timeout, () {
+      if (_disposed) return;
       _checkWaiters();
       _finish(waiter, false);
     });
@@ -65,6 +74,20 @@ final class RouteExitTracker extends NavigatorObserver {
       (_) => _checkWaiters(),
     );
     return waiter.done.future;
+  }
+
+  /// Cancels active exit timers, settles pending waiters with `false`, and
+  /// releases tracked route references.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _poll?.cancel();
+    _poll = null;
+    for (final waiter in _waiters.toList()) {
+      waiter.finish(false);
+    }
+    _waiters.clear();
+    _mounted.clear();
   }
 
   @override
@@ -91,6 +114,7 @@ final class _ExitWaiter {
   void finish(bool exited) {
     if (done.isCompleted) return;
     timer?.cancel();
+    timer = null;
     done.complete(exited);
   }
 }

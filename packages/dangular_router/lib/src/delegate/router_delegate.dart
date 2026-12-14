@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../resolver/contract.dart';
+import '../route/contract.dart';
 import '../router/contract.dart';
 
 /// Flutter [RouterDelegate] synchronizing an [AppRouter] with [Navigator].
@@ -35,13 +36,15 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   /// Observers attached to the managed [Navigator].
   final List<NavigatorObserver> observers;
   final _pages = <String, Page<dynamic>>{};
-  late final void Function() _unlisten;
+  void Function()? _unlisten;
+  List<AppRoute>? _cachedStack;
+  List<Page<dynamic>>? _cachedPages;
   bool _acceptedInitialPath = false;
   bool _notificationPending = false;
   bool _disposed = false;
 
-  String _cacheKey(int index) {
-    final route = router.currentState.stack[index];
+  String _cacheKey(List<AppRoute> stack, int index) {
+    final route = stack[index];
     return '${route.key}#$index#${route.path}';
   }
 
@@ -67,19 +70,23 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   @override
   Widget build(BuildContext context) {
     final stack = router.currentState.stack;
-    final activeKeys = <String>{};
-    final pages = <Page<dynamic>>[];
-    for (var index = 0; index < stack.length; index++) {
-      final key = _cacheKey(index);
-      activeKeys.add(key);
-      pages.add(
-        _pages.putIfAbsent(
+    final List<Page<dynamic>> pages;
+    if (identical(stack, _cachedStack) && _cachedPages != null) {
+      pages = _cachedPages!;
+    } else {
+      final activeKeys = <String>{};
+      pages = List<Page<dynamic>>.generate(stack.length, (index) {
+        final key = _cacheKey(stack, index);
+        activeKeys.add(key);
+        return _pages.putIfAbsent(
           key,
           () => stack[index].buildPage(ValueKey<String>(key)),
-        ),
-      );
+        );
+      }, growable: false);
+      _pages.removeWhere((key, _) => !activeKeys.contains(key));
+      _cachedStack = stack;
+      _cachedPages = pages;
     }
-    _pages.removeWhere((key, _) => !activeKeys.contains(key));
     return Navigator(
       key: navigatorKey,
       pages: pages,
@@ -101,6 +108,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
 
   @override
   Future<void> setInitialRoutePath(String configuration) async {
+    if (_disposed || router.isDisposed || router.isDisposing) return;
     if (_acceptedInitialPath || Uri.parse(configuration).path == '/') return;
     if (Uri.parse(configuration).path.isEmpty) return;
     _acceptedInitialPath = true;
@@ -108,13 +116,18 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   }
 
   @override
-  Future<void> setNewRoutePath(String configuration) => router.addCompletable(
-    ResolveRawPathRouterEvent(
-      Uri.parse(configuration),
-      entryType: entryType,
-      mutationType: RouteStackMutationType.setStack,
-    ),
-  );
+  Future<void> setNewRoutePath(String configuration) {
+    if (_disposed || router.isDisposed || router.isDisposing) {
+      return Future<void>.value();
+    }
+    return router.addCompletable(
+      ResolveRawPathRouterEvent(
+        Uri.parse(configuration),
+        entryType: entryType,
+        mutationType: RouteStackMutationType.setStack,
+      ),
+    );
+  }
 
   @override
   Future<bool> popRoute() async {
@@ -134,8 +147,11 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _unlisten();
+    _unlisten?.call();
+    _unlisten = null;
     _pages.clear();
+    _cachedStack = null;
+    _cachedPages = null;
     super.dispose();
   }
 }

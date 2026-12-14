@@ -191,4 +191,48 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  test('SessionRouterProxy detach stops pre-existing proxy.state listeners '
+      'immediately', () async {
+    final router = RouterStateMachine(initialRoutes: [TestRoute('root')]);
+    await router.init();
+    addTearDown(router.dispose);
+    final proxy = SessionRouterProxy(router);
+    final seen = <String>[];
+    final unlisten = proxy.state.listen((s) => seen.add(s.currentRoute.key));
+    addTearDown(unlisten);
+    await proxy.pushRoute(TestRoute('session'));
+    expect(seen, ['session']);
+
+    proxy.detach();
+    await router.setStack([TestRoute('next-session')]);
+    expect(seen, ['session']);
+    expect(proxy.currentState.currentRoute.key, 'session');
+  });
+
+  testWidgets(
+    'RouteExitTracker.dispose cancels timers and settles active/future waits with false',
+    (tester) async {
+      final tracker = RouteExitTracker();
+      final router = RouterStateMachine(initialRoutes: [TestRoute('root')]);
+      await router.init();
+      final delegate = AppRouterDelegate(router: router, observers: [tracker]);
+      addTearDown(delegate.dispose);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+
+      final pending = tracker.waitForExit(
+        (route) => route.settings.name == 'root',
+        timeout: const Duration(seconds: 5),
+      );
+      tracker.dispose();
+      tracker.dispose();
+      expect(await pending, isFalse);
+      expect(
+        await tracker.waitForExit((route) => route.settings.name == 'root'),
+        isFalse,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

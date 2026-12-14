@@ -6,28 +6,62 @@ import 'contract.dart';
 /// A session handle whose dispatch authority ends synchronously at detach.
 final class SessionRouterProxy implements AppRouter {
   /// Creates a [SessionRouterProxy] wrapping [_router].
-  SessionRouterProxy(this._router);
-  final AppRouter _router;
-  SeededStateEmitter<RouterState>? _detachedState;
+  SessionRouterProxy(AppRouter router) : _router = router;
+
+  AppRouter? _router;
+  RouterState? _frozenState;
+  SeededStateEmitter<RouterState>? _stateMirror;
+  void Function()? _unlistenRouter;
 
   /// Whether [detach] has been called on this session handle.
-  bool get isDetached => _detachedState != null;
+  bool get isDetached => _frozenState != null;
 
   /// Freezes [state] at its current snapshot and rejects further dispatches.
   void detach() {
     if (isDetached) return;
-    _detachedState = SeededStateEmitter(initialState: _router.currentState)
-      ..close();
+    final router = _router!;
+    final snapshot = router.currentState;
+    _frozenState = snapshot;
+    _unlistenRouter?.call();
+    _unlistenRouter = null;
+    final mirror = _stateMirror;
+    if (mirror != null) {
+      if (!identical(mirror.value, snapshot)) {
+        mirror.emit(snapshot);
+      }
+      mirror.close();
+    }
+    _router = null;
   }
 
   @override
-  StateSource<RouterState> get state => _detachedState ?? _router.state;
+  StateSource<RouterState> get state {
+    final existing = _stateMirror;
+    if (existing != null) return existing;
+    final frozen = _frozenState;
+    if (frozen != null) {
+      final mirror = SeededStateEmitter<RouterState>(initialState: frozen)
+        ..close();
+      _stateMirror = mirror;
+      return mirror;
+    }
+    final router = _router!;
+    final mirror = SeededStateEmitter<RouterState>(
+      initialState: router.currentState,
+    );
+    _stateMirror = mirror;
+    _unlistenRouter = router.state.listen((next) {
+      if (!isDetached) mirror.emit(next);
+    });
+    return mirror;
+  }
+
   @override
-  RouterState get currentState => state.value;
+  RouterState get currentState => _frozenState ?? _router!.currentState;
   @override
-  bool get isDisposing => !isDetached && _router.isDisposing;
+  bool get isDisposing => !isDetached && (_router?.isDisposing ?? false);
   @override
-  bool get isDisposed => isDetached || _router.isDisposed;
+  bool get isDisposed => isDetached || (_router?.isDisposed ?? true);
 
   void _settle(RouterEvent event) {
     final Object candidate = event;
@@ -42,7 +76,7 @@ final class SessionRouterProxy implements AppRouter {
       _settle(event);
       return;
     }
-    _router.add(event);
+    _router!.add(event);
   }
 
   @override
@@ -51,7 +85,7 @@ final class SessionRouterProxy implements AppRouter {
       _settle(event);
       return Future<void>.value();
     }
-    return _router.addCompletable(event);
+    return _router!.addCompletable(event);
   }
 
   @override

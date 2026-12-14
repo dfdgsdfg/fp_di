@@ -36,6 +36,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
       }
     }
     extraCommands.forEach(onDelegated);
+    _detachCancel = cancelToken.addListener(_clearQueueAndActive);
   }
 
   /// Optional parser used by [ResolveRawPathRouterEvent].
@@ -45,6 +46,9 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
   final RouteResolver<dynamic>? resolver;
   final _queue = Queue<_QueueEntry>();
   _QueueEntry? _active;
+  Type? _activeType;
+  CancelListener? _detachCancel;
+  bool _draining = false;
 
   @override
   Future<bool> Function()? onSystemBack;
@@ -78,6 +82,43 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(SetStackRouterEvent(routes, policy: policy));
 
+  bool _queueHasType(Type type) {
+    for (final entry in _queue) {
+      if (entry.event.runtimeType == type) return true;
+    }
+    return false;
+  }
+
+  void _dropQueuedByType(Type type) {
+    if (_queue.isEmpty) return;
+    List<_QueueEntry>? dropped;
+    _queue.removeWhere((entry) {
+      if (entry.event.runtimeType == type) {
+        (dropped ??= <_QueueEntry>[]).add(entry);
+        return true;
+      }
+      return false;
+    });
+    if (dropped != null) {
+      for (final entry in dropped!) {
+        entry.settle();
+      }
+    }
+  }
+
+  void _clearQueueAndActive() {
+    if (_queue.isNotEmpty) {
+      for (final entry in _queue) {
+        entry.settle();
+      }
+      _queue.clear();
+    }
+    final active = _active;
+    _active = null;
+    _activeType = null;
+    active?.settle();
+  }
+
   @override
   FutureOr<void> scheduleEvent(
     RouterEvent event,
@@ -87,16 +128,39 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     if (isDisposed || isDisposing || cancelToken.isCancelled) return null;
     final type = event.runtimeType;
     if (event.policy == RouterQueuePolicy.droppable &&
-        (_active?.event.runtimeType == type ||
-            _queue.any((e) => e.event.runtimeType == type))) {
+        (_activeType == type || _queueHasType(type))) {
       return null;
     }
     if (event.policy == RouterQueuePolicy.restartable) {
-      for (final pending
-          in _queue.where((e) => e.event.runtimeType == type).toList()) {
-        _queue.remove(pending);
-        pending.settle();
+      _dropQueuedByType(type);
+    }
+    if (_active == null && _activeType == null && _queue.isEmpty) {
+      _activeType = type;
+      try {
+        final result = run(event);
+        if (result is Future<void>) {
+          final entry = _QueueEntry(event, run);
+          _active = entry;
+          unawaited(
+            result.whenComplete(() {
+              if (identical(_active, entry)) {
+                _active = null;
+                _activeType = null;
+              }
+              entry.settle();
+              _drain();
+            }),
+          );
+          return entry.done.future;
+        }
+      } catch (_) {
+        _activeType = null;
+        if (_queue.isNotEmpty) _drain();
+        rethrow;
       }
+      _activeType = null;
+      if (_queue.isNotEmpty) _drain();
+      return null;
     }
     final entry = _QueueEntry(event, run);
     _queue.add(entry);
@@ -105,40 +169,61 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
   }
 
   void _drain() {
-    if (_active != null ||
-        _queue.isEmpty ||
-        isDisposed ||
-        isDisposing ||
-        cancelToken.isCancelled) {
-      return;
-    }
-    final entry = _active = _queue.removeFirst();
-    void finish() {
-      entry.settle();
-      _active = null;
-      _drain();
-    }
-
+    if (_draining) return;
+    _draining = true;
     try {
-      final result = entry.run(entry.event);
-      if (result is Future<void>) {
-        unawaited(result.whenComplete(finish));
-      } else {
-        finish();
+      while (_active == null &&
+          _activeType == null &&
+          _queue.isNotEmpty &&
+          !isDisposed &&
+          !isDisposing &&
+          !cancelToken.isCancelled) {
+        final entry = _queue.removeFirst();
+        _active = entry;
+        _activeType = entry.event.runtimeType;
+        var syncDone = false;
+        try {
+          final result = entry.run(entry.event);
+          if (result is Future<void>) {
+            unawaited(
+              result.whenComplete(() {
+                if (identical(_active, entry)) {
+                  _active = null;
+                  _activeType = null;
+                }
+                entry.settle();
+                _drain();
+              }),
+            );
+          } else {
+            syncDone = true;
+          }
+        } catch (_) {
+          if (identical(_active, entry)) {
+            _active = null;
+            _activeType = null;
+          }
+          entry.settle();
+          rethrow;
+        }
+        if (syncDone) {
+          if (identical(_active, entry)) {
+            _active = null;
+            _activeType = null;
+          }
+          entry.settle();
+        }
       }
-    } catch (_) {
-      finish();
-      rethrow;
+    } finally {
+      _draining = false;
     }
   }
 
   @override
   FutureOr<void> dispose() {
-    for (final entry in _queue) {
-      entry.settle();
-    }
-    _queue.clear();
-    _active?.settle();
+    _detachCancel?.call();
+    _detachCancel = null;
+    _clearQueueAndActive();
     onSystemBack = null;
     return super.dispose();
   }
@@ -178,7 +263,13 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
         }
       case ReplaceTopRouterEvent():
         context.emit(
-          RouterState(stack: [...stack.take(stack.length - 1), event.route]),
+          RouterState(
+            stack: List<AppRoute>.generate(
+              stack.length,
+              (i) => i == stack.length - 1 ? event.route : stack[i],
+              growable: false,
+            ),
+          ),
         );
       case SetStackRouterEvent():
         context.emit(RouterState(stack: event.routes));
@@ -223,16 +314,22 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
         context.emit(RouterState(stack: routes));
       case RouteStackMutationType.push:
         final next = [...stack];
+        var changed = false;
         for (final route in routes) {
-          if (next.last.path != route.path) next.add(route);
+          if (next.last.path != route.path) {
+            next.add(route);
+            changed = true;
+          }
         }
-        context.emit(RouterState(stack: next));
+        if (changed) context.emit(RouterState(stack: next));
       case RouteStackMutationType.replaceTop:
         if (routes.isEmpty) {
           throw ArgumentError.value(routes, 'routes', 'Cannot be empty');
         }
         context.emit(
-          RouterState(stack: [...stack.take(stack.length - 1), ...routes]),
+          RouterState(
+            stack: [...stack.sublist(0, stack.length - 1), ...routes],
+          ),
         );
       case RouteStackMutationType.pop:
         if (stack.length > 1) {
@@ -250,7 +347,9 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
         while (end > 1 && stack[end - 1].path != routes.last.path) {
           end--;
         }
-        context.emit(RouterState(stack: stack.sublist(0, end)));
+        if (end != stack.length) {
+          context.emit(RouterState(stack: stack.sublist(0, end)));
+        }
     }
   }
 }

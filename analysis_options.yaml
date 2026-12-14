@@ -10,6 +10,7 @@ analyzer:
     - benchmark/.di_runner/**
     - benchmark/.sm_runner/**
     - benchmark/.vm_runner/**
+    - benchmark/.router_runner/**
     - benchmark/targets/**
     - tmp/**
   language:

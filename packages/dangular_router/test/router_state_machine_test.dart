@@ -285,4 +285,59 @@ void main() {
       expect(router.currentState.length, 1);
     },
   );
+
+  test('parentCancelToken cancellation settles active and queued futures '
+      'without dispose', () async {
+    final parent = CancelSource();
+    final gate = Completer<void>();
+    final router = RouterStateMachine(
+      initialRoutes: [TestRoute('root')],
+      parentCancelToken: parent.token,
+      extraCommands: [_GatedCommand([])],
+    );
+    await router.init();
+    addTearDown(router.dispose);
+    final active = _AwaitedPush(TestRoute('active'), gate: gate);
+    final queued = _AwaitedPush(TestRoute('queued'));
+    final futures = [
+      router.addCompletable(active),
+      router.addCompletable(queued),
+    ];
+    parent.cancel(const ExternalCancelReason('logout'));
+    await Future.wait([
+      ...futures,
+      active.completer.future,
+      queued.completer.future,
+    ]);
+    expect(router.isDisposed, isFalse);
+    gate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(router.currentState.stack.map((r) => r.key), ['root']);
+  });
+
+  test(
+    're-entrant pushRoute inside state listener keeps strict FIFO order',
+    () async {
+      final router = ObservedRouter(initialRoutes: [TestRoute('root')]);
+      await router.init();
+      addTearDown(router.dispose);
+      var pushedFollowUp = false;
+      final observedTops = <String>[];
+      final unlisten = router.state.listen((state) {
+        observedTops.add(state.currentRoute.key);
+        if (!pushedFollowUp && state.currentRoute.key == 'first') {
+          pushedFollowUp = true;
+          router.add(PushRouterEvent(TestRoute('second')));
+        }
+      });
+      addTearDown(unlisten);
+      await router.pushRoute(TestRoute('first'));
+      expect(observedTops, ['first', 'second']);
+      expect(router.currentState.stack.map((r) => r.key), [
+        'root',
+        'first',
+        'second',
+      ]);
+    },
+  );
 }

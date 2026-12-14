@@ -250,4 +250,35 @@ void main() {
     expect(await delegate.popRoute(), isFalse);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'AppRouterDelegate guards disposed navigation and reuses cached pages '
+    'list on no-op parent rebuilds',
+    (tester) async {
+      final router = RouterStateMachine(initialRoutes: [TestRoute('root')]);
+      await router.init();
+      addTearDown(router.dispose);
+      final delegate = AppRouterDelegate(router: router);
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+      final firstPages = tester.widget<Navigator>(find.byType(Navigator)).pages;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(child: MaterialApp.router(routerDelegate: delegate)),
+        ),
+      );
+      final rebuiltPages = tester
+          .widget<Navigator>(find.byType(Navigator))
+          .pages;
+      expect(identical(firstPages, rebuiltPages), isTrue);
+
+      final before = router.currentState;
+      delegate.dispose();
+      await delegate.setInitialRoutePath('/child');
+      await delegate.setNewRoutePath('/child');
+      expect(identical(router.currentState, before), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

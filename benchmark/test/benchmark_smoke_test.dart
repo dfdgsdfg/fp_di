@@ -406,4 +406,42 @@ void main() {
     expect(result.stderr, contains('Usage:'));
     expect(result.stdout, isEmpty);
   });
+
+  test('router_compare runs dangular_router cleanly offline', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/router_compare.dart',
+      '--targets',
+      'dangular_router',
+      '--quick',
+      '--json',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    final report = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+    expect(report['quick'], isTrue);
+    final targets = report['targets'] as List<dynamic>;
+    expect(targets.length, 1);
+    final first = targets.single as Map<String, dynamic>;
+    expect(first['targetId'], 'dangular_router');
+    expect(first['oracleVerified'], isTrue);
+    final cases =
+        (first['suite'] as Map<String, dynamic>)['benchmarks'] as List<dynamic>;
+    expect(cases.length, 5);
+    for (final rawCase in cases) {
+      final c = rawCase as Map<String, dynamic>;
+      expect(c['passed'], isTrue, reason: '${c['name']}');
+      expect((c['opsPerSec'] as num) > 0, isTrue, reason: '${c['name']}');
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('router_compare unknown arguments fail fast with usage', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'benchmark/router_compare.dart',
+      '--unknown',
+    ], workingDirectory: _workspaceRoot().path);
+    expect(result.exitCode, 64);
+    expect(result.stderr, contains('Usage:'));
+    expect(result.stdout, isEmpty);
+  });
 }
