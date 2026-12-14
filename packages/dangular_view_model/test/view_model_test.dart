@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dangular_state_machine/verification.dart';
 import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_view_model/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class TestVm extends CommandViewModel<int, String, Object> {
@@ -443,6 +444,67 @@ void main() {
     await sub.cancel();
     await vm.dispose();
   });
+
+  group('Core contract alignment (G-SM-CORE-001 / 002)', () {
+    test(
+      'pre-cancelled parentCancelToken keeps owned channels open until dispose',
+      () async {
+        final preCancelled = CancelToken.cancelled(
+          const ExternalCancelReason(),
+        );
+        var disposerRan = 0;
+        final vm = _ParentCancelProbeVm(
+          parentCancelToken: preCancelled,
+          onDisposerRun: () => disposerRan++,
+        );
+        expect(disposerRan, 0);
+        expect(vm.isDisposed, isFalse);
+        expect(vm.transition.value, TransitionStatus.init);
+        vm.emitTransition(TransitionStatus.busy);
+        vm.emitNotification('ignored');
+        expect(vm.transition.value, TransitionStatus.init);
+        await vm.dispose();
+        expect(disposerRan, 1);
+        expect(vm.isDisposed, isTrue);
+      },
+    );
+
+    test('ListenableBatch commits state and transition atomically before '
+        'observers', () async {
+      final observer = _BatchSnapshotObserver();
+      final vm = _BatchVm(observers: [observer])..init();
+      final temporal =
+          ViewModelTemporalObserver.attach<int, String, Object, Never, Never>(
+            vm,
+            spec: TemporalSpec<int, String, Object, Never, Never>.invariant(
+              'state_and_transition_committed',
+              holds: (snap) {
+                if (snap.status == TemporalTransitionStatus.idle) {
+                  return snap.state == 42;
+                }
+                return true;
+              },
+            ),
+          );
+
+      ListenableBatch.run(() {
+        vm.emitBoth(42, TransitionStatus.idle);
+        expect(observer.snapshots, isEmpty);
+      });
+      expect(observer.snapshots, [(42, TransitionStatus.idle)]);
+
+      expect(
+        () => ListenableBatch.run(() async {
+          vm.emitBoth(99, TransitionStatus.failure);
+        }),
+        throwsArgumentError,
+      );
+      expect(observer.snapshots, [(42, TransitionStatus.idle)]);
+
+      temporal.dispose();
+      await vm.dispose();
+    });
+  });
 }
 
 sealed class _BaseViewState {
@@ -571,4 +633,75 @@ class _AsyncDisposeVm extends CommandViewModel<int, String, int> {
   final Completer<void> cleanup;
   @override
   Future<void> onDispose() => cleanup.future;
+}
+
+final class _ParentCancelProbeVm extends CommandViewModel<int, String, int> {
+  _ParentCancelProbeVm({
+    super.parentCancelToken,
+    required void Function() onDisposerRun,
+  }) : super(initialState: 0) {
+    registerDisposer(onDisposerRun);
+  }
+}
+
+final class _EmitPairEvent {
+  const _EmitPairEvent(this.stateValue, this.status);
+  final int stateValue;
+  final TransitionStatus status;
+}
+
+final class _BatchVm extends CommandViewModel<int, String, Object> {
+  _BatchVm({super.observers}) : super(initialState: 0) {
+    on(_EmitPairCommand());
+  }
+
+  void emitBoth(int stateValue, TransitionStatus status) {
+    add(_EmitPairEvent(stateValue, status));
+  }
+}
+
+final class _EmitPairCommand extends ViewCommand<int, String, _EmitPairEvent> {
+  @override
+  Type get eventType => _EmitPairEvent;
+  @override
+  void execute(ViewCommandContext<int, String, _EmitPairEvent> context) {
+    context.emit(context.event.stateValue);
+    context.emitTransition(context.event.status);
+  }
+}
+
+final class _BatchSnapshotObserver implements ViewModelObserver {
+  final snapshots = <(int, TransitionStatus)>[];
+
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) {
+    snapshots.add((vm.state.value, status));
+  }
+
+  @override
+  void onNotification(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    Object notification,
+  ) {}
 }

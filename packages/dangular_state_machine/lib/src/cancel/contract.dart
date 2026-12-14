@@ -1,15 +1,12 @@
-import 'dart:async';
-import 'dart:collection';
-
 import 'package:fp_cancel/fp_cancel.dart';
 import 'package:fp_signal/fp_signal.dart';
 
 export 'package:fp_cancel/fp_cancel.dart';
 
-/// Immutable identity grouping related commands for cross-command cancellation.
+/// Unique identity grouping related commands for cross-command cancellation.
 final class CancelGroup {
-  /// Creates a cancellation group with an optional [debugLabel].
-  const CancelGroup([this.debugLabel]);
+  /// Creates a unique cancellation group with an optional [debugLabel].
+  CancelGroup([this.debugLabel]);
 
   /// Optional label shown in diagnostics and string representations.
   final String? debugLabel;
@@ -90,7 +87,7 @@ CancelToken cancelTokenWhen(Signal<bool> predicate, {CancelReason? reason}) {
   final resolvedReason =
       reason ?? SignalCancelReason(_signalDebugLabel(predicate));
   if (predicate.value) return CancelToken.cancelled(resolvedReason);
-  return _SignalCancelToken(predicate, resolvedReason);
+  return _SignalCancelToken(predicate, resolvedReason).token;
 }
 
 /// Bridges a boolean [Signal] into a cooperative [CancelToken].
@@ -147,123 +144,46 @@ String? _signalDebugLabel(Signal<bool> predicate) => switch (predicate) {
   _ => null,
 };
 
-void _noop() {}
-
-void _dispatchListeners(LinkedHashSet<CancelListener> listeners) {
-  if (listeners.isEmpty) return;
-  final snapshot = List<CancelListener>.of(listeners);
-  listeners.clear();
-  Object? firstError;
-  StackTrace? firstStack;
-  for (final listener in snapshot) {
-    try {
-      listener();
-    } catch (error, stack) {
-      firstError ??= error;
-      firstStack ??= stack;
-    }
-  }
-  if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
-}
-
-final class _SignalCancelToken implements CancelToken {
+final class _SignalCancelToken extends CancelTokenBase {
   _SignalCancelToken(Signal<bool> predicate, this._signalReason)
     : _predicate = predicate;
 
   Signal<bool>? _predicate;
   final CancelReason _signalReason;
-  final _listeners = LinkedHashSet<CancelListener>.identity();
-  Completer<CancelReason>? _whenCancelledCompleter;
-  CancelReason? _latchedReason;
-  bool _attached = false;
 
   @override
-  bool get isCancelled => reason != null;
-
-  @override
-  CancelReason? get reason {
-    if (_latchedReason != null) return _latchedReason;
+  CancelReason? pollReason() {
     final predicate = _predicate;
     if (predicate != null && predicate.value) {
-      _latch(_signalReason);
-      return _latchedReason;
+      _predicate = null;
+      return _signalReason;
     }
     return null;
   }
 
   @override
-  Future<CancelReason> get whenCancelled {
-    final current = reason;
-    if (current != null) return Future<CancelReason>.value(current);
-    _whenCancelledCompleter ??= Completer<CancelReason>();
-    _ensureAttached();
-    return _whenCancelledCompleter!.future;
+  void onAttach() {
+    final predicate = _predicate;
+    if (predicate == null) return;
+    predicate.addListener(_onSignalChanged);
+    if (predicate.value) {
+      completeCancel(_signalReason);
+    }
   }
 
   @override
-  CancelListener addListener(CancelListener onCancel) {
-    if (reason != null) {
-      onCancel();
-      return _noop;
+  void onDetach({required bool terminal}) {
+    _predicate?.removeListener(_onSignalChanged);
+    if (terminal) {
+      _predicate = null;
     }
-    void wrapper() => onCancel();
-    _listeners.add(wrapper);
-    _ensureAttached();
-    if (_latchedReason != null && _listeners.remove(wrapper)) {
-      onCancel();
-      return _noop;
-    }
-    return () {
-      if (_listeners.remove(wrapper) && _listeners.isEmpty) {
-        _maybeDetach();
-      }
-    };
   }
 
   void _onSignalChanged() {
-    if (_latchedReason != null) return;
     final predicate = _predicate;
     if (predicate != null && predicate.value) {
-      _latch(_signalReason);
+      completeCancel(_signalReason);
     }
-  }
-
-  void _ensureAttached() {
-    if (_latchedReason != null || _attached) return;
-    final predicate = _predicate;
-    if (predicate == null) return;
-    _attached = true;
-    predicate.addListener(_onSignalChanged);
-    if (predicate.value) {
-      _latch(_signalReason);
-    }
-  }
-
-  void _maybeDetach() {
-    if (_latchedReason != null ||
-        _listeners.isNotEmpty ||
-        _whenCancelledCompleter != null ||
-        !_attached) {
-      return;
-    }
-    _predicate?.removeListener(_onSignalChanged);
-    _attached = false;
-  }
-
-  void _latch(CancelReason cancelReason) {
-    if (_latchedReason != null) return;
-    _latchedReason = cancelReason;
-    if (_attached) {
-      _predicate?.removeListener(_onSignalChanged);
-      _attached = false;
-    }
-    _predicate = null;
-    final completer = _whenCancelledCompleter;
-    _whenCancelledCompleter = null;
-    if (completer != null && !completer.isCompleted) {
-      completer.complete(cancelReason);
-    }
-    _dispatchListeners(_listeners);
   }
 }
 

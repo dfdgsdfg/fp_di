@@ -322,10 +322,10 @@ Cross-domain interaction contracts for `SignalBatch` ↔ `TemporalMonitor`, `Can
 
 ### Cancellation & Runner Consistency Contracts
 
-- **Unique `CancelGroup` identity:** Distinct `CancelGroup` instances **MUST** retain unique object identity across unrelated modules without `const` canonicalization collisions ([`G-SM-CORE-004`](gap.md#g-sm-core-004)).
-- **`_SignalCancelToken` contract compliance:** `cancelTokenWhen` / `toCancelToken()` **MUST** satisfy `fp_cancel` `CancelTokenBase` invariants (per-`Zone` `whenCancelled` isolation and error-isolated listener dispatch) ([`G-SM-CORE-004`](gap.md#g-sm-core-004)).
-- **Cleanup-before-reuse:** Serialized command runners (`sequential`, `CancelGroup` replacements) **MUST** await async `after()` completion before removing an active run or starting a successor ([`G-SM-CORE-003`](gap.md#g-sm-core-003)), and `CommandStateMachine._emit` **MUST** commit `SignalBatch` writes before recording `TemporalMonitor` / `StateMachineObserver` updates ([`G-SM-CORE-001`](gap.md#g-sm-core-001)).
-- **Parent-cancel vs disposal separation:** Cancelling `parentCancelToken` **MUST** obey the `LifecyclePhase × CancelState` product invariants without closing channels inside constructors or leaving half-disposed timers/capabilities ([`G-SM-CORE-002`](gap.md#g-sm-core-002)).
+- **Unique `CancelGroup` identity:** Distinct `CancelGroup` instances **MUST** retain unique object identity across unrelated modules without `const` canonicalization collisions.
+- **`_SignalCancelToken` contract compliance:** `cancelTokenWhen` / `toCancelToken()` **MUST** satisfy `fp_cancel` `CancelTokenBase` invariants (per-`Zone` `whenCancelled` isolation and error-isolated listener dispatch).
+- **Cleanup-before-reuse:** Serialized command runners (`sequential`, `CancelGroup` replacements) **MUST** await async `after()` completion before removing an active run or starting a successor ([`G-SM-CORE-003`](gap.md#g-sm-core-003)), and `CommandStateMachine` **MUST** commit `SignalBatch` writes before recording `TemporalMonitor` / `StateMachineObserver` updates.
+- **Parent-cancel vs disposal separation:** Cancelling `parentCancelToken` **MUST** obey the `LifecyclePhase × CancelState` product invariants without closing channels inside constructors or leaving half-disposed timers/capabilities.
 
 ## Runtime Behavior
 

@@ -39,6 +39,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       }
     }
     _observers.addAll(observers);
+    _lastCommittedState = _emitter.valueOrNull;
+    _detachEmitterCommit = _emitter.listen(_onCommittedState);
     _detachMachineCancel = _machineCancelToken.addListener(_cancelWork);
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       _notify(() => observer.onCreate(this));
@@ -51,7 +53,9 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     onListenerError: _reportError,
   );
   late final CancelToken _machineCancelToken;
-  VoidCallback? _detachMachineCancel;
+  CancelListener? _detachMachineCancel;
+  S? _lastCommittedState;
+  VoidCallback? _detachEmitterCommit;
   final _groupControllers = <CancelGroup, CancelSource>{};
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
   final _disposers = <FutureOr<void> Function()>[];
@@ -120,8 +124,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   /// Token cancelled when this machine is disposed or its parent cancels.
   CancelToken get cancelToken => _machineCancelToken;
-  bool get _inactive =>
-      _disposing || _disposed || _machineCancelToken.isCancelled;
+  bool get _isClosing => _disposing || _disposed;
+  bool get _canAcceptWork => !_isClosing && !_machineCancelToken.isCancelled;
 
   /// Cancels active, queued, and debounced commands joined to [group] with
   /// [reason], and rotates [group] to a fresh active generation.
@@ -138,7 +142,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     CancelReason reason, {
     _Job? excludeJob,
   }) {
-    if (_disposing || _disposed) return;
+    if (_isClosing) return;
     final previous = _groupControllers.remove(group);
     final cancelledJobs = <_Job>[];
     for (final runner in _orderedRunners) {
@@ -156,7 +160,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   @override
   FutureOr<void> init() {
     if (_initialized) return _initFuture;
-    if (_inactive) return null;
+    if (!_canAcceptWork) return null;
     final registered = <Type, _Runner<S, E>>{};
     final ordered = <_Runner<S, E>>[];
     for (final entry in <_RegisteredCommand>[
@@ -221,9 +225,10 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     Signal<R> replacement,
   ) => _emitter.overrideSelector(selector, replacement);
 
-  /// Registers a [disposer] to run on [dispose], or now if already inactive.
+  /// Registers a [disposer] to run on [dispose], or now if already disposing or
+  /// disposed.
   void registerDisposer(FutureOr<void> Function() disposer) {
-    if (_inactive) {
+    if (_isClosing) {
       _consume(disposer);
     } else {
       _disposers.add(disposer);
@@ -238,7 +243,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Returns the registered capability matching [T], preferring exact type
   /// registration over subtype fallback.
   T? capability<T extends Object>() {
-    if (_disposing || _disposed) return null;
+    if (_isClosing) return null;
     final exact = _capabilities[T];
     if (exact != null) return exact as T;
     if (T == Object) return null;
@@ -250,8 +255,10 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   @override
   FutureOr<void> dispose() {
-    if (_disposing || _disposed) return _disposeFuture;
+    if (_isClosing) return _disposeFuture;
     _disposing = true;
+    _detachEmitterCommit?.call();
+    _detachEmitterCommit = null;
     // Install the future before callbacks can reenter disposal.
     final completion = Completer<void>();
     _disposeFuture = completion.future;
@@ -305,7 +312,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   @override
   void registerObserver(StateMachineObserver observer) {
-    if (_disposing || _disposed) return;
+    if (_isClosing) return;
     if (_observers.add(observer)) _notify(() => observer.onCreate(this));
   }
 
@@ -321,7 +328,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   Future<void> _dispatch(E event, bool shouldComplete) {
     final settlement = _Settlement(event);
-    if (_inactive) {
+    if (!_canAcceptWork) {
       settlement.complete();
       return settlement.future;
     }
@@ -345,7 +352,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
 
     void finish() {
-      if (!unwrappedOriginal && !_inactive) {
+      if (!unwrappedOriginal && _canAcceptWork) {
         unwrapOnce(event);
       }
       settlement.complete();
@@ -355,7 +362,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     var invoked = false;
     FutureOr<void> run(E scheduled) {
       settlement.track(scheduled);
-      if (invoked || _inactive || settlement.isComplete) {
+      if (invoked || !_canAcceptWork || settlement.isComplete) {
         finish();
         return null;
       }
@@ -435,9 +442,14 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   }) => run(event);
 
   void _emit(S next) {
-    if (_inactive) return;
-    final previous = _emitter.valueOrNull;
+    if (!_canAcceptWork) return;
     _emitter.emit(next);
+  }
+
+  void _onCommittedState(S next) {
+    if (_isClosing) return;
+    final previous = _lastCommittedState;
+    _lastCommittedState = next;
     for (final observer in List<StateMachineObserver>.of(_observers)) {
       _notify(() => observer.onChange(this, previous, next));
     }
@@ -678,7 +690,7 @@ final class _Runner<S, E> {
   }
 
   void _accept(_Job job) {
-    if (machine._inactive) {
+    if (!machine._canAcceptWork) {
       job.settle();
       return;
     }
@@ -714,7 +726,7 @@ final class _Runner<S, E> {
         excludeJob: job,
       );
     }
-    if (machine._inactive) {
+    if (!machine._canAcceptWork) {
       job.settle();
       return;
     }
@@ -752,7 +764,7 @@ final class _Runner<S, E> {
         machine._notifyCommandComplete(command, job.event);
       }
       job.settle();
-      if (_active.isEmpty && _queue.isNotEmpty && !machine._inactive) {
+      if (_active.isEmpty && _queue.isNotEmpty && machine._canAcceptWork) {
         _start(_queue.removeFirst());
       }
     }

@@ -56,6 +56,7 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
        _notificationSink = notificationSink,
        super(observers: observers) {
     _viewObservers.addAll(observers.whereType<ViewModelObserver>());
+    _detachTransitionCommit = _transition.listen(_onCommittedTransition);
     if (_ownsTransition) registerDisposer(_transition.close);
     registerDisposer(_notifications.close);
     registerCapability<ViewChannels<N>>(
@@ -68,6 +69,7 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   final Sink<N>? _notificationSink;
   final _notifications = StreamController<N>.broadcast();
   final _viewObservers = LinkedHashSet<ViewModelObserver>.identity();
+  VoidCallback? _detachTransitionCommit;
   late final ListenableStateSource<S> _state = ListenableStateSourceView<S>(
     super.state,
   );
@@ -110,10 +112,14 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     return slot;
   }
 
-  /// Emits a new transition [status] and notifies view observers.
+  /// Emits a new transition [status] and notifies view observers upon commit.
   void emitTransition(TransitionStatus status) {
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
     _transition.emit(status);
+  }
+
+  void _onCommittedTransition(TransitionStatus status) {
+    if (isDisposing || isDisposed) return;
     notifyMachineTransition(status.name);
     for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
       _notifyView(() => observer.onTransition(this, status));
@@ -158,6 +164,8 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
 
   @override
   FutureOr<void> dispose() {
+    _detachTransitionCommit?.call();
+    _detachTransitionCommit = null;
     final result = super.dispose();
     _viewObservers.clear();
     return result;

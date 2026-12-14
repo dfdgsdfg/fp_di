@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart';
 import 'package:test/test.dart';
 
 final class _Binding extends Command<int, bool> {
@@ -487,6 +488,258 @@ void main() {
       },
     );
   });
+
+  group('Core contract alignment (G-SM-CORE-001 / 002 / 004)', () {
+    test(
+      'CancelGroup preserves unique identity across identical labels',
+      () async {
+        final first = CancelGroup('shared');
+        final second = CancelGroup('shared');
+        expect(identical(first, second), isFalse);
+        expect(first == second, isFalse);
+
+        final cancelled = <String>[];
+        final machine = _DualGroupIdentityMachine(first, second, cancelled)
+          ..init();
+        final jobA = machine.addCompletable(const _GroupAEvent());
+        final jobB = machine.addCompletable(const _GroupBEvent());
+        await Future<void>.delayed(Duration.zero);
+        machine.cancelGroup(first);
+        await jobA;
+        expect(cancelled, ['a']);
+        await machine.dispose();
+        await jobB;
+      },
+    );
+
+    test(
+      'cancelTokenWhen isolates listener errors and per-Zone whenCancelled',
+      () async {
+        final trigger = MutableSignal<bool>(false);
+        final token = trigger.toCancelToken();
+
+        var secondRan = false;
+        token.addListener(() => throw StateError('boom'));
+        token.addListener(() {
+          secondRan = true;
+        });
+
+        CancelReason? z1Reason;
+        CancelReason? z2Reason;
+        late Future<void> f1;
+        late Future<void> f2;
+        runZonedGuarded(() {
+          f1 = token.whenCancelled.then((r) => z1Reason = r);
+        }, (_, _) {});
+        runZonedGuarded(() {
+          f2 = token.whenCancelled.then((r) => z2Reason = r);
+        }, (_, _) {});
+
+        final uncaught = <Object>[];
+        runZonedGuarded(() {
+          trigger.value = true;
+        }, (error, _) => uncaught.add(error));
+
+        expect(secondRan, isTrue);
+        expect(uncaught.single, isA<StateError>());
+        await Future.wait([f1, f2]);
+        expect(z1Reason, isA<SignalCancelReason>());
+        expect(z2Reason, isA<SignalCancelReason>());
+      },
+    );
+
+    test(
+      'parentCancelToken separates cancellation from disposal and stops timers',
+      () async {
+        final parent = CancelSource();
+        final preCancelled = CancelToken.cancelled(
+          const ExternalCancelReason(),
+        );
+        var disposerRan = 0;
+        var onDisposeRan = 0;
+        final machinePre = _LifecycleProbeMachine(
+          parentCancelToken: preCancelled,
+          onDisposerRun: () => disposerRan++,
+          onDisposeHook: () => onDisposeRan++,
+        );
+        expect(disposerRan, 0);
+        expect(onDisposeRan, 0);
+        expect(machinePre.isDisposed, isFalse);
+        expect(machinePre.init(), isNull);
+        await machinePre.addCompletable(1);
+        expect(machinePre.state.value, 0);
+        await machinePre.dispose();
+        expect(disposerRan, 1);
+        expect(onDisposeRan, 1);
+        expect(machinePre.isDisposed, isTrue);
+
+        var ticks = 0;
+        final periodicMachine = _PeriodicProbeMachine(
+          parentCancelToken: parent.token,
+          onTick: () => ticks++,
+        )..init();
+        periodicMachine.startPeriodicEvent(const Duration(milliseconds: 5));
+        parent.cancel();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(ticks, 0);
+        await periodicMachine.dispose();
+      },
+    );
+
+    test(
+      'SignalBatch commits before StateMachineObserver and TemporalMonitor',
+      () async {
+        final changes = <(int?, int)>[];
+        final monitorStates = <int>[];
+        final machine = _SyncBatchMachine(observers: [_ChangeSpy(changes)])
+          ..init();
+        final temporal =
+            StateMachineTemporalObserver.attach<int, Never, int, Never, Never>(
+              machine,
+              spec: StateMachineTemporalSpecs.invariant<int, int>(
+                'even_committed_only',
+                holds: (snap) {
+                  if (snap.state != null &&
+                      (monitorStates.isEmpty ||
+                          monitorStates.last != snap.state)) {
+                    monitorStates.add(snap.state!);
+                  }
+                  return (snap.state ?? 0).isEven;
+                },
+              ),
+            );
+
+        SignalBatch.run(() {
+          machine.add(1);
+          expect(changes, isEmpty);
+          machine.add(2);
+          expect(changes, isEmpty);
+        });
+        expect(changes, [(0, 2)]);
+        expect(monitorStates, [0, 2]);
+
+        expect(
+          () => SignalBatch.run(() async {
+            machine.add(3);
+          }),
+          throwsArgumentError,
+        );
+        expect(changes, [(0, 2)]);
+        expect(monitorStates, [0, 2]);
+
+        temporal.dispose();
+        await machine.dispose();
+      },
+    );
+  });
+}
+
+final class _GroupAEvent {
+  const _GroupAEvent();
+}
+
+final class _GroupBEvent {
+  const _GroupBEvent();
+}
+
+final class _WaitGroupCmd<Ev> extends Command<int, Ev> {
+  _WaitGroupCmd(this.tag, this.cancelled);
+  final String tag;
+  final List<String> cancelled;
+  @override
+  Type get eventType => Ev;
+  @override
+  Future<void> execute(CommandContext<int, Ev> context) {
+    final completer = Completer<void>();
+    context.cancelToken.addListener(() {
+      cancelled.add(tag);
+      if (!completer.isCompleted) completer.complete();
+    });
+    return completer.future;
+  }
+}
+
+final class _DualGroupIdentityMachine extends CommandStateMachine<int, Object> {
+  _DualGroupIdentityMachine(
+    CancelGroup groupA,
+    CancelGroup groupB,
+    List<String> cancelled,
+  ) : super(initialState: 0) {
+    on(_WaitGroupCmd<_GroupAEvent>('a', cancelled), cancelGroups: [groupA]);
+    on(_WaitGroupCmd<_GroupBEvent>('b', cancelled), cancelGroups: [groupB]);
+  }
+}
+
+final class _LifecycleProbeMachine extends CommandStateMachine<int, int> {
+  _LifecycleProbeMachine({
+    super.parentCancelToken,
+    required this.onDisposerRun,
+    required this.onDisposeHook,
+  }) : super(initialState: 0) {
+    registerDisposer(onDisposerRun);
+    on(_InlineSetCommand());
+  }
+
+  final void Function() onDisposerRun;
+  final void Function() onDisposeHook;
+
+  @override
+  void onDispose() => onDisposeHook();
+}
+
+final class _PeriodicProbeMachine extends CommandStateMachine<int, int>
+    with PeriodicEventMixin<int, int> {
+  _PeriodicProbeMachine({super.parentCancelToken, required this.onTick})
+    : super(initialState: 0) {
+    on(_InlineSetCommand());
+  }
+
+  final void Function() onTick;
+
+  @override
+  int periodicEvent() {
+    onTick();
+    return 1;
+  }
+}
+
+final class _InlineSetCommand extends Command<int, int> {
+  @override
+  Type get eventType => int;
+  @override
+  EventPolicy get policy => const EventPolicy.inline();
+  @override
+  void execute(CommandContext<int, int> context) => context.emit(context.event);
+}
+
+final class _SyncBatchMachine extends CommandStateMachine<int, int> {
+  _SyncBatchMachine({super.observers}) : super(initialState: 0) {
+    on(_InlineSetCommand());
+  }
+}
+
+final class _ChangeSpy implements StateMachineObserver {
+  _ChangeSpy(this.changes);
+  final List<(int?, int)> changes;
+
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) => changes.add((previous as int?, next as int));
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
 }
 
 final class _FetchProfile {

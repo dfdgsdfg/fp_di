@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../cancel/contract.dart';
 import '../machine/command_state_machine.dart';
 import 'contract.dart';
 
@@ -7,6 +8,7 @@ import 'contract.dart';
 mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>
     implements PeriodicEventControllable {
   Timer? _periodicTimer;
+  CancelListener? _detachPeriodicCancel;
   bool _periodicDisposerRegistered = false;
 
   @override
@@ -23,6 +25,8 @@ mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>
       _periodicDisposerRegistered = true;
       registerDisposer(stopPeriodicEvent);
     }
+    _detachPeriodicCancel = cancelToken.addListener(stopPeriodicEvent);
+    if (isDisposing || isDisposed || cancelToken.isCancelled) return;
     _periodicTimer = Timer.periodic(interval ?? periodicInterval, (_) {
       if (isDisposing || isDisposed || cancelToken.isCancelled) {
         stopPeriodicEvent();
@@ -34,6 +38,8 @@ mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>
 
   @override
   void stopPeriodicEvent() {
+    _detachPeriodicCancel?.call();
+    _detachPeriodicCancel = null;
     _periodicTimer?.cancel();
     _periodicTimer = null;
   }
