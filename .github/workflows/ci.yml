@@ -165,6 +165,10 @@ jobs:
         run: flutter pub publish --dry-run
 
       # fp_listenable has no dry run until fp_signal is published on pub.dev.
+      - name: Publication dry run of fp_cancel
+        working-directory: packages/fp_cancel
+        run: dart pub publish --dry-run
+
       - name: Publication dry run of fp_path
         working-directory: packages/fp_path
         run: dart pub publish --dry-run
@@ -219,9 +223,9 @@ jobs:
       - name: Copy the packages out of the workspace
         run: |
           mkdir -p "$RUNNER_TEMP/minimum"
-          cp -R packages/fp_di packages/fp_di_flutter packages/fp_path packages/fp_signal packages/fp_listenable "$RUNNER_TEMP/minimum/"
+          cp -R packages/fp_di packages/fp_di_flutter packages/fp_cancel packages/fp_path packages/fp_signal packages/fp_listenable "$RUNNER_TEMP/minimum/"
           cd "$RUNNER_TEMP/minimum"
-          sed -i '/^resolution: workspace/d' fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml
+          sed -i '/^resolution: workspace/d' fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_cancel/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_di:\n    path: ../fp_di\n' >> fp_di_flutter/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_signal:\n    path: ../fp_signal\n' >> fp_listenable/pubspec.yaml
 
@@ -236,6 +240,12 @@ jobs:
         run: |
           flutter pub get
           flutter test
+
+      - name: fp_cancel tests
+        working-directory: ${{ runner.temp }}/minimum/fp_cancel
+        run: |
+          dart pub get
+          dart test
 
       - name: fp_path tests
         working-directory: ${{ runner.temp }}/minimum/fp_path
