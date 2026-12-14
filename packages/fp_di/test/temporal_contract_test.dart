@@ -83,10 +83,7 @@ void main() {
       expect(TemporalTransitionStatus.idle.name, 'idle');
       expect(_SessionHost().temporalSpec.propertyNames, isNotEmpty);
 
-      final root = _findRepoRoot();
-      final barrel = File(
-        '${root.path}/packages/fp_di/lib/temporal.dart',
-      ).readAsStringSync();
+      final barrel = _findTemporalBarrel().readAsStringSync();
       expect(barrel, contains('package:temporal_prop_core/contract.dart'));
       expect(barrel, contains('show'));
       expect(barrel, isNot(contains('runtime.dart')));
@@ -395,14 +392,23 @@ void main() {
   });
 }
 
-Directory _findRepoRoot() {
-  var dir = Directory.current;
-  while (dir.parent.path != dir.path) {
-    if (Directory('${dir.path}/specs').existsSync() &&
-        Directory('${dir.path}/packages/fp_di').existsSync()) {
-      return dir;
+File _findTemporalBarrel() {
+  var dir = Directory.current.absolute;
+  while (true) {
+    final standalone = File('${dir.path}/lib/temporal.dart');
+    if (standalone.existsSync() &&
+        File('${dir.path}/pubspec.yaml').existsSync()) {
+      return standalone;
     }
-    dir = dir.parent;
+    final workspace = File('${dir.path}/packages/fp_di/lib/temporal.dart');
+    if (workspace.existsSync()) {
+      return workspace;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
   }
-  throw StateError('Could not locate workspace root from ${Directory.current}');
+  throw StateError(
+    'Could not locate lib/temporal.dart from ${Directory.current}',
+  );
 }

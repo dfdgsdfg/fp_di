@@ -44,9 +44,7 @@ void main() {
         final scriptFile = File('${tempDir.path}/release_probe.dart');
         final releaseExe = File('${tempDir.path}/release_probe.exe');
         final debugExe = File('${tempDir.path}/debug_probe.exe');
-        final workspaceRoot = _findWorkspaceRoot();
-        final packageConfig =
-            '${workspaceRoot.path}/.dart_tool/package_config.json';
+        final packageConfig = _findPackageConfig().path;
 
         await scriptFile.writeAsString('''
 import 'package:fp_di/fp_di.dart';
@@ -157,14 +155,16 @@ Future<void> main() async {
   });
 }
 
-Directory _findWorkspaceRoot() {
-  var dir = Directory.current;
-  while (dir.parent.path != dir.path) {
-    if (Directory('${dir.path}/specs').existsSync() &&
-        File('${dir.path}/.dart_tool/package_config.json').existsSync()) {
-      return dir;
+File _findPackageConfig() {
+  var dir = Directory.current.absolute;
+  while (true) {
+    final config = File('${dir.path}/.dart_tool/package_config.json');
+    if (config.existsSync()) {
+      return config;
     }
-    dir = dir.parent;
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
   }
-  throw StateError('Workspace root not found from ${Directory.current}');
+  throw StateError('package_config.json not found from ${Directory.current}');
 }

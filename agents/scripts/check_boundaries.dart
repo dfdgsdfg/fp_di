@@ -163,8 +163,8 @@ void main() {
       if (unexpected.isNotEmpty || missing.isNotEmpty) {
         errors.add(
           'packages/$pkg/pubspec.yaml: expected runtime dependencies '
-          'fp_cancel, fp_signal, temporal_prop_core (+ optional temporal_prop), '
-          'found ${runtimeDeps.join(', ')}',
+          'fp_cancel, fp_signal, temporal_prop_core '
+          '(+ optional temporal_prop), found ${runtimeDeps.join(', ')}',
         );
       }
     }
