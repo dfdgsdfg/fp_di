@@ -71,6 +71,7 @@ class _ValueListenableSelectorState<T, R>
     super.dispose();
   }
 
+  @pragma('vm:prefer-inline')
   bool _same(R previous, R next) {
     if (identical(previous, next)) return true;
     final equals = widget.equals;

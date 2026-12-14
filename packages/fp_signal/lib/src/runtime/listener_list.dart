@@ -71,6 +71,7 @@ final class _ListenerList {
     _mutationVersion++;
   }
 
+  @pragma('vm:never-inline')
   void notifyMulti() {
     final multi = _multi;
     if (multi == null) {

@@ -108,6 +108,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   /// Evaluates the derived output synchronously from current input values.
   TOut _compute();
 
+  @pragma('vm:prefer-inline')
   bool _valuesEqual(TOut previous, TOut next) {
     if (identical(previous, next)) return true;
     final equals = _equals;
@@ -178,6 +179,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   /// refresh, so it never computes from a stale or empty parent cache. When
   /// any attach or refresh throws, every edge that this call attached is
   /// removed in reverse order before the error propagates.
+  @pragma('vm:never-inline')
   void _attachCascade() {
     final edgeChildren = <_DerivedSignal<Object?>>[];
     final edgeParents = <Signal<Object?>>[];
@@ -200,6 +202,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     }
   }
 
+  @pragma('vm:never-inline')
   void _attachSingleParent(Signal<Object?> parent) {
     final edgeChildren = <_DerivedSignal<Object?>>[];
     final edgeParents = <Signal<Object?>>[];
@@ -347,11 +350,13 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   /// Detaches this node and every derived ancestor that loses its last
   /// listener with it, without recursion.
+  @pragma('vm:never-inline')
   void _detachCascade() {
     final pending = <_DerivedSignal<Object?>>[this];
     _runDetachLoop(pending);
   }
 
+  @pragma('vm:never-inline')
   void _detachSingleParent(Signal<Object?> parent) {
     final pending = <_DerivedSignal<Object?>>[];
     Object? firstError;

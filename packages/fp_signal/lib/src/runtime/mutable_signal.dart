@@ -41,6 +41,7 @@ base class MutableSignal<T>
 
   /// Stages [next] and schedules a batch commit/flush unless disposed.
   @override
+  @pragma('vm:prefer-inline')
   set value(T next) {
     if (_isDisposed) return;
     if (!_hasStaged && identical(_committed, next)) return;
@@ -166,6 +167,7 @@ base class ReadOnlySignal<T> implements Signal<T> {
   final MutableSignal<T> _source;
 
   @override
+  @pragma('vm:prefer-inline')
   T get value => _source.value;
 
   @override

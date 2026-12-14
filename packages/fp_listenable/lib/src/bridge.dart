@@ -51,6 +51,42 @@ final Expando<Object> _sourceIdentityCache = Expando<Object>(
   'fp_listenable.sourceIdentity',
 );
 
+@pragma('vm:never-inline')
+ValueListenable<T> _cachedAsValueListenable<T>(Signal<T> signal) {
+  final byType = _asValueListenableCache[signal] ??=
+      <Type, _SignalAsValueListenable<Object?>>{};
+  final exact = byType[T];
+  if (exact != null) {
+    return exact as ValueListenable<T>;
+  }
+  for (final candidate in byType.values) {
+    if (candidate is ValueListenable<T>) {
+      return candidate as ValueListenable<T>;
+    }
+  }
+  final wrapped = _SignalAsValueListenable<T>(signal);
+  byType[T] = wrapped;
+  return wrapped;
+}
+
+@pragma('vm:never-inline')
+Signal<T> _cachedAsSignal<T>(ValueListenable<T> listenable) {
+  final byType = _asSignalCache[listenable] ??=
+      <Type, _ValueListenableSignalAdapter<Object?>>{};
+  final exact = byType[T];
+  if (exact != null) {
+    return exact as Signal<T>;
+  }
+  for (final candidate in byType.values) {
+    if (candidate is Signal<T>) {
+      return candidate as Signal<T>;
+    }
+  }
+  final adapter = _ValueListenableSignalAdapter<T>(listenable);
+  byType[T] = adapter;
+  return adapter;
+}
+
 /// Bridges any pure-Dart [Signal] to Flutter [ValueListenable].
 extension SignalValueListenableBridge<T> on Signal<T> {
   /// Exposes this [Signal] as a Flutter [ValueListenable].
@@ -60,6 +96,7 @@ extension SignalValueListenableBridge<T> on Signal<T> {
   /// [ValueListenable] forwarding to `this`. A call at a supertype argument
   /// reuses a cached view of a subtype argument, and a new view never
   /// replaces the cached view of another type argument.
+  @pragma('vm:prefer-inline')
   ValueListenable<T> asValueListenable() {
     if (this is ValueListenable<T>) {
       return this as ValueListenable<T>;
@@ -70,20 +107,7 @@ extension SignalValueListenableBridge<T> on Signal<T> {
         return source;
       }
     }
-    final byType = _asValueListenableCache[this] ??=
-        <Type, _SignalAsValueListenable<Object?>>{};
-    final exact = byType[T];
-    if (exact != null) {
-      return exact as ValueListenable<T>;
-    }
-    for (final candidate in byType.values) {
-      if (candidate is ValueListenable<T>) {
-        return candidate as ValueListenable<T>;
-      }
-    }
-    final wrapped = _SignalAsValueListenable<T>(this);
-    byType[T] = wrapped;
-    return wrapped;
+    return _cachedAsValueListenable<T>(this);
   }
 }
 
@@ -99,6 +123,7 @@ extension ValueListenableSignalBridge<T> on ValueListenable<T> {
   /// adapter of a subtype argument, and a new adapter never replaces the
   /// cached adapter of another type argument. All adapters of one listenable
   /// share one [SignalBridge.sourceIdentity].
+  @pragma('vm:prefer-inline')
   Signal<T> asSignal() {
     if (this is Signal<T>) {
       return this as Signal<T>;
@@ -109,20 +134,7 @@ extension ValueListenableSignalBridge<T> on ValueListenable<T> {
         return signal;
       }
     }
-    final byType = _asSignalCache[this] ??=
-        <Type, _ValueListenableSignalAdapter<Object?>>{};
-    final exact = byType[T];
-    if (exact != null) {
-      return exact as Signal<T>;
-    }
-    for (final candidate in byType.values) {
-      if (candidate is Signal<T>) {
-        return candidate as Signal<T>;
-      }
-    }
-    final adapter = _ValueListenableSignalAdapter<T>(this);
-    byType[T] = adapter;
-    return adapter;
+    return _cachedAsSignal<T>(this);
   }
 }
 
@@ -138,6 +150,7 @@ final class _SignalAsValueListenable<T> implements ValueListenable<T> {
   final Signal<T> _signal;
 
   @override
+  @pragma('vm:prefer-inline')
   T get value => _signal.value;
 
   @override
@@ -168,6 +181,7 @@ final class _ValueListenableSignalAdapter<T> implements SignalBridge<T> {
   String? get debugLabel => '${_source.runtimeType}';
 
   @override
+  @pragma('vm:prefer-inline')
   T get value => _source.value;
 
   @override

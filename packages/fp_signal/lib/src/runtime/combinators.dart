@@ -42,15 +42,12 @@ base class MapSignal<TIn, TOut> extends _DerivedSignal<TOut> {
   bool _recomputeIfStale() {
     if (_hasExternalInput) return super._recomputeIfStale();
     final rt = _ensureRuntime();
-    if (rt.hasValue && rt.lastVersions[0] == _versionOf(_source)) {
+    final srcVersion = _versionOf(_source);
+    if (rt.hasValue && rt.lastVersions[0] == srcVersion) {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
-    return _commitSingleParentValue(
-      rt,
-      _transform(_source.value),
-      _versionOf(_source),
-    );
+    return _commitSingleParentValue(rt, _transform(_source.value), srcVersion);
   }
 }
 
@@ -86,11 +83,12 @@ base class DistinctSignal<T> extends _DerivedSignal<T> {
   bool _recomputeIfStale() {
     if (_hasExternalInput) return super._recomputeIfStale();
     final rt = _ensureRuntime();
-    if (rt.hasValue && rt.lastVersions[0] == _versionOf(_source)) {
+    final srcVersion = _versionOf(_source);
+    if (rt.hasValue && rt.lastVersions[0] == srcVersion) {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
-    return _commitSingleParentValue(rt, _source.value, _versionOf(_source));
+    return _commitSingleParentValue(rt, _source.value, srcVersion);
   }
 }
 
@@ -123,17 +121,17 @@ base class CombiningSignal2<TIn1, TIn2, TOut> extends _DerivedSignal<TOut> {
     if (_hasExternalInput) return super._recomputeIfStale();
     final rt = _ensureRuntime();
     final lastVersions = rt.lastVersions;
-    if (rt.hasValue &&
-        lastVersions[0] == _versionOf(_source1) &&
-        lastVersions[1] == _versionOf(_source2)) {
+    final v1 = _versionOf(_source1);
+    final v2 = _versionOf(_source2);
+    if (rt.hasValue && lastVersions[0] == v1 && lastVersions[1] == v2) {
       rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
       return false;
     }
     return _commitTwoParentValue(
       rt,
       _combiner(_source1.value, _source2.value),
-      _versionOf(_source1),
-      _versionOf(_source2),
+      v1,
+      v2,
     );
   }
 }

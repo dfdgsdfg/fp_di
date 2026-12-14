@@ -71,6 +71,7 @@ final class _DirtyQueue {
     return top;
   }
 
+  @pragma('vm:never-inline')
   void clearOnAbort() {
     if (_queuedBucketCount > 0) {
       for (var rank = 0; rank <= _maxBucketRank; rank++) {
@@ -103,6 +104,7 @@ final class _DirtyQueue {
     _minRank = _emptyRank;
   }
 
+  @pragma('vm:never-inline')
   void _heapPushRaw(_DerivedSignal<Object?> node) {
     _heap.add(node);
     var idx = _heap.length - 1;
@@ -116,6 +118,7 @@ final class _DirtyQueue {
     _heap[idx] = node;
   }
 
+  @pragma('vm:never-inline')
   _DerivedSignal<Object?> _heapPopRaw() {
     final top = _heap[0];
     final last = _heap.removeLast();

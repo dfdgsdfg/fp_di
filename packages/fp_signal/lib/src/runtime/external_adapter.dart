@@ -103,6 +103,7 @@ final class _ExternalSignalAdapter {
 
   /// Returns the shared adapter of the backing identity of [source], so the
   /// covariant [SignalBridge] views of one external source share one node.
+  @pragma('vm:never-inline')
   static _ExternalSignalAdapter of(Signal<Object?> source) {
     final identity = _backingIdentity(source);
     var adapter = _adapters[identity];

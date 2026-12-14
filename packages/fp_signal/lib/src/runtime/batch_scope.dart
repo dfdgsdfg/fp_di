@@ -204,6 +204,7 @@ abstract final class _Scheduler {
     }
   }
 
+  @pragma('vm:never-inline')
   static void _discardPendingSources() {
     try {
       final single = _singlePending;
@@ -219,6 +220,7 @@ abstract final class _Scheduler {
     }
   }
 
+  @pragma('vm:prefer-inline')
   static void schedule(BatchSignalNotifiable<Object?> notifiable) {
     if (_isFlushing) {
       _nextWaveSources.add(notifiable);
@@ -287,6 +289,7 @@ abstract final class _Scheduler {
     _dirtyQueue.enqueue(node);
   }
 
+  @pragma('vm:never-inline')
   static void _flushAllWaves() {
     if (_isFlushing) return;
     _isFlushing = true;

@@ -35,6 +35,7 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
     return _computeForSlot(selVal, slot, branchVal);
   }
 
+  @pragma('vm:prefer-inline')
   bool _isAttachedInputStale(_DerivedRuntime<TOut> rt, int index) {
     final input = _inputs[index];
     if (input is ConstantSignal<Object?>) return false;
@@ -42,6 +43,7 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
         _versionOf(input) != rt.lastVersions[index];
   }
 
+  @pragma('vm:never-inline')
   void _clearInactiveExternalSnapshots(
     _DerivedRuntime<TOut> rt,
     int activeSlot,
@@ -415,9 +417,11 @@ base class IfSignal<TOut> extends _SelectiveSignal<TOut> {
   String get _defaultLabel => 'if<$TOut>';
 
   @override
+  @pragma('vm:prefer-inline')
   int _selectSlot(Object? selectorValue) => (selectorValue as bool) ? 1 : 2;
 
   @override
+  @pragma('vm:prefer-inline')
   TOut _computeForSlot(Object? selectorValue, int slot, Object? branchValue) =>
       branchValue as TOut;
 }
@@ -438,9 +442,11 @@ base class OrElseSignal<T extends Object> extends _SelectiveSignal<T> {
   String get _defaultLabel => 'orElse<$T>';
 
   @override
+  @pragma('vm:prefer-inline')
   int _selectSlot(Object? selectorValue) => selectorValue == null ? 1 : 0;
 
   @override
+  @pragma('vm:prefer-inline')
   T _computeForSlot(Object? selectorValue, int slot, Object? branchValue) =>
       slot == 0 ? selectorValue as T : branchValue as T;
 }
