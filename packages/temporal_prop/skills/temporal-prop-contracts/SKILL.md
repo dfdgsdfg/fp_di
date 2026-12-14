@@ -9,7 +9,13 @@ description: >-
 
 # Temporal Contracts & Release Tree-Shaking (`temporal_prop_core` + `temporal_prop`)
 
-Follow this checklist when adding temporal contracts to production libraries and structuring test verification suites.
+Follow this checklist when choosing between pure test-only wiring and first-class `temporal_prop_core` integration.
+
+## Default Policy: Apps Stay Free, Libraries Expose Zero-Cost Sockets
+
+- **Standard app or plain package** *(recommended default)*: Omit `temporal_prop*` from `dependencies:`. Add only `dev_dependencies: temporal_prop` (+ `temporal_prop_flutter`) and wire `TemporalSpec`, `ModelChecker`, and PBT strictly inside `test/`.
+- **First-class integrated library (declarative)**: Depend on `temporal_prop_core` and import only `package:temporal_prop_core/contract.dart` to expose `TemporalSpec` values without monitor code; wire engines in `test/`.
+- **First-class integrated library (live internal hooks)**: Depend on `temporal_prop_core` and guard all `TemporalRegistry` / `TemporalHostMixin` calls inside `assert(...)` so release builds have zero overhead and debug apps stay silent unless inside `TemporalTestZone` / PBT runners.
 
 ## 1. Split Runtime vs. Dev Dependencies
 

@@ -1,6 +1,16 @@
 # Production Contract Embedding, AOT Tree-Shaking, and Test Conventions
 
-Follow these rules when embedding `TemporalSpec` contracts in libraries or apps with `temporal_prop_core` and verifying them in tests with `temporal_prop`.
+Follow these rules when deciding whether to keep `temporal_prop` strictly in `dev_dependencies` or expose first-class contracts from a library with `temporal_prop_core`.
+
+## Recommended Default: App Code vs. First-Class Libraries
+
+Do not run continuous temporal monitoring in production apps. Put `temporal_prop` in `dev_dependencies:` by default, and add `temporal_prop_core` to `dependencies:` only when building a first-class library whose consumers wire specs in `test/`.
+
+| Target | `dependencies:` | `dev_dependencies:` | Release AOT Cost | Pattern |
+|---|---|---|---|---|
+| **Standard app or package** *(recommended default)* | None (`temporal_prop*` absent) | `temporal_prop` (+ `temporal_prop_flutter`) | 0 (not imported) | Keep production `lib/` plain Dart/Flutter; wire `TemporalSpec`, `ModelChecker`, `temporalPropertyTest`, and `widgetPropertyTest` only inside `test/` |
+| **First-class library — declarative contract** | `temporal_prop_core` (`contract.dart` only) | `temporal_prop` | 0 (TFA tree-shaken) | Expose pure `TemporalSpec` definitions from `lib/`; wire `ModelChecker` and PBT in `test/` |
+| **First-class library — internal transition hooks** | `temporal_prop_core` (`temporal_prop_core.dart`) | `temporal_prop` | 0 (`assert` stripped + TFA) | Emit internal cancellation, rollback, or batch transitions strictly inside `assert(...)` via `TemporalRegistry` (off by default; active only inside `TemporalTestZone` and PBT runners) |
 
 ## 1. Package Dependency Split
 
