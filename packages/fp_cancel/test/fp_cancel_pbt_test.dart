@@ -525,5 +525,140 @@ void main() {
         seed: 0xCA4CE1 + 5,
       );
     });
+
+    test('CancelTask.zip2 associativity, withCancel monoid action, and async '
+        'functor/monad laws hold', () async {
+      forAll(
+        Gen.combine5(
+          Gen.integer(min: -100, max: 100),
+          Gen.integer(min: -100, max: 100),
+          Gen.integer(min: -100, max: 100),
+          Gen.boolean(),
+          Gen.boolean(),
+        ),
+        ((int aVal, int bVal, int cVal, bool cancel1, bool cancel2) input) {
+          final (aVal, bVal, cVal, cancel1, cancel2) = input;
+          final a = CancelTask.value(aVal);
+          final b = CancelTask.of(() => bVal + 1);
+          final c = CancelTask.value(cVal * 2);
+
+          // Product associativity modulo tuple nesting (unboxed sync path).
+          final leftAssoc = CancelTask.zip2(
+            CancelTask.zip2(a, b),
+            c,
+          ).map((p) => (p.$1.$1, p.$1.$2, p.$2)).run();
+          final rightAssoc = CancelTask.zip2(
+            a,
+            CancelTask.zip2(b, c),
+          ).map((p) => (p.$1, p.$2.$1, p.$2.$2)).run();
+          expect(leftAssoc, isNot(isA<Future<Object?>>()));
+          expect(rightAssoc, isNot(isA<Future<Object?>>()));
+          expect(leftAssoc, rightAssoc);
+
+          // withCancel monoid identity & composition action.
+          expect(identical(a.withCancel(CancelToken.never), a), isTrue);
+
+          final s1 = CancelSource();
+          final s2 = CancelSource();
+          if (cancel1) s1.cancel(const ExternalCancelReason('t1'));
+          if (cancel2) s2.cancel(const ExternalCancelReason('t2'));
+
+          final base = CancelTask.of(() => aVal + bVal + cVal);
+          final nested = base.withCancel(s1.token).withCancel(s2.token);
+          final joined = base.withCancel(s1.token | s2.token);
+
+          if (cancel1 || cancel2) {
+            expect(() => nested.run(), throwsA(isA<CancelledException>()));
+            expect(() => joined.run(), throwsA(isA<CancelledException>()));
+          } else {
+            expect(nested.run(), joined.run());
+          }
+        },
+        runs: 150,
+        seed: 0xCA4CE1 + 6,
+      );
+
+      await forAllAsync(
+        Gen.combine5(
+          Gen.integer(min: -50, max: 50),
+          Gen.integer(min: -50, max: 50),
+          Gen.integer(min: -50, max: 50),
+          Gen.boolean(),
+          Gen.boolean(),
+        ),
+        ((int x, int y, int z, bool cancel1, bool cancel2) input) async {
+          final (x, y, z, cancel1, cancel2) = input;
+
+          CancelTask<int> delayed(int v) => CancelTask<int>((token) async {
+            await Future<void>.delayed(Duration.zero);
+            token.throwIfCancelled();
+            return v;
+          });
+
+          // Async product associativity.
+          final leftZip = await CancelTask.zip2(
+            CancelTask.zip2(delayed(x), delayed(y)),
+            delayed(z),
+          ).map((p) => (p.$1.$1, p.$1.$2, p.$2)).run();
+          final rightZip = await CancelTask.zip2(
+            delayed(x),
+            CancelTask.zip2(delayed(y), delayed(z)),
+          ).map((p) => (p.$1, p.$2.$1, p.$2.$2)).run();
+          expect(leftZip, rightZip);
+
+          // Async functor & monad laws.
+          int f(int v) => v * 3 - 2;
+          int g(int v) => v + 7;
+          CancelTask<int> m1(int v) => delayed(v + y);
+          CancelTask<int> m2(int v) => delayed(v * 2);
+
+          final base = delayed(x);
+          expect(await base.map((v) => v).run(), await base.run());
+          expect(
+            await base.map(f).map(g).run(),
+            await base.map((v) => g(f(v))).run(),
+          );
+          expect(
+            await CancelTask.value(x).flatMap(m1).run(),
+            await m1(x).run(),
+          );
+          expect(await base.flatMap(CancelTask.value).run(), await base.run());
+          expect(
+            await base.flatMap(m1).flatMap(m2).run(),
+            await base.flatMap((v) => m1(v).flatMap(m2)).run(),
+          );
+
+          // Async withCancel monoid action checks against joined token.
+          final s1 = CancelSource();
+          final s2 = CancelSource();
+          Future<int> runWith(CancelTask<int> task) =>
+              Future<int>.sync(() => task.run());
+
+          final nested = delayed(z).withCancel(s1.token).withCancel(s2.token);
+          final joined = delayed(z).withCancel(s1.token | s2.token);
+
+          if (!cancel1 && !cancel2) {
+            expect(await runWith(nested), await runWith(joined));
+          } else {
+            final nestedFut = runWith(nested);
+            final joinedFut = runWith(joined);
+            final expectNested = expectLater(
+              nestedFut,
+              throwsA(isA<CancelledException>()),
+            );
+            final expectJoined = expectLater(
+              joinedFut,
+              throwsA(isA<CancelledException>()),
+            );
+            if (cancel1) s1.cancel(const ExternalCancelReason('a1'));
+            if (cancel2) s2.cancel(const ExternalCancelReason('a2'));
+            await expectNested;
+            await expectJoined;
+          }
+        },
+        runs: 80,
+        seed: 0xCA4CE1 + 7,
+      );
+    });
   });
 }
