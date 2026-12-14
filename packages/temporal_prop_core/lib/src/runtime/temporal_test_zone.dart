@@ -61,6 +61,40 @@ abstract interface class ManagedTemporalMonitor {
   void disposeMonitor();
 }
 
+final class _ArchivedMonitorCoverage implements ManagedTemporalMonitor {
+  @override
+  final String name;
+  final Map<String, TemporalPropertyCoverage> _coverage;
+
+  _ArchivedMonitorCoverage({
+    required this.name,
+    required Map<String, TemporalPropertyCoverage> coverage,
+  }) : _coverage = coverage;
+
+  @override
+  Map<String, TemporalPropertyCoverage> get coverage =>
+      Map<String, TemporalPropertyCoverage>.unmodifiable(_coverage);
+
+  void mergeFrom(Map<String, TemporalPropertyCoverage> other) {
+    for (final entry in other.entries) {
+      final existing = _coverage.putIfAbsent(
+        entry.key,
+        () => TemporalPropertyCoverage(
+          propertyName: entry.value.propertyName,
+          propertyKind: entry.value.propertyKind,
+        ),
+      );
+      existing.mergeFrom(entry.value);
+    }
+  }
+
+  @override
+  void checkQuiescence() {}
+
+  @override
+  void disposeMonitor() {}
+}
+
 /// Active zone context used by tests and the PBT runner to capture violations,
 /// check quiescence, and aggregate vacuity coverage across all monitors created
 /// inside the zone.
@@ -71,8 +105,11 @@ final class TemporalZoneSession {
   /// Violations recorded during this session.
   final List<TemporalViolation> violations = <TemporalViolation>[];
 
-  /// Monitors registered within this session.
+  /// Monitors registered within this session (live monitors and lightweight
+  /// archived coverage summaries for disposed monitors).
   final List<ManagedTemporalMonitor> monitors = <ManagedTemporalMonitor>[];
+  final Map<String, _ArchivedMonitorCoverage> _archivedMonitors =
+      <String, _ArchivedMonitorCoverage>{};
   Zone? _owningZone;
 
   /// Creates a zone session controlling violation handling.
@@ -85,6 +122,46 @@ final class TemporalZoneSession {
     }
   }
 
+  /// Detaches a disposed [monitor] from this session and archives its
+  /// coverage counters without retaining the monitor, host, state payloads,
+  /// trace snapshots, or closures.
+  void unregisterMonitor(ManagedTemporalMonitor monitor) {
+    if (monitor is _ArchivedMonitorCoverage) return;
+    if (!monitors.remove(monitor)) return;
+
+    final cov = monitor.coverage;
+    final sortedEntries = cov.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    final keyBuf = StringBuffer('${monitor.name.length}:${monitor.name}|');
+    for (final entry in sortedEntries) {
+      keyBuf.write(
+        '${entry.key.length}:${entry.key}=${entry.value.wasTriggered ? 1 : 0};',
+      );
+    }
+    final key = keyBuf.toString();
+
+    final existing = _archivedMonitors[key];
+    if (existing != null) {
+      existing.mergeFrom(cov);
+      return;
+    }
+
+    final cloned = <String, TemporalPropertyCoverage>{};
+    for (final entry in cov.entries) {
+      final copy = TemporalPropertyCoverage(
+        propertyName: entry.value.propertyName,
+        propertyKind: entry.value.propertyKind,
+      )..mergeFrom(entry.value);
+      cloned[entry.key] = copy;
+    }
+    final archived = _ArchivedMonitorCoverage(
+      name: monitor.name,
+      coverage: cloned,
+    );
+    _archivedMonitors[key] = archived;
+    monitors.add(archived);
+  }
+
   /// Records [violation] and rethrows it when [throwOnViolation] is `true`.
   void reportViolation(TemporalViolation violation) {
     violations.add(violation);
@@ -93,10 +170,11 @@ final class TemporalZoneSession {
     }
   }
 
-  /// Runs [ManagedTemporalMonitor.checkQuiescence] on every registered monitor.
+  /// Runs [ManagedTemporalMonitor.checkQuiescence] on every active monitor.
   void checkAllQuiescence() {
     (_owningZone ?? Zone.current).run(() {
       for (final monitor in List<ManagedTemporalMonitor>.of(monitors)) {
+        if (monitor is _ArchivedMonitorCoverage) continue;
         monitor.checkQuiescence();
       }
     });
@@ -108,10 +186,33 @@ final class TemporalZoneSession {
     for (final monitor in monitors) monitor: monitor.coverage,
   });
 
-  /// Disposes every monitor registered in this session.
+  /// Disposes every active monitor registered in this session and clears the
+  /// owning zone reference.
   void disposeAllMonitors() {
-    for (final monitor in List<ManagedTemporalMonitor>.of(monitors)) {
-      monitor.disposeMonitor();
+    Object? firstError;
+    StackTrace? firstStack;
+    try {
+      final live = <ManagedTemporalMonitor>[
+        for (final monitor in monitors)
+          if (monitor is! _ArchivedMonitorCoverage) monitor,
+      ];
+      for (final monitor in live) {
+        try {
+          monitor.disposeMonitor();
+        } catch (error, stackTrace) {
+          if (firstError == null) {
+            firstError = error;
+            firstStack = stackTrace;
+          }
+        } finally {
+          unregisterMonitor(monitor);
+        }
+      }
+    } finally {
+      _owningZone = null;
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
     }
   }
 

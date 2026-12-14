@@ -85,6 +85,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
   WidgetLifecycleSnapshot? _widget;
   AsyncLifecycleSnapshot? _asyncEnv;
   bool _created = false;
+  TemporalZoneSession? _session;
 
   /// Creates an online monitor evaluating [properties] on each snapshot.
   TemporalMonitor({
@@ -109,7 +110,11 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
       _coverage[prop.name] = cov;
       _compiled.add(_CompiledProperty.fromProperty(prop, cov));
     }
-    TemporalTestZone.current?.registerMonitor(this);
+    final session = TemporalTestZone.current;
+    if (session != null) {
+      _session = session;
+      session.registerMonitor(this);
+    }
   }
 
   @override
@@ -304,6 +309,9 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
         compiled.cancelTimer();
       }
     }
+    final session = _session;
+    _session = null;
+    session?.unregisterMonitor(this);
   }
 
   void _ensureCreated() {

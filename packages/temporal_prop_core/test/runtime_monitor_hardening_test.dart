@@ -193,5 +193,77 @@ void main() {
         ),
       );
     });
+
+    test('unregisterMonitor archives coverage without unbounded monitor growth '
+        'while keeping triggered vs vacuous signatures distinct', () async {
+      final managed = await TemporalTestZone.runManaged<void>(() {
+        final spec = TemporalSpec<int, void, void, void, void>.invariant(
+          'non_negative',
+          when: (s) => (s.state ?? 0) > 0,
+          holds: (s) => (s.state ?? 0) >= 0,
+        );
+
+        // Three triggered monitors sharing the same name fold into 1 archive.
+        for (var i = 0; i < 3; i++) {
+          final m = spec.createMonitor(name: 'SharedVm')
+            ..onCreate(initialState: 1)
+            ..onStateChange(2)
+            ..onDispose();
+          expect(m.trace, hasLength(3));
+        }
+
+        // One vacuous monitor sharing the same name stays distinct so vacuity
+        // detection still catches the untriggered instance.
+        (spec.createMonitor(name: 'SharedVm')
+              ..onCreate(initialState: 0)
+              ..onDispose())
+            .disposeMonitor();
+      });
+
+      final session = managed.session;
+      expect(session.monitors, hasLength(2));
+
+      final byMonitor = session.coverageByMonitor();
+      expect(byMonitor, hasLength(2));
+      final triggeredFlags = [
+        for (final covMap in byMonitor.values)
+          covMap['non_negative']!.wasTriggered,
+      ]..sort((a, b) => a == b ? 0 : (a ? 1 : -1));
+      expect(triggeredFlags, [false, true]);
+
+      final agg = session.aggregateCoverage()['non_negative']!;
+      expect(agg.evaluations, 11);
+      expect(agg.triggers, 9);
+      expect(agg.violations, 0);
+    });
+
+    test('double disposeMonitor and disposeAllMonitors stay idempotent without '
+        'double-counting coverage', () async {
+      final managed = await TemporalTestZone.runManaged<void>(() {
+        final m =
+            TemporalMonitor<int, void, void, void, void>(
+                name: 'IdempotentVm',
+                properties: [
+                  TemporalProperty.always(
+                    'ok',
+                    prop<TemporalSnapshot<int, void, void, void, void>>(
+                      (s) => (s.state ?? 0) >= 0,
+                    ),
+                  ),
+                ],
+              )
+              ..onCreate(initialState: 1)
+              ..onStateChange(2);
+        m.disposeMonitor();
+        m.disposeMonitor();
+      });
+
+      final session = managed.session;
+      session.disposeAllMonitors();
+      expect(session.monitors, hasLength(1));
+      final agg = session.aggregateCoverage()['ok']!;
+      expect(agg.evaluations, 2);
+      expect(agg.triggers, 2);
+    });
   });
 }
