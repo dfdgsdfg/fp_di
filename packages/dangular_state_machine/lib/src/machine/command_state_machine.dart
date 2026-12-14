@@ -5,6 +5,7 @@ import 'package:fp_signal/fp_signal.dart';
 
 import '../cancel/contract.dart';
 import '../command/contract.dart';
+import '../coordination/contract.dart';
 import '../mixins/contract.dart';
 import '../state/contract.dart';
 import '../state/state_emitter.dart';
@@ -56,14 +57,15 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   CancelListener? _detachMachineCancel;
   S? _lastCommittedState;
   VoidCallback? _detachEmitterCommit;
-  final _groupControllers = <CancelGroup, CancelSource>{};
+  late final _CoordinationScheduler<S, E> _scheduler =
+      _CoordinationScheduler<S, E>(this);
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
   final _disposers = <FutureOr<void> Function()>[];
   final _capabilities = <Type, Object>{};
   final _registeredCommands = <_RegisteredCommand>[];
   final _registeredDelegatedCommands = <_RegisteredCommand>[];
-  final _runners = <Type, _Runner<S, E>>{};
-  final _orderedRunners = <_Runner<S, E>>[];
+  final _slots = <Type, _CommandSlot<S, E>>{};
+  final _orderedSlots = <_CommandSlot<S, E>>[];
   final _pending = <_Settlement>{};
   _MachineChannelTap? _channelTap;
   Future<void>? _initFuture;
@@ -76,11 +78,13 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   ///
   /// Commands subscribed to [cancelGroups] cancel synchronously when any of
   /// those groups cancels; [cancelsGroups] are cancelled when this command
-  /// starts executing.
+  /// starts executing; [coordination] specifies cross-command lanes, barriers,
+  /// and busy drops.
   void on<Ev extends E>(
     Command<S, Ev> command, {
     Iterable<CancelGroup> cancelGroups = const [],
     Iterable<CancelGroup> cancelsGroups = const [],
+    CommandCoordination coordination = const CommandCoordination.none(),
   }) {
     if (_initialized || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
@@ -90,6 +94,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         command,
         Set<CancelGroup>.unmodifiable(cancelGroups),
         Set<CancelGroup>.unmodifiable(cancelsGroups),
+        _freezeCoordination(coordination),
       ),
     );
   }
@@ -100,6 +105,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     Command<dynamic, dynamic> command, {
     Iterable<CancelGroup> cancelGroups = const [],
     Iterable<CancelGroup> cancelsGroups = const [],
+    CommandCoordination coordination = const CommandCoordination.none(),
   }) {
     if (_initialized || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
@@ -109,6 +115,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         command,
         Set<CancelGroup>.unmodifiable(cancelGroups),
         Set<CancelGroup>.unmodifiable(cancelsGroups),
+        _freezeCoordination(coordination),
       ),
     );
   }
@@ -130,39 +137,14 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Cancels active, queued, and debounced commands joined to [group] with
   /// [reason], and rotates [group] to a fresh active generation.
   void cancelGroup(CancelGroup group, {CancelReason? reason}) =>
-      _cancelGroup(group, reason ?? GroupCancelReason(group));
-
-  CancelToken _groupToken(CancelGroup group) =>
-      (_groupControllers[group] ??= CancelSource(
-        onListenerError: _reportError,
-      )).token;
-
-  void _cancelGroup(
-    CancelGroup group,
-    CancelReason reason, {
-    _Job? excludeJob,
-  }) {
-    if (_isClosing) return;
-    final previous = _groupControllers.remove(group);
-    final cancelledJobs = <_Job>[];
-    for (final runner in _orderedRunners) {
-      if (runner.cancelGroups.contains(group)) {
-        runner.prepareGroupCancel(cancelledJobs, excludeJob: excludeJob);
-      }
-    }
-    previous?.cancel(reason);
-    previous?.dispose();
-    for (final job in cancelledJobs) {
-      job.settle();
-    }
-  }
+      _scheduler.cancelGroup(group, reason ?? GroupCancelReason(group));
 
   @override
   FutureOr<void> init() {
     if (_initialized) return _initFuture;
     if (!_canAcceptWork) return null;
-    final registered = <Type, _Runner<S, E>>{};
-    final ordered = <_Runner<S, E>>[];
+    final registered = <Type, _CommandSlot<S, E>>{};
+    final ordered = <_CommandSlot<S, E>>[];
     for (final entry in <_RegisteredCommand>[
       ..._registeredCommands,
       ..._registeredDelegatedCommands,
@@ -178,17 +160,27 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       if (registered.containsKey(command.eventType)) {
         throw StateError('Duplicate command for ${command.eventType}.');
       }
-      final runner = _Runner<S, E>(
+      final declaredLane = entry.coordination.lane;
+      final effectiveLane =
+          declaredLane ??
+          (command.policy.kind == EventPolicyKind.sequential
+              ? ExecutionLane('sequential:${command.eventType}')
+              : null);
+      final slot = _CommandSlot<S, E>(
         this,
         command,
         cancelGroups: entry.cancelGroups,
         cancelsGroups: entry.cancelsGroups,
+        coordination: entry.coordination,
+        declaredLane: declaredLane,
+        effectiveLane: effectiveLane,
       );
-      registered[command.eventType] = runner;
-      ordered.add(runner);
+      registered[command.eventType] = slot;
+      ordered.add(slot);
     }
-    _runners.addAll(registered);
-    _orderedRunners.addAll(ordered);
+    _validateCoordinationGraph(ordered);
+    _slots.addAll(registered);
+    _orderedSlots.addAll(ordered);
     _initialized = true;
     final result = onInit();
     if (result is Future<void>) {
@@ -277,10 +269,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       _detachMachineCancel?.call();
       _detachMachineCancel = null;
       _disposeCancel.dispose();
-      for (final groupController in _groupControllers.values) {
-        groupController.dispose();
-      }
-      _groupControllers.clear();
+      _scheduler.dispose();
       _disposed = true;
       _disposing = false;
       for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -301,9 +290,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   void _cancelWork() {
     final reason = _machineCancelToken.reason ?? const DisposedCancelReason();
-    for (final runner in _runners.values) {
-      runner.cancel(reason);
-    }
+    _scheduler.cancelAll(reason);
     for (final settlement in List<_Settlement>.of(_pending)) {
       settlement.complete();
     }
@@ -382,8 +369,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         finish();
         return null;
       }
-      final (runner, matchedEvent) = resolved;
-      return _then(_consume(() => runner.add(matchedEvent)), finish);
+      final (slot, matchedEvent) = resolved;
+      return _then(_consume(() => slot.add(matchedEvent)), finish);
     }
 
     final result = _consume(
@@ -414,21 +401,24 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
   }
 
-  (_Runner<S, E>, Object?)? _resolveRunner(E scheduled, Object? unwrapped) {
-    final exact = _runners[scheduled.runtimeType];
+  (_CommandSlot<S, E>, Object?)? _resolveRunner(
+    E scheduled,
+    Object? unwrapped,
+  ) {
+    final exact = _slots[scheduled.runtimeType];
     if (exact != null) return (exact, scheduled);
 
     if (unwrapped != null && !identical(unwrapped, scheduled)) {
-      final unwrappedRunner = _runners[unwrapped.runtimeType];
-      if (unwrappedRunner != null) return (unwrappedRunner, unwrapped);
+      final unwrappedSlot = _slots[unwrapped.runtimeType];
+      if (unwrappedSlot != null) return (unwrappedSlot, unwrapped);
     }
 
-    for (final runner in _orderedRunners) {
-      if (runner.command.matches(scheduled)) return (runner, scheduled);
+    for (final slot in _orderedSlots) {
+      if (slot.command.matches(scheduled)) return (slot, scheduled);
     }
     if (unwrapped != null && !identical(unwrapped, scheduled)) {
-      for (final runner in _orderedRunners) {
-        if (runner.command.matches(unwrapped)) return (runner, unwrapped);
+      for (final slot in _orderedSlots) {
+        if (slot.command.matches(unwrapped)) return (slot, unwrapped);
       }
     }
     return null;
@@ -630,115 +620,516 @@ final class _Settlement {
   }
 }
 
-final class _Job {
-  _Job(this.event);
-  final Object? event;
-  final done = Completer<void>();
-  CancelSource? cancel;
-  void settle() {
-    if (!done.isCompleted) done.complete();
+CommandCoordination _freezeCoordination(CommandCoordination c) =>
+    CommandCoordination(
+      lane: c.lane,
+      afterLanes: Set<ExecutionLane>.unmodifiable(c.afterLanes),
+      afterGroups: Set<CancelGroup>.unmodifiable(c.afterGroups),
+      cancelAndAwaitGroups: Set<CancelGroup>.unmodifiable(
+        c.cancelAndAwaitGroups,
+      ),
+      dropWhileLanes: Set<ExecutionLane>.unmodifiable(c.dropWhileLanes),
+      dropWhileGroups: Set<CancelGroup>.unmodifiable(c.dropWhileGroups),
+    );
+
+void _validateCoordinationGraph<S, E>(List<_CommandSlot<S, E>> slots) {
+  final adjacency = <ExecutionLane, Set<ExecutionLane>>{};
+  for (final slot in slots) {
+    final lane = slot.declaredLane;
+    if (lane == null) continue;
+    final afterLanes = slot.coordination.afterLanes;
+    if (afterLanes.contains(lane)) {
+      throw StateError(
+        'Command ${slot.command.runtimeType} cannot specify its own '
+        'ExecutionLane $lane in afterLanes.',
+      );
+    }
+    if (afterLanes.isNotEmpty) {
+      (adjacency[lane] ??= <ExecutionLane>{}).addAll(afterLanes);
+    }
+  }
+  if (adjacency.isEmpty) return;
+
+  // 0 = unvisited, 1 = visiting, 2 = visited
+  final color = <ExecutionLane, int>{};
+  final stack = <ExecutionLane>[];
+  void dfs(ExecutionLane node) {
+    color[node] = 1;
+    stack.add(node);
+    final neighbors = adjacency[node];
+    if (neighbors != null) {
+      for (final next in neighbors) {
+        final nextColor = color[next] ?? 0;
+        if (nextColor == 1) {
+          final start = stack.indexOf(next);
+          final cycle = <ExecutionLane>[...stack.sublist(start), next];
+          throw StateError(
+            'Cyclic ExecutionLane afterLanes dependency detected: '
+            '${cycle.join(' -> ')}.',
+          );
+        }
+        if (nextColor == 0) {
+          dfs(next);
+        }
+      }
+    }
+    stack.removeLast();
+    color[node] = 2;
+  }
+
+  for (final lane in adjacency.keys) {
+    if ((color[lane] ?? 0) == 0) {
+      dfs(lane);
+    }
   }
 }
 
 final class _RegisteredCommand {
-  const _RegisteredCommand(this.command, this.cancelGroups, this.cancelsGroups);
+  const _RegisteredCommand(
+    this.command,
+    this.cancelGroups,
+    this.cancelsGroups,
+    this.coordination,
+  );
 
   final Command<dynamic, dynamic> command;
   final Set<CancelGroup> cancelGroups;
   final Set<CancelGroup> cancelsGroups;
+  final CommandCoordination coordination;
 }
 
-final class _Runner<S, E> {
-  _Runner(
+final class _CommandSlot<S, E> {
+  _CommandSlot(
     this.machine,
     this.command, {
     required this.cancelGroups,
     required this.cancelsGroups,
-  });
+    required this.coordination,
+    required this.declaredLane,
+    required this.effectiveLane,
+  }) : cancelsSelfGroups =
+           cancelGroups.isNotEmpty && cancelsGroups.any(cancelGroups.contains);
 
   final CommandStateMachine<S, E> machine;
   final Command<dynamic, dynamic> command;
   final Set<CancelGroup> cancelGroups;
   final Set<CancelGroup> cancelsGroups;
-  final _queue = Queue<_Job>();
-  final _active = <_Job>{};
-  _Job? _debounced;
+  final bool cancelsSelfGroups;
+  final CommandCoordination coordination;
+  final ExecutionLane? declaredLane;
+  final ExecutionLane? effectiveLane;
+  final admittedJobs = <_CoordinatedJob<S, E>>{};
+  _CoordinatedJob<S, E>? _debounced;
   Timer? _timer;
 
-  bool get _hasPending =>
-      _active.isNotEmpty ||
-      _queue.isNotEmpty ||
-      _timer != null ||
-      _debounced != null;
+  bool get hasPending =>
+      admittedJobs.isNotEmpty || _timer != null || _debounced != null;
 
   FutureOr<void> add(Object? event) {
-    final job = _Job(event);
+    final job = _CoordinatedJob<S, E>(this, event);
     final duration = command.policy.debounce;
     if (duration != null) {
       _timer?.cancel();
-      _debounced?.settle();
+      if (_debounced != null) {
+        _debounced!.settleCaller();
+        _debounced!.markRunSettled();
+      }
       _debounced = job;
       _timer = Timer(duration, () {
         _debounced = null;
         _timer = null;
-        _accept(job);
+        machine._scheduler.admit(this, job);
       });
-      return job.done.future;
+      return job.callerFuture;
     }
-    _accept(job);
-    return job.done.isCompleted ? null : job.done.future;
+    return machine._scheduler.admit(this, job);
   }
 
-  void _accept(_Job job) {
+  void cancelDebounced() {
+    _timer?.cancel();
+    _timer = null;
+    final debounced = _debounced;
+    if (debounced != null) {
+      _debounced = null;
+      debounced.settleCaller();
+      debounced.markRunSettled();
+    }
+  }
+}
+
+final class _LaneState<S, E> {
+  _CoordinatedJob<S, E>? holder;
+  final Queue<_CoordinatedJob<S, E>> queue = Queue<_CoordinatedJob<S, E>>();
+}
+
+final class _CoordinatedJob<S, E> {
+  _CoordinatedJob(this.slot, this.event);
+
+  final _CommandSlot<S, E> slot;
+  final Object? event;
+  Completer<void>? _callerDone;
+  bool _callerSettled = false;
+  bool _runSettled = false;
+  List<VoidCallback>? _runSettledListeners;
+  CancelSource? jobCancel;
+  CancelToken? waitToken;
+  CancelToken? effectiveToken;
+  VoidCallback? detachWaitCancel;
+
+  bool get isCallerSettled => _callerSettled;
+
+  Future<void> get callerFuture {
+    if (_callerSettled) return Future<void>.value();
+    return (_callerDone ??= Completer<void>()).future;
+  }
+
+  void settleCaller() {
+    if (_callerSettled) return;
+    _callerSettled = true;
+    final completer = _callerDone;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  VoidCallback addRunSettledListener(VoidCallback listener) {
+    if (_runSettled) {
+      listener();
+      return () {};
+    }
+    final list = _runSettledListeners ??= <VoidCallback>[];
+    list.add(listener);
+    return () {
+      _runSettledListeners?.remove(listener);
+    };
+  }
+
+  void markRunSettled() {
+    if (_runSettled) return;
+    _runSettled = true;
+    final listeners = _runSettledListeners;
+    _runSettledListeners = null;
+    if (listeners != null) {
+      for (final listener in List<VoidCallback>.of(listeners)) {
+        listener();
+      }
+    }
+  }
+}
+
+final class _CoordinationScheduler<S, E> {
+  _CoordinationScheduler(this.machine);
+
+  final CommandStateMachine<S, E> machine;
+  final _groupControllers = <CancelGroup, CancelSource>{};
+  final _groupRuns = <CancelGroup, Set<_CoordinatedJob<S, E>>>{};
+  final _laneRuns = <ExecutionLane, Set<_CoordinatedJob<S, E>>>{};
+  final _laneQueues = <ExecutionLane, _LaneState<S, E>>{};
+  final _promotingLanes = <ExecutionLane>{};
+
+  CancelToken groupToken(CancelGroup group) =>
+      (_groupControllers[group] ??= CancelSource(
+        onListenerError: machine._reportError,
+      )).token;
+
+  void cancelGroup(
+    CancelGroup group,
+    CancelReason reason, {
+    _CoordinatedJob<S, E>? excludeJob,
+  }) {
+    if (machine._isClosing) return;
+    for (final slot in machine._orderedSlots) {
+      if (slot.cancelGroups.contains(group)) {
+        slot.cancelDebounced();
+      }
+    }
+    final previous = _groupControllers.remove(group);
+    final groupJobs = _groupRuns[group];
+    final activeToSettleCaller = groupJobs == null || groupJobs.isEmpty
+        ? null
+        : <_CoordinatedJob<S, E>>[
+            for (final job in groupJobs)
+              if (!identical(job, excludeJob)) job,
+          ];
+    previous?.cancel(reason);
+    previous?.dispose();
+    if (activeToSettleCaller != null) {
+      for (final job in activeToSettleCaller) {
+        job.settleCaller();
+      }
+    }
+  }
+
+  FutureOr<void> admit(_CommandSlot<S, E> slot, _CoordinatedJob<S, E> job) {
     if (!machine._canAcceptWork) {
-      job.settle();
+      job.settleCaller();
+      job.markRunSettled();
+      return null;
+    }
+
+    final policyKind = slot.command.policy.kind;
+    if (policyKind == EventPolicyKind.droppable &&
+        slot.admittedJobs.isNotEmpty) {
+      job.settleCaller();
+      job.markRunSettled();
+      return null;
+    }
+
+    final coord = slot.coordination;
+    for (final lane in coord.dropWhileLanes) {
+      final active = _laneRuns[lane];
+      if (active != null && active.isNotEmpty) {
+        job.settleCaller();
+        job.markRunSettled();
+        return null;
+      }
+    }
+    for (final group in coord.dropWhileGroups) {
+      final active = _groupRuns[group];
+      if (active != null && active.isNotEmpty) {
+        job.settleCaller();
+        job.markRunSettled();
+        return null;
+      }
+    }
+
+    if (policyKind == EventPolicyKind.restartable) {
+      for (final active in List<_CoordinatedJob<S, E>>.of(slot.admittedJobs)) {
+        try {
+          active.jobCancel?.cancel(SupersededCancelReason(job.event));
+        } catch (error, stack) {
+          machine._reportError(error, stack);
+        }
+        active.settleCaller();
+      }
+      if (!machine._canAcceptWork) {
+        job.settleCaller();
+        job.markRunSettled();
+        return null;
+      }
+    }
+
+    Set<_CoordinatedJob<S, E>>? barrierDeps;
+    if (coord.cancelAndAwaitGroups.isNotEmpty) {
+      for (final group in coord.cancelAndAwaitGroups) {
+        for (final candidate in machine._orderedSlots) {
+          if (candidate.cancelGroups.contains(group)) {
+            candidate.cancelDebounced();
+          }
+        }
+        final previous = _groupControllers.remove(group);
+        previous?.cancel(GroupCancelReason(group, job.event));
+        previous?.dispose();
+        final remaining = _groupRuns[group];
+        if (remaining != null && remaining.isNotEmpty) {
+          final deps = barrierDeps ??= <_CoordinatedJob<S, E>>{};
+          for (final active in List<_CoordinatedJob<S, E>>.of(remaining)) {
+            if (identical(active, job)) continue;
+            active.settleCaller();
+            deps.add(active);
+          }
+        }
+      }
+      if (!machine._canAcceptWork) {
+        job.settleCaller();
+        job.markRunSettled();
+        return null;
+      }
+    }
+
+    if (coord.afterLanes.isNotEmpty) {
+      for (final lane in coord.afterLanes) {
+        final active = _laneRuns[lane];
+        if (active != null && active.isNotEmpty) {
+          (barrierDeps ??= <_CoordinatedJob<S, E>>{}).addAll(active);
+        }
+      }
+    }
+    if (coord.afterGroups.isNotEmpty) {
+      for (final group in coord.afterGroups) {
+        final active = _groupRuns[group];
+        if (active != null && active.isNotEmpty) {
+          (barrierDeps ??= <_CoordinatedJob<S, E>>{}).addAll(active);
+        }
+      }
+    }
+
+    job.jobCancel = CancelSource(onListenerError: machine._reportError);
+    job.waitToken = _buildJobToken(slot, job.jobCancel!);
+    _registerJob(job);
+
+    if (barrierDeps != null && barrierDeps.isNotEmpty) {
+      _enterWaitingBarriers(job, barrierDeps);
+    } else {
+      _acquireLaneOrRun(job);
+    }
+    return job.isCallerSettled ? null : job.callerFuture;
+  }
+
+  CancelToken _buildJobToken(_CommandSlot<S, E> slot, CancelSource jobCancel) {
+    if (slot.cancelGroups.isEmpty) {
+      return CancelToken.any(<CancelToken>[
+        machine.cancelToken,
+        jobCancel.token,
+      ], onListenerError: machine._reportError);
+    }
+    return CancelToken.any(<CancelToken>[
+      machine.cancelToken,
+      jobCancel.token,
+      for (final group in slot.cancelGroups) groupToken(group),
+    ], onListenerError: machine._reportError);
+  }
+
+  void _registerJob(_CoordinatedJob<S, E> job) {
+    final slot = job.slot;
+    slot.admittedJobs.add(job);
+    final lane = slot.effectiveLane;
+    if (lane != null) {
+      (_laneRuns[lane] ??= <_CoordinatedJob<S, E>>{}).add(job);
+    }
+    for (final group in slot.cancelGroups) {
+      (_groupRuns[group] ??= <_CoordinatedJob<S, E>>{}).add(job);
+    }
+  }
+
+  void _unregisterJob(_CoordinatedJob<S, E> job) {
+    final slot = job.slot;
+    slot.admittedJobs.remove(job);
+    final lane = slot.effectiveLane;
+    if (lane != null) {
+      final runs = _laneRuns[lane];
+      if (runs != null) {
+        runs.remove(job);
+        if (runs.isEmpty) _laneRuns.remove(lane);
+      }
+    }
+    for (final group in slot.cancelGroups) {
+      final runs = _groupRuns[group];
+      if (runs != null) {
+        runs.remove(job);
+        if (runs.isEmpty) _groupRuns.remove(group);
+      }
+    }
+  }
+
+  void _enterWaitingBarriers(
+    _CoordinatedJob<S, E> job,
+    Set<_CoordinatedJob<S, E>> barrierDeps,
+  ) {
+    if (!machine._canAcceptWork || job.waitToken!.isCancelled) {
+      _cancelBeforeStart(job);
       return;
     }
-    switch (command.policy.kind) {
-      case EventPolicyKind.droppable:
-        if (_active.isNotEmpty) {
-          job.settle();
-          return;
-        }
-      case EventPolicyKind.restartable:
-        for (final active in List<_Job>.of(_active)) {
-          active.cancel?.cancel(SupersededCancelReason(job.event));
-          active.settle();
-        }
-        _active.clear();
-      case EventPolicyKind.sequential:
-        if (_active.isNotEmpty) {
-          _queue.add(job);
-          return;
-        }
-      case EventPolicyKind.inline:
-      case EventPolicyKind.concurrent:
-        break;
+    var completed = false;
+    final barrierCleanups = <VoidCallback>[];
+    late final VoidCallback detachToken;
+    void onCancelled() {
+      if (completed) return;
+      completed = true;
+      detachToken();
+      for (final detach in barrierCleanups) {
+        detach();
+      }
+      job.detachWaitCancel = null;
+      _cancelBeforeStart(job);
     }
-    _start(job);
-  }
 
-  void _start(_Job job) {
-    for (final group in cancelsGroups) {
-      machine._cancelGroup(
-        group,
-        GroupCancelReason(group, job.event),
-        excludeJob: job,
+    detachToken = job.waitToken!.addListener(onCancelled);
+    if (completed) return;
+    job.detachWaitCancel = () {
+      completed = true;
+      detachToken();
+      for (final detach in barrierCleanups) {
+        detach();
+      }
+    };
+
+    var remaining = barrierDeps.length;
+    for (final dep in barrierDeps) {
+      barrierCleanups.add(
+        dep.addRunSettledListener(() {
+          if (completed) return;
+          remaining--;
+          if (remaining == 0) {
+            completed = true;
+            final detach = job.detachWaitCancel;
+            job.detachWaitCancel = null;
+            detach?.call();
+            _acquireLaneOrRun(job);
+          }
+        }),
       );
     }
-    if (!machine._canAcceptWork) {
-      job.settle();
+  }
+
+  void _acquireLaneOrRun(_CoordinatedJob<S, E> job) {
+    if (!machine._canAcceptWork || job.waitToken!.isCancelled) {
+      _cancelBeforeStart(job);
       return;
     }
-    final controller = job.cancel = CancelSource(
-      onListenerError: machine._reportError,
-    );
-    final effectiveToken = CancelToken.any(<CancelToken>[
-      machine.cancelToken,
-      controller.token,
-      for (final group in cancelGroups) machine._groupToken(group),
-    ], onListenerError: machine._reportError);
-    _active.add(job);
+    final lane = job.slot.effectiveLane;
+    if (lane != null) {
+      final laneState = _laneQueues[lane] ??= _LaneState<S, E>();
+      if (laneState.holder != null || laneState.queue.isNotEmpty) {
+        laneState.queue.addLast(job);
+        var removed = false;
+        late final VoidCallback detachToken;
+        void onQueuedCancel() {
+          if (removed) return;
+          removed = true;
+          detachToken();
+          laneState.queue.remove(job);
+          if (laneState.holder == null && laneState.queue.isEmpty) {
+            _laneQueues.remove(lane);
+          }
+          job.detachWaitCancel = null;
+          _cancelBeforeStart(job);
+        }
+
+        detachToken = job.waitToken!.addListener(onQueuedCancel);
+        if (!removed) {
+          job.detachWaitCancel = () {
+            removed = true;
+            detachToken();
+          };
+        }
+        return;
+      }
+      laneState.holder = job;
+    }
+    _runNow(job);
+  }
+
+  void _cancelBeforeStart(_CoordinatedJob<S, E> job) {
+    final detach = job.detachWaitCancel;
+    job.detachWaitCancel = null;
+    detach?.call();
+    _unregisterJob(job);
+    job.jobCancel?.dispose();
+    job.settleCaller();
+    job.markRunSettled();
+  }
+
+  void _runNow(_CoordinatedJob<S, E> job) {
+    final slot = job.slot;
+    final command = slot.command;
+    final lane = slot.effectiveLane;
+    if (!machine._canAcceptWork || job.waitToken!.isCancelled) {
+      _abortBeforeCommand(job, lane);
+      return;
+    }
+    for (final group in slot.cancelsGroups) {
+      cancelGroup(group, GroupCancelReason(group, job.event), excludeJob: job);
+    }
+    final effectiveToken = slot.cancelsSelfGroups
+        ? _buildJobToken(slot, job.jobCancel!)
+        : job.waitToken!;
+    job.effectiveToken = effectiveToken;
+    if (!machine._canAcceptWork || effectiveToken.isCancelled) {
+      _abortBeforeCommand(job, lane);
+      return;
+    }
+
     final source = _Context<S, E>(machine, job.event, effectiveToken);
     var cancelled = false;
     var hasError = false;
@@ -758,14 +1149,21 @@ final class _Runner<S, E> {
     void finish() {
       removeCancelListener();
       source.emitter.finish();
-      controller.dispose();
-      _active.remove(job);
+      job.jobCancel?.dispose();
+      _unregisterJob(job);
+      if (lane != null) {
+        final laneState = _laneQueues[lane];
+        if (laneState != null && identical(laneState.holder, job)) {
+          laneState.holder = null;
+        }
+      }
       if (!hasError && !cancelled) {
         machine._notifyCommandComplete(command, job.event);
       }
-      job.settle();
-      if (_active.isEmpty && _queue.isNotEmpty && machine._canAcceptWork) {
-        _start(_queue.removeFirst());
+      job.settleCaller();
+      job.markRunSettled();
+      if (lane != null) {
+        _promoteLane(lane);
       }
     }
 
@@ -795,7 +1193,9 @@ final class _Runner<S, E> {
     }
 
     FutureOr<void> action() => _steps([
-      () => command.before(context),
+      () {
+        if (!context.cancelToken.isCancelled) return command.before(context);
+      },
       () {
         if (!context.cancelToken.isCancelled) return command.execute(context);
       },
@@ -830,42 +1230,69 @@ final class _Runner<S, E> {
     }
   }
 
-  void prepareGroupCancel(List<_Job> cancelledJobs, {_Job? excludeJob}) {
-    _timer?.cancel();
-    _timer = null;
-    if (_debounced != null) {
-      cancelledJobs.add(_debounced!);
-      _debounced = null;
+  void _abortBeforeCommand(_CoordinatedJob<S, E> job, ExecutionLane? lane) {
+    _unregisterJob(job);
+    if (lane != null) {
+      final laneState = _laneQueues[lane];
+      if (laneState != null && identical(laneState.holder, job)) {
+        laneState.holder = null;
+      }
     }
-    if (_queue.isNotEmpty) {
-      cancelledJobs.addAll(_queue);
-      _queue.clear();
-    }
-    for (final job in List<_Job>.of(_active)) {
-      if (identical(job, excludeJob)) continue;
-      _active.remove(job);
-      cancelledJobs.add(job);
+    job.jobCancel?.dispose();
+    job.settleCaller();
+    job.markRunSettled();
+    if (lane != null) {
+      _promoteLane(lane);
     }
   }
 
-  void cancel(CancelReason reason) {
-    _timer?.cancel();
-    _timer = null;
-    _debounced?.settle();
-    _debounced = null;
-    for (final job in _queue) {
-      job.settle();
-    }
-    _queue.clear();
-    for (final job in List<_Job>.of(_active)) {
-      try {
-        job.cancel?.cancel(reason);
-      } catch (error, stack) {
-        machine._reportError(error, stack);
+  void _promoteLane(ExecutionLane lane) {
+    if (_promotingLanes.contains(lane)) return;
+    _promotingLanes.add(lane);
+    try {
+      final laneState = _laneQueues[lane];
+      if (laneState == null) return;
+      while (laneState.holder == null &&
+          laneState.queue.isNotEmpty &&
+          machine._canAcceptWork) {
+        final next = laneState.queue.removeFirst();
+        final detachWait = next.detachWaitCancel;
+        next.detachWaitCancel = null;
+        detachWait?.call();
+        if (!machine._canAcceptWork || (next.waitToken?.isCancelled ?? false)) {
+          _cancelBeforeStart(next);
+          continue;
+        }
+        laneState.holder = next;
+        _runNow(next);
       }
-      job.settle();
+      if (laneState.holder == null && laneState.queue.isEmpty) {
+        _laneQueues.remove(lane);
+      }
+    } finally {
+      _promotingLanes.remove(lane);
     }
-    _active.clear();
+  }
+
+  void cancelAll(CancelReason reason) {
+    for (final slot in machine._orderedSlots) {
+      slot.cancelDebounced();
+      for (final job in List<_CoordinatedJob<S, E>>.of(slot.admittedJobs)) {
+        try {
+          job.jobCancel?.cancel(reason);
+        } catch (error, stack) {
+          machine._reportError(error, stack);
+        }
+        job.settleCaller();
+      }
+    }
+  }
+
+  void dispose() {
+    for (final groupController in _groupControllers.values) {
+      groupController.dispose();
+    }
+    _groupControllers.clear();
   }
 }
 
@@ -1023,7 +1450,7 @@ bool stateMachineHasPendingWork(
   CommandStateMachine<dynamic, dynamic> machine,
 ) =>
     machine._pending.isNotEmpty ||
-    machine._runners.values.any((runner) => runner._hasPending);
+    machine._orderedSlots.any((slot) => slot.hasPending);
 
 final class _MachineChannelTap {
   const _MachineChannelTap({this.onTransition, this.onNotification});

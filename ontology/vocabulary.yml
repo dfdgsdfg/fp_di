@@ -194,6 +194,7 @@ nodes:
       - wait
       - was
       - web
+      - while
       - work
       - write
     evidence:

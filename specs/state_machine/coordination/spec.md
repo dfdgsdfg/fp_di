@@ -470,17 +470,17 @@ sequenceDiagram
   - **Covers:** `R-US-SM-ORD-001`, `R-UC-SM-ORD-001`
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`
   - **Assertion:** Dispatching interleaved events across distinct command types sharing an `ExecutionLane` preserves strict FIFO non-overlapping execution, while uncontended `EventPolicy.inline` runs (both `CommandCoordination.none()` and idle lane) emit state synchronously inside `add()` before returning.
-  - **Evidence:** missing — not yet implemented
+  - **Evidence:** present
 - <a id="v-t-sm-ord-002"></a>**V-T-SM-ORD-002** `[test]` `CommandCoordination` algebra, `after*` snapshot barriers, and `dropWhile*`
   - **Covers:** `R-US-SM-ORD-001`, `R-UC-SM-ORD-002`
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`
   - **Assertion:** `CommandCoordination` obeys monoid identity, associativity, and idempotence under `+`/`merge`; merging distinct non-null lanes throws `ArgumentError`; `afterLanes` and `afterGroups` start immediately when idle, wait only for admission-snapshotted runs without starving on subsequent arrivals, and `dropWhileLanes`/`dropWhileGroups` drop busy admissions and settle `CompletableEvent`.
-  - **Evidence:** missing — not yet implemented
+  - **Evidence:** present
 - <a id="v-t-sm-ord-003"></a>**V-T-SM-ORD-003** `[test]` `cancelAndAwaitGroups` cleanup ordering and wait-queue cancellation
   - **Covers:** `R-US-SM-ORD-002`, `R-UC-SM-ORD-003`
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`
   - **Assertion:** `cancelAndAwaitGroups` cancels active, queued, and debounced target work (excluding self when also subscribed), rotates group tokens, and delays replacement `before`/`execute` until async `after` cleanup completes; cancelling waiting jobs in `WaitingBarriers` or `QueuedInLane` via `dispose()`, `parentCancelToken`, `cancelGroup()`, `cancelsGroups`, or `restartable` skips execution and settles `CompletableEvent`.
-  - **Evidence:** missing — not yet implemented
+  - **Evidence:** present
 - <a id="v-t-sm-ord-004"></a>**V-T-SM-ORD-004** `[test]` Static `init()` validation and external `CoordinationTemporalObserver` monitoring
   - **Covers:** `R-US-SM-ORD-002`, `R-US-SM-ORD-003`, `R-UC-SM-ORD-004`
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`

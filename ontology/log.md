@@ -444,3 +444,11 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Update `routeable_path`, `pattern_path`, `canonical_path`, and `path_slot` in [path.yml](path.yml) to bind the new generic and `Tagged*` symbols, add `tagged` to `path_slot.identifiers`, and remove `PathParamValue` and `QuerySlotValue`.
 - Consequences: Public API identifiers for strongly-typed path schemas, metadata slots, and existential typedefs resolve cleanly in `check_vocabulary.dart`.
 - References: [path.yml](path.yml), [typed path spec](../specs/path/core/spec.md), [typed path log](../specs/path/core/log.md).
+
+
+## [2026-12-14] decision | Bind ExecutionLane and CommandCoordination vocabulary in ontology/dangular.yml
+
+- Context: Unifying `dangular_state_machine` concurrency onto `_CoordinationScheduler` exposed public `ExecutionLane` and `CommandCoordination` contracts plus `coordination:` parameters on `CommandStateMachine.on` and `CommandStateMachine.onDelegated`.
+- Decision: Add `coordination`, `drop`, `lane`, and `lanes` identifiers alongside `ExecutionLane`, `CommandCoordination`, and [coordination spec](../specs/state_machine/coordination/spec.md) bindings/evidence under `state_machine` in [dangular.yml](dangular.yml), and add `while` under `dart_words` in [vocabulary.yml](vocabulary.yml).
+- Consequences: Public API vocabulary checks cover all horizontal coordination contracts while keeping domain terms under `state_machine` and standard keyword words under `dart_words`.
+- References: [dangular.yml](dangular.yml), [vocabulary.yml](vocabulary.yml), [coordination spec](../specs/state_machine/coordination/spec.md).

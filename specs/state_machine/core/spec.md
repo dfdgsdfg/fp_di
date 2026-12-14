@@ -232,12 +232,12 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
   attaches initial `observers`, notifies `onCreate`; **never** runs `init()`).
 - Protected `void overrideSelector<R>(StateSelector<S?, R> selector, Signal<R> replacement)`
   forwards to the underlying `MutableStateSource<S>` for `onInit()` overrides.
-- `void on<Ev extends E>(Command<S, Ev> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const []})` registers a typed `Command<S, Ev>`
-  enforcing `Ev extends E` at compile time before `init()`, subscribing its runs to `cancelGroups` and cancelling `cancelsGroups` synchronously on start (throws `StateError` if
+- `void on<Ev extends E>(Command<S, Ev> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const [], CommandCoordination coordination = const CommandCoordination.none()})` registers a typed `Command<S, Ev>`
+  enforcing `Ev extends E` at compile time before `init()`, subscribing its runs to `cancelGroups`, cancelling `cancelsGroups` synchronously on start, and applying horizontal `coordination` through `_CoordinationScheduler` (throws `StateError` if
   called after `init()` or during/after `dispose()`).
-- `void onDelegated(Command<dynamic, dynamic> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const []})` registers a supertype-state
+- `void onDelegated(Command<dynamic, dynamic> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const [], CommandCoordination coordination = const CommandCoordination.none()})` registers a supertype-state
   reusable command (`Command<SBase, EBase>`) or unwrapped `DelegatableEvent`
-  handler before `init()` with optional `cancelGroups` / `cancelsGroups` (throws `StateError` if called after `init()` or
+  handler before `init()` with optional `cancelGroups`, `cancelsGroups`, and `coordination` (throws `StateError` if called after `init()` or
   during/after `dispose()`).
 - `void cancelGroup(CancelGroup group, {CancelReason? reason})` cancels active, queued, and debounced commands registered in `group` and rotates `group` to a fresh active generation.
 - Algebraic cancel composition: machine `cancelToken` is composed as `parentCancelToken | _disposeCancel.token` (cancelling `_disposeCancel` with `DisposedCancelReason` on `dispose()`), and each started command run binds `CancelToken.any([machine.cancelToken, jobCancel.token, ...groupTokens])` cleanly without leaking parent listeners.
@@ -324,7 +324,7 @@ Cross-domain interaction contracts for `SignalBatch` ↔ `TemporalMonitor`, `Can
 
 - **Unique `CancelGroup` identity:** Distinct `CancelGroup` instances **MUST** retain unique object identity across unrelated modules without `const` canonicalization collisions.
 - **`_SignalCancelToken` contract compliance:** `cancelTokenWhen` / `toCancelToken()` **MUST** satisfy `fp_cancel` `CancelTokenBase` invariants (per-`Zone` `whenCancelled` isolation and error-isolated listener dispatch).
-- **Cleanup-before-reuse:** Serialized command runners (`sequential`, `CancelGroup` replacements) **MUST** await async `after()` completion before removing an active run or starting a successor ([`G-SM-CORE-003`](gap.md#g-sm-core-003)), and `CommandStateMachine` **MUST** commit `SignalBatch` writes before recording `TemporalMonitor` / `StateMachineObserver` updates.
+- **Cleanup-before-reuse:** Serialized command slots (`sequential`, `ExecutionLane`, `CancelGroup` replacements, and `cancelAndAwaitGroups`) **MUST** await async `after()` completion before removing an active run or starting a successor, guard both `before()` and `execute()` on `!context.cancelToken.isCancelled`, and commit `SignalBatch` writes before recording `TemporalMonitor` / `StateMachineObserver` updates.
 - **Parent-cancel vs disposal separation:** Cancelling `parentCancelToken` **MUST** obey the `LifecyclePhase × CancelState` product invariants without closing channels inside constructors or leaving half-disposed timers/capabilities.
 
 ## Runtime Behavior
