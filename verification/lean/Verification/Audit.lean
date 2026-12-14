@@ -92,3 +92,35 @@ import Verification
 #print axioms Verification.Di.withoutRequiring_no_absent_keys
 #print axioms Verification.Di.withoutRequiring_requires_subset
 #print axioms Verification.Di.removed_monotone
+
+-- Tier 1: Temporal FairScc (Emerson-Lei Tarjan SCC + WF/SF Completeness & Pruning)
+#print axioms Verification.Temporal.FairScc.stutter_witness_sound
+#print axioms Verification.Temporal.FairScc.fairScc_lasso_sound
+#print axioms Verification.Temporal.FairScc.pigeonhole_inf_set_and_settling
+#print axioms Verification.Temporal.FairScc.fair_run_completeness
+#print axioms Verification.Temporal.FairScc.wf_prune_sound
+#print axioms Verification.Temporal.FairScc.sf_prune_sound_and_decreases
+#print axioms Verification.Temporal.FairScc.fair_run_iff_stutter_or_fairScc
+#print axioms Verification.Temporal.FairScc.wf_vs_sf_strict_separation
+
+-- Tier 2: State Machine Cross-Boundary BatchTemporal (SignalBatch x ExternalChannel x PastEvaluator)
+#print axioms Verification.StateMachine.BatchTemporal.staging_invisible_to_monitor
+#print axioms Verification.StateMachine.BatchTemporal.async_batch_abort_no_leak
+#print axioms Verification.StateMachine.BatchTemporal.commit_wave_tear_free
+#print axioms Verification.StateMachine.BatchTemporal.reentrant_write_isolated_to_next_wave
+#print axioms Verification.StateMachine.BatchTemporal.external_channel_gated_after_cancel_or_dispose
+#print axioms Verification.StateMachine.BatchTemporal.batch_stream_monitor_bisim
+
+-- Tier 3: DI Dynamic Reconcile Preservation, Spatial/Temporal Composability, Progress & Confluence
+#print axioms Verification.Di.Reconcile.supported_iff
+#print axioms Verification.Di.Reconcile.supported_unique_fixpoint
+#print axioms Verification.Di.Reconcile.step_preserves_wf
+#print axioms Verification.Di.Reconcile.steps_preserve_wf
+#print axioms Verification.Di.Reconcile.spatial_ordering_activate
+#print axioms Verification.Di.Reconcile.spatial_ordering_deactivate
+#print axioms Verification.Di.Reconcile.rollback_exact_inverse
+#print axioms Verification.Di.Reconcile.quiet_characterization
+#print axioms Verification.Di.Reconcile.reconcile_confluent
+#print axioms Verification.Di.Reconcile.progressStep_is_reconcileStep
+#print axioms Verification.Di.Reconcile.not_quiet_can_progress
+#print axioms Verification.Di.Reconcile.progress_decreases_measure
