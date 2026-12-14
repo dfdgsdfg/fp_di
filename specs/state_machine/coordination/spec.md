@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "State Machine Cross-Command Coordination — Spec"
-description: "Design of two-axis cross-command coordination: ExecutionLane and CommandCoordination (horizontal concurrency), CommandPlan AST and OverlayPlanSteps (vertical sequential flows), static DAG validation, and verification.dart invariant synthesis."
+description: "Design of two-axis cross-command coordination: ExecutionLane and CommandCoordination (horizontal concurrency), CommandPlan AST and OverlayPlanSteps (vertical sequential flows), static DAG validation, and first-class temporal_prop_core invariant monitoring."
 tags: [state-machine, view-model, concurrency, ordering, cancel, temporal]
 ---
 
@@ -20,26 +20,27 @@ Because `CommandViewModel` inherits `CommandStateMachine`, Flutter view models a
 
 ## Context & Boundaries
 
-C4 component view within a pure-Dart `dangular_state_machine` isolate boundary and optional Flutter consumers. `CommandCoordination` and `CommandPlan` live in pure-Dart `dangular_state_machine`; `dangular_view_model` inherits them, `dangular_overlay` provides `OverlayPlanSteps` one-way over `awaitEffect`, and `lib/verification.dart` synthesizes `TemporalSpec` invariants from static metadata.
+C4 component view within a pure-Dart `dangular_state_machine` isolate boundary and optional Flutter consumers. `CommandCoordination`, `CommandPlan`, and `_CoordinationCoordinator` depend strictly on `fp_cancel`, `fp_signal`, and zero-dependency `temporal_prop_core`; `dangular_view_model` inherits them, `dangular_overlay` provides `OverlayPlanSteps` one-way over `awaitEffect`, and `lib/verification.dart` hosts `temporal_prop` exploration harnesses.
 
 ```mermaid
 flowchart LR
   fpcnl["fp_cancel (Pure Dart)"]
   fpsig["fp_signal (Pure Dart)"]
-  fptmp["temporal_prop (Pure Dart)"]
+  tpcore["temporal_prop_core (Zero Deps)"]
+  fptmp["temporal_prop (Verification Harness)"]
   subgraph smPkg["dangular_state_machine (Pure Dart)"]
     coordVal["coordination/contract.dart: ExecutionLane and CommandCoordination"]
     planVal["coordination/command_plan.dart: CommandPlan and PlanOutcome"]
-    coordSched["CoordinationScheduler: Lanes, Barriers, and PlanRunner"]
+    coordSpec["coordination/coordination_spec.dart: CoordinationTraceEvent and buildCoordinationTemporalSpec"]
+    coordSched["CoordinationScheduler: Lanes, Barriers, PlanRunner, and Assert Monitor"]
     smCore["CommandStateMachine: on, onPlan, runPlan, init"]
-    smVerify["verification.dart: buildCoordinationTemporalSpec"]
+    smVerify["verification.dart: Track A and B Exploration"]
     smCore --> coordVal
     smCore --> planVal
     smCore --> coordSched
     coordSched --> coordVal
     coordSched --> planVal
-    smVerify --> coordVal
-    smVerify --> planVal
+    coordSched -->|assert + enabled only| coordSpec
     smVerify --> smCore
   end
   vmPkg["dangular_view_model (Flutter)"]
@@ -47,6 +48,7 @@ flowchart LR
 
   smCore --> fpcnl
   smCore --> fpsig
+  coordSpec --> tpcore
   smVerify --> fptmp
   vmPkg -->|inherits CommandStateMachine| smCore
   ovlPkg -->|uses CommandPlan.awaitEffect| smCore
@@ -58,23 +60,25 @@ flowchart LR
    - `EventPolicy` governs duplicate occurrences within one command stream (for example, `sequential`, `restartable`, `droppable`, and debounce intervals).
    - `CancelGroup` (`cancelGroups`, `cancelsGroups`) propagates synchronous fire-and-forget cancellation across commands.
    - `CommandCoordination` governs cross-command ordering (`lane`, `afterLanes`, `afterGroups`, `cancelAndAwaitGroups`, `dropWhileLanes`, `dropWhileGroups`) without mutating existing per-command `EventPolicy` behavior.
-2. **Single-Lane-Per-Command Invariant**:
-   - Each `CommandCoordination` targets at most one `ExecutionLane? lane`.
-   - Restricting each active command to at most one held lane prevents lock-ordering deadlocks by construction without needing global lock hierarchies.
+2. **Single-Lane-Per-Command Invariant & Nested Plan Lane Order**:
+   - Each `CommandCoordination` targets at most one `ExecutionLane? lane`, eliminating direct multi-lock acquisition deadlocks across plain commands.
+   - However, a `CommandPlan` holding `planLane` that awaits a child `CommandPlan.dispatch` targeting a distinct `childLane` acquires nested locks (`planLane -> childLane`), risking an AB-BA deadlock if another plan holds `childLane` and dispatches into `planLane`.
+   - `init()` includes statically reachable nested `dispatch` steps in its DAG cycle check when static plan templates are declared, while dynamic `branch` or `awaitEffect.next` plans crossing distinct lanes **SHOULD** remain lane-free (`lane: null`) or follow a strict acyclic lane order.
 3. **Admission-Snapshot Barriers**:
    - `afterLanes`, `afterGroups`, and `cancelAndAwaitGroups` resolve target runs to a fixed set of active run handles when a command passes `dropWhile*` checks.
    - Subsequent arrivals into those lanes or groups after admission never extend the waiting set, eliminating starvation and livelock under continuous load.
-4. **Zero-Allocation Synchronous Fast Path**:
+4. **Zero-Allocation Synchronous Fast Path & Gated Trace Recording**:
    - An `EventPolicy.inline` command using `CommandCoordination.none()`, or targeting an idle `lane` with zero active barriers or busy groups, executes synchronously without allocating a `Future`, timer, or waiter list.
-5. **Static `init()` Validation & Metadata-Driven Verification**:
+   - Coordination monitor attachment and `CoordinationTraceEvent` emission execute strictly behind `assert(...)` plus `TemporalRegistry.enabled`, so release AOT builds and default debug builds (`enabled == false`) allocate zero monitor objects or trace snapshots on hot paths.
+5. **Static `init()` Validation & First-Class `temporal_prop_core` Monitoring**:
    - `CommandStateMachine.init()` inspects registered `CommandCoordination` metadata to reject self-lane waits and `afterLanes` cycles before any event runs.
-   - `package:dangular_state_machine/verification.dart` reads the same immutable metadata to derive `TemporalSpec` safety invariants automatically.
+   - `_CoordinationCoordinator` attaches a dedicated `temporal_prop_core` monitor inside `assert(...)` when `TemporalRegistry.enabled` is `true`, so live debug apps and `TemporalTestZone` PBT verify ordering invariants alongside `fp_di`, `fp_signal`, and domain monitors.
 6. **Two-Axis Separation & One-Way Overlay Boundary**:
    - `CommandPlan<S, E>` models sequential orchestration as pure-Dart immutable values inside `dangular_state_machine`, exposing a generic `awaitEffect<R>` bridge rather than referencing Flutter or modal widgets.
    - Flutter overlay steps (`OverlayPlanSteps`) live in `dangular_overlay`, depending one-way on `dangular_state_machine`.
 7. **Short-Circuit Link & Ancestor-Safe Lane Re-entrancy**:
    - `CommandPlan` mirrors `IOSQE_IO_LINK` and Orc pruning: any step error, cancellation, or `PlanDropBehavior.abort` skips every trailing step and invokes `awaitEffect.onCancel` synchronously.
-   - When an active plan holds an `ExecutionLane` and executes `CommandPlan.dispatch(child)` onto the same lane, the child inherits the ancestor run token and **MUST** proceed without self-deadlock or `dropWhileLanes` self-drop.
+   - When an active plan holds an `ExecutionLane` and executes `CommandPlan.dispatch(child)` onto the **same** held lane, the child inherits the ancestor run token and **MUST** proceed without self-deadlock or `dropWhileLanes` self-drop. Cross-lane nested `dispatch` calls follow a strict acyclic lane order as noted above.
 
 ## Building Blocks
 
@@ -93,16 +97,21 @@ flowchart LR
 | `packages/dangular_state_machine/lib/src/coordination/contract.dart` | `ExecutionLane`, `CommandCoordination` | Identity lane handle and immutable, composable horizontal coordination value exported via `contract.dart` and `dangular_state_machine.dart` |
 | `packages/dangular_state_machine/lib/src/coordination/command_plan.dart` | `CommandPlan`, `CommandPlanContext`, `PlanDropBehavior`, `PlanOutcome` | Immutable vertical Selective-first AST (`empty`, `dispatch`, `sequence`, `when`, `branch`, `guard`, `awaitEffect`, `recover`, `ensure`) and execution outcome exported via `contract.dart` and `dangular_state_machine.dart` |
 | `packages/dangular_state_machine/lib/src/machine/command_state_machine.dart` | `on`, `onDelegated`, `onPlan`, `runPlan`, `init`, `_CoordinationCoordinator` | Registers commands and plans, validates static lane graphs in `init()`, runs barriers, lane FIFO queues, and sequential plan execution |
-| `packages/dangular_overlay/lib/src/coordination/overlay_plan_steps.dart` | `OverlayPlanSteps` | Pure adapter (`show`, `schedule`) translating `OverlayNavigator` and `OverlayScheduler` prompts into `CommandPlan.awaitEffect` steps, exported via `dangular_overlay.dart` |
-| `packages/dangular_state_machine/lib/src/verification/coordination_spec.dart` | `buildCoordinationTemporalSpec` | Reads registered coordination and plan metadata to synthesize `TemporalSpec` safety invariants exported via `verification.dart` |
+| `packages/dangular_overlay/lib/src/coordination/overlay_plan_steps.dart` | `OverlayPlanSteps`, `OverlayScheduler.cancel` | Pure adapter (`show`, `schedule`) translating `OverlayNavigator` and `OverlayScheduler` prompts into `CommandPlan.awaitEffect` steps, removing pending queue entries via `OverlayScheduler.cancel` before promotion on abort, exported via `dangular_overlay.dart` |
+| `packages/dangular_state_machine/lib/src/coordination/coordination_spec.dart` | `CoordinationTraceState`, `CoordinationTraceEvent`, `buildCoordinationTemporalSpec` | Pure `temporal_prop_core` coordination trace model and `TemporalSpec` invariant builder auto-attached to `_CoordinationCoordinator` inside `assert(...)` |
 
 ### 3. Core Type Contracts
 
 ```dart
-/// Identity token grouping commands onto a shared FIFO execution lane.
+/// Non-const identity token grouping commands onto a shared FIFO execution lane.
+///
+/// Using a non-const constructor guarantees each `ExecutionLane` instance has
+/// unique object identity (`identical`) even when identical [debugLabel] strings
+/// appear in separate modules, matching `CancelGroup` usage without Dart `const`
+/// canonicalization collisions.
 final class ExecutionLane {
   /// Creates an execution lane with an optional [debugLabel].
-  const ExecutionLane([this.debugLabel]);
+  ExecutionLane([this.debugLabel]);
 
   /// Optional label shown in diagnostics and string representations.
   final String? debugLabel;
@@ -142,7 +151,8 @@ final class CommandCoordination {
 }
 ```
 
-- **Algebraic Laws of `CommandCoordination`**:
+- **Immutability & Algebraic Laws of `CommandCoordination`**:
+  - Factory constructors (`afterLanes`, `afterGroups`, `cancelAndAwaitGroups`, `dropWhileLanes`, `dropWhileGroups`) and `merge` (`+`) **MUST** return unmodifiable target sets (`Set.unmodifiable`) so values stay deeply immutable.
   - Identity: `a + const CommandCoordination.none() == a` and `const CommandCoordination.none() + a == a`.
   - Associativity (when compatible): `(a + b) + c == a + (b + c)`.
   - Idempotence: `a + a == a`.
@@ -170,6 +180,7 @@ abstract interface class CommandPlanContext<S, E> {
   bool get hasState;
   CancelToken get cancelToken;
   void reportError(Object error, [StackTrace? stackTrace]);
+  T? capability<T extends Object>();
 }
 
 /// Immutable Selective-first Interaction Tree AST for sequential orchestration.
@@ -200,12 +211,13 @@ sealed class CommandPlan<S, E> {
     bool Function(CommandPlanContext<S, E> context) predicate,
   ) = _GuardPlan<S, E>;
 
-  const factory CommandPlan.awaitEffect(
+  /// Awaits an external effect, checking [CommandPlanContext.cancelToken].
+  static CommandPlan<S, E> awaitEffect<S, E, R>(
     FutureOr<R> Function(CommandPlanContext<S, E> context) run, {
     FutureOr<void> Function()? onCancel,
     CommandPlan<S, E> Function(R result, CommandPlanContext<S, E> context)?
     next,
-  }) = _AwaitEffectPlan<S, E, R>;
+  }) => _AwaitEffectPlan<S, E, R>(run, onCancel: onCancel, next: next);
 
   /// Intercepts [PlanOutcome.failed] from [body] without catching cancellation.
   const factory CommandPlan.recover(
@@ -245,23 +257,28 @@ sealed class CommandPlan<S, E> {
   - Monoid Identity & Associativity: `CommandPlan.empty().then(p)` and `p.then(CommandPlan.empty())` execute equivalently to `p`; `(a.then(b)).then(c)` executes identically to `a.then(b.then(c))`.
   - Selective Static Visibility: `CommandPlan.when` retains both `thenPlan` and `elsePlan` as inspectable AST values, preferring `when` over opaque `branch` closures whenever dynamic payload binding is unnecessary. After checking cancellation, the runner **MUST** evaluate `predicate` once and execute only the selected subtree.
   - Left-Zero Short-Circuiting (`0 >> p == 0`): If a step terminates in `cancelled`, `failed`, `PlanDropBehavior.abort`, or `guard == false`, the runner **MUST** skip all remaining sequential tail steps, **MUST NOT** evaluate trailing `when`, `branch`, or `guard` closures, and **MUST** propagate `PlanOutcome.cancelled`, `PlanOutcome.failed`, or `PlanOutcome.dropped` to enclosing `recover` or `ensure` nodes.
-  - Recoverable Failure vs Absorbing Cancellation: `CommandPlan.recover(body, onError)` **MUST** catch unhandled failures inside `body` (`fail.recover(f) == f(err, st, ctx)`), running the fallback plan under the active scoped `CancelToken`. By contrast, cancellation is an absorbing zero (`cancel.recover(f) == cancel`), and `dropped.recover(f) == dropped`: `recover` **MUST NOT** intercept `PlanOutcome.cancelled` or `PlanOutcome.dropped`. If no `recover` catches an error (or the fallback plan fails), the runner reports the error via `CommandStateMachine.onError` and settles as `PlanOutcome.failed`.
-  - Uninterruptible Finalization (`ensure`): Once execution enters `body.ensure(cleanup)`, `cleanup` **MUST** execute unconditionally upon `body` exit (whether `body` ends in `completed`, `failed`, `cancelled`, or `dropped`) inside an uninterruptible finalization window (`CancelToken.never`, carrying `ancestorRunIds`, and ignoring cancelled session `CancelGroup` tokens so cleanup dispatches complete). When `cleanup` finishes normally, the runner **MUST** preserve `body`'s original `failed` or `cancelled` outcome; if `cleanup` itself throws an unhandled error, the runner reports it via `CommandStateMachine.onError` and upgrades a `completed` outcome to `PlanOutcome.failed`. The plan's settlement handle **MUST** remain pending until `cleanup` settles so `cancelAndAwaitGroups` replacements await cleanup completion before starting.
+  - **Recoverable Failure vs Absorbing Cancellation**: `CommandPlan.recover(body, onError)` **MUST** catch unhandled domain failures inside `body` (`fail.recover(f) == f(err, st, ctx)`), running the fallback plan under the active scoped `CancelToken`. By contrast, cancellation is an absorbing zero (`cancel.recover(f) == cancel`), and `dropped.recover(f) == dropped`: `recover` **MUST NOT** intercept `PlanOutcome.cancelled` or `PlanOutcome.dropped`. `CommandPlan.recover` **MUST NOT** catch `TemporalViolation`; violations **MUST** bypass recovery and surface via `onTemporalViolation`, `TemporalTestZone`, or `Zone.current.handleUncaughtError`. If no `recover` catches an error (or the fallback plan fails), the runner reports the error via `CommandStateMachine.onError` and settles as `PlanOutcome.failed`.
+  - **Uninterruptible Finalization (`ensure`) & Dispose Ordering**: Once execution enters `body.ensure(cleanup)`, `cleanup` **MUST** execute unconditionally upon `body` exit (whether `body` ends in `completed`, `failed`, `cancelled`, or `dropped`) inside an uninterruptible finalization window (`CancelToken.never`, carrying `ancestorRunIds`, and ignoring cancelled session `CancelGroup` tokens so cleanup dispatches complete). When `cleanup` finishes normally, the runner **MUST** preserve `body`'s original `failed` or `cancelled` outcome; if `cleanup` itself throws an unhandled domain error, the runner reports it via `CommandStateMachine.onError` and upgrades a `completed` outcome to `PlanOutcome.failed`. Neither `ensure` nor `CommandStateMachine.onError` **MAY** absorb a `TemporalViolation`. The plan's settlement handle **MUST** remain pending until `cleanup` settles so `cancelAndAwaitGroups` replacements await cleanup completion before starting. During `CommandStateMachine.dispose()`, the machine **MUST** mark `_disposing = true`, cancel active work, await pending `ensure` cleanups and registered disposers, mark `_disposed = true`, and invoke `TemporalMonitor.onDispose()` plus `TemporalRegistry.detach` strictly after cleanup finishes.
   - Cancellation Distribution (`cancel(a >> b, t) == cancel(a, t) >> cancel(b, t)`): Cancelling the scoped `CancelToken` propagates to every child `dispatch` step and active `awaitEffect`, invoking `onCancel` synchronously before settlement.
   - Ancestor Transparency (Lane Re-entrancy): Every internal dispatch carries its active `ancestorRunIds` down the plan tree. Target checks for `dropWhileLanes`, `dropWhileGroups`, `afterLanes`, `afterGroups`, and target-lane ownership exclusion treat `ancestorRunIds` as owned rather than blocking work, preventing self-deadlock and self-drop while serializing against unrelated external runs.
 
 ```dart
 /// Overlay bridge translating [OverlayNavigator] and [OverlayScheduler] into [CommandPlan] steps.
+///
+/// Requires `OverlayScheduler.cancel(OverlaySchedulerRoute entry)` (returning
+/// `true` if removed from the pending queue before promotion, or `false` if
+/// already active or absent) in `dangular_overlay` so cancelled scheduled steps
+/// leave the queue without 1-frame popup flicker.
 abstract final class OverlayPlanSteps {
   static CommandPlan<S, E> show<S, E, R>({
-    required OverlayNavigator navigator,
+    OverlayNavigator? navigator,
     required OverlayRoute<R> Function(CommandPlanContext<S, E> context) buildRoute,
     CommandPlan<S, E> Function(R? result, CommandPlanContext<S, E> context)? next,
   });
 
   static CommandPlan<S, E> schedule<S, E, R>({
     required OverlayScheduler scheduler,
-    required OverlayNavigator navigator,
+    OverlayNavigator? navigator,
     required OverlaySchedulerRoute Function(CommandPlanContext<S, E> context)
     buildEntry,
     required OverlayRoute<R> Function(OverlaySchedulerRoute entry) extractRoute,
@@ -269,6 +286,8 @@ abstract final class OverlayPlanSteps {
   });
 }
 ```
+
+- If `navigator` is omitted, `OverlayPlanSteps` **MUST** resolve `context.capability<OverlayNavigator>()` at step execution time and throw `StateError` if missing.
 
 ### 5. Machine Registration Signatures
 
@@ -312,23 +331,35 @@ Future<PlanOutcome> runPlan(
 
 1. **Self-Lane Barrier Prohibition**:
    - If any command specifies `coordination.lane != null` and `coordination.afterLanes.contains(coordination.lane)`, `init()` **MUST** throw `StateError`. A shared `lane` already serializes commands FIFO without self-deadlock.
-2. **Static `afterLanes` Cycle Detection**:
+2. **Static `afterLanes` & Known Cross-Lane Plan Cycle Detection**:
    - Each registered command with non-null `lane` and non-empty `afterLanes` adds directed edges `lane -> targetLane` to the machine's static lane graph.
+   - Where an `onPlan` registration declares a non-null `lane` alongside static child event templates (inside `sequence`, `when`, or `dispatch`), `init()` **MUST** also add directed edges `planLane -> childLane` for each distinct `childLane` (cross-lane dynamic closures in `branch` or `awaitEffect.next` remain the caller's responsibility to keep lane-free or acyclic).
    - `init()` **MUST** traverse this graph using depth-first cycle detection and throw `StateError` with the cycle path if any cycle exists.
 3. **Self-Exclusion Rule for `cancelAndAwaitGroups`**:
    - When a command both subscribes to `group` in `cancelGroups` and lists `group` in `cancelAndAwaitGroups`, the scheduler **MUST** apply the existing `cancelsGroups` self-exclusion rule: it cancels and awaits prior active runs in `group`, rotates `group` to a fresh token generation, and subscribes the starting command to the rotated token.
 4. **Wait-Queue Deadlock Prevention for Overlapping `lane` and `afterGroups`**:
    - A command waiting on barriers (`WaitingBarriers`) **MUST NOT** hold its destination `lane` lock while blocked; lane FIFO acquisition occurs strictly after all barriers resolve.
 
-### 7. Derived Temporal Invariants (`lib/verification.dart`)
+### 7. First-Class `temporal_prop_core` Coordination Monitor
 
-- `buildCoordinationTemporalSpec<S, N, E, ExtE, ExtN>(CommandStateMachine<S, E> machine)` inspects the read-only registered coordination and plan descriptors (including `CommandPlan.when` static branch subtrees) and synthesizes a `TemporalSpec` checking:
+- Standard `CommandStateMachine` 6+2 domain `TemporalSnapshot` channels do not record internal lock acquisition, `after()`/`ensure` settlement timestamps, or per-step plan transitions. Therefore, `_CoordinationCoordinator` acts as an independent `TemporalRegistry` host owning a dedicated `TemporalMonitor<CoordinationTraceState, Never, CoordinationTraceEvent, Never, Never>` attached in `init()` strictly inside `assert(...)` when `TemporalRegistry.enabled` is `true` (and detached in `dispose()` after active `ensure` cleanups finish).
+
+```dart
+/// Compact pure-Dart trace model emitted strictly when [TemporalRegistry.enabled] is true.
+sealed class CoordinationTraceEvent { ... } // runWaiting, laneAcquired, runStarted, runAfterCompleted, ensureStarted, ensureCompleted, laneReleased, planStepStarted, recoverStarted, planAborted
+final class CoordinationTraceState { ... }
+
+TemporalSpec<CoordinationTraceState, Never, CoordinationTraceEvent, Never, Never>
+buildCoordinationTemporalSpec(CommandStateMachine<dynamic, dynamic> machine);
+```
+
+- `buildCoordinationTemporalSpec` depends solely on zero-dependency `temporal_prop_core` and verifies six safety properties automatically inside `TemporalTestZone` (unifying with `fp_di`, `fp_signal`, and domain monitors) and live debug apps (`TEMPORAL_PROP_ENABLED=true`):
   - **Lane Mutual Exclusion**: for every declared `ExecutionLane`, at most one non-ancestor run chain holds that lane at any trace step.
-  - **After-Barrier Ordering**: when command B depends on active handle H via `afterLanes` or `afterGroups`, B's `before`/`execute` never enters `Running` before H finishes `after` cleanup and settles.
-  - **Cleanup-Before-Start (`cancelAndAwaitGroups`)**: when command B replaces active run A in a `cancelAndAwaitGroups` target group, B never begins `before`/`execute` before A finishes its `after` cleanup and any active `CommandPlan` invokes `awaitEffect.onCancel`.
-  - **Plan Tail Safety**: once a `CommandPlan` run transitions to `cancelled`, `failed`, or `PlanDropBehavior.abort`, no trailing sequential `dispatch`, `when`, `branch`, `guard`, or `awaitEffect` step from that run ever starts.
-  - **Absorbing Cancellation**: no `recover` fallback executes after a `CommandPlan` run transitions to `cancelled`.
-  - **Ensure Before Replacement**: for `cancelAndAwaitGroups`, no replacement command begins `before` or `execute` while a cancelled plan's `ensure` cleanup remains active.
+  - **After-Barrier Ordering**: when command B depends on active handle H via `afterLanes` or `afterGroups`, B's `runStarted` never precedes H's `runAfterCompleted`.
+  - **Cleanup-Before-Start (`cancelAndAwaitGroups`)**: when command B replaces active run A in a `cancelAndAwaitGroups` target group, B never records `runStarted` before A records `runAfterCompleted` and any active `CommandPlan` invokes `awaitEffect.onCancel`.
+  - **Plan Tail Safety**: once a `CommandPlan` run records `planAborted` (`cancelled`, `failed`, or `PlanDropBehavior.abort`), no trailing sequential `planStepStarted` (`dispatch`, `when`, `branch`, `guard`, or `awaitEffect`) from that run ID ever occurs.
+  - **Absorbing Cancellation**: no `recoverStarted` fallback executes after a `CommandPlan` run transitions to `cancelled`.
+  - **Ensure Before Replacement**: for `cancelAndAwaitGroups`, no replacement command records `runStarted` while a cancelled plan's `ensureStarted` cleanup has not emitted `ensureCompleted`.
 
 ## Runtime Behavior
 
@@ -442,30 +473,30 @@ sequenceDiagram
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`
   - **Assertion:** `cancelAndAwaitGroups` cancels active, queued, and debounced target work (excluding self when also subscribed), rotates group tokens, and delays replacement `before`/`execute` until async `after` cleanup completes; cancelling waiting jobs in `WaitingBarriers` or `QueuedInLane` via `dispose()`, `parentCancelToken`, `cancelGroup()`, `cancelsGroups`, or `restartable` skips execution and settles `CompletableEvent`.
   - **Evidence:** missing — not yet implemented
-- <a id="v-t-sm-ord-004"></a>**V-T-SM-ORD-004** `[test]` Static `init()` graph validation and derived `TemporalSpec` PBT
+- <a id="v-t-sm-ord-004"></a>**V-T-SM-ORD-004** `[test]` Static `init()` validation and auto-attached `temporal_prop_core` monitor
   - **Covers:** `R-US-SM-ORD-002`, `R-US-SM-ORD-003`, `R-UC-SM-ORD-004`
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
-  - **Assertion:** `init()` throws `StateError` for self-lane `afterLanes` and cyclic `afterLanes` graphs; `buildCoordinationTemporalSpec` passes Stateful PBT on conforming machines and fails with counterexamples on injected lane overlap or cleanup-before-start violations.
+  - **Assertion:** `init()` throws `StateError` for self-lane `afterLanes` and cyclic `afterLanes` graphs; distinct `ExecutionLane('x')` instances remain isolated; zero coordination trace objects allocate when `TemporalRegistry.enabled == false`; and `_CoordinationCoordinator` auto-attaches its `temporal_prop_core` monitor inside `TemporalTestZone` to catch injected lane overlap and barrier defects without manual spec wiring.
   - **Evidence:** missing — not yet implemented
-- <a id="v-t-sm-ord-005"></a>**V-T-SM-ORD-005** `[test]` `CommandPlan` monoid, Selective `when`, `recover`/`ensure`, and re-entrancy laws
+- <a id="v-t-sm-ord-005"></a>**V-T-SM-ORD-005** `[test]` `CommandPlan` monoid, Selective `when`, `recover`/`ensure`, `TemporalViolation` isolation, and re-entrancy laws
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-005`
   - **Artifact:** `packages/dangular_state_machine/test/command_plan_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
-  - **Assertion:** `CommandPlan` satisfies identity (`empty`), associativity (`then`/`sequence`), Left-Zero short-circuiting, and cancellation distribution laws; `recover` intercepts only `PlanOutcome.failed` without running after `cancelled` or `dropped`; `ensure` completes uninterruptible cleanup on failure and cancellation while preserving original outcome and holding `cancelAndAwaitGroups` replacement start until cleanup finishes; `CommandPlan.when` exposes both `thenPlan` and `elsePlan` subtrees statically while evaluating only the chosen branch; `guard == false`, child errors, `PlanDropBehavior.abort`, and mid-flight cancellation skip all tail steps; `PlanDropBehavior.continuePlan` advances safely; nested child `dispatch` sharing the parent `ExecutionLane` runs without deadlock or `dropWhileLanes` self-drop; and `buildCoordinationTemporalSpec` verifies plan tail safety, absorbing cancellation, and ensure-before-replacement under PBT.
+  - **Assertion:** `CommandPlan` satisfies identity (`empty`), associativity (`then`/`sequence`), Left-Zero short-circuiting, and cancellation distribution laws; `recover` intercepts only `PlanOutcome.failed` without catching `TemporalViolation` or running after `cancelled`/`dropped`; `ensure` completes uninterruptible cleanup before `onDispose()` and `cancelAndAwaitGroups` replacements without absorbing `TemporalViolation`; `CommandPlan.when` exposes both `thenPlan` and `elsePlan` subtrees statically while evaluating only the chosen branch; `guard == false`, child errors, `PlanDropBehavior.abort`, and mid-flight cancellation skip all tail steps; `PlanDropBehavior.continuePlan` advances safely; nested child `dispatch` sharing the parent `ExecutionLane` runs without deadlock or `dropWhileLanes` self-drop; and `buildCoordinationTemporalSpec` verifies plan tail safety, absorbing cancellation, and ensure-before-replacement under PBT.
   - **Evidence:** missing — not yet implemented
-- <a id="v-t-sm-ord-006"></a>**V-T-SM-ORD-006** `[test]` `OverlayPlanSteps` sequential bridging and cancellation cleanup
+- <a id="v-t-sm-ord-006"></a>**V-T-SM-ORD-006** `[test]` `OverlayPlanSteps` sequential bridging, capability lookup, and cancellation cleanup
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-006`
   - **Artifact:** `packages/dangular_overlay/test/overlay_plan_steps_test.dart`
-  - **Assertion:** `OverlayPlanSteps.show` and `OverlayPlanSteps.schedule` push or enqueue typed `OverlayRoute<R>` instances inside `CommandPlan`, forward dismissal values `R?` to downstream `branch` builders, and cancel-pop active or queued overlays synchronously without executing tail steps when the enclosing plan cancels via `CancelGroup` or `dispose()`.
+  - **Assertion:** `OverlayPlanSteps.show` and `OverlayPlanSteps.schedule` push or enqueue typed `OverlayRoute<R>` instances inside `CommandPlan` (with explicit `navigator` or `capability<OverlayNavigator>()`), forward dismissal values `R?` to downstream `branch` builders, invoke `OverlayScheduler.cancel(entry)` synchronously inside `onCancel` to remove pending queued entries cleanly before promotion (avoiding 1-frame flicker), and fall back to popping the active overlay via `navigator` only when `cancel` returns `false`, leaving tail steps unexecuted on `CancelGroup` or `dispose()`.
   - **Evidence:** missing — not yet implemented
 - <a id="v-l-sm-ord-001"></a>**V-L-SM-ORD-001** `[lint]` Package boundaries and static analysis compliance
   - **Covers:** `R-US-SM-ORD-001`, `R-US-SM-ORD-003`, `R-US-SM-ORD-004`
   - **Artifact:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/lib/dangular_state_machine.dart`, `packages/dangular_state_machine/lib/contract.dart`
-  - **Assertion:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` report zero errors, `dangular_state_machine` stays pure Dart without Flutter, `dangular_overlay`, `fp_di`, or `rxdart` dependencies, and runtime barrels omit verification symbols.
+  - **Assertion:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` report zero errors, runtime coordination modules depend solely on `fp_cancel`, `fp_signal`, and `temporal_prop_core` without importing `temporal_prop` harnesses, Flutter, `dangular_overlay`, `fp_di`, or `rxdart`.
   - **Evidence:** missing — not yet implemented
 
 ## Trade-offs & Future Alignment
 
-- **Single Lane per Command vs Multi-Lane Lock Sets**: Limiting each command to one `ExecutionLane?` eliminates multi-lock acquisition-order deadlocks and keeps `merge` conflict checking local (`O(1)`). Commands requiring ordered multi-stage transitions express stage ordering through `afterLanes` + `init()` DAG verification.
+- **Single Lane per Command vs Nested Plan Lanes**: Limiting each plain command to one `ExecutionLane?` eliminates direct multi-lock deadlocks. When a lane-bound `CommandPlan` dispatches child commands onto a **different** lane (either statically or dynamically via `branch`/`awaitEffect.next`), nested locking (`planLane -> childLane`) arises; callers crossing distinct lanes MUST either keep the enclosing `onPlan` lane-free (`lane: null`) or enforce a strict global lane order (covered by `init()` cycle detection for static declarations).
 - **Admission Snapshot vs Continuous Quiescence**: Snapshotting active handles at admission means `afterLanes` guarantees ordering relative to already-running or queued work rather than requiring an empty stream pause under continuous bursts. Callers needing strict busy-rejection combine `afterLanes` with `dropWhileLanes` or debounce policies.
 - **Selective-First Split (`CommandPlan.when` vs Dynamic `branch`)**: `CommandPlan.when` keeps non-payload state branches statically visible inside the AST for inspection and verification coverage, reserving dynamic `branch` and `awaitEffect.next` closures strictly for flows that bind runtime values (such as dismissed `OverlayRoute<R>` results) into downstream event payloads.
 - **Alignment with `dangular_overlay`**: `OverlayScheduler` in `dangular_overlay` coordinates single-active modal transitions using an equivalent priority-and-lane concept. `OverlayPlanSteps` bridges overlays into `CommandPlan` through `CommandPlan.awaitEffect` while keeping `dangular_state_machine` completely decoupled from Flutter.
