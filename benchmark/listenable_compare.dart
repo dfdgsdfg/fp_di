@@ -230,7 +230,9 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln()
     ..writeln('dependency_overrides:')
     ..writeln('  fp_signal:')
-    ..writeln('    path: ../../packages/fp_signal');
+    ..writeln('    path: ../../packages/fp_signal')
+    ..writeln('  temporal_prop_core:')
+    ..writeln('    path: ../../packages/temporal_prop_core');
 
   final overrides = <String, String>{};
   for (final spec in activeExternal) {

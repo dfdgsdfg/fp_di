@@ -220,7 +220,9 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('  dangular_view_model:')
     ..writeln('    path: ../../packages/dangular_view_model')
     ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop');
+    ..writeln('    path: ../../packages/temporal_prop')
+    ..writeln('  temporal_prop_core:')
+    ..writeln('    path: ../../packages/temporal_prop_core');
 
   final pubspecFile = File('${runnerDir.path}/pubspec.yaml');
   final desired = buf.toString();

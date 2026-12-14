@@ -199,6 +199,14 @@ Future<void> _prepareRunnerWorkspace(
     }
   }
 
+  buf
+    ..writeln()
+    ..writeln('dependency_overrides:')
+    ..writeln('  fp_cancel:')
+    ..writeln('    path: ../../packages/fp_cancel')
+    ..writeln('  temporal_prop_core:')
+    ..writeln('    path: ../../packages/temporal_prop_core');
+
   final pubspecFile = File('${runnerDir.path}/pubspec.yaml');
   final desired = buf.toString();
   final existing = pubspecFile.existsSync()
