@@ -18,7 +18,7 @@ base class MutableSignal<T>
   bool _hasStaged = false;
   int _version = 0;
   bool _isDisposed = false;
-  final SignalEquals<T>? _equals;
+  SignalEquals<T>? _equals;
   final String? _debugLabel;
   final _ListenerList _listeners = _ListenerList();
   final _DerivedChildList _derivedChildren = _DerivedChildList();
@@ -96,8 +96,9 @@ base class MutableSignal<T>
     if (identical(_committed, next)) return false;
     final listening = hasListeners;
     if (listening) {
-      final equal = _equals != null
-          ? _equals(_committed, next)
+      final equals = _equals;
+      final equal = equals != null
+          ? equals(_committed, next)
           : _committed == next;
       if (equal) return false;
     }
@@ -143,6 +144,7 @@ base class MutableSignal<T>
     _isDisposed = true;
     _staged = null;
     _hasStaged = false;
+    _equals = null;
     _Scheduler.unschedule(this);
     _listeners.clear();
     _derivedChildren.clear();

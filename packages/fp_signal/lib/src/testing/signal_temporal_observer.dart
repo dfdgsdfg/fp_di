@@ -17,9 +17,9 @@ final class SignalTemporalObserver<T> {
     this._onTemporalViolation,
   );
 
-  final Signal<T> _signal;
+  Signal<T>? _signal;
   final TemporalMonitor<T, Never, Never, Never, Never> _monitor;
-  final SignalTemporalViolationHandler? _onTemporalViolation;
+  SignalTemporalViolationHandler? _onTemporalViolation;
   bool _disposed = false;
 
   /// Attaches a [TemporalMonitor] built from [spec] to [signal].
@@ -49,6 +49,9 @@ final class SignalTemporalObserver<T> {
       }
       signal.addListener(observer._onNotify);
     } catch (_) {
+      observer._disposed = true;
+      observer._signal = null;
+      observer._onTemporalViolation = null;
       monitor.disposeMonitor();
       rethrow;
     }
@@ -83,9 +86,10 @@ final class SignalTemporalObserver<T> {
   bool get isDisposed => _disposed;
 
   void _onNotify() {
-    if (_disposed) return;
+    final signal = _signal;
+    if (_disposed || signal == null) return;
     try {
-      _monitor.onStateChange(_signal.value);
+      _monitor.onStateChange(signal.value);
     } on TemporalViolation catch (violation, stackTrace) {
       final handler = _onTemporalViolation;
       if (handler != null) {
@@ -112,8 +116,11 @@ final class SignalTemporalObserver<T> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    final signal = _signal;
+    _signal = null;
+    _onTemporalViolation = null;
     try {
-      _signal.removeListener(_onNotify);
+      signal?.removeListener(_onNotify);
     } finally {
       _monitor.disposeMonitor();
     }
