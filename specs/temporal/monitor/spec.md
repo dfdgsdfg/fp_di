@@ -74,11 +74,17 @@ Short-circuit policy in `_AndEval`, `_OrEval`, `_ImpliesEval`, and
 `_AlwaysCompiled`:
 
 - If the right-hand expression has `hasPastOperators == true`, the evaluator
-  **MUST** call `step(snapshot)` on both branches on every step so nested past
-  bits never drift.
+  **MUST** call `observe(snapshot)` on the short-circuited branch so nested
+  past-time subtrees still invoke `step(snapshot)` and never drift, while
+  standalone atomic leaf predicates outside past-time operators skip evaluation.
+  Consequently, a left-hand `when` or implication guard **MUST NOT** be assumed
+  to shield unsafe casts inside `once(...)`, `historically(...)`,
+  `previously(...)`, or `since(...)`.
 - If the right-hand expression has `hasPastOperators == false`, the evaluator
   **MUST** short-circuit when the left-hand value or `when` guard decides the
   result, preserving Dart null- and type-narrowing idioms.
+- **ptLTL duality laws:** Across all finite traces, `historically(P) ≡ ~once(~P)`
+  and `once(P) ≡ since(literal(true), P)`.
 
 ### Liveness Obligation Lifecycle (`LeadsTo` & `Eventually`)
 

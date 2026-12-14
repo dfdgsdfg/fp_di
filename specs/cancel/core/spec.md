@@ -7,7 +7,7 @@ tags: [cancellation, concurrency, async, fp_cancel]
 
 # Algebraic Cooperative Cancellation — Spec
 
-[Requirements](requirements.md) · [Decisions](log.md)
+[Requirements](requirements.md) · [Decisions](log.md) · [Known gaps](gap.md)
 
 ## Overview
 
@@ -120,6 +120,44 @@ flowchart LR
   - Static factories: `value`, `of`, `zip2(first, second, {bool cancelSiblingOnError = true})`, `all(tasks, {bool cancelSiblingOnError = true})`.
   - Combinators: `run([CancelToken? cancelToken])`, `map`, `flatMap`, `andThen`,
     `tap`, `withCancel`, `withScopedCancel`, `withTimeout`, `onCancel`.
+
+## Algebraic Laws
+
+Define two equivalence relations on `CancelToken`:
+
+- **Boolean trace equivalence (`≡_bool`)**: `a ≡_bool b` holds when `a.isCancelled == b.isCancelled` across all cancellation histories, including synchronous and asynchronous notifications.
+- **Reason equivalence (`≡_reason`)**: `a ≡_reason b` holds when `a ≡_bool b` and `a.reason == b.reason` across all histories.
+
+### Bounded Distributive Lattice (`CancelToken` under `≡_bool`)
+
+With join `a | b = CancelToken.any([a, b])`, meet `a & b = CancelToken.all([a, b])`, bottom `CancelToken.never`, and top `CancelToken.cancelled(...)`:
+
+| Law | Equivalence (`≡_bool`) | Scope & Preconditions |
+|---|---|---|
+| **Associativity** | `(a \| b) \| c ≡_bool a \| (b \| c)`, `(a & b) & c ≡_bool a & (b & c)` | Holds unconditionally under `≡_bool` |
+| **Commutativity** | `a \| b ≡_bool b \| a`, `a & b ≡_bool b & a` | Holds under `≡_bool`; see non-law below for `CancelReason` |
+| **Idempotence** | `a \| a ≡_bool a`, `a & a ≡_bool a` | Holds unconditionally under `≡_bool` |
+| **Absorption** | `a \| (a & b) ≡_bool a`, `a & (a \| b) ≡_bool a` | Holds unconditionally under `≡_bool` |
+| **Identity** | `a \| CancelToken.never ≡_bool a`, `a & CancelToken.cancelled() ≡_bool a` | Preserves exact object identity when `onListenerError` is omitted |
+| **Annihilation** | `a \| CancelToken.cancelled() ≡_bool CancelToken.cancelled()`, `a & CancelToken.never ≡_bool CancelToken.never` | Holds unconditionally under `≡_bool` |
+| **Distributivity** | `a & (b \| c) ≡_bool (a & b) \| (a & c)`, `a \| (b & c) ≡_bool (a \| b) & (a \| c)` | Holds unconditionally under `≡_bool` |
+| **Monotonicity** | `isCancelled` transitions `false -> true` at most once | Irreversible latch; `CancelReason` freezes at the first cancellation |
+| **Normalization** | `CancelToken.cancelled(r)` **MUST** compose identically to an already-cancelled `CancelSource` token under `CancelToken.all` | Recorded divergence: [`G-FP-CNL-001`](gap.md#g-fp-cnl-001) |
+
+**Explicit non-laws on `CancelReason`:** Join (`|`) is non-commutative under `≡_reason`: when inputs are pre-cancelled, `|` keeps the first cancelled input reason left-to-right; when inputs cancel dynamically, the temporally first cancellation wins. Meet (`&`) produces an ordered `CombinedCancelReason(List<CancelReason>)` and is also non-commutative under `≡_reason`.
+
+### `CancelTask<T>` Algebra
+
+For pure token-respecting computations returning values or throwing domain errors:
+
+| Law | Statement | Conditions & Non-Laws |
+|---|---|---|
+| **Functor** | `t.map((x) => x) ≡ t`, `t.map(f).map(g) ≡ t.map((x) => g(f(x)))` | Pure `f`, `g`; cancellation checkpoints skip transforms when cancelled |
+| **Monad (Left identity & Associativity)** | `CancelTask.value(a).flatMap(f) ≡ f(a)`, `m.flatMap(f).flatMap(g) ≡ m.flatMap((x) => f(x).flatMap(g))` | Both sides evaluate against the same `CancelToken` checkpoints |
+| **Monad (Right identity non-law)** | `m.flatMap(CancelTask.value) ≡ m` | Fails if cancellation occurs during an async `m` that resolves without checking `cancelToken`, because `CancelTask.value` runs `throwIfCancelled()` |
+| **Reader narrowing** | `t.withCancel(c1).withCancel(c2) ≡ t.withCancel(c1 \| c2)`, `t.withCancel(CancelToken.never) ≡ t` | Under `≡_bool`; `CancelReason` follows the winning token |
+| **Scoped recovery (`onCancel`)** | `t.onCancel(r)` catches `CancelledException` only when `!outerToken.isCancelled` | Outer cancellation acts as an absorbing zero for `onCancel` |
+| **Concurrent applicative (`zip2` / `all`)** | Joins branches under `outer \| siblingCancel` when `cancelSiblingOnError` is `true` | First failing branch cancels siblings synchronously without cancelling `outer` |
 
 ## Verification
 

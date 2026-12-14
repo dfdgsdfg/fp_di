@@ -129,6 +129,12 @@ flowchart TD
   - When `useBfsPrefixes: true`, precomputes BFS prefixes once and replays a
     seeded prefix at the start of each trial before randomized/adversarial steps.
 
+## Soundness and Semantic Bounds
+
+- **Product-automaton bisimulation (`TemporalModel.withSpec`):** Because `(M, PastStateKey)` captures the exact bit-vector of every compiled `PastEvaluator`, evaluating propositional and ptLTL `AlwaysProperty` rules across `(M, PastStateKey)` edges preserves the exact finite-trace semantics of `TemporalMonitor` over projected snapshots (provided `project` is pure and deterministic).
+- **Liveness abstraction bound:** Lifting bounded `LeadsToProperty` / `EventuallyProperty` (`withinSteps`, `within`) onto `ModelChecker` abstracts real-time and step-count bounds into unbounded fairness liveness (`WF`/`SF` over `ModelChecker` SCCs). `TransitionProperty`, `LeadsToProperty`, and `EventuallyProperty` reject past-time expressions during bridge projection.
+- **Stuttering simulation (`TemporalRefinement`):** When `runRefinementCheck` passes across all reachable concrete traces under `abstractOf`, every concrete run is a stuttering simulation of `TemporalModel<M>` (Abadi-Lamport style), preserving safety properties that are invariant under stuttering and `abstractOf` projection.
+
 ## Verification
 
 ### <a id="v-t-vr-br-001"></a>V-T-VR-BR-001 — `[test]` `TemporalSpec` projection and past-time product automaton

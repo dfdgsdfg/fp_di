@@ -106,6 +106,13 @@ flowchart LR
 - `packages/temporal_prop/lib/gen.dart`: exports `shrink_tree.dart`, `gen.dart`, and `for_all.dart`.
 - `packages/temporal_prop/lib/pbt.dart` and `packages/temporal_prop/lib/temporal_prop.dart`: re-export `gen.dart`.
 
+## Algebraic Laws
+
+- **`ShrinkTree<T>` Rose-Tree Monad:** For pure functions and terminating trees, `(ShrinkTree.singleton, flatMap)` satisfies left identity, right identity, and associativity modulo isomorphic shrink-candidate ordering (`ShrinkTree.flatMap` shrinks outer `T` choices before inner `R` choices).
+- **Filtered tree invariant (`where`):** Every node `n` in `tree.where(p)` satisfies `p(n.value) == true` recursively down all lazy `children`.
+- **`Gen<T>` distributional monad and applicative laws:** `(Gen.constant, flatMap)` and `combine2..8` satisfy Functor, Applicative, and Monad laws **in probability distribution** across independent random seeds.
+- **Explicit pointwise non-law:** Because `flatMap` splits PRNG streams, `Gen.constant(a).flatMap(f).generate(Random(seed), size)` does not match `f(a).generate(Random(seed), size)` pointwise for a fixed `Random(seed)` instance.
+
 ## Runtime Behavior
 
 ### Stateless `forAll` / `forAllAsync` Execution and Shrinking

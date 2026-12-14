@@ -222,6 +222,13 @@ sequenceDiagram
 - Track A (`DirectFiniteModelConfig`) guarantees exact BFS exploration only for pure synchronous deterministic finite machines whose commands settle without async `Future` gaps or external side effects.
 - Async/IO machines with `EventPolicy` concurrency, network futures, or unbounded domains **MUST** use Track B (`TemporalModelBinding`) so state spaces stay tractable and `AsyncFuzzController` interleavings remain controllable.
 
+## Trace Preservation and Quotient Bounds
+
+See [Workspace Algebraic Architecture](../../algebra/spec.md#5-track-a--track-b-trace-preservation--quotient-soundness-verificationdart--temporal_prop) and [Spec-to-Model Bridge](../../temporal/bridge/spec.md#soundness-and-semantic-bounds).
+
+- **Single-edge snapshot collapse (Track A):** `DirectFiniteModelConfig` collapses the multi-step sequence of snapshots produced during one synchronous command (`event -> transition(busy) -> stateChange -> notification -> transition(idle)`) into a single `_DirectEdge` carrying only the settled `DirectMachineSnapshot`, the last captured `notification`/`failure`, and one `TemporalStepKind` selected by precedence. Consequently, Track A **MUST NOT** be used to verify specs asserting intra-command intermediate `busy` states, exact step counts (`previously` across sub-steps), or multiple notifications per event.
+- **Hidden-state quotient restriction:** `DirectMachineSnapshot` keys BFS states strictly by `(state, hasState, status, disposed)`. Machines whose transitions depend on `ShadowStateMixin` or private mutable fields outside `state` break bisimulation under Track A and **MUST** use Track B (`TemporalModelBinding` with explicit `abstractOf`) for exhaustive checking.
+
 ## Verification
 
 All criteria bind directly to [requirements.md](requirements.md#verification).

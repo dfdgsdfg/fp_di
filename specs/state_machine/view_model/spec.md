@@ -143,6 +143,15 @@ flowchart LR
     `didUpdateWidget` only when mode or `duration` changes (inline `equals`
     closure changes take effect on the next event without cancelling timers).
 
+## Algebraic Laws
+
+Cross-domain contracts for `SignalBatch` atomicity, `LifecyclePhase × CancelState`, and `ViewCommandContext` preservation live in [Workspace Algebraic Architecture](../../algebra/spec.md#cross-domain-morphisms-and-interaction-laws).
+
+- **Product channel structure:** `CommandViewModel<S, N, E>` composes four channels: `StateSource<S>`, `SeededListenableStateSource<TransitionStatus>` (a 4-state automaton `{init, busy, idle, failure}` isomorphic to `TemporalTransitionStatus`), one-shot broadcast `Stream<N>` (with optional `Sink<N>` homomorphism), and `BatchValueNotifier<T>` slots from `registerNotifier`.
+- **Natural transformation (`Signal -> ValueListenable`):** `StateSource.listenable` and `selectListenable` preserve `SignalBatch` / `ListenableBatch` Phase 1a/1b/2 atomicity across `state`, `transition`, and `registerNotifier` slots. Both `state` and `transition` updates emitted inside one `ListenableBatch.run` **MUST** commit before derived `ValueListenable` selectors recompute (recorded divergence for `TemporalMonitor` eager recording: [`G-SM-CORE-001`](../core/gap.md#g-sm-core-001)).
+- **Covariant sink safety (`ViewChannels<N>`):** Subtype fallback in `capability<ViewChannels<BaseN>>()` preserves type safety only when emitted notifications satisfy the host's concrete `N`; otherwise an explicit adapter **MUST** be registered via `registerCapability<ViewChannels<BaseN>>`.
+- **Context-combinator channel preservation:** Context combinators (`withCancel`, `focus`, `withEvent`, `withCapability`) **SHOULD** preserve `ViewCommandContext` capabilities when wrapping view commands ([`G-SM-CORE-005`](../core/gap.md#g-sm-core-005)).
+
 ## Runtime Behavior
 
 ### `fp_listenable` Partial Rebuild & `SignalBatch` Lifecycle

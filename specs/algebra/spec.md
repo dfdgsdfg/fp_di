@@ -1,0 +1,186 @@
+---
+type: spec
+title: "Workspace Algebraic Architecture — Spec"
+description: "Central workspace map of domain algebraic structures, cross-domain morphisms, SM/VM interaction contracts, and planned Lean 4 mechanization targets."
+tags: [algebra, architecture, laws, lean]
+depends_on:
+  - "specs/verification/formal/spec.md"
+  - "specs/di/lifecycle/spec.md"
+  - "specs/signal/core/spec.md"
+  - "specs/cancel/core/spec.md"
+  - "specs/path/core/spec.md"
+  - "specs/temporal/architecture/spec.md"
+  - "specs/state_machine/core/spec.md"
+  - "specs/state_machine/coordination/spec.md"
+  - "specs/state_machine/view_model/spec.md"
+---
+
+# Workspace Algebraic Architecture — Spec
+
+[Requirements](requirements.md) · [Decisions](log.md)
+
+## Overview
+
+Each canonical domain specification under `specs/<domain>/<topic>/spec.md` owns its local algebraic axioms, preconditions, and non-laws. This workspace meta specification defines the combined algebraic map across packages, specifies cross-domain morphisms and interaction contracts where `dangular_state_machine` and `dangular_view_model` intersect cancellation, signals, coordination, and temporal verification, and indexes the planned Lean 4 mechanization catalog.
+
+This design fulfills [the workspace algebraic requirements](requirements.md) and records architectural ownership in [the decision log](log.md).
+
+## Workspace Algebraic Map
+
+```mermaid
+flowchart LR
+  cnl["fp_cancel: Lattice + CancelTask"]
+  sig["fp_signal / fp_listenable: Selective FRP + Rank DAG"]
+  pth["fp_path: Partial Prism + Indexed Monoid"]
+  di["fp_di: Selective DI + Under/Over + Module"]
+  tmp["temporal_prop_core / temporal_prop: ptLTL + TemporalSpec + RoseTree"]
+  sm["dangular_state_machine: Context/Command Algebra + 3-Axis Coordination + CommandPlan"]
+  vm["dangular_view_model: Product Channels + ValueListenable Lift"]
+  rtr["dangular_router: Non-Empty Stack + Parse/Resolve/Apply"]
+  ovl["dangular_overlay: Lexicographic Order + Linear Future"]
+  bnd["dangular_fp_di / dangular: Session Teardown Order"]
+
+  cnl <-->|"Galois (toCancelToken -| asSignal)"| sig
+  cnl -->|"episode token"| di
+  cnl -->|"lattice + CancelTask"| sm
+  sig -->|"StateEmitter + SignalBatch"| sm
+  sig -->|"ValueListenable nat. trans."| vm
+  tmp -->|"6+2 monitor + ModelChecker"| sm
+  di -->|"lifecycle + cancel bridge"| bnd
+  pth -->|"RouteablePath"| rtr
+  pth -->|"allowedRoutes"| ovl
+  sm --> vm
+  sm --> rtr
+  sm --> ovl
+  rtr --> bnd
+  vm --> bnd
+```
+
+| Domain / Package | Carrier Types | Algebraic Structure | Equivalence (`≡`) | Owning Spec | Lean Tier |
+|---|---|---|---|---|---|
+| `fp_cancel` | `CancelToken`, `CancelTask<T>` | Bounded distributive lattice; Reader/Error/Cancel monad + concurrent applicative | `≡_bool` (`isCancelled` trace), `≡_reason` (cause) | [`specs/cancel/core/spec.md`](../cancel/core/spec.md#algebraic-laws) | Tier 3 |
+| `fp_signal` / `fp_listenable` | `Signal<T>`, `SignalChoice`, `ValueListenable<T>` | Non-rigid Selective Applicative (`Time -> T`); static rank semilattice; equivalence quotient | Extensional equality over distinct value histories under `SignalEquals` | [`specs/signal/core/spec.md`](../signal/core/spec.md#algebraic-laws) | Tier 3 |
+| `fp_path` | `PathCodec<T>`, `PatternPath<P>`, `CanonicalPath<P>` | Partial prism + invariant functor; indexed monoidal builder; strict weak order precedence | Structural `==` on `CanonicalPath<P>` and `PatternPath<P>` | [`specs/path/core/spec.md`](../path/core/spec.md#algebraic-laws) | Tier 3 |
+| `fp_di` | `Dependency<A>`, `Component<A>`, `Module` | Non-rigid Selective Applicative; Under/Over homomorphism; free monoid + fixpoint closure; down-set rollback | Published values + shape equality + member/origin equality | [`specs/di/lifecycle/spec.md`](../di/lifecycle/spec.md#shape-algebra) | Tier 3 |
+| `temporal_prop_core` / `temporal_prop` | `TemporalExpr`, `TemporalSpec`, `PastEvaluator`, `ShrinkTree`, `Gen` | Boolean + ptLTL + Safety/Response LTL; 1-bit Moore automaton; partial keyed monoid + contravariant functor; Rose-tree monad; Kripke WF/SF + stuttering refinement | Trace satisfaction (`σ ⊨ φ`), bisimulation, and distributional equivalence | [`specs/temporal/architecture/spec.md`](../temporal/architecture/spec.md#algebraic-composition-rules) | Tier 1 & Tier 3 |
+| `dangular_state_machine` (Core) | `CommandContext`, `Command`, `StateEmitter` | Reader `local` + Lens `focus` + Profunctor `Command`; three-stage runner resolution; staged/stream dual emitter | Observable state, observer events, and `CompletableEvent` settlement | [`specs/state_machine/core/spec.md`](../state_machine/core/spec.md#algebraic-laws) | Tier 2 |
+| `dangular_state_machine` (Coordination) | `ExecutionLane`, `CommandCoordination`, `CommandPlan<S, E>` | Bounded partial join-semilattice + finite lane DAG; Selective-first interaction tree with `recover`, absorbing `cancel`, and `ensure` | Trace of `PlanOutcome`, side effects, and lock/cleanup intervals | [`specs/state_machine/coordination/spec.md`](../state_machine/coordination/spec.md#1-three-axis-algebraic-structure) | Tier 2 |
+| `dangular_view_model` | `CommandViewModel`, `ViewCommand`, `ListenableStateEmitter` | Product channels (`State × Transition × Notification × Notifiers`); natural transformation `Signal -> ValueListenable` | Batched `ValueListenable` updates, notifications, and `TransitionStatus` | [`specs/state_machine/view_model/spec.md`](../state_machine/view_model/spec.md#algebraic-laws) | Tier 2 |
+| `dangular_router` | `RouterState`, `RouteParseResult`, `RouteResolveResult`, `SessionRouterProxy` | Non-empty stack quotient (`|stack| >= 1`); sum-type pipeline; monotone authority revocation | Stack sequence + route identity + `CompletableEvent` settlement | [`specs/router/core/spec.md`](../router/core/spec.md#algebraic-invariants) | — |
+| `dangular_overlay` | `OverlayNavigatorState`, `OverlayRoute<T>`, `PriorityOverlayScheduler` | Filtered lexicographic total order; single-active priority automaton; linear one-shot future | Sorted `visibleStack`/`paintStack` + exact-once `route.future` settlement | [`specs/router/overlay/spec.md`](../router/overlay/spec.md#algebraic-invariants) | — |
+
+## Cross-Domain Morphisms and Interaction Laws
+
+### 1. Cancel ↔ Signal Galois Connection (`fp_cancel` ↔ `fp_signal`)
+
+Let $\mathcal{M}$ denote monotone boolean signals $s : \mathbb{N} \to \mathbb{B}$ satisfying $s(t) \implies s(t')$ for all $t \le t'$, and let $\mathcal{S}$ denote general discrete boolean signals.
+
+- `CancelTokenSignalBridge.asSignal` defines an order-preserving embedding $\gamma : \text{CancelToken} \to \mathcal{M}$ with $\gamma(t)(\tau) = t.\text{isCancelled}(\tau)$.
+- `SignalCancelBridge.toCancelToken` (`cancelTokenWhen`) defines the first-hitting-time monotone closure $\alpha : \mathcal{S} \to \text{CancelToken}$ with $\alpha(p)(\tau) = \bigvee_{u \le \tau} p(u)$.
+- Under Boolean trace equivalence $\equiv_{\text{bool}}$ (`isCancelled`), $(\alpha \dashv \gamma)$ forms an adjunction (Galois reflection onto monotone latches):
+  - **Retraction:** `t.asSignal().toCancelToken() ≡_bool t` for every `CancelToken` `t`.
+  - **Extensivity:** `p(τ) => p.toCancelToken().asSignal()(τ)` for every `Signal<bool>` `p` and step `τ`.
+  - **Idempotence:** `p.toCancelToken().asSignal().toCancelToken() ≡_bool p.toCancelToken()`.
+- **Explicit non-law (reason erasure):** `asSignal().toCancelToken()` replaces the original `CancelReason` with `SignalCancelReason`, so `≡_reason` does not round-trip.
+
+### 2. SignalBatch ↔ TemporalMonitor Commit Homomorphism (`fp_signal` × `dangular_state_machine` × `temporal_prop_core`)
+
+When `CommandStateMachine` or `CommandViewModel` executes inside `SignalBatch.run` / `ListenableBatch.run`, state and transition updates stage through `fp_signal` Phase 1a before Phase 1b/2 listeners run.
+
+- **Commit-before-monitor invariant:** `TemporalMonitor` and `StateMachineObserver` callbacks for `StateEmitter` and `CommandViewModel.transition` **MUST** observe committed post-Phase-1a values rather than speculative pre-commit writes.
+- **Aborted-batch silence:** If `SignalBatch.run` rejects an async `Future` return and invokes `discardStaged()`, `TemporalMonitor` and observers **MUST NOT** record ghost transitions or notifications from the discarded batch.
+- **Cross-channel atomicity:** Updating both `state` and `transition` inside one `SignalBatch.run` **MUST** present a consistent post-commit snapshot when cross-channel temporal invariants evaluate.
+- **Known divergence:** Current `CommandStateMachine._emit` and `CommandViewModel.emitTransition` record `TemporalMonitor` and observers eagerly before `SignalBatch` commits; see [`G-SM-CORE-001`](../state_machine/core/gap.md#g-sm-core-001).
+
+### 3. Lifecycle × Cancel Product Automaton (`fp_cancel` × `dangular_state_machine` × `dangular_view_model`)
+
+`CommandStateMachine` composes two orthogonal state axes: `LifecyclePhase ∈ {uninitialized, initialized, disposing, disposed}` and `CancelState ∈ {active, cancelled}` driven by `parentCancelToken | _disposeCancel.token`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> UninitActive: construct(parentToken active)
+  [*] --> UninitCancelled: construct(parentToken already cancelled)
+  UninitActive --> InitActive: init()
+  UninitActive --> UninitCancelled: parentToken cancels
+  InitActive --> InitCancelled: parentToken cancels
+  UninitCancelled --> DisposingCancelled: dispose()
+  InitCancelled --> DisposingCancelled: dispose()
+  InitActive --> DisposingCancelled: dispose()
+  UninitActive --> DisposingCancelled: dispose()
+  DisposingCancelled --> DisposedCancelled: disposers + ensure + onDispose() settle
+```
+
+- **Monotonicity:** Both `CancelState` (`active -> cancelled`) and `LifecyclePhase` (`uninitialized -> initialized -> disposing -> disposed`, or `uninitialized -> disposing -> disposed`) **MUST** transition monotonically.
+- **Parent-cancel vs disposal separation:** Cancelling `parentCancelToken` **MUST** reject new dispatches, ignore new emissions, cancel in-flight commands, and halt periodic timers, **MUST NOT** close owned state/transition/notification channels synchronously inside a constructor, and **MUST NOT** emit `TemporalMonitor.onDispose()` or mark `isDisposed == true` until `dispose()` finishes cleanup.
+- **Known divergence:** Current `_inactive` coalesces `parentCancelToken` cancellation with disposal for `registerDisposer` (closing `CommandViewModel` channels inside the constructor) while leaving `capability()`, `registerObserver`, and `PeriodicEventMixin` partially open; see [`G-SM-CORE-002`](../state_machine/core/gap.md#g-sm-core-002).
+
+### 4. SM / VM Three-Axis Concurrency × CommandAlgebra × CommandPlan Laws
+
+Cross-command orchestration combines three concurrency layers (`EventPolicy` per command type, `CancelGroup` fire-and-forget generations, and `CommandCoordination` partial join-semilattice + `ExecutionLane` DAG) with `CommandAlgebra` lifting and `CommandPlan` interaction trees:
+
+- **Cleanup-before-reuse invariant:** Whenever `EventPolicy.restartable`, `CancelGroup` rotation, `cancelAndAwaitGroups`, or `CommandPlan.ensure` cancels an active command or plan, serialized successors (same `sequential` runner, same `ExecutionLane`, or `cancelAndAwaitGroups` replacements) **MUST NOT** enter `before()` or `execute()` until the cancelled run's async `after()` and `ensure` finalizer settle. See [`G-SM-CORE-003`](../state_machine/core/gap.md#g-sm-core-003).
+- **Local vs external cancel parity:** `CommandAlgebra` wrappers (`withCancelToken`, `withScopedCancel`, `withTimeout`) **MUST** preserve single-run `bindContext` and **SHOULD** route local `CancelledException` consistently with `CommandObserver.onCommandCancel` and `ViewCommandContext` capabilities without dropping view channels. See [`G-SM-CORE-005`](../state_machine/core/gap.md#g-sm-core-005).
+- **Static DAG inspectability:** `CommandStateMachine.init()` cross-lane cycle checks **MUST** rely on statically declared `ExecutionLane` metadata (`afterLanes` and static child-lane declarations on `onPlan`) without invoking runtime event closures during `init()`.
+- **Non-commutativity note:** `CommandCoordination.merge` (`+`) is a bounded partial join-semilattice that rejects conflicting distinct `ExecutionLane`s with `ArgumentError`. On `CommandPlan`, `recover` intercepts only `PlanOutcome.failed`, whereas `PlanOutcome.cancelled` and `PlanOutcome.dropped` are absorbing left-zeroes across `recover`.
+
+### 5. Track A / Track B Trace Preservation & Quotient Soundness (`verification.dart` × `temporal_prop`)
+
+`dangular_state_machine/verification.dart` connects live `CommandStateMachine` / `CommandViewModel` instances to `temporal_prop`:
+
+- **Track A single-edge quotient (`DirectFiniteModelConfig`):** Maps one synchronous event dispatch onto one transition `(prevSnapshot -> nextSnapshot)` keyed by `(state, hasState, status, disposed)`. Track A preserves `TemporalSpec` validity **only** when:
+  1. Every probed command settles synchronously without async gaps,
+  2. The machine owns zero hidden state outside `state` and `currentTemporalStatus` (no unprojected `ShadowStateMixin` or private mutable fields affecting transitions), and
+  3. Evaluated properties depend only on per-event settled snapshots rather than intra-command intermediate steps (`busy -> idle` transitions or multiple notifications within one event).
+- **Track B refinement obligation (`TemporalModelBinding`):** Async machines, `EventPolicy` concurrency, `ShadowStateMixin` hosts, and multi-step channel sequences **MUST** use Track B (`TemporalRefinement` + `AsyncFuzzController` PBT) to relate concrete multi-snapshot traces to abstract `TemporalModel<M>` steps via stuttering simulation.
+
+### 6. Cross-Subsystem Teardown Order & Linear Resource Settlement (`fp_di` × `ViewModel` × `Router` × `Overlay`)
+
+When a full-stack session closes across `dangular_fp_di`, `dangular_view_model`, `dangular_router`, `dangular_overlay`, and `dangular`:
+
+- **Session teardown partial order:**
+  `SessionRouterProxy.detach()` $\prec$ `scopeListenable.value = appScope` $\prec$ `sessionScope.dispose()` $\prec$ `CancelToken.cancel(DisposedCancelReason)` $\prec$ reverse-dependency `StateMachine.dispose()` $\prec$ `ensure` cleanup $\prec$ `TemporalMonitor.onDispose()` $\prec$ `TemporalRegistry.detach()`.
+- **Linear `OverlayRoute<T>.future` settlement:** Every pushed or enqueued `OverlayRoute<T>` **MUST** settle its `future` **exactly once** across normal dismissal, duplicate-id replacement, `popAll`, dead `PageOverlayTarget` skip, `OverlayScheduler.cancel`/`clear`, and machine `dispose()`.
+- **Single-owner monitor invariant:** At most one `TemporalMonitor` **MAY** attach to a `ViewModel` host across `TemporalSpecifiable` and `TemporalViewModelScope`. Unmounting `TemporalViewModelScope.value` **MUST** detach only observer-owned monitors (`!vm.hasOwnTemporalMonitor`).
+
+## Lean 4 Mechanization Catalog
+
+Per [the formal verification Lean boundary](../verification/formal/spec.md#lean-boundary), **no Lean toolchain or `.lean` proof artifact is installed or required at this stage**. Finite interleaving and fairness protocols remain verified by `temporal_prop`'s `ModelChecker` and `Differential.tla`. Planned Lean 4 targets focus exclusively on verifier soundness and unbounded structural theorems:
+
+| Tier | Planned Module (`verification/lean/...`) | Target Theorems | Explicit Hypotheses & Semantic Model | Complements `ModelChecker` By |
+|---|---|---|---|---|
+| **Tier 1 — Verifier Soundness** | `Verification/Temporal/PastEvaluator.lean` | Online 1-bit `step` ≡ trace-based ptLTL `σ, i ⊨ φ`; `captureState`/`restoreState` bisimulation; `observe` short-circuit soundness | Finite traces over abstract `Snapshot`; pure atomic predicates | Justifies `(M, PastStateKey)` product automaton for arbitrary trace lengths |
+| **Tier 1 — Verifier Soundness** | `Verification/Temporal/FairScc.lean` | Emerson-Lei Tarjan SCC + iterative `SF` pruning soundness and completeness wrt TLA+ `WF`/`SF` | Arbitrary finite Kripke structure + fairness sets | Generalizes beyond the fixed scenarios in `Differential.tla` |
+| **Tier 2 — SM/VM Interaction** | `Verification/StateMachine/LifecycleCancel.lean` | Monotonicity and channel-safety invariants of `LifecyclePhase × CancelState` | Abstract 2D automaton with opaque async callbacks | Proves zero half-dead state leaks across arbitrary call orders |
+| **Tier 2 — SM/VM Interaction** | `Verification/StateMachine/Coordination.lean` | `CommandCoordination` partial join-semilattice laws; admission-snapshot starvation freedom; DAG deadlock freedom with `ancestorRunIds` re-entrancy | Acyclic `ExecutionLane` graph; terminating `after`/`ensure` steps | Proves deadlock freedom for arbitrary numbers of lanes and jobs |
+| **Tier 2 — SM/VM Interaction** | `Verification/StateMachine/CommandPlan.lean` | Selective-first interaction tree monoid, left-zero, `recover` vs absorbing `cancel`, and `ensure`-before-replacement invariants | Coinductive/inductive trace semantics with explicit cancellation checkpoints | Proves cleanup-before-reuse for arbitrary plan nesting depth |
+| **Tier 2 — SM/VM Interaction** | `Verification/StateMachine/BatchTemporal.lean` | `SignalBatch ↔ TemporalMonitor` commit homomorphism and tear-free multi-channel observation | Pure Phase 1a/1b/2 batch semantics | Guarantees cross-channel invariants never observe uncommitted staging |
+| **Tier 3 — Foundation Laws** | `Verification/Cancel/Lattice.lean` | `CancelToken` normalizer soundness under `≡_bool`; cause-provenance algebra under `≡_reason`; `CancelTask` monad & narrowing laws | Pure Boolean trace lattice + explicit checkpoint semantics | Covers arbitrary lattice expression depth and fixes `all` normalization |
+| **Tier 3 — Foundation Laws** | `Verification/Di/ShapeSoundness.lean` | Selective Under/Over `requires ⊆ ActualReads ⊆ reads`; `ReadAllMapStep`/`ZipAllStep` fusion equivalence; `Module.requiring` least fixpoint; down-set rollback | Inductive `Dependency` AST + witness independence assumptions (Def. 42) | Proves shape soundness for arbitrary AST nesting and module sizes |
+| **Tier 3 — Foundation Laws** | `Verification/Signal/GlitchFreedom.lean` | Arbitrary-DAG static-rank selective glitch-freedom (`≤ 1` recomputation/wave); equality-quotiented Selective Applicative laws | Discrete `ℕ → T` signals + equivalence-relation `SignalEquals` | Proves glitch-freedom for arbitrary selective DAG topologies |
+| **Tier 3 — Foundation Laws** | `Verification/Path/Prism.lean` | `PathCodec`/`PatternPath` partial prism round-trip; `imap`/alias homomorphism; strict weak order precedence determinism | Valid codec round-trip + non-empty trailing segment + unique normalized templates | Covers arbitrary segment arities and template registries |
+| **Tier 3 — Foundation Laws** | `Verification/Temporal/ShrinkTree.lean` | Rose-tree `ShrinkTree` monad laws; `where` predicate invariance across all subtrees | Well-founded shrink measure + pure predicates | Guarantees invariant-preserving shrinking for arbitrary `flatMap` trees |
+
+## Verification
+
+All criteria bind directly to [requirements.md](requirements.md#verification).
+
+- <a id="v-l-ws-alg-001"></a>**V-L-WS-ALG-001** — `[lint]` Spec triad structure and prose vocabulary compliance
+  - **Layer:** lint (`validate_specs.dart --final`, `check_vocabulary.dart --prose`)
+  - **Target:** `specs/algebra/` and all linked domain spec topics
+  - **Files:** `agents/scripts/validate_specs.dart`, `agents/scripts/check_vocabulary.dart`
+  - **Pass:** Both scripts exit 0 with zero errors and zero warnings across all committed spec topics.
+  - **Evidence:** present
+
+- <a id="v-t-ws-alg-001"></a>**V-T-WS-ALG-001** — `[test]` Domain algebraic law suites and recorded gap alignment
+  - **Layer:** unit + property + model-check (Dart VM)
+  - **Target:** Domain law suites across [`V-T-RT-LC-037`](../di/lifecycle/requirements.md#v-t-rt-lc-037), [`V-T-RT-LC-046`](../di/lifecycle/requirements.md#v-t-rt-lc-046), [`V-T-RT-SG-001`](../signal/core/requirements.md#v-t-rt-sg-001), [`V-T-FP-CNL-004`](../cancel/core/requirements.md#v-t-fp-cnl-004), [`V-T-FP-PTH-001`](../path/core/requirements.md#v-t-fp-pth-001), [`V-T-AR-TP-002`](../temporal/architecture/requirements.md#v-t-ar-tp-002), and [`V-T-SM-CORE-007`](../state_machine/core/requirements.md#v-t-sm-core-007)
+  - **Files:** `packages/fp_di/test/laws_test.dart`, `packages/fp_signal/test/laws_test.dart`, `packages/fp_cancel/test/fp_cancel_pbt_test.dart`, `packages/fp_path/test/routeable_path_test.dart`, `packages/temporal_prop_core/test/temporal_spec_laws_test.dart`, `packages/dangular_state_machine/test/command_algebra_test.dart`
+  - **Pass:** All mapped domain law suites pass, and any verified deviation from accepted algebraic laws remains documented in the owning topic's `gap.md`.
+  - **Evidence:** present
+
+- <a id="v-l-ws-alg-002"></a>**V-L-WS-ALG-002** — `[lint]` Lean 4 mechanization boundary consistency
+  - **Layer:** lint / manual verification boundary audit
+  - **Target:** `## Lean 4 Mechanization Catalog` and [`specs/verification/formal/spec.md`](../verification/formal/spec.md#lean-boundary)
+  - **Files:** `specs/algebra/spec.md`, `specs/verification/formal/spec.md`
+  - **Pass:** Every catalog entry specifies module path, target theorem, explicit semantic hypotheses, and clear separation from finite `ModelChecker` proofs, with zero unproved claims marked as verified.
+  - **Evidence:** present

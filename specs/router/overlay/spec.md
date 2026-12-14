@@ -72,7 +72,10 @@ flowchart LR
 
 - `OverlayNavigatorState`: immutable `{List<OverlayRoute<dynamic>> stack, PatternPath<Object?>? currentPatternPath}`
   with computed `visibleStack` (filtered by exact `allowedRoutes` match and
-  sorted by `layer.index`, then `priority`, then insertion order) and `topVisible`.
+  sorted by `layer.index`, then ascending `priority`, then insertion order),
+  `paintStack` (inverting `priority` polarity so lower numeric priority paints
+  last and renders topmost while ties preserve insertion order), and
+  `topVisible` (`paintStack.lastOrNull`).
 - `abstract interface class OverlayNavigator implements EventSink<OverlayNavigatorEvent>`:
   - `StateSource<OverlayNavigatorState> get state;`
   - `OverlayNavigatorState get currentState;`
@@ -151,6 +154,12 @@ flowchart LR
     - `PersistentOverlayRoute`, `DebugOverlayRoute`, or `null`: returns `false`.
 - `dispose()`: clears `router.onSystemBack`, unsubscribes listeners, clears
   scheduler, and clears page registries.
+
+## Algebraic Invariants
+
+- **Lexicographic total order:** `visibleStack` orders filtered routes by `(layer.index, +priority, insertionIndex)` while `paintStack` orders by `(layer.index, -priority, insertionIndex)` so `topVisible` aligns with Flutter paint order.
+- **Single-active priority automaton:** `PriorityOverlayScheduler` maintains `|active| <= 1` and promotes candidates strictly by ascending `priority` with FIFO tie-breaking.
+- **Linear one-shot settlement:** Every pushed or enqueued `OverlayRoute<T>` settles `future` **exactly once** across dismissal, duplicate-id replacement, `popAll`, dead `PageOverlayTarget` skipping, `scheduler.clear()`, and machine `dispose()`. See [Workspace Algebraic Architecture](../../algebra/spec.md#6-cross-subsystem-teardown-order--linear-resource-settlement-fp_di--viewmodel--router--overlay).
 
 ## Runtime Behavior
 

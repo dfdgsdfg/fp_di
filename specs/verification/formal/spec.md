@@ -381,7 +381,7 @@ hypotheses, not for the
 Dart callback or interpreter. Proof artifacts MUST pin their toolchain, report
 used axioms, and exclude `sorry`/`admit`-backed obligations from passed results.
 The [Lean reference](https://lean-lang.org/doc/reference/latest/The-Type-System/Propositions/)
-describes the proposition/proof framework. No Lean artifact is required for the
+describes the proposition/proof framework, and [the Lean 4 mechanization catalog](../../algebra/spec.md#lean-4-mechanization-catalog) indexes the planned algebraic and verifier-soundness theorems. No Lean artifact is required for the
 initial lifecycle model or current package tests.
 
 ## Engine Self-Verification (3-Layer Strategy)

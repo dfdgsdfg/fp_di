@@ -342,19 +342,19 @@ final class OrElseValueListenable<T extends Object> extends OrElseSignal<T>
 
 ### 4. Algebraic Chaining Extensions (`package:fp_listenable/fp_listenable.dart`)
 
-Extensions construct `MapValueListenable`, `DistinctValueListenable`, `CombiningValueListenable2..8`, `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, and `OrElseValueListenable` directly and return `ValueListenable<TOut>` (or `SignalValueListenable<TOut>` for selective combinators):
+Extensions construct `MapValueListenable`, `DistinctValueListenable`, `CombiningValueListenable2..8`, `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, and `OrElseValueListenable` directly and return `SignalValueListenable<TOut>` (implementing both `Signal<TOut>` and `ValueListenable<TOut>`). Disambiguating extensions (`SignalValueListenableAlgebra`, `SignalValueListenableRecord2..8`, `SignalValueListenableOfRecord2..8`, and `SignalValueListenable*Selective`) avoid extension-resolution ambiguity when both `fp_signal` and `fp_listenable` are imported together:
 
 ```dart
 extension ValueListenableAlgebra<T> on ValueListenable<T> {
   /// Constructs a [MapValueListenable<T, R>] transforming each upstream value.
-  ValueListenable<R> map<R>(
+  SignalValueListenable<R> map<R>(
     R Function(T value) transform, {
     ValueEquals<R>? equals,
     String? debugLabel,
   });
 
   /// Constructs a [DistinctValueListenable<T>] suppressing equal emissions.
-  ValueListenable<T> distinct({
+  SignalValueListenable<T> distinct({
     ValueEquals<T>? equals,
     String? debugLabel,
   });
@@ -364,22 +364,23 @@ extension ValueListenableAlgebra<T> on ValueListenable<T> {
 extension ValueListenableRecord2<A, B>
     on (ValueListenable<A>, ValueListenable<B>) {
   /// Constructs a [CombiningValueListenable2<A, B, (A, B)>] yielding `(a, b)`.
-  ValueListenable<(A, B)> get zip;
+  SignalValueListenable<(A, B)> get zip;
 }
 
 extension ValueListenableOfRecord2<A, B> on ValueListenable<(A, B)> {
   /// Spreads any 2-tuple [ValueListenable] into `(A, B) -> R` via [MapValueListenable].
   ///
   /// Chaining `(a, b).zip.mapN(f)` creates a [CombiningValueListenable2] followed by
-  /// a [MapValueListenable] (depth 2). Construct [CombiningValueListenable2] directly
-  /// when a single fused node is desired.
-  ValueListenable<R> mapN<R>(
+  /// a [MapValueListenable] (depth 2, unlike `fp_signal`'s depth-1 fusion). Construct
+  /// [CombiningValueListenable2] directly when a single fused node is desired.
+  SignalValueListenable<R> mapN<R>(
     R Function(A a, B b) transform, {
     ValueEquals<R>? equals,
     String? debugLabel,
   });
 }
-// Symmetric extensions defined for ValueListenableRecord3..8 and ValueListenableOfRecord3..8.
+// Symmetric extensions defined for ValueListenableRecord3..8, ValueListenableOfRecord3..8,
+// and disambiguating SignalValueListenable* extensions.
 
 extension ValueListenableChoiceSelective<TLeft, TRight>
     on ValueListenable<SignalChoice<TLeft, TRight>> {
@@ -766,7 +767,7 @@ sequenceDiagram
 Every criterion in [requirements.md](requirements.md#verification) binds to automated tests and checks in `fp_listenable` following [Test specification](../../verification/test/spec.md):
 
 - <a id="v-t-rt-vl-001"></a>**V-T-RT-VL-001** — `[test]` Algebraic law property suite
-  - **Layer:** unit + property (`kiri_check`)
+  - **Layer:** unit + property (`temporal_prop`)
   - **Target:** `ConstantValueListenable`, `BatchValueNotifier`, `MapValueListenable`, `DistinctValueListenable`, `CombiningValueListenable2..8`, and `map` / `distinct` / `zip` / `mapN`
   - **Files:** `packages/fp_listenable/test/laws_test.dart` (mirroring `fp_di`'s `laws_test.dart`)
   - **Pass:** generated pure DAGs and random write histories satisfy functor identity, functor composition, product associativity (arity 2..8), left/right unit, and idempotent `distinct`.
@@ -781,7 +782,7 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Files:** `packages/fp_listenable/test/memoization_test.dart`
   - **Pass:** repeated attached/detached reads (including multi-hop detached chains) increment transform call count at most once per version change; equal outputs emit `0` downstream notifications and retain the previously cached value instance (`identical`); unobserved writes invoke custom `equals` `0` times; thrown transform errors propagate without corrupting prior cache, and initial-read throws leave the node uninitialized for subsequent retry.
 - <a id="v-t-rt-vl-004"></a>**V-T-RT-VL-004** — `[test]` Diamond glitch-freedom, custom `BatchValueNotifiable`, external adaptation, and `ListenableBatch.run()` recovery
-  - **Layer:** unit + fuzz (`kiri_check`)
+  - **Layer:** unit + fuzz (`temporal_prop`)
   - **Target:** two-phase rank-ordered scheduler, custom `BatchValueNotifiable` + `ListenableBatch.schedule`, `_ExternalSourceAdapter` `Expando`, `ListenableBatch.run()` read-your-own-writes, detached non-poisoning, mid-flush consistency, nested re-entrant batches, wave limit guard, and exception recovery
   - **Files:** `packages/fp_listenable/test/diamond_batch_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart` (covariant bridge views), `packages/fp_listenable/test/regression_test.dart` (two-phase custom hosts, the committed read of a second custom host, abort cleanup, error masking, async rejection, detached reads mid-flush, and the protected `notifyListeners` hook)
   - **Pass:** generated and fixed diamond graphs (over `BatchValueNotifier`, `BatchValueNotifier.readOnly`, custom `BatchValueNotifiable`, and plain `ValueNotifier`) expose staged writes via `.value` inside `ListenableBatch.run()`, keep attached derived nodes on committed snapshots until flush, do not poison detached caches across `1 -> 2 -> 1` writes, commit rank-0 updates first, evaluate derived nodes and invoke listeners at most once per wave, pull on demand when read mid-flush, merge nested `ListenableBatch.run` writes cleanly into the next wave, skip nodes detached mid-flush, throw `StateError` past 100 re-entrant waves, and recover scheduler state cleanly after exceptions.
@@ -795,8 +796,8 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
   - **Target:** `ValueListenableBuilder`, `ValueListenableSelector` wired to `BatchValueNotifier`, `BatchValueNotifier.readOnly`, custom `BatchValueNotifiable`, `MapValueListenable`, `DistinctValueListenable`, and `CombiningValueListenable2..8`
   - **Files:** `packages/fp_listenable/test/widget_selector_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`
   - **Pass:** unrelated source changes trigger `0` child rebuilds; static `child` widget instance stays `identical`; `didUpdateWidget` swaps listeners cleanly on source swap and immediately updates the selected value when `selector` changes on the same source; unmounting drops upstream listener counts to `0`.
-- <a id="v-t-rt-vl-007"></a>**V-T-RT-VL-007** — `[test]` Stateful model-based property suite (`kiri_check/stateful_test`)
-  - **Layer:** stateful property (`kiri_check`)
+- <a id="v-t-rt-vl-007"></a>**V-T-RT-VL-007** — `[test]` Stateful model-based property suite (`temporal_prop`)
+  - **Layer:** stateful property (`temporal_prop`)
   - **Target:** interleaved lifecycle, batching, coalescing, mid-flush pulls, re-entrancy, disposal, and static shape over generated DAGs
   - **Files:** `packages/fp_listenable/test/stateful_property_test.dart`
   - **Pass:** all generated command sequences satisfy reference-model equivalence, at-most-once evaluation/notification per wave, exact listener ref-counting, and all coverage floors.

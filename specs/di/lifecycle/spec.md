@@ -295,8 +295,10 @@ law about modules compares their members and origins.
 | Selective right short-circuit | `pure(DiRight(b)).select(onLeft)` yields `b` and executes zero `create` or `dispose` effects from `onLeft` (non-rigid) | V-T-RT-LC-046, no cancellation |
 | Selective left application | `pure(DiLeft(a)).select(fnDep)` runs `fnDep` and returns `fn(a)` | V-T-RT-LC-046, no cancellation |
 | Selective branch functoriality | `d.map(mapLeftRight).branch(onLeft: l, onRight: r)` matches `d.branch` with mapped branches | V-T-RT-LC-046, no cancellation |
-| Selective associativity | Nested `select` over `DiChoice<A, DiChoice<B, C>>` reassociates to the canonical single-sum form ([Mokhov et al. §3](researches/selective-applicative.researches.md)) | V-T-RT-LC-046, no cancellation |
+| Selective associativity | Nested `select` over `DiChoice<A, DiChoice<B, C>>` reassociates to the canonical single-sum form ([Mokhov et al. §3](researches/selective-applicative.researches.md)) | V-T-RT-LC-046, no cancellation; applies to published values (note `branch` computes `requires(L) ∩ requires(R)`, which is strictly tighter on shape than lowering to two `select`s) |
 | Under/Over shape soundness | `requires(c) ∩ conditionalRequires(c) = ∅`, `collectionKeys(c) ∩ conditionalCollectionKeys(c) = ∅`, and `requires(c) ⊆ ActualReads ⊆ reads(c)` | V-T-RT-LC-046 |
+| Module overrides | `m.overriddenBy(Module())` preserves members and origins; `publishes(m.overriddenBy(o)) = publishes(m)` and `requires` recomputes over replaced members | `Module.replacing<T>` / `overriddenBy` |
+| Lazy × Selective reads | `Dependency.lazy(d)` snapshots all `reads(d)` keys at owner activation, including `conditionalRequires` and `conditionalCollectionKeys`, before `force()` | Owner subscribes to `Over` keys even if a lazy branch is never forced |
 
 A `map` step is a cancellation checkpoint. When a cancellation arrives between
 two steps, `d.map((x) => x)` stops where `d` completes, so the functor laws

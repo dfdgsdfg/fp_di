@@ -586,8 +586,11 @@ For pure, referentially transparent transforms (`f`, `g`) without external mutat
 | **Selective short-circuit** | `Signals.constant(SignalChoice.right(b)).select(h)` `≡` `Signals.constant(b)` | `h` attaches `0` listeners and evaluates `0` times; symmetric `SignalLeft(a)` matches `h.map((fn) => fn(a))` |
 | **Selective distributivity** | `c.choose(onTrue: t, onFalse: f).map(g)` `≡` `c.choose(onTrue: t.map(g), onFalse: f.map(g))` | Holds when `g` is extensional with respect to `==` (naturality), and under canonical constant-choice distribution over `select` (`Signals.constant(choice).select(...)`) per Mokhov et al. §2.1 |
 | **Branch / Choose / When / OrElse equivalence** | `x.branch(onLeft: l, onRight: r)`, `c.choose(onTrue: t, onFalse: f)`, `c.when(t)`, `n.orElse(fb)` | Equivalent to `SelectSignal` / `IfSignal` lowering with identical active-branch detachment |
-| **Selective associativity** | Nested `select` reassociation (Mokhov et al., ICFP 2019) | Extensional equality of `.value` and listener emissions across random write histories |
+| **Selective associativity** | `x.select(h).select(k)` reassociates via `DiChoice`/`SignalChoice` sum reassociation ([Mokhov et al., ICFP 2019](../../di/lifecycle/researches/selective-applicative.researches.md)) | Extensional equality of `.value` and listener emissions across random write histories |
 | **Extensional Applicative parity** | `x.select(h)` / `c.choose(onTrue: t, onFalse: f)` vs `.zip.mapN` | Matches Applicative outputs on pure total inputs while inactive branches stay detached and unevaluated |
+| **Zip-mapN fusion** | `(a, b).zip.mapN(f)` `≡` `CombiningSignal2(source1: a, source2: b, combiner: f)` | Holds when `f` is extensional; fused depth-1 `CombiningSignal2` skips intermediate `(A, B)` tuple `==` deduplication |
+
+**Explicit preconditions and non-laws:** All laws assuming deduplication require `SignalEquals<T>` to be an equivalence relation (reflexive, symmetric, transitive); non-transitive tolerance predicates or `double.nan` break idempotence and functor composition. When `e1 != e2`, `s.distinct(equals: e1).distinct(equals: e2)` is not generally idempotent (`≠ s.distinct(equals: e1)`).
 
 ## Runtime Behavior
 

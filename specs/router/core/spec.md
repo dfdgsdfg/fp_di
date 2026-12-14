@@ -131,6 +131,13 @@ flowchart LR
   `didPush`; if `route is PopupRoute` and `route.settings is! RouterModalPage`,
   invokes `onStrayModalDetected(route)` (and asserts in debug mode by default).
 
+## Algebraic Invariants
+
+- **Non-empty stack quotient:** Every valid `RouterState` satisfies `stack.length >= 1`; `PopRouterEvent` clamps at length 1 and `PushRouterEvent` deduplicates consecutive equal `CanonicalPath` tops unless `allowDuplicate` is `true`.
+- **Sum-type pipeline (`Parse -> Resolve -> Apply`):** `RouteParser` and `RouteResolver` form pure total transitions into closed `RouteParseResult` and `RouteResolveResult` sums before `RouterStateMachine` mutates stack state.
+- **Monotone authority revocation (`SessionRouterProxy`):** Transitions monotonically from `Active -> Detached`; once detached, future mutations settle as no-ops without mutating the underlying `AppRouter`.
+- **Queue policy distinction (`RouterQueuePolicy.restartable`):** Unlike `EventPolicy.restartable` (which cancels active runs), `RouterQueuePolicy.restartable` drops only pending queued events of the same `runtimeType` while letting an active `_active` step finish.
+
 ## Runtime Behavior
 
 ### Queued Mutation, System Back & Session Detach Flow

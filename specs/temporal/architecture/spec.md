@@ -174,6 +174,13 @@ module and contravariant functor over `SnapshotProperty` items:
 - `spec.overriddenBy(overrides)` replaces properties in place and throws
   `ArgumentError` if any override names a property absent from `spec`.
 
+| Law | Statement | Conditions & Non-Laws |
+|---|---|---|
+| **Partial keyed monoid** | `(a + b) + c ≡ a + (b + c)`, `a + empty ≡ a`, `empty + a ≡ a` | Partial on property-name disjointness (`ArgumentError` on duplicate names); `+` is non-commutative in list order, left-biased on `debugLabel`, and takes `max` on `maxTraceHistory` |
+| **Prefix homomorphism** | `(a + b).prefixed(p) ≡ a.prefixed(p) + b.prefixed(p)`, `s.prefixed(p1).prefixed(p2) ≡ s.prefixed('$p2$p1')` | Empty `p` acts as identity |
+| **Guard conjunction** | `s.when(g1).when(g2) ≡ s.when((snap) => g2(snap) && g1(snap))` | Equivalent for `whenExpr`; `when` guards transitions, triggers, and `eventually` clauses uniformly |
+| **Contravariant functor** | `s.contramapSnapshot(id) ≡ s`; `s.contramapSnapshot(f).contramapSnapshot(g) ≡ s.contramapSnapshot(f ∘ g)` | Strict composition holds for injective total projections; non-injective projections trigger `suppressParentStutter`, breaking strict composition when parent state changes without changing projected sub-state |
+
 ### Flutter Adapter Lifecycle Rules
 
 - `TemporalWidgetObserver` registers with `WidgetsBinding` only inside

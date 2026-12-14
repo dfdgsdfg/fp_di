@@ -7,7 +7,7 @@ tags: [path, url, adt, fp_path]
 
 # Typed Path Algebra — Spec
 
-[Requirements](requirements.md) · [Decisions](log.md)
+[Requirements](requirements.md) · [Decisions](log.md) · [Known gaps](gap.md)
 
 ## Overview
 
@@ -59,8 +59,8 @@ flowchart LR
         `String` without `/`, appends a `LiteralSegment`, and propagates to all
         `aliases`.
     - Flat Record slot accumulators (`PatternPath0`..`PatternPath7` extensions
-      for arities 0..8, plus `_ExtendPayloadCodec` fallback beyond 8 slots or
-      after `.imap`):
+      for arities 0..8, plus `_AppendFromUnitCodec`, `_PairPayloadCodec`, and
+      `_Append3..8PayloadCodec` for fallback beyond 8 slots or after `.imap`):
       - `.param<T>(PathParam<T> param)` — accumulates `T` (non-null); rejects
         empty or duplicate path parameter names with `ArgumentError`.
       - `.query<T>(QueryParam<T> slot)` — accumulates `T` (non-null); rejects
@@ -134,6 +134,19 @@ flowchart LR
     static routes (e.g., `/clubs/new`) win over dynamic routes (`/clubs/:id`).
   - Matches aliases and emits a reified `CanonicalPath<P>` bound to the
     **primary** `PatternPath<P>`.
+
+## Algebraic Laws
+
+| Structure | Law / Contract | Preconditions & Explicit Non-Laws |
+|---|---|---|
+| **Partial Prism (`PathCodec<T>`)** | `codec.decode(codec.encode(v)) == v` | Holds on valid domain values `v`; `PathCodecs.doubleValue` excludes `double.nan` (`NaN != NaN`) |
+| **Invariant Functor (`imap`)** | `c.imap(decode: (x) => x, encode: (x) => x) ≡ c`, `(c.imap(decode: d1, encode: e1)).imap(decode: d2, encode: e2) ≡ c.imap(decode: composeOpt(d2, d1), encode: (z) => e1(e2(z)))` | Holds on `PathCodec<T>` and `PatternPath<P>` for partial `decode` and total inverse `encode` |
+| **Indexed Monoid Action (`/`)** | `PatternPath.root` (`PatternPath<()>`) acts as the empty segment identity; valid literal segments append associatively to the segment list without altering `P` | Rejects empty strings or strings containing `/` with `ArgumentError` |
+| **Alias Homomorphism** | `(p.withAliases(A) / s) ≡ (p / s).withAliases(A.map((a) => a / s))` (and symmetrically for `.param`, `.query`, `.optionalQuery`, `.imap`) | Every builder combinator distributes into `aliases` in declaration order |
+| **Pattern Prism Round-Trip** | `p.parseUri(p.toCanonical(x).toUri()) == p.toCanonical(x)` | Requires valid codec values and **non-empty final `ParamSegment`**; recorded divergence: [`G-FP-PTH-001`](gap.md#g-fp-pth-001) |
+| **Parser Precedence Order** | `_compareTemplateSegments` defines a strict weak ordering (irreflexive, asymmetric, transitive) ranking literal segments before parameter segments at each index, then shorter paths first | Combined with unique normalized templates in `PatternPathParser`, dispatch is deterministic and order-independent |
+
+**Explicit non-laws:** `PatternPath.withAliases` does not reject duplicate templates locally (only `PatternPathParser` enforces global template uniqueness). `EmptyCanonicalPath` operators (`/` and `withQuery`) intentionally drop `boundPattern` so ad-hoc fixtures cannot forge bound schemas.
 
 ## Runtime Behavior
 

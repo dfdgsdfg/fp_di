@@ -2,7 +2,7 @@
 type: index
 title: "fp_di Workspace Specifications"
 description: "Entry point to independent domain contracts, the integrated enterprise dangular stack, and workspace meta verification and ontology contracts."
-tags: [di, signal, temporal, path, state_machine, router, dangular, verification, ontology]
+tags: [di, signal, temporal, path, state_machine, router, dangular, verification, ontology, algebra]
 ---
 
 # fp_di Workspace Specifications
@@ -56,6 +56,7 @@ contract.
 | Topic | Responsibility |
 |---|---|
 | [Formal verification](verification/formal/spec.md) | Workspace TLA+ model registry, pinned TLC runner, evidence rules, bounds, and optional Lean proof boundary |
+| [Algebraic structures](algebra/spec.md) | Workspace algebraic inventory, cross-domain morphisms and SM/VM interaction laws, and planned Lean 4 theorem catalog |
 | [Automated tests & benchmarks](verification/test/spec.md) | Test layers, deterministic fixtures, property-based testing, fuzz provenance manifests, and benchmark evidence |
 | [Ontology format](ontology/spec.md) | Format and vocabulary of the documentation-only [ontology](../ontology/AGENTS.md) |
 

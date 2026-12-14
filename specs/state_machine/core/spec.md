@@ -7,7 +7,7 @@ tags: [state-machine, command, concurrency, cancellation]
 
 # State Machine Core — Spec
 
-[Requirements](requirements.md) · [Decisions](log.md)
+[Requirements](requirements.md) · [Decisions](log.md) · [Known gaps](gap.md)
 
 ## Overview
 
@@ -159,8 +159,9 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
 - `final class SeededStateEmitter<S> extends StateEmitter<S> implements MutableSeededStateSource<S>`:
   - Requires non-null `initialState`, composes a non-null `MutableSignal<S>` backing,
     guarantees non-null `Signal<S> get signal`, supports `selectSeeded` /
-    `overrideSelectorSeeded`, and backs `TransitionStatus`, `RouterState`, and
-    `OverlayNavigatorState`.
+    `overrideSelectorSeeded`, and backs `TransitionStatus` (while `RouterStateMachine`
+    and `OverlayNavigatorStateMachine` pass `initialState:` to `CommandStateMachine`,
+    creating a plain `StateEmitter<S>` unless an explicit `SeededStateEmitter` is injected).
 
 ### 4. Commands, Context & Pure-Dart Concurrency Policies (`lib/src/command/`)
 
@@ -256,10 +257,11 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
   registered command declares a concrete `eventType` — rejecting `dynamic`,
   `Object`, and `Object?` so wildcard commands cannot hijack Stage 3 matching —
   and invokes `@protected onInit()`).
-- `FutureOr<void> dispose()` is non-overridable lifecycle orchestration
+- `FutureOr<void> dispose()` coordinates lifecycle teardown
   (guards idempotently via `isDisposing`/`isDisposed`, cancels machine
   `CancelSource`, invokes registered disposers in LIFO order, invokes
   `@protected onDispose()`, closes `StateEmitter`, notifies `onDispose`).
+  Subclasses **MAY** extend `dispose()` only when delegating to `super.dispose()`.
 - `registerObserver` ignores calls when `isDisposing || isDisposed`, and
   `command.bindContext(source)` runs once before `before(...)` inside the
   lifecycle error/cleanup boundary so synchronous exceptions cannot leave
@@ -306,6 +308,24 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
   `startPeriodicEvent()` / `stopPeriodicEvent()` using `Timer.periodic` and a
   fresh `E periodicEvent()` factory, short-circuiting on `isDisposing || isDisposed`
   and auto-cancelling via `registerDisposer`.
+
+## Algebraic Laws
+
+Cross-domain interaction contracts for `SignalBatch` ↔ `TemporalMonitor`, `CancelToken` ↔ `Signal<bool>`, and the `LifecyclePhase × CancelState` product automaton live in [Workspace Algebraic Architecture](../../algebra/spec.md#cross-domain-morphisms-and-interaction-laws).
+
+### Context & Command Algebra (`CommandContextAlgebra` & `CommandAlgebra`)
+
+- **Reader `local` projections:** `withCancel(t)`, `withEvent(e)`, and `withCapability(v)` preserve all non-overridden channels; `withCancel(t1).withCancel(t2)` narrows cancellation under `cancelToken | t1 | t2` with `withCancel(CancelToken.never) ≡ id`.
+- **Lawful Lens (`focus` / `focusState`):** `focus(get:, set:)` and `focusState(get:, set:)` preserve state composition laws when `(get, set)` forms a lawful lens (`set(s, get(s)) == s`, `get(set(s, a)) == a`, `set(set(s, a), b) == set(s, b)`). Calling `emit` on a focused context **MUST** guard `hasState` consistently with `update(...)` rather than throwing on unseeded machines ([`G-SM-CORE-005`](gap.md#g-sm-core-005)).
+- **Contravariant event functor (`contramapEvent`):** `cmd.contramapEvent(id)` preserves execution semantics, and `cmd.contramapEvent(f).contramapEvent(g) ≡ cmd.contramapEvent((e) => f(g(e)))` on single-dispatch runs.
+- **Single-run `bindContext` and local-cancel routing:** Lifting combinators **MUST** resolve `bindContext` once per run and preserve view-layer context channels without erasing `ViewCommandContext` ([`G-SM-CORE-005`](gap.md#g-sm-core-005)). Local `withCancelToken` / `withTimeout` cancellation **SHOULD** distinguish local vs external cancellation consistently with `CommandObserver.onCommandCancel` ([`G-SM-CORE-005`](gap.md#g-sm-core-005)).
+
+### Cancellation & Runner Consistency Contracts
+
+- **Unique `CancelGroup` identity:** Distinct `CancelGroup` instances **MUST** retain unique object identity across unrelated modules without `const` canonicalization collisions ([`G-SM-CORE-004`](gap.md#g-sm-core-004)).
+- **`_SignalCancelToken` contract compliance:** `cancelTokenWhen` / `toCancelToken()` **MUST** satisfy `fp_cancel` `CancelTokenBase` invariants (per-`Zone` `whenCancelled` isolation and error-isolated listener dispatch) ([`G-SM-CORE-004`](gap.md#g-sm-core-004)).
+- **Cleanup-before-reuse:** Serialized command runners (`sequential`, `CancelGroup` replacements) **MUST** await async `after()` completion before removing an active run or starting a successor ([`G-SM-CORE-003`](gap.md#g-sm-core-003)), and `CommandStateMachine._emit` **MUST** commit `SignalBatch` writes before recording `TemporalMonitor` / `StateMachineObserver` updates ([`G-SM-CORE-001`](gap.md#g-sm-core-001)).
+- **Parent-cancel vs disposal separation:** Cancelling `parentCancelToken` **MUST** obey the `LifecyclePhase × CancelState` product invariants without closing channels inside constructors or leaving half-disposed timers/capabilities ([`G-SM-CORE-002`](gap.md#g-sm-core-002)).
 
 ## Runtime Behavior
 
