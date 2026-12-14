@@ -1,0 +1,121 @@
+import 'package:temporal_prop_core/contract.dart' show TemporalViolation;
+import 'package:temporal_prop_core/runtime.dart';
+
+import '../../contract.dart';
+import '../temporal/signal_temporal.dart';
+
+/// Violation handler invoked when [SignalTemporalObserver] catches a
+/// [TemporalViolation] outside a capturing [TemporalTestZone].
+typedef SignalTemporalViolationHandler =
+    void Function(TemporalViolation violation, StackTrace stackTrace);
+
+/// Test-only runtime observer attaching a [TemporalMonitor] to any [Signal].
+final class SignalTemporalObserver<T> {
+  SignalTemporalObserver._(
+    this._signal,
+    this._monitor,
+    this._onTemporalViolation,
+  );
+
+  final Signal<T> _signal;
+  final TemporalMonitor<T, Never, Never, Never, Never> _monitor;
+  final SignalTemporalViolationHandler? _onTemporalViolation;
+  bool _disposed = false;
+
+  /// Attaches a [TemporalMonitor] built from [spec] to [signal].
+  ///
+  /// Records the initial snapshot via `hasInitialState: true` when
+  /// [captureInitial] is `true`, and subscribes to [signal] notifications. If
+  /// initial capture or listener attachment throws, disposes the monitor
+  /// cleanly before rethrowing so no orphaned timers leak.
+  static SignalTemporalObserver<T> attach<T>(
+    Signal<T> signal, {
+    required SignalTemporalSpec<T> spec,
+    String? name,
+    bool captureInitial = true,
+    SignalTemporalViolationHandler? onTemporalViolation,
+  }) {
+    final monitor = spec.createMonitor(
+      name: name ?? spec.debugLabel ?? 'Signal',
+    );
+    final observer = SignalTemporalObserver<T>._(
+      signal,
+      monitor,
+      onTemporalViolation,
+    );
+    try {
+      if (captureInitial) {
+        monitor.onCreate(initialState: signal.value, hasInitialState: true);
+      }
+      signal.addListener(observer._onNotify);
+    } catch (_) {
+      monitor.disposeMonitor();
+      rethrow;
+    }
+    return observer;
+  }
+
+  /// Attaches an observer when [host]'s
+  /// [SignalTemporalSpecifiable.temporalSpec] returns non-null, or returns
+  /// `null` otherwise.
+  static SignalTemporalObserver<T>? attachHost<T>(
+    SignalTemporalSpecifiable<T> host,
+    Signal<T> signal, {
+    String? name,
+    bool captureInitial = true,
+    SignalTemporalViolationHandler? onTemporalViolation,
+  }) {
+    final spec = host.temporalSpec;
+    if (spec == null) return null;
+    return attach<T>(
+      signal,
+      spec: spec,
+      name: name,
+      captureInitial: captureInitial,
+      onTemporalViolation: onTemporalViolation,
+    );
+  }
+
+  /// Underlying [TemporalMonitor] recording trace snapshots and coverage.
+  TemporalMonitor<T, Never, Never, Never, Never> get monitor => _monitor;
+
+  /// Whether [dispose] has been called on this observer.
+  bool get isDisposed => _disposed;
+
+  void _onNotify() {
+    if (_disposed) return;
+    try {
+      _monitor.onStateChange(_signal.value);
+    } on TemporalViolation catch (violation, stackTrace) {
+      final handler = _onTemporalViolation;
+      if (handler != null) {
+        handler(violation, stackTrace);
+      } else {
+        rethrow;
+      }
+    }
+  }
+
+  /// Records explicit disposal of an observed source signal and evaluates
+  /// `allowDispose: false` liveness obligations.
+  ///
+  /// Safe no-op after [dispose] has been called on this observer.
+  void recordDispose() {
+    if (_disposed) return;
+    _monitor.onDispose();
+  }
+
+  /// Fails if any liveness obligation remains unresolved at quiescence.
+  void checkQuiescence() => _monitor.checkQuiescence();
+
+  /// Idempotently detaches from the observed signal and cancels monitor timers.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    try {
+      _signal.removeListener(_onNotify);
+    } finally {
+      _monitor.disposeMonitor();
+    }
+  }
+}

@@ -1327,10 +1327,14 @@ void main() {
             .mapChannels<int?, void, void, void, void>(state: (v) => v);
         expect(nullableTarget.hasState, isTrue);
 
-        final nonNullTarget = nullSnap.mapChannels<int, void, void, void, void>(
-          state: (v) => v ?? 0,
-        );
-        expect(nonNullTarget.hasState, isFalse);
+        final nonNullFiltered = nullSnap
+            .mapChannels<int, void, void, void, void>(state: (v) => v);
+        expect(nonNullFiltered.hasState, isFalse);
+
+        final nonNullCoalesced = nullSnap
+            .mapChannels<int, void, void, void, void>(state: (v) => v ?? 0);
+        expect(nonNullCoalesced.hasState, isTrue);
+        expect(nonNullCoalesced.state, 0);
       },
     );
 

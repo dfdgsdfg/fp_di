@@ -70,7 +70,7 @@ flowchart LR
 | `package:fp_signal/temporal.dart` | `package:temporal_prop_core/contract.dart` (types via `show` only) | `SignalTemporalSpec<T>`, `SignalTemporalSnapshot<T>`, `SignalTemporalSpecifiable<T>`, `SignalTemporalSpecs`, `SignalTemporalSpecLift`, plus pure `temporal_prop_core` types (`TemporalSpec`, `TemporalSnapshot`, `TemporalStepKind`, `TemporalTransitionStatus`, `TemporalFormulaScope`, `TemporalExpr`, `TemporalProperty`, `SnapshotProperty`, `TemporalViolation`) | Zero runtime monitors or hooks |
 | `package:fp_listenable/temporal.dart` | None directly (re-exports `package:fp_signal/temporal.dart`) | Identical signal temporal contract surface for Flutter callers | Zero runtime monitors or extra dependencies |
 | `package:fp_signal/testing.dart` | `package:temporal_prop_core/runtime.dart` | `SignalTemporalObserver<T>`, `TemporalMonitor`, `TemporalTestZone`, `TemporalViolation` | Test/dev use only (not imported by production barrels) |
-| `package:fp_listenable/testing.dart` | `package:fp_signal/testing.dart`, `package:temporal_prop_core/runtime.dart` | `ListenableTemporalObserver<T>` over `ValueListenable<T>` and `BatchValueNotifier` | Test/dev use only (not imported by production barrels) |
+| `package:fp_listenable/testing.dart` | `package:fp_signal/testing.dart` (no direct `temporal_prop_core` import needed) | `ListenableTemporalObserver<T>` over `ValueListenable<T>` and `BatchValueNotifier` | Test/dev use only (not imported by production barrels) |
 
 ## Constraints & Solution Strategy
 
@@ -265,32 +265,32 @@ All criteria bind directly to [requirements.md](requirements.md#verification) an
   - **Target:** `specs/signal/temporal`, `packages/fp_signal`, `packages/fp_listenable`
   - **Files:** `agents/scripts/validate_specs.dart`, `agents/scripts/check_boundaries.dart`, `packages/fp_signal/pubspec.yaml`, `packages/fp_listenable/pubspec.yaml`
   - **Pass:** strict spec validation, prose vocabulary check, boundary check verifying `package:fp_signal/temporal.dart` and `package:fp_listenable/temporal.dart` contain zero `runtime.dart` or `temporal_prop` imports and zero top-level exported functions or variables, core barrels (`fp_signal.dart`, `fp_signal/contract.dart`, `fp_signal/tooling.dart`, `fp_listenable.dart`, `fp_listenable/contract.dart`, `fp_listenable/tooling.dart`) carry zero `temporal_prop_core` imports, `fp_listenable` declares zero direct `temporal_prop*` runtime dependencies, and `dart analyze --fatal-infos` passes with zero warnings.
-  - **Evidence:** missing — specification authored prior to implementation.
+  - **Evidence:** present (`packages/fp_signal/pubspec.yaml`, `packages/fp_signal/lib/temporal.dart`, `packages/fp_listenable/lib/temporal.dart`, `agents/scripts/check_boundaries.dart`).
 
 - <a id="v-t-sg-tmp-001"></a>**V-T-SG-TMP-001** — `[test]` 1-channel `SignalTemporalSpecs` algebra and 5-channel `liftTo` projection
   - **Layer:** unit (Dart VM)
   - **Target:** `SignalTemporalSpecs`, `SignalTemporalSpecLift`, `SignalTemporalSpecifiable`
   - **Files:** `packages/fp_signal/test/temporal_contract_test.dart`
   - **Pass:** all 1-channel constructors (`empty`, `all`, `invariant`, `never`, `transition`, `always`, `leadsTo`, `eventually`) imported from `package:fp_signal/temporal.dart` over scalar, nullable (`Signal<int?>` including initial `null` and `null <-> non-null` transitions), and zipped tuple types preserve semantics under `s.hasState`, `s.hasPrevState`, `+`, `without`, `where`, `overriddenBy`, `projectState`, and `liftTo<S2, N2, E2, ExtE2, ExtN2>` without `Never`-channel contravariance errors.
-  - **Evidence:** missing — specification authored prior to implementation.
+  - **Evidence:** present (`packages/fp_signal/test/temporal_contract_test.dart`).
 
 - <a id="v-t-sg-tmp-002"></a>**V-T-SG-TMP-002** — `[test]` Zero hot-path monitor coupling and release AOT tree-shaking verification
   - **Layer:** unit + release AOT compile smoke check (Dart VM)
   - **Target:** `MutableSignal`, `ReadOnlySignal`, `ConstantSignal`, `BatchValueNotifier`, derived combinators, `SignalTemporalSpecifiable`
   - **Files:** `packages/fp_signal/test/temporal_aot_treeshake_test.dart`
   - **Pass:** signal construction and writes never allocate monitors or populate `TemporalRegistry`, signal objects carry no spec fields, and compiling a release fixture via `dart compile exe` strips unreferenced `SignalTemporalSpec` formula strings and closures from the output binary.
-  - **Evidence:** missing — specification authored prior to implementation.
+  - **Evidence:** present (`packages/fp_signal/test/temporal_aot_treeshake_test.dart`).
 
 - <a id="v-t-sg-tmp-003"></a>**V-T-SG-TMP-003** — `[test]` `SignalTemporalObserver` lifecycle, batched invariants, and `TemporalGenerator` integration
   - **Layer:** unit + stateful PBT (`temporal_prop`, Dart VM)
   - **Target:** `SignalTemporalObserver` in `package:fp_signal/testing.dart`
   - **Files:** `packages/fp_signal/test/temporal_observer_test.dart`
   - **Pass:** initial snapshot (including `Signal<int?>(null)` with `hasInitialState: true`), `null <-> non-null` transitions, post-batch `.zip` co-variant invariant checks under `SignalBatch.run`, selective signal transitions, `TemporalViolation` capture inside `TemporalTestZone`, PBT shrinking with `TemporalGenerator`, `recordDispose`, `checkQuiescence`, and `1 -> 0` listener cleanup on `dispose()` all pass.
-  - **Evidence:** missing — specification authored prior to implementation.
+  - **Evidence:** present (`packages/fp_signal/test/temporal_observer_test.dart`).
 
 - <a id="v-t-sg-tmp-004"></a>**V-T-SG-TMP-004** — `[test]` `fp_listenable` temporal contract parity and `ListenableTemporalObserver` widget integration
   - **Layer:** unit + widget (`flutter test`)
   - **Target:** `package:fp_listenable/temporal.dart`, `package:fp_listenable/fp_listenable.dart`, `ListenableTemporalObserver` in `package:fp_listenable/testing.dart`
   - **Files:** `packages/fp_listenable/test/temporal_observer_test.dart`
   - **Pass:** contract types re-export cleanly via `package:fp_listenable/temporal.dart` without extra pubspec dependencies, `ListenableTemporalObserver` records `BatchValueNotifier`, plain `ValueNotifier`, `ListenableBatch.run` coalesced updates, and `testWidgets` interactions accurately, surfaces `TemporalViolation` deterministically via `TemporalTestZone.capture` (zero spurious `FlutterError.reportError`) or `onTemporalViolation` even on plain `ValueNotifier`, and returns listener counts to zero after `dispose()`.
-  - **Evidence:** missing — specification authored prior to implementation.
+  - **Evidence:** present (`packages/fp_listenable/test/temporal_observer_test.dart`).

@@ -246,6 +246,7 @@ void main() {
   _checkStateMachineBarrelIsolation(root, errors);
   _checkDangularBarrelIsolation(root, errors);
   _checkTemporalPropCoreBoundaries(root, errors);
+  _checkSignalTemporalBoundaries(root, errors);
   final contracts = _checkContractDag(root, errors);
 
   if (errors.isNotEmpty) {
@@ -367,6 +368,126 @@ void _checkTemporalPropCoreBoundaries(Directory root, List<String> errors) {
         errors.add(
           '$rel: pure contract layer MUST NOT import/export runtime URI $uri',
         );
+      }
+    }
+  }
+}
+
+void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
+  final rootPrefix = '${root.path}/';
+
+  final signalPubspec = File('${root.path}/packages/fp_signal/pubspec.yaml');
+  if (signalPubspec.existsSync()) {
+    final deps = _parseRuntimeDependencies(signalPubspec.readAsStringSync());
+    final unexpected = deps.difference(const {'temporal_prop_core'});
+    if (unexpected.isNotEmpty) {
+      errors.add(
+        'packages/fp_signal/pubspec.yaml: unexpected runtime dependencies '
+        '${unexpected.join(', ')}',
+      );
+    }
+  }
+
+  final listenablePubspec = File(
+    '${root.path}/packages/fp_listenable/pubspec.yaml',
+  );
+  if (listenablePubspec.existsSync()) {
+    final deps = _parseRuntimeDependencies(
+      listenablePubspec.readAsStringSync(),
+    );
+    final unexpected = deps.difference(const {'flutter', 'fp_signal'});
+    if (unexpected.isNotEmpty) {
+      errors.add(
+        'packages/fp_listenable/pubspec.yaml: unexpected runtime dependencies '
+        '${unexpected.join(', ')}',
+      );
+    }
+  }
+
+  final signalLib = Directory('${root.path}/packages/fp_signal/lib');
+  if (signalLib.existsSync()) {
+    for (final entity in signalLib.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final rel = entity.path.substring(rootPrefix.length);
+      final text = entity.readAsStringSync();
+      final isCore =
+          rel == 'packages/fp_signal/lib/fp_signal.dart' ||
+          rel == 'packages/fp_signal/lib/contract.dart' ||
+          rel == 'packages/fp_signal/lib/tooling.dart' ||
+          rel.startsWith('packages/fp_signal/lib/src/model/') ||
+          rel.startsWith('packages/fp_signal/lib/src/runtime/');
+      final isTemporal =
+          rel == 'packages/fp_signal/lib/temporal.dart' ||
+          rel.startsWith('packages/fp_signal/lib/src/temporal/');
+      for (final match in _importOrExportPattern.allMatches(text)) {
+        final uri = match.group(1)!;
+        if (uri.startsWith('package:flutter/') ||
+            uri == 'dart:ui' ||
+            uri.startsWith('package:temporal_prop/') ||
+            uri.startsWith('package:temporal_prop_flutter/')) {
+          errors.add('$rel: fp_signal MUST NOT import/export $uri');
+        }
+        if (isCore &&
+            (uri.startsWith('package:temporal_prop_core/') ||
+                uri.contains('temporal.dart') ||
+                uri.contains('testing.dart') ||
+                uri.contains('src/temporal/') ||
+                uri.contains('src/testing/'))) {
+          errors.add('$rel: core fp_signal barrel MUST NOT import/export $uri');
+        }
+        if (isTemporal &&
+            (uri == 'package:temporal_prop_core/runtime.dart' ||
+                uri == 'package:temporal_prop_core/temporal_prop_core.dart' ||
+                uri.contains('runtime/') ||
+                uri.contains('testing.dart') ||
+                uri.contains('src/testing/'))) {
+          errors.add(
+            '$rel: fp_signal temporal contract MUST NOT import/export $uri',
+          );
+        }
+      }
+    }
+  }
+
+  final listenableLib = Directory('${root.path}/packages/fp_listenable/lib');
+  if (listenableLib.existsSync()) {
+    for (final entity in listenableLib.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final rel = entity.path.substring(rootPrefix.length);
+      final text = entity.readAsStringSync();
+      final isCore =
+          rel == 'packages/fp_listenable/lib/fp_listenable.dart' ||
+          rel == 'packages/fp_listenable/lib/contract.dart' ||
+          rel == 'packages/fp_listenable/lib/tooling.dart' ||
+          (rel.startsWith('packages/fp_listenable/lib/src/') &&
+              !rel.startsWith('packages/fp_listenable/lib/src/testing/'));
+      final isTemporal = rel == 'packages/fp_listenable/lib/temporal.dart';
+      for (final match in _importOrExportPattern.allMatches(text)) {
+        final uri = match.group(1)!;
+        if (uri.startsWith('package:temporal_prop/') ||
+            uri.startsWith('package:temporal_prop_flutter/') ||
+            uri.startsWith('package:temporal_prop_core/')) {
+          errors.add('$rel: fp_listenable MUST NOT import/export $uri');
+        }
+        if (isCore &&
+            (uri == 'package:fp_signal/temporal.dart' ||
+                uri == 'package:fp_signal/testing.dart' ||
+                uri.contains('temporal.dart') ||
+                uri.contains('testing.dart') ||
+                uri.contains('src/testing/'))) {
+          errors.add(
+            '$rel: core fp_listenable barrel MUST NOT import/export $uri',
+          );
+        }
+        if (isTemporal &&
+            (uri == 'package:fp_signal/testing.dart' ||
+                uri.contains('testing.dart') ||
+                uri.contains('runtime.dart') ||
+                uri.contains('src/testing/'))) {
+          errors.add(
+            '$rel: fp_listenable temporal contract MUST NOT import/export $uri',
+          );
+        }
       }
     }
   }

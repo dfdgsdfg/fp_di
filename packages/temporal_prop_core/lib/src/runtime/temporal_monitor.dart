@@ -12,8 +12,12 @@ import 'temporal_test_zone.dart';
 /// state machine, widget observer, or async zone.
 abstract interface class TemporalSink<S, N, E, ExtE, ExtN> {
   /// Records subject creation with optional initial channels.
+  ///
+  /// Set [hasInitialState] to `true` when [initialState] is an explicit `null`
+  /// value of a nullable [S] type.
   void onCreate({
     S? initialState,
+    bool hasInitialState = false,
     WidgetLifecycleSnapshot? widget,
     AsyncLifecycleSnapshot? asyncEnv,
   });
@@ -121,19 +125,25 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
   @override
   void onCreate({
     S? initialState,
+    bool hasInitialState = false,
     WidgetLifecycleSnapshot? widget,
     AsyncLifecycleSnapshot? asyncEnv,
   }) {
     if (_created) return;
     _created = true;
-    if (initialState != null) {
+    if (hasInitialState || initialState != null) {
       _currentState = initialState;
       _hasState = true;
     }
     if (widget != null) _widget = widget;
     if (asyncEnv != null) _asyncEnv = asyncEnv;
 
-    _recordStep(TemporalStepKind.create, prevState: null, state: _currentState);
+    _recordStep(
+      TemporalStepKind.create,
+      prevState: null,
+      hasPrevState: false,
+      state: _currentState,
+    );
   }
 
   @override
@@ -145,7 +155,8 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
   @override
   void onStateChange(S nextState, {E? event, String? label}) {
     _ensureCreated();
-    final prev = _hasState ? _currentState : null;
+    final hadState = _hasState;
+    final prev = hadState ? _currentState : null;
     _currentState = nextState;
     _hasState = true;
     _recordStep(
@@ -153,6 +164,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
           ? TemporalStepKind.transition
           : TemporalStepKind.stateChange,
       prevState: prev,
+      hasPrevState: hadState,
       state: nextState,
       event: event,
       label: label,
@@ -317,6 +329,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
   void _recordStep(
     TemporalStepKind kind, {
     S? prevState,
+    bool hasPrevState = false,
     S? state,
     E? event,
     N? notification,
@@ -331,7 +344,8 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
       kind: kind,
       label: label,
       prevState: prevState,
-      state: state ?? _currentState,
+      hasPrevState: hasPrevState,
+      state: _hasState ? _currentState : state,
       hasState: _hasState,
       event: event,
       notification: notification,

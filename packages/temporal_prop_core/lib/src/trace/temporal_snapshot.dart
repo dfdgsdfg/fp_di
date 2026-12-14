@@ -345,6 +345,10 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
   /// State prior to this step, if any.
   final S? prevState;
 
+  /// Whether [prevState] carries an observed previous state (including an
+  /// explicit `null` when [S] is nullable).
+  final bool hasPrevState;
+
   /// Current state at this step, if any.
   final S? state;
 
@@ -385,6 +389,7 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
     required this.kind,
     this.label,
     this.prevState,
+    bool? hasPrevState,
     this.state,
     this.hasState = false,
     this.event,
@@ -396,21 +401,18 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
     this.disposed = false,
     this.widget,
     this.asyncEnv,
-  });
-
-  /// Whether [prevState] is non-null.
-  bool get hasPrevState => prevState != null;
+  }) : hasPrevState = hasPrevState ?? (prevState != null);
 
   /// Whether [failure] is non-null.
   bool get hasFailure => failure != null;
 
-  /// Whether this step represents a state change or transition with non-null
-  /// [prevState] and [state].
+  /// Whether this step represents a state change or transition with observed
+  /// [hasPrevState] and [hasState].
   bool get isStateTransition =>
       (kind == TemporalStepKind.stateChange ||
           kind == TemporalStepKind.transition) &&
-      prevState != null &&
-      state != null;
+      hasPrevState &&
+      hasState;
 
   /// Projects typed channels onto new channel types while preserving timeline
   /// metadata, [status], [failure], [disposed], [widget], and [asyncEnv].
@@ -433,24 +435,32 @@ final class TemporalSnapshot<S, N, E, ExtE, ExtN> {
     ExtE2? Function(ExtE externalEvent)? externalEvent,
     ExtN2? Function(ExtN externalNotification)? externalNotification,
   }) {
-    final mappedPrev = prevState == null || state == null
+    final mappedPrev = !hasPrevState || state == null
         ? null
         : state(prevState as S);
-    final mappedState = this.state == null || state == null
+    final mappedState = !hasState || state == null
         ? null
         : state(this.state as S);
     final suppressParentStutter =
-        state != null && prevState != this.state && mappedPrev == mappedState;
+        state != null &&
+        hasPrevState &&
+        hasState &&
+        prevState != this.state &&
+        mappedPrev == mappedState;
     final effectivePrev = suppressParentStutter ? null : mappedPrev;
     final mappedHasState =
-        hasState &&
+        hasState && state != null && (mappedState != null || null is S2);
+    final mappedHasPrevState =
+        hasPrevState &&
         state != null &&
-        (mappedState != null || (this.state == null && null is S2));
+        !suppressParentStutter &&
+        (mappedPrev != null || null is S2);
     return TemporalSnapshot<S2, N2, E2, ExtE2, ExtN2>(
       stepIndex: stepIndex,
       kind: kind,
       label: label,
       prevState: effectivePrev,
+      hasPrevState: mappedHasPrevState,
       state: mappedState,
       hasState: mappedHasState,
       event: this.event == null || event == null
