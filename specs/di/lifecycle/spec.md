@@ -365,22 +365,31 @@ memoized resources (`Lazy<A>`); lookup never acquires implicitly.
 
 Cancellation extends the interpreter and the effect layer, not the shape
 algebra. Tokens are ambient to an episode and are not dependency keys. They
-never enter `requires`, `optional`, or `publishes`. The names follow `package:async`
-(`CancelableOperation`, `isCanceled`).
+never enter `requires`, `optional`, or `publishes`. `fp_di` re-exports
+`CancelToken`, `CancelSource`, `CancelReason`, `CancelController`, `CancelScope`,
+and `CancelTask` directly from `package:fp_cancel/fp_cancel.dart`, while internal
+model and `DiContext` contracts import `package:fp_cancel/contract.dart`.
 
 ```dart
-abstract interface class CancellationToken {
-  bool get isCanceled;
-  Future<void> get whenCanceled;   // completes once; never errors
-}
+// Exposed by package:fp_cancel/fp_cancel.dart:
+// abstract interface class CancelToken {
+//   bool get isCancelled;
+//   CancelReason? get reason;
+//   Future<CancelReason> get whenCancelled;   // completes once; never errors
+//   CancelListener addListener(CancelListener onCancel);
+// }
+
+// Root scope hook for custom CancelController implementations:
+typedef CancelControllerFactory =
+    CancelController Function({CancelToken? parent});
 
 // A Dependency that reads no key and yields the episode token.
-Dependency<CancellationToken> Dependency.cancellation();
+Dependency<CancelToken> Dependency.cancellation();
 
 // Outside the runtime, such as in a test: a token that is never canceled,
-// and a controller whose token its owner cancels.
-CancellationToken.none;
-CancellationController()..token..cancel();
+// and a source whose token its owner cancels.
+CancelToken.never;
+CancelSource()..token..cancel();
 
 // A step that stops cooperatively: combine the token with the reads.
 (Dependency.require<Api>(), Dependency.cancellation())
@@ -391,19 +400,24 @@ CancellationController()..token..cancel();
 The token of an episode lives as long as the episode: the runtime cancels it
 when the disposal of its owner is requested and when the active episode starts
 to deactivate. A value that keeps the token, such as a background loop, can
-therefore stop when its activation ends.
+therefore stop when its activation ends. A root `Scope` MAY accept a
+`cancelControllerFactory` (`CancelControllerFactory`) to create a custom
+`CancelController` (`CancelSource` by default) lazily when an episode or a `Lazy`
+creation requests a token. The runtime exposes only `controller.token` and
+calls `controller.dispose()` at most once when that episode or `Lazy` creation
+ends.
 
 **Tokens outside the runtime.** A cancelable function that a `create` calls can
 also run outside the runtime, for example in a unit test. The public API MUST
-offer two tokens for that: `CancellationToken.none`, which is never canceled,
-and the `token` of a `CancellationController`, which its owner cancels with
+offer two tokens for that: `CancelToken.never`, which is never canceled,
+and the `token` of a `CancelSource`, which its owner cancels with
 `cancel()`, as a `StreamController` owns its stream. Neither enters the
-runtime: an activation always receives its own episode token. `whenCanceled`
-never completes with an error, so it can serve as an abort trigger, such as the
-`abortTrigger` of a `package:http` `AbortableRequest`.
+runtime: an activation always receives its own read-only episode token view.
+`whenCancelled` never completes with an error, so it can serve as an abort
+trigger, such as the `abortTrigger` of a `package:http` `AbortableRequest`.
 
 **Token tree.** Every rollback site is a failure region. Each region has a
-`CancellationToken`. The token of a child region is canceled when the token of
+`CancelToken`. The token of a child region is canceled when the token of
 its parent is canceled. The token of a region is also canceled when an
 unhandled failure occurs in that region.
 
@@ -431,14 +445,16 @@ combinators follow the same rule as adapters.
 | `Dependency(...)`, `DependencyN`, `map` with `dispose` | Pass the token of the enclosing region to `create` |
 | `Dependency.lazy` | A child token of the owning episode's root for each `Lazy.force` creation |
 
-**Notification.** A token is state plus asynchronous notification.
-`isCanceled` changes synchronously at the trigger, but `whenCanceled`
-listeners run later, like any Dart future listener. The runtime does not
-await listeners and does not order them against cleanup; a dispose function can start
-before a listener runs. Ordering such as "cancel commands before releasing their dependencies" MUST be
-expressed by composition order. Place the canceling dispose function later in the
-composition, so LIFO cleanup runs it first.
-Synchronous cancellation hooks are excluded until a separate decision.
+**Notification.** A token carries state plus listener and future notifications.
+`isCancelled` changes synchronously at the trigger, and synchronous `addListener`
+callbacks fire immediately with listener exceptions isolated to the zone error
+handler so teardown never stops mid-loop. `whenCancelled` listeners run in their
+calling zone's microtask queue. The runtime does not await `whenCancelled` and
+does not order future listeners against cleanup; a dispose function can start
+before a `whenCancelled` listener runs. Ordering such as "cancel commands before
+releasing their dependencies" MUST be expressed by composition order. Place the
+canceling dispose function later in the composition, so LIFO cleanup runs it
+first.
 
 **Checkpoints.** The interpreter MUST check the token of the enclosing region
 before it runs each primitive. The interpreter MUST also check that token before the
@@ -2102,10 +2118,10 @@ The runtime keeps this assumption at four places:
 - **Lazy values.** `Lazy.force` shares one future only while the acquisition
   runs. After the acquisition, `force` returns a fresh future that holds the
   value. The release waits only for an acquisition in flight.
-- **Waiters.** `ComponentNode.whenActive` and `CancellationToken.whenCanceled`
+- **Waiters.** `ComponentNode.whenActive` and `CancelToken.whenCancelled`
   keep one completer for each zone of a caller, because a completer completes by
   a microtask of its own zone. A token that is already canceled returns a fresh
-  complete future. A `CancellationController` uses the same token.
+  complete future. A `CancelSource` uses the same token.
 - **Shared disposal.** A call after a finished disposal returns a fresh
   future, and a call during a disposal joins the future of that disposal.
 
@@ -2414,8 +2430,8 @@ conforms.
 - **Layer:** Unit
 - **Target:** cancellation
 - **Files:** `packages/fp_di/test/cancellation_test.dart`
-- **Fixtures:** Completer-gated acquisitions observing and ignoring the token, a queued `initialize` on the disposed scope, a memoized acquisition, a step whose `dispose` reads the token, a failing `Lazy` creation, `CancellationToken.none` and a `CancellationController` passed to a cancelable function outside the runtime, a listener recording `nodeActivated`.
-- **Pass:** Assert token cancellation before the disposal mutation, no published binding or commit, one release per settled lease, no setup for the queued `initialize`, `ActivationCanceledException` with preserved cause, a following `initialize` requested during rollback whose first acquisition is traced after the last canceled release, zero acquisitions of steps after the checkpoint following an uncooperative acquisition, `Dependency.cancellation()` yielding the token, unchanged shapes, dispose functions completing after cancellation, a P→C fixture where disposing P (or the child scope that holds P) cancels C's in-flight setup and leaves C dormant, an owned `map` chain whose first release awaits a worker stopped by the token completing after the second stage fails, and a listener on `whenCanceled` not assumed to run before cleanup, a `Dependency` step that throws after acquiring a worker stopped by the token, a commit validation failure, a throwing `map` transform, a P→C cancellation where C stays inactive until P's withdrawal finishes and is activated at most once, and an owned-step failure caught by a step whose fallback stage then succeeds while the token of the parent stays not canceled, `CancellationToken.none` never completing `whenCanceled`, and a `CancellationController` canceling its token once.
+- **Fixtures:** Completer-gated acquisitions observing and ignoring the token, a queued `initialize` on the disposed scope, a memoized acquisition, a step whose `dispose` reads the token, a failing `Lazy` creation, `CancelToken.never` and a `CancelSource` passed to a cancelable function outside the runtime, a listener recording `nodeActivated`.
+- **Pass:** Assert token cancellation before the disposal mutation, no published binding or commit, one release per settled lease, no setup for the queued `initialize`, `ActivationCanceledException` with preserved cause, a following `initialize` requested during rollback whose first acquisition is traced after the last canceled release, zero acquisitions of steps after the checkpoint following an uncooperative acquisition, `Dependency.cancellation()` yielding the read-only `CancelToken` view, unchanged shapes, dispose functions completing after cancellation, a P→C fixture where disposing P (or the child scope that holds P) cancels C's in-flight setup and leaves C dormant, an owned `map` chain whose first release awaits a worker stopped by the token completing after the second stage fails, and a listener on `whenCancelled` not assumed to run before cleanup, a `Dependency` step that throws after acquiring a worker stopped by the token, a commit validation failure, a throwing `map` transform, a P→C cancellation where C stays inactive until P's withdrawal finishes and is activated at most once, an owned-step failure caught by a step whose fallback stage then succeeds while the token of the parent stays not canceled, `CancelToken.never` never completing `whenCancelled`, a `CancelSource` canceling its token once, direct `CancelToken` lattice / `CancelTask` composition, throwing `CancelToken.addListener` isolation without aborting `Scope.dispose`, and mapped `DisposedCancelReason` / `ExternalCancelReason` differentiation.
 - **Evidence:** present
 
 ### <a id="v-t-rt-lc-006"></a>V-T-RT-LC-006 — `[test]` Scopes
@@ -2594,7 +2610,7 @@ conforms.
 - **Layer:** Unit + Flutter widget
 - **Target:** [Zones of later calls](#zones-of-later-calls)
 - **Files:** [`dead_zone_test.dart`](../../../packages/fp_di/test/dead_zone_test.dart), [`test_zone_regression_test.dart`](../../../packages/fp_di_flutter/test/test_zone_regression_test.dart)
-- **Fixtures:** a zone whose `scheduleMicrotask` fills a manual queue. The queue drains while a body runs and stops at the moment the body completes, so queued microtasks never run. A scope, a child scope, a member node, a `Dependency.lazy()` value, a lazy creation that ends on cancellation, a waiter for activation, a `CancellationController`, an `errors` subscriber, and a mutation that fails. In Flutter, a `setUp` that creates a scope, a `testWidgets` body, and a `tearDown` that disposes with a five-second timeout.
+- **Fixtures:** a zone whose `scheduleMicrotask` fills a manual queue. The queue drains while a body runs and stops at the moment the body completes, so queued microtasks never run. A scope, a child scope, a member node, a `Dependency.lazy()` value, a lazy creation that ends on cancellation, a waiter for activation, a `CancelSource`, an `errors` subscriber, and a mutation that fails. In Flutter, a `setUp` that creates a scope, a `testWidgets` body, and a `tearDown` that disposes with a five-second timeout.
 - **Pass:** operation A in the stopped zone and operation B from the real zone: the second `dispose`, a child `initialize`, a node `dispose`, a lazy `force` and release, a waiter, a retry after a failed `initialize`, and a controller `cancel` all complete within two seconds. Queued mutations run in call order. The action of `initialize` does not start inside the call. Operation A in the real zone and operation B in the drained zone: the body completes by the drain alone. The `tearDown` of the Flutter test disposes the scope that the body used.
 - **Evidence:** present
 

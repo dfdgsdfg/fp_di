@@ -71,7 +71,7 @@ flowchart LR
 | Verification tooling | Checks and evidence about contracts; no production runtime dependencies | [Test specification](../../verification/test/spec.md), [formal specification](../../verification/formal/spec.md) |
 | `fp_di_devtools` | The DevTools extension app, an experimental and unpublished Flutter web app; a local build puts it in `packages/fp_di/extension/devtools/`, and a release of `fp_di` does not ship it | [DevTools extension](../devtools/spec.md) |
 
-Source dependency direction is `host -> fp_di_flutter -> fp_di`; a host
+Source dependency direction is `host -> fp_di_flutter -> fp_di -> fp_cancel`; a host
 without `fp_di_flutter` imports `fp_di` directly.
 `fp_di_devtools` reads a running app only through the inspector protocol of
 the VM service. It does not depend on `fp_di`, and no package depends on it. Adapter imports MUST use `package:fp_di/fp_di.dart`,
@@ -167,7 +167,7 @@ one of these three names. A new public type MUST follow the rule of its row.
 | A general word that stands alone takes the prefix `Di` | `DiKey`, `DiChoice`, `DiError`, `DiException`, `DiFailure` |
 | A name that adds a word to a `Di` name keeps the prefix | `DiCollectionKey`, `DiSetKey`, `DiMapKey`, `DiMapEntryKey`, `DiListenerException`, `DiLeft`, `DiRight` |
 | A tooling shape-graph type takes the domain prefix | `DiShapeGraph`, `DiShapeEdge`, `DiShapeEdgeKind` |
-| A name that starts with a word of the library has no prefix | `Scope`, `ScopeProvider`, `ScopeState`, `ScopePhase`, `NodeState`, `NodePhase`, `Component`, `ComponentNode`, `Dependency`, `Module`, `Lazy`, `SlowMutation`, `SlowMutationListener`, `CancellationToken` |
+| A name that starts with a word of the library has no prefix | `Scope`, `ScopeProvider`, `ScopeState`, `ScopePhase`, `NodeState`, `NodePhase`, `Component`, `ComponentNode`, `Dependency`, `Module`, `Lazy`, `SlowMutation`, `SlowMutationListener`, `CancelToken` |
 | A concrete error, exception, or failure names its condition and has no prefix | `DuplicateKeyError`, `ReentrantMutationError`, `OutsideActivationError`, `ActivationException`, `ScopeFailure` |
 | An extension names the type that it extends and the library that it adds | `DiBuildContext`, `ScopeFpdart`, `DependencyFpdart` |
 | A supertype without a type argument adds the suffix `Base` to the name of its main type | `ComponentBase`, `DiKeyBase` |
@@ -177,7 +177,7 @@ the supertype of every key. Each is the element type of a collection that
 holds values of different type arguments. go_router names the supertype of
 its routes [`RouteBase`](https://pub.dev/documentation/go_router/latest/go_router/RouteBase-class.html)
 in the same way. A supertype whose name no other type has keeps the plain
-name, such as `DiError`, `DiException`, `DiCollectionKey`, `CancellationToken`,
+name, such as `DiError`, `DiException`, `DiCollectionKey`, `CancelToken`,
 and `ScopeFailure`.
 
 Another package can export a plain name of the library. sentry exports

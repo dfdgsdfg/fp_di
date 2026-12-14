@@ -569,7 +569,7 @@ void main() {
       final gate = Completer<void>();
       final log = <String>[];
       final reads = <List<String>>[];
-      final tokens = <CancellationToken>[];
+      final tokens = <CancelToken>[];
       final parent = Scope(
         module: Module(
           components: [_contributor('a', log), _contributor('b', log)],
@@ -585,7 +585,7 @@ void main() {
                   (
                     Dependency.cancellation().map((token) async {
                       tokens.add(token);
-                      await Future.any([gate.future, token.whenCanceled]);
+                      await Future.any([gate.future, token.whenCancelled]);
                       return token;
                     }),
                     Dependency.requireSet(key: features),
@@ -606,7 +606,7 @@ void main() {
 
       final withdrawal = parent.nodes[1].dispose(); // contributor 'b'
       await setup;
-      expect(tokens.single.isCanceled, isTrue);
+      expect(tokens.single.isCancelled, isTrue);
       expect(reads, isEmpty, reason: 'canceled before the collection read');
       expect(scope.node(key: _out('reader')).isActive, isFalse);
 

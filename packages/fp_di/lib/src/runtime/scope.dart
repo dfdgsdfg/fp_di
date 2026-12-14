@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:fp_cancel/fp_cancel.dart';
+
 import '../core/core_activation.dart';
 import '../core/core_cause.dart';
 import '../core/core_describe.dart';
@@ -11,7 +13,6 @@ import '../core/core_resolve.dart';
 import '../core/core_scope.dart';
 import '../core/core_search.dart';
 import '../core/core_transition.dart';
-import '../model/cancellation.dart';
 import '../model/change.dart';
 import '../model/component.dart';
 import '../model/error.dart';
@@ -37,6 +38,19 @@ part 'runtime_journal.dart';
 part 'runtime_mutation_queue.dart';
 part 'runtime_state.dart';
 
+/// Creates a [CancelController] for an activation episode or a
+/// `Dependency.lazy` creation, optionally linked to a [parent] token.
+///
+/// Pass a factory to [Scope.new] (`cancelControllerFactory`) to plug in a
+/// custom `fp_cancel` controller implementation.
+///
+/// {@category Declaration}
+typedef CancelControllerFactory =
+    CancelController Function({CancelToken? parent});
+
+CancelController _defaultCancelControllerFactory({CancelToken? parent}) =>
+    CancelSource(parent: parent);
+
 /// A hierarchical dependency environment and lifecycle owner.
 ///
 /// {@category Declaration}
@@ -51,6 +65,11 @@ final class Scope {
   /// [module] declares the components of this scope. Nothing is created until
   /// [initialize] runs.
   ///
+  /// [cancelControllerFactory] optionally customizes how activation episodes
+  /// and `Dependency.lazy` creations construct their [CancelController] (for
+  /// example, to integrate a custom `fp_cancel` controller or route
+  /// `onListenerError`). When omitted, each region uses [CancelSource].
+  ///
   /// Every lifecycle mutation of the root and its descendants runs on one
   /// queue, so a long one delays the next. With [onSlowMutation], the runtime
   /// reports a mutation that runs longer than [slowMutationThreshold], and
@@ -60,6 +79,7 @@ final class Scope {
     Module? module,
     SlowMutationListener? onSlowMutation,
     Duration slowMutationThreshold = const Duration(seconds: 2),
+    CancelControllerFactory? cancelControllerFactory,
   }) {
     _RuntimeInspectorSlowRelay? relay;
     assert(() {
@@ -71,6 +91,8 @@ final class Scope {
     final runtime = _Runtime(
       onSlowMutation: relay?.report ?? onSlowMutation,
       slowMutationThreshold: slowMutationThreshold,
+      cancelControllerFactory:
+          cancelControllerFactory ?? _defaultCancelControllerFactory,
     );
     final scope = _RuntimeScope(
       runtime,

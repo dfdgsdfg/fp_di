@@ -256,7 +256,7 @@ void main() {
             Component<Lazy<int>>(
               key: key,
               dependency: Dependency.cancellation()
-                  .map((token) => token.whenCanceled.then((_) => 1))
+                  .map((token) => token.whenCancelled.then((_) => 1))
                   .lazy(),
             ),
           ],
@@ -281,16 +281,16 @@ void main() {
     });
 
     test('a controller of the dead zone, canceled outside', () async {
-      late CancellationController controller;
+      late CancelSource controller;
       await fake.run(() async {
-        controller = CancellationController();
+        controller = CancelSource();
       });
-      final waiting = controller.token.whenCanceled;
-      expect(controller.isCanceled, isFalse);
+      final waiting = controller.token.whenCancelled;
+      expect(controller.isCancelled, isFalse);
       controller.cancel();
-      expect(controller.isCanceled, isTrue);
+      expect(controller.isCancelled, isTrue);
       await waiting.timeout(_limit);
-      await controller.token.whenCanceled.timeout(_limit);
+      await controller.token.whenCancelled.timeout(_limit);
     });
 
     test('a waiter for activation, requested inside and outside', () async {
@@ -529,12 +529,12 @@ void main() {
     });
 
     test('a controller of the real zone, canceled in the zone', () async {
-      final controller = CancellationController();
+      final controller = CancelSource();
       await fake.runStrict(() async {
-        final waiting = controller.token.whenCanceled;
+        final waiting = controller.token.whenCancelled;
         controller.cancel();
         await waiting;
-        await controller.token.whenCanceled;
+        await controller.token.whenCancelled;
       });
     });
 

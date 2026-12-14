@@ -14,9 +14,9 @@ id_prefix: "BD-FPDI"
 
 Core `dangular` packages do not depend on `fp_di` so applications can choose
 any dependency injection container. Applications that adopt `fp_di` still need
-consistent lifecycle wiring between `fp_di` activations (`CancellationToken`,
-`Component`, `Scope`, `ScopeProvider`) and `dangular` primitives (`CancelToken`,
-`StateMachine`, `ViewModelScope`, `SessionRouterProxy`).
+integration lifecycle wiring between `fp_di` activations (`CancelToken`,
+`Component`, `Scope`, `ScopeProvider`) and `dangular` primitives (`StateMachine`,
+`ViewModelScope`, `SessionRouterProxy`).
 
 Repeating cancellation adapters, `init()` / `dispose()` wrappers, `ScopeProvider`
 to `ViewModelScope` bridges, and session scope teardown ordering in every host
@@ -29,8 +29,8 @@ preserve core suite isolation.
 
 - Pure-Dart `dangular_fp_di` package depending only on `fp_di` and
   `dangular_state_machine`:
-  - Cooperative cancellation bridge converting `fp_di.CancellationToken` into
-    `dangular_state_machine.CancelToken`, plus a `Dependency<CancelToken>` helper.
+  - Direct `fp_di.Dependency.cancellation()` (`CancelToken`) integration into
+    `StateMachine` components without an adapter layer.
   - Lifecycle-managed `Dependency` and `Component` helpers (`withStateMachineLifecycle`,
     `stateMachineComponent`) for `StateMachine` instances that invoke `init()` on
     activation, roll back via `dispose()` if `init()` fails, and invoke
@@ -65,12 +65,12 @@ preserve core suite isolation.
 
 ## Use Cases
 
-- <a id="r-uc-bd-fpdi-001"></a>**R-UC-BD-FPDI-001** — Bridge `fp_di.CancellationToken` to `dangular` `CancelToken`
+- <a id="r-uc-bd-fpdi-001"></a>**R-UC-BD-FPDI-001** — Wire `fp_di` `CancelToken` to `dangular` `StateMachine`
   - Actor: `fp_di` activation running a `Dependency`
-  - Trigger: reading `dangularCancelToken()` or adapting a `CancellationToken`
-  - Preconditions: `fp_di.CancellationToken` provided by activation or controller
-  - Main flow: Adapting an already-canceled `fp_di.CancellationToken` **MUST** produce an already-cancelled `CancelToken`. When an active `fp_di.CancellationToken` cancels later, the bridged `CancelToken` **MUST** transition to cancelled and invoke all registered listeners exactly once.
-  - Alternative flows: Disposing the adapter **MUST** clean up local controller state without throwing.
+  - Trigger: passing `Dependency.cancellation()` into a `CommandStateMachine` (`parentCancelToken:`)
+  - Preconditions: `fp_di` activation `CancelToken`
+  - Main flow: `Dependency.cancellation()` **MUST** provide a read-only `CancelToken` that composes directly with `fp_cancel` combinators (`|`, `&`) and cancels active `CommandStateMachine` commands immediately on `Scope.dispose()` or node deactivation without intermediate adapter hops.
+  - Alternative flows: Disposing an owning `Scope` before an active command settles **MUST** transition the machine `CancelToken` synchronously and cleanly dispose the machine.
   - Postcondition: `fp_di` scope disposal or node deactivation cooperatively cancels dependent `StateMachine` commands.
 
 - <a id="r-uc-bd-fpdi-002"></a>**R-UC-BD-FPDI-002** — Manage `StateMachine` and `ViewModel` lifecycles as `fp_di` components
@@ -107,7 +107,7 @@ preserve core suite isolation.
 
 ## Verification
 
-- <a id="v-t-bd-fpdi-001"></a>**V-T-BD-FPDI-001** `[test]` Given `dangularCancelToken()` and `cancelTokenFromFpDi` on the Dart VM, when an `fp_di` `CancellationController` or `Scope.dispose()` cancels an activation, then the bridged `CancelToken` cancels immediately, notifies listeners once, and cancels active `StateMachine` commands cooperatively. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-001.
+- <a id="v-t-bd-fpdi-001"></a>**V-T-BD-FPDI-001** `[test]` Given `Dependency.cancellation()` wired directly to `CommandStateMachine(parentCancelToken:)` on the Dart VM, when `Scope.dispose()` cancels an activation, then the shared `CancelToken` cancels immediately, notifies listeners once, and cancels active `StateMachine` commands cooperatively. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-001.
 - <a id="v-t-bd-fpdi-002"></a>**V-T-BD-FPDI-002** `[test]` Given `StateMachine` and `ViewModel` components built via `withStateMachineLifecycle` / `stateMachineComponent` in an `fp_di.Scope`, when the scope initializes, rolls back on `init()` failure, and disposes, then `init()` runs before publication, failed `init()` disposes the machine before rollback completes, and normal disposal runs in reverse dependency order. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-002.
 - <a id="v-t-bd-fpdi-003"></a>**V-T-BD-FPDI-003** `[test]` Given `ScopeKeyStateSource<T>` observing an `fp_di.Scope`, when a key activates, reactivates with a new value, withdraws, or the scope disposes, then subscribers receive exact transitions without throwing `DisposedScopeError` and listener cleanup works on `close()`. Covers: R-US-BD-FPDI-001, R-UC-BD-FPDI-003.
 - <a id="v-t-bd-fpdi-004"></a>**V-T-BD-FPDI-004** `[test]` Given `DiViewModelScope` and `DiViewModelScope.childScope` in `testWidgets`, when an ancestor `fp_di` node activates, rebinds, or unmounts and when a child scope initializes, fails, or unmounts mid-flight, then `vmOf` + `fp_listenable` builders rebuild accurately, ancestor-owned VMs are never disposed by `ViewModelScope`, and child scopes dispose cleanly on unmount. Covers: R-US-BD-FPDI-002, R-UC-BD-FPDI-004.

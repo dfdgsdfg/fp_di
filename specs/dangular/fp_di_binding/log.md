@@ -33,3 +33,10 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `dangular_state_machine` introduced an algebraic `CancelToken` lattice with `CancelToken.fromFuture` and `ExternalCancelReason`.
 - Decision: Implement `cancelTokenFromFpDi` directly with `CancelToken.cancelled` and `CancelToken.fromFuture(..., reason: ExternalCancelReason(...))` while retaining `FpDiCancelTokenAdapter` for explicit early `dispose()` detach.
 - Consequences: `cancelTokenFromFpDi` allocates zero `CancelTokenController` wrapper for standard DI wiring and exposes `ExternalCancelReason` uniformly.
+
+## [2026-12-14] decision | Retire cancel_token_bridge after fp_di adopts fp_cancel directly
+
+- Context: `fp_di` adopted `fp_cancel: ^0.1.0` directly so `Dependency.cancellation()` now yields `CancelToken` natively without an adapter layer.
+- Decision: Remove `packages/dangular_fp_di/lib/src/cancel_token_bridge.dart` and `cancel_token_bridge_test.dart`, and wire `CommandStateMachine(parentCancelToken:)` directly with `Dependency.cancellation()`.
+- Consequences: `dangular_fp_di` drops redundant bridge wrappers and 1-microtask forwarding delay while preserving pure-Dart `StateMachine` lifecycle and `ScopeKeyStateSource` helpers.
+- Supersedes: `Simplify cancelTokenFromFpDi onto algebraic CancelToken.fromFuture` (`2026-12-12`).

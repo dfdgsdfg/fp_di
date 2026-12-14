@@ -226,7 +226,8 @@ jobs:
           cp -R packages/fp_di packages/fp_di_flutter packages/fp_cancel packages/fp_path packages/fp_signal packages/fp_listenable "$RUNNER_TEMP/minimum/"
           cd "$RUNNER_TEMP/minimum"
           sed -i '/^resolution: workspace/d' fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_cancel/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml
-          printf '\ndependency_overrides:\n  fp_di:\n    path: ../fp_di\n' >> fp_di_flutter/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_cancel:\n    path: ../fp_cancel\n' >> fp_di/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_di:\n    path: ../fp_di\n  fp_cancel:\n    path: ../fp_cancel\n' >> fp_di_flutter/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_signal:\n    path: ../fp_signal\n' >> fp_listenable/pubspec.yaml
 
       - name: fp_di tests

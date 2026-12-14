@@ -14,10 +14,11 @@ tags: [fp-di, binding, di, lifecycle, flutter]
 `dangular_fp_di` and the Flutter umbrella `dangular` provide optional
 integration between the sibling `fp_di` / `fp_di_flutter` packages and the
 `dangular` suite without adding `fp_di` dependencies to any core package.
-`dangular_fp_di` stays pure Dart (bridging cancellation tokens,
-`StateMachine` component lifecycles, and reactive `StateSource` reads), while
-`packages/dangular/` hosts `viewModelComponent`, `DiViewModelScope`,
-`SessionRouterController`, and `FpDiSessionRouterController`.
+`dangular_fp_di` stays pure Dart (`StateMachine` component lifecycles and
+reactive `StateSource` reads, while `fp_di` supplies `CancelToken` natively via
+`Dependency.cancellation()`), while `packages/dangular/` hosts
+`viewModelComponent`, `DiViewModelScope`, `SessionRouterController`, and
+`FpDiSessionRouterController`.
 
 This design fulfills [the fp_di binding requirements](requirements.md) and
 records durable choices in [the decision log](log.md).
@@ -54,18 +55,10 @@ flowchart LR
 
 ### 1. Pure-Dart `dangular_fp_di` (`packages/dangular_fp_di/lib/src/`)
 
-- Cancellation bridge (`lib/src/cancel_token_bridge.dart`):
-  - `CancelToken cancelTokenFromFpDi(fp_di.CancellationToken source)`:
-    returns `CancelToken.cancelled(const ExternalCancelReason(null, 'fp_di activation canceled'))`
-    if `source.isCanceled` is true, or `CancelToken.fromFuture(source.whenCanceled, reason: ...)`
-    otherwise, yielding an algebraic leaf requiring zero manual `dispose()`.
-  - `FpDiCancelTokenAdapter`: retains an explicit `dispose()` handle over
-    `CancelSource` for callers needing manual detach without
-    canceling `token`.
-  - `Dependency<CancelToken> dangularCancelToken()`: wraps
-    `Dependency.cancellation().map(cancelTokenFromFpDi)` so any `Dependency`
-    can zip/combine activation cancellation into a `StateMachine` or `ViewModel`
-    constructor (`parentCancelToken:`).
+- Shared activation cancellation (`Dependency.cancellation()` from `fp_di`):
+  - `fp_di` re-exports `CancelToken` from `fp_cancel` directly, so components
+    compose activation cancellation via `Dependency.cancellation()` into
+    `CommandStateMachine(parentCancelToken:)` without an adapter bridge.
 - Lifecycle-managed `Dependency` and `Component` helpers (`lib/src/lifecycle_dependency.dart`):
   - `extension DangularStateMachineDependency<SM extends StateMachine<dynamic, dynamic>> on Dependency<SM>`:
     - `Dependency<SM> withStateMachineLifecycle({bool autoInit = true})`:
@@ -151,7 +144,7 @@ sequenceDiagram
   Ctrl->>Notif: value = appScope (synchronous)
   Note over Notif: ScopeProvider reads now hit appScope, never DisposedScopeError
   Ctrl->>Scope: await dispose()
-  Scope->>VM: CancellationToken canceled -> CancelToken.cancel()
+  Scope->>VM: CancelToken canceled synchronously
   Scope->>VM: await dispose() (reverse dependency order)
   Scope-->>Ctrl: disposal complete
   Ctrl-->>Caller: Future<void> completes
@@ -161,13 +154,13 @@ sequenceDiagram
 
 All criteria bind directly to [requirements.md](requirements.md#verification).
 
-#### <a id="v-t-bd-fpdi-001"></a>V-T-BD-FPDI-001 — `[test]` Cancellation token bridging
+#### <a id="v-t-bd-fpdi-001"></a>V-T-BD-FPDI-001 — `[test]` Direct `CancelToken` cancellation wiring
 
 - **Layer:** unit (Dart VM)
-- **Target:** `cancelTokenFromFpDi`, `dangularCancelToken`
-- **Files:** `packages/dangular_fp_di/test/cancel_token_bridge_test.dart`
-- **Fakes / Fixtures:** `fp_di.CancellationController`, `fp_di.Scope`, test `CommandStateMachine` with async cancellable command
-- **Pass:** pre-canceled tokens map to cancelled `CancelToken` with `ExternalCancelReason`; live cancellation fires listeners once and cancels in-flight commands on `Scope.dispose()` including algebraic `|` compositions.
+- **Target:** `Dependency.cancellation()` (`CancelToken`), `CommandStateMachine`
+- **Files:** `packages/dangular_fp_di/test/lifecycle_dependency_test.dart`
+- **Fakes / Fixtures:** `fp_di.Scope`, `CancelSource`, test `CommandStateMachine` with async cancellable command
+- **Pass:** activation `CancelToken` composes with `|` lattice combinators and cancels active `StateMachine` commands immediately on `Scope.dispose()`.
 - **Evidence:** present.
 
 #### <a id="v-t-bd-fpdi-002"></a>V-T-BD-FPDI-002 — `[test]` Lifecycle-managed `StateMachine` components

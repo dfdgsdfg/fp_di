@@ -9,8 +9,10 @@ final class _Runtime {
   _Runtime({
     SlowMutationListener? onSlowMutation,
     required Duration slowMutationThreshold,
+    required CancelControllerFactory cancelControllerFactory,
   }) : slowListener = onSlowMutation,
-       slowThreshold = slowMutationThreshold {
+       slowThreshold = slowMutationThreshold,
+       _cancelControllerFactory = cancelControllerFactory {
     mutations = _RuntimeMutationQueue(
       onSlow: onSlowMutation == null
           ? null
@@ -26,6 +28,10 @@ final class _Runtime {
   /// The listener of slow work, which also hears of a long wait for holds.
   final SlowMutationListener? slowListener;
   final Duration slowThreshold;
+  final CancelControllerFactory _cancelControllerFactory;
+
+  CancelController createCancelController({CancelToken? parent}) =>
+      _cancelControllerFactory(parent: parent);
 
   final Set<Scope> scopes = <Scope>{};
   final Set<_RuntimeNode> nodes = <_RuntimeNode>{};
@@ -799,8 +805,8 @@ final class _Runtime {
       _commitActivation(node, activation);
       return const CoreCommitted();
     } on BranchUnsatisfiedSignal catch (signal) {
-      if (activation.cancelReason == null) {
-        activation.cancel(CancelReason.deactivation);
+      if (!activation.isCanceled) {
+        activation.cancel(RuntimeCancelReason.deactivation);
         for (final dependency in activation.dependencies) {
           dependency.dependents.remove(node);
         }
@@ -911,6 +917,7 @@ final class _Runtime {
       ..active = false
       ..activationException = null;
     if (!rollback.isEmpty) {
+      activation.disposeController();
       _clearDynamicWaitTarget(node);
       node.reactivationBlocked = true;
       if (identical(node.inFlight, activation)) node.inFlight = null;
@@ -928,6 +935,7 @@ final class _Runtime {
             activation.committedMembership,
           ),
     );
+    activation.disposeController();
     _setDynamicWaitTarget(node, target);
     _dirtyDormant.remove(node);
     if (identical(node.inFlight, activation)) node.inFlight = null;
@@ -1003,12 +1011,12 @@ final class _Runtime {
   /// The first step of a failed activation: cancels the token, when no
   /// cancellation came first, and unlinks the reads. Returns the reason of
   /// the cancellation that came first, or null.
-  CancelReason? _cancelFailedActivation(
+  RuntimeCancelReason? _cancelFailedActivation(
     _RuntimeNode node,
     _RuntimeActivation activation,
   ) {
     final canceledBy = activation.cancelReason;
-    if (canceledBy == null) activation.cancel(CancelReason.failure);
+    if (canceledBy == null) activation.cancel(RuntimeCancelReason.failure);
     for (final dependency in activation.dependencies) {
       dependency.dependents.remove(node);
     }
@@ -1024,7 +1032,7 @@ final class _Runtime {
     _RuntimeActivation activation,
     Object error,
     StackTrace stackTrace, {
-    required CancelReason? canceledBy,
+    required RuntimeCancelReason? canceledBy,
     required CoreCause rollback,
   }) {
     node
@@ -1054,7 +1062,8 @@ final class _Runtime {
       rollback = CoreCause.empty;
     }
     final rollbackFailures = rollback.disposeFailures;
-    if (canceledBy == CancelReason.withdrawal && !node.disposalRequested) {
+    if (canceledBy == RuntimeCancelReason.withdrawal &&
+        !node.disposalRequested) {
       // Not a failure: the node stays inactive and waits for the
       // withdrawal. Releases that failed during the rollback still count.
       _endActivation(node, activation, failed: false);
@@ -1100,6 +1109,7 @@ final class _Runtime {
     _RuntimeActivation activation, {
     required bool failed,
   }) {
+    activation.disposeController();
     if (identical(node.inFlight, activation)) node.inFlight = null;
     if (failed && !node.scope.initialized) node.doomed = true;
     nodeTransition(node);
@@ -1111,7 +1121,7 @@ final class _Runtime {
     scope.requestDisposal();
     for (final node in nodes) {
       if (node.scope.disposalRequested) {
-        node.inFlight?.cancel(CancelReason.owner);
+        node.inFlight?.cancel(RuntimeCancelReason.owner);
       }
     }
   }
@@ -1144,7 +1154,7 @@ final class _Runtime {
   /// Cancels the activation of [node] in flight, at the `dispose` call.
   void requestNodeDisposal(_RuntimeNode node) {
     node.disposeRequested = true;
-    node.inFlight?.cancel(CancelReason.owner);
+    node.inFlight?.cancel(RuntimeCancelReason.owner);
     _requestWithdrawal(node);
   }
 
@@ -1368,7 +1378,7 @@ final class _Runtime {
   void _beginRelease(_RuntimeNode node) {
     node.deactivating = true;
     // The token of an activation lives as long as the activation.
-    node.activationContext?.cancel(CancelReason.deactivation);
+    node.activationContext?.cancel(RuntimeCancelReason.deactivation);
 
     // Leave the publisher set before waiting on dependents. Their releases
     // run first, while this node's values are still alive.
@@ -1416,6 +1426,7 @@ final class _Runtime {
     }
     if (removedBinding) bindingVersion++;
     clearDependencies(node);
+    node.activationContext?.disposeController();
     node
       ..publishers = const <_RuntimePublisher>[]
       ..committed = const <DiKeyBase, _RuntimePublisher?>{}

@@ -1,9 +1,9 @@
 // Cancellation: stopping work whose owner goes away.
 //
 // Scene 4 calls the same login outside the runtime, as a unit test does,
-// with CancellationToken.none and a CancellationController.
+// with CancelToken.never and a CancelSource.
 //
-// Each activation has a CancellationToken. `Dependency.cancellation()` reads
+// Each activation has a CancelToken. `Dependency.cancellation()` reads
 // it, so a long step can stop cooperatively. The runtime cancels the token
 // when the disposal of the owner is requested, when a member whose value the
 // activation reads is disposed, and when a step fails. It checks the token
@@ -75,7 +75,7 @@ final class Source {
 final session = Component<UserSession>(
   dependency: (Dependency.require<Api>(), Dependency.cancellation()).zip.mapN(
     (api, token) async =>
-        UserSession(await api.login(cancel: token.whenCanceled)),
+        UserSession(await api.login(cancel: token.whenCancelled)),
     dispose: (session) => session.close(),
   ),
 );
@@ -110,9 +110,9 @@ Component<Reading> reader(List<String> log) => Component<Reading>(
         // Only a wait, so stopping the wait is enough: the delay makes nothing.
         await Future.any([
           Future<void>.delayed(const Duration(milliseconds: 100)),
-          token.whenCanceled,
+          token.whenCancelled,
         ]);
-        if (token.isCanceled) log.add('  canceled while reading $v');
+        if (token.isCancelled) log.add('  canceled while reading $v');
         return Reading('reader of $v');
       }),
 );
@@ -148,9 +148,9 @@ final class Worker {
     print('  worker started');
   }
 
-  final CancellationToken token;
+  final CancelToken token;
 
-  void stop() => print('  worker disposed, canceled: ${token.isCanceled}');
+  void stop() => print('  worker disposed, canceled: ${token.isCancelled}');
 }
 
 Future<void> failureBeforeRollback() async {
@@ -179,14 +179,14 @@ Future<void> outsideTheRuntime() async {
   final watch = Stopwatch()..start();
   // A token that is never canceled: the login runs to the end.
   print(
-    '  none: ${await Api().login(cancel: CancellationToken.none.whenCanceled)}'
+    '  none: ${await Api().login(cancel: CancelToken.never.whenCancelled)}'
     ' after ${watch.elapsedMilliseconds} ms',
   );
 
   // A token that this code cancels, like the runtime does at a logout.
   watch.reset();
-  final controller = CancellationController();
-  final login = Api().login(cancel: controller.token.whenCanceled);
+  final controller = CancelSource();
+  final login = Api().login(cancel: controller.token.whenCancelled);
   await Future<void>.delayed(const Duration(milliseconds: 50));
   controller.cancel();
   try {

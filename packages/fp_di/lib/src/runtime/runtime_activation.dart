@@ -53,31 +53,45 @@ final class _RuntimeActivation implements DiContext {
 
   bool tearingDown = false;
 
-  CancellationSource? _token;
-  CancelReason? _cancelReason;
+  CancelController? _controller;
+  bool _controllerDisposed = false;
+  RuntimeCancelReason? _cancelReason;
 
-  bool get isCanceled => _cancelReason != null;
-  CancelReason? get cancelReason => _cancelReason;
+  bool get isCanceled =>
+      _cancelReason != null || (_controller?.isCancelled ?? false);
+  RuntimeCancelReason? get cancelReason => _cancelReason;
 
   /// Cancels this activation for [reason].
-  void cancel(CancelReason reason) {
+  void cancel(RuntimeCancelReason reason) {
     if (_cancelReason != null) return;
     _cancelReason = reason;
-    _token?.cancel(reason);
+    _controller?.cancel(reason.toCancelReason());
   }
 
-  /// Lazily creates the [CancellationToken] read-only view only when
-  /// requested by `Dependency.cancellation()`.
+  /// Disposes the lazily allocated controller at most once when the episode
+  /// ends.
+  void disposeController() {
+    if (_controllerDisposed) return;
+    _controllerDisposed = true;
+    _controller?.dispose();
+  }
+
+  /// Lazily creates the [CancelToken] read-only view only when requested by
+  /// `Dependency.cancellation()`.
   @override
-  CancellationToken get cancellation {
-    final existing = _token;
+  CancelToken get cancellation {
+    final existing = _controller;
     if (existing != null) return existing.token;
-    final created = CancellationSource();
+    final created = runtime.createCancelController();
     final why = _cancelReason;
-    if (why != null) created.cancel(why);
-    _token = created;
+    if (why != null) created.cancel(why.toCancelReason());
+    _controller = created;
     return created.token;
   }
+
+  @override
+  CancelController createCancelController({CancelToken? parent}) =>
+      runtime.createCancelController(parent: parent);
 
   @override
   bool get ownerDisposalRequested => node.disposalRequested;
@@ -91,7 +105,7 @@ final class _RuntimeActivation implements DiContext {
   /// Cancels this activation because a value it reads is being withdrawn.
   /// The node then waits for every such withdrawal to finish.
   void cancelForWithdrawal([Iterable<_RuntimeNode>? roots]) {
-    cancel(CancelReason.withdrawal);
+    cancel(RuntimeCancelReason.withdrawal);
     final pendingRoots =
         roots ??
         [

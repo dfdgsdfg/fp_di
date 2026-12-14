@@ -208,8 +208,8 @@ nodes:
       - type: spec
         path: specs/dangular/temporal_binding/spec.md
       - type: file
-        path: packages/dangular_fp_di/lib/src/cancel_token_bridge.dart
-        symbol: FpDiCancelTokenAdapter
+        path: packages/dangular_fp_di/lib/src/lifecycle_dependency.dart
+        symbol: stateMachineComponent
       - type: file
         path: packages/dangular/lib/src/session/contract.dart
         symbol: SessionRouterController

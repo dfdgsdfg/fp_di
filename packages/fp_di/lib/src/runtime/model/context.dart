@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import '../../model/cancellation.dart';
+import 'package:fp_cancel/contract.dart';
+
 import '../../model/key.dart';
 
 /// Internal non-error signal thrown when a selected conditional branch needs
@@ -44,7 +45,11 @@ abstract interface class DiContext {
   void contribute(Object? value);
 
   /// The token of the activation that runs the `Dependency`.
-  CancellationToken get cancellation;
+  CancelToken get cancellation;
+
+  /// Creates a [CancelController] optionally linked to a [parent] token
+  /// using the runtime's configured factory.
+  CancelController createCancelController({CancelToken? parent});
 
   /// Whether the disposal of the owner of this activation was requested. A
   /// `Lazy` holder takes no new creation from then on.

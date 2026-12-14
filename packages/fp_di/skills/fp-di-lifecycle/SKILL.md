@@ -43,8 +43,13 @@ Apply these invariants when initializing, nesting, observing, or disposing a
 - **Delays mutation, never prevents it**: Calling `dispose(ignoreHolds: true)`
   proceeds immediately without waiting for active holds, and a hold never keeps
   the value of a withdrawn publisher alive.
-- Wire long-running activation or async work with cancellation tokens so an
-  aborted initialization or mid-flight scope teardown exits promptly.
+- Wire long-running activation or async work with `Dependency.cancellation()`
+  (`fp_cancel` `CancelToken`, composable with `CancelSource`, `CancelScope`,
+  and `CancelTask`) so an aborted initialization or mid-flight scope teardown
+  exits promptly.
+- Pass `cancelControllerFactory` to root `Scope(...)` when integrating a custom
+  `CancelController` or custom `onListenerError` handling across episodes and
+  `Dependency.lazy()` creations.
 
 ## Runtime Observation & Diagnostics
 

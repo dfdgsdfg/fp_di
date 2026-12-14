@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import '../../model/cancellation.dart';
+import 'package:fp_cancel/contract.dart';
+
 import '../../model/choice.dart';
 import '../../model/component.dart';
 import '../../model/dependency.dart';
@@ -397,7 +398,8 @@ FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
       values,
       absentKeys,
       incompleteCollections,
-      CancellationSource.child(context.cancellation),
+      context.createCancelController(parent: context.cancellation),
+      context.createCancelController,
       () => context.ownerDisposalRequested,
     );
     try {
@@ -405,7 +407,8 @@ FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
       final value = result is Future<A> ? await result : result;
       return Lease<A>(value: value, dispose: snapshot.releaseAll);
     } on Object catch (error, stackTrace) {
-      snapshot.cancel(CancelReason.failure);
+      snapshot.cancel(RuntimeCancelReason.failure);
+      snapshot.dispose();
       // Keep the cause, and the releases that failed after it.
       final disposeFailures = await snapshot.releaseFailures();
       if (disposeFailures.isEmpty) rethrow;
@@ -440,7 +443,8 @@ final class _SnapshotContext implements DiContext {
     this._values,
     this._absentKeys,
     this._incompleteCollections,
-    this._cancellationSource,
+    this._cancellationController,
+    this._createCancelController,
     this._ownerClosed,
   );
 
@@ -452,16 +456,32 @@ final class _SnapshotContext implements DiContext {
   final Map<DiKeyBase, Object?> _values;
   final Set<DiKeyBase> _absentKeys;
   final Set<DiCollectionKey<Object?>> _incompleteCollections;
-  final CancellationSource _cancellationSource;
+  final CancelController _cancellationController;
+  final CancelController Function({CancelToken? parent})
+  _createCancelController;
+  bool _controllerDisposed = false;
 
   @override
-  CancellationToken get cancellation => _cancellationSource.token;
+  CancelToken get cancellation => _cancellationController.token;
 
-  void cancel(CancelReason reason) => _cancellationSource.cancel(reason);
+  @override
+  CancelController createCancelController({CancelToken? parent}) =>
+      _createCancelController(parent: parent);
+
+  void cancel(RuntimeCancelReason reason) =>
+      _cancellationController.cancel(reason.toCancelReason());
+
+  void dispose() {
+    if (_controllerDisposed) return;
+    _controllerDisposed = true;
+    _cancellationController.dispose();
+  }
 
   @override
   void checkpoint() {
-    if (_cancellationSource.isCanceled) throw ActivationCanceledException();
+    if (_cancellationController.isCancelled) {
+      throw ActivationCanceledException();
+    }
   }
 
   @override
@@ -549,6 +569,7 @@ final class _SnapshotContext implements DiContext {
   }
 
   Future<void> releaseAll() async {
+    dispose();
     final disposeFailures = await releaseFailures();
     if (disposeFailures.isNotEmpty) throw DisposeException(disposeFailures);
   }

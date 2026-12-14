@@ -65,7 +65,8 @@ releases it last. The list order does not matter.
 [Motivation](https://github.com/dfdgsdfg/fp_di#motivation) compares fp_di with other containers and explains the
 paper that the design adapts.
 
-The core package has no dependencies and does not import Flutter.
+The core package depends only on `fp_cancel` (zero-dependency pure Dart) and
+does not import Flutter.
 [`fp_di_flutter`](https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_di_flutter) publishes a scope to the widget tree.
 
 ## Dependencies are values

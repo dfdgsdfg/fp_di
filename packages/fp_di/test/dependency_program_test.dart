@@ -10,8 +10,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fp_di/fp_di.dart';
-import 'package:fp_di/src/runtime/model/cancellation.dart'
-    show CancelReason, CancellationSource;
 import 'package:fp_di/src/runtime/model/context.dart';
 import 'package:fp_di/src/runtime/model/dependency_runner.dart'
     show runDependency;
@@ -34,7 +32,7 @@ final class _TraceContext implements DiContext {
   final int Function() ticks;
   final DiKeyBase? cancelOnRequire;
 
-  final CancellationSource source = CancellationSource();
+  final CancelSource source = CancelSource();
   final List<DisposeFunction> releases = <DisposeFunction>[];
 
   static final Map<DiKeyBase, Object?> values = <DiKeyBase, Object?>{
@@ -50,7 +48,7 @@ final class _TraceContext implements DiContext {
   T require<T>({DiKey<T>? key}) {
     final actual = key ?? DiKey<T>();
     _log('require $actual');
-    if (actual == cancelOnRequire) source.cancel(CancelReason.owner);
+    if (actual == cancelOnRequire) source.cancel(const DisposedCancelReason());
     final value = values[actual];
     if (!values.containsKey(actual)) throw UnavailableKeyException(actual);
     return value as T;
@@ -83,7 +81,11 @@ final class _TraceContext implements DiContext {
   void contribute(Object? value) => throw StateError('not used');
 
   @override
-  CancellationToken get cancellation => source;
+  CancelToken get cancellation => source.token;
+
+  @override
+  CancelController createCancelController({CancelToken? parent}) =>
+      CancelSource(parent: parent);
 
   @override
   bool get ownerDisposalRequested => false;
@@ -91,7 +93,7 @@ final class _TraceContext implements DiContext {
   @override
   void checkpoint() {
     _log('checkpoint');
-    if (source.isCanceled) throw ActivationCanceledException();
+    if (source.isCancelled) throw ActivationCanceledException();
   }
 
   @override
@@ -655,7 +657,7 @@ checkpoint@0
 error _Boom@0
 end@0
 # cancellation
-value CancellationSource:Instance of 'CancellationSource'@1
+value _ControllerTokenView:Instance of '_ControllerTokenView'@1
 end@1
 # require
 require DiKey<int>(a)@0

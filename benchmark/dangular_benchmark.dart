@@ -371,7 +371,7 @@ Future<Map<String, Object?>> _lifecycle(int cycles) async {
           stateMachineComponent<_Managed>(
             dependency: (
               Dependency.require<_Resource>(),
-              dangularCancelToken(),
+              Dependency.cancellation(),
             ).zip.mapN((_, token) => _Managed(token, disposal)),
           ),
         ],

@@ -374,19 +374,19 @@ nodes:
   cancellation_token:
     kind: concept
     term: Cancellation token
-    identifiers: [cancellation, cancel, canceled, token, controller, none]
+    identifiers: [cancellation, cancel, canceled, cancelled, token, source, factory, none, never]
     definition: >-
-      The `CancellationToken` of one failure region: canceled when the work of that region must stop.
+      The `CancelToken` of one failure region: canceled when the work of that region must stop.
     domain: lifecycle
     bindings:
       - type: spec
         path: specs/di/lifecycle/spec.md
       - type: file
-        path: packages/fp_di/lib/src/model/cancellation.dart
-        symbol: CancellationToken
+        path: packages/fp_cancel/lib/src/cancel_token.dart
+        symbol: CancelToken
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/model/cancellation.dart
+      - packages/fp_cancel/lib/src/cancel_token.dart
   collection_key:
     kind: concept
     term: Collection key

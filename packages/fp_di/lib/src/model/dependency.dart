@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'cancellation.dart';
+import 'package:fp_cancel/contract.dart';
+
 import 'choice.dart';
 import 'key.dart';
 import 'lazy.dart';
@@ -75,7 +76,7 @@ final class Dependency<A> {
     FutureOr<void> Function(A value)? dispose,
   }) => Dependency<A>._(CreateStep<A>(create, dispose));
 
-  /// Reads the [CancellationToken] of the activation. It reads no key, so the
+  /// Reads the [CancelToken] of the activation. It reads no key, so the
   /// shape is unchanged.
   ///
   /// Combine it with the reads of a step, so a long `create` can stop when the
@@ -83,8 +84,8 @@ final class Dependency<A> {
   /// `(Dependency.require<Api>(), Dependency.cancellation()).zip.mapN(...)`.
   /// The token stays valid as long as the activation: it is canceled when the
   /// disposal of the owner is requested and when the activation deactivates.
-  static Dependency<CancellationToken> cancellation() =>
-      Dependency<CancellationToken>._(CancellationStep());
+  static Dependency<CancelToken> cancellation() =>
+      Dependency<CancelToken>._(CancellationStep());
 
   /// Reads [T]. The component waits while the key is unbound.
   ///
@@ -487,8 +488,8 @@ final class CreateStep<A> extends DependencyStep<A> {
   ) => acquire<A>(create, dispose: dispose);
 }
 
-/// Reads the [CancellationToken] of the activation. Not public API.
-final class CancellationStep extends DependencyStep<CancellationToken> {
+/// Reads the [CancelToken] of the activation. Not public API.
+final class CancellationStep extends DependencyStep<CancelToken> {
   /// Creates a cancellation read step.
   CancellationStep();
 }

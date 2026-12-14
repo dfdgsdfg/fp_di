@@ -22,7 +22,8 @@
 /// runtime, for scripts and tests.
 library;
 
-export 'src/model/cancellation.dart';
+export 'package:fp_cancel/fp_cancel.dart';
+
 export 'src/model/change.dart';
 export 'src/model/choice.dart';
 export 'src/model/component.dart' hide dependencyOf;
@@ -51,7 +52,5 @@ export 'src/model/key.dart';
 export 'src/model/lazy.dart';
 export 'src/model/module.dart' hide publishedByOtherMember;
 export 'src/model/state.dart' hide createNodeState, createScopeState;
-export 'src/runtime/model/cancellation.dart'
-    hide CancelReason, CancellationSource;
 export 'src/runtime/model/component_node.dart' hide createComponentNode;
 export 'src/runtime/scope.dart';

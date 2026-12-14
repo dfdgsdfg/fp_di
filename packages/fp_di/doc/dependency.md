@@ -12,7 +12,7 @@ component that holds it activates.
 
 Each step can own its value through `dispose`. A failed activation runs the
 `dispose` functions of the completed steps in reverse order. A step reads the
-`CancellationToken` of its activation with `Dependency.cancellation()` to stop
+`CancelToken` of its activation with `Dependency.cancellation()` to stop
 early, and a `Lazy` creates its value at the first `force`.
 
 ## Pairs and shapes
@@ -335,13 +335,13 @@ is not an activation failure: the runtime does not report it on
 `Scope.errors` and does not suppress a later activation, but it reports the
 dispose functions that failed during the rollback.
 
-A long step stops sooner when it reads the token:
+A long step stops sooner when it reads the `CancelToken` (from `fp_cancel`):
 
 ```dart
 final session = Component<Session>(
   dependency: (Dependency.require<Api>(), Dependency.cancellation())
       .zip
-      .mapN((api, token) => api.login(cancel: token.whenCanceled),
+      .mapN((api, token) => api.login(cancel: token.whenCancelled),
             dispose: (s) => s.logout()),
 );
 ```
@@ -353,7 +353,7 @@ against the new publishers, such as a fallback in an ancestor. An `initialize`
 that started it still succeeds.
 
 A failed step cancels the token of its activation before the rollback, so a
-`dispose` of an earlier step sees `isCanceled` and a worker it started can
+`dispose` of an earlier step sees `isCancelled` and a worker it started can
 stop. A `Lazy` creation has its own token, a child of the owner's: the owner's
 disposal stops it, and its own failure leaves the owner active.
 
@@ -362,27 +362,48 @@ active node deactivates. A value that keeps it, such as a polling loop,
 can stop then. Logging out during a login therefore does not expose the old
 session, and the next login starts after its rollback.
 
-`whenCanceled` never fails, so it works as an abort trigger. Pass it to
-`package:http`, or forward it to a dio `CancelToken`:
+`CancelToken` supports algebraic composition (`|`, `&`, `CancelToken.timeout`)
+and structured concurrency (`CancelScope`, `CancelTask`). `whenCancelled` never
+fails, so it works as an abort trigger (`Future<void>`). Pass it to
+`package:http`, or forward it with `addListener`:
 
 ```dart
-client.send(AbortableRequest('GET', url, abortTrigger: token.whenCanceled));
+client.send(AbortableRequest('GET', url, abortTrigger: token.whenCancelled));
 
+final scoped = token | CancelToken.timeout(const Duration(seconds: 5));
 final cancel = CancelToken();
-unawaited(token.whenCanceled.then((_) => cancel.cancel()));
-await dio.get(path, cancelToken: cancel);
+final detach = scoped.addListener(() => cancel.cancel());
 ```
 
 To call a cancelable function outside the runtime, such as in a unit test, pass
-`CancellationToken.none`, which is never canceled, or the `token` of a
-`CancellationController`, which you cancel:
+`CancelToken.never`, which is never canceled, or the `token` of a
+`CancelSource`, which you cancel:
 
 ```dart
-final controller = CancellationController();
-final result = login(api, controller.token);
-controller.cancel();
+final source = CancelSource();
+final result = login(api, source.token);
+source.cancel();
 expect(await result, isA<Aborted>());
 ```
+
+To customize cancellation across a root scope and its descendants—for example,
+to provide a custom `CancelController` / `CancelControllerBase` implementation
+or route synchronous listener errors—pass `cancelControllerFactory` to the root
+`Scope`:
+
+```dart
+final app = Scope(
+  module: appModule,
+  cancelControllerFactory: ({parent}) => CancelSource(
+    parent: parent,
+    onListenerError: (error, stack) => reportError(error, stack),
+  ),
+);
+```
+
+Each activation episode and `Dependency.lazy()` creation allocates its
+`CancelController` lazily through the factory and disposes it when the
+episode or lazy creation ends.
 
 `example/cancellation.dart` shows a logout
 during a login, a value that is disposed while it is read, and a failed step.

@@ -11,7 +11,8 @@ resolution: workspace
 environment:
   sdk: ^3.10.0
 
-dependencies: {}
+dependencies:
+  fp_cancel: ^0.2.0
 
 dev_dependencies:
   lints: ^6.0.0

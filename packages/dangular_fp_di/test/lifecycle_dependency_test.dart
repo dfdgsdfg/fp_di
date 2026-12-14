@@ -27,7 +27,59 @@ final class _Machine extends CommandStateMachine<int, Object> {
   void onDispose() => events.add('machine dispose');
 }
 
+final class _WaitCommand extends Command<int, bool> {
+  final started = Completer<void>();
+  final cancelled = Completer<void>();
+  @override
+  Type get eventType => bool;
+  @override
+  Future<void> execute(CommandContext<int, bool> context) async {
+    final detach = context.cancelToken.addListener(cancelled.complete);
+    started.complete();
+    await cancelled.future;
+    expect(context.cancelToken.isCancelled, isTrue);
+    context.emit(99);
+    detach();
+  }
+}
+
+final class _CancelMachine extends CommandStateMachine<int, bool> {
+  _CancelMachine(CancelToken token, this.command)
+    : super(initialState: 0, parentCancelToken: token) {
+    on(command);
+  }
+  final _WaitCommand command;
+}
+
 void main() {
+  group('V-T-BD-FPDI-001', () {
+    test('Dependency.cancellation wires CancelToken directly into '
+        'CommandStateMachine and cancels on Scope.dispose', () async {
+      final command = _WaitCommand();
+      final manual = CancelSource();
+      final scope = Scope(
+        module: Module(
+          components: [
+            stateMachineComponent<_CancelMachine>(
+              dependency: Dependency.cancellation().map(
+                (token) => _CancelMachine(token | manual.token, command),
+              ),
+            ),
+          ],
+        ),
+      );
+      await scope.initialize();
+      final machine = scope.get<_CancelMachine>();
+      final done = machine.addCompletable(true);
+      await command.started.future;
+      await scope.dispose();
+      await command.cancelled.future;
+      await done;
+      expect(machine.state.value, 0);
+      expect(machine.isDisposed, isTrue);
+    });
+  });
+
   group('V-T-BD-FPDI-002', () {
     test('awaits initialization before publication and releases before '
         'dependencies', () async {

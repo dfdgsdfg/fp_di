@@ -45,7 +45,7 @@ Component<String> _sessionComponent({
     log.add(
       await Future.any([
         gate.then((_) => 'finished'),
-        if (cooperative) token.whenCanceled.then((_) => 'stopped'),
+        if (cooperative) token.whenCancelled.then((_) => 'stopped'),
       ]),
     );
     return 'me';
@@ -88,7 +88,7 @@ void main() {
   });
 
   test('the token is canceled before dispose() returns', () async {
-    final tokens = <CancellationToken>[];
+    final tokens = <CancelToken>[];
     final gate = Completer<void>();
     final scope = Scope(
       module: Module(
@@ -108,9 +108,13 @@ void main() {
       onError: (Object e) => e,
     );
     await Future<void>.delayed(Duration.zero);
-    expect(tokens.single.isCanceled, isFalse);
+    expect(tokens.single.isCancelled, isFalse);
     final disposal = scope.dispose();
-    expect(tokens.single.isCanceled, isTrue, reason: 'synchronous at the call');
+    expect(
+      tokens.single.isCancelled,
+      isTrue,
+      reason: 'synchronous at the call',
+    );
     gate.complete();
     expect(await setup, isA<ActivationCanceledException>());
     await disposal;
@@ -266,7 +270,7 @@ void main() {
   test(
     'the token of an active component is canceled when it deactivates',
     () async {
-      final tokens = <CancellationToken>[];
+      final tokens = <CancelToken>[];
       final scope = await Scope(
         module: Module(
           components: [
@@ -279,10 +283,10 @@ void main() {
           ],
         ),
       ).initialize();
-      expect(tokens.single.isCanceled, isFalse);
+      expect(tokens.single.isCancelled, isFalse);
       await scope.dispose();
-      expect(tokens.single.isCanceled, isTrue);
-      await tokens.single.whenCanceled;
+      expect(tokens.single.isCancelled, isTrue);
+      await tokens.single.whenCancelled;
     },
   );
 
@@ -350,7 +354,7 @@ void main() {
                     Dependency.cancellation(),
                   ).zip.mapN((v, token) async {
                     seen.add(v);
-                    await Future.any([gate.future, token.whenCanceled]);
+                    await Future.any([gate.future, token.whenCancelled]);
                     return v;
                   }),
             ),
@@ -410,7 +414,7 @@ void main() {
                       Dependency.cancellation(),
                     ).zip.mapN((v, token) async {
                       runs++;
-                      await Future.any([gate.future, token.whenCanceled]);
+                      await Future.any([gate.future, token.whenCancelled]);
                       return v;
                     }),
               ),
@@ -443,7 +447,7 @@ void main() {
               dependency: Dependency.cancellation()
                   .map(
                     (token) => token,
-                    dispose: (token) => seenAtDispose.add(token.isCanceled),
+                    dispose: (token) => seenAtDispose.add(token.isCancelled),
                   )
                   .map((_) => throw StateError('second step failed')),
             ),
@@ -467,7 +471,7 @@ void main() {
 
     test('a failed Lazy creation cancels only its own region and leaves the '
         'owner active (CaughtFailureIsolated)', () async {
-      final ownerTokens = <CancellationToken>[];
+      final ownerTokens = <CancelToken>[];
       final seenAtDispose = <bool>[];
       var attempts = 0;
       final lazyKey = DiKey<Lazy<int>>();
@@ -480,7 +484,7 @@ void main() {
                   .map((token) {
                     ownerTokens.add(token);
                     return token;
-                  }, dispose: (token) => seenAtDispose.add(token.isCanceled))
+                  }, dispose: (token) => seenAtDispose.add(token.isCancelled))
                   .map((_) {
                     if (++attempts == 1) throw StateError('first force');
                     return 7;
@@ -493,10 +497,10 @@ void main() {
       final lazy = scope.get(key: lazyKey);
       await expectLater(lazy.force(), throwsA(isA<StateError>()));
       expect(seenAtDispose, [true], reason: 'the region token, before dispose');
-      expect(ownerTokens.single.isCanceled, isTrue);
+      expect(ownerTokens.single.isCancelled, isTrue);
       expect(scope.nodes.single.isActive, isTrue, reason: 'owner stays');
       expect(await lazy.force(), 7, reason: 'a failure is not cached');
-      expect(ownerTokens.last.isCanceled, isFalse);
+      expect(ownerTokens.last.isCancelled, isFalse);
       await scope.dispose();
     });
 
@@ -511,8 +515,8 @@ void main() {
               key: lazyKey,
               dependency: Dependency.cancellation().map((token) async {
                 log.add('create');
-                await Future.any([gate.future, token.whenCanceled]);
-                log.add(token.isCanceled ? 'stopped' : 'finished');
+                await Future.any([gate.future, token.whenCancelled]);
+                log.add(token.isCancelled ? 'stopped' : 'finished');
                 return 'value';
               }).lazy(),
             ),
@@ -699,41 +703,41 @@ void main() {
   group('tokens outside the runtime', () {
     /// A cancelable function, written once and called by a component and by
     /// a test.
-    Future<String> login(CancellationToken token) async {
+    Future<String> login(CancelToken token) async {
       await Future.any([
         Future<void>.delayed(const Duration(seconds: 5)),
-        token.whenCanceled,
+        token.whenCancelled,
       ]);
-      return token.isCanceled ? 'aborted' : 'me';
+      return token.isCancelled ? 'aborted' : 'me';
     }
 
     test('a controller cancels its token once', () async {
-      final controller = CancellationController();
+      final controller = CancelSource();
       final result = login(controller.token);
-      expect(controller.token.isCanceled, isFalse);
+      expect(controller.token.isCancelled, isFalse);
       controller
         ..cancel()
         ..cancel();
-      expect(controller.isCanceled, isTrue);
-      expect(controller.token.isCanceled, isTrue);
+      expect(controller.isCancelled, isTrue);
+      expect(controller.token.isCancelled, isTrue);
       expect(await result, 'aborted');
     });
 
-    test('CancellationToken.none is never canceled', () async {
-      final none = CancellationToken.none;
-      expect(none.isCanceled, isFalse);
+    test('CancelToken.never is never canceled', () async {
+      final none = CancelToken.never;
+      expect(none.isCancelled, isFalse);
       var completed = false;
-      unawaited(none.whenCanceled.then((_) => completed = true));
+      unawaited(none.whenCancelled.then((_) => completed = true));
       await Future<void>.delayed(Duration.zero);
       expect(completed, isFalse);
-      expect(identical(CancellationToken.none, none), isTrue);
+      expect(identical(CancelToken.never, none), isTrue);
     });
 
     test('Dependency.cancellation exposes a read-only token view', () async {
       const strKey = DiKey<String>(name: 'ro_str');
       const intKey = DiKey<int>(name: 'ro_int');
-      CancellationToken? capturedFirst;
-      CancellationToken? capturedSecond;
+      CancelToken? capturedFirst;
+      CancelToken? capturedSecond;
       final scope = Scope(
         module: Module(
           components: [
@@ -760,21 +764,18 @@ void main() {
       );
       await scope.initialize();
       expect(capturedFirst, isNotNull);
-      expect(capturedFirst.runtimeType.toString(), isNot('CancellationSource'));
+      expect(capturedFirst, isNot(isA<CancelSource>()));
       expect(capturedSecond, isNotNull);
-      expect(
-        capturedSecond.runtimeType.toString(),
-        isNot('CancellationSource'),
-      );
+      expect(capturedSecond, isNot(isA<CancelSource>()));
       await scope.dispose();
-      expect(capturedFirst!.isCanceled, isTrue);
-      expect(capturedSecond!.isCanceled, isTrue);
+      expect(capturedFirst!.isCancelled, isTrue);
+      expect(capturedSecond!.isCancelled, isTrue);
     });
 
     test('Dependency.lazy exposes a read-only token view', () async {
       const lazyKey = DiKey<Lazy<int>>(name: 'ro_lazy');
       const failLazyKey = DiKey<Lazy<int>>(name: 'ro_fail_lazy');
-      final captured = <CancellationToken>[];
+      final captured = <CancelToken>[];
       var attempts = 0;
 
       final scope = Scope(
@@ -802,25 +803,621 @@ void main() {
 
       expect(await scope.get(key: lazyKey).force(), 42);
       expect(captured.length, 1);
-      expect(captured[0].runtimeType.toString(), isNot('CancellationSource'));
-      expect(captured[0].isCanceled, isFalse);
+      expect(captured[0], isNot(isA<CancelSource>()));
+      expect(captured[0].isCancelled, isFalse);
 
       await expectLater(
         scope.get(key: failLazyKey).force(),
         throwsA(isA<StateError>()),
       );
       expect(captured.length, 2);
-      expect(captured[1].runtimeType.toString(), isNot('CancellationSource'));
-      expect(captured[1].isCanceled, isTrue);
+      expect(captured[1], isNot(isA<CancelSource>()));
+      expect(captured[1].isCancelled, isTrue);
 
       expect(await scope.get(key: failLazyKey).force(), 7);
       expect(captured.length, 3);
-      expect(captured[2].runtimeType.toString(), isNot('CancellationSource'));
-      expect(captured[2].isCanceled, isFalse);
+      expect(captured[2], isNot(isA<CancelSource>()));
+      expect(captured[2].isCancelled, isFalse);
 
       await scope.dispose();
-      expect(captured[0].isCanceled, isTrue);
-      expect(captured[2].isCanceled, isTrue);
+      expect(captured[0].isCancelled, isTrue);
+      expect(captured[2].isCancelled, isTrue);
     });
   });
+
+  group('fp_cancel integration', () {
+    test('Dependency.cancellation composes directly with CancelToken lattice '
+        'and CancelTask', () async {
+      final slowGate = Completer<void>();
+      final tokenGate = Completer<CancelToken>();
+
+      final scope = Scope(
+        module: Module(
+          components: [
+            Component<String>(
+              key: const DiKey<String>(name: 'out'),
+              dependency: Dependency.cancellation().map((token) async {
+                tokenGate.complete(token);
+                final combined =
+                    token | CancelToken.timeout(const Duration(seconds: 5));
+                await Future.any([slowGate.future, combined.whenCancelled]);
+                return combined.isCancelled ? 'aborted' : 'ok';
+              }),
+            ),
+          ],
+        ),
+      );
+      final init = scope.initialize().then<Object?>(
+        (_) => null,
+        onError: (Object e) => e,
+      );
+      final token = await tokenGate.future;
+      final taskResult = CancelTask<String>(
+        (t) => t.isCancelled ? 'cancelled' : 'running',
+      ).run(token);
+      expect(taskResult, 'running');
+
+      await scope.dispose();
+      expect(await init, isA<ActivationCanceledException>());
+      expect(token.isCancelled, isTrue);
+      expect(token.reason, const DisposedCancelReason());
+      slowGate.complete();
+    });
+
+    test('a throwing CancelToken listener does not abort Scope.dispose or '
+        'sibling cancellation', () async {
+      final gate1 = Completer<void>();
+      final gate2 = Completer<void>();
+      final siblingCancelled = Completer<void>();
+      final uncaught = <Object>[];
+
+      await runZonedGuarded(() async {
+        final scope = Scope(
+          module: Module(
+            components: [
+              Component<int>(
+                key: const DiKey<int>(name: 'first'),
+                dependency: Dependency.cancellation().map((token) async {
+                  token.addListener(() => throw StateError('listener boom'));
+                  await Future.any([gate1.future, token.whenCancelled]);
+                  return 1;
+                }),
+              ),
+              Component<int>(
+                key: const DiKey<int>(name: 'second'),
+                dependency: Dependency.cancellation().map((token) async {
+                  token.addListener(() {
+                    if (!siblingCancelled.isCompleted) {
+                      siblingCancelled.complete();
+                    }
+                  });
+                  await Future.any([gate2.future, token.whenCancelled]);
+                  return 2;
+                }),
+              ),
+            ],
+          ),
+        );
+        final init = scope.initialize().then<Object?>(
+          (_) => null,
+          onError: (Object e) => e,
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        final disposal = scope.dispose();
+        await siblingCancelled.future.timeout(const Duration(seconds: 2));
+        gate1.complete();
+        gate2.complete();
+        expect(await init, isA<ActivationCanceledException>());
+        await disposal;
+      }, (error, _) => uncaught.add(error));
+
+      expect(uncaught, hasLength(1));
+      expect(uncaught.single, isA<StateError>());
+    });
+
+    test('mapped CancelReason differentiates owner dispose from withdrawal '
+        'and failure', () async {
+      final valueKey = DiKey<int>(name: 'v');
+      final readerKey = DiKey<int>(name: 'r');
+      final withdrawalGate = Completer<void>();
+      final capturedWithdrawalTokens = <CancelToken>[];
+
+      final root = Scope(
+        module: Module(components: [Component.value(value: 2, key: valueKey)]),
+      );
+      final mid = root.child(
+        module: Module(components: [Component.value(value: 1, key: valueKey)]),
+      );
+      final child = mid.child(
+        module: Module(
+          components: [
+            Component<int>(
+              key: readerKey,
+              dependency:
+                  (
+                    Dependency.require<int>(key: valueKey),
+                    Dependency.cancellation(),
+                  ).zip.mapN((v, token) async {
+                    capturedWithdrawalTokens.add(token);
+                    await Future.any([
+                      withdrawalGate.future,
+                      token.whenCancelled,
+                    ]);
+                    return v;
+                  }),
+            ),
+          ],
+        ),
+      );
+
+      await root.initialize();
+      await mid.initialize();
+      final setup = child.initialize();
+      await Future<void>.delayed(Duration.zero);
+
+      final withdrawal = mid.node(key: valueKey).dispose();
+      await setup;
+      expect(
+        capturedWithdrawalTokens.first.reason,
+        const ExternalCancelReason(null, 'publisher withdrawn'),
+      );
+      withdrawalGate.complete();
+      await withdrawal;
+      await root.dispose();
+      expect(
+        capturedWithdrawalTokens.last.reason,
+        const DisposedCancelReason(),
+      );
+
+      final failedTokens = <CancelToken>[];
+      final failScope = Scope(
+        module: Module(
+          components: [
+            Component<int>.effect(
+              dependency: Dependency.cancellation()
+                  .map((t) {
+                    failedTokens.add(t);
+                    return t;
+                  })
+                  .map((_) => throw StateError('boom')),
+            ),
+          ],
+        ),
+      );
+      await expectLater(
+        failScope.initialize(),
+        throwsA(isA<ActivationException>()),
+      );
+      expect(
+        failedTokens.single.reason,
+        const ExternalCancelReason(null, 'activation failed'),
+      );
+      await failScope.dispose();
+    });
+  });
+
+  group('custom CancelController via cancelControllerFactory', () {
+    test('allocates lazily, uses factory across root and child scopes, and '
+        'exposes read-only token view', () async {
+      final created = <_TrackingController>[];
+      final tokens = <CancelToken>[];
+      var plainCreated = false;
+
+      final root = Scope(
+        cancelControllerFactory: ({parent}) {
+          final controller = _TrackingController(parent: parent);
+          created.add(controller);
+          return controller;
+        },
+        module: Module(
+          components: [
+            Component<int>(
+              key: const DiKey<int>(name: 'plain'),
+              dependency: Dependency<int>(
+                create: () {
+                  plainCreated = true;
+                  return 1;
+                },
+              ),
+            ),
+            Component<int>(
+              key: const DiKey<int>(name: 'withToken'),
+              dependency: Dependency.cancellation().map((token) {
+                tokens.add(token);
+                return 2;
+              }),
+            ),
+          ],
+        ),
+      );
+
+      final child = root.child(
+        module: Module(
+          components: [
+            Component<int>(
+              key: const DiKey<int>(name: 'childToken'),
+              dependency: Dependency.cancellation().map((token) {
+                tokens.add(token);
+                return 3;
+              }),
+            ),
+          ],
+        ),
+      );
+
+      await root.initialize();
+      expect(plainCreated, isTrue);
+      // Only the component reading Dependency.cancellation() allocated one.
+      expect(created, hasLength(1));
+      expect(tokens, hasLength(1));
+      expect(tokens[0], isNot(isA<CancelController>()));
+      expect(identical(tokens[0], created[0].token), isTrue);
+
+      await child.initialize();
+      expect(created, hasLength(2));
+      expect(tokens, hasLength(2));
+      expect(tokens[1], isNot(isA<CancelController>()));
+      expect(identical(tokens[1], created[1].token), isTrue);
+
+      await child.dispose();
+      expect(created[1].cancelCount, 1);
+      expect(created[1].disposeCount, 1);
+      expect(created[0].cancelCount, 0);
+      expect(created[0].disposeCount, 0);
+
+      await root.dispose();
+      expect(created[0].cancelCount, 1);
+      expect(created[0].disposeCount, 1);
+    });
+
+    test(
+      'calls standalone CancelController dispose exactly once across '
+      'deactivation, failure rollback, owner dispose, and selective park',
+      () async {
+        // 1. Standalone CancelController on active deactivation (ComponentNode)
+        // and Scope.dispose().
+        final standalone = <_StandaloneController>[];
+        final keyA = DiKey<int>(name: 'a');
+        final keyB = DiKey<int>(name: 'b');
+        final scope = Scope(
+          cancelControllerFactory: ({parent}) {
+            final c = _StandaloneController(parent: parent);
+            standalone.add(c);
+            return c;
+          },
+          module: Module(
+            components: [
+              Component<int>(
+                key: keyA,
+                dependency: Dependency.cancellation().map((_) => 1),
+              ),
+              Component<int>(
+                key: keyB,
+                dependency: Dependency.cancellation().map((_) => 2),
+              ),
+            ],
+          ),
+        );
+        await scope.initialize();
+        expect(standalone, hasLength(2));
+        await scope.node(key: keyA).dispose();
+        expect(standalone[0].disposeCount, 1);
+        expect(standalone[0].isCancelled, isTrue);
+        await scope.dispose();
+        expect(standalone[1].disposeCount, 1);
+        expect(standalone[1].isCancelled, isTrue);
+
+        // 2. Failure rollback disposes controller once.
+        final failedControllers = <_TrackingController>[];
+        final failScope = Scope(
+          cancelControllerFactory: ({parent}) {
+            final c = _TrackingController(parent: parent);
+            failedControllers.add(c);
+            return c;
+          },
+          module: Module(
+            components: [
+              Component<int>.effect(
+                dependency: Dependency.cancellation().map(
+                  (_) => throw StateError('boom'),
+                ),
+              ),
+            ],
+          ),
+        );
+        await expectLater(
+          failScope.initialize(),
+          throwsA(isA<ActivationException>()),
+        );
+        expect(failedControllers, hasLength(1));
+        expect(failedControllers.single.cancelCount, 1);
+        expect(failedControllers.single.disposeCount, 1);
+        await failScope.dispose();
+
+        // 3. Owner disposal during in-flight activation disposes controller
+        // once.
+        final ownerControllers = <_TrackingController>[];
+        final started = Completer<void>();
+        final gate = Completer<void>();
+        final ownerScope = Scope(
+          cancelControllerFactory: ({parent}) {
+            final c = _TrackingController(parent: parent);
+            ownerControllers.add(c);
+            return c;
+          },
+          module: Module(
+            components: [
+              Component<int>.effect(
+                dependency: Dependency.cancellation().map((token) async {
+                  started.complete();
+                  await Future.any([gate.future, token.whenCancelled]);
+                  return 1;
+                }),
+              ),
+            ],
+          ),
+        );
+        final init = ownerScope.initialize().then<Object?>(
+          (_) => null,
+          onError: (Object e) => e,
+        );
+        await started.future;
+        final disposal = ownerScope.dispose();
+        gate.complete();
+        expect(await init, isA<ActivationCanceledException>());
+        await disposal;
+        expect(ownerControllers, hasLength(1));
+        expect(ownerControllers.single.cancelCount, 1);
+        expect(ownerControllers.single.disposeCount, 1);
+
+        // 4. Selective BranchUnsatisfiedSignal parking disposes controller
+        // once.
+        final parkedControllers = <_TrackingController>[];
+        const flagKey = DiKey<bool>(name: 'flag');
+        const absentKey = DiKey<int>(name: 'absent');
+        final selectiveScope = Scope(
+          cancelControllerFactory: ({parent}) {
+            final c = _TrackingController(parent: parent);
+            parkedControllers.add(c);
+            return c;
+          },
+          module: Module(
+            components: [
+              Component.value(value: true, key: flagKey),
+              Component<int>(
+                key: const DiKey<int>(name: 'selective'),
+                dependency:
+                    (
+                          Dependency.require<bool>(key: flagKey),
+                          Dependency.cancellation(),
+                        ).zip
+                        .mapN((flag, _) => flag)
+                        .choose(
+                          onTrue: Dependency.require<int>(key: absentKey),
+                          onFalse: Dependency<int>(create: () => 0),
+                        ),
+              ),
+            ],
+          ),
+        );
+        await selectiveScope.initialize();
+        expect(parkedControllers, hasLength(1));
+        expect(parkedControllers.single.disposeCount, 1);
+        await selectiveScope.dispose();
+      },
+    );
+
+    test('Dependency.lazy and nested Dependency.lazy propagate parent token '
+        'and dispose child controllers on rollback and release', () async {
+      final created = <_TrackingController>[];
+      const outerKey = DiKey<Lazy<Lazy<CancelToken>>>(name: 'outer');
+      const failKey = DiKey<Lazy<int>>(name: 'fail');
+      var attempts = 0;
+
+      final scope = Scope(
+        cancelControllerFactory: ({parent}) {
+          final c = _TrackingController(parent: parent);
+          created.add(c);
+          return c;
+        },
+        module: Module(
+          components: [
+            Component<Lazy<Lazy<CancelToken>>>(
+              key: outerKey,
+              dependency: Dependency.cancellation()
+                  .map((outerToken) => outerToken)
+                  .lazy()
+                  .map((inner) => inner)
+                  .lazy(),
+            ),
+            Component<Lazy<int>>(
+              key: failKey,
+              dependency: Dependency.cancellation().map((_) {
+                if (++attempts == 1) throw StateError('lazy fail');
+                return 7;
+              }).lazy(),
+            ),
+          ],
+        ),
+      );
+
+      await scope.initialize();
+      // Neither lazy has been forced yet: no controllers allocated.
+      expect(created, isEmpty);
+
+      final innerLazy = await scope.get(key: outerKey).force();
+      // Episode root (1) + outer lazy child (2) with parent == root.token.
+      expect(created, hasLength(2));
+      expect(created[0].parent, isNull);
+      expect(identical(created[1].parent, created[0].token), isTrue);
+
+      final capturedToken = await innerLazy.force();
+      // Inner lazy allocates nested child (3) with parent == outerLazy.token.
+      expect(created, hasLength(3));
+      expect(identical(created[2].parent, created[1].token), isTrue);
+      expect(identical(capturedToken, created[2].token), isTrue);
+
+      // Failed Lazy.force() allocates, cancels, and disposes child controller.
+      await expectLater(
+        scope.get(key: failKey).force(),
+        throwsA(isA<StateError>()),
+      );
+      // Fail node's episode root (created[3]) + failed lazy child (created[4]).
+      expect(created, hasLength(5));
+      expect(identical(created[4].parent, created[3].token), isTrue);
+      expect(created[4].isCancelled, isTrue);
+      expect(created[4].disposeCount, 1);
+
+      await scope.dispose();
+      // Disposing owner cancels episode roots (propagates to active lazy
+      // children) and disposes all lazy + episode controllers once.
+      for (final controller in created) {
+        expect(controller.isCancelled, isTrue);
+        expect(controller.disposeCount, 1);
+      }
+    });
+
+    test('external cancellation of custom controller triggers checkpoint, '
+        'rolls back leases, and blocks commit', () async {
+      final external = CancelSource();
+      final log = <String>[];
+      final key = DiKey<String>(name: 'guarded');
+
+      final scope = Scope(
+        cancelControllerFactory: ({parent}) {
+          final effectiveParent = parent == null
+              ? external.token
+              : (parent | external.token);
+          return _TrackingController(parent: effectiveParent);
+        },
+        module: Module(
+          components: [
+            Component<String>(
+              key: key,
+              dependency:
+                  (
+                        Dependency.cancellation(),
+                        Dependency<String>(
+                          create: () {
+                            log.add('create1');
+                            return 'first';
+                          },
+                          dispose: (v) => log.add('dispose:$v'),
+                        ),
+                      ).zip
+                      .mapN((_, v) {
+                        log.add('cancelExternal');
+                        external.cancel(
+                          const ExternalCancelReason(null, 'user abort'),
+                        );
+                        return '$v-next';
+                      })
+                      .map((v) {
+                        log.add('afterCancel');
+                        return v;
+                      }),
+            ),
+          ],
+        ),
+      );
+
+      await expectLater(
+        scope.initialize(),
+        throwsA(isA<ActivationCanceledException>()),
+      );
+      expect(log, ['create1', 'cancelExternal', 'dispose:first']);
+      await scope.dispose();
+    });
+
+    test('custom onListenerError receives synchronous listener exceptions '
+        'through cancelControllerFactory', () async {
+      final routed = <Object>[];
+      final started = Completer<void>();
+      final gate = Completer<void>();
+
+      final scope = Scope(
+        cancelControllerFactory: ({parent}) => CancelSource(
+          parent: parent,
+          onListenerError: (error, _) => routed.add(error),
+        ),
+        module: Module(
+          components: [
+            Component<int>.effect(
+              dependency: Dependency.cancellation().map((token) async {
+                token.addListener(() => throw StateError('custom routed'));
+                started.complete();
+                await Future.any([gate.future, token.whenCancelled]);
+                return 1;
+              }),
+            ),
+          ],
+        ),
+      );
+
+      final init = scope.initialize().then<Object?>(
+        (_) => null,
+        onError: (Object e) => e,
+      );
+      await started.future;
+      final disposal = scope.dispose();
+      gate.complete();
+      expect(await init, isA<ActivationCanceledException>());
+      await disposal;
+
+      expect(routed, hasLength(1));
+      expect(routed.single, isA<StateError>());
+    });
+  });
+}
+
+final class _TrackingController extends CancelControllerBase {
+  _TrackingController({this.parent}) : super(parent: parent);
+
+  final CancelToken? parent;
+  int cancelCount = 0;
+  int disposeCount = 0;
+
+  @override
+  void onCancel(CancelReason reason) {
+    cancelCount++;
+  }
+
+  @override
+  void onDispose() {
+    disposeCount++;
+  }
+}
+
+final class _StandaloneController implements CancelController {
+  _StandaloneController({CancelToken? parent})
+    : _delegate = CancelSource(parent: parent);
+
+  final CancelSource _delegate;
+  int disposeCount = 0;
+
+  @override
+  CancelToken get token => _delegate.token;
+
+  @override
+  bool get isCancelled => _delegate.isCancelled;
+
+  @override
+  CancelReason? get reason => _delegate.reason;
+
+  @override
+  Future<CancelReason> get whenCancelled => _delegate.whenCancelled;
+
+  @override
+  CancelListener addListener(CancelListener onCancel) =>
+      _delegate.addListener(onCancel);
+
+  @override
+  void cancel([CancelReason? reason]) => _delegate.cancel(reason);
+
+  @override
+  void dispose() {
+    disposeCount++;
+    _delegate.dispose();
+  }
 }

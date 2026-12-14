@@ -530,7 +530,7 @@ void main() {
                     ).map<int>((v) => v, dispose: (_) => rollbackGate.future),
                     Dependency.cancellation(),
                   ).zip.mapN((v, token) async {
-                    await Future.any([readerGate.future, token.whenCanceled]);
+                    await Future.any([readerGate.future, token.whenCancelled]);
                     return v;
                   }),
               debugLabel: 'reader',

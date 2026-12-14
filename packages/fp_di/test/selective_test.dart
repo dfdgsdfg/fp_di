@@ -1020,7 +1020,7 @@ void main() {
           final overKey = _k('overBranchKey');
           final outKey = _k('out');
           var discRuns = 0;
-          late CancellationToken firstToken;
+          late CancelToken firstToken;
 
           final root = Scope(
             module: Module(
@@ -1055,11 +1055,11 @@ void main() {
 
           final initFuture = child.initialize();
           await started.future;
-          expect(firstToken.isCanceled, isFalse);
+          expect(firstToken.isCancelled, isFalse);
 
           // Disposing overKey while discriminant suspends cancels `outKey`.
           final disposeOver = root.node<int>(key: overKey).dispose();
-          expect(firstToken.isCanceled, isTrue);
+          expect(firstToken.isCancelled, isTrue);
           gate.complete(false);
 
           await initFuture;

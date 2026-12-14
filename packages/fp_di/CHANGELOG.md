@@ -1,5 +1,16 @@
 ## 0.5.0
 
+- Breaking (`fp_cancel` `^0.2.0` integration): `fp_di` now depends on and
+  re-exports `package:fp_cancel/fp_cancel.dart` (using
+  `package:fp_cancel/contract.dart` at internal model/context boundaries).
+  `Dependency.cancellation()` returns `Dependency<CancelToken>`, replacing
+  `CancellationToken` and `CancellationController` with `CancelToken`
+  (`CancelToken.never`), `CancelController`, and `CancelSource`.
+- Extensible cancellation controllers: added `CancelControllerFactory` and
+  `Scope(cancelControllerFactory: ...)` so applications can plug in custom
+  `CancelController` or `CancelControllerBase` implementations (or custom
+  `onListenerError` routing). Episodes and `Dependency.lazy()` creations dispose
+  their `CancelController` once upon exit, failure rollback, or branch parking.
 - Selective Applicative combinators: added `DiChoice<L, R>`, `DiLeft<L, R>`,
   and `DiRight<L, R>`, along with `select`, `branch`, `choose`, `when`, and
   `orElse` extensions on `Dependency`. Static `Under` (`requires`) and `Over`
@@ -14,10 +25,10 @@
   `collection > conditionalCollection > optionalCollection`). `DiShapeGraph`
   adds optional `conditionalRequires` and `conditionalCollections` JSON arrays
   (omitted when empty) and dashed Mermaid edge rendering.
-- Performance: activation cancellation sources allocate lazily only when
-  `Dependency.cancellation()` or `Dependency.lazy()` is requested.
-- Encapsulation: `Dependency.cancellation()` and `Dependency.lazy()` expose a
-  read-only `CancellationToken` view instead of internal `CancellationSource`.
+- Performance & encapsulation: activation cancellation controllers allocate
+  lazily only when `Dependency.cancellation()` or `Dependency.lazy()` is
+  requested, and `Dependency.cancellation()` / `Dependency.lazy()` expose a
+  read-only `CancelToken` view (`controller.token`).
 - Documentation & Skills: added Selective documentation to `README.md` and
   `doc/dependency.md`, added runnable `example/selective.dart`, and updated
   bundled Agent Skills (`skills/fp-di-architecture`, `skills/fp-di-lifecycle`).
