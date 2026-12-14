@@ -2,7 +2,7 @@
 
 ## 0.1.3
 
-- Updated `temporal_prop` dependency constraint to `^0.1.3`.
+- Updated `temporal_prop` dependency constraint to `^0.1.4`.
 - Guarded `TemporalWidgetObserver.attach()` against re-registering with `WidgetsBinding` after `detach()` / disposal (`_snapshot.isDisposed`).
 - Cleared `_TrackedTimer._onCancel` closures in `TemporalAsyncZone` upon timer firing, cancellation, or publish errors so holding settled timer handles does not retain the tracked host or async resources.
 

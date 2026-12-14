@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Fixed a regression in `0.1.3` where `executeRecordedPbtStep` skipped awaiting `AsyncFuzzController.completeAt` on `RecordedCompletePendingStep` and omitted the per-step microtask turn needed by detached `unawaited(...)` PBT actions before `drainAll()`.
+
 ## 0.1.3
 
 - Updated `temporal_prop_core` dependency constraint to `^0.1.2` (picking up post-disposal `TemporalZoneSession` / `TemporalMonitor` retention and late-attach fixes).

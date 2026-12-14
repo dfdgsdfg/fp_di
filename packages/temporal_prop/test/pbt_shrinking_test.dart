@@ -635,6 +635,66 @@ void main() {
         );
       },
     );
+
+    test(
+      'replayCounterexample awaits completeAt microtask flush on '
+      'RecordedCompletePendingStep before the next synchronous action',
+      () async {
+        final gen = TemporalGenerator<_CompleteAwaitVM>(
+          name: 'CompleteAwaitVM',
+          create: (_, fuzz) => _CompleteAwaitVM(fuzz),
+          actions: [
+            PbtAction<_CompleteAwaitVM>.sync(
+              'start',
+              (vm) => vm.startPending(),
+              guard: (vm) => !vm.started,
+            ),
+            PbtAction<_CompleteAwaitVM>.sync(
+              'verifySettled',
+              (vm) => vm.verifySettled(),
+              guard: (vm) => vm.started,
+            ),
+          ],
+          dispose: (vm) => vm.dispose(),
+        );
+
+        final record = TemporalCounterexampleRecord(
+          generatorName: 'CompleteAwaitVM',
+          propertyName: 'settledBeforeNextAction',
+          propertyKind: 'Invariant',
+          monitorName: 'CompleteAwaitVM',
+          drainBeforeCheck: false,
+          reason: 'verify continuation runs after completeAt',
+          seed: 1,
+          createSeed: 1,
+          runIndex: 0,
+          originalStepCount: 3,
+          formattedTrace: const [],
+          steps: const [
+            RecordedActionStep(
+              actionIndex: 0,
+              actionName: 'start',
+              stepSeed: 1,
+              description: 'start',
+            ),
+            RecordedCompletePendingStep(
+              pendingIndex: 0,
+              asError: false,
+              description: 'complete(#0)',
+            ),
+            RecordedActionStep(
+              actionIndex: 1,
+              actionName: 'verifySettled',
+              stepSeed: 2,
+              description: 'verifySettled',
+            ),
+          ],
+        );
+
+        final violation = await replayCounterexample(gen, record);
+        expect(violation, isNull);
+      },
+    );
   });
 }
 
@@ -842,6 +902,39 @@ final class _FixpointPruneByInitVM
 
   void triggerFail() {
     recordTemporal((m) => m.onStateChange(-1));
+  }
+
+  void dispose() => disposeTemporalMonitor();
+}
+
+final class _CompleteAwaitVM
+    with TemporalHostMixin<bool, void, void, void, void> {
+  final AsyncFuzzController fuzz;
+  bool started = false;
+  bool settled = false;
+
+  _CompleteAwaitVM(this.fuzz) {
+    initTemporalMonitor(initialState: true);
+  }
+
+  @override
+  TemporalSpec<bool, void, void, void, void> get temporalSpec =>
+      TemporalSpec.invariant(
+        'settledBeforeNextAction',
+        holds: (s) => !s.hasState || s.state!,
+      );
+
+  void startPending() {
+    started = true;
+    unawaited(
+      fuzz.schedule<int>('op', () => 42).then((_) {
+        settled = true;
+      }),
+    );
+  }
+
+  void verifySettled() {
+    recordTemporal((m) => m.onStateChange(settled));
   }
 
   void dispose() => disposeTemporalMonitor();
