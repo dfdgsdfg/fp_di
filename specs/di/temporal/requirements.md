@@ -18,7 +18,7 @@ Separating pure contracts in `package:fp_di/temporal.dart` from live observation
 
 ## Scope
 
-- Pure-Dart dependency from `fp_di` on `temporal_prop_core` (`dependencies: {}`, zero external packages, once `temporal_prop_core 0.1.0` publishes on pub.dev).
+- Pure-Dart dependency from `fp_di` on `temporal_prop_core` (`^0.1.1`, `dependencies: {}`, zero external packages).
 - Pure contract-only entrypoint `package:fp_di/temporal.dart` importing only `package:fp_di/contract.dart` and `package:temporal_prop_core/contract.dart` (explicit type `show` re-exports only, zero top-level functions or variables, and zero `runtime.dart` imports).
 - Ergonomic DI contract types (`ScopeTemporalEvent`, `DiTemporalSpec`, `DiTemporalSnapshot`, `DiTemporalSpecifiable`), types-only `DiTemporalSpecs` factory namespace, and `DiTemporalSpecLift.liftTo` for 5-channel host spec composition.
 - Isolated runtime observation in `package:fp_di/testing.dart` providing `TemporalScope extends ScopeBase` (`TemporalScope(...)`, `TemporalScope.attachHost(...)`, and zero-cost `assert`-only `TemporalScope.wrap(...)`) plus `TemporalMonitor`, `TemporalTestZone`, and `TemporalViolation` exports.

@@ -71,7 +71,7 @@ flowchart LR
 | Verification tooling | Checks and evidence about contracts; no production runtime dependencies | [Test specification](../../verification/test/spec.md), [formal specification](../../verification/formal/spec.md) |
 | `fp_di_devtools` | The DevTools extension app, an experimental and unpublished Flutter web app; a local build puts it in `packages/fp_di/extension/devtools/`, and a release of `fp_di` does not ship it | [DevTools extension](../devtools/spec.md) |
 
-Source dependency direction is `host -> fp_di_flutter -> fp_di -> fp_cancel` (plus `fp_di -> temporal_prop_core` for planned `temporal.dart` pure contracts and `testing.dart` observers once `temporal_prop_core 0.1.0` is published); a host
+Source dependency direction is `host -> fp_di_flutter -> fp_di -> fp_cancel` (plus `fp_di -> temporal_prop_core` for `temporal.dart` pure contracts and `testing.dart` observers); a host
 without `fp_di_flutter` imports `fp_di` directly.
 `fp_di_devtools` reads a running app only through the inspector protocol of
 the VM service. It does not depend on `fp_di`, and no package depends on it. Adapter imports MUST use `package:fp_di/fp_di.dart`,

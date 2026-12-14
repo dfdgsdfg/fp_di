@@ -56,7 +56,7 @@ flowchart LR
 | `packages/fp_di/lib/temporal.dart` | [fp_di/contract.dart](../../../packages/fp_di/lib/contract.dart), [temporal_prop_core/contract.dart](../../../packages/temporal_prop_core/lib/contract.dart) (`show` types only) | `temporal_prop_core/runtime.dart`, `temporal_prop`, `temporal_prop_flutter`, `flutter` | Zero runtime monitors or timers |
 | `packages/fp_di/lib/testing.dart` | [fp_di/fp_di.dart](../../../packages/fp_di/lib/fp_di.dart) (`ScopeBase`), `fp_di/temporal.dart`, [temporal_prop_core/runtime.dart](../../../packages/temporal_prop_core/lib/runtime.dart) | Importing into production `fp_di` barrels | Test/dev use only (`TemporalScope.wrap` strips in release) |
 
-**pub.dev Release Precondition**: `temporal_prop_core` (`0.1.0`) **MUST** be tagged and published to pub.dev before releasing any `fp_di` version whose `pubspec.yaml` declares `temporal_prop_core: ^0.1.0`. While unreleased on pub.dev, local workspace overrides resolve all sibling packages.
+**pub.dev Release Precondition**: `temporal_prop_core` (`0.1.1`) is published on pub.dev, satisfying the `temporal_prop_core: ^0.1.1` dependency before releasing `fp_di` (`0.7.0`). Local workspace overrides continue resolving sibling packages during development.
 
 ## Constraints & Solution Strategy
 
@@ -78,7 +78,7 @@ flowchart LR
 
 | File | Role |
 |---|---|
-| `packages/fp_di/pubspec.yaml` | Add `dependencies: { temporal_prop_core: ^0.1.0 }` |
+| `packages/fp_di/pubspec.yaml` | Add `dependencies: { temporal_prop_core: ^0.1.1 }` |
 | `packages/fp_di/lib/temporal.dart` | Pure contract-only barrel: `show`-restricted type re-exports from `temporal_prop_core/contract.dart`, `ScopeTemporalEvent`, `DiTemporalSnapshot`, `DiTemporalSpec`, `DiTemporalSpecifiable`, `DiTemporalSpecs`, `DiTemporalSpecLift` |
 | `packages/fp_di/lib/src/temporal/scope_temporal_event.dart` | Immutable sealed `ScopeTemporalEvent` ADT |
 | `packages/fp_di/lib/src/temporal/di_temporal_spec.dart` | `DiTemporalSnapshot`, `DiTemporalSpec`, `DiTemporalSpecifiable`, `DiTemporalSpecs`, `DiTemporalSpecLift` |
@@ -301,6 +301,6 @@ sequenceDiagram
 
 - **Scope-Boundary Granularity**: Observing through `ScopeBase` captures every committed state transition, listener broadcast, `errors` emission, hold, child creation, `initialize`, and `dispose`, whereas transient internal activation steps before rollback stay inside `_Runtime`. This keeps core `_Runtime` untouched and preserves release tree-shaking; internal rollback guarantees remain covered by [the lifecycle spec](../lifecycle/spec.md) and formal TLA+ models.
 - **Unwrapped Hold Bypass on `holdsCloseBeforeDisposed`**: If caller code calls `disposeHold()` on an underlying unwrapped `Scope` reference rather than on `TemporalScope`, `_TemporalDisposeHold` does not observe that hold; callers enforcing `holdsCloseBeforeDisposed` MUST acquire holds through the `TemporalScope` interface.
-- **Parent `ignoreHolds: true` on Child Scopes**: When a parent scope invokes `dispose(ignoreHolds: true)`, a `childSpec`-wrapped child `TemporalScope` does not receive `ScopeDisposalRequested(true)` directly; `holdsCloseBeforeDisposed` on child scopes assumes holds were released before parent disposal unless `ignoreHolds` is explicitly excluded via `.without({'holdsCloseBeforeDisposed'})`.
+- **Parent `ignoreHolds: true` on Child Scopes**: When a parent scope invokes `dispose(ignoreHolds: true)`, `Scope.errors` delivers `IgnoredHoldsException` synchronously to child scopes before `ScopeDisposed`. `holdsCloseBeforeDisposed` therefore accepts ancestor `ignoreHolds: true` automatically.
 - **`ScopeBuilder` Ownership in `fp_di_flutter`**: `ScopeBuilder` creates and disposes its own internal `Scope`, so direct `TemporalScope` wrapping applies to caller-owned scopes passed to `ScopeProvider` and `ScopeBoundary` (unless `ScopeBuilder` adds an optional test-only decoration hook later).
-- **pub.dev Release Ordering**: Adding `temporal_prop_core` to `packages/fp_di/pubspec.yaml` creates a release dependency requiring `temporal_prop_core 0.1.0` on pub.dev prior to publishing the next `fp_di` minor version (`0.7.0`).
+- **pub.dev Release Ordering**: `packages/fp_di/pubspec.yaml` declares `temporal_prop_core: ^0.1.1`, requiring the published `temporal_prop_core 0.1.1` package on pub.dev for the next `fp_di` minor release (`0.7.0`).
