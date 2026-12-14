@@ -55,9 +55,11 @@ abstract final class TemporalAsyncZone {
             return parent.createTimer(zone, duration, callback);
           }
           var settled = false;
+          late _TrackedTimer tracked;
           final inner = parent.createTimer(zone, duration, () {
             if (!settled) {
               settled = true;
+              tracked.clearOnCancel();
               resources.activeTimers--;
               publish('timer.fire');
               callback();
@@ -66,15 +68,7 @@ abstract final class TemporalAsyncZone {
             callback();
           });
           resources.activeTimers++;
-          try {
-            publish('timer.create(${duration.inMilliseconds}ms)');
-          } catch (_) {
-            settled = true;
-            resources.activeTimers--;
-            inner.cancel();
-            rethrow;
-          }
-          return _TrackedTimer(
+          tracked = _TrackedTimer(
             inner,
             onCancel: () {
               if (!settled) {
@@ -84,6 +78,16 @@ abstract final class TemporalAsyncZone {
               }
             },
           );
+          try {
+            publish('timer.create(${duration.inMilliseconds}ms)');
+          } catch (_) {
+            settled = true;
+            tracked.clearOnCancel();
+            resources.activeTimers--;
+            inner.cancel();
+            rethrow;
+          }
+          return tracked;
         },
         createPeriodicTimer: (self, parent, zone, period, callback) {
           if (zone[_publishingKey] == true ||
@@ -112,6 +116,7 @@ abstract final class TemporalAsyncZone {
             publish('periodicTimer.create(${period.inMilliseconds}ms)');
           } catch (_) {
             canceled = true;
+            tracked.clearOnCancel();
             resources.activeTimers--;
             inner.cancel();
             rethrow;
@@ -149,16 +154,23 @@ abstract final class TemporalAsyncZone {
 
 final class _TrackedTimer implements Timer {
   final Timer _inner;
-  final void Function() onCancel;
+  void Function()? _onCancel;
 
-  _TrackedTimer(this._inner, {required this.onCancel});
+  _TrackedTimer(this._inner, {required void Function() onCancel})
+    : _onCancel = onCancel;
+
+  void clearOnCancel() {
+    _onCancel = null;
+  }
 
   @override
   void cancel() {
+    final onCancel = _onCancel;
+    _onCancel = null;
     try {
       _inner.cancel();
     } finally {
-      onCancel();
+      onCancel?.call();
     }
   }
 

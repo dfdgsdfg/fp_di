@@ -904,8 +904,85 @@ void main() {
           expect(TemporalRegistry.enabled, isFalse);
         },
       );
+
+      testWidgets(
+        'TemporalWidgetObserver.attach is ignored after detach (disposed)',
+        (tester) async {
+          final previous = TemporalRegistry.enabled;
+          TemporalRegistry.enabled = true;
+          addTearDown(() => TemporalRegistry.enabled = previous);
+
+          final host = _EqualHost('late-attach-observer');
+          final observer = TemporalWidgetObserver<int, void, void, void, void>(
+            host: host,
+          );
+          try {
+            observer.attach();
+            expect(observer.snapshot.isDisposed, isFalse);
+
+            observer.detach();
+            expect(observer.snapshot.isDisposed, isTrue);
+
+            // Re-attaching a disposed observer must be a no-op so it never
+            // re-registers with WidgetsBinding.
+            observer.attach();
+            expect(observer.snapshot.isDisposed, isTrue);
+            final monitor =
+                TemporalRegistry.monitorOf<int, void, void, void, void>(host)!;
+            expect(
+              monitor.trace.where((s) => s.label == 'widget.initState'),
+              hasLength(1),
+            );
+          } finally {
+            observer.detach();
+            host.dispose();
+          }
+        },
+      );
+
+      test('TemporalAsyncZone cancelled and fired timers clear closures and '
+          'allow tracked host GC while timer handle stays held', () async {
+        final previous = TemporalRegistry.enabled;
+        TemporalRegistry.enabled = true;
+        addTearDown(() => TemporalRegistry.enabled = previous);
+
+        final cancelled = _allocateTrackedAsyncTimer(cancelImmediately: true);
+        final fired = _allocateTrackedAsyncTimer(cancelImmediately: false);
+        try {
+          // Wait for the zero-duration timer to fire.
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await DisposalLeakTracker.forceGc(cycles: 3);
+
+          // Holding cancelled.timer and fired.timer must not retain hosts.
+          expect(_isWeakTargetAlive(cancelled.hostRef), isFalse);
+          expect(_isWeakTargetAlive(fired.hostRef), isFalse);
+        } finally {
+          cancelled.timer.cancel();
+          fired.timer.cancel();
+        }
+      });
     },
   );
+}
+
+bool _isWeakTargetAlive(WeakReference<Object> ref) => ref.target != null;
+
+({WeakReference<Object> hostRef, Timer timer}) _allocateTrackedAsyncTimer({
+  required bool cancelImmediately,
+}) {
+  final host = _EqualHost(cancelImmediately ? 'cancel' : 'fire');
+  late Timer timer;
+  TemporalAsyncZone.run<void, int, void, void, void, void>(host, () {
+    timer = Timer(
+      cancelImmediately ? const Duration(hours: 1) : Duration.zero,
+      () {},
+    );
+  });
+  if (cancelImmediately) {
+    timer.cancel();
+  }
+  host.dispose();
+  return (hostRef: WeakReference<Object>(host), timer: timer);
 }
 
 final class _EqualHost with TemporalHostMixin<int, void, void, void, void> {

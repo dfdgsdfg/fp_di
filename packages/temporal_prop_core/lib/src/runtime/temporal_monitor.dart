@@ -85,6 +85,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
   WidgetLifecycleSnapshot? _widget;
   AsyncLifecycleSnapshot? _asyncEnv;
   bool _created = false;
+  bool _monitorDisposed = false;
   TemporalZoneSession? _session;
 
   /// Creates an online monitor evaluating [properties] on each snapshot.
@@ -304,6 +305,7 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
 
   @override
   void disposeMonitor() {
+    _monitorDisposed = true;
     for (final compiled in _compiled) {
       if (compiled is _LivenessCompiled<S, N, E, ExtE, ExtN>) {
         compiled.cancelTimer();
@@ -388,10 +390,11 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     }
   }
 
-  Timer _scheduleLivenessTimer(
+  Timer? _scheduleLivenessTimer(
     Duration duration,
     _LivenessCompiled<S, N, E, ExtE, ExtN> compiled,
   ) {
+    if (_monitorDisposed) return null;
     final openedAt = compiled.openedAtStep;
     return runZoned(
       () => Timer(duration, () {
@@ -443,7 +446,7 @@ typedef _ViolationCallback<S, N, E, ExtE, ExtN> =
     });
 
 typedef _TimerScheduler<S, N, E, ExtE, ExtN> =
-    Timer Function(
+    Timer? Function(
       Duration duration,
       _LivenessCompiled<S, N, E, ExtE, ExtN> compiled,
     );

@@ -111,12 +111,21 @@ final class TemporalZoneSession {
   final Map<String, _ArchivedMonitorCoverage> _archivedMonitors =
       <String, _ArchivedMonitorCoverage>{};
   Zone? _owningZone;
+  bool _disposed = false;
 
   /// Creates a zone session controlling violation handling.
   TemporalZoneSession({required this.throwOnViolation});
 
-  /// Registers [monitor] with this session if not already present.
+  /// Registers [monitor] with this session if active and not already present.
+  ///
+  /// When [disposeAllMonitors] has already run on this session, [monitor] is
+  /// disposed immediately and not retained.
   void registerMonitor(ManagedTemporalMonitor monitor) {
+    if (monitor is _ArchivedMonitorCoverage) return;
+    if (_disposed) {
+      monitor.disposeMonitor();
+      return;
+    }
     if (!monitors.contains(monitor)) {
       monitors.add(monitor);
     }
@@ -192,6 +201,7 @@ final class TemporalZoneSession {
     Object? firstError;
     StackTrace? firstStack;
     try {
+      _disposed = true;
       final live = <ManagedTemporalMonitor>[
         for (final monitor in monitors)
           if (monitor is! _ArchivedMonitorCoverage) monitor,

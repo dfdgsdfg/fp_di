@@ -52,7 +52,9 @@ final class TemporalWidgetObserver<S, N, E, ExtE, ExtN>
   /// Registers this observer with [WidgetsBinding] in debug/test mode only.
   void attach() {
     assert(() {
-      if (!TemporalRegistry.enabled || _attached) return true;
+      if (!TemporalRegistry.enabled || _attached || _snapshot.isDisposed) {
+        return true;
+      }
       _attached = true;
       WidgetsBinding.instance.addObserver(this);
       try {

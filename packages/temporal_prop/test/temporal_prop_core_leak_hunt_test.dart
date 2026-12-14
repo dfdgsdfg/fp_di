@@ -350,6 +350,71 @@ void _cancelMonitorFromWeakRef(WeakReference<_HuntMonitor> ref) {
 
 bool _isWeakAlive(WeakReference<Object> ref) => ref.target != null;
 
+void _runLateHostInDisposedZone(
+  Zone disposedZone,
+  DisposalLeakTracker tracker,
+) {
+  disposedZone.run(() {
+    final init = _TrackedPayload('p7_init', bytes: 2048);
+    final openEvt = _TrackedPayload('open_p7', bytes: 2048);
+    final host = _HuntHost(
+      tag: 'p7_late',
+      captureSelfInSpec: true,
+      livenessWithin: const Duration(hours: 1),
+    )..initHost(init);
+    final monitor =
+        TemporalRegistry.monitorOf<
+          _TrackedPayload,
+          _TrackedPayload,
+          _TrackedPayload,
+          _TrackedPayload,
+          _TrackedPayload
+        >(host)!;
+
+    tracker.markStep(1, 'late_attach_after_disposeAll');
+    tracker.trackCreated(host, label: 'p7_host');
+    tracker.trackCreated(monitor, label: 'p7_monitor');
+    tracker.trackCreated(init, label: 'p7_init');
+    tracker.trackCreated(openEvt, label: 'p7_openEvt');
+
+    host.emitEvent(openEvt);
+
+    tracker.trackDisposed(host);
+    tracker.trackDisposed(monitor);
+    tracker.trackDisposed(init);
+    tracker.trackDisposed(openEvt);
+  });
+}
+
+void _pumpLateEventAfterDisposeMonitor(DisposalLeakTracker tracker) {
+  final init = _TrackedPayload('p7b_init', bytes: 2048);
+  final openEvt = _TrackedPayload('open_p7b', bytes: 2048);
+  final host = _HuntHost(
+    tag: 'p7b_disposed',
+    captureSelfInSpec: true,
+    livenessWithin: const Duration(hours: 1),
+  )..initHost(init);
+  final monitor =
+      TemporalRegistry.monitorOf<
+        _TrackedPayload,
+        _TrackedPayload,
+        _TrackedPayload,
+        _TrackedPayload,
+        _TrackedPayload
+      >(host)!;
+
+  tracker.markStep(2, 'late_event_after_disposeMonitor');
+  tracker.trackCreated(monitor, label: 'p7b_monitor');
+  tracker.trackCreated(openEvt, label: 'p7b_openEvt');
+
+  monitor.disposeMonitor();
+  monitor.onEvent(openEvt);
+  TemporalRegistry.detach(host);
+
+  tracker.trackDisposed(monitor);
+  tracker.trackDisposed(openEvt);
+}
+
 List<WeakReference<_HuntMonitor>> _exerciseTimerTeardownPaths(
   DisposalLeakTracker tracker,
 ) {
@@ -788,6 +853,53 @@ void main() {
         expect(report.finalizedCount, 180);
       } finally {
         monitor.disposeMonitor();
+        tracker.reset();
+      }
+    });
+
+    test('Probe 7: Late attach after disposeAllMonitors and late event after '
+        'disposeMonitor schedule zero timers and release objects', () async {
+      TemporalRegistry.enabled = false;
+      final tracker = DisposalLeakTracker();
+      late Zone capturedZone;
+      final managed = await TemporalTestZone.runManaged<void>(() {
+        capturedZone = Zone.current;
+        _HuntMonitor(name: 'seed', properties: const []).onCreate();
+      });
+      final session = managed.session;
+      session.disposeAllMonitors();
+
+      try {
+        _runLateHostInDisposedZone(capturedZone, tracker);
+        final reportLateZone = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 3,
+        );
+        expect(reportLateZone.createdCount, 4);
+        expect(
+          reportLateZone.hasLeaks,
+          isFalse,
+          reason: reportLateZone.formatSummary(),
+        );
+        expect(reportLateZone.finalizedCount, 4);
+        expect(session.monitors, hasLength(1));
+
+        tracker.reset();
+        TemporalRegistry.enabled = true;
+        _pumpLateEventAfterDisposeMonitor(tracker);
+        final reportLateEvent = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 3,
+        );
+        expect(reportLateEvent.createdCount, 2);
+        expect(
+          reportLateEvent.hasLeaks,
+          isFalse,
+          reason: reportLateEvent.formatSummary(),
+        );
+        expect(reportLateEvent.finalizedCount, 2);
+      } finally {
+        TemporalRegistry.enabled = savedEnabled;
         tracker.reset();
       }
     });

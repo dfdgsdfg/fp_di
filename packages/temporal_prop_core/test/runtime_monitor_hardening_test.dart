@@ -265,5 +265,99 @@ void main() {
       expect(agg.evaluations, 2);
       expect(agg.triggers, 2);
     });
+
+    test('registerMonitor after disposeAllMonitors immediately disposes late '
+        'monitor and prevents new liveness timers', () async {
+      late Zone capturedZone;
+      final managed = await TemporalTestZone.runManaged<void>(() {
+        capturedZone = Zone.current;
+        TemporalMonitor<int, void, String, void, void>(
+          name: 'initial',
+          properties: const [],
+        ).onCreate(initialState: 0);
+      });
+
+      final session = managed.session;
+      session.disposeAllMonitors();
+      expect(session.monitors, hasLength(1));
+
+      final timers = <Timer>[];
+      runZoned(
+        () {
+          capturedZone.run(() {
+            final lateMonitor =
+                TemporalMonitor<int, void, String, void, void>(
+                    name: 'late_after_dispose',
+                    properties: [
+                      TemporalProperty.leadsTo(
+                        'open_to_done',
+                        prop<TemporalSnapshot<int, void, String, void, void>>(
+                          (s) => s.event == 'open',
+                        ),
+                        prop<TemporalSnapshot<int, void, String, void, void>>(
+                          (s) => s.event == 'done',
+                        ),
+                        within: const Duration(hours: 1),
+                      ),
+                    ],
+                  )
+                  ..onCreate(initialState: 0)
+                  ..onEvent('open');
+            expect(lateMonitor.currentStepIndex, 2);
+          });
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            final timer = parent.createTimer(zone, duration, callback);
+            timers.add(timer);
+            return timer;
+          },
+        ),
+      );
+
+      expect(timers, isEmpty);
+      expect(session.monitors, hasLength(1));
+      expect(
+        session.monitors.every((m) => m.name != 'late_after_dispose'),
+        isTrue,
+      );
+    });
+
+    test('onEvent and onStateChange after disposeMonitor do not schedule new '
+        'liveness timers', () {
+      final timers = <Timer>[];
+      runZoned(
+        () {
+          final monitor =
+              TemporalMonitor<int, void, String, void, void>(
+                  name: 'disposed_no_timer',
+                  properties: [
+                    TemporalProperty.leadsTo(
+                      'open_to_done',
+                      prop<TemporalSnapshot<int, void, String, void, void>>(
+                        (s) => s.event == 'open',
+                      ),
+                      prop<TemporalSnapshot<int, void, String, void, void>>(
+                        (s) => s.event == 'done',
+                      ),
+                      within: const Duration(hours: 1),
+                    ),
+                  ],
+                )
+                ..onCreate(initialState: 0)
+                ..disposeMonitor();
+
+          monitor.onStateChange(1, event: 'open');
+          expect(timers, isEmpty);
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            final timer = parent.createTimer(zone, duration, callback);
+            timers.add(timer);
+            return timer;
+          },
+        ),
+      );
+    });
   });
 }
