@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Updated `temporal_prop` dependency constraint to `^0.1.2`.
+- Extended `TemporalAllocationTracker` (`stopAndCheckLeaks`, `checkNoLeaksAsync`, `TemporalLeakedObject`) with `notGced` leak detection (`reachabilityBarrier` GC fallback in plain `flutter test`) and VM Service `RetainingPath` resolution (with `--enable-vmservice` or an explicit `VmServiceMemorySampler`).
+- Added Flutter UI bug and memory leak hunting scenario guide (`doc/flutter_hunting_scenarios.md`).
+
 ## 0.1.1
 
 - Updated `temporal_prop` dependency constraint to `^0.1.1` (adding `BenchmarkRunner`, `BenchmarkCase`, `BenchmarkDiff`, and `benchmarks.csv` support).

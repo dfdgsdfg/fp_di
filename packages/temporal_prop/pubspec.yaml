@@ -1,6 +1,6 @@
 name: temporal_prop
 description: "Temporal formal verification and agent-driven property testing for Dart: native model checking, shrinking fuzzing, coverage hill-climbing, and seeded benchmarks."
-version: 0.1.1
+version: 0.1.2
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/temporal_prop
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
 topics:

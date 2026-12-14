@@ -12,7 +12,7 @@ dependencies:
   temporal_prop_core: ^0.1.0
 
 dev_dependencies:
-  temporal_prop: ^0.1.1
+  temporal_prop: ^0.1.2
 ```
 
 ## Entry Points

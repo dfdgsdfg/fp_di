@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Extracted zero-dependency `temporal_prop_core` (`^0.1.0`) for pure contracts (`contract.dart`) and `assert`-guarded monitoring (`temporal_prop` re-exports `contract.dart`, `formula.dart`, `trace.dart`, `runtime.dart` with full backward compatibility).
+- Added RSS (`RssMemorySampler`), Dart VM Service (`VmServiceMemorySampler`), and composite (`CompositeMemorySampler`) memory profiling, `BenchmarkCase.metricBudgets`, `BenchmarkDiff` memory regression thresholds, and shrinkable retention PBT (`runMemoryRetentionCheck`, `memoryRetentionPropertyTest`, `replayMemoryRetentionCounterexample`).
+- Added `DisposalLeakTracker` (`notDisposed` / `notGced` via `WeakReference` + `Finalizer` + `forceGc` with `reachabilityBarrier` fallback) and VM Service `RetainingPath` resolution (`getRetainingPath`, `getRetainingPathForWeakRef`).
+- Added state-space bug and memory leak hunting scenario guide (`doc/bug_and_leak_hunting_scenarios.md`) and `example/memory_benchmark_and_retention.dart`.
+
 ## 0.1.1
 
 - Added `BenchmarkRunner`, `BenchmarkCase` (`sync`, `async`, `withSetup`, `withInput`, `custom` with pure-sync and fast-path `FutureOr` timing loops), `BenchmarkCaseResult`, `BenchmarkSampleStats`, `BenchmarkSuiteReport`, `BenchmarkSuiteFailure` (`AssertionError`), `BenchmarkDiff`, and `benchmarks.csv` / `report.md` artifact bundle support.
