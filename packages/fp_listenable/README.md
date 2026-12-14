@@ -5,7 +5,8 @@
 `fp_listenable` extends [`fp_signal`](https://pub.dev/packages/fp_signal) `base`
 classes directly onto Flutter `ValueListenable<T>` and `ValueNotifier<T>`. You
 get `BatchValueNotifier`, `.readOnly` encapsulation, `.map` / `.distinct` /
-`.zip` / `.mapN` combinators, coalescing `ListenableBatch.run` flushes, inline
+`.zip` / `.mapN` and Selective (`.choose` / `.when` / `.orElse` / `.select` /
+`.branch`) combinators, coalescing `ListenableBatch.run` flushes, inline
 `ValueListenableSelector` widgets, and bidirectional `.asValueListenable()` /
 `.asSignal()` bridges sharing one scheduler.
 
@@ -36,8 +37,9 @@ void upgradeCart() {
   `fp_signal` `base` class, and `ListenableBatch` delegates directly to
   `SignalBatch`.
 - **Same automatic lifecycle and diamond safety.** Derived listenables attach
-  upward on `0 -> 1`, detach cleanly on `1 -> 0` when widgets unmount, and
-  flush once per batch wave in topological rank order.
+  upward on `0 -> 1`, detach cleanly on `1 -> 0` when widgets unmount, keep
+  inactive selective branches unsubscribed (`0` listeners), and flush once per
+  batch wave in topological rank order.
 - **Bidirectional Signal ↔ ValueListenable bridges.** Pure-Dart `fp_signal`
   domain stores compose directly with `TextEditingController` or any Flutter
   `ValueListenable<T>` inside a single batch.
@@ -55,6 +57,7 @@ void upgradeCart() {
 | `MapValueListenable<TIn, TOut>` / `.map` | Transforms one `ValueListenable<TIn>` with optional `equals` and `debugLabel` |
 | `DistinctValueListenable<T>` / `.distinct` | Suppresses consecutive equal updates |
 | `CombiningValueListenable2`..`CombiningValueListenable8` / `.zip` + `.mapN` | Fuses 2 to 8 `ValueListenable` sources in rank order |
+| `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, `OrElseValueListenable` | Selective `SignalValueListenable` nodes attaching only to active Flutter branches (`.select`, `.branch`, `.choose`, `.when`, `.orElse`) |
 | `BatchValueNotifiable<T>` | Coordinator contract for custom `ValueListenable` batch participants |
 | `ListenableBatch` | Delegates `isBatching`, `run`, and `schedule` to `SignalBatch` |
 
@@ -86,6 +89,24 @@ Bridge invariants:
   one external `ValueNotifier` (for example `Signal<int>` and
   `Signal<Object?>`) share one `sourceIdentity` and attach a single upstream
   listener.
+
+## Selective branching
+
+Compose `ValueListenable`s (including plain `ValueNotifier` and
+`TextEditingController`) conditionally with `SignalChoice` (`SignalLeft`,
+`SignalRight`), `.choose`, `.when`, `.orElse`, `.select`, and `.branch`:
+
+```dart
+final useCustom = BatchValueNotifier<bool>(false);
+final summary = useCustom.readOnly.choose<String>(
+  onTrue: customController.map((TextEditingValue v) => v.text),
+  onFalse: presetController.map((TextEditingValue v) => v.text),
+);
+```
+
+Inactive branches keep zero listeners and zero evaluations, `ListenableBatch.run`
+flushes branch switches in one widget rebuild, and `ValueShapeGraph.of`
+renders selective branch edges as dashed `-.->` lines in `toMermaid()`.
 
 ## ValueListenableSelector
 
@@ -133,6 +154,7 @@ is a standalone Flutter app verified by a widget test in
 | [`main.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/example/main.dart) | Diamond DAG with `BatchValueNotifier.readOnly`, `ListenableBatch.run`, and `ValueListenableBuilder` |
 | [`selector_list.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/example/selector_list.dart) | Per-row filtering with `ValueListenableSelector`, custom `equals`, and static `child` reuse |
 | [`signal_bridge.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/example/signal_bridge.dart) | Pure-Dart `fp_signal` store combined with a `TextEditingController` via `.asValueListenable()` and `SignalBatch.run` |
+| [`selective_branch.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/example/selective_branch.dart) | Selective `.choose` switching between two `TextEditingController`s in `ListenableBatch.run` |
 
 This package has no platform folders, so `flutter run` cannot launch an example
 directly. Copy a file into `lib/main.dart` of a Flutter app, or run the test
@@ -163,7 +185,7 @@ Recorded measurements are stored alongside the `fp_signal` cost suite in
 
 `fp_listenable` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
 
-- [`fp-listenable-flutter`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/skills/fp-listenable-flutter/SKILL.md) — `BatchValueNotifier`, `ListenableBatch`, `.asValueListenable()`/`.asSignal()` bridges, and `ValueListenableSelector`
+- [`fp-listenable-flutter`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/skills/fp-listenable-flutter/SKILL.md) — `BatchValueNotifier`, selective listenables, `ListenableBatch`, `.asValueListenable()`/`.asSignal()` bridges, and `ValueListenableSelector`
 
 Install bundled skills into your workspace with:
 

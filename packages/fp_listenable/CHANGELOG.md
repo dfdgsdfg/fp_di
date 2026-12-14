@@ -1,3 +1,18 @@
+## 0.3.0
+
+- Require `fp_signal: ^0.3.0`.
+- Re-export `SignalChoice`, `SignalLeft`, and `SignalRight` from
+  `package:fp_listenable/fp_listenable.dart`.
+- Add Selective Applicative `ValueListenable` combinators:
+  `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, and
+  `OrElseValueListenable`, plus `.select`, `.branch`, `.choose`, `.when`, and
+  `.orElse` extensions on both `ValueListenable` and `SignalValueListenable`
+  (conflict-free when both `fp_signal` and `fp_listenable` are imported).
+- Keep inactive Flutter `ValueNotifier` / `TextEditingController` branches at
+  zero upstream listeners, flush widget branch switches once per
+  `ListenableBatch.run`, and render selective branch edges as dashed `-.->` in
+  `ValueShapeGraph.toMermaid()`.
+
 ## 0.2.0
 
 - Require `fp_signal: ^0.2.0`.

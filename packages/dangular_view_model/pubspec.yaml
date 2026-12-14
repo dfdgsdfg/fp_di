@@ -13,7 +13,7 @@ dependencies:
   dangular_state_machine: ^0.1.0
   flutter:
     sdk: flutter
-  fp_listenable: ^0.2.0
+  fp_listenable: ^0.3.0
 
 dev_dependencies:
   flutter_test:

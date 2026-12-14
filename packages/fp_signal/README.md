@@ -47,8 +47,11 @@ Flutter `ValueListenable<T>` and `ValueListenableSelector`.
 ## Why fp_signal
 
 - **Declarative and zero-cost until used.** Constructing `.map`, `.distinct`,
-  or `.zip.mapN` expressions attaches zero upstream listeners and evaluates
-  nothing until read or listened to.
+  `.zip.mapN`, or selective expressions attaches zero upstream listeners and
+  evaluates nothing until read or listened to.
+- **Active-branch-only selective branching.** `.choose`, `.when`, `.orElse`,
+  `.select`, and `.branch` subscribe to and evaluate only the selector and
+  currently active branch.
 - **Automatic ref-counted lifecycle.** Subscriptions cascade up on `0 -> 1` and
   tear down on `1 -> 0`, with rollback if an initial attach throws.
 - **Diamond glitch-freedom.** `SignalBatch.run` commits every scheduled source
@@ -70,6 +73,7 @@ Flutter `ValueListenable<T>` and `ValueListenableSelector`.
 | `MapSignal<TIn, TOut>` / `.map` | Projects one upstream signal with optional `equals` filtering and `debugLabel` |
 | `DistinctSignal<T>` / `.distinct` | Suppresses consecutive equal values per `equals` |
 | `CombiningSignal2`..`CombiningSignal8` / `.zip` + `.mapN` | Fuses 2 to 8 signals with synchronous combine semantics |
+| `SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal` / `.select`, `.branch`, `.choose`, `.when`, `.orElse` | Dynamic selective branching attaching only to the active branch (`SignalChoice`, `bool`, or nullable source) |
 | `BatchSignalNotifiable<T>` | Coordinator interface for custom rank-0 batch sources |
 | `SignalBridge<T>` | Interface for adapters wrapping an external observable source while sharing one `sourceIdentity` |
 
@@ -118,6 +122,33 @@ Batch rules:
   Phase 1b dispatches direct source listeners, and Phase 2 evaluates dirty
   derived nodes in ascending topological rank order.
 
+## Selective branching
+
+Use `SignalChoice` (`SignalLeft`, `SignalRight`), `.choose`, `.when`, `.orElse`,
+`.select`, and `.branch` when a downstream dependency is conditional:
+
+```dart
+final useVip = MutableSignal<bool>(false);
+final vipPrice = MutableSignal<int>(70);
+final regularPrice = MutableSignal<int>(100);
+
+final activePrice = useVip.readOnly.choose(
+  onTrue: vipPrice.readOnly,
+  onFalse: regularPrice.readOnly,
+);
+```
+
+Selective invariants:
+
+- **Active-branch-only subscription and evaluation.** Detached reads, two-stage
+  mid-flush pulls, and attached propagation skip inactive branches completely.
+- **Glitch-free branch switches.** Switching attaches the new branch before
+  detaching the old branch, preserving shared ancestors without transient
+  `1 -> 0 -> 1` drops and rolling back cleanly if the new branch throws.
+- **Over-approximated static shapes.** `SignalShapeGraph.of` inspects all
+  declared branches with zero listener attachments and renders selective branch
+  edges as dashed `-.->` lines in `toMermaid()`.
+
 ## Static shape inspection
 
 Import `package:fp_signal/tooling.dart` to inspect the static DAG of any
@@ -148,6 +179,7 @@ runs directly on the Dart VM with zero Flutter dependencies:
 | [`custom_batch_source.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/custom_batch_source.dart) | Custom `BatchSignalNotifiable` source sharing `SignalBatch.run` with `MutableSignal` and external `Signal`s |
 | [`memoization_and_distinct.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/memoization_and_distinct.dart) | Multi-hop detached memoization, `.distinct(equals: ...)`, and unobserved equality skipping |
 | [`shape_export.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/shape_export.dart) | Static `SignalShapeGraph.of` inspection plus Mermaid and JSON export |
+| [`selective.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/example/selective.dart) | Active-branch-only `.choose`/`.branch`/`.orElse`, batched switch, and dashed `SignalShapeGraph` edges |
 
 ```sh
 dart run example/basic.dart
@@ -175,7 +207,7 @@ Recorded measurements are kept in
 
 `fp_signal` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
 
-- [`fp-signal-reactive`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/skills/fp-signal-reactive/SKILL.md) — `MutableSignal`, `.readOnly` views, combinators, `SignalBatch.run`, ref-counted lifecycle, and `SignalShapeGraph`
+- [`fp-signal-reactive`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/skills/fp-signal-reactive/SKILL.md) — `MutableSignal`, `.readOnly` views, applicative/selective combinators, `SignalBatch.run`, ref-counted lifecycle, and `SignalShapeGraph`
 
 Install bundled skills into your workspace with:
 

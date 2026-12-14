@@ -2,8 +2,8 @@
 name: fp-signal-reactive
 description: >-
   Compose pure-Dart synchronous reactive graphs with fp_signal: MutableSignal,
-  readOnly views, map/distinct/zip.mapN combinators, glitch-free SignalBatch,
-  ref-counted lifecycle, and static SignalShapeGraph inspection.
+  readOnly views, map/distinct/zip.mapN and Selective combinators, glitch-free
+  SignalBatch, ref-counted lifecycle, and static SignalShapeGraph inspection.
 ---
 
 # `fp_signal` Reactive Composition
@@ -19,7 +19,20 @@ in pure Dart.
 - **`ConstantSignal<T>` / `Signals.constant`**: Immutable identity signals that
   retain zero listeners.
 - **Combinators**: `.map((v) => ..., equals: ...)`, `.distinct(equals: ...)`,
-  and `(s1, s2).zip.mapN(...)` (`CombiningSignal2`..`CombiningSignal8`).
+  `(s1, s2).zip.mapN(...)` (`CombiningSignal2`..`CombiningSignal8`), and
+  selective combinators (`.choose`, `.when`, `.orElse`, `.select`, `.branch`).
+
+## Selective Branching
+
+- Model two-way choice with sealed `SignalChoice<TLeft, TRight>`
+  (`SignalLeft`, `SignalRight`), nullable fallback with `.orElse(fallback)`,
+  or boolean branching with `.choose(onTrue: ..., onFalse: ...)` / `.when(...)`.
+- Only the selector/condition and active branch attach or evaluate (`0` upstream
+  listeners and `0` evaluations on inactive branches).
+- Switching attaches the new branch before detaching the old branch, preserving
+  shared ancestors without transient drops and isolating exceptions.
+- `SignalShapeGraph.of` over-approximates all declared branches and renders
+  branch edges as dashed `-.->` links in `toMermaid()`.
 - **Custom sources & bridges**: Implement `BatchSignalNotifiable<T>` for custom
   rank-0 batch participants or `SignalBridge<T>` when adapting external sources
   so covariant views share one `sourceIdentity`.

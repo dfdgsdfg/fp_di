@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/tooling.dart';
 
 import '../example/main.dart' as cart_example;
+import '../example/selective_branch.dart' as selective_example;
 import '../example/selector_list.dart' as selector_example;
 import '../example/signal_bridge.dart' as bridge_example;
 
@@ -79,6 +80,29 @@ void main() {
       expect(store.hasListeners, isFalse);
       store.dispose();
       labelController.dispose();
+    },
+  );
+
+  testWidgets(
+    'selective_branch.dart attaches only active branch and detaches cleanly',
+    (WidgetTester tester) async {
+      final controller = selective_example.SelectiveBranchController();
+      final shape = ValueShapeGraph.of(controller.activeSummary);
+      expect(shape.toMermaid(), contains('-.->'));
+
+      await tester.pumpWidget(
+        selective_example.SelectiveBranchApp(controller: controller),
+      );
+      expect(find.text('Preset: Standard'), findsOneWidget);
+      expect(controller.hasConditionListeners, isTrue);
+
+      await tester.tap(find.text('Use Custom'));
+      await tester.pump();
+      expect(find.text('Custom: Express'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(controller.hasConditionListeners, isFalse);
+      controller.dispose();
     },
   );
 }

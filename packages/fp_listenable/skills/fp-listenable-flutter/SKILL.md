@@ -2,8 +2,9 @@
 name: fp-listenable-flutter
 description: >-
   Use fp_listenable to compose Flutter ValueListenable graphs with
-  BatchValueNotifier, ListenableBatch, bidirectional .asValueListenable() and
-  .asSignal() bridges, ValueListenableSelector, and ValueShapeGraph inspection.
+  BatchValueNotifier, selective branching, ListenableBatch, bidirectional
+  .asValueListenable() and .asSignal() bridges, ValueListenableSelector, and
+  ValueShapeGraph inspection.
 ---
 
 # `fp_listenable` Flutter Reactive Adapters
@@ -17,8 +18,20 @@ and controllers.
   `MutableSignal<T>`. Expose `.readOnly` (`SignalValueListenable<T>`) externally
   so widgets cannot mutate `.value`.
 - **Derived combinators**: `.map(..., equals: ...)`, `.distinct(equals: ...)`,
-  `(a, b).zip.mapN(...)`, and `ValueListenables.constant` all return non-writable
+  `(a, b).zip.mapN(...)`, selective combinators (`.choose`, `.when`, `.orElse`,
+  `.select`, `.branch`), and `ValueListenables.constant` all return non-writable
   `SignalValueListenable<T>` instances with `0 -> 1` attach and `1 -> 0` detach.
+
+## Selective Branching
+
+- Re-exports `SignalChoice`, `SignalLeft`, and `SignalRight` directly from
+  `package:fp_listenable/fp_listenable.dart`.
+- Keeps inactive Flutter `ValueNotifier` or `TextEditingController` branches
+  at zero listeners and flushes branch switches in one `ListenableBatch.run`
+  rebuild.
+- Dedicated `SignalValueListenable*Selective` extensions avoid ambiguity when
+  both `package:fp_signal/fp_signal.dart` and
+  `package:fp_listenable/fp_listenable.dart` are imported together.
 - **`ListenableBatch.run(() { ... })`**: Coalesces multiple notifier updates into
   one diamond-glitch-free topological flush (delegating directly to `SignalBatch`).
   Pass synchronous closures only.

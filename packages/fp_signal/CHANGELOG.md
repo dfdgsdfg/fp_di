@@ -1,3 +1,19 @@
+## 0.3.0
+
+- Add Selective Applicative algebraic branching over `Signal<T>`:
+  `SignalChoice<TLeft, TRight>` (`SignalLeft`, `SignalRight`), `base` signal
+  nodes `SelectSignal`, `BranchSignal`, `IfSignal`, and `OrElseSignal`, plus
+  `.select`, `.branch`, `.choose`, `.when`, and `.orElse` chaining extensions.
+- Subscribe only to the selector/condition and currently active branch
+  (`attach-new-before-detach-old` preserves shared upstream ancestors without
+  transient `1 -> 0 -> 1` drops and keeps `addListener`/`removeListener` 1:1
+  paired across matching `backingIdentity` views).
+- Enforce active-branch-only semantics across two-stage mid-flush pulls,
+  `SignalBatch.run` batched `0 -> 1` attach reconciliation (including revert and
+  async batch rejection), and detached short-circuit reads.
+- Over-approximate all selective branches in `SignalShapeGraph.of` with dashed
+  Mermaid branch edges (`-.->`) and zero runtime listener attachments.
+
 ## 0.2.0
 
 - Fuse `.zip.mapN` (arities 2 through 8) directly into `CombiningSignal2`
