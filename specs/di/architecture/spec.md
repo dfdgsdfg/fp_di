@@ -65,13 +65,13 @@ flowchart LR
 
 | Boundary | Owns | Public entry |
 |---|---|---|
-| `fp_di` | Component algebra, typed keys, scoped lookup, activation transactions, dependency graph, ownership of dispose functions, lifecycle errors | [fp_di.dart](../../../packages/fp_di/lib/fp_di.dart), [contract.dart](../../../packages/fp_di/lib/contract.dart) |
+| `fp_di` | Component algebra, typed keys, scoped lookup, activation transactions, dependency graph, ownership of dispose functions, lifecycle errors, and optional [temporal contracts](../temporal/spec.md) | [fp_di.dart](../../../packages/fp_di/lib/fp_di.dart), [contract.dart](../../../packages/fp_di/lib/contract.dart), and planned `temporal.dart` / `testing.dart` |
 | `fp_di_flutter` | Caller-owned scope publication, the scope of one widget subtree, BuildContext lookup and observation | [fp_di_flutter.dart](../../../packages/fp_di_flutter/lib/fp_di_flutter.dart) |
 | Host | Root scope, concrete services, truthful acquire/release adapters, application state | Host composition root; [examples](../../../packages/fp_di/example) |
 | Verification tooling | Checks and evidence about contracts; no production runtime dependencies | [Test specification](../../verification/test/spec.md), [formal specification](../../verification/formal/spec.md) |
 | `fp_di_devtools` | The DevTools extension app, an experimental and unpublished Flutter web app; a local build puts it in `packages/fp_di/extension/devtools/`, and a release of `fp_di` does not ship it | [DevTools extension](../devtools/spec.md) |
 
-Source dependency direction is `host -> fp_di_flutter -> fp_di -> fp_cancel`; a host
+Source dependency direction is `host -> fp_di_flutter -> fp_di -> fp_cancel` (plus `fp_di -> temporal_prop_core` for planned `temporal.dart` pure contracts and `testing.dart` observers once `temporal_prop_core 0.1.0` is published); a host
 without `fp_di_flutter` imports `fp_di` directly.
 `fp_di_devtools` reads a running app only through the inspector protocol of
 the VM service. It does not depend on `fp_di`, and no package depends on it. Adapter imports MUST use `package:fp_di/fp_di.dart`,

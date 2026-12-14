@@ -398,3 +398,10 @@ structure is described in the spec; documenting it does not invent a historical 
 - Alternatives: Immutable records per node, replaced in place, were left for later. A table of ids instead of object references adds a lookup to each read.
 - References: [source folders](spec.md#source-folders-of-the-core), [R-UC-AR-DI-005](requirements.md#r-uc-ar-di-005).
 
+## [2026-12-14] decision | Permit isolated temporal_prop_core dependency behind fp_di/temporal.dart and fp_di/testing.dart
+
+- Context: First-class DI temporal contracts allow callers to declare `DiTemporalSpec` values over `ScopeState` and observe `ScopeBase` lifecycles without pulling `temporal_prop` harnesses or Flutter into `fp_di`, while core DI barrels (`fp_di.dart`, `contract.dart`, and `src/{model,core,runtime}/`) require zero temporal runtime coupling.
+- Decision: Allow `fp_di` to depend on pure-Dart zero-dependency `temporal_prop_core` strictly behind `package:fp_di/temporal.dart` (contract-only `temporal_prop_core/contract.dart` with types-only `show` exports) and `package:fp_di/testing.dart` (`temporal_prop_core/runtime.dart`), keeping `fp_di.dart`, `contract.dart`, and `src/{model,core,runtime}/` completely free of `temporal_prop_core`, `temporal_prop`, and Flutter.
+- Consequences: `fp_di` exposes first-class temporal contracts and a `ScopeBase` observer with zero core overhead, while publishing future `fp_di` releases that declare this dependency requires `temporal_prop_core 0.1.0` on pub.dev first.
+- References: [DI temporal spec](../temporal/spec.md), [DI temporal decision log](../temporal/log.md).
+

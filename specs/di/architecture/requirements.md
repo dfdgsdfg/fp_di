@@ -53,7 +53,7 @@ AR-UI is a retained identifier namespace, not a separate document domain.
   - Actor: host application or adapter
   - Trigger: importing components and initializing a scope with them
   - Preconditions: compatible Dart SDK
-  - Main flow: `fp_di` MUST own the platform-independent runtime; `fp_di_flutter` MUST depend only on its public core entry point for DI behavior. The core MUST NOT import Flutter or the Flutter adapter.
+  - Main flow: `fp_di` MUST own the platform-independent runtime; `fp_di_flutter` MUST depend only on its public core entry point for DI behavior. The core MUST NOT import Flutter or the Flutter adapter. `fp_di` MAY depend on zero-dependency pure-Dart `temporal_prop_core` strictly behind `package:fp_di/temporal.dart` (contract-only) and `package:fp_di/testing.dart` (runtime observation), keeping `fp_di.dart`, `contract.dart`, and `src/{model,core,runtime}/` free of `temporal_prop_core`, `temporal_prop`, and Flutter.
   - Alternative flows: UI-only resources remain under Flutter State ownership.
   - Postcondition: package dependency direction is acyclic.
 
@@ -132,7 +132,7 @@ AR-UI is a retained identifier namespace, not a separate document domain.
 ## Verification
 
 - <a id="v-t-ar-di-001"></a>**V-T-AR-DI-001** `[test]` Given the core package, when its tests execute on the Dart VM, then the core suite runs without a Flutter test engine. Covers: R-US-AR-DI-001, R-UC-AR-DI-001.
-- <a id="v-l-ar-di-001"></a>**V-L-AR-DI-001** `[lint]` Given manifests and source imports, when boundary checks run, then the core has no Flutter/adapter dependency and the adapter uses no core src import. Covers: R-UC-AR-DI-001.
+- <a id="v-l-ar-di-001"></a>**V-L-AR-DI-001** `[lint]` Given manifests and source imports, when boundary checks run, then `fp_di` has no Flutter or adapter dependency (allowing `temporal_prop_core` strictly behind `temporal.dart` and `testing.dart` while `fp_di.dart`, `contract.dart`, and `src/{model,core,runtime}/` remain free of `temporal_prop*` and Flutter) and `fp_di_flutter` uses no core src import. Covers: R-UC-AR-DI-001.
 - <a id="v-l-ar-di-002"></a>**V-L-AR-DI-002** `[lint]` Given canonical topics, when documentation validation runs, then topic triads, IDs, and cross-links are valid. Covers: R-UC-AR-DI-002.
 
 - <a id="v-l-ar-di-004"></a>**V-L-AR-DI-004** `[lint]` Given the files of `packages/fp_di/lib/src/core/`, when the purity check runs, then the folder has files, no file imports `dart:async` or a file of `runtime/`, and no line names `Future`, `Completer`, `Stream`, `Timer`, `Zone`, `async`, or `await`. Covers: R-UC-AR-DI-005.

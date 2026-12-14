@@ -23,7 +23,9 @@ remain in the signal core and listenable topics.
 
 - Package boundary and dependency direction among `fp_signal`, `fp_listenable`,
   the Dart SDK, and the Flutter SDK.
-- Independence from `fp_di`, `fp_di_flutter`, and `temporal_prop`.
+- Independence from `fp_di`, `fp_di_flutter`, `temporal_prop`, and
+  `temporal_prop_flutter`, alongside contract-only `temporal_prop_core`
+  boundaries.
 - Structural signature alignment between `Signal<T>` and `ValueListenable<T>`,
   plus `base class` inheritance points for zero-duplication adapter reuse.
 - Shared workspace API boundaries: algebraic chaining versus named-argument
@@ -61,10 +63,18 @@ remain in the signal core and listenable topics.
   - Trigger: adding imports or package dependencies in `fp_signal` or `fp_listenable`
   - Preconditions: workspace checkout
   - Main flow: `packages/fp_signal/` **MUST** depend only on the Dart SDK and
+    optionally `temporal_prop_core` (isolating
+    `package:temporal_prop_core/contract.dart` strictly behind
+    `package:fp_signal/temporal.dart` and `package:temporal_prop_core/runtime.dart`
+    strictly behind `package:fp_signal/testing.dart`, with zero `temporal_prop_core`
+    imports in `fp_signal.dart`, `contract.dart`, or `tooling.dart`), and
     **MUST NOT** import or depend on Flutter, `fp_di`, `fp_di_flutter`,
-    `fp_listenable`, or `temporal_prop`. `packages/fp_listenable/` **MUST** depend
-    only on `fp_signal` and the Flutter SDK, and **MUST NOT** depend on `fp_di`,
-    `fp_di_flutter`, or `temporal_prop`.
+    `fp_listenable`, `temporal_prop`, or `temporal_prop_flutter`.
+    `packages/fp_listenable/` **MUST** depend only on `fp_signal` and the
+    Flutter SDK, isolating its temporal contract re-exports behind
+    `package:fp_listenable/temporal.dart` and runtime observation behind
+    `package:fp_listenable/testing.dart`, and **MUST NOT** depend on `fp_di`,
+    `fp_di_flutter`, `temporal_prop`, or `temporal_prop_flutter`.
   - Alternative flows: a host application **MAY** compose `fp_signal`,
     `fp_listenable`, and `fp_di` packages together at the composition root.
   - Postcondition: package dependencies stay acyclic and platform-clean.
@@ -109,8 +119,11 @@ remain in the signal core and listenable topics.
 - <a id="v-l-ar-sg-001"></a>**V-L-AR-SG-001** `[lint]` Given package manifests
   and production imports under `packages/fp_signal` and
   `packages/fp_listenable`, when static analysis and boundary checks run, then
-  `fp_signal` has zero Flutter or sibling dependencies, `fp_listenable` depends
-  only on `fp_signal` and Flutter, and no top-level functions or variables are
+  `fp_signal` depends only on the Dart SDK and optionally `temporal_prop_core`
+  (strictly behind `temporal.dart` and `testing.dart`, with zero `temporal_prop_core`
+  imports in `fp_signal.dart`/`contract.dart`/`tooling.dart`), `fp_listenable`
+  depends only on `fp_signal` and Flutter (isolating temporal symbols behind
+  `temporal.dart` and `testing.dart`), and no top-level functions or variables are
   exported. Covers: R-US-AR-SG-001, R-US-AR-SG-003, R-UC-AR-SG-001,
   R-UC-AR-SG-003.
 - <a id="v-t-ar-sg-001"></a>**V-T-AR-SG-001** `[test]` Given the pure-Dart suite

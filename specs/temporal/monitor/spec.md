@@ -37,12 +37,18 @@ bounded by step count, Zone-aware `Timer`, `dispose`, and quiescence.
 Every call to a `TemporalSink` method constructs an immutable
 `TemporalSnapshot<S, N, E, ExtE, ExtN>` with:
 
-- Persistent channels carried forward across steps: `state`, `hasState`,
-  `status`, `disposed`, `widget` (`renderPhase`, `appLifecycle`, `routePhase`
-  including `popping`, `paramKey`, `activeModalCount`,
+- Persistent channels carried forward across steps: `state`, `hasState`
+  (recording explicit `null` initialization via
+  `TemporalMonitor.onCreate(..., hasInitialState: true)`), `status`,
+  `disposed`, `widget` (`renderPhase`, `appLifecycle`,
+  `routePhase` including `popping`, `paramKey`, `activeModalCount`,
   `pendingPostFrameCallbacks`, `postFrameFiredAfterDispose`), and `asyncEnv`.
-- Transient channels populated only on the emitting step: `prevState`, `event`,
-  `notification`, `externalEvent`, `externalNotification`, `failure`.
+- Transient channels populated only on the emitting step: `prevState`,
+  `hasPrevState`, `event`, `notification`, `externalEvent`,
+  `externalNotification`, `failure`.
+  - `isStateTransition` checks `(kind == stateChange || kind == transition) && hasPrevState && hasState` so nullable `S` timelines match `null <-> non-null` transitions.
+  - `TemporalSnapshot.mapChannels` invokes `state(this.state as S)` whenever `hasState` is `true` and `state(prevState as S)` whenever `hasPrevState` is `true` (not only when values are non-null), computes `suppressParentStutter = hasPrevState && hasState && prevState != this.state && mappedPrev == mappedState`, and preserves `mappedHasState = hasState && state != null && (mappedState != null || null is S2)` alongside `mappedHasPrevState = hasPrevState && state != null && !suppressParentStutter && (mappedPrev != null || null is S2)` so projecting a nullable field from a non-null parent state preserves `null <-> non-null` transitions while non-null `S2` retains `null`-filtering compatibility.
+  - Precondition for `temporal_prop_core 0.1.0`: `hasInitialState`, `hasPrevState`, and nullable `mapChannels` support **MUST** land in `temporal_prop_core` before tagging `temporal_prop_core 0.1.0`.
 - Bounded history: `TraceRingBuffer` retains the last `maxTraceHistory`
   snapshots (default 64) in $O(1)$ per step for `TemporalViolation` formatting.
 - Opt-in debug toggle: `TemporalRegistry.enabled` defaults to
