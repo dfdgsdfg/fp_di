@@ -1,8 +1,8 @@
 import 'dart:collection';
 import 'dart:convert';
 
-import '../formula/temporal_property.dart';
-import '../formula/temporal_spec.dart';
+import 'package:temporal_prop_core/formula.dart';
+
 import '../model_checker/model_spec.dart';
 import '../stdlib/pack_descriptor.dart';
 

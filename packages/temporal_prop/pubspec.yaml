@@ -14,7 +14,8 @@ environment:
 
 resolution: workspace
 
-dependencies: {}
+dependencies:
+  temporal_prop_core: ^0.1.0
 
 dev_dependencies:
   lints: ^6.0.0

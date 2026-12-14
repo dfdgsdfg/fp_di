@@ -1,4 +1,4 @@
-import 'package:temporal_prop/temporal_prop.dart';
+import 'package:temporal_prop_core/temporal_prop_core.dart';
 import 'package:test/test.dart';
 
 typedef _Snap = TemporalSnapshot<int, String, String, String, String>;
@@ -379,6 +379,29 @@ void main() {
         isNull,
       );
     });
+
+    test(
+      'createMonitor preserves 5-type reification on statically widened spec',
+      () {
+        final typedSpec = TemporalSpec<int, dynamic, String, int, bool>.all([
+          TemporalSpec<int, dynamic, String, int, bool>.invariant(
+            'positiveExtEvent',
+            holds: (s) => s.externalEvent == null || s.externalEvent! > 0,
+          ),
+        ]);
+        final TemporalSpec<int, dynamic, String, dynamic, dynamic> widened =
+            typedSpec;
+        final monitor = widened.createMonitor(name: 'WidenedMonitor');
+        expect(
+          monitor,
+          isA<TemporalMonitor<int, dynamic, String, int, bool>>(),
+        );
+        monitor.onCreate(initialState: 1);
+        (monitor as TemporalMonitor<int, dynamic, String, int, bool>)
+            .onExternalEvent(42);
+        monitor.onDispose();
+      },
+    );
   });
 }
 

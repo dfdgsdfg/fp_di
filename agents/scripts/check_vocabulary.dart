@@ -43,6 +43,8 @@ const _publicLibraries = <String>[
   'packages/fp_signal/lib/tooling.dart',
   'packages/fp_listenable/lib/fp_listenable.dart',
   'packages/fp_listenable/lib/tooling.dart',
+  'packages/temporal_prop_core/lib/temporal_prop_core.dart',
+  'packages/temporal_prop_core/lib/contract.dart',
   'packages/temporal_prop/lib/temporal_prop.dart',
   'packages/temporal_prop/lib/gen.dart',
   'packages/temporal_prop/lib/packs.dart',

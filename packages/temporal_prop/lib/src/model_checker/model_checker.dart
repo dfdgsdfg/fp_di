@@ -2,11 +2,11 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 
-import '../formula/temporal_expr.dart';
-import '../formula/temporal_property.dart';
+import 'package:temporal_prop_core/formula.dart';
+import 'package:temporal_prop_core/runtime.dart';
+
 import '../pbt/artifact_bundle.dart';
 import '../pbt/artifact_writer.dart';
-import '../runtime/past_evaluator.dart';
 import 'model_scenarios.dart';
 import 'model_spec.dart';
 

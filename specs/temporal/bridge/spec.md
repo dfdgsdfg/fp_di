@@ -21,7 +21,7 @@ dependencies and zero `build_runner` code generation.
 
 | Path | Responsibility |
 |---|---|
-| `packages/temporal_prop/lib/src/runtime/past_evaluator.dart` | Adds immutable state snapshot/restore (`PastState` bit-vector / tuple value equality) so `ModelChecker` can embed `PastEvaluator` into finite product states |
+| `packages/temporal_prop_core/lib/src/runtime/past_evaluator.dart` | Adds immutable state snapshot/restore (`PastState` bit-vector / tuple value equality) so `ModelChecker` can embed `PastEvaluator` into finite product states |
 | `packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart` | `TemporalModel.withSpec` projection of `TemporalSpec` properties (safety, transition, liveness, and past-time product wrapper) onto `TemporalModel<M>` |
 | `packages/temporal_prop/lib/src/bridge/temporal_refinement.dart` | `TemporalRefinement<VM, M>`, `RefinementCheckResult`, `runRefinementCheck` with DDMin shrinking, `validateTrace`, `replayModelCounterexample`, and `toGenerator` with BFS-prefix seeding |
 | `packages/temporal_prop/lib/src/model_checker/model_spec.dart` | Adds `ModelPathContext<S>`, `TemporalModel.pathInvariants`, `propertyNames`, and `copyWith` |

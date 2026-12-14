@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
 
+import 'package:temporal_prop_core/runtime.dart';
+import 'package:temporal_prop_core/trace.dart';
+
 import '../model_checker/model_checker.dart';
 import '../model_checker/model_spec.dart';
 import '../pbt/async_fuzz_controller.dart';
 import '../pbt/property_runner.dart';
 import '../pbt/temporal_generator.dart';
-import '../runtime/temporal_test_zone.dart';
-import '../trace/trace_buffer.dart';
 
 /// Refinement mapping between an abstract [TemporalModel] over states [M] and
 /// a concrete ViewModel [VM].

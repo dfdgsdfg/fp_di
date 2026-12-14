@@ -1,5 +1,5 @@
-import '../formula/temporal_expr.dart';
-import '../formula/temporal_property.dart';
+import 'package:temporal_prop_core/formula.dart';
+
 import '../model_checker/model_spec.dart';
 import '../stdlib/composed_system.dart';
 import '../stdlib/pack_descriptor.dart';

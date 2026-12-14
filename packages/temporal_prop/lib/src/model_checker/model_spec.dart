@@ -1,5 +1,4 @@
-import '../formula/temporal_expr.dart';
-import '../formula/temporal_property.dart';
+import 'package:temporal_prop_core/formula.dart';
 
 /// Quint-style non-deterministic choice helper.
 Iterable<T> oneOf<T>(Iterable<T> values) => values;

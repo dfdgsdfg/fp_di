@@ -11,8 +11,9 @@ tags: [architecture, dart, flutter, zero-cost]
 
 ## Overview
 
-`temporal_prop` separates a zero-dependency pure Dart verification core
-(`packages/temporal_prop`) from a thin Flutter lifecycle adapter
+`temporal_prop` separates a zero-dependency pure-Dart runtime/contract core
+(`packages/temporal_prop_core`), a pure-Dart verification harness
+(`packages/temporal_prop`), and a thin Flutter lifecycle adapter
 (`packages/temporal_prop_flutter`). Following the value-oriented architecture
 of `fp_di`, temporal contracts are immutable `TemporalSpec` values composed
 algebraically in plain Dart without `build_runner`, attached strictly inside
@@ -21,13 +22,18 @@ monitoring overhead.
 
 ## Context & Boundaries
 
-The workspace consists of two publishable packages and one pilot example in a
+The workspace consists of three publishable packages and one pilot example in a
 Dart Pub Workspace (`pubspec.yaml`, Dart >= 3.10.0, Flutter 3.47.9 via
 `.mise.toml`).
 
-- `packages/temporal_prop` **MUST NOT** depend on Flutter or external runtime
-  packages. Its public entry points are `package:temporal_prop/temporal_prop.dart`
-  (plus granular barrels `formula.dart`, `trace.dart`, `runtime.dart`,
+- `packages/temporal_prop_core` **MUST NOT** depend on Flutter or any external
+  runtime packages (`dependencies: {}`). Its pure contract surface
+  (`package:temporal_prop_core/contract.dart`: `formula.dart` + `trace.dart`)
+  **MUST NOT** import `runtime/`, while `package:temporal_prop_core/temporal_prop_core.dart`
+  exposes contracts plus debug runtime monitoring (`runtime.dart`).
+- `packages/temporal_prop` **MUST NOT** depend on Flutter; it depends on
+  `temporal_prop_core` and re-exports `contract.dart`, `formula.dart`,
+  `trace.dart`, and `runtime.dart` alongside `temporal_prop.dart` (plus
   `pbt.dart`, `model_checker.dart`, `stdlib.dart`, `bridge.dart`,
   `benchmark.dart`) and `package:temporal_prop/tooling.dart`.
 - `packages/temporal_prop_flutter` **MUST** import only public entry points of
@@ -81,12 +87,12 @@ flowchart LR
 
 ### Core Entry Points
 
-- Algebraic specs and formula AST:
-  [`packages/temporal_prop/lib/src/formula/temporal_spec.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_spec.dart),
-  [`packages/temporal_prop/lib/src/formula/temporal_expr.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_expr.dart),
-  [`packages/temporal_prop/lib/src/formula/temporal_property.dart`](../../../packages/temporal_prop/lib/src/formula/temporal_property.dart)
-- Zero-cost attachment:
-  [`packages/temporal_prop/lib/src/runtime/temporal_registry.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_registry.dart)
+- Algebraic specs and formula AST (`temporal_prop_core`):
+  [`packages/temporal_prop_core/lib/src/formula/temporal_spec.dart`](../../../packages/temporal_prop_core/lib/src/formula/temporal_spec.dart),
+  [`packages/temporal_prop_core/lib/src/formula/temporal_expr.dart`](../../../packages/temporal_prop_core/lib/src/formula/temporal_expr.dart),
+  [`packages/temporal_prop_core/lib/src/formula/temporal_property.dart`](../../../packages/temporal_prop_core/lib/src/formula/temporal_property.dart)
+- Zero-cost attachment (`temporal_prop_core`):
+  [`packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart`](../../../packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart)
 - Benchmark runner, memory samplers, retention PBT, and diff ([Benchmarks & memory verification](../benchmark/spec.md)):
   [`packages/temporal_prop/lib/src/benchmark/benchmark_report.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_report.dart),
   [`packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart`](../../../packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart),
@@ -238,7 +244,7 @@ module and contravariant functor over `SnapshotProperty` items:
 
 - **Layer:** integration (AOT compilation)
 - **Target:** `TemporalHostMixin`, `TemporalRegistry`, `TemporalSpec` under `dart compile exe`
-- **Files:** [`packages/temporal_prop/test/release_zero_cost_test.dart`](../../../packages/temporal_prop/test/release_zero_cost_test.dart)
+- **Files:** [`packages/temporal_prop_core/test/release_zero_cost_test.dart`](../../../packages/temporal_prop_core/test/release_zero_cost_test.dart)
 - **Fixtures:** temporary Dart entrypoint with sentinel string `__TEMPORAL_PROP_ZERO_COST_SENTINEL_918273__`
 - **Pass:** `dart compile exe` succeeds, executing the binary prints `RELEASE_OK` with exit code 0 despite calling `emitInvalid()`, and the compiled binary bytes do not contain the sentinel string.
 - **Evidence:** present

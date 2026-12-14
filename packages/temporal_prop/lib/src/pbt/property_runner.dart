@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import '../runtime/temporal_test_zone.dart';
-import '../trace/trace_buffer.dart';
+import 'package:temporal_prop_core/runtime.dart';
+import 'package:temporal_prop_core/trace.dart';
+
 import 'artifact_bundle.dart';
 import 'artifact_writer.dart';
 import 'async_fuzz_controller.dart';

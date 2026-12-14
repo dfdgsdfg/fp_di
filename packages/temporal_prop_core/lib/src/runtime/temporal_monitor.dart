@@ -2,14 +2,11 @@ import 'dart:async';
 
 import '../formula/temporal_expr.dart';
 import '../formula/temporal_property.dart';
+import '../formula/temporal_spec.dart';
 import '../trace/temporal_snapshot.dart';
 import '../trace/trace_buffer.dart';
 import 'past_evaluator.dart';
 import 'temporal_test_zone.dart';
-
-/// Type alias for a temporal property evaluated on a 6+2 channel snapshot.
-typedef SnapshotProperty<S, N, E, ExtE, ExtN> =
-    TemporalProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>>;
 
 /// Sink interface receiving lifecycle and channel events from a ViewModel,
 /// state machine, widget observer, or async zone.
@@ -737,4 +734,21 @@ final class _EventuallyCompiled<S, N, E, ExtE, ExtN>
 
     checkStepBound(snapshot.stepIndex, onViolation);
   }
+}
+
+/// Runtime monitor construction helper on algebraic [TemporalSpec] values.
+extension TemporalSpecRuntime<S, N, E, ExtE, ExtN>
+    on TemporalSpec<S, N, E, ExtE, ExtN> {
+  /// Creates a live [TemporalMonitor] preserving all five runtime-reified
+  /// channel type arguments of this spec.
+  TemporalMonitor<S, N, E, ExtE, ExtN> createMonitor({String? name}) =>
+      withReifiedTypes<TemporalMonitor<S, N, E, ExtE, ExtN>>(
+        <S1, N1, E1, ExtE1, ExtN1>(typed) =>
+            TemporalMonitor<S1, N1, E1, ExtE1, ExtN1>(
+                  name: name ?? typed.debugLabel ?? 'TemporalMonitor',
+                  properties: typed.properties,
+                  maxTraceHistory: typed.maxTraceHistory,
+                )
+                as TemporalMonitor<S, N, E, ExtE, ExtN>,
+      );
 }

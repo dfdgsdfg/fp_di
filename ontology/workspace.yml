@@ -84,11 +84,26 @@ nodes:
       - pubspec.yaml
       - packages/fp_listenable/pubspec.yaml
       - specs/signal/listenable/spec.md
+  temporal_prop_core:
+    kind: component
+    definition: >-
+      Zero-dependency pure-Dart temporal contracts (contract.dart) and assert-guarded runtime monitor
+      (TemporalMonitor, TemporalRegistry, TemporalHostMixin, TemporalTestZone).
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/temporal_prop_core
+      - type: spec
+        path: specs/temporal/architecture/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/temporal_prop_core/pubspec.yaml
+      - specs/temporal/architecture/spec.md
   temporal_prop:
     kind: component
     definition: >-
-      Pure-Dart temporal logic runtime monitor, algebraic TemporalSpec composition, explicit-state model
-      checker, stateful PBT with shrinking, and spec-to-model bridge.
+      Pure-Dart temporal verification harnesses over temporal_prop_core: explicit-state model checker,
+      stateful PBT with shrinking, spec-to-model bridge, memory/benchmark suite, and temporal_hunt CLI.
     domain: architecture
     bindings:
       - type: package
@@ -301,10 +316,24 @@ relations:
     description: The listenable adapter requires the Flutter SDK to build and run.
     evidence:
       - packages/fp_listenable/pubspec.yaml
+  - from: temporal_prop_core
+    type: runs_on
+    to: dart_sdk
+    description: The temporal contract and runtime monitor core runs on the Dart VM without Flutter.
+    evidence:
+      - packages/temporal_prop_core/pubspec.yaml
+      - specs/temporal/architecture/spec.md
+  - from: temporal_prop
+    type: depends_on
+    to: temporal_prop_core
+    description: temporal_prop re-exports temporal_prop_core and adds model checking, PBT, and benchmarks.
+    evidence:
+      - packages/temporal_prop/pubspec.yaml
+      - specs/temporal/architecture/spec.md
   - from: temporal_prop
     type: runs_on
     to: dart_sdk
-    description: The temporal core runs on the Dart VM without Flutter.
+    description: The temporal verification suite runs on the Dart VM without Flutter.
     evidence:
       - packages/temporal_prop/pubspec.yaml
       - specs/temporal/architecture/spec.md

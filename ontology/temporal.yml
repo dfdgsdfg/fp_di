@@ -7,7 +7,7 @@ nodes:
   temporal_spec:
     kind: concept
     term: Temporal spec
-    identifiers: [temporal, spec, overridden, where, contramap, prefixed]
+    identifiers: [temporal, spec, overridden, where, contramap, prefixed, reified, types]
     definition: >-
       An immutable algebraic value (`TemporalSpec`) with atomic property constructors and monoid,
       contravariant, and scoping composition (`+`, `empty`, `prefixed`, `when`, `contramap`, `without`,
@@ -17,11 +17,11 @@ nodes:
       - type: spec
         path: specs/temporal/architecture/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/formula/temporal_spec.dart
+        path: packages/temporal_prop_core/lib/src/formula/temporal_spec.dart
         symbol: TemporalSpec
     evidence:
       - specs/temporal/architecture/spec.md
-      - packages/temporal_prop/lib/src/formula/temporal_spec.dart
+      - packages/temporal_prop_core/lib/src/formula/temporal_spec.dart
   temporal_expression:
     kind: concept
     term: Temporal expression
@@ -34,11 +34,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/formula/temporal_expr.dart
+        path: packages/temporal_prop_core/lib/src/formula/temporal_expr.dart
         symbol: TemporalExpr
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/temporal_prop/lib/src/formula/temporal_expr.dart
+      - packages/temporal_prop_core/lib/src/formula/temporal_expr.dart
   temporal_property:
     kind: concept
     term: Temporal property
@@ -51,11 +51,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/formula/temporal_property.dart
+        path: packages/temporal_prop_core/lib/src/formula/temporal_property.dart
         symbol: TemporalProperty
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/temporal_prop/lib/src/formula/temporal_property.dart
+      - packages/temporal_prop_core/lib/src/formula/temporal_property.dart
   temporal_snapshot:
     kind: concept
     term: Temporal snapshot
@@ -68,14 +68,14 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
+        path: packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
         symbol: TemporalSnapshot
       - type: file
-        path: packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
+        path: packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
         symbol: RouteLifecyclePhase
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/temporal_prop/lib/src/trace/temporal_snapshot.dart
+      - packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
   trace_ring_buffer:
     kind: concept
     term: Trace ring buffer
@@ -88,11 +88,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/trace/trace_buffer.dart
+        path: packages/temporal_prop_core/lib/src/trace/trace_buffer.dart
         symbol: TraceRingBuffer
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/temporal_prop/lib/src/trace/trace_buffer.dart
+      - packages/temporal_prop_core/lib/src/trace/trace_buffer.dart
   past_evaluator:
     kind: concept
     term: Past evaluator
@@ -105,11 +105,11 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/runtime/past_evaluator.dart
+        path: packages/temporal_prop_core/lib/src/runtime/past_evaluator.dart
         symbol: PastEvaluator
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/temporal_prop/lib/src/runtime/past_evaluator.dart
+      - packages/temporal_prop_core/lib/src/runtime/past_evaluator.dart
   temporal_monitor:
     kind: concept
     term: Temporal monitor
@@ -122,19 +122,22 @@ nodes:
       - type: spec
         path: specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/runtime/temporal_monitor.dart
+        path: packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
         symbol: TemporalMonitor
       - type: file
-        path: packages/temporal_prop/lib/src/runtime/temporal_registry.dart
+        path: packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
+        symbol: TemporalSpecRuntime
+      - type: file
+        path: packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart
         symbol: TemporalRegistry
       - type: file
-        path: packages/temporal_prop/lib/src/runtime/temporal_test_zone.dart
+        path: packages/temporal_prop_core/lib/src/runtime/temporal_test_zone.dart
         symbol: TemporalTestZone
     evidence:
       - specs/temporal/monitor/spec.md
-      - packages/temporal_prop/lib/src/runtime/temporal_monitor.dart
-      - packages/temporal_prop/lib/src/runtime/temporal_registry.dart
-      - packages/temporal_prop/lib/src/runtime/temporal_test_zone.dart
+      - packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
+      - packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart
+      - packages/temporal_prop_core/lib/src/runtime/temporal_test_zone.dart
   temporal_model:
     kind: concept
     term: Temporal model

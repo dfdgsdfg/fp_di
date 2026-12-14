@@ -1,2 +1,1 @@
-export 'src/trace/temporal_snapshot.dart';
-export 'src/trace/trace_buffer.dart';
+export 'package:temporal_prop_core/trace.dart';

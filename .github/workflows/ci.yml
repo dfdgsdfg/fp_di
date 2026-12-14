@@ -57,6 +57,9 @@ jobs:
       - name: Listenable tests
         run: flutter test packages/fp_listenable/test
 
+      - name: Temporal runtime core tests
+        run: dart run agents/scripts/test_core.dart packages/temporal_prop_core/test
+
       - name: Temporal core tests
         run: dart run agents/scripts/test_core.dart packages/temporal_prop/test
 
@@ -128,6 +131,9 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Temporal runtime core example
+        run: dart run --enable-asserts packages/temporal_prop_core/example/example.dart
+
       - name: Temporal examples
         run: |
           for example in packages/temporal_prop/example/*.dart; do
@@ -167,10 +173,12 @@ jobs:
         working-directory: packages/fp_signal
         run: dart pub publish --dry-run
 
-      # temporal_prop_flutter has no dry run until temporal_prop is published on pub.dev.
-      - name: Publication dry run of temporal_prop
-        working-directory: packages/temporal_prop
+      - name: Publication dry run of temporal_prop_core
+        working-directory: packages/temporal_prop_core
         run: dart pub publish --dry-run
+
+      # temporal_prop has no dry run until temporal_prop_core is published on pub.dev.
+      # temporal_prop_flutter has no dry run until temporal_prop is published on pub.dev.
 
       - name: Benchmarks on manual dispatch
         if: github.event_name == 'workflow_dispatch'

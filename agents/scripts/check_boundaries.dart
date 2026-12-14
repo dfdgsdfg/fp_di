@@ -45,6 +45,7 @@ const _siblingPublicPackages = <String>[
   'fp_di_flutter',
   'fp_signal',
   'fp_listenable',
+  'temporal_prop_core',
   'temporal_prop',
   'temporal_prop_flutter',
 ];
@@ -244,6 +245,7 @@ void main() {
 
   _checkStateMachineBarrelIsolation(root, errors);
   _checkDangularBarrelIsolation(root, errors);
+  _checkTemporalPropCoreBoundaries(root, errors);
   final contracts = _checkContractDag(root, errors);
 
   if (errors.isNotEmpty) {
@@ -314,6 +316,58 @@ void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
         '$rel: runtime barrel MUST NOT export temporal_prop_flutter test '
         'matchers or runners',
       );
+    }
+  }
+}
+
+void _checkTemporalPropCoreBoundaries(Directory root, List<String> errors) {
+  final pkgDir = Directory('${root.path}/packages/temporal_prop_core');
+  if (!pkgDir.existsSync()) {
+    errors.add('packages/temporal_prop_core: directory missing');
+    return;
+  }
+  final pubspec = File('${pkgDir.path}/pubspec.yaml');
+  if (!pubspec.existsSync()) {
+    errors.add('packages/temporal_prop_core/pubspec.yaml: file missing');
+    return;
+  }
+  final runtimeDeps = _parseRuntimeDependencies(pubspec.readAsStringSync());
+  if (runtimeDeps.isNotEmpty) {
+    errors.add(
+      'packages/temporal_prop_core/pubspec.yaml: expected zero runtime '
+      'dependencies, found ${runtimeDeps.join(', ')}',
+    );
+  }
+  final libDir = Directory('${pkgDir.path}/lib');
+  if (!libDir.existsSync()) return;
+  final rootPrefix = '${root.path}/';
+  for (final entity in libDir.listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final rel = entity.path.substring(rootPrefix.length);
+    final text = entity.readAsStringSync();
+    final isPureContract =
+        rel == 'packages/temporal_prop_core/lib/contract.dart' ||
+        rel == 'packages/temporal_prop_core/lib/formula.dart' ||
+        rel == 'packages/temporal_prop_core/lib/trace.dart' ||
+        rel.startsWith('packages/temporal_prop_core/lib/src/formula/') ||
+        rel.startsWith('packages/temporal_prop_core/lib/src/trace/');
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.startsWith('package:flutter/') ||
+          uri == 'dart:ui' ||
+          uri == 'dart:io' ||
+          uri.startsWith('package:provider/') ||
+          uri.startsWith('package:temporal_prop/')) {
+        errors.add('$rel: temporal_prop_core MUST NOT import/export $uri');
+      }
+      if (isPureContract &&
+          (uri.contains('runtime/') ||
+              uri == 'runtime.dart' ||
+              uri.endsWith('/runtime.dart'))) {
+        errors.add(
+          '$rel: pure contract layer MUST NOT import/export runtime URI $uri',
+        );
+      }
     }
   }
 }

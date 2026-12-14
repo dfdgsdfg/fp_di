@@ -59,8 +59,11 @@ your tests.
   `TemporalSpec` rules (`+`, `contramap`, `prefixed`, `when`, `overriddenBy`)
   that enforce invariants inside `assert` and
   lift onto `TemporalModel` via `withSpec` and `TemporalRefinement`.
-- **Zero runtime dependencies & multi-isolate parallelism.** Pure Dart
-  (`dependencies: {}`) with deterministic JSON counterexample replay and
+- **Zero runtime dependencies & split runtime core (`temporal_prop_core`).**
+  Use [`temporal_prop_core`](https://github.com/dfdgsdfg/fp_di/tree/main/packages/temporal_prop_core)
+  in library/app `dependencies:` for pure contracts (`contract.dart`) and
+  `assert`-guarded monitoring without harnesses, then add `temporal_prop` in
+  `dev_dependencies:` for deterministic JSON counterexample replay and
   multi-isolate runners (`verifySuiteParallel`, `forAllParallel`,
   `runTemporalGeneratorParallel`).
 

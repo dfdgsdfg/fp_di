@@ -89,10 +89,14 @@ split, shared responsibilities, and paper adoption.
   on Flutter or on `fp_di`.
 - `packages/fp_listenable/` owns the Flutter `ValueListenable` adapter over
   `fp_signal` and the selector widget. It MAY depend on `fp_signal`.
-- `packages/temporal_prop/` owns the pure-Dart temporal logic runtime monitor
-  (`assert` zero-cost), algebraic `TemporalSpec` composition, stateful PBT with
-  shrinking, explicit-state BFS/Tarjan-SCC model checker, and spec-to-model
-  bridge. It MUST NOT depend on Flutter.
+- `packages/temporal_prop_core/` owns the zero-dependency pure-Dart temporal
+  contracts (`contract.dart`: `formula/` + `trace/`) and `assert`-guarded
+  runtime monitor (`TemporalMonitor`, `TemporalRegistry`, `TemporalHostMixin`,
+  `TemporalTestZone`). It MUST NOT depend on Flutter or external packages.
+- `packages/temporal_prop/` owns pure-Dart verification harnesses over
+  `temporal_prop_core`: algebraic `TemporalSpec` re-exports, stateful PBT with
+  shrinking, explicit-state BFS/Tarjan-SCC model checker, spec-to-model bridge,
+  benchmarks, and `temporal_hunt` CLI. It MUST NOT depend on Flutter.
 - `packages/temporal_prop_flutter/` owns the Flutter widget lifecycle observer,
   `Zone` async resource tracker, and `widget_test` matchers over
   `temporal_prop`. It MAY depend on `temporal_prop` and Flutter.
@@ -147,6 +151,8 @@ split, shared responsibilities, and paper adoption.
   inspection in `packages/fp_signal/lib/tooling.dart`
 - Listenable API: `packages/fp_listenable/lib/fp_listenable.dart`, with the
   graph inspection in `packages/fp_listenable/lib/tooling.dart`
+- Temporal Core API: `packages/temporal_prop_core/lib/temporal_prop_core.dart` and
+  `packages/temporal_prop_core/lib/contract.dart`
 - Temporal API: `packages/temporal_prop/lib/temporal_prop.dart`, with the spec
   inspection in `packages/temporal_prop/lib/tooling.dart`
 - Temporal Flutter API:
@@ -170,7 +176,8 @@ split, shared responsibilities, and paper adoption.
 - Tests: `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
   `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
   `packages/fp_signal/test/`, `packages/fp_listenable/test/`,
-  `packages/temporal_prop/test/`, `packages/temporal_prop_flutter/test/`,
+  `packages/temporal_prop_core/test/`, `packages/temporal_prop/test/`,
+  `packages/temporal_prop_flutter/test/`,
   `packages/fp_cancel/test/`, `packages/fp_path/test/`, `packages/dangular_*/test/`,
   `examples/membership_episode_example/test/`, `benchmark/test/`, and
   `verification/test/`
@@ -215,6 +222,7 @@ flutter test packages/fp_di_flutter/test
 flutter test packages/fp_di_devtools/test
 dart run agents/scripts/test_core.dart packages/fp_signal/test
 flutter test packages/fp_listenable/test
+dart run agents/scripts/test_core.dart packages/temporal_prop_core/test
 dart run agents/scripts/test_core.dart packages/temporal_prop/test
 flutter test packages/temporal_prop_flutter/test
 dart run agents/scripts/test_core.dart examples/membership_episode_example/test

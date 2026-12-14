@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:temporal_prop_core/runtime.dart';
+
 import '../pbt/artifact_bundle.dart';
 import '../pbt/artifact_writer.dart';
 import '../pbt/async_fuzz_controller.dart';
 import '../pbt/initial_state_spec.dart';
 import '../pbt/property_runner.dart';
 import '../pbt/temporal_generator.dart';
-import '../runtime/temporal_test_zone.dart';
 import 'disposal_leak_tracker.dart';
 import 'memory_sampler.dart';
 

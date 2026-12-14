@@ -1,3 +1,4 @@
+import '../formula/temporal_property.dart';
 import '../formula/temporal_spec.dart';
 import 'temporal_monitor.dart';
 import 'temporal_test_zone.dart';

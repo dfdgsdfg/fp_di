@@ -1,7 +1,7 @@
-import '../formula/temporal_expr.dart';
-import '../formula/temporal_property.dart';
+import 'package:temporal_prop_core/formula.dart';
+import 'package:temporal_prop_core/trace.dart';
+
 import '../model_checker/model_spec.dart';
-import '../trace/temporal_snapshot.dart';
 import 'composed_system.dart';
 
 /// Abstraction level for [FlutterWidgetModel].

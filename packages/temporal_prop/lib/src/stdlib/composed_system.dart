@@ -1,5 +1,5 @@
-import '../formula/temporal_expr.dart';
-import '../formula/temporal_property.dart';
+import 'package:temporal_prop_core/formula.dart';
+
 import '../model_checker/model_spec.dart';
 
 /// A reusable, composable state-machine module (e.g. `DartAsyncModel`,

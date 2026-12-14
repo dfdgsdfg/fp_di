@@ -449,7 +449,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 - **Layer:** formal (`temporal_prop`)
 - **Target:** `Obligation` model suite
-- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop/lib/src/runtime/temporal_monitor.dart`](../../../packages/temporal_prop/lib/src/runtime/temporal_monitor.dart)
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart`](../../../packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart)
 - **Fixtures:** `ObligationConforming`, `ObligationProgress`, and three `ObligationNeg*` configurations
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` exits 0 with every positive scenario passing and every negative control triggering its named violation.
 - **Evidence:** present

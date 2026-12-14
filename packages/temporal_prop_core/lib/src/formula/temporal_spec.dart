@@ -1,4 +1,3 @@
-import '../runtime/temporal_monitor.dart';
 import '../trace/temporal_snapshot.dart';
 import 'temporal_expr.dart';
 import 'temporal_property.dart';
@@ -606,13 +605,13 @@ final class TemporalSpec<S, N, E, ExtE, ExtN> {
     );
   }
 
-  /// Creates a live [TemporalMonitor] from this spec value.
-  TemporalMonitor<S, N, E, ExtE, ExtN> createMonitor({String? name}) =>
-      TemporalMonitor<S, N, E, ExtE, ExtN>(
-        name: name ?? debugLabel ?? 'TemporalMonitor',
-        properties: properties,
-        maxTraceHistory: maxTraceHistory,
-      );
+  /// Invokes [body] with the runtime-reified channel type arguments of [this].
+  R withReifiedTypes<R>(
+    R Function<S1, N1, E1, ExtE1, ExtN1>(
+      TemporalSpec<S1, N1, E1, ExtE1, ExtN1> spec,
+    )
+    body,
+  ) => body<S, N, E, ExtE, ExtN>(this);
 
   static List<SnapshotProperty<S, N, E, ExtE, ExtN>> _validateUnique<
     S,

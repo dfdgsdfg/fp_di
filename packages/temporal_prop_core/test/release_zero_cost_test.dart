@@ -16,14 +16,13 @@ void main() {
       final scriptFile = File('${tempDir.path}/release_probe.dart');
       final exeFile = File('${tempDir.path}/release_probe.exe');
 
-      // Use package_config from the workspace root so `package:temporal_prop`
-      // resolves.
+      // Use workspace package_config so `package:temporal_prop_core` resolves.
       final workspaceRoot = _findWorkspaceRoot();
       final packageConfig =
           '${workspaceRoot.path}/.dart_tool/package_config.json';
 
       await scriptFile.writeAsString('''
-import 'package:temporal_prop/temporal_prop.dart';
+import 'package:temporal_prop_core/temporal_prop_core.dart';
 
 final class ProbeVM with TemporalHostMixin<int, void, String, void, void> {
   ProbeVM() {
@@ -141,7 +140,7 @@ void main() {
           '${workspaceRoot.path}/.dart_tool/package_config.json';
 
       await scriptFile.writeAsString('''
-import 'package:temporal_prop/temporal_prop.dart';
+import 'package:temporal_prop_core/temporal_prop_core.dart';
 
 final class OptInProbeVM
     with TemporalHostMixin<int, void, String, void, void> {

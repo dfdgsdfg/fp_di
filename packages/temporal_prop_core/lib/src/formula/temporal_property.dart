@@ -1,4 +1,9 @@
+import '../trace/temporal_snapshot.dart';
 import 'temporal_expr.dart';
+
+/// Type alias for a temporal property evaluated on a 6+2 channel snapshot.
+typedef SnapshotProperty<S, N, E, ExtE, ExtN> =
+    TemporalProperty<TemporalSnapshot<S, N, E, ExtE, ExtN>>;
 
 /// Top-level temporal specification property checked at runtime, in PBT, or by
 /// the explicit-state model checker.

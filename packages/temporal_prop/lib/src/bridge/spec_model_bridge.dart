@@ -1,9 +1,8 @@
-import '../formula/temporal_expr.dart';
-import '../formula/temporal_property.dart';
-import '../formula/temporal_spec.dart';
+import 'package:temporal_prop_core/formula.dart';
+import 'package:temporal_prop_core/trace.dart';
+
 import '../model_checker/model_checker.dart';
 import '../model_checker/model_spec.dart';
-import '../trace/temporal_snapshot.dart';
 
 /// Pure projection from an abstract model state [M] to the 6+2 channel
 /// [TemporalSnapshot] that a [TemporalSpec] evaluates.
