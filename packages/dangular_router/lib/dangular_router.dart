@@ -11,6 +11,7 @@ export 'src/delegate/stray_modal_route_detector.dart';
 export 'src/parser/pattern_route_parser.dart';
 export 'src/route/router_modal_page.dart';
 export 'src/route/router_pages.dart';
+export 'src/router/route_scope_graph.dart';
 export 'src/router/router_history_store.dart';
 export 'src/router/router_state_machine.dart';
 export 'src/router/session_router_proxy.dart';

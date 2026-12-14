@@ -865,6 +865,42 @@ void main() {
       await switching.dispose();
       await guestRouter.dispose();
     });
+
+    test(
+      'Probe 7f: SwitchingRouter.fromSignal releases signal-driven '
+      'RouteScope routers, decorators, and signal listeners on churn/dispose',
+      () async {
+        final guestRouter = RouterStateMachine(
+          initialRoutes: [_TaggedRoute('guest', _TaggedPayload('stayGuest7f'))],
+        );
+        await guestRouter.init();
+        final scopeSignal = MutableSignal<RouteScope>(
+          RouteScope(router: guestRouter, id: 'guest'),
+        );
+        final switching = SwitchingRouter.fromSignal(scopeSignal);
+        final tracker = DisposalLeakTracker();
+
+        for (var i = 0; i < 5; i++) {
+          await _runSignalSwitchChurnCycle(
+            tracker,
+            scopeSignal,
+            guestRouter,
+            i,
+          );
+        }
+
+        final report = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 3,
+        );
+        expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+        expect(report.finalizedCount, report.createdCount);
+
+        await switching.dispose();
+        scopeSignal.dispose();
+        await guestRouter.dispose();
+      },
+    );
   });
 }
 
@@ -971,6 +1007,35 @@ Future<void> _runCancelledSwitchCycle(
   tracker
     ..trackDisposed(scopedRouter)
     ..trackDisposed(route)
+    ..trackDisposed(payload);
+}
+
+Future<void> _runSignalSwitchChurnCycle(
+  DisposalLeakTracker tracker,
+  MutableSignal<RouteScope> scopeSignal,
+  RouterStateMachine guestRouter,
+  int index,
+) async {
+  final payload = _TaggedPayload('signalScope_$index');
+  final entry = _TaggedRoute('signalEntry_$index', payload);
+  final scopedRouter = RouterStateMachine(initialRoutes: [entry]);
+  await scopedRouter.init();
+  tracker
+    ..trackCreated(scopedRouter, label: 'signalRouter_$index')
+    ..trackCreated(payload, label: payload.tag)
+    ..trackCreated(entry, label: 'signalEntry_$index');
+
+  scopeSignal.value = RouteScope(
+    router: scopedRouter,
+    id: 'sig-$index',
+    pageDecorator: (_, page) => _TaggedDecoratorPage(payload, page),
+  );
+  await pumpEventQueue();
+  scopeSignal.value = RouteScope(router: guestRouter, id: 'guest');
+  await scopedRouter.dispose();
+  tracker
+    ..trackDisposed(scopedRouter)
+    ..trackDisposed(entry)
     ..trackDisposed(payload);
 }
 

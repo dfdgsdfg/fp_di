@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../route/contract.dart';
 import 'contract.dart';
+import 'route_scope_graph.dart';
 
 /// Signature for per-route [Page] wrappers owned by the active route scope.
 typedef RoutePageDecorator =
@@ -28,7 +29,45 @@ final class SwitchingRouter
     String? initialScopeId,
     RoutePageDecorator? initialPageDecorator,
     bool disposeActiveOnDispose = false,
+  }) : this._(
+         initialRouter: initialRouter,
+         initialScopeId: initialScopeId,
+         initialPageDecorator: initialPageDecorator,
+         disposeActiveOnDispose: disposeActiveOnDispose,
+         scopeSignal: null,
+         lastScope: null,
+       );
+
+  /// Creates a declarative [SwitchingRouter] driven by [scopeSignal].
+  ///
+  /// Changes on [scopeSignal] update delegation atomically via
+  /// `switchLatest` semantics, skipping equivalent [RouteScope] values and
+  /// rejecting imperative [switchRouter] calls.
+  factory SwitchingRouter.fromSignal(
+    Signal<RouteScope> scopeSignal, {
+    bool disposeActiveOnDispose = false,
+  }) {
+    final initial = scopeSignal.value;
+    return SwitchingRouter._(
+      initialRouter: initial.router,
+      initialScopeId: initial.id,
+      initialPageDecorator: initial.pageDecorator,
+      disposeActiveOnDispose: disposeActiveOnDispose,
+      scopeSignal: scopeSignal,
+      lastScope: initial,
+    );
+  }
+
+  SwitchingRouter._({
+    required AppRouter initialRouter,
+    required String? initialScopeId,
+    required RoutePageDecorator? initialPageDecorator,
+    required bool disposeActiveOnDispose,
+    required Signal<RouteScope>? scopeSignal,
+    required RouteScope? lastScope,
   }) : _disposeActiveOnDispose = disposeActiveOnDispose,
+       _scopeSignal = scopeSignal,
+       _lastScope = lastScope,
        _activeRouter = _requireLiveRouter(initialRouter),
        _activeScopeId = initialScopeId,
        _activePageDecorator = initialPageDecorator,
@@ -41,6 +80,7 @@ final class SwitchingRouter
     _unlistenActive = initialRouter.state.listen(
       (next) => _onActiveState(initialRouter, next),
     );
+    _scopeSignal?.addListener(_onScopeSignalChanged);
   }
 
   static AppRouter _requireLiveRouter(AppRouter router) {
@@ -55,6 +95,8 @@ final class SwitchingRouter
   final bool _disposeActiveOnDispose;
   final SeededStateEmitter<RouterState> _emitter;
 
+  Signal<RouteScope>? _scopeSignal;
+  RouteScope? _lastScope;
   AppRouter? _activeRouter;
   String? _activeScopeId;
   RoutePageDecorator? _activePageDecorator;
@@ -116,6 +158,33 @@ final class SwitchingRouter
     AppRouter nextRouter, {
     String? scopeId,
     RoutePageDecorator? pageDecorator,
+  }) {
+    if (_scopeSignal != null) {
+      throw StateError(
+        'Cannot call switchRouter on a signal-driven SwitchingRouter.',
+      );
+    }
+    _applySwitch(nextRouter, scopeId: scopeId, pageDecorator: pageDecorator);
+  }
+
+  void _onScopeSignalChanged() {
+    if (_disposed || _disposing) return;
+    final signal = _scopeSignal;
+    if (signal == null) return;
+    final next = signal.value;
+    if (next == _lastScope) return;
+    _lastScope = next;
+    _applySwitch(
+      next.router,
+      scopeId: next.id,
+      pageDecorator: next.pageDecorator,
+    );
+  }
+
+  void _applySwitch(
+    AppRouter nextRouter, {
+    required String? scopeId,
+    required RoutePageDecorator? pageDecorator,
   }) {
     if (_disposed || _disposing) {
       throw StateError('Cannot switch a disposed SwitchingRouter.');
@@ -232,6 +301,9 @@ final class SwitchingRouter
   FutureOr<void> dispose() {
     if (_disposed || _disposing) return _disposeFuture;
     _disposing = true;
+    _scopeSignal?.removeListener(_onScopeSignalChanged);
+    _scopeSignal = null;
+    _lastScope = null;
     _unlistenActive?.call();
     _unlistenActive = null;
     final active = _activeRouter;

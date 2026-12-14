@@ -174,6 +174,21 @@ flowchart LR
     of the active router's `onSystemBack`.
   - Releases retained closures and listeners on `dispose()` without owning
     scope lifecycles unless `disposeActiveOnDispose: true` is configured.
+  - Declarative mode `SwitchingRouter.fromSignal(Signal<RouteScope>, {bool disposeActiveOnDispose = false})`
+    tracks a reactive `Signal<RouteScope>` (`switchLatest` / monad `join`
+    semantics), skips equal-scope updates without incrementing
+    `scopeGeneration`, detaches the signal listener on `dispose()`, and rejects
+    imperative `switchRouter` calls with a `StateError`.
+- `final class RouteScope`: immutable equality-comparable product
+  `{AppRouter router, String? id, RoutePageDecorator? pageDecorator}`.
+- `final class RouteScopeGraph<K>`: statically validated directed transition
+  graph (`initial`, `Map<K, Set<K>> transitions`) rejecting missing `initial`,
+  dangling targets, or unreachable nodes at construction; exposes `nodes`,
+  `targetsOf`, `canTransition`, `reachableNodes`, `terminalNodes`, `toMermaid()`,
+  plus combinators `union`, `restrict`, and `product`.
+- `final class RouteScopeController<K>`: mutable state holder enforcing
+  `RouteScopeGraph<K>` legality on `transitionTo` / `tryTransitionTo` and
+  exposing a read-only `Signal<K> get keySignal`.
 
 ## Algebraic Invariants
 
@@ -181,6 +196,8 @@ flowchart LR
 - **Sum-type pipeline (`Parse -> Resolve -> Apply`):** `RouteParser` and `RouteResolver` form pure total transitions into closed `RouteParseResult` and `RouteResolveResult` sums before `RouterStateMachine` mutates stack state.
 - **Monotone authority revocation (`SessionRouterProxy`):** Transitions monotonically from `Active -> Detached`; once detached, future mutations settle as no-ops without mutating the underlying `AppRouter`.
 - **Queue policy distinction (`RouterQueuePolicy.restartable`):** Unlike `EventPolicy.restartable` (which cancels active runs), `RouterQueuePolicy.restartable` drops only pending queued events of the same `runtimeType` while letting an active `_active` step finish.
+- **Route scope graph join-semilattice (`RouteScopeGraph.union`):** For graphs sharing `initial`, `union` satisfies idempotence (`g.union(g) == g`), commutativity (`g1.union(g2) == g2.union(g1)`), and associativity; `product` preserves axis transition legality and reachability from `(g1.initial, g2.initial)`.
+- **Declarative switching (`SwitchingRouter.fromSignal`):** Satisfies identity under `ConstantSignal`, idempotent scope deduplication, `switchLatest` stale-router isolation, glitch-free single `scopeGeneration` increment per `SignalBatch.run`, and associative nesting.
 
 ## Runtime Behavior
 
@@ -281,6 +298,15 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/dangular_router/test/switching_router_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
 - **Fakes / Fixtures:** independent guest vs. session `RouterStateMachine` pairs, custom scoped commands, `MaterialApp.router` with `RoutePageDecorator`, async cancellable commands, and `_TaggedRoute` leak fixtures
 - **Pass:** switching routers isolates parsers, resolvers, commands, `RoutePageDecorator`, `scopeGeneration` page caches, and `onSystemBack` chains; detached routers emit zero events; outgoing routers release cleanly (`notGced == 0`); temporal properties and BFS `ModelChecker` pass.
+- **Evidence:** present
+
+#### <a id="v-t-nv-rtr-008"></a>V-T-NV-RTR-008 — `[test]` Algebraic `RouteScopeGraph`, `RouteScopeController`, and `SwitchingRouter.fromSignal`
+
+- **Layer:** unit / widget / temporal / formal (`flutter test`)
+- **Target:** `RouteScope`, `RouteScopeGraph`, `RouteScopeController`, `SwitchingRouter.fromSignal`
+- **Files:** `packages/dangular_router/test/algebraic_switching_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
+- **Fakes / Fixtures:** multi-phase `RouteScope` values, derived `SignalBatch` signals, nested `SwitchingRouter` instances, and `RouteScopeGraph` product models
+- **Pass:** invalid graphs throw on construction; `union` laws, `restrict`, and `product` hold; `fromSignal` preserves identity, scope deduplication, glitch-free `SignalBatch` switching, nested composition, `ModelChecker` invariants, and zero `notGced` leaks (`Probe 7f`).
 - **Evidence:** present
 
 #### <a id="v-l-nv-rtr-001"></a>V-L-NV-RTR-001 — `[lint]` Router isolation from overlay and static analysis

@@ -144,6 +144,7 @@ nodes:
       - previous
       - probability
       - process
+      - product
       - random
       - range
       - ratio
@@ -158,6 +159,7 @@ nodes:
       - reset
       - resolved
       - restore
+      - restrict
       - result
       - right
       - runtime
@@ -189,6 +191,7 @@ nodes:
       - trace
       - "true"
       - uncaught
+      - union
       - until
       - update
       - uri
@@ -347,6 +350,7 @@ nodes:
       - pending
       - queued
       - rate
+      - reachable
       - reached
       - reason
       - report
@@ -362,6 +366,7 @@ nodes:
       - tag
       - tags
       - target
+      - targets
       - test
       - threshold
       - track

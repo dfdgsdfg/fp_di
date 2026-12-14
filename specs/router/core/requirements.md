@@ -45,7 +45,9 @@ out of the router package.
   unmount before scope teardown).
 - `SwitchingRouter` (`RoutePageDecoratorHost`) delegating to independent
   per-scope `RouterStateMachine` instances while isolating `Page` cache keys,
-  per-route decorators, and `SystemBackHandleable` chains across transitions.
+  per-route decorators, `SystemBackHandleable` chains, and algebraic value
+  switching (`RouteScope`, `RouteScopeGraph`, `RouteScopeController`, and
+  `SwitchingRouter.fromSignal`).
 - `StrayModalRouteDetector` (`NavigatorObserver`) flagging unauthorized raw
   `showDialog` / `showModalBottomSheet` modal routes pushed directly onto the
   page `Navigator`.
@@ -105,6 +107,14 @@ out of the router package.
   - Alternative flows: Activating a disposed router or switching a disposed `SwitchingRouter` **MUST** throw a `StateError`. Disposing `SwitchingRouter` **MUST** release references cleanly and optionally dispose the active router only when `disposeActiveOnDispose` is `true`.
   - Postcondition: `AppRouterDelegate`, overlays, and history stores observe one stable `AppRouter` while independent scoped routers isolate parsers, resolvers, commands, and disposal.
 
+- <a id="r-uc-nv-rtr-006"></a>**R-UC-NV-RTR-006** — Compose algebraic route-scope graphs and declarative signal-driven switching
+  - Actor: application state coordinator
+  - Trigger: declaring a `RouteScopeGraph<K>`, transitioning via `RouteScopeController<K>`, or attaching `SwitchingRouter.fromSignal`
+  - Preconditions: finite route-scope keys `K` and immutable `RouteScope` targets
+  - Main flow: `RouteScope` **MUST** bundle `router`, optional `id`, and optional `pageDecorator` as a single equality-comparable product value. `RouteScopeGraph<K>` **MUST** validate at construction that `initial` is declared, every transition target is declared, and every node is reachable from `initial`, while exposing algebraic `union`, `restrict`, `product`, `reachableNodes`, `terminalNodes`, and `toMermaid()`. `RouteScopeController<K>` **MUST** enforce `graph.canTransition` on transitions and expose a read-only `Signal<K>`. `SwitchingRouter.fromSignal(Signal<RouteScope>)` **MUST** deduplicate equal scopes, reject imperative `switchRouter` calls with a `StateError`, detach its signal listener on `dispose()`, and switch once per `SignalBatch` commit.
+  - Alternative flows: Declaring an unreachable node or dangling target in `RouteScopeGraph`, transitioning to an illegal key in `RouteScopeController`, or calling `switchRouter` on a signal-driven `SwitchingRouter` **MUST** throw a `StateError`.
+  - Postcondition: Route topology legality and scope switching derive deterministically from pure algebraic values without stale leaks or torn transitions.
+
 ## Verification
 
 - <a id="v-t-nv-rtr-001"></a>**V-T-NV-RTR-001** `[test]` Given `RouterStateMachine` with `sequential`, `restartable`, and `droppable` events, when push/pop/popUntil/replaceTop/setStack events arrive concurrently or with invalid empty stacks, then ordering holds, empty stacks are rejected, duplicate top pushes are dropped, and every `addCompletable` future settles cleanly. Covers: R-US-NV-RTR-001, R-UC-NV-RTR-001.
@@ -114,4 +124,5 @@ out of the router package.
 - <a id="v-t-nv-rtr-005"></a>**V-T-NV-RTR-005** `[test]` Given an external plain `class` subclass of `RouterEvent` and a plain `class` subclass of `RouterStateMachine`, when dispatched through `extraCommands`, then the custom event executes in the router FIFO queue and settles `addCompletable` cleanly without requiring `base` or `final` modifiers. Covers: R-US-NV-RTR-001, R-UC-NV-RTR-001.
 - <a id="v-t-nv-rtr-006"></a>**V-T-NV-RTR-006** `[test]` Given `AppRouterDelegate` with `decoratePage`, `onTransition`, `PopScope`, `RouterMaterialPage`, `NoTransitionAppPage`, `RouterModalRoute`, `StrayModalRouteDetector` (`classifyPopupRoute`), `RouterNavigatorObserver`, `RouterHistoryStore`, `DelegatableEvent` wrappers, alias callbacks, and root-query initial routes, when exercised across unit and widget scenarios, then all 3-tier back checks, page decorations, popup exemptions, metadata streams, history ring eviction, and unwrapping rules pass without leaks. Covers: R-US-NV-RTR-001, R-US-NV-RTR-002, R-US-NV-RTR-003.
 - <a id="v-t-nv-rtr-007"></a>**V-T-NV-RTR-007** `[test]` Given `SwitchingRouter` and `FpDiSessionRouterController` switching between independent guest and `fp_di`-owned session `RouterStateMachine` instances with `ScopeBoundary` decorators, when scopes switch, async commands cancel on `Scope.dispose()`, stale `PopRouterEvent.forPage` calls arrive, or churn loops run, then `scopeGeneration` isolates pages, stale emissions/pops drop safely, zero `notGced` leaks occur, and temporal properties hold. Covers: R-US-NV-RTR-003, R-UC-NV-RTR-005.
+- <a id="v-t-nv-rtr-008"></a>**V-T-NV-RTR-008** `[test]` Given `RouteScope`, `RouteScopeGraph`, `RouteScopeController`, and `SwitchingRouter.fromSignal`, when graph validation, `union` semilattice laws, `restrict`, `product`, controller transitions, nested signals, `SignalBatch.run`, `ModelChecker` graph bridges, and 7-probe churn run, then all algebraic laws, batch single-switch guarantees, temporal properties, and `notGced == 0` pass cleanly. Covers: R-US-NV-RTR-003, R-UC-NV-RTR-006.
 - <a id="v-l-nv-rtr-001"></a>**V-L-NV-RTR-001** `[lint]` Given `packages/dangular_router`, when boundary checks and `dart analyze` run, then `dangular_router` has zero `dangular_overlay` or cross-package `src/` imports and passes analysis cleanly. Covers: R-US-NV-RTR-001.

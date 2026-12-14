@@ -964,6 +964,33 @@ void main() {
       expect(entry.value.executed, greaterThan(0), reason: entry.key);
     }
   });
+
+  test('V-T-NV-RTR-008 ModelChecker bridges RouteScopeGraph.product and '
+      'verifies legal graph reachability and invariants', () {
+    final result = const ModelChecker().verify(_buildScopeGraphBridgeModel());
+    expect(result.passed, isTrue, reason: result.formatReport());
+    expect(result.statesExplored, 6);
+  });
+
+  test(
+    'V-T-NV-RTR-008 TemporalGenerator verifies RouteScopeController + '
+    'SwitchingRouter.fromSignal with zero illegal transitions or stale leaks',
+    () async {
+      final result = await runTemporalGenerator(
+        _buildSignalSwitchGenerator(),
+        runs: 60,
+        maxSteps: 16,
+        seed: 20261216,
+        throwOnFailure: true,
+      );
+      expect(result.passed, isTrue, reason: '${result.failure}');
+      final report = result.report!;
+      expect(report.vacuousProperties, isEmpty);
+      for (final entry in report.actionStats.entries) {
+        expect(entry.value.executed, greaterThan(0), reason: entry.key);
+      }
+    },
+  );
 }
 
 final class _SwitchingModelState {
@@ -1293,6 +1320,233 @@ TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
               h.expiredPopsAccepted++;
             }
             h.recordStep('expired_pop_rejected');
+          },
+        ),
+      ],
+    );
+
+enum _AuthNode { guest, onboarding, session }
+
+enum _MaintNode { online, maintenance }
+
+TemporalModel<(_AuthNode, _MaintNode)> _buildScopeGraphBridgeModel() {
+  final authGraph = RouteScopeGraph<_AuthNode>(
+    initial: _AuthNode.guest,
+    transitions: {
+      _AuthNode.guest: {_AuthNode.onboarding},
+      _AuthNode.onboarding: {_AuthNode.session},
+      _AuthNode.session: {_AuthNode.guest},
+    },
+  );
+  final maintGraph = RouteScopeGraph<_MaintNode>(
+    initial: _MaintNode.online,
+    transitions: {
+      _MaintNode.online: {_MaintNode.maintenance},
+      _MaintNode.maintenance: {_MaintNode.online},
+    },
+  );
+  final product = authGraph.product(maintGraph);
+  return TemporalModel<(_AuthNode, _MaintNode)>(
+    name: 'RouteScopeGraphProductModel',
+    initialStates: [product.initial],
+    actions: [
+      ModelAction.nondet<(_AuthNode, _MaintNode), (_AuthNode, _MaintNode)>(
+        name: 'step',
+        guard: (s) => product.targetsOf(s).isNotEmpty,
+        choices: (s) => product.targetsOf(s),
+        step: (_, target) => target,
+      ),
+    ],
+    invariants: [
+      TemporalProperty.always(
+        'always-in-product-nodes',
+        prop((s) => product.nodes.contains(s), label: 'declared product node'),
+      ),
+    ],
+    transitions: [
+      TemporalProperty.transition(
+        'every-step-legal-in-product',
+        prop<ModelStepContext<(_AuthNode, _MaintNode)>>(
+          (ctx) => product.canTransition(ctx.prevState, ctx.state),
+          label: 'legal product edge',
+        ),
+      ),
+    ],
+  );
+}
+
+final class _SignalSwitchHarness
+    with
+        TemporalHostMixin<
+          _SignalSwitchSnapshot,
+          String,
+          String,
+          String,
+          String
+        > {
+  _SignalSwitchHarness() {
+    routers = <_AuthNode, RouterStateMachine>{
+      _AuthNode.guest: RouterStateMachine(
+        initialRoutes: [_ModelRoute('guest')],
+      ),
+      _AuthNode.onboarding: RouterStateMachine(
+        initialRoutes: [_ModelRoute('onboarding')],
+      ),
+      _AuthNode.session: RouterStateMachine(
+        initialRoutes: [_ModelRoute('session')],
+      ),
+    };
+    controller = RouteScopeController<_AuthNode>(
+      graph: RouteScopeGraph<_AuthNode>(
+        initial: _AuthNode.guest,
+        transitions: {
+          _AuthNode.guest: {_AuthNode.onboarding},
+          _AuthNode.onboarding: {_AuthNode.session},
+          _AuthNode.session: {_AuthNode.guest},
+        },
+      ),
+    );
+    scopeSignal = controller.keySignal.map(
+      (k) => RouteScope(router: routers[k]!, id: k.name),
+    );
+    switching = SwitchingRouter.fromSignal(scopeSignal);
+    _unlisten = switching.state.listen((_) => emissions++);
+    initTemporalMonitor(initialState: _buildSnapshot(), hasInitialState: true);
+  }
+
+  late final Map<_AuthNode, RouterStateMachine> routers;
+  late final RouteScopeController<_AuthNode> controller;
+  late final Signal<RouteScope> scopeSignal;
+  late final SwitchingRouter switching;
+  late final void Function() _unlisten;
+
+  bool _initDone = false;
+  bool _tornDown = false;
+  int emissions = 0;
+  int staleLeaks = 0;
+  int prevGeneration = 0;
+  int currentGeneration = 0;
+
+  @override
+  TemporalSpec<_SignalSwitchSnapshot, String, String, String, String>
+  get temporalSpec => TemporalSpec.all([
+    TemporalSpec.invariant(
+      'signal-switch-zero-stale-leaks',
+      holds: (s) => !s.hasState || s.state!.staleLeaks == 0,
+    ),
+    TemporalSpec.invariant(
+      'signal-switch-generation-monotone',
+      holds: (s) =>
+          !s.hasState || s.state!.generation >= s.state!.prevGeneration,
+    ),
+    TemporalSpec.invariant(
+      'signal-switch-matches-controller',
+      holds: (s) => !s.hasState || s.state!.scopeId == s.state!.controllerKey,
+    ),
+  ]);
+
+  _SignalSwitchSnapshot _buildSnapshot() => _SignalSwitchSnapshot(
+    controllerKey: controller.currentKey.name,
+    scopeId: switching.currentState.scopeId ?? '',
+    prevGeneration: prevGeneration,
+    generation: currentGeneration,
+    staleLeaks: staleLeaks,
+  );
+
+  void recordStep(String label) {
+    if (_tornDown) return;
+    prevGeneration = currentGeneration;
+    currentGeneration = switching.currentState.scopeGeneration;
+    recordTemporal((m) => m.onStateChange(_buildSnapshot(), label: label));
+  }
+
+  Future<void> ensureInit() async {
+    if (_initDone) return;
+    _initDone = true;
+    for (final router in routers.values) {
+      await router.init();
+    }
+  }
+
+  Future<void> dispose() async {
+    if (_tornDown) return;
+    _tornDown = true;
+    _unlisten();
+    await switching.dispose();
+    controller.dispose();
+    for (final router in routers.values) {
+      await router.dispose();
+    }
+    disposeTemporalMonitor();
+  }
+}
+
+final class _SignalSwitchSnapshot {
+  const _SignalSwitchSnapshot({
+    required this.controllerKey,
+    required this.scopeId,
+    required this.prevGeneration,
+    required this.generation,
+    required this.staleLeaks,
+  });
+
+  final String controllerKey;
+  final String scopeId;
+  final int prevGeneration;
+  final int generation;
+  final int staleLeaks;
+}
+
+TemporalGenerator<_SignalSwitchHarness> _buildSignalSwitchGenerator() =>
+    TemporalGenerator<_SignalSwitchHarness>(
+      name: 'SignalSwitchAlgebraicPbt',
+      create: (_, _) => _SignalSwitchHarness(),
+      dispose: (h) => h.dispose(),
+      actions: [
+        PbtAction.guided(
+          name: 'legal_transition',
+          weight: 3,
+          guard: (h) =>
+              !h.switching.isDisposed &&
+              h.controller.graph.targetsOf(h.controller.currentKey).isNotEmpty,
+          run: (h, ctx) async {
+            await h.ensureInit();
+            final choices = h.controller.graph
+                .targetsOf(h.controller.currentKey)
+                .toList();
+            final target = choices[ctx.rng.nextInt(choices.length)];
+            h.controller.transitionTo(target);
+            h.recordStep('legal_transition');
+          },
+        ),
+        PbtAction.guided(
+          name: 'illegal_transition_rejected',
+          guard: (h) => !h.switching.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            for (final candidate in _AuthNode.values) {
+              if (!h.controller.canTransitionTo(candidate)) {
+                expect(h.controller.tryTransitionTo(candidate), isFalse);
+                break;
+              }
+            }
+            h.recordStep('illegal_transition_rejected');
+          },
+        ),
+        PbtAction.guided(
+          name: 'inactive_branch_mutation_isolated',
+          guard: (h) => !h.switching.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            final inactive = _AuthNode.values.firstWhere(
+              (n) => n != h.controller.currentKey,
+            );
+            final before = h.emissions;
+            await h.routers[inactive]!.pushRoute(_ModelRoute('inactive_noise'));
+            if (h.emissions != before) {
+              h.staleLeaks++;
+            }
+            h.recordStep('inactive_branch_mutation_isolated');
           },
         ),
       ],
