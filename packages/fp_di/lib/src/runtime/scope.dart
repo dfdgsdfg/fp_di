@@ -894,17 +894,22 @@ abstract interface class DisposeHold {
 final class _RuntimeDisposeHold implements DisposeHold {
   _RuntimeDisposeHold._(this._owner, this._hold);
 
-  final _RuntimeScopeHandle _owner;
-  final _RuntimeHold _hold;
+  _RuntimeScopeHandle? _owner;
+  _RuntimeHold? _hold;
   bool _closed = false;
 
   @override
   void close() {
     if (_closed) return;
     _closed = true;
-    final scope = _owner._scope;
-    scope.holds.remove(_hold);
-    _owner._runtime.holdClosed(scope);
+    final owner = _owner;
+    final hold = _hold;
+    _owner = null;
+    _hold = null;
+    if (owner == null || hold == null) return;
+    final scope = owner._scope;
+    scope.holds.remove(hold);
+    owner._runtime.holdClosed(scope);
   }
 }
 

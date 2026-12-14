@@ -44,11 +44,11 @@ final class LazyHolder<A> implements Lazy<A> {
   /// Creates a holder whose first [force] invokes [create].
   LazyHolder(this._create, this._ownerDisposalRequested);
 
-  final Future<Lease<A>> Function() _create;
+  Future<Lease<A>> Function()? _create;
 
   /// Whether the disposal of the owner was requested. A hold can delay the
   /// release long after the request.
-  final bool Function() _ownerDisposalRequested;
+  bool Function()? _ownerDisposalRequested;
   Lease<A>? _lease;
 
   /// The result that concurrent callers of [force] share while [_acquiring].
@@ -69,7 +69,7 @@ final class LazyHolder<A> implements Lazy<A> {
 
   @override
   Future<A> force() {
-    if (_released || _ownerDisposalRequested()) {
+    if (_released || (_ownerDisposalRequested?.call() ?? true)) {
       return Future<A>.error(const DisposedLazyException());
     }
     if (_acquiring) return _pending!;
@@ -80,9 +80,11 @@ final class LazyHolder<A> implements Lazy<A> {
   }
 
   Future<A> _acquire() async {
+    final create = _create;
+    if (create == null) throw const DisposedLazyException();
     final Lease<A> lease;
     try {
-      lease = await _create();
+      lease = await create();
     } on Object catch (error) {
       _pending = null;
       _acquiring = false;
@@ -100,6 +102,7 @@ final class LazyHolder<A> implements Lazy<A> {
     }
     // Ownership stays here until [release], which awaits this settlement.
     _lease = lease;
+    _create = null;
     _acquiring = false;
     if (_released) throw const DisposedLazyException();
     return lease.value;
@@ -120,6 +123,8 @@ final class LazyHolder<A> implements Lazy<A> {
       }
       _pending = null;
     }
+    _create = null;
+    _ownerDisposalRequested = null;
     final disposeFailures = <DisposeFailure>[..._releaseFailures];
     _releaseFailures.clear();
     final lease = _lease;

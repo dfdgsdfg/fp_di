@@ -318,15 +318,19 @@ final class _TemporalDisposeHold implements DisposeHold {
   _TemporalDisposeHold(this._inner, {required void Function() onClose})
     : _onClose = onClose;
 
-  final DisposeHold _inner;
-  final void Function() _onClose;
+  DisposeHold? _inner;
+  void Function()? _onClose;
   bool _closed = false;
 
   @override
   void close() {
     if (_closed) return;
     _closed = true;
-    _onClose();
-    _inner.close();
+    final onClose = _onClose;
+    final inner = _inner;
+    _onClose = null;
+    _inner = null;
+    onClose?.call();
+    inner?.close();
   }
 }
