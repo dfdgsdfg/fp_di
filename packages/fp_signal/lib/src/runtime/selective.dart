@@ -42,6 +42,20 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
         _versionOf(input) != rt.lastVersions[index];
   }
 
+  void _clearInactiveExternalSnapshots(
+    _DerivedRuntime<TOut> rt,
+    int activeSlot,
+  ) {
+    if (!_hasExternalInput) return;
+    final snapshots = rt.lastExternalSnapshots;
+    for (var i = 1; i < snapshots.length; i++) {
+      if (i != activeSlot) {
+        snapshots[i] = null;
+        rt.lastVersions[i] = -1;
+      }
+    }
+  }
+
   void _stampInputSnapshot(
     _DerivedRuntime<TOut> rt,
     int index,
@@ -126,6 +140,7 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
     if (targetSlot > 0) {
       _stampInputSnapshot(rt, targetSlot, targetBranch!, branchVal);
     }
+    _clearInactiveExternalSnapshots(rt, targetSlot);
     rt.settledCommitEpoch = _Scheduler.flushCommitEpoch;
     rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
 
@@ -276,6 +291,7 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
         rt.lastVersions[i] = -1;
       }
       rt.cachedBranchSlot = targetSlot;
+      _clearInactiveExternalSnapshots(rt, targetSlot);
       rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
     } else {
       rt.cachedBranchSlot = targetSlot;
@@ -296,6 +312,7 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
           rt.lastExternalSnapshots[targetSlot] = externalBranchRead;
         }
       }
+      _clearInactiveExternalSnapshots(rt, targetSlot);
       rt.lastDetachedVisitEpoch = visitEpoch;
       if (_tracksGlobalVersion && !_Scheduler._isFlushing) {
         rt.validatedGlobalVersion = startGlobalVersion;

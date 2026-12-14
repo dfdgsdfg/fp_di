@@ -80,6 +80,12 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     hasExternalInput: _hasExternalInput,
   );
 
+  // Known caveat: `_runtime` (including `cachedValue`) stays allocated while
+  // `rt.hasValue` is true across a `1 -> 0` detach so detached `.value` reads
+  // and `1 -> 0 -> 1` re-attaches reuse the version-stamped cache without
+  // recomputation. A long-lived detached derived node (for example, an
+  // inactive Selective branch retained in `_inputs`) therefore holds its last
+  // computed output until its next `.value` read, re-attach, or GC.
   void _releaseRuntimeIfIdle() {
     final rt = _runtime;
     if (rt != null &&
@@ -348,6 +354,8 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
 
   void _detachSingleParent(Signal<Object?> parent) {
     final pending = <_DerivedSignal<Object?>>[];
+    Object? firstError;
+    StackTrace? firstStack;
     if (parent is _DerivedSignal<Object?>) {
       final parentRt = parent._runtime;
       if (parentRt != null && parentRt.derivedChildren.remove(this)) {
@@ -357,34 +365,71 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
         }
       }
     } else {
-      _detachSourceParent(this, parent);
+      try {
+        _detachSourceParent(this, parent);
+      } catch (error, stackTrace) {
+        firstError = error;
+        firstStack = stackTrace;
+      }
     }
     if (pending.isNotEmpty) {
-      _runDetachLoop(pending);
+      try {
+        _runDetachLoop(pending);
+      } catch (error, stackTrace) {
+        if (firstError == null) {
+          firstError = error;
+          firstStack = stackTrace;
+        }
+      }
+    }
+    final error = firstError;
+    if (error != null) {
+      Error.throwWithStackTrace(error, firstStack!);
     }
   }
 
   static void _runDetachLoop(List<_DerivedSignal<Object?>> pending) {
+    Object? firstError;
+    StackTrace? firstStack;
+
+    void tryDetachStep(_DerivedSignal<Object?> child, Signal<Object?> parent) {
+      try {
+        _detachStep(child, parent, pending);
+      } catch (error, stackTrace) {
+        if (firstError == null) {
+          firstError = error;
+          firstStack = stackTrace;
+        }
+      }
+    }
+
     while (pending.isNotEmpty) {
       final node = pending.removeLast();
       final rt = node._runtime;
       rt?.pendingNotify = false;
       if (node is _SelectiveSignal<Object?>) {
+        if (rt != null) {
+          node._clearInactiveExternalSnapshots(rt, rt.cachedBranchSlot);
+        }
         final attachedBranch = rt?.attachedBranch;
         if (attachedBranch != null) {
           rt!.attachedBranch = null;
-          _detachStep(node, attachedBranch, pending);
+          tryDetachStep(node, attachedBranch);
         }
         final sel = node._inputs[0];
         if (sel is! ConstantSignal<Object?>) {
-          _detachStep(node, sel, pending);
+          tryDetachStep(node, sel);
         }
       } else {
         for (final parent in node._uniqueParents) {
-          _detachStep(node, parent, pending);
+          tryDetachStep(node, parent);
         }
       }
       node._releaseRuntimeIfIdle();
+    }
+    final error = firstError;
+    if (error != null) {
+      Error.throwWithStackTrace(error, firstStack!);
     }
   }
 
