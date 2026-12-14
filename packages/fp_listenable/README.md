@@ -52,7 +52,7 @@ void upgradeCart() {
 
 | Construct | Role |
 |---|---|
-| `BatchValueNotifier<T>` | `ValueNotifier<T>` extending `MutableSignal<T>` with a cached non-writable `.readOnly` `SignalValueListenable<T>` view |
+| `WritableValueListenable<T>` / `BatchValueNotifier<T>` | Widget-free write contract (`contract.dart`) and `ValueNotifier<T>` extending `MutableSignal<T>` with a cached non-writable `.readOnly` `SignalValueListenable<T>` view |
 | `ConstantValueListenable<T>` / `ValueListenables.constant` | Constant `SignalValueListenable<T>` with zero listeners |
 | `MapValueListenable<TIn, TOut>` / `.map` | Transforms one `ValueListenable<TIn>` with optional `equals` and `debugLabel` |
 | `DistinctValueListenable<T>` / `.distinct` | Suppresses consecutive equal updates |
@@ -107,6 +107,16 @@ final summary = useCustom.readOnly.choose<String>(
 Inactive branches keep zero listeners and zero evaluations, `ListenableBatch.run`
 flushes branch switches in one widget rebuild, and `ValueShapeGraph.of`
 renders selective branch edges as dashed `-.->` lines in `toMermaid()`.
+
+## Pure contracts (`package:fp_listenable/contract.dart`)
+
+Import `package:fp_listenable/contract.dart` in non-widget contracts, domain
+interfaces, and fake listenables to depend on `SignalValueListenable<T>`,
+`WritableValueListenable<T>`, `BatchValueNotifiable<T>`, `ValueEquals<T>`, and
+`package:fp_signal/contract.dart` without pulling in `flutter/widgets.dart`,
+`ValueListenableSelector`, or `ListenableBatch`. Implement contracts directly only
+for rank-0 sources and test fakes; never wrap derived listenables in external
+decorators.
 
 ## ValueListenableSelector
 

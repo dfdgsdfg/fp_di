@@ -13,6 +13,10 @@
   async batch rejection), and detached short-circuit reads.
 - Over-approximate all selective branches in `SignalShapeGraph.of` with dashed
   Mermaid branch edges (`-.->`) and zero runtime listener attachments.
+- Expose pure contract entrypoint `package:fp_signal/contract.dart` with
+  `WritableSignal<T>` alongside `Signal<T>`, `SignalBridge<T>`,
+  `BatchSignalNotifiable<T>`, and `SignalChoice` sum types so domain layers
+  and rank-0 fakes compile without importing `SignalBatch` or combinators.
 
 ## 0.2.0
 

@@ -5,7 +5,10 @@ part of 'adapter.dart';
 /// unobserved, supporting custom [equals], and exposing a non-writable
 /// [readOnly] view.
 base class BatchValueNotifier<T> extends MutableSignal<T>
-    implements ValueNotifier<T>, BatchValueNotifiable<T> {
+    implements
+        ValueNotifier<T>,
+        BatchValueNotifiable<T>,
+        WritableValueListenable<T> {
   /// Creates a mutable source initialized to [initialValue].
   BatchValueNotifier(super.initialValue, {super.equals, super.debugLabel});
 

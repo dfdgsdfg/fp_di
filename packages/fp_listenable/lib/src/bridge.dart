@@ -1,17 +1,5 @@
 part of 'adapter.dart';
 
-/// Custom equality predicate for filtering redundant updates.
-typedef ValueEquals<T> = SignalEquals<T>;
-
-/// Read-only intersection view implementing both [Signal] and Flutter
-/// [ValueListenable].
-///
-/// Used as the return type of [BatchValueNotifier.readOnly] and derived
-/// `*ValueListenable` combinators so callers can use one object across
-/// `fp_signal` and `fp_listenable` APIs.
-abstract interface class SignalValueListenable<T>
-    implements Signal<T>, ValueListenable<T> {}
-
 /// Pure immutable constant observable bridging [ConstantSignal] and
 /// [ValueListenable].
 final class ConstantValueListenable<T> extends ConstantSignal<T>
@@ -26,12 +14,6 @@ abstract final class ValueListenables {
   static ValueListenable<T> constant<T>(T value, {String? debugLabel}) =>
       ConstantValueListenable<T>(value, debugLabel: debugLabel);
 }
-
-/// Contract for a [ValueListenable] that participates natively in
-/// [ListenableBatch.run] / [SignalBatch.run] batches, version-stamped
-/// memoization, and diamond flushes.
-abstract interface class BatchValueNotifiable<T>
-    implements BatchSignalNotifiable<T>, SignalValueListenable<T> {}
 
 /// Thin Flutter-side batch coordinator delegating directly to [SignalBatch].
 abstract final class ListenableBatch {

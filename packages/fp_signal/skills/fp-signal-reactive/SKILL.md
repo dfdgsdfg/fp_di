@@ -13,6 +13,11 @@ in pure Dart.
 
 ## Core API & Encapsulation
 
+- **Pure contract boundary**: Import `package:fp_signal/contract.dart` in
+  interfaces and domain contracts (`Signal<T>`, `WritableSignal<T>`,
+  `SignalBridge<T>`, `BatchSignalNotifiable<T>`, `SignalChoice`). Custom
+  direct implementations are treated as rank-0 sources; never wrap derived
+  signals in custom `Signal<T>` decorators so topological ranks stay intact.
 - **`MutableSignal<T>`**: Rank-0 writable source. Always expose `.readOnly`
   (`ReadOnlySignal<T>`) across module boundaries instead of passing mutable
   references.

@@ -14,6 +14,11 @@ and controllers.
 
 ## Core Types & Combinators
 
+- **Pure contract boundary**: Import `package:fp_listenable/contract.dart` in
+  non-widget interfaces (`SignalValueListenable`, `WritableValueListenable`,
+  `BatchValueNotifiable`, `ValueEquals`) without importing `flutter/widgets.dart`
+  or `ListenableBatch`. Only implement contracts for rank-0 sources and fakes;
+  do not wrap derived listenables externally.
 - **`BatchValueNotifier<T>`**: `ValueNotifier<T>` backed directly by
   `MutableSignal<T>`. Expose `.readOnly` (`SignalValueListenable<T>`) externally
   so widgets cannot mutate `.value`.

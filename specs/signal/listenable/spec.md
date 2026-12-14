@@ -86,9 +86,9 @@ flowchart LR
 
 ## Provided Types and API
 
-All runtime API exports from `package:fp_listenable/fp_listenable.dart`. Static shape inspection exports from `package:fp_listenable/tooling.dart`.
+All runtime API exports from `package:fp_listenable/fp_listenable.dart`. Pure contracts (`package:fp_signal/contract.dart`, `SignalValueListenable`, `WritableValueListenable`, `BatchValueNotifiable`, `ValueEquals`) export from `package:fp_listenable/contract.dart` without `flutter/widgets.dart`. Static shape inspection exports from `package:fp_listenable/tooling.dart`.
 
-### 1. Equality, Bridges, and Constant Unit (`package:fp_listenable/fp_listenable.dart`)
+### 1. Contracts, Equality, Bridges, and Constant Unit (`package:fp_listenable/contract.dart`, `package:fp_listenable/fp_listenable.dart`)
 
 ```dart
 /// Custom equality predicate for filtering redundant updates.
@@ -97,6 +97,13 @@ typedef ValueEquals<T> = SignalEquals<T>;
 /// Read-only intersection view implementing both [Signal] and [ValueListenable].
 abstract interface class SignalValueListenable<T>
     implements Signal<T>, ValueListenable<T> {}
+
+/// Write-side contract for mutable [SignalValueListenable] sources and fakes.
+abstract interface class WritableValueListenable<T>
+    implements WritableSignal<T>, SignalValueListenable<T> {
+  @override
+  SignalValueListenable<T> get readOnly;
+}
 
 /// Pure immutable constant observable bridging [ConstantSignal] and [ValueListenable].
 final class ConstantValueListenable<T> extends ConstantSignal<T>

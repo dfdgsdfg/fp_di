@@ -57,28 +57,41 @@ nodes:
         path: packages/fp_signal/lib/src/model/signal.dart
         symbol: BatchSignalNotifiable
       - type: file
-        path: packages/fp_listenable/lib/src/bridge.dart
+        path: packages/fp_listenable/lib/src/contract.dart
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
       - packages/fp_signal/lib/src/runtime/batch_scope.dart
       - packages/fp_signal/lib/src/runtime/mutable_signal.dart
-      - packages/fp_listenable/lib/src/bridge.dart
+      - packages/fp_listenable/lib/src/contract.dart
   mutable_signal:
     kind: concept
     term: Mutable signal
-    identifiers: [mutable]
-    definition: A batch participant whose value a caller writes. `MutableSignal` denotes it.
+    identifiers: [mutable, writable]
+    definition: >-
+      A writable rank-0 source signal (`WritableSignal`, `WritableValueListenable`) or batch participant
+      (`MutableSignal`, `BatchValueNotifier`).
     domain: signal
     bindings:
       - type: spec
         path: specs/signal/core/spec.md
+      - type: spec
+        path: specs/signal/listenable/spec.md
+      - type: file
+        path: packages/fp_signal/lib/src/model/signal.dart
+        symbol: WritableSignal
       - type: file
         path: packages/fp_signal/lib/src/runtime/mutable_signal.dart
         symbol: MutableSignal
+      - type: file
+        path: packages/fp_listenable/lib/src/contract.dart
+        symbol: WritableValueListenable
     evidence:
       - specs/signal/core/spec.md
+      - specs/signal/listenable/spec.md
+      - packages/fp_signal/lib/contract.dart
       - packages/fp_signal/lib/src/runtime/mutable_signal.dart
+      - packages/fp_listenable/lib/contract.dart
   read_only_signal:
     kind: concept
     term: Read-only view

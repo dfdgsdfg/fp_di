@@ -12,6 +12,10 @@
   zero upstream listeners, flush widget branch switches once per
   `ListenableBatch.run`, and render selective branch edges as dashed `-.->` in
   `ValueShapeGraph.toMermaid()`.
+- Expose pure contract entrypoint `package:fp_listenable/contract.dart` with
+  `WritableValueListenable<T>` (re-exporting `package:fp_signal/contract.dart`)
+  for widget-free domain contracts and standalone fakes without importing
+  `flutter/widgets.dart`, `ListenableBatch`, or combinators.
 
 ## 0.2.0
 

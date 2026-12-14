@@ -6,6 +6,13 @@ typedef SignalEquals<T> = bool Function(T previous, T next);
 
 /// Synchronous time-varying value (`Time -> T`) supporting direct lookup and
 /// push invalidation callbacks.
+///
+/// Direct custom implementations of [Signal] or [WritableSignal] are treated by
+/// downstream derived graphs as rank-0 external sources. Implement
+/// [SignalBridge] for covariant view deduplication or [BatchSignalNotifiable]
+/// for native `SignalBatch.run` participation; never wrap derived signals in
+/// custom [Signal] decorators, because resetting rank to 0 breaks topological
+/// diamond glitch-freedom.
 abstract interface class Signal<T> {
   /// Current value at the caller's observation point.
   T get value;
@@ -15,6 +22,30 @@ abstract interface class Signal<T> {
 
   /// Unregisters a previously added [listener].
   void removeListener(SignalListener listener);
+}
+
+/// Write-side contract for mutable rank-0 [Signal] sources and fakes.
+///
+/// Exposes [readOnly] encapsulation alongside write and lifecycle members so
+/// domain modules and tests can depend on an interface without importing
+/// concrete [MutableSignal] or `SignalBatch` internals. Custom implementations
+/// are treated as rank-0 external sources; implement [BatchSignalNotifiable] to
+/// participate natively in `SignalBatch.run` waves.
+abstract interface class WritableSignal<T> implements Signal<T> {
+  /// Stages or writes [next] and schedules dependent updates unless disposed.
+  set value(T next);
+
+  /// Non-writable [Signal] view backed by this writable source.
+  Signal<T> get readOnly;
+
+  /// Whether any active listeners or derived children are attached.
+  bool get hasListeners;
+
+  /// Whether [dispose] has been called on this source.
+  bool get isDisposed;
+
+  /// Releases direct listeners and freezes further mutations.
+  void dispose();
 }
 
 /// Optional contract for a bridge adapter that wraps an external observable

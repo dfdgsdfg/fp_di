@@ -68,7 +68,7 @@ Flutter `ValueListenable<T>` and `ValueListenableSelector`.
 
 | Construct | Role |
 |---|---|
-| `MutableSignal<T>` | Writable rank-0 batch source with a cached non-writable `.readOnly` view (`ReadOnlySignal<T>`) |
+| `WritableSignal<T>` / `MutableSignal<T>` | Write-side interface (`contract.dart`) and writable rank-0 batch source with a cached non-writable `.readOnly` view (`ReadOnlySignal<T>`) |
 | `ConstantSignal<T>` / `Signals.constant` | Immutable algebraic identity unit that retains zero listeners |
 | `MapSignal<TIn, TOut>` / `.map` | Projects one upstream signal with optional `equals` filtering and `debugLabel` |
 | `DistinctSignal<T>` / `.distinct` | Suppresses consecutive equal values per `equals` |
@@ -148,6 +148,19 @@ Selective invariants:
 - **Over-approximated static shapes.** `SignalShapeGraph.of` inspects all
   declared branches with zero listener attachments and renders selective branch
   edges as dashed `-.->` lines in `toMermaid()`.
+
+## Pure contracts and custom rank-0 sources
+
+Import `package:fp_signal/contract.dart` in domain boundaries, fake stores, or
+abstract modules that need `Signal<T>`, `WritableSignal<T>`, `SignalBridge<T>`,
+`BatchSignalNotifiable<T>`, or `SignalChoice` without pulling in `SignalBatch`
+or combinator implementations.
+
+Implement `Signal<T>` or `WritableSignal<T>` directly only for rank-0 sources
+and test fakes (implement `SignalBridge<T>` for covariant diamond deduplication
+or `BatchSignalNotifiable<T>` for native `SignalBatch.run` participation). Never
+wrap derived signals in external `Signal<T>` decorators, as resetting rank to 0
+breaks topological diamond glitch-freedom.
 
 ## Static shape inspection
 

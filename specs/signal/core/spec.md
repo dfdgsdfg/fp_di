@@ -75,9 +75,9 @@ flowchart LR
 
 ## Provided Types and API
 
-All runtime API exports from `package:fp_signal/fp_signal.dart`. Static shape inspection exports from `package:fp_signal/tooling.dart`.
+All runtime API exports from `package:fp_signal/fp_signal.dart`. Pure contract interfaces (`Signal`, `WritableSignal`, `SignalBridge`, `BatchSignalNotifiable`, `SignalChoice`, `SignalLeft`, `SignalRight`, `SignalListener`, `SignalEquals`) export from `package:fp_signal/contract.dart`. Static shape inspection exports from `package:fp_signal/tooling.dart`.
 
-### 1. Synchronous Time-Axis Protocol, Equality, and Constant Unit (`package:fp_signal/fp_signal.dart`)
+### 1. Synchronous Time-Axis Protocol, Write Contract, and Constant Unit (`package:fp_signal/contract.dart`, `package:fp_signal/fp_signal.dart`)
 
 `SignalListener` (`void Function()`) deliberately matches Flutter's `VoidCallback`, and `Signal<T>` mirrors the three-member read/subscription shape of `ValueListenable<T>`, allowing downstream Flutter adapters to implement both `Signal<T>` and `ValueListenable<T>` cleanly on one object instance without stub forwarding.
 
@@ -99,6 +99,15 @@ abstract interface class Signal<T> {
 
   /// Unregisters a previously added [listener].
   void removeListener(SignalListener listener);
+}
+
+/// Write-side contract for mutable rank-0 [Signal] sources and standalone fakes.
+abstract interface class WritableSignal<T> implements Signal<T> {
+  set value(T next);
+  Signal<T> get readOnly;
+  bool get hasListeners;
+  bool get isDisposed;
+  void dispose();
 }
 
 /// Pure immutable constant signal (identity unit for algebraic laws).

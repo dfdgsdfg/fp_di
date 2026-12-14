@@ -14,7 +14,8 @@ export 'package:fp_signal/fp_signal.dart'
         SignalEquals,
         SignalLeft,
         SignalListener,
-        SignalRight;
+        SignalRight,
+        WritableSignal;
 
 export 'src/adapter.dart' hide ValueShapeNode, ValueShapeGraph;
 export 'src/selector.dart';

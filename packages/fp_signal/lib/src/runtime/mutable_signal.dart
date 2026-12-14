@@ -3,7 +3,8 @@ part of 'engine.dart';
 /// Mutable rank-0 source [Signal] that implements [BatchSignalNotifiable],
 /// skips equality checks while unobserved, supports custom [equals], and
 /// exposes a stable non-writable [readOnly] view.
-base class MutableSignal<T> implements BatchSignalNotifiable<T> {
+base class MutableSignal<T>
+    implements BatchSignalNotifiable<T>, WritableSignal<T> {
   /// Creates a mutable source initialized to [initialValue].
   MutableSignal(T initialValue, {SignalEquals<T>? equals, String? debugLabel})
     : _committed = initialValue,
@@ -27,6 +28,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   /// Returns the same cached wrapper instance on repeated reads. Cannot be cast
   /// back to [MutableSignal] or [BatchSignalNotifiable], while participating
   /// natively in [SignalBatch.run], version checks, and `SignalShapeGraph`.
+  @override
   Signal<T> get readOnly => _readOnly;
 
   late final Signal<T> _readOnly = ReadOnlySignal<T>(this);
@@ -38,6 +40,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
       (_hasStaged && _Scheduler.isBatching) ? _staged as T : _committed;
 
   /// Stages [next] and schedules a batch commit/flush unless disposed.
+  @override
   set value(T next) {
     if (_isDisposed) return;
     if (!_hasStaged && identical(_committed, next)) return;
@@ -47,9 +50,11 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   }
 
   /// Whether [dispose] has been called on this signal.
+  @override
   bool get isDisposed => _isDisposed;
 
   /// Whether any active listeners are currently registered.
+  @override
   bool get hasListeners =>
       !_isDisposed && (_listeners.isNotEmpty || _derivedChildren.isNotEmpty);
 
@@ -132,6 +137,7 @@ base class MutableSignal<T> implements BatchSignalNotifiable<T> {
   /// subscriptions of downstream derived nodes, but each derived node stays
   /// attached until its own last `removeListener` call. Until then it reads
   /// the frozen value and receives no further notification from this signal.
+  @override
   void dispose() {
     if (_isDisposed) return;
     _isDisposed = true;
