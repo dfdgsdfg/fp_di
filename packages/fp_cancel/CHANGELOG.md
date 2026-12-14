@@ -2,7 +2,7 @@
 
 All notable changes to this package will be documented in this file.
 
-## Unreleased
+## 0.2.0
 
 - Added pure contract entrypoint `package:fp_cancel/contract.dart`, write-side `CancelController` interface, reusable `CancelControllerBase` (`CancelSource extends CancelControllerBase`) and lazy ref-counted `CancelTokenBase`, and `CancelScope.withController`.
 

@@ -1,6 +1,6 @@
 name: fp_cancel
 description: Zero-dependency pure-Dart algebraic cancellation lattice (CancelToken, CancelReason, CancelledException, CancelSource, CancelScope) and 1-generic CancelTask<T>.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_cancel
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
 topics:
