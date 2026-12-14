@@ -47,6 +47,8 @@ final class TemporalScope extends ScopeBase {
       }
       unawaited(_errorSubscription?.cancel());
       _errorSubscription = null;
+      _childSpec = null;
+      _onTemporalViolation = null;
       _monitor.disposeMonitor();
       rethrow;
     }
@@ -105,8 +107,8 @@ final class TemporalScope extends ScopeBase {
     return wrapped;
   }
 
-  final DiTemporalSpec? Function(Scope childScope)? _childSpec;
-  final void Function(TemporalViolation violation, StackTrace stackTrace)?
+  DiTemporalSpec? Function(Scope childScope)? _childSpec;
+  void Function(TemporalViolation violation, StackTrace stackTrace)?
   _onTemporalViolation;
   final TemporalMonitor<
     ScopeState,
@@ -301,6 +303,8 @@ final class TemporalScope extends ScopeBase {
       return violation;
     } finally {
       _monitor.disposeMonitor();
+      _childSpec = null;
+      _onTemporalViolation = null;
     }
   }
 
