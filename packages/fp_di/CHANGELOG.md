@@ -1,4 +1,4 @@
-## Unreleased
+## 0.6.0
 
 - Added pure contract entrypoint `package:fp_di/contract.dart` (re-exporting
   `package:fp_cancel/contract.dart`, pure declaration/state/error types, and

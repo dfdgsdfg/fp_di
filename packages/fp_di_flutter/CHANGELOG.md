@@ -1,3 +1,10 @@
+## 0.6.0
+
+- Requires `fp_di` `^0.6.0`.
+- Verified `ScopeProvider` and `ScopeBoundary` interoperability with
+  `ScopeBase` decorators and standalone `package:fp_di/contract.dart`
+  `Scope` implementations.
+
 ## 0.5.0
 
 - Requires `fp_di` `^0.5.0`.
