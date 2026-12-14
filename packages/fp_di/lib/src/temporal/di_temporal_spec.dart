@@ -214,7 +214,9 @@ abstract final class DiTemporalSpecs {
           t.prop((x) => x.event is ScopeHoldOpened, label: 'holdOpened'),
         );
         final ignored = t.once(
-          (x) => x.event == const ScopeDisposalRequested(true),
+          (x) =>
+              x.event == const ScopeDisposalRequested(true) ||
+              x.notification is IgnoredHoldsException,
           label: 'disposalIgnoredHolds',
         );
         final disposed = t.prop(
@@ -228,7 +230,9 @@ abstract final class DiTemporalSpecs {
     maxTraceHistory: maxTraceHistory,
   );
 
-  /// Asserts that whenever [dependentKey] is active, [publisherKey] is active.
+  /// Asserts that whenever [dependentKey] is active, [publisherKey] is active
+  /// or deactivating (a publisher retains its value until dependents finish
+  /// releasing).
   static DiTemporalSpec nodeActiveRequiresKey(
     DiKeyBase dependentKey,
     DiKeyBase publisherKey, {
@@ -241,12 +245,16 @@ abstract final class DiTemporalSpecs {
       final scope = s.state;
       if (scope == null) return true;
       var dependentActive = false;
-      var publisherActive = false;
+      var publisherAlive = false;
       void visit(ScopeState current) {
         for (final node in current.nodeStates) {
-          if (node.phase == NodePhase.active) {
-            if (node.key == dependentKey) dependentActive = true;
-            if (node.key == publisherKey) publisherActive = true;
+          if (node.phase == NodePhase.active && node.key == dependentKey) {
+            dependentActive = true;
+          }
+          if ((node.phase == NodePhase.active ||
+                  node.phase == NodePhase.deactivating) &&
+              node.key == publisherKey) {
+            publisherAlive = true;
           }
         }
         if (includeChildren) {
@@ -255,7 +263,7 @@ abstract final class DiTemporalSpecs {
       }
 
       visit(scope);
-      return !dependentActive || publisherActive;
+      return !dependentActive || publisherAlive;
     },
     debugLabel: debugLabel,
   );

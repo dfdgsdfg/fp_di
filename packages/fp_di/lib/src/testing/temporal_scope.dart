@@ -222,10 +222,10 @@ final class TemporalScope extends ScopeBase {
     var hasPendingError = false;
     TemporalViolation? finalizeViolation;
     if (!_observerDisposed) {
-      _inExplicitDispose = true;
       _monitor
         ..onEvent(ScopeDisposalRequested(ignoreHolds))
         ..onTransitionStatus(TemporalTransitionStatus.busy);
+      _inExplicitDispose = true;
     }
     try {
       await delegate.dispose(ignoreHolds: ignoreHolds);

@@ -116,6 +116,7 @@ flowchart LR
     - `static DiTemporalSpec nodeEventuallyActive(DiKeyBase key, {bool includeChildren = false, int? withinSteps, Duration? within, bool allowDispose = false, String? name, String? debugLabel})`
     - `static DiTemporalSpec scopeEventuallyDisposed({int? withinSteps, Duration? within, bool allowDispose = false, String? name, String? debugLabel})`
   - **Tree Traversal Scope**: `noActivationAfterDisposed` and `commitsMonotonic` traverse the entire `ScopeState` tree (`nodeStates` plus recursive `childStates`), whereas `nodeActiveRequiresKey`, `nodesMutuallyExclusive`, and `nodeEventuallyActive` inspect `state.nodeStates` by default and traverse `childStates` recursively when `includeChildren` is `true`.
+  - **Publisher Release Lifetime**: `nodeActiveRequiresKey` treats `NodePhase.active` and `NodePhase.deactivating` as alive for `publisherKey` because a publisher retains its value until dependents finish releasing.
 - **Contravariant Lifting (`extension DiTemporalSpecLift on DiTemporalSpec`)**:
   - `TemporalSpec<S2, N2, E2, ExtE2, ExtN2> liftTo<S2, N2, E2, ExtE2, ExtN2>({ScopeState? Function(S2 state)? state, DiException? Function(N2 notification)? notification, ScopeTemporalEvent? Function(E2 event)? event, String? debugLabel})` delegating to `contramap<S2, N2, E2, ExtE2, ExtN2>`.
 
@@ -127,7 +128,7 @@ flowchart LR
 | `noActivationAfterDisposed` | Safety | Whenever `s.state?.phase == ScopePhase.disposed`, `s.state!.childStates` **MUST** be empty and no node across the `ScopeState` tree (`nodeStates` plus recursive `childStates`) **MAY** have `NodePhase.active` or `NodePhase.activating` |
 | `commitsMonotonic` | Safety | For any node ID present across the `ScopeState` tree (`nodeStates` plus recursive `childStates`) in both `s.prevState` and `s.state`, `node.commits >= prevNode.commits` **MUST** hold |
 | `disposalEventuallyCompletes` | Liveness | `leadsTo` from `s.event is ScopeDisposalRequested || s.state?.phase == ScopePhase.disposeRequested` to `s.state?.phase == ScopePhase.disposed` using `(disposalWithinSteps, disposalWithin, allowDispose)` |
-| `holdsCloseBeforeDisposed` | Past-Time Safety | Built with `t.once` and `t.since`: `holdOpen = t.since(t.prop((x) => !(x.event is ScopeHoldClosed && (x.event as ScopeHoldClosed).openHoldCount == 0)), t.prop((x) => x.event is ScopeHoldOpened))`; whenever `s.event is ScopeDisposed` and not `t.once((x) => x.event == const ScopeDisposalRequested(true))`, `holdOpen` **MUST** be `false` |
+| `holdsCloseBeforeDisposed` | Past-Time Safety | Built with `t.once` and `t.since`: `holdOpen = t.since(t.prop((x) => !(x.event is ScopeHoldClosed && (x.event as ScopeHoldClosed).openHoldCount == 0)), t.prop((x) => x.event is ScopeHoldOpened))`; whenever `s.event is ScopeDisposed` and not `t.once((x) => x.event == const ScopeDisposalRequested(true) || x.notification is IgnoredHoldsException)`, `holdOpen` **MUST** be `false` |
 
 ### 4. Test & Debug Observer (`TemporalScope` in `testing.dart`)
 

@@ -42,7 +42,7 @@ nodes:
   temporal_property:
     kind: concept
     term: Temporal property
-    identifiers: [always, transition, transitions, leads, eventually, property, properties, prop, within, allow, trigger, triggered, triggers, untriggered, formula, liveness, guarded, renamed]
+    identifiers: [always, transition, transitioned, transitions, leads, eventually, property, properties, prop, within, allow, trigger, triggered, triggers, untriggered, formula, liveness, guarded, renamed, mutually, exclusive]
     definition: >-
       A temporal contract entry (`AlwaysProperty`, `TransitionProperty`, `LeadsToProperty`,
       `EventuallyProperty`) evaluated against trace snapshots.
@@ -113,7 +113,7 @@ nodes:
   temporal_monitor:
     kind: concept
     term: Temporal monitor
-    identifiers: [monitor, monitors, sink, quiescence, coverage, evaluations, timer, timers, internal, registry, host, mixin, attach, zone, session, aggregate, managed, record, recorded]
+    identifiers: [monitor, monitors, sink, quiescence, coverage, evaluations, timer, timers, internal, registry, host, mixin, attach, wrap, zone, session, aggregate, managed, record, recorded]
     definition: >-
       The online runtime monitor (`TemporalMonitor`), VM registry (`TemporalRegistry`), host mixin, and
       test-zone controller (`TemporalTestZone`) enforcing specs inside debug assertions.
