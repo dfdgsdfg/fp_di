@@ -94,6 +94,16 @@ final class _StateBackingSignal<T> extends MutableSignal<T> {
     _stagedRaw = null;
     super.discardStaged();
   }
+
+  @override
+  void dispose() {
+    _stagedRaw = null;
+    _hasStagedEmit = false;
+    _pendingEmit = null;
+    _hasPendingEmit = false;
+    _pendingSignalNotify = false;
+    super.dispose();
+  }
 }
 
 /// Mutable [StateSource] backed by `fp_signal` with lazy async-replay
@@ -139,8 +149,8 @@ final class StateEmitter<S> implements MutableStateSource<S> {
   final _listeners = LinkedHashSet<void Function(S)>.identity();
   LinkedHashSet<MultiStreamController<S>>? _streamControllers;
   Stream<S>? _stream;
-  Map<Object, Signal<Object?>>? _selectorCache;
-  Set<Object>? _resolvedSelectors;
+  Expando<Signal<Object?>>? _selectorCache;
+  Expando<bool>? _resolvedSelectors;
   bool _closed = false;
 
   bool _hasDirectObservers() =>
@@ -216,8 +226,12 @@ final class StateEmitter<S> implements MutableStateSource<S> {
     if (_closed) {
       return selector.build(sourceSignal);
     }
-    final cache = _selectorCache ??= <Object, Signal<Object?>>{};
-    (_resolvedSelectors ??= Set<Object>.identity()).add(selector);
+    final cache = _selectorCache ??= Expando<Signal<Object?>>(
+      'state_emitter_selector_cache',
+    );
+    (_resolvedSelectors ??= Expando<bool>(
+      'state_emitter_resolved_selectors',
+    ))[selector] = true;
     final existing = cache[selector];
     if (existing != null) {
       return existing as Signal<R>;
@@ -229,13 +243,15 @@ final class StateEmitter<S> implements MutableStateSource<S> {
 
   void _applyOverride(Object selector, Signal<Object?> replacement) {
     if (_closed) return;
-    final alreadyResolved = _resolvedSelectors?.contains(selector) ?? false;
+    final alreadyResolved = _resolvedSelectors?[selector] ?? false;
     assert(
       !alreadyResolved,
       'Cannot override StateSelector after it has already been read.',
     );
     if (alreadyResolved) return;
-    (_selectorCache ??= <Object, Signal<Object?>>{})[selector] = replacement;
+    (_selectorCache ??= Expando<Signal<Object?>>(
+      'state_emitter_selector_cache',
+    ))[selector] = replacement;
   }
 
   @override
@@ -262,9 +278,9 @@ final class StateEmitter<S> implements MutableStateSource<S> {
       }
       controllers.clear();
     }
-    _selectorCache?.clear();
+    _streamControllers = null;
+    _stream = null;
     _selectorCache = null;
-    _resolvedSelectors?.clear();
     _resolvedSelectors = null;
     _backing.dispose();
   }

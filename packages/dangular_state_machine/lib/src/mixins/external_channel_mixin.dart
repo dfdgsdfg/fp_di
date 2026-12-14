@@ -10,19 +10,34 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
         ExternalNotificationSource<EN>,
         ExternalNotificationEmitter<EN> {
   StreamController<EN>? _externalController;
-  void Function(EN notification)? _directExternalNotificationHook;
+  List<_ExternalNotificationTap<EN>>? _externalNotificationTaps;
+  bool _externalDisposerRegistered = false;
   late final _ExternalEmitterAdapter<EN> _emitterAdapter =
       _ExternalEmitterAdapter<EN>(this);
+
+  void _ensureExternalDisposer() {
+    if (_externalDisposerRegistered) return;
+    _externalDisposerRegistered = true;
+    registerDisposer(() {
+      _externalNotificationTaps = null;
+      final controller = _externalController;
+      _externalController = null;
+      if (controller != null && !controller.isClosed) {
+        unawaited(controller.close());
+      }
+    });
+  }
 
   @override
   Stream<EN> get externalNotifications {
     var controller = _externalController;
     if (controller == null) {
+      if (isDisposing || isDisposed) {
+        return const Stream.empty();
+      }
+      _ensureExternalDisposer();
       controller = StreamController<EN>.broadcast();
       _externalController = controller;
-      registerDisposer(() {
-        unawaited(controller!.close());
-      });
     }
     return controller.stream;
   }
@@ -46,7 +61,12 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     // Create the channel even when the first notification has no listeners.
     externalNotifications;
     _externalController!.add(notification);
-    _directExternalNotificationHook?.call(notification);
+    final taps = _externalNotificationTaps;
+    if (taps != null && taps.isNotEmpty) {
+      for (final tap in List<_ExternalNotificationTap<EN>>.of(taps)) {
+        tap.onNotification(notification);
+      }
+    }
     if (notification != null) {
       notifyExternalNotification(this, notification as Object);
     }
@@ -74,18 +94,32 @@ final class _ExternalEmitterAdapter<EN>
       _host.emitExternalNotification(notification);
 }
 
+final class _ExternalNotificationTap<EN> {
+  _ExternalNotificationTap(this.onNotification);
+
+  final void Function(EN notification) onNotification;
+}
+
+void _noopExternalTap() {}
+
 /// Package-internal tap observing synchronous external notifications emitted by
 /// [host] during finite model discovery.
 void Function() attachExternalNotificationTap<EN>(
   ExternalChannelMixin<dynamic, EN, dynamic, dynamic> host,
   void Function(EN notification) onNotification,
 ) {
-  final previous = host._directExternalNotificationHook;
-  host._directExternalNotificationHook = (notification) {
-    previous?.call(notification);
-    onNotification(notification);
-  };
+  if (host.isDisposing || host.isDisposed) {
+    return _noopExternalTap;
+  }
+  host._ensureExternalDisposer();
+  final tap = _ExternalNotificationTap<EN>(onNotification);
+  (host._externalNotificationTaps ??= <_ExternalNotificationTap<EN>>[]).add(
+    tap,
+  );
   return () {
-    host._directExternalNotificationHook = previous;
+    final taps = host._externalNotificationTaps;
+    if (taps != null && taps.remove(tap) && taps.isEmpty) {
+      host._externalNotificationTaps = null;
+    }
   };
 }

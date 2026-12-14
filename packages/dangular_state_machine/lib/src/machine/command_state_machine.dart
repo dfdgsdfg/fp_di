@@ -74,7 +74,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   final _slots = <Type, _CommandSlot<S, E>>{};
   final _orderedSlots = <_CommandSlot<S, E>>[];
   final _pending = <_Settlement>{};
-  _MachineChannelTap? _channelTap;
+  List<_MachineChannelTap>? _channelTaps;
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
   bool _initialized = false;
@@ -188,6 +188,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     _validateCoordinationGraph(ordered);
     _slots.addAll(registered);
     _orderedSlots.addAll(ordered);
+    _registeredCommands.clear();
+    _registeredDelegatedCommands.clear();
     _initialized = true;
     final result = onInit();
     if (result is Future<void>) {
@@ -201,12 +203,20 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   /// Forwards a transition [statusTag] to synchronous internal channel taps.
   void notifyMachineTransition(String statusTag) {
-    _channelTap?.onTransition?.call(statusTag);
+    final taps = _channelTaps;
+    if (taps == null || taps.isEmpty) return;
+    for (final tap in List<_MachineChannelTap>.of(taps)) {
+      tap.onTransition?.call(statusTag);
+    }
   }
 
   /// Forwards a one-shot [notification] to synchronous internal channel taps.
   void notifyMachineNotification(Object? notification) {
-    _channelTap?.onNotification?.call(notification);
+    final taps = _channelTaps;
+    if (taps == null || taps.isEmpty) return;
+    for (final tap in List<_MachineChannelTap>.of(taps)) {
+      tap.onNotification?.call(notification);
+    }
   }
 
   /// Hook invoked once when [init] runs.
@@ -287,6 +297,16 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       }
       _commandObserverCount = 0;
       _capabilities.clear();
+      _lastCommittedState = null;
+      _initFuture = null;
+      _channelTaps = null;
+      _registeredCommands.clear();
+      _registeredDelegatedCommands.clear();
+      for (final slot in _orderedSlots) {
+        slot.admittedJobs.clear();
+      }
+      _slots.clear();
+      _orderedSlots.clear();
       completion.complete();
     }
 
@@ -1531,6 +1551,10 @@ final class _CoordinationScheduler<S, E> {
       groupController.dispose();
     }
     _groupControllers.clear();
+    _groupRuns.clear();
+    _laneRuns.clear();
+    _laneQueues.clear();
+    _promotingLanes.clear();
   }
 }
 
@@ -1699,11 +1723,13 @@ bool stateMachineHasPendingWork(
     machine._orderedSlots.any((slot) => slot.hasPending);
 
 final class _MachineChannelTap {
-  const _MachineChannelTap({this.onTransition, this.onNotification});
+  _MachineChannelTap({this.onTransition, this.onNotification});
 
   final void Function(String statusTag)? onTransition;
   final void Function(Object? notification)? onNotification;
 }
+
+void _noopChannelTap() {}
 
 /// Package-internal hook attaching synchronous transition and notification
 /// channel taps to [machine] for external observers and Track A exploration.
@@ -1712,26 +1738,18 @@ VoidCallback attachMachineChannelTap(
   void Function(String statusTag)? onTransition,
   void Function(Object? notification)? onNotification,
 }) {
-  final previous = machine._channelTap;
-  late final _MachineChannelTap tap;
-  tap = _MachineChannelTap(
-    onTransition: onTransition == null && previous?.onTransition == null
-        ? null
-        : (statusTag) {
-            previous?.onTransition?.call(statusTag);
-            onTransition?.call(statusTag);
-          },
-    onNotification: onNotification == null && previous?.onNotification == null
-        ? null
-        : (notification) {
-            previous?.onNotification?.call(notification);
-            onNotification?.call(notification);
-          },
+  if (machine._isClosing) {
+    return _noopChannelTap;
+  }
+  final tap = _MachineChannelTap(
+    onTransition: onTransition,
+    onNotification: onNotification,
   );
-  machine._channelTap = tap;
+  (machine._channelTaps ??= <_MachineChannelTap>[]).add(tap);
   return () {
-    if (identical(machine._channelTap, tap)) {
-      machine._channelTap = previous;
+    final taps = machine._channelTaps;
+    if (taps != null && taps.remove(tap) && taps.isEmpty) {
+      machine._channelTaps = null;
     }
   };
 }

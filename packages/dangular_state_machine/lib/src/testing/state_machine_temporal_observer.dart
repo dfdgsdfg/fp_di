@@ -37,7 +37,7 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     this._onTemporalViolation,
   );
 
-  final StateMachine<S, E> _machine;
+  StateMachine<S, E>? _machine;
   final TemporalMonitor<S, N, E, ExtE, ExtN> _monitor;
   final bool _captureInitial;
   final bool _registerInRegistry;
@@ -79,7 +79,9 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
       onTemporalViolation,
     );
     try {
-      if (machine is CommandStateMachine<S, E>) {
+      if (machine is CommandStateMachine<S, E> &&
+          !machine.isDisposing &&
+          !machine.isDisposed) {
         observer._detachChannelTap = attachMachineChannelTap(
           machine,
           onTransition: (statusTag) => observer._guard(
@@ -267,9 +269,13 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     try {
       _detachChannelTap?.call();
       _detachChannelTap = null;
-      _machine.unregisterObserver(this);
-      if (_registerInRegistry) {
-        TemporalRegistry.detach(_machine);
+      final machine = _machine;
+      _machine = null;
+      if (machine != null) {
+        machine.unregisterObserver(this);
+        if (_registerInRegistry) {
+          TemporalRegistry.detach(machine);
+        }
       }
     } finally {
       _monitor.disposeMonitor();

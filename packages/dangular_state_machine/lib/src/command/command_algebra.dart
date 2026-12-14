@@ -559,8 +559,16 @@ final class _ScopedCancelCommand<S, E> extends Command<S, E> {
     final inner = _inner.bindContext(outer.withCancel(_buildToken(outer)));
     // Arm lazy deadline/signal tokens on entry and detach deterministically in
     // after() so fast runs cancel unused timers.
-    final detach = inner.cancelToken.addListener(_noopCancel);
-    return _PairedCommandContext<S, E>(outer, inner, onDispose: detach);
+    try {
+      final detach = inner.cancelToken.addListener(_noopCancel);
+      return _PairedCommandContext<S, E>(outer, inner, onDispose: detach);
+    } catch (_) {
+      final Object innerObj = inner;
+      if (innerObj is _PairedCommandContext<dynamic, dynamic>) {
+        innerObj.onDispose?.call();
+      }
+      rethrow;
+    }
   }
 
   @override

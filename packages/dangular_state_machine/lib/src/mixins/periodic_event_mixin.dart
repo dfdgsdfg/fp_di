@@ -26,7 +26,10 @@ mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>
       registerDisposer(stopPeriodicEvent);
     }
     _detachPeriodicCancel = cancelToken.addListener(stopPeriodicEvent);
-    if (isDisposing || isDisposed || cancelToken.isCancelled) return;
+    if (isDisposing || isDisposed || cancelToken.isCancelled) {
+      stopPeriodicEvent();
+      return;
+    }
     _periodicTimer = Timer.periodic(interval ?? periodicInterval, (_) {
       if (isDisposing || isDisposed || cancelToken.isCancelled) {
         stopPeriodicEvent();
