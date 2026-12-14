@@ -246,6 +246,7 @@ void main() {
   _checkStateMachineBarrelIsolation(root, errors);
   _checkDangularBarrelIsolation(root, errors);
   _checkTemporalPropCoreBoundaries(root, errors);
+  _checkFpDiTemporalBoundaries(root, errors);
   _checkSignalTemporalBoundaries(root, errors);
   final contracts = _checkContractDag(root, errors);
 
@@ -368,6 +369,84 @@ void _checkTemporalPropCoreBoundaries(Directory root, List<String> errors) {
         errors.add(
           '$rel: pure contract layer MUST NOT import/export runtime URI $uri',
         );
+      }
+    }
+  }
+}
+
+void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
+  final rootPrefix = '${root.path}/';
+
+  final diPubspec = File('${root.path}/packages/fp_di/pubspec.yaml');
+  if (diPubspec.existsSync()) {
+    final deps = _parseRuntimeDependencies(diPubspec.readAsStringSync());
+    final unexpected = deps.difference(const {
+      'fp_cancel',
+      'temporal_prop_core',
+    });
+    if (unexpected.isNotEmpty) {
+      errors.add(
+        'packages/fp_di/pubspec.yaml: unexpected runtime dependencies '
+        '${unexpected.join(', ')}',
+      );
+    }
+  }
+
+  final diLib = Directory('${root.path}/packages/fp_di/lib');
+  if (diLib.existsSync()) {
+    for (final entity in diLib.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final rel = entity.path.substring(rootPrefix.length);
+      final text = entity.readAsStringSync();
+      final isCore =
+          rel == 'packages/fp_di/lib/fp_di.dart' ||
+          rel == 'packages/fp_di/lib/contract.dart' ||
+          rel == 'packages/fp_di/lib/tooling.dart' ||
+          rel.startsWith('packages/fp_di/lib/src/model/') ||
+          rel.startsWith('packages/fp_di/lib/src/core/') ||
+          rel.startsWith('packages/fp_di/lib/src/runtime/');
+      final isTemporal =
+          rel == 'packages/fp_di/lib/temporal.dart' ||
+          rel.startsWith('packages/fp_di/lib/src/temporal/');
+      for (final match in _importOrExportPattern.allMatches(text)) {
+        final uri = match.group(1)!;
+        if (uri.startsWith('package:flutter/') ||
+            uri == 'dart:ui' ||
+            uri.startsWith('package:temporal_prop/') ||
+            uri.startsWith('package:temporal_prop_flutter/')) {
+          errors.add('$rel: fp_di MUST NOT import/export $uri');
+        }
+        if (isCore &&
+            (uri.startsWith('package:temporal_prop_core/') ||
+                uri.contains('temporal.dart') ||
+                uri.contains('testing.dart') ||
+                uri.contains('src/temporal/') ||
+                uri.contains('src/testing/'))) {
+          errors.add('$rel: core fp_di barrel MUST NOT import/export $uri');
+        }
+        if (isTemporal &&
+            (uri == 'package:temporal_prop_core/runtime.dart' ||
+                uri == 'package:temporal_prop_core/temporal_prop_core.dart' ||
+                uri.contains('runtime/') ||
+                uri.contains('testing.dart') ||
+                uri.contains('src/testing/'))) {
+          errors.add(
+            '$rel: fp_di temporal contract MUST NOT import/export $uri',
+          );
+        }
+      }
+      if (rel == 'packages/fp_di/lib/temporal.dart') {
+        final contractExport = RegExp(
+          r'''export\s+['"]package:temporal_prop_core/contract\.dart['"]([^;]*);''',
+          multiLine: true,
+        ).firstMatch(text);
+        if (contractExport == null ||
+            !contractExport.group(1)!.contains('show')) {
+          errors.add(
+            '$rel: temporal_prop_core/contract.dart re-export MUST use '
+            'explicit show restrictions',
+          );
+        }
       }
     }
   }

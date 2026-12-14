@@ -96,7 +96,7 @@ flowchart LR
 | `ScopeInitializeFailed` | `Object error` | `delegate.initialize()` throws an exception or error |
 | `ScopeTransitioned` | `int revision`, `List<(NodeState?, NodeState?)> changed` | `delegate.addListener` fires with `next.changedSince(prev)` |
 | `ScopeHoldOpened` | `String? debugLabel`, `int openHoldCount` | `TemporalScope.disposeHold` returns a tracked hold |
-| `ScopeHoldClosed` | `String? debugLabel`, `int openHoldCount` | The first `release()` runs on a tracked hold |
+| `ScopeHoldClosed` | `String? debugLabel`, `int openHoldCount` | The first `close()` runs on a tracked hold |
 | `ScopeDisposalRequested` | `bool ignoreHolds` | `TemporalScope.dispose()` starts before delegating |
 | `ScopeDisposed` | — | `delegate.dispose()` settles inside `finally` before detach |
 | `ScopeChildCreated` | `String? moduleLabel` | `TemporalScope.child()` creates a child scope |
@@ -219,7 +219,7 @@ sequenceDiagram
     Caller->>TScope: disposeHold()
     TScope->>Delegate: disposeHold()
     TScope->>Mon: onEvent(ScopeHoldOpened(label, count))
-    Caller->>TScope: hold.release()
+    Caller->>TScope: hold.close()
     TScope->>Mon: onEvent(ScopeHoldClosed(label, count))
     Caller->>TScope: dispose()
     TScope->>Mon: onEvent(ScopeDisposalRequested(ignoreHolds)) & status busy
@@ -248,7 +248,7 @@ sequenceDiagram
      - Otherwise, `TemporalScope` invokes `_onTemporalViolation(violation, stackTrace)` when provided, or forwards to `Zone.current.handleUncaughtError(violation, stackTrace)`.
      - Control returns cleanly to `_RuntimeChangeBroadcaster` so the broadcaster **MUST NOT** emit `DiListenerException` or detach the temporal listener.
 4. **`disposeHold({debugLabel})`**:
-   - Calls `final inner = delegate.disposeHold(debugLabel: debugLabel);`, increments `_openHoldCount`, records `monitor.onEvent(ScopeHoldOpened(debugLabel, _openHoldCount))`, and returns a `_TemporalDisposeHold` handle whose `release()` is idempotent: on the first release it decrements `--_openHoldCount`, records `ScopeHoldClosed(debugLabel, _openHoldCount)`, and calls `inner.release()`.
+   - Calls `final inner = delegate.disposeHold(debugLabel: debugLabel);`, increments `_openHoldCount`, records `monitor.onEvent(ScopeHoldOpened(debugLabel, _openHoldCount))`, and returns a `_TemporalDisposeHold` handle whose `close()` is idempotent: on the first close it decrements `--_openHoldCount`, records `ScopeHoldClosed(debugLabel, _openHoldCount)`, and then calls `inner.close()` so any disposal woken by closing the last hold observes `openHoldCount == 0` beforehand.
    - When `TemporalScope.wrap` returned raw `delegate` (release builds or disabled registry), zero hold wrapper allocates.
 5. **`child({module})`**:
    - Delegates to `final rawChild = delegate.child(module: module);` and emits `monitor.onEvent(ScopeChildCreated(module?.toString()))`.
@@ -264,37 +264,37 @@ sequenceDiagram
 
 - Verifies: `R-US-DI-TMP-001`, `R-UC-DI-TMP-001`, `R-UC-DI-TMP-002`
 - Method: Pure-Dart unit test importing `package:fp_di/temporal.dart` verifying that `show`-listed `temporal_prop_core/contract.dart` types are exported with zero top-level functions or variables, `TemporalMonitor` and `TemporalRegistry` are absent, `ScopeTemporalEvent` structural equality passes, and `DiTemporalSpec` construction allocates zero monitors or active timers.
-- Evidence: missing (planned — spec authored prior to implementation)
+- Evidence: [temporal_contract_test.dart](../../../packages/fp_di/test/temporal_contract_test.dart) (`V-T-DI-TMP-001` group)
 
 ### <a id="v-t-di-tmp-002"></a>V-T-DI-TMP-002 — `DiTemporalSpecs` Algebra & 5-Channel `liftTo`
 
 - Verifies: `R-US-DI-TMP-001`, `R-UC-DI-TMP-002`
 - Method: Pure-Dart unit test driving synthetic and live `ScopeState` / `ScopeTemporalEvent` traces against `DiTemporalSpecs` factories (`lifecycle`, `invariant`, `never`, `transition`, `always`, `leadsTo`, `eventually`, `nodeActiveRequiresKey`, `nodesMutuallyExclusive`, `nodeEventuallyActive`, `scopeEventuallyDisposed`), composition operators (`+`, `TemporalSpec.all`, `without`, `where`, `overriddenBy`), and `DiTemporalSpecLift.liftTo<S2, N2, E2, ExtE2, ExtN2>` across conforming and failing cases.
-- Evidence: missing (planned — spec authored prior to implementation)
+- Evidence: [temporal_contract_test.dart](../../../packages/fp_di/test/temporal_contract_test.dart) (`V-T-DI-TMP-002` group)
 
 ### <a id="v-t-di-tmp-003"></a>V-T-DI-TMP-003 — `TemporalScope`, `attachHost`, and Zero-Cost `wrap`
 
 - Verifies: `R-US-DI-TMP-002`, `R-UC-DI-TMP-003`
 - Method: Pure-Dart unit test verifying `TemporalScope`, `TemporalScope.attachHost`, and `TemporalScope.wrap` across `initialize()`, listener state diffs (`monitor.onStateChange`), `errors` notifications, idempotent `disposeHold()` open/close decrement counts, `child()`, `checkQuiescence()`, explicit `dispose()` (`finally` finalization recording `DisposeException` via `monitor.onFailure` before `monitor.onDispose()`), parent-initiated indirect child disposal (`ScopePhase.disposed`), and listener/timer cleanup, plus verifying `TemporalScope.wrap` returns raw `delegate` untouched without calling `spec` when `TemporalRegistry.enabled` is `false`.
-- Evidence: missing (planned — spec authored prior to implementation)
+- Evidence: [temporal_scope_test.dart](../../../packages/fp_di/test/temporal_scope_test.dart) (`V-T-DI-TMP-003` group)
 
 ### <a id="v-t-di-tmp-004"></a>V-T-DI-TMP-004 — `TemporalViolation` Isolation Inside Listeners & Errors
 
 - Verifies: `R-US-DI-TMP-002`, `R-UC-DI-TMP-004`
 - Method: Pure-Dart unit test triggering temporal violations during `delegate.addListener` and `delegate.errors` emissions, asserting zero `DiListenerException` emissions on `delegate.errors`, continued listener attachment on subsequent transitions, zero recursive `monitor.onFailure` calls, and deterministic routing via `TemporalTestZone.capture`, `onTemporalViolation`, and `Zone.current.handleUncaughtError`.
-- Evidence: missing (planned — spec authored prior to implementation)
+- Evidence: [temporal_scope_test.dart](../../../packages/fp_di/test/temporal_scope_test.dart) (`V-T-DI-TMP-004` group)
 
 ### <a id="v-t-di-tmp-005"></a>V-T-DI-TMP-005 — Cross-Package `temporal_prop` & `fp_di_flutter` Integration
 
 - Verifies: `R-US-DI-TMP-003`, `R-UC-DI-TMP-005`
 - Method: Pure-Dart and Flutter widget test suite exercising `DiTemporalSpec` with `TemporalSpecBridge.lift`, `ModelChecker`, `TemporalGenerator`, and `SpecInspector`, plus passing `TemporalScope` into `ScopeProvider` and `ScopeBoundary` inside `widgetPropertyTest` without modifying `fp_di_flutter`.
-- Evidence: missing (planned — spec authored prior to implementation)
+- Evidence: [temporal_scope_test.dart](../../../packages/fp_di/test/temporal_scope_test.dart) (`V-T-DI-TMP-005` group) and [temporal_scope_widget_test.dart](../../../packages/fp_di_flutter/test/temporal_scope_widget_test.dart)
 
 ### <a id="v-l-di-tmp-001"></a>V-L-DI-TMP-001 — Package Boundaries, Purity, Analysis & AOT Tree-Shaking
 
 - Verifies: `R-US-DI-TMP-001`, `R-US-DI-TMP-002`
 - Method: Automated execution of `dart analyze`, `dart run agents/scripts/check_boundaries.dart`, export/dependency inspection confirming `fp_di` depends only on `fp_cancel` and `temporal_prop_core`, `temporal.dart` imports zero `runtime.dart` with zero top-level functions/variables, `fp_di.dart`/`contract.dart`/`src/{model,core,runtime}/` contain zero `temporal_prop_core` imports, and `dart compile exe` release AOT verification strips unreferenced `DiTemporalSpecs` formula strings and `TemporalScope.wrap` runtime code.
-- Evidence: missing (planned — spec authored prior to implementation)
+- Evidence: [temporal_aot_treeshake_test.dart](../../../packages/fp_di/test/temporal_aot_treeshake_test.dart), [check_boundaries.dart](../../../agents/scripts/check_boundaries.dart), and `dart analyze`
 
 ## Risks & Trade-offs
 
