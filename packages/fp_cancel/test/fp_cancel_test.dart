@@ -625,7 +625,118 @@ void main() {
         expect(ordered, [10, 20]);
       },
     );
+
+    test('CancelReason equality, tap, withCancel(never), empty all, and '
+        'cancelSiblingOnError: false', () async {
+      // CancelReason value equality, hashCode, and toString coverage.
+      const disposed = CancelReason.disposed();
+      const timedOut = CancelReason.timedOut(Duration(seconds: 2));
+      const ext = CancelReason.external('cause', 'msg');
+      const combined = CancelReason.combined([disposed, timedOut]);
+      const customA = _CustomReason('tag');
+      const customB = _CustomReason('tag');
+      const ex = CancelledException(customA);
+
+      expect(disposed, const DisposedCancelReason());
+      expect(disposed.hashCode, const DisposedCancelReason().hashCode);
+      expect(disposed.toString(), contains('DisposedCancelReason'));
+
+      expect(timedOut, const TimedOutCancelReason(Duration(seconds: 2)));
+      expect(
+        timedOut.hashCode,
+        const TimedOutCancelReason(Duration(seconds: 2)).hashCode,
+      );
+      expect(timedOut.toString(), contains('TimedOutCancelReason'));
+
+      expect(ext, const ExternalCancelReason('cause', 'msg'));
+      expect(ext.hashCode, const ExternalCancelReason('cause', 'msg').hashCode);
+      expect(ext.toString(), contains('ExternalCancelReason'));
+
+      expect(combined, const CombinedCancelReason([disposed, timedOut]));
+      expect(
+        combined.hashCode,
+        const CombinedCancelReason([disposed, timedOut]).hashCode,
+      );
+      expect(combined.toString(), contains('CombinedCancelReason'));
+      expect(combined == const CombinedCancelReason([disposed]), isFalse);
+
+      expect(customA, customB);
+      expect(customA.hashCode, customB.hashCode);
+      expect(ex.reason, customA);
+      expect(ex.toString(), contains('CancelledException'));
+
+      // tap preserves sync fast-path and async value pass-through.
+      var tapped = 0;
+      final syncTap = CancelTask.value(5).tap((_, v) => tapped = v);
+      final syncTapResult = syncTap.run();
+      expect(syncTapResult, 5);
+      expect(syncTapResult, isNot(isA<Future<Object?>>()));
+      expect(tapped, 5);
+
+      final asyncTapResult = await CancelTask.value(
+        9,
+      ).tap((_, v) async => tapped = v * 2).run();
+      expect(asyncTapResult, 9);
+      expect(tapped, 18);
+
+      // withCancel(never) preserves identity; CancelTask.all([]) is sync.
+      expect(identical(syncTap.withCancel(CancelToken.never), syncTap), isTrue);
+      final emptyAll = CancelTask.all<int>(const []).run();
+      expect(emptyAll, isEmpty);
+      expect(emptyAll, isNot(isA<Future<Object?>>()));
+
+      // cancelSiblingOnError: false keeps sibling branch uncancelled.
+      final zipSibling = Completer<bool>();
+      final failing = CancelTask<int>((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        throw StateError('no-sibling-cancel');
+      });
+      CancelTask<int> observer(Completer<bool> done) =>
+          CancelTask<int>((token) async {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            done.complete(token.isCancelled);
+            return 1;
+          });
+
+      await expectLater(
+        CancelTask.zip2(
+              failing,
+              observer(zipSibling),
+              cancelSiblingOnError: false,
+            ).run()
+            as Future<(int, int)>,
+        throwsStateError,
+      );
+      expect(await zipSibling.future, isFalse);
+
+      final allSibling = Completer<bool>();
+      await expectLater(
+        CancelTask.all([
+              failing,
+              observer(allSibling),
+            ], cancelSiblingOnError: false).run()
+            as Future<List<int>>,
+        throwsStateError,
+      );
+      expect(await allSibling.future, isFalse);
+    });
   });
+}
+
+final class _CustomReason extends CancelReason {
+  const _CustomReason(this.tag);
+
+  final String tag;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is _CustomReason && other.tag == tag;
+
+  @override
+  int get hashCode => Object.hash(_CustomReason, tag);
+
+  @override
+  String toString() => '_CustomReason($tag)';
 }
 
 /// Forks a zone whose microtasks enqueue locally and stop draining once [run]
