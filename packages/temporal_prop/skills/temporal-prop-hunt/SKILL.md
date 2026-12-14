@@ -1,10 +1,11 @@
 ---
 name: temporal-prop-hunt
 description: >-
-  Run Ephyra-style inductive property-based testing with the temporal_prop
-  package. Use when tuning TemporalGenerator strategies, clearing vacuous
-  properties, improving Dart VM or Flutter LCOV line coverage with
-  temporal_hunt, or replaying shrunk JSON counterexamples.
+  Run Ephyra-style inductive property-based testing and memory leak hunting
+  with temporal_prop. Use when tuning TemporalGenerator strategies, clearing
+  vacuous properties, improving Dart VM or Flutter LCOV line coverage with
+  temporal_hunt, hunting notGced memory retention leaks, or replaying shrunk
+  JSON counterexamples.
 ---
 
 # Temporal Hunt (`temporal_prop`)
@@ -95,10 +96,62 @@ dart run temporal_prop:temporal_hunt diff \
 6. **Promote regressions**: Convert confirmed JSON counterexamples
    (`savedCounterexamplePath`) into `dart test` cases using
    `TemporalCounterexampleRecord.fromJsonString` and `replayCounterexample`.
-7. **Hunt retained memory & `notGced` leaks**: Run
-   `memoryRetentionPropertyTest` with `VmServiceMemorySampler` or
-   `DisposalLeakTracker` (`notDisposed` / `notGced` + `RetainingPath.formatChain`),
-   and lock shrunk failures via `replayMemoryRetentionCounterexample`.
+7. **Hunt retained memory & `notGced` leaks**: Pair behavioral
+   `TemporalSpec` checks with heap-reachability checks using
+   `memoryRetentionPropertyTest` and `DisposalLeakTracker` (see below).
+
+## Memory Leak & Retention Hunting
+
+`TemporalSpec` checks **behavioral disposal** (`dispose()` called, timers
+canceled, no post-dispose events), while `DisposalLeakTracker` (`notGced` +
+VM Service `RetainingPath`) and `memoryRetentionPropertyTest` (`maxGrowth: 0`)
+catch **heap-reachability retention** that passes all protocol assertions.
+
+### 7 Canonical `notGced` Probe Patterns
+
+1. **Long-lived parent + repeated child create/dispose**: Create and dispose
+   many children under one active parent (`TemporalZoneSession`, `Scope`,
+   `StateEmitter`, `Observer`), checking `notGced == 0` and `maxGrowth: 0`.
+   Archive lightweight summaries or use `Expando` caches instead of strong
+   collections.
+2. **Held post-disposal handle or summary**: Retain only the session, hold,
+   observer, or lazy wrapper after `dispose()`/`close()`/`release()` and
+   assert `notGced == 0` for the owning `Zone`, host, factory closures, staged
+   state, and trace buffers.
+3. **Overwrite and inactive branch switching**: Overwrite a binding or
+   `attachSpec` on the same host, or switch branches (`Selective`), and assert
+   the replaced monitor and inactive branch snapshots are GC'd.
+4. **Exception and partial-detach teardown**: Inject a throw inside a multi-edge
+   cleanup step (multi-parent signal detach, `disposeAllMonitors`,
+   `allowDispose: false`, `bindContext` listener) and verify remaining cleanups
+   still run and release references.
+5. **Out-of-order multi-attach / detach**: Attach `A`, attach `B`, and detach
+   `A` before `B` (non-LIFO) to catch closure-chaining retention; store taps in
+   removable collections rather than chained wrapper closures.
+6. **Late attach during or after disposal**: Attempt to attach taps, observers,
+   or periodic timers while closing, disposed, or cancelled and verify zero
+   dangling timers or subscriptions remain.
+7. **Steady-state ring-buffer / cache eviction**: Pump steps beyond
+   `maxTraceHistory` or cache capacity on a long-lived instance and assert
+   evicted payloads across all channels are GC'd.
+
+### 3 Dart VM `notGced` Testing Pitfalls
+
+- **Async frame retention (`_SuspendState`)**: Never allocate, dispose, or
+  inspect `weakRef.target` directly inside the `async` body awaiting
+  `collectLeaks()` or `forceGc()`. Put allocation, disposal, and
+  `bool isAlive(WeakReference<Object> r) => r.target != null` in separate
+  synchronous helpers so compiler temporaries do not pin targets across `await`.
+- **VM Service `ObjectIdRing` pinning**: `resolveRetainingPaths: true` calls
+  `developer.Service.getObjectId`, which can keep inspected objects in the VM's
+  `ObjectIdRing` across a subsequent `forceGc`. Use `resolveRetainingPaths: true`
+  for diagnosis, and `resolveRetainingPaths: false` when asserting GC after a
+  later cleanup step.
+- **Concurrent `dart test` VM Service shutdown**: `VmServiceMemorySampler.close()`
+  disables the shared VM Service web server if it enabled it, breaking sibling
+  test isolates running in parallel. Default permanent CI leak regression
+  suites to `autoConnectVmService: false` (`reachabilityBarrier` fallback) and
+  reserve `VmServiceMemorySampler` for focused diagnosis or isolated suites.
 
 ## Pitfalls & Caveats
 

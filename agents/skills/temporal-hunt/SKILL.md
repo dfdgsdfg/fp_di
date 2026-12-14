@@ -68,3 +68,24 @@ dart run agents/scripts/temporal_hunt.dart diff \
    - Inspect the saved corpus JSON (`savedCounterexamplePath`).
    - Replay via `replayCounterexample(generator, record)`.
    - Promote confirmed bugs into a permanent `dart test` regression test.
+
+## Memory Leak & Retention Hunting
+
+`TemporalSpec` verifies behavioral disposal (`notDisposed`, timers canceled),
+whereas `DisposalLeakTracker` (`notGced` + `RetainingPath`) and
+`memoryRetentionPropertyTest` (`maxGrowth: 0`) verify post-disposal heap
+reachability.
+
+- **7 probe patterns**: (1) long-lived parent + repeated child create/dispose,
+  (2) held post-disposal handle (`Zone`/host/factory closures), (3) key
+  overwrite & inactive branch switching, (4) exception/partial-detach teardown,
+  (5) out-of-order non-LIFO detach, (6) late attach during/after disposal,
+  (7) steady-state ring-buffer/cache eviction.
+- **3 Dart VM test pitfalls**: keep allocate/dispose/`weakRef.target` checks
+  in synchronous helpers outside `await` frames, avoid `resolveRetainingPaths: true`
+  before a second `forceGc` (`ObjectIdRing` pinning), and use
+  `autoConnectVmService: false` in concurrent `dart test` suites so sibling
+  isolates do not race on VM Service web server shutdown.
+
+For CLI flags (`temporal_hunt`) and full leak-hunting examples, see
+[temporal-prop-hunt](../../packages/temporal_prop/skills/temporal-prop-hunt/SKILL.md).

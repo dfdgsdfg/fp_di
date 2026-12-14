@@ -109,6 +109,10 @@ an index document. Topic validation intentionally excludes the index.
    for the property that should have found it.
 8. Give a new check of the random histories a deliberate defect and a
    detection control (V-T-VR-TEST-006). Read the defect only inside `assert`.
+9. For long-lived containers, check post-disposal heap reachability with
+   `DisposalLeakTracker` (`notGced`) or `memoryRetentionPropertyTest`
+   (`maxGrowth: 0`). Cover repeated child teardown, held post-disposal handles,
+   partial-detach errors, out-of-order detach, and late attach during disposal.
 
 ## Add or update a model
 
