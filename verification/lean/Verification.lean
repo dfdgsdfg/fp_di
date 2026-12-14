@@ -7,3 +7,4 @@ import Verification.StateMachine.BatchTemporal
 import Verification.Signal.GlitchFreedom
 import Verification.Di.ShapeSoundness
 import Verification.Di.ReconcileConfluence
+import Verification.Di.LazyHolder

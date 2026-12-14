@@ -124,3 +124,22 @@ import Verification
 #print axioms Verification.Di.Reconcile.progressStep_is_reconcileStep
 #print axioms Verification.Di.Reconcile.not_quiet_can_progress
 #print axioms Verification.Di.Reconcile.progress_decreases_measure
+
+-- Tier 3: DI LazyHolder Protocol (Unbounded Callers/Retries, Failure Routing & Bounded Teardown)
+#print axioms Verification.Di.LazyHolder.init_wf
+#print axioms Verification.Di.LazyHolder.step_preserves_wf
+#print axioms Verification.Di.LazyHolder.steps_preserve_wf
+#print axioms Verification.Di.LazyHolder.reachable_acquire_only_on_use
+#print axioms Verification.Di.LazyHolder.reachable_single_flight
+#print axioms Verification.Di.LazyHolder.reachable_at_most_one_success
+#print axioms Verification.Di.LazyHolder.reachable_no_acquire_after_release
+#print axioms Verification.Di.LazyHolder.reachable_no_creation_after_request
+#print axioms Verification.Di.LazyHolder.reachable_dependent_first
+#print axioms Verification.Di.LazyHolder.reachable_lease_accounted
+#print axioms Verification.Di.LazyHolder.reachable_rollback_failure_conservation
+#print axioms Verification.Di.LazyHolder.closed_forbids_new_attempts
+#print axioms Verification.Di.LazyHolder.retry_after_failure_enabled
+#print axioms Verification.Di.LazyHolder.teardown_progress_decreases_measure
+#print axioms Verification.Di.LazyHolder.teardown_reaches_released_in_at_most_four_steps
+#print axioms Verification.Di.LazyHolder.negative_no_settle_wait_violates_dependent_first
+#print axioms Verification.Di.LazyHolder.negative_force_after_request_violates_no_creation
