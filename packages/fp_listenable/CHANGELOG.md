@@ -1,3 +1,17 @@
+## 0.4.0
+
+- Require `fp_signal: ^0.4.0` with zero direct `temporal_prop*` runtime
+  dependencies.
+- Add `package:fp_listenable/temporal.dart` re-exporting
+  `package:fp_signal/temporal.dart`.
+- Add test-only `package:fp_listenable/testing.dart`
+  (`ListenableTemporalObserver<T>` over `BatchValueNotifier`, `readOnly` views,
+  plain `ValueNotifier`, derived/selective listenables, `ListenableBatch.run`,
+  and `testWidgets`, with zero spurious `FlutterError` reports under
+  `TemporalTestZone.capture` or `onTemporalViolation`).
+- Keep `fp_listenable.dart`, `contract.dart`, and `tooling.dart` free of
+  temporal imports.
+
 ## 0.3.0
 
 - Require `fp_signal: ^0.3.0`.

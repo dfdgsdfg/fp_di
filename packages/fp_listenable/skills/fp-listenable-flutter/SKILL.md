@@ -3,8 +3,8 @@ name: fp-listenable-flutter
 description: >-
   Use fp_listenable to compose Flutter ValueListenable graphs with
   BatchValueNotifier, selective branching, ListenableBatch, bidirectional
-  .asValueListenable() and .asSignal() bridges, ValueListenableSelector, and
-  ValueShapeGraph inspection.
+  .asValueListenable() and .asSignal() bridges, ValueListenableSelector,
+  ValueShapeGraph inspection, and temporal.dart / testing.dart observers.
 ---
 
 # `fp_listenable` Flutter Reactive Adapters
@@ -60,3 +60,13 @@ and controllers.
 - Inspect listenable DAGs without attaching listeners via
   `package:fp_listenable/tooling.dart` (`ValueShapeGraph.of(...)`,
   `toMermaid()`, `toJson()`).
+
+## Temporal Contracts & Testing
+
+- **Contract parity**: Import `package:fp_listenable/temporal.dart` to re-export
+  `package:fp_signal/temporal.dart` with zero extra pubspec dependencies.
+- **Widget & notifier observer**: Import `package:fp_listenable/testing.dart`
+  for `ListenableTemporalObserver<T>` (`attach`, `attachHost`, `recordDispose`,
+  `checkQuiescence`, `dispose`) over `BatchValueNotifier`, plain `ValueNotifier`,
+  `ListenableBatch.run`, and `testWidgets` (zero spurious `FlutterError` reports
+  under `TemporalTestZone.capture` or `onTemporalViolation`).

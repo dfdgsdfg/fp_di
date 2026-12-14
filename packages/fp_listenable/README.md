@@ -118,6 +118,35 @@ interfaces, and fake listenables to depend on `SignalValueListenable<T>`,
 for rank-0 sources and test fakes; never wrap derived listenables in external
 decorators.
 
+## Temporal contracts and testing
+
+Import `package:fp_listenable/temporal.dart` to re-export
+`package:fp_signal/temporal.dart` without adding direct `temporal_prop*`
+dependencies. Core barrels (`fp_listenable.dart`, `contract.dart`, and
+`tooling.dart`) keep zero temporal imports.
+
+Import `package:fp_listenable/testing.dart` in Flutter tests to attach
+`ListenableTemporalObserver<T>` (via `.attach` or `.attachHost`) to any
+`BatchValueNotifier`, `readOnly` view, plain `ValueNotifier`, or derived
+`ValueListenable`, inside `ListenableBatch.run` or `testWidgets`:
+
+```dart
+import 'package:fp_listenable/fp_listenable.dart';
+import 'package:fp_listenable/testing.dart';
+
+final total = BatchValueNotifier<int>(0);
+final observer = ListenableTemporalObserver.attach<int>(
+  total.readOnly,
+  spec: SignalTemporalSpecs.invariant<int>('nonNegative', holds: (int v) => v >= 0),
+);
+ListenableBatch.run(() => total.value = 10);
+observer.dispose();
+```
+
+Inside `TemporalTestZone.capture` or with `onTemporalViolation`, even plain
+`ValueNotifier` violations surface cleanly without triggering spurious
+`FlutterError.reportError` failures.
+
 ## ValueListenableSelector
 
 `ValueListenableSelector<T, R>` derives a slice inline inside `build`, filters
@@ -190,12 +219,14 @@ Recorded measurements are stored alongside the `fp_signal` cost suite in
 
 - The [listenable specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/listenable/spec.md)
   states the adapter hierarchy, bridge caching, and selector contracts.
+- The [signal temporal specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/temporal/spec.md)
+  defines `temporal.dart` contract parity and `ListenableTemporalObserver` rules.
 
 ## Agent Skills
 
 `fp_listenable` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
 
-- [`fp-listenable-flutter`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/skills/fp-listenable-flutter/SKILL.md) — `BatchValueNotifier`, selective listenables, `ListenableBatch`, `.asValueListenable()`/`.asSignal()` bridges, and `ValueListenableSelector`
+- [`fp-listenable-flutter`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/skills/fp-listenable-flutter/SKILL.md) — `BatchValueNotifier`, selective listenables, `ListenableBatch`, `.asValueListenable()`/`.asSignal()` bridges, `ValueListenableSelector`, and `temporal.dart` / `testing.dart` observers
 
 Install bundled skills into your workspace with:
 

@@ -20,9 +20,9 @@ dependencies:
   fp_di: ^0.6.0
   fp_di_flutter: ^0.6.0
   fp_cancel: ^0.2.0
-  fp_listenable: ^0.3.0
+  fp_listenable: ^0.4.0
   fp_path: ^0.1.0
-  fp_signal: ^0.3.0
+  fp_signal: ^0.4.0
   temporal_prop: ^0.1.0
   temporal_prop_core: ^0.1.0
   temporal_prop_flutter: ^0.1.0

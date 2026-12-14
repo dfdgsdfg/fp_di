@@ -40,7 +40,11 @@ void main() {
 }
 ```
 
-The core package has zero dependencies and does not import Flutter.
+`fp_signal` does not import Flutter and depends only on the zero-dependency
+`temporal_prop_core` kernel package. Core barrels (`fp_signal.dart`,
+`contract.dart`, and `tooling.dart`) keep zero `temporal_prop_core` imports,
+while temporal contracts isolate into `package:fp_signal/temporal.dart` and
+test observers isolate into `package:fp_signal/testing.dart`.
 [`fp_listenable`](https://pub.dev/packages/fp_listenable) adapts `Signal<T>` to
 Flutter `ValueListenable<T>` and `ValueListenableSelector`.
 
@@ -162,6 +166,36 @@ or `BatchSignalNotifiable<T>` for native `SignalBatch.run` participation). Never
 wrap derived signals in external `Signal<T>` decorators, as resetting rank to 0
 breaks topological diamond glitch-freedom.
 
+## Temporal contracts and testing
+
+Import `package:fp_signal/temporal.dart` to attach contract-only
+`SignalTemporalSpec<T>` values to domain hosts via `SignalTemporalSpecifiable<T>`
+without pulling in runtime monitor engines. Unreferenced specs and getters
+are stripped by release AOT tree-shaking.
+
+Import `package:fp_signal/testing.dart` in tests to attach
+`SignalTemporalObserver<T>` to any `Signal<T>` or `SignalTemporalSpecifiable<T>`
+host, project nullable or host records with `projectState` / `liftTo`, and check
+safety, transition, past-time LTL, and liveness invariants:
+
+```dart
+import 'package:fp_signal/fp_signal.dart';
+import 'package:fp_signal/testing.dart';
+
+final spec = SignalTemporalSpecs.invariant<int>(
+  'nonNegative',
+  holds: (int v) => v >= 0,
+);
+
+final balance = MutableSignal<int>(10);
+final observer = SignalTemporalObserver.attach<int>(
+  balance.readOnly,
+  spec: spec,
+);
+balance.value = 25;
+observer.dispose();
+```
+
 ## Static shape inspection
 
 Import `package:fp_signal/tooling.dart` to inspect the static DAG of any
@@ -215,12 +249,15 @@ Recorded measurements are kept in
 
 - The [core specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/core/spec.md)
   states the laws, batch phase contract, and memory/cost bounds.
+- The [signal temporal specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/signal/temporal/spec.md)
+  defines contract-only `temporal.dart` isolation, projection, and test observer
+  rules.
 
 ## Agent Skills
 
 `fp_signal` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
 
-- [`fp-signal-reactive`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/skills/fp-signal-reactive/SKILL.md) — `MutableSignal`, `.readOnly` views, applicative/selective combinators, `SignalBatch.run`, ref-counted lifecycle, and `SignalShapeGraph`
+- [`fp-signal-reactive`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/skills/fp-signal-reactive/SKILL.md) — `MutableSignal`, `.readOnly` views, applicative/selective combinators, `SignalBatch.run`, ref-counted lifecycle, `SignalShapeGraph`, and `temporal.dart` / `testing.dart` verification
 
 Install bundled skills into your workspace with:
 

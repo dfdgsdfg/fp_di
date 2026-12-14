@@ -1,3 +1,20 @@
+## 0.4.0
+
+- Require `temporal_prop_core: ^0.1.1`.
+- Add contract-only `package:fp_signal/temporal.dart` (`SignalTemporalSpec<T>`,
+  `SignalTemporalSnapshot<T>`, `SignalTemporalSpecifiable<T>`,
+  `SignalTemporalSpecs` (`empty`, `all`, `invariant`, `never`, `transition`,
+  `always`, `leadsTo`, `eventually`), and `SignalTemporalSpecLift`
+  (`projectState`, 5-channel `liftTo`)) with types-only re-exports, zero
+  `runtime.dart` imports, and AOT tree-shaken zero hot-path overhead.
+- Add test-only `package:fp_signal/testing.dart` (`SignalTemporalObserver<T>`
+  with `attach`, `attachHost`, `recordDispose`, `checkQuiescence`, idempotent
+  `dispose`, attach-failure rollback, `hasInitialState: true`,
+  `onTemporalViolation` routing, `TemporalTestZone`, and `TemporalGenerator`
+  stateful PBT integration).
+- Keep `fp_signal.dart`, `contract.dart`, and `tooling.dart` free of
+  `temporal_prop_core` imports.
+
 ## 0.3.0
 
 - Add Selective Applicative algebraic branching over `Signal<T>`:

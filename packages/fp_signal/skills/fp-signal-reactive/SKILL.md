@@ -3,7 +3,8 @@ name: fp-signal-reactive
 description: >-
   Compose pure-Dart synchronous reactive graphs with fp_signal: MutableSignal,
   readOnly views, map/distinct/zip.mapN and Selective combinators, glitch-free
-  SignalBatch, ref-counted lifecycle, and static SignalShapeGraph inspection.
+  SignalBatch, ref-counted lifecycle, static SignalShapeGraph inspection, and
+  contract-only temporal.dart / testing.dart verification.
 ---
 
 # `fp_signal` Reactive Composition
@@ -73,3 +74,14 @@ in pure Dart.
 - Inspect static DAGs without attaching listeners using `package:fp_signal/tooling.dart`:
   `SignalShapeGraph.of(signal)` (`depth`, `nodeCount`, `hasDiamond`,
   `toMermaid()`, `toJson()`).
+
+## Temporal Contracts & Testing
+
+- **Contract-only barrel**: Import `package:fp_signal/temporal.dart` in
+  production interfaces for `SignalTemporalSpec<T>`,
+  `SignalTemporalSpecifiable<T>`, `SignalTemporalSpecs`, and `.projectState` /
+  `.liftTo` (types-only re-export; zero `runtime.dart` imports, zero hot-path
+  overhead).
+- **Test observer**: Import `package:fp_signal/testing.dart` in tests to
+  attach `SignalTemporalObserver<T>` (`attach`, `attachHost`, `recordDispose`,
+  `checkQuiescence`, idempotent `dispose`, and `TemporalGenerator` PBT).
