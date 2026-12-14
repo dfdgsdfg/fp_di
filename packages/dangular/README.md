@@ -21,3 +21,4 @@ for contracts and architecture.
 |---|---|---|
 | `example/main.dart` | Single-import production stack (`ScopeProvider`, `DiViewModelScope`, `RouterStateMachine`, `OverlayHostView`) plus test-attached `TemporalViewModelScope` and `StateMachineVerifier` in `example_test.dart` | `flutter test packages/dangular/test/example_test.dart` |
 | `example/session_scope.dart` | `FpDiSessionRouterController`, `ScopeProvider.listenable`, and per-session `DiViewModelScope` disposal | `flutter test packages/dangular/test/example_test.dart` |
+| `example/supervisor_session_router.dart` | `SwitchingRouter` + `FpDiSessionRouterController`, `ScopeBoundary` decoration, `stateMachineComponent` session router, and pre-login deep-link replay | `flutter test packages/dangular/test/example_test.dart` |

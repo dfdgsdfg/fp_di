@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../example/main.dart' as workspace_example;
 import '../example/session_scope.dart' as session_example;
+import '../example/supervisor_session_router.dart' as supervisor_example;
 
 TemporalSpec<int, String, workspace_example.WorkspaceEvent, dynamic, dynamic>
 _workspaceSpec() => TemporalSpec.all(<
@@ -231,4 +232,53 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('supervisor_session_router.dart orchestrates SwitchingRouter, '
+      'ScopeBoundary, DiViewModelScope, and deep-link replay', (
+    WidgetTester tester,
+  ) async {
+    final runtime = await supervisor_example.SupervisorSessionRuntime.create();
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(
+      supervisor_example.SupervisorSessionApp(runtime: runtime),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome Guest'), findsOneWidget);
+
+    // Deferred pre-login deep link replays automatically upon signIn.
+    await runtime.openOrDeferUri(Uri.parse('/inbox'));
+    expect(runtime.pendingUri?.path, '/inbox');
+
+    final session = await runtime.signIn('Alice');
+    await tester.pumpAndSettle();
+    expect(find.text('Inbox: Alice'), findsOneWidget);
+
+    final sessionRouter = session
+        .get<supervisor_example.SupervisorSessionRouter>();
+    expect(sessionRouter.isDisposed, isFalse);
+
+    // Pop inbox to reveal dashboard wrapped in ScopeBoundary.
+    await runtime.switchingRouter.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Session: Alice'), findsOneWidget);
+    expect(find.text('Dashboard: Alice'), findsOneWidget);
+
+    await tester.tap(find.text('Open Member Alert'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alert: Security Check'), findsOneWidget);
+
+    final signingOut = runtime.signOut();
+    await tester.pumpAndSettle();
+    await signingOut;
+    expect(find.text('Welcome Guest'), findsOneWidget);
+    expect(sessionRouter.isDisposed, isTrue);
+    expect(session.isDisposed, isTrue);
+
+    await runtime.signIn('Bob');
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard: Bob'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
