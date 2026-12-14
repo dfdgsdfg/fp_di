@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'cancel_controller.dart';
 import 'cancel_source.dart';
 import 'cancel_task.dart';
 import 'cancel_token.dart';
@@ -7,24 +8,24 @@ import 'cancel_token.dart';
 /// Structured lifecycle scope that bounds child [CancelToken] propagation and
 /// cancels automatically upon exit.
 final class CancelScope {
-  CancelScope._(this._source);
+  CancelScope._(this._controller);
 
-  final CancelSource _source;
+  final CancelController _controller;
 
   /// Read-only [CancelToken] owned by this scope.
-  CancelToken get token => _source.token;
+  CancelToken get token => _controller.token;
 
   /// Whether this scope has already been cancelled.
-  bool get isCancelled => _source.isCancelled;
+  bool get isCancelled => _controller.isCancelled;
 
   /// First causal reason for cancellation, or `null` while active.
-  CancelReason? get reason => _source.reason;
+  CancelReason? get reason => _controller.reason;
 
   /// Future completing with the winning [CancelReason] once cancelled.
-  Future<CancelReason> get whenCancelled => _source.whenCancelled;
+  Future<CancelReason> get whenCancelled => _controller.whenCancelled;
 
   /// Cancels this scope synchronously with optional [reason].
-  void cancel([CancelReason? reason]) => _source.cancel(reason);
+  void cancel([CancelReason? reason]) => _controller.cancel(reason);
 
   /// Runs [task] within this scope's [token].
   FutureOr<R> runTask<R>(CancelTask<R> task) => task.run(token);
@@ -61,17 +62,27 @@ final class CancelScope {
       effectiveParent = parent;
     }
 
-    final source = CancelSource(
-      parent: effectiveParent,
-      onListenerError: onListenerError,
+    return withController<T>(
+      CancelSource(parent: effectiveParent, onListenerError: onListenerError),
+      action,
+      exitReason: exitReason,
     );
-    final scope = CancelScope._(source);
+  }
+
+  /// Executes [action] inside a structured [CancelScope] backed by a custom
+  /// [controller], invoking `dispose()` then `cancel(exitReason)` upon exit.
+  static FutureOr<T> withController<T>(
+    CancelController controller,
+    FutureOr<T> Function(CancelScope scope) action, {
+    CancelReason? exitReason,
+  }) {
+    final scope = CancelScope._(controller);
 
     void closeScope() {
       // Detach upstream/timer subscriptions first so cancellation listener errors
       // cannot leave parent links or lazy timers dangling.
-      source.dispose();
-      source.cancel(exitReason ?? const DisposedCancelReason());
+      controller.dispose();
+      controller.cancel(exitReason ?? const DisposedCancelReason());
     }
 
     try {

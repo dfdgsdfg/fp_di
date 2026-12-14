@@ -8,7 +8,7 @@ nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, cancelled, source, scope, task, tasks, zip, exit, child, token, throw, identity, listener, handler, bridge, group, groups, cancels, reason, timeout, timed, future, never, signal, algebra, external, disposed, superseded, combined, triggered, cause, causes, duration, message, label, exception, event, state, capability, focus, update, contramap, scoped, fn, sibling, lift, both, then, flat, map, tap, local, disposer, unregister, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification]
+    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, cancelled, source, scope, task, tasks, zip, exit, child, token, throw, identity, listener, handler, bridge, group, groups, cancels, reason, timeout, timed, future, never, signal, algebra, external, disposed, superseded, combined, triggered, cause, causes, duration, message, label, exception, event, state, capability, focus, update, contramap, scoped, fn, sibling, lift, both, then, flat, map, tap, local, disposer, unregister, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification, poll, waiters]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateSelector`, `MutableStateSource`) over `fp_signal`, executing isolated
@@ -32,6 +32,9 @@ nodes:
         symbol: CancelToken
       - type: file
         path: packages/fp_cancel/lib/src/cancel_token.dart
+        symbol: CancelTokenBase
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_token.dart
         symbol: CancelReason
       - type: file
         path: packages/fp_cancel/lib/src/cancel_token.dart
@@ -39,6 +42,12 @@ nodes:
       - type: file
         path: packages/fp_cancel/lib/src/cancel_token.dart
         symbol: CancelledException
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_controller.dart
+        symbol: CancelController
+      - type: file
+        path: packages/fp_cancel/lib/src/cancel_source.dart
+        symbol: CancelControllerBase
       - type: file
         path: packages/fp_cancel/lib/src/cancel_source.dart
         symbol: CancelSource

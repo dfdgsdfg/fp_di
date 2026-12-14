@@ -37,8 +37,9 @@ import Flutter.
 | `CancelToken` | Read-only bounded distributive lattice (`never`, `cancelled`, `any`/`\|`, `all`/`&`, `timeout`, `fromFuture`) |
 | `CancelReason` | Extensible `abstract base class` (`disposed`, `timedOut`, `external`, `combined`) |
 | `CancelledException` | Exception thrown by `throwIfCancelled()` and raced wrappers carrying the winning `CancelReason` |
-| `CancelSource` | Mutable trigger exposing a read-only `.token`, idempotent `cancel()`, and non-cancelling `dispose()` |
-| `CancelScope` | Structured scope (`run`, `withTimeout`, `child`, `runTask`) cancelling automatically on exit |
+| `CancelSource` | Mutable trigger (`extends CancelControllerBase`) exposing a read-only `.token`, idempotent `cancel()`, and non-cancelling `dispose()` |
+| `CancelController` | Write contract (`package:fp_cancel/contract.dart`) with `CancelControllerBase` and lazy ref-counted `CancelTokenBase` for custom adapters |
+| `CancelScope` | Structured scope (`run`, `withController`, `withTimeout`, `child`, `runTask`) cancelling automatically on exit |
 | `CancelTask<T>` | 1-generic cancel-aware computation (`value`, `of`, `map`, `flatMap`, `andThen`, `tap`, `zip2`, `all`, `withCancel`, `withTimeout`, `onCancel`) |
 
 ## Key guarantees
@@ -75,10 +76,12 @@ dart run --enable-asserts example/cancel_lattice.dart
 - **With `fpdart`**: [`doc/fpdart_interop.md`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_cancel/doc/fpdart_interop.md)
   covers `CancelTask<T>` ↔ `TaskEither`/`ReaderTaskEither` adapters, immediate
   `Future` racing, and sibling cancellation on `Left`.
-- **Contracts & verification**: the
+- **Contracts & verification**: import pure contracts from
+  `package:fp_cancel/contract.dart` (or extend `CancelControllerBase` /
+  `CancelTokenBase` from `package:fp_cancel/fp_cancel.dart`), and see the
   [cancellation specification](https://github.com/dfdgsdfg/fp_di/blob/main/specs/cancel/core/spec.md)
-  links unit tests, algebraic PBT, and `TemporalMonitor` / `ModelChecker`
-  proofs powered by `temporal_prop` (`dev_dependencies`).
+  covering unit tests, algebraic PBT, and `TemporalMonitor` / `ModelChecker`
+  proofs via `temporal_prop` (`dev_dependencies`).
 
 ## Agent Skills
 

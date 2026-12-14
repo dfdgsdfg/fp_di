@@ -35,12 +35,16 @@ bounded distributive `CancelToken` lattice (`never`, `cancelled`, `any`/`|`,
   causes (`DisposedCancelReason`, `TimedOutCancelReason`,
   `ExternalCancelReason`, `CombinedCancelReason`), plus `CancelledException` and
   `CancelTokenAlgebra.throwIfCancelled`.
-- Mutable trigger `CancelSource` with optional parent link, read-only `.token`,
-  idempotent `cancel([CancelReason?])`, mutation-safe error-isolated listener
-  dispatch, `whenCancelled`, and `dispose()`.
-- Structured `CancelScope` (`CancelScope.run`, `CancelScope.withTimeout`,
-  `scope.child`, `scope.runTask`) that detaches parent and timeout links and
-  cancels the scope token automatically upon exit.
+- Contract barrel (`package:fp_cancel/contract.dart`), write contract
+  `CancelController`, reusable `CancelControllerBase`, lazy token
+  `CancelTokenBase`, and `CancelScope.withController`.
+- Mutable trigger `CancelSource` (`extends CancelControllerBase`) with optional
+  parent link, read-only `.token`, idempotent `cancel([CancelReason?])`,
+  mutation-safe error-isolated listener dispatch, `whenCancelled`, and
+  `dispose()`.
+- Structured `CancelScope` (`CancelScope.run`, `CancelScope.withController`,
+  `CancelScope.withTimeout`, `scope.child`, `scope.runTask`) that detaches
+  parent and timeout links and cancels the scope token automatically upon exit.
 - Pure 1-generic `CancelTask<T>` (`value`, `of`, `zip2`, `all`, `run`, `map`,
   `flatMap`, `andThen`, `tap`, `withCancel`, `withScopedCancel`, `withTimeout`,
   `onCancel`) with synchronous fast paths and sibling failure cancellation.
@@ -85,6 +89,14 @@ bounded distributive `CancelToken` lattice (`never`, `cancelled`, `any`/`|`,
   - Alternative flows: `CancelTask.zip2` and `CancelTask.all` **MUST** cancel sibling branches synchronously on first failure when `cancelSiblingOnError` is true without leaking unhandled async errors.
   - Postcondition: Tasks abort promptly upon local timeout or outer cancellation with clean resource settlement.
 
+- <a id="r-uc-fp-cnl-004"></a>**R-UC-FP-CNL-004** — Implement custom cancellation controllers and lazy tokens via exposed contracts
+  - Actor: library author or test writer
+  - Trigger: importing `package:fp_cancel/contract.dart` or extending `CancelControllerBase` or `CancelTokenBase`, or calling `CancelScope.withController`
+  - Preconditions: valid optional parent token or `onListenerError` handler
+  - Main flow: `package:fp_cancel/contract.dart` **MUST** expose the pure contracts (`CancelToken`, `CancelTokenAlgebra`, `CancelController`, `CancelReason`, `CancelledException`, `CancelListener`, `CancelErrorHandler`) without concrete runtime implementation classes. Custom subclasses of `CancelControllerBase` **MUST** preserve read-only `.token`, isolate `onCancel` exceptions through `onListenerError`, and invoke `onDispose` at most once after parent detachment. Custom subclasses of `CancelTokenBase` **MUST** fire `onAttach` once on the `0 -> 1` observer transition, fire `onDetach(terminal: false)` on reversible `1 -> 0` detach, fire `onDetach(terminal: true)` once when attached work settles via `completeCancel`, and preserve per-`Zone` `whenCancelled` isolation. `CancelScope.withController` **MUST** execute synchronous fast paths without boxing and call `dispose()` before `cancel(exitReason)` on scope exit.
+  - Alternative flows: When `onAttach` throws on the `0 -> 1` observer transition, `CancelTokenBase` **MUST** roll back the failed listener or waiter registration atomically and leave `hasObservers` `false`. Lattice factory tokens **MUST NOT** expose `CancelTokenBase` for downcasting.
+  - Postcondition: Custom controllers and external abort adapters interoperate seamlessly with `|`, `&`, `CancelScope`, and `CancelTask<T>`.
+
 ## Verification
 
 - <a id="v-t-fp-cnl-001"></a>**V-T-FP-CNL-001** `[test]` Given `CancelToken.never`, `CancelToken.cancelled`, `|`/`any`, `&`/`all`, `timeout`, and `fromFuture`, when evaluated, polled, detached early, and triggered across diamond graphs, then lattice identities, single-survivor identity preservation, diamond deduplication, lazy timer cancellation, and future error capture hold cleanly. Covers: R-US-FP-CNL-001, R-UC-FP-CNL-001.
@@ -92,4 +104,5 @@ bounded distributive `CancelToken` lattice (`never`, `cancelled`, `any`/`|`,
 - <a id="v-t-fp-cnl-003"></a>**V-T-FP-CNL-003** `[test]` Given `CancelTask<T>` compositions (`value`, `of`, `map`, `flatMap`, `andThen`, `tap`, `zip2`, `all`, `withCancel`, `withScopedCancel`, `withTimeout`, `onCancel`), when executed synchronously, cancelled mid-flight, timed out locally, or failing in `zip2` or `all`, then synchronous flows unbox cleanly, outer cancels bypass `onCancel`, local timeouts recover or propagate cleanly, and `zip2`/`all` cancel siblings with zero unhandled errors. Covers: R-US-FP-CNL-002, R-UC-FP-CNL-003.
 - <a id="v-t-fp-cnl-004"></a>**V-T-FP-CNL-004** `[test]` Given generated lattice expressions, fast-path error configurations, and `CancelTask<T>` chains, when `forAll` and `forAllAsync` evaluate cancellation steps and error routing, then bounded distributive lattice laws hold, polling matches listener semantics, all listener errors reach `onListenerError`, and functor/monad laws hold. Covers: R-US-FP-CNL-001, R-US-FP-CNL-002, R-UC-FP-CNL-001, R-UC-FP-CNL-003.
 - <a id="v-t-fp-cnl-005"></a>**V-T-FP-CNL-005** `[test]` Given a live temporal harness and a finite-state model, when `temporalPropertyTest` interleaves async scopes and `ModelChecker` explores all reachable states, then cancellation stays monotonic with immutable first reasons, detached children survive parent cancellation, zero-observer lattices release upstream handles, weak-fair scopes cancel on exit, and an injected leak triggers a counterexample. Covers: R-US-FP-CNL-001, R-UC-FP-CNL-001, R-UC-FP-CNL-002.
+- <a id="v-t-fp-cnl-006"></a>**V-T-FP-CNL-006** `[test]` Given `package:fp_cancel/contract.dart`, custom `CancelController` implementations, `CancelControllerBase` subclasses, `CancelTokenBase` subclasses, and `CancelScope.withController`, when scopes exit, `onCancel` throws, `onAttach` throws or completes synchronously, observers attach and detach, `pollReason` inspects external state, or `completeCancel` settles waiters across zones, then hooks preserve exact `0 -> 1` and `1 -> 0` ref-count invariants with atomic rollback, read-only tokens prevent downcasting, and custom controllers work across all lattice and task combinators. Covers: R-US-FP-CNL-001, R-US-FP-CNL-002, R-UC-FP-CNL-004.
 - <a id="v-l-fp-cnl-001"></a>**V-L-FP-CNL-001** `[lint]` Given `packages/fp_cancel`, when boundary checks and `dart analyze` run, then `fp_cancel` declares zero runtime dependencies, imports no Flutter library, and passes analysis cleanly. Covers: R-US-FP-CNL-001.

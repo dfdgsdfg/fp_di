@@ -37,12 +37,22 @@ flowchart LR
     task --> token
     task --> source
   end
-  caller[Repositories, HTTP Adapters, State Machines] -->|imports package:fp_cancel/fp_cancel.dart| fpcnl
+  caller[Repositories, HTTP Adapters, State Machines] -->|imports fp_cancel.dart or contract.dart| fpcnl
 ```
 
 ## Building Blocks
 
-### 1. Lattice, Reasons & Checkpoints (`lib/src/cancel_token.dart`)
+### 0. Contract Barrel (`lib/contract.dart`)
+
+- Exports pure interfaces, reasons, and errors without exposing concrete
+  controllers or token base classes: `CancelListener`, `CancelErrorHandler`,
+  `CancelReason` (with `DisposedCancelReason`, `TimedOutCancelReason`,
+  `ExternalCancelReason`, `CombinedCancelReason`), `CancelledException`,
+  `CancelToken`, `CancelTokenAlgebra`, and `CancelController`.
+- Pure contract libraries across downstream packages **MAY** import
+  `package:fp_cancel/contract.dart` or `package:fp_cancel/fp_cancel.dart`.
+
+### 1. Lattice, Reasons, Checkpoints & Extensible Tokens (`lib/src/cancel_token.dart`)
 
 - `typedef CancelListener = void Function();`
 - `typedef CancelErrorHandler = void Function(Object error, StackTrace stackTrace);`
@@ -67,15 +77,29 @@ flowchart LR
     `CancelToken.fromFuture(Future<void>, {CancelReason? reason, CancelErrorHandler? onListenerError})` (binds its `trigger` continuation to the construction `Zone`). When a join or meet simplifies to one non-cancelled survivor, `any` and `all` return the identical token instance if `onListenerError` is omitted, or wrap it to route listener errors when `onListenerError` is supplied.
 - `extension CancelTokenAlgebra on CancelToken`: `operator |`, `operator &`,
   and `void throwIfCancelled()`.
+- `abstract base class CancelTokenBase implements CancelToken` (exported from `lib/fp_cancel.dart`, hidden from `lib/contract.dart`):
+  - `CancelTokenBase({CancelErrorHandler? onListenerError})`
+  - `CancelToken get token` (read-only view delegating to the private latching core so callers cannot downcast to `CancelTokenBase`)
+  - `bool get hasListeners`, `bool get hasWaiters`, `bool get hasObservers`
+  - Overridable hooks: `CancelReason? pollReason()`, `void onAttach()` (invoked on `0 -> 1` observer transition with atomic rollback if it throws), and `void onDetach({required bool terminal})` (`terminal: false` on reversible `1 -> 0` detach; `terminal: true` once on `completeCancel` if attached).
+  - Protected trigger: `void completeCancel(CancelReason reason)`.
+  - Factory tokens (`CancelToken.any`, `CancelToken.all`, `CancelToken.timeout`, `CancelToken.fromFuture`) wrap private latching nodes directly and **MUST NOT** inherit `CancelTokenBase`.
 
-### 2. Mutable Cancellation Source (`lib/src/cancel_source.dart`)
+### 2. Mutable Cancellation Controllers (`lib/src/cancel_controller.dart`, `lib/src/cancel_source.dart`)
 
-- `final class CancelSource implements CancelToken`:
-  - `CancelSource({CancelToken? parent, CancelErrorHandler? onListenerError})`
+- `abstract interface class CancelController implements CancelToken` (exported from `lib/contract.dart` and `lib/fp_cancel.dart`):
+  - `CancelToken get token`
+  - `void cancel([CancelReason? reason])`
+  - `void dispose()`
+- `abstract base class CancelControllerBase implements CancelController` (exported from `lib/fp_cancel.dart`):
+  - `CancelControllerBase({CancelToken? parent, CancelErrorHandler? onListenerError})`
   - `CancelToken get token` (read-only view hiding mutation methods)
   - `Future<CancelReason> get whenCancelled` (isolated per `Zone.current` via `Map<Zone, Completer<CancelReason>>`)
-  - `void cancel([CancelReason? reason])`
-  - `void dispose()` (detaches parent subscription without cancelling)
+  - `void cancel([CancelReason? reason])` (records first reason, detaches parent, invokes error-isolated `onCancel(reason)`, settles per-`Zone` waiters, and dispatches listeners)
+  - `void dispose()` (detaches parent subscription without cancelling, then invokes `onDispose()` once)
+  - Overridable hooks: `void onCancel(CancelReason reason)` and `void onDispose()`
+- `final class CancelSource extends CancelControllerBase`:
+  - `CancelSource({super.parent, super.onListenerError})`
 
 ### 3. Structured Lifecycle Scope (`lib/src/cancel_scope.dart`)
 
@@ -86,6 +110,7 @@ flowchart LR
   - `FutureOr<R> runTask<R>(CancelTask<R> task)`
   - `FutureOr<R> child<R>(FutureOr<R> Function(CancelScope scope) action, {Duration? timeout, CancelReason? exitReason, CancelErrorHandler? onListenerError})`
   - `static FutureOr<T> run<T>(FutureOr<T> Function(CancelScope scope) action, {CancelToken? parent, Duration? timeout, CancelReason? exitReason, CancelErrorHandler? onListenerError})`
+  - `static FutureOr<T> withController<T>(CancelController controller, FutureOr<T> Function(CancelScope scope) action, {CancelReason? exitReason})`
   - `static FutureOr<T> withTimeout<T>(Duration duration, FutureOr<T> Function(CancelToken token) action, {CancelToken? parent, CancelErrorHandler? onListenerError})`
 
 ### 4. Structured Concurrency Task (`lib/src/cancel_task.dart`)
@@ -143,6 +168,15 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/fp_cancel/test/fp_cancel_temporal_test.dart`
 - **Fakes / Fixtures:** `TemporalMonitor`, `AsyncFuzzController`, `TemporalModel`, `ModelChecker`
 - **Pass:** stateful temporal PBT satisfies monotonicity, first-reason immutability, parent propagation, error isolation, and scope/future liveness under async interleaving; explicit-state `ModelChecker` proves zero-handle-leak invariants, weak-fair scope liveness, reachability witnesses, and catches an injected detach leak.
+- **Evidence:** present.
+
+#### <a id="v-t-fp-cnl-006"></a>V-T-FP-CNL-006 — `[test]` Extensible contracts and custom controllers or lazy tokens
+
+- **Layer:** unit + property (Dart VM)
+- **Target:** `contract.dart`, `CancelController`, `CancelControllerBase`, `CancelTokenBase`, `CancelScope.withController`
+- **Files:** `packages/fp_cancel/test/fp_cancel_contract_test.dart`
+- **Fakes / Fixtures:** custom `implements CancelController`, `extends CancelControllerBase`, `extends CancelTokenBase`, throwing `onCancel` / `onAttach` hooks, dead-`Zone` harnesses, and `forAll` sequences
+- **Pass:** `contract.dart` exports only contracts without base classes; `CancelScope.withController` enforces sync fast paths and exit order (`dispose` before `cancel`); `CancelControllerBase` isolates `onCancel` exceptions and runs `onDispose` idempotently; `CancelTokenBase` enforces lazy `0 -> 1` attach, atomic rollback when `onAttach` throws, reversible `1 -> 0` and terminal `onDetach`, per-`Zone` `whenCancelled`, and non-downcastable read-only tokens; PBT sequences preserve observer invariants.
 - **Evidence:** present.
 
 #### <a id="v-l-fp-cnl-001"></a>V-L-FP-CNL-001 — `[lint]` Zero-dependency pure-Dart package boundary

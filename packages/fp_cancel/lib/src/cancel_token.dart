@@ -374,7 +374,7 @@ void invokeCancelListener(
   try {
     listener();
   } on Object catch (error, stackTrace) {
-    _reportCancelListenerError(error, stackTrace, onListenerError);
+    reportCancelListenerError(error, stackTrace, onListenerError);
   }
 }
 
@@ -392,7 +392,9 @@ void dispatchCancelListeners(
   }
 }
 
-void _reportCancelListenerError(
+/// Package-internal error reporter routing exceptions through [onListenerError]
+/// or falling back to `Zone.current.handleUncaughtError`.
+void reportCancelListenerError(
   Object error,
   StackTrace stackTrace,
   CancelErrorHandler? onListenerError,
@@ -503,11 +505,19 @@ abstract base class _LatchingCancelToken implements CancelToken {
   Future<CancelReason> get whenCancelled {
     final current = reason;
     if (current != null) return Future<CancelReason>.value(current);
-    final waiter = (_waiters ??= <Zone, Completer<CancelReason>>{}).putIfAbsent(
-      Zone.current,
-      Completer<CancelReason>.new,
-    );
-    ensureAttached();
+    final waiters = _waiters ??= <Zone, Completer<CancelReason>>{};
+    final zone = Zone.current;
+    final existed = waiters.containsKey(zone);
+    final waiter = waiters.putIfAbsent(zone, Completer<CancelReason>.new);
+    try {
+      ensureAttached();
+    } catch (_) {
+      if (!existed && _latchedReason == null) {
+        waiters.remove(zone);
+        if (waiters.isEmpty) _waiters = null;
+      }
+      rethrow;
+    }
     final latched = _latchedReason;
     if (latched != null && !waiter.isCompleted) {
       waiter.complete(latched);
@@ -524,8 +534,17 @@ abstract base class _LatchingCancelToken implements CancelToken {
     // Give each registration an independent identity so detaching one copy
     // preserves other registrations of the same callback.
     void wrapper() => onCancel();
-    (_listeners ??= LinkedHashSet<CancelListener>.identity()).add(wrapper);
-    ensureAttached();
+    final listeners = _listeners ??= LinkedHashSet<CancelListener>.identity();
+    listeners.add(wrapper);
+    try {
+      ensureAttached();
+    } catch (_) {
+      if (_latchedReason == null) {
+        listeners.remove(wrapper);
+        if (listeners.isEmpty) _listeners = null;
+      }
+      rethrow;
+    }
     if (_latchedReason != null) {
       final current = _listeners;
       if (current != null && current.remove(wrapper)) {
@@ -562,6 +581,124 @@ abstract base class _LatchingCancelToken implements CancelToken {
       dispatchCancelListeners(listeners, _onListenerError);
     }
   }
+}
+
+final class _ReadOnlyCancelTokenView implements CancelToken {
+  const _ReadOnlyCancelTokenView(this._inner);
+
+  final CancelToken _inner;
+
+  @override
+  bool get isCancelled => _inner.isCancelled;
+
+  @override
+  CancelReason? get reason => _inner.reason;
+
+  @override
+  Future<CancelReason> get whenCancelled => _inner.whenCancelled;
+
+  @override
+  CancelListener addListener(CancelListener onCancel) =>
+      _inner.addListener(onCancel);
+}
+
+final class _DelegateLatchingToken extends _LatchingCancelToken {
+  _DelegateLatchingToken(this._owner, {super.onListenerError});
+
+  final CancelTokenBase _owner;
+  bool _attached = false;
+
+  @override
+  CancelReason? pollReason() {
+    final polled = _owner.pollReason();
+    if (polled != null) {
+      latch(polled);
+      return _latchedReason;
+    }
+    return null;
+  }
+
+  @override
+  void ensureAttached() {
+    if (_latchedReason != null || _attached) return;
+    _attached = true;
+    try {
+      _owner.onAttach();
+    } catch (_) {
+      _attached = false;
+      rethrow;
+    }
+  }
+
+  @override
+  void maybeDetach() {
+    if (_latchedReason != null || !_attached || hasListeners || hasWaiters) {
+      return;
+    }
+    _attached = false;
+    _owner.onDetach(terminal: false);
+  }
+
+  @override
+  void detachUpstreams() {
+    if (!_attached) return;
+    _attached = false;
+    _owner.onDetach(terminal: true);
+  }
+}
+
+/// Reusable base class for custom lazy [CancelToken] adapters providing
+/// ref-counted `0 -> 1` attachment, `1 -> 0` detachment, per-`Zone`
+/// [whenCancelled] isolation, and error-isolated listener dispatch.
+abstract base class CancelTokenBase implements CancelToken {
+  /// Creates a custom lazy token adapter routing listener errors to
+  /// [onListenerError].
+  CancelTokenBase({CancelErrorHandler? onListenerError}) {
+    _core = _DelegateLatchingToken(this, onListenerError: onListenerError);
+  }
+
+  late final _DelegateLatchingToken _core;
+
+  /// Read-only [CancelToken] view delegating to the private latching core so
+  /// downstream callers cannot downcast to [CancelTokenBase].
+  late final CancelToken token = _ReadOnlyCancelTokenView(_core);
+
+  /// Whether any synchronous cancellation listener is currently registered.
+  bool get hasListeners => _core.hasListeners;
+
+  /// Whether any `Zone` is currently awaiting [whenCancelled].
+  bool get hasWaiters => _core.hasWaiters;
+
+  /// Whether at least one listener or `whenCancelled` waiter is active.
+  bool get hasObservers => hasListeners || hasWaiters;
+
+  @override
+  bool get isCancelled => _core.isCancelled;
+
+  @override
+  CancelReason? get reason => _core.reason;
+
+  @override
+  Future<CancelReason> get whenCancelled => _core.whenCancelled;
+
+  @override
+  CancelListener addListener(CancelListener onCancel) =>
+      _core.addListener(onCancel);
+
+  /// Polls external cancellation state lazily when read without observers.
+  CancelReason? pollReason() => null;
+
+  /// Called once on the `0 -> 1` observer transition before settling.
+  void onAttach() {}
+
+  /// Called on observer cleanup: with `terminal: false` on reversible
+  /// `1 -> 0` detach, or with `terminal: true` once when attached work settles
+  /// via [completeCancel] or polling.
+  void onDetach({required bool terminal}) {}
+
+  /// Completes cancellation idempotently with [cancelReason], detaches
+  /// upstreams terminals, resolves per-`Zone` waiters, and notifies listeners.
+  void completeCancel(CancelReason cancelReason) => _core.latch(cancelReason);
 }
 
 final class _AnyCancelToken extends _LatchingCancelToken {
