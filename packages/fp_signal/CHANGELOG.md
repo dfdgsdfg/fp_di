@@ -1,3 +1,22 @@
+## 0.4.1
+
+- Require `temporal_prop_core: ^0.1.2` (and `temporal_prop: ^0.1.4` in dev
+  dependencies).
+- Complete multi-parent, Selective, and branch-switch detach cascades even
+  when a parent `removeListener` throws, preventing partial-detach retention
+  before rethrowing the first error.
+- Clear inactive external branch snapshots in `_SelectiveSignal` on attached
+  and detached switches so replaced payloads can be garbage collected.
+- Release `_signal`, `_onTemporalViolation`, and `MutableSignal._equals`
+  references on `dispose()` so retained post-disposal observer or signal
+  handles do not pin observed graphs or callbacks.
+- Optimize hot propagation, write, and flush paths with fast/cold VM inline
+  pragmas (`vm:prefer-inline` / `vm:never-inline`) and deduplicated
+  `_versionOf` checks in `MapSignal`, `DistinctSignal`, and
+  `CombiningSignal2`.
+- Add 7-pattern GC regression tests (`test/memory_leak_test.dart`) with
+  `DisposalLeakTracker` and `memoryRetentionPropertyTest`.
+
 ## 0.4.0
 
 - Require `temporal_prop_core: ^0.1.1`.

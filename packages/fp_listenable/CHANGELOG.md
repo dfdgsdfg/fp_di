@@ -1,3 +1,19 @@
+## 0.4.1
+
+- Require `fp_signal: ^0.4.1` (and `temporal_prop: ^0.1.4` in dev
+  dependencies) with zero direct `temporal_prop*` runtime dependencies.
+- Inherit `fp_signal 0.4.1` leak fixes and runtime optimizations across
+  `BatchValueNotifier`, derived/selective listenables, and
+  `ListenableTemporalObserver` (partial-detach isolation, inactive external
+  snapshot clearing, post-disposal handle release, and hot-path inline
+  splitting).
+- Split `.asValueListenable()` and `.asSignal()` bridge fast-paths from cold
+  `Expando` cache lookups using VM inline pragmas, and inline bridge `.value`
+  getters and `ValueListenableSelector._same`.
+- Add 7-pattern GC and widget regression tests (`test/memory_leak_test.dart`)
+  covering `ValueListenableSelector` swaps and eviction, plain `ValueNotifier`
+  selective branches, non-LIFO detach, and observer ring-buffer eviction.
+
 ## 0.4.0
 
 - Require `fp_signal: ^0.4.0` with zero direct `temporal_prop*` runtime
