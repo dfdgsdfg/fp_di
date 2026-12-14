@@ -10,10 +10,12 @@ two cleanly without tying `fp_cancel` to `fpdart`.
 
 | `fp_cancel` | `fpdart` equivalent | Relationship |
 |---|---|---|
+| `package:fp_cancel/contract.dart` | Pure domain interfaces | Exposes `CancelToken`, `CancelController`, `CancelReason`, and `CancelledException` for repository / use-case signatures |
 | `CancelTask<T>` | `ReaderTaskEither<CancelToken, CancelReason, T>` (plus immediate `Future` racing and sync `FutureOr` fast path) | `CancelTask<T>` passes a read-only `CancelToken` down the call chain and shorts out on cancellation |
 | `CancelToken` | Environment `Env` in `ReaderTaskEither<CancelToken, L, T>` | Read-only lattice (`\|` join, `&` meet) composes cleanly with `ReaderTaskEither.local` |
+| `CancelTokenBase` | Lazy external abort adapter | Bridges external `Stream` or SDK tokens into `ReaderTaskEither` with `0 -> 1` / `1 -> 0` attach/detach and per-`Zone` waiters |
 | `CancelledException` | `Either<L, T>` `Left` branch | Catch `CancelledException` at the boundary and map `e.reason` into your failure type `L` |
-| `CancelScope.run` | Scoped lifecycle boundary | Detaches upstream links and timers and cancels the scope token on exit (`Left`, `Right`, or throw) |
+| `CancelScope.run` / `withController` | Scoped lifecycle boundary | Detaches upstream links and timers and cancels the scope token on exit (`Left`, `Right`, or throw) |
 
 ## 1. Bridging `CancelTask<T>` and `TaskEither<L, T>`
 
@@ -206,3 +208,87 @@ Future<Either<AppFailure, String>> fetchGreeting({
   parent: outerAbort,
 );
 ```
+
+## 6. Separating domain contracts (`contract.dart`) and custom adapters
+
+Since `fp_cancel 0.2.0`, domain/repository packages can import only
+`package:fp_cancel/contract.dart` so signatures depend exclusively on
+`CancelToken` / `CancelController` / `CancelReason` without exposing runtime
+classes:
+
+```dart
+// domain_port.dart — pure contracts only
+import 'package:fp_cancel/contract.dart';
+import 'package:fpdart/fpdart.dart';
+
+abstract interface class ProfileRepository {
+  ReaderTaskEither<CancelToken, AppFailure, String> fetchName(String userId);
+}
+```
+
+At the infrastructure boundary, extend `CancelTokenBase` to adapt an external
+abort stream (or third-party HTTP/SDK cancellation signal) lazily into a
+read-only `CancelToken` suitable for `ReaderTaskEither`, and extend
+`CancelControllerBase` to drive custom lifecycle hooks through
+`CancelScope.withController`:
+
+```dart
+import 'dart:async';
+
+import 'package:fp_cancel/fp_cancel.dart';
+import 'package:fpdart/fpdart.dart';
+
+/// Lazy adapter subscribing to [abortEvents] only while observed (`0 -> 1`).
+final class StreamAbortToken extends CancelTokenBase {
+  StreamAbortToken(this.abortEvents, {super.onListenerError});
+
+  final Stream<CancelReason> abortEvents;
+  StreamSubscription<CancelReason>? _sub;
+
+  @override
+  void onAttach() {
+    _sub = abortEvents.listen(
+      completeCancel,
+      onError: (Object error, StackTrace _) =>
+          completeCancel(ExternalCancelReason(error)),
+      cancelOnError: true,
+    );
+  }
+
+  @override
+  void onDetach({required bool terminal}) {
+    unawaited(_sub?.cancel());
+    _sub = null;
+  }
+}
+
+/// Custom controller recording scope exits while cancelling active branches.
+final class AuditedCancelController extends CancelControllerBase {
+  AuditedCancelController({super.parent, super.onListenerError});
+
+  @override
+  void onCancel(CancelReason reason) {
+    // Emit telemetry or cancel external handles before listeners fire.
+  }
+
+  @override
+  void onDispose() {
+    // Detach external resources even if the scope finished without cancellation.
+  }
+}
+
+Future<Either<AppFailure, String>> runWithContracts({
+  required Stream<CancelReason> abortStream,
+  required ProfileRepository repo,
+}) async {
+  final externalAbort = StreamAbortToken(abortStream);
+  final controller = AuditedCancelController(parent: externalAbort.token);
+
+  final result = await CancelScope.withController<Either<AppFailure, String>>(
+    controller,
+    (scope) => repo.fetchName('u-1').run(scope.token),
+  );
+  return result;
+}
+```
+
