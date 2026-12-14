@@ -9,7 +9,7 @@ Add `temporal_prop_core` to runtime `dependencies:` and `temporal_prop` to `dev_
 
 ```yaml
 dependencies:
-  temporal_prop_core: ^0.1.0
+  temporal_prop_core: ^0.1.1
 
 dev_dependencies:
   temporal_prop: ^0.1.2

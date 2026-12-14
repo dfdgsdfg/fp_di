@@ -130,6 +130,14 @@ final class TemporalMonitor<S, N, E, ExtE, ExtN>
     AsyncLifecycleSnapshot? asyncEnv,
   }) {
     if (_created) return;
+    if (hasInitialState && initialState == null && null is! S) {
+      throw ArgumentError.value(
+        initialState,
+        'initialState',
+        'hasInitialState cannot be true with null for non-nullable state '
+            'type $S.',
+      );
+    }
     _created = true;
     if (hasInitialState || initialState != null) {
       _currentState = initialState;

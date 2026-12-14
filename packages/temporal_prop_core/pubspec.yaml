@@ -1,6 +1,6 @@
 name: temporal_prop_core
 description: "Zero-dependency pure-Dart temporal contracts (TemporalSpec, TemporalSnapshot) and assert-guarded runtime monitor (TemporalRegistry, TemporalMonitor) for libraries and apps."
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/temporal_prop_core
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
 topics:

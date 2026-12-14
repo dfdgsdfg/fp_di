@@ -131,5 +131,92 @@ void main() {
       expect(coalesced.hasState, isTrue);
       expect(coalesced.state, 0);
     });
+
+    test(
+      'TemporalHostMixin.initTemporalMonitor forwards hasInitialState',
+      () async {
+        final spec = TemporalSpec<int?, Never, Never, Never, Never>.all([
+          TemporalSpec<int?, Never, Never, Never, Never>.invariant(
+            'nonNullInit',
+            holds: (s) => !s.hasState || s.state != null,
+          ),
+          TemporalSpec<int?, Never, Never, Never, Never>.transition(
+            'forbidNullToTen',
+            (prev, next, _) => !(prev == null && next == 10),
+          ),
+        ]);
+
+        final violations = await TemporalTestZone.capture(() {
+          final host = _NullableMixinHost(spec);
+          host.setValue(10);
+          host.dispose();
+        });
+
+        expect(violations.map((v) => v.propertyName).toList(), [
+          'nonNullInit',
+          'forbidNullToTen',
+        ]);
+      },
+    );
+
+    test(
+      'TemporalRegistry.attachSpec forwards hasInitialState for null state',
+      () async {
+        final host = Object();
+        final spec = TemporalSpec<int?, Never, Never, Never, Never>.invariant(
+          'mustBeSetAtInit',
+          holds: (s) => !s.hasState || s.state != null,
+        );
+
+        final violations = await TemporalTestZone.capture(() {
+          TemporalRegistry.attachSpec<int?, Never, Never, Never, Never>(
+            host,
+            spec: () => spec,
+            initialState: null,
+            hasInitialState: true,
+          );
+          final monitor =
+              TemporalRegistry.monitorOf<int?, Never, Never, Never, Never>(
+                host,
+              );
+          expect(monitor, isNotNull);
+          expect(monitor!.trace.single.hasState, isTrue);
+          expect(monitor.trace.single.state, isNull);
+          TemporalRegistry.detach(host);
+        });
+
+        expect(violations, hasLength(1));
+        expect(violations.single.propertyName, 'mustBeSetAtInit');
+      },
+    );
+
+    test('onCreate throws ArgumentError when hasInitialState is true with null '
+        'on non-nullable S', () {
+      final monitor = TemporalSpec<int, Never, Never, Never, Never>.invariant(
+        'positive',
+        holds: (s) => !s.hasState || s.state! > 0,
+      ).createMonitor(name: 'NonNullGuard');
+
+      expect(
+        () => monitor.onCreate(initialState: null, hasInitialState: true),
+        throwsArgumentError,
+      );
+    });
   });
+}
+
+final class _NullableMixinHost
+    with TemporalHostMixin<int?, Never, Never, Never, Never> {
+  _NullableMixinHost(this._spec) {
+    initTemporalMonitor(initialState: null, hasInitialState: true);
+  }
+
+  final TemporalSpec<int?, Never, Never, Never, Never> _spec;
+
+  @override
+  TemporalSpec<int?, Never, Never, Never, Never> get temporalSpec => _spec;
+
+  void setValue(int? next) => recordTemporal((m) => m.onStateChange(next));
+
+  void dispose() => disposeTemporalMonitor();
 }

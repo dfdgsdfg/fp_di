@@ -85,12 +85,16 @@ abstract final class TemporalRegistry {
 
   /// Attaches a monitor from an algebraic [TemporalSpec] in debug/test builds
   /// when active. When [enabled] is `false`, the [spec] closure is not called.
+  ///
+  /// Set [hasInitialState] to `true` when [initialState] is an explicit `null`
+  /// value of a nullable [S] type.
   @pragma('vm:prefer-inline')
   static void attachSpec<S, N, E, ExtE, ExtN>(
     Object host, {
     required TemporalSpec<S, N, E, ExtE, ExtN> Function() spec,
     String? name,
     S? initialState,
+    bool hasInitialState = false,
   }) {
     assert(() {
       if (!_isActive) return true;
@@ -100,7 +104,10 @@ abstract final class TemporalRegistry {
         name: name ?? resolved.debugLabel ?? host.runtimeType.toString(),
       );
       previous?.disposeMonitor();
-      monitor.onCreate(initialState: initialState);
+      monitor.onCreate(
+        initialState: initialState,
+        hasInitialState: hasInitialState,
+      );
       _monitors[host] = monitor;
       return true;
     }());
@@ -176,14 +183,18 @@ mixin TemporalHostMixin<S, N, E, ExtE, ExtN> {
   int get temporalMaxTraceHistory => 64;
 
   /// Call once in your VM constructor / `init`.
+  ///
+  /// Set [hasInitialState] to `true` when [initialState] is an explicit `null`
+  /// value of a nullable [S] type.
   @pragma('vm:prefer-inline')
-  void initTemporalMonitor({S? initialState}) {
+  void initTemporalMonitor({S? initialState, bool hasInitialState = false}) {
     assert(() {
       TemporalRegistry.attachSpec<S, N, E, ExtE, ExtN>(
         this,
         spec: () => temporalSpec,
         name: temporalMonitorName,
         initialState: initialState,
+        hasInitialState: hasInitialState,
       );
       return true;
     }());
