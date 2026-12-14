@@ -30,6 +30,11 @@ Apply these invariants when initializing, nesting, observing, or disposing a
 - **Waiting nodes**: A component whose required key is absent at `initialize`
   waits without error, activates when an ancestor publishes that key, and
   deactivates cleanly if the publisher withdraws.
+- **Selective gating (`Under`/`Over`)**: When a chosen selective branch needs an
+  absent key, the activation rolls back already-completed prefix steps and parks
+  without error in `NodePhase.waiting`, waking only when a missing branch key or
+  discriminant read changes; unchosen branch mutations never reload or block
+  active nodes.
 
 ## Disposal Holds & Cancellation
 

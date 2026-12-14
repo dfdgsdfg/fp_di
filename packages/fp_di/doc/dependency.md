@@ -294,6 +294,34 @@ caller, is not cached, and does not deactivate the owner. Disposal waits for an
 in-flight creation, then disposes it; `force()` after disposal throws
 `DisposedLazyException`.
 
+## Conditional dependencies (Selective)
+
+When which service is needed depends on an active value (such as a feature flag,
+environment toggle, or optional fallback), use the Selective Applicative
+combinators instead of eager `zip`:
+
+- `Dependency<DiChoice<A, B>>.select(onLeft, {dispose})` — skips `onLeft` and
+  yields the `DiRight` value directly without invoking `dispose`.
+- `Dependency<DiChoice<A, B>>.branch(onLeft:, onRight:, dispose:)` — executes
+  and disposes only the chosen branch.
+- `Dependency<bool>.choose(onTrue:, onFalse:)` and `Dependency<bool>.when(onTrue)`
+  — boolean helpers over `branch` and `select`.
+- `Dependency<A?>.orElse(fallback)` — skips `fallback` when non-null.
+
+Selective declarations compute `Under` (`requires`) and `Over` (`conditionalRequires`
+and `conditionalCollectionKeys`) statically so the runtime keeps three invariants:
+
+1. **Dead-branch isolation.** An active component never reloads when a key from an
+   unchosen branch publishes or withdraws, and never waits for an unchosen key.
+2. **Prefix rollback and targeted waiting.** If the chosen branch needs a key
+   that is not active yet, the activation rolls back already-completed prefix
+   steps in reverse order and parks without error in `NodePhase.waiting`, waking
+   only when a missing branch key or a discriminant read changes.
+3. **Reverse teardown on switch.** Changing the discriminant deactivates the old
+   branch (and downstream dependents) before activating the new branch.
+
+`example/selective.dart` runs a branch switch and shows dead-branch isolation.
+
 ## Cancellation
 
 `dispose()` cancels the setup that is still running in the disposed scope, its

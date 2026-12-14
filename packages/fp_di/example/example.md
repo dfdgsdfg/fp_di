@@ -71,5 +71,6 @@ The other examples:
 | [`lazy.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/lazy.dart) | A value created on first use |
 | [`factory.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/factory.dart) | A new value for each call |
 | [`cached_factory.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/cached_factory.dart) | One value for each id, released with the factory |
+| [`selective.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/selective.dart) | Conditional branch selection and reverse teardown |
 | [`diagnostics.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/diagnostics.dart) | `describe`, `missing`, `whenActive`, and a forgotten key |
 | [`reactive.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/reactive.dart) | A nearer publisher reaches only its readers |

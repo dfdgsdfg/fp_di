@@ -104,6 +104,13 @@ Dependency.require<Database>().lazy();  // created at the first force()
 // A record of dependencies is one dependency of a record.
 (Dependency.require<Config>(), Dependency.maybe<Analytics>()).zip
     .mapN((config, analytics) => Tracker(config, analytics));
+
+// Selective combinators choose a branch without touching the other.
+Dependency.require<FeatureFlag>().map((f) => f.enabled).choose(
+  onTrue: Dependency.require<NewApi>().map(Client.modern),
+  onFalse: Dependency.require<OldApi>().map(Client.legacy),
+);
+Dependency.maybe<OverrideUrl>().orElse(Dependency.require<DefaultUrl>());
 ```
 
 Each `Dependency` has a **shape**: the keys that it requires and the keys that
@@ -279,7 +286,9 @@ algebra of the paper: the spatial half. When a `Dependency` composes, its
 pairs compose in sequence and its reads join.
 
 **A `Dependency`** has `requires(d)`, the keys that must resolve before it
-runs, and `optional(d)`, the keys that it reads and that may be absent.
+runs, `optional(d)`, the keys that it reads and that may be absent, and
+`conditionalRequires(d)` / `conditionalCollectionKeys(d)`, the keys read only on
+selected branches (`select`, `branch`, `choose`, `when`, `orElse`).
 
 ```text
 requires(Dependency(create, dispose))   = ∅
@@ -289,8 +298,12 @@ requires(DependencyN<A1, …, An, R>(…))  = {A1, …, An}
 
 shape(d.map(f, dispose)) = shape(d.lazy()) = shape(d)
 
-requires((d1, …, dn).zip) = requires(d1) ∪ … ∪ requires(dn)
-optional((d1, …, dn).zip) = optional(d1) ∪ … ∪ optional(dn)
+requires((d1, …, dn).zip)            = requires(d1) ∪ … ∪ requires(dn)
+conditionalRequires((d1, …, dn).zip) = conditionalRequires(d1) ∪ … ∪ conditionalRequires(dn)
+optional((d1, …, dn).zip)            = optional(d1) ∪ … ∪ optional(dn)
+
+requires(choose(d, l, r))            = requires(d) ∪ (requires(l) ∩ requires(r))
+conditionalRequires(choose(d, l, r)) = (requires(l) Δ requires(r)) ∪ conditionalRequires(l) ∪ conditionalRequires(r)
 ```
 
 Each `optional` above that is not stated is ∅, and so is each `requires` of
@@ -309,7 +322,7 @@ publishes(Component<A>(d))         = {A}
 publishes(Component<A>(d, key: k)) = {k}
 publishes(Component.effect(d))     = ∅
 
-reads(c) = requires(c) ∪ optional(c) ∪ collectionKeys(c) ∪ optionalCollectionKeys(c)
+reads(c) = requires(c) ∪ conditionalRequires(c) ∪ optional(c) ∪ collectionKeys(c) ∪ conditionalCollectionKeys(c) ∪ optionalCollectionKeys(c)
 ```
 
 **A `Module`** `m = Module([c1, …, cn])` publishes what its members publish.
@@ -357,7 +370,9 @@ rollback:    when the steps e₁ … e_k of an activation completed, the release
 
 The runtime computes `⇢` from the shapes before it creates anything.
 `initialize` therefore rejects a module when no ancestor declares a key of
-`requires(m)`, and `DiShapeGraph` exports `⇢` as the edges of a graph.
+`requires(m)`, and `DiShapeGraph` exports `⇢` as typed edges
+(`DiShapeEdgeKind.require`, `conditionalRequire`, `optional`, `collection`,
+`conditionalCollection`, `optionalCollection`).
 
 ### Laws
 
@@ -383,6 +398,11 @@ requires(m)        ⊆ reads(m)
 d.map(id)          ≡  d
 d.map(f).map(g)    ≡  d.map(g ∘ f)
 ((a, b).zip, c).zip  ≡  (a, (b, c).zip).zip        as ((x, y), z) and (x, (y, z))
+
+-- Selective: right short-circuit, left application, and Under/Over shape soundness
+Dependency<DiChoice<A, B>>(create: () => DiRight(b)).select(fn) ≡ Dependency<B>(create: () => b)
+Dependency<DiChoice<A, B>>(create: () => DiLeft(a)).select(fn)  ≡ fn.map((f) => f(a))
+requires(select(d, q)) ⊆ executed ⊆ reads(select(d, q))
 
 -- Releases
 dispose of the steps e₁ … eₙ   runs   eₙ⁻¹ … e₁⁻¹
@@ -447,6 +467,7 @@ The laws are about `fp_di` itself. They do not import the theorems of the
   | [`lazy.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/lazy.dart) | A value created on first use |
   | [`factory.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/factory.dart) | A new value for each call |
   | [`cached_factory.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/cached_factory.dart) | One value for each id, released with the factory |
+  | [`selective.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/selective.dart) | Conditional branch selection and reverse teardown |
   | [`diagnostics.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/diagnostics.dart) | `describe`, `missing`, `whenActive`, and a forgotten key |
   | [`reactive.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/example/reactive.dart) | A nearer publisher reaches only its readers |
 

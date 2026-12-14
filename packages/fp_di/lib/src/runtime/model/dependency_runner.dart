@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../model/cancellation.dart';
 import '../../model/choice.dart';
 import '../../model/component.dart';
 import '../../model/dependency.dart';
@@ -404,7 +405,7 @@ FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
       final value = result is Future<A> ? await result : result;
       return Lease<A>(value: value, dispose: snapshot.releaseAll);
     } on Object catch (error, stackTrace) {
-      snapshot.cancellation.cancel(CancelReason.failure);
+      snapshot.cancel(CancelReason.failure);
       // Keep the cause, and the releases that failed after it.
       final disposeFailures = await snapshot.releaseFailures();
       if (disposeFailures.isEmpty) rethrow;
@@ -439,7 +440,7 @@ final class _SnapshotContext implements DiContext {
     this._values,
     this._absentKeys,
     this._incompleteCollections,
-    this.cancellation,
+    this._cancellationSource,
     this._ownerClosed,
   );
 
@@ -451,13 +452,16 @@ final class _SnapshotContext implements DiContext {
   final Map<DiKeyBase, Object?> _values;
   final Set<DiKeyBase> _absentKeys;
   final Set<DiCollectionKey<Object?>> _incompleteCollections;
+  final CancellationSource _cancellationSource;
 
   @override
-  final CancellationSource cancellation;
+  CancellationToken get cancellation => _cancellationSource.token;
+
+  void cancel(CancelReason reason) => _cancellationSource.cancel(reason);
 
   @override
   void checkpoint() {
-    if (cancellation.isCanceled) throw ActivationCanceledException();
+    if (_cancellationSource.isCanceled) throw ActivationCanceledException();
   }
 
   @override

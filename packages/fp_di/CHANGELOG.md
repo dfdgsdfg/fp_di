@@ -1,3 +1,27 @@
+## 0.5.0
+
+- Selective Applicative combinators: added `DiChoice<L, R>`, `DiLeft<L, R>`,
+  and `DiRight<L, R>`, along with `select`, `branch`, `choose`, `when`, and
+  `orElse` extensions on `Dependency`. Static `Under` (`requires`) and `Over`
+  (`conditionalRequires`, `conditionalCollectionKeys`) gating tracks conditional
+  reads, isolates unchosen-branch mutations (`coreTargetChanged`), rolls back
+  activation prefixes in reverse order before parking in `NodePhase.waiting`
+  (`dynamicWaitTarget`), and captures conditional snapshots inside
+  `Dependency.lazy()`.
+- Breaking (`package:fp_di/tooling.dart`): `DiShapeEdgeKind` adds
+  `conditionalRequire` and `conditionalCollection` (with per-`(from, to, key)`
+  precedence `require > conditionalRequire > optional` and
+  `collection > conditionalCollection > optionalCollection`). `DiShapeGraph`
+  adds optional `conditionalRequires` and `conditionalCollections` JSON arrays
+  (omitted when empty) and dashed Mermaid edge rendering.
+- Performance: activation cancellation sources allocate lazily only when
+  `Dependency.cancellation()` or `Dependency.lazy()` is requested.
+- Encapsulation: `Dependency.cancellation()` and `Dependency.lazy()` expose a
+  read-only `CancellationToken` view instead of internal `CancellationSource`.
+- Documentation & Skills: added Selective documentation to `README.md` and
+  `doc/dependency.md`, added runnable `example/selective.dart`, and updated
+  bundled Agent Skills (`skills/fp-di-architecture`, `skills/fp-di-lifecycle`).
+
 ## 0.4.0
 
 - Breaking: `Module.replacing<T>` now requires `DiKey<T>` and `Component<T>`,

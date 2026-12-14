@@ -24,6 +24,10 @@ Use this model when declaring dependencies and editing `Module` values.
   - `.map(..., dispose: ...)` — chain another creation/release step.
   - `.lazy()` — defer allocation until first `Lazy<T>.force()`.
   - `(d1, d2).zip.mapN(...)` — combine records of dependencies.
+  - Selective combinators (`DiChoice`/`DiLeft`/`DiRight`, `select`, `branch`,
+    `choose`, `when`, `orElse`) — conditional `Under`/`Over` branching
+    (`conditionalRequires`, `conditionalCollectionKeys`) that executes and
+    disposes only the selected branch.
 
 ## Components, Keys, and Collections
 
@@ -49,7 +53,8 @@ as plain values before constructing any `Scope`:
   to strip branches transitively, and assert `module.requiring(keys: ...)` in tests.
 - **Targeted edits**: `replacing`, `without`, and `where`.
 - **Static tooling**: Import `package:fp_di/tooling.dart` to render `DiShapeGraph`
-  JSON or Mermaid diagrams without starting a `Scope`.
+  JSON or Mermaid diagrams (including `conditionalRequire` and
+  `conditionalCollection` edges) without starting a `Scope`.
 
 ## Non-Goals
 

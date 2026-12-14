@@ -770,5 +770,57 @@ void main() {
       expect(capturedFirst!.isCanceled, isTrue);
       expect(capturedSecond!.isCanceled, isTrue);
     });
+
+    test('Dependency.lazy exposes a read-only token view', () async {
+      const lazyKey = DiKey<Lazy<int>>(name: 'ro_lazy');
+      const failLazyKey = DiKey<Lazy<int>>(name: 'ro_fail_lazy');
+      final captured = <CancellationToken>[];
+      var attempts = 0;
+
+      final scope = Scope(
+        module: Module(
+          components: [
+            Component<Lazy<int>>(
+              key: lazyKey,
+              dependency: Dependency.cancellation().map((token) {
+                captured.add(token);
+                return 42;
+              }).lazy(),
+            ),
+            Component<Lazy<int>>(
+              key: failLazyKey,
+              dependency: Dependency.cancellation().map((token) {
+                captured.add(token);
+                if (++attempts == 1) throw StateError('fail first');
+                return 7;
+              }).lazy(),
+            ),
+          ],
+        ),
+      );
+      await scope.initialize();
+
+      expect(await scope.get(key: lazyKey).force(), 42);
+      expect(captured.length, 1);
+      expect(captured[0].runtimeType.toString(), isNot('CancellationSource'));
+      expect(captured[0].isCanceled, isFalse);
+
+      await expectLater(
+        scope.get(key: failLazyKey).force(),
+        throwsA(isA<StateError>()),
+      );
+      expect(captured.length, 2);
+      expect(captured[1].runtimeType.toString(), isNot('CancellationSource'));
+      expect(captured[1].isCanceled, isTrue);
+
+      expect(await scope.get(key: failLazyKey).force(), 7);
+      expect(captured.length, 3);
+      expect(captured[2].runtimeType.toString(), isNot('CancellationSource'));
+      expect(captured[2].isCanceled, isFalse);
+
+      await scope.dispose();
+      expect(captured[0].isCanceled, isTrue);
+      expect(captured[2].isCanceled, isTrue);
+    });
   });
 }
