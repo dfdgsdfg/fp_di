@@ -64,7 +64,10 @@ debug apps unless opted in with `TemporalRegistry.enabled = true` or
 - Pass `trackDisposedObjects: true` (or use `TemporalAllocationTracker` built on
   `FlutterMemoryAllocations`) to catch and shrink controller overwrites in
   `didUpdateWidget` and create-after-dispose `ValueNotifier` leaks as
-  `NoLeakedDisposables`.
+  `NoLeakedDisposables`. Call `stopAndCheckLeaks()` / `checkNoLeaksAsync()`
+  inside `tester.runAsync(...)` to also catch `notGced` retained objects
+  (`reachabilityBarrier` fallback in plain `flutter test`, or `RetainingPath`
+  when `--enable-vmservice` is passed).
 - Pass `initialPrefixes` (from `ModelChecker.extractShortestPrefixes`),
   `observeState`, `captureFrame` (`captureRepaintBoundaryPng` via
   `tester.runAsync`), and `artifactDir` (`temporalArtifactPathFor(...)` under

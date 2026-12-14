@@ -42,11 +42,15 @@ Combine focused rules with `+`, `TemporalSpec.all`, `contramapState`,
   checks (for example, no `Emit` after `close()` or `dispose()`).
 - **Liveness**: `TemporalSpec.leadsTo('Name', trigger: ..., target: ...)` and
   `TemporalSpec.eventually(...)`.
-- Attach monitors via `TemporalRegistry.attachSpec` or `TemporalHostMixin`.
-  Monitoring stays off by default outside `TemporalTestZone` in debug apps
-  and activates automatically inside `TemporalTestZone`, `temporalPropertyTest`,
-  and `widgetPropertyTest` (opt in explicitly via `TemporalRegistry.enabled = true`
-  or `--dart-define=TEMPORAL_PROP_ENABLED=true`).
+- Attach monitors via `TemporalRegistry.attachSpec` or `TemporalHostMixin`
+  (import `package:temporal_prop_core/contract.dart` for pure contracts or
+  `package:temporal_prop_core/temporal_prop_core.dart` in production `lib/`;
+  see the `temporal-prop-contracts` skill for release AOT tree-shaking and test
+  conventions). Monitoring stays off by default outside `TemporalTestZone` in
+  debug apps and activates automatically inside `TemporalTestZone`,
+  `temporalPropertyTest`, and `widgetPropertyTest` (opt in explicitly via
+  `TemporalRegistry.enabled = true` or
+  `--dart-define=TEMPORAL_PROP_ENABLED=true`).
 
 ## 2. Model-Check with `ModelChecker.verifySuite`
 

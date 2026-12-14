@@ -215,6 +215,7 @@ outside a test zone, set `TemporalRegistry.enabled = true` or pass
 ## Documentation
 
 - [When to Use `temporal_prop`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/when_to_use.md) — async races, cross-boundary channels, teardown order, and Flutter phase verification
+- [Contracts, AOT Tree-Shaking, and Test Conventions](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/contracts_and_treeshaking.md) — embedding `temporal_prop_core` contracts in `lib/`, preserving zero-cost AOT stripping, and structuring `test/` specs
 - [From Model Checking to Live Stateful PBT](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/model_checking_to_pbt.md) — bridging `TemporalSpec`, `ModelChecker`, `TemporalRefinement`, and `temporal_hunt`
 - [Bug and Memory Leak Hunting Scenarios](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/bug_and_leak_hunting_scenarios.md) — end-to-end recipes for async race exploration, DDMin retention shrinking, and `DisposalLeakTracker` (`notDisposed` / `notGced` + `RetainingPath`)
 - [Benchmarking and Complexity Verification](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/doc/benchmarking.md) — flaky-free operation bounds, `BenchmarkCase.withInput` / `withSetup`, `BenchmarkRunner`, and `BenchmarkDiff` comparisons
@@ -227,6 +228,7 @@ outside a test zone, set `TemporalRegistry.enabled = true` or pass
 
 - [`temporal-prop-hunt`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/skills/temporal-prop-hunt/SKILL.md) — Ephyra-style `temporal_hunt` hill-climbing and corpus replay workflow
 - [`temporal-prop-modeling`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/skills/temporal-prop-modeling/SKILL.md) — `TemporalSpec`, `ModelChecker` suites, composed stdlib models, and `TemporalRefinement`
+- [`temporal-prop-contracts`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/skills/temporal-prop-contracts/SKILL.md) — `temporal_prop_core` embedding, release AOT tree-shaking rules, and test-side contract conventions
 
 Install bundled skills into your workspace with:
 

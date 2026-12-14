@@ -95,6 +95,10 @@ dart run temporal_prop:temporal_hunt diff \
 6. **Promote regressions**: Convert confirmed JSON counterexamples
    (`savedCounterexamplePath`) into `dart test` cases using
    `TemporalCounterexampleRecord.fromJsonString` and `replayCounterexample`.
+7. **Hunt retained memory & `notGced` leaks**: Run
+   `memoryRetentionPropertyTest` with `VmServiceMemorySampler` or
+   `DisposalLeakTracker` (`notDisposed` / `notGced` + `RetainingPath.formatChain`),
+   and lock shrunk failures via `replayMemoryRetentionCounterexample`.
 
 ## Pitfalls & Caveats
 
