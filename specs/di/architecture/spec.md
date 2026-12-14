@@ -65,7 +65,7 @@ flowchart LR
 
 | Boundary | Owns | Public entry |
 |---|---|---|
-| `fp_di` | Component algebra, typed keys, scoped lookup, activation transactions, dependency graph, ownership of dispose functions, lifecycle errors | [fp_di.dart](../../../packages/fp_di/lib/fp_di.dart) |
+| `fp_di` | Component algebra, typed keys, scoped lookup, activation transactions, dependency graph, ownership of dispose functions, lifecycle errors | [fp_di.dart](../../../packages/fp_di/lib/fp_di.dart), [contract.dart](../../../packages/fp_di/lib/contract.dart) |
 | `fp_di_flutter` | Caller-owned scope publication, the scope of one widget subtree, BuildContext lookup and observation | [fp_di_flutter.dart](../../../packages/fp_di_flutter/lib/fp_di_flutter.dart) |
 | Host | Root scope, concrete services, truthful acquire/release adapters, application state | Host composition root; [examples](../../../packages/fp_di/example) |
 | Verification tooling | Checks and evidence about contracts; no production runtime dependencies | [Test specification](../../verification/test/spec.md), [formal specification](../../verification/formal/spec.md) |

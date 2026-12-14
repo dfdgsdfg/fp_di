@@ -28,10 +28,11 @@ final class _RuntimeInspectorArgumentError implements Exception {
 /// One live root in the registry. It holds the root through a weak
 /// reference only.
 final class _RuntimeInspectorRoot {
-  _RuntimeInspectorRoot(this.id, Scope root) : ref = WeakReference<Scope>(root);
+  _RuntimeInspectorRoot(this.id, _RuntimeScopeHandle root)
+    : ref = WeakReference<_RuntimeScopeHandle>(root);
 
   final int id;
-  final WeakReference<Scope> ref;
+  final WeakReference<_RuntimeScopeHandle> ref;
 }
 
 /// Wraps the `onSlowMutation` listener of a root, so the inspector can post
@@ -120,7 +121,10 @@ final class _RuntimeInspector {
 
   /// Registers the service extensions once in the isolate, and adds [root] to
   /// the registry. [relay] wraps the slow-mutation listener of [root].
-  static void rootCreated(Scope root, _RuntimeInspectorSlowRelay? relay) {
+  static void rootCreated(
+    _RuntimeScopeHandle root,
+    _RuntimeInspectorSlowRelay? relay,
+  ) {
     try {
       final inspector = _instance;
       inspector._register();
@@ -245,7 +249,7 @@ final class _RuntimeInspector {
   }
 
   /// The live root with [id]. A root whose disposal ended is unknown.
-  Scope _rootWith(int id) {
+  _RuntimeScopeHandle _rootWith(int id) {
     for (final entry in _roots.values) {
       final root = entry.ref.target;
       if (entry.id == id && root != null && !root._scope.disposed) return root;
@@ -253,7 +257,7 @@ final class _RuntimeInspector {
     throw _RuntimeInspectorArgumentError('root: unknown id $id');
   }
 
-  Iterable<(_RuntimeInspectorRoot, Scope)> get _liveRoots sync* {
+  Iterable<(_RuntimeInspectorRoot, _RuntimeScopeHandle)> get _liveRoots sync* {
     for (final entry in _roots.values) {
       final root = entry.ref.target;
       if (root != null && !root._scope.disposed) yield (entry, root);
@@ -356,7 +360,7 @@ final class _RuntimeInspector {
     return (text.substring(0, end), true);
   }
 
-  _RuntimeNode? _nodeWith(Scope root, int id) {
+  _RuntimeNode? _nodeWith(_RuntimeScopeHandle root, int id) {
     for (final scope in root._runtime.subtreeOf(root._scope)) {
       for (final node in scope.nodes) {
         if (node.id == id) return node;

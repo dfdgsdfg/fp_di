@@ -76,6 +76,27 @@ enum NodePhase {
 ///
 /// {@category Observation}
 final class NodeState {
+  /// Creates an immutable snapshot of a node's state.
+  factory NodeState({
+    required int id,
+    required String label,
+    DiKeyBase? key,
+    required NodePhase phase,
+    Iterable<DiKeyBase> missing = const <DiKeyBase>[],
+    ActivationException? activationException,
+    int commits = 0,
+  }) => NodeState._(
+    id: id,
+    label: label,
+    key: key,
+    phase: phase,
+    missing: missing.isEmpty
+        ? const <DiKeyBase>[]
+        : List<DiKeyBase>.unmodifiable(missing),
+    activationException: activationException,
+    commits: commits,
+  );
+
   NodeState._({
     required this.id,
     required this.label,
@@ -148,6 +169,21 @@ final class NodeState {
 ///
 /// {@category Observation}
 final class ScopeState {
+  /// Creates an immutable snapshot of a scope's state.
+  factory ScopeState({
+    required ScopePhase phase,
+    Iterable<NodeState> nodeStates = const <NodeState>[],
+    Iterable<ScopeState> childStates = const <ScopeState>[],
+  }) => ScopeState._(
+    phase: phase,
+    nodeStates: nodeStates.isEmpty
+        ? const <NodeState>[]
+        : List<NodeState>.unmodifiable(nodeStates),
+    childStates: childStates.isEmpty
+        ? const <ScopeState>[]
+        : List<ScopeState>.unmodifiable(childStates),
+  );
+
   ScopeState._({
     required this.phase,
     required this.nodeStates,

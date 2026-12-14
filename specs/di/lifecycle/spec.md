@@ -234,6 +234,15 @@ contributes, empty or one key. A map entry is a publication, so it is in
 `publishes(c)`. The module derives `contributes` from `contributesTo`. Collection
 reads add the collection keys to `reads(c)`.
 
+The runtime MUST NOT change `Dependency` or `Component` into extensible
+classes, because shape soundness depends on closed declaration nodes. At the
+runtime boundary, `package:fp_di/contract.dart` exposes `Scope`,
+`ComponentNode<A>`, and `DisposeHold` as `abstract interface class` contracts
+beside public `ScopeState` and `NodeState` constructors. Callers MAY implement
+these contracts directly or extend `ScopeBase` and `ComponentNodeBase<A>` from
+`package:fp_di/fp_di.dart` to override selected members while delegating to
+another `Scope` or `ComponentNode`.
+
 ```text
 collectionKeys(Dependency.requireSet(K)) = collectionKeys(Dependency.requireMap(K)) = {K}
 optionalCollectionKeys(Dependency.maybeSet(K)) = optionalCollectionKeys(Dependency.maybeMap(K)) = {K}

@@ -1,3 +1,14 @@
+## Unreleased
+
+- Added pure contract entrypoint `package:fp_di/contract.dart` (re-exporting
+  `package:fp_cancel/contract.dart`, pure declaration/state/error types, and
+  interface views of `Scope`, `ComponentNode<A>`, and `DisposeHold`).
+- Converted `Scope`, `ComponentNode<A>`, and `DisposeHold` to
+  `abstract interface class` types while preserving `Scope(...)` factory
+  compatibility.
+- Added OOP delegating bases `ScopeBase` and `ComponentNodeBase<A>`, plus
+  public `ScopeState` and `NodeState` factory constructors.
+
 ## 0.5.0
 
 - Breaking (`fp_cancel` `^0.2.0` integration): `fp_di` now depends on and

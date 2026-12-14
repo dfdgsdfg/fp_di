@@ -350,5 +350,22 @@ A binding in a child scope does not change what a parent node reads. Declare
 the fake in the scope of the code under test or above it. To test a late
 arrival, initialize a child before its parent.
 
+You can also use `package:fp_di/contract.dart` for pure architectural contracts
+(`Scope`, `ComponentNode`, `DisposeHold`, `ScopeState`, `NodeState`), or extend
+`ScopeBase` and `ComponentNodeBase` to wrap an existing `Scope` in OOP style
+(for tracing, lookup interception, or custom test fakes):
+
+```dart
+final class TracingScope extends ScopeBase {
+  const TracingScope(super.delegate);
+
+  @override
+  T get<T>({DiKey<T>? key}) {
+    print('read ${key ?? DiKey<T>()}');
+    return super.get<T>(key: key);
+  }
+}
+```
+
 A key whose type is `FutureOr<T>` is unreachable, because no reader can
 require it. The runtime rejects it with `UnreachableKeyError`.

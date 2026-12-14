@@ -33,7 +33,7 @@ final class _Runtime {
   CancelController createCancelController({CancelToken? parent}) =>
       _cancelControllerFactory(parent: parent);
 
-  final Set<Scope> scopes = <Scope>{};
+  final Set<_RuntimeScopeHandle> scopes = <_RuntimeScopeHandle>{};
   final Set<_RuntimeNode> nodes = <_RuntimeNode>{};
 
   /// The listeners and the error stream of this runtime.

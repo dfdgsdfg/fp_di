@@ -1,5 +1,5 @@
 import 'package:dangular_router/contract.dart';
-import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/contract.dart';
 
 /// Coordinates a session child [Scope] with an [AppRouter] session handle.
 abstract interface class SessionRouterController {

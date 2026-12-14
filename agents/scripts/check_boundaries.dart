@@ -395,6 +395,7 @@ int _checkContractDag(Directory root, List<String> errors) {
             uri == 'package:fp_cancel/contract.dart' ||
             uri == 'package:fp_path/fp_path.dart' ||
             uri == 'package:fp_di/fp_di.dart' ||
+            uri == 'package:fp_di/contract.dart' ||
             uri == 'package:fp_signal/fp_signal.dart' ||
             uri == 'package:fp_listenable/fp_listenable.dart' ||
             uri == 'package:temporal_prop/formula.dart' ||

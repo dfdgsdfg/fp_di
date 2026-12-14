@@ -56,9 +56,7 @@ CancelController _defaultCancelControllerFactory({CancelToken? parent}) =>
 /// {@category Declaration}
 /// {@category Guides}
 /// {@category Riverpod}
-final class Scope {
-  Scope._(this._runtime, this._scope);
-
+abstract interface class Scope {
   /// A new root scope with its own runtime: mutation queue, nodes, and
   /// [errors]. An application needs one; each test can create its own.
   ///
@@ -99,7 +97,7 @@ final class Scope {
       null,
       module ?? Module(components: const []),
     );
-    final public = Scope._(runtime, scope);
+    final public = _RuntimeScopeHandle._(runtime, scope);
     scope.public = public;
     runtime.scopes.add(public);
     assert(() {
@@ -122,9 +120,6 @@ final class Scope {
   /// the inspector. A later change of the switch does not remove a root that
   /// joined, and the service extensions stay registered.
   static bool debugInspector = false;
-
-  final _Runtime _runtime;
-  final _RuntimeScope _scope;
 
   /// Creates the declared components: each becomes a node of this scope.
   ///
@@ -171,6 +166,250 @@ final class Scope {
   /// with a [DisposedScopeError] when the disposal of this scope or of an
   /// ancestor was requested. The call never throws synchronously: each
   /// failure arrives through the returned future.
+  Future<Scope> initialize();
+
+  /// Disposes this scope, its descendants, and everything they own.
+  ///
+  /// A node releases after every node that read one of its values has
+  /// finished, so each release runs while the values it read are alive.
+  /// Nodes that do not read each other release at the same time; the dispose
+  /// functions of one node run one after another, last registered first. A
+  /// [DisposeException] lists its failures in reverse creation order (a
+  /// read cycle reports in the depth-first order of its release). Two
+  /// members that share an external resource without a key between them
+  /// need a token key to keep an order.
+  ///
+  /// The disposal waits while a hold of this scope or of a descendant is
+  /// open ([disposeHold]). In that time [isDisposed] is true, the lookups
+  /// answer, and no node starts an activation. With [ignoreHolds], the
+  /// disposal starts at once, also when an earlier call waits; that call
+  /// then completes with this disposal. Do not wait for the result before
+  /// you close the holds of this scope: the disposal waits for them.
+  Future<void> dispose({bool ignoreHolds = false});
+
+  /// Delays the disposal of this scope until the returned hold closes.
+  ///
+  /// A consumer that reads this scope from outside the runtime, such as a
+  /// page of a widget tree, takes a hold and closes it when it leaves. A
+  /// [dispose] call then marks the scope disposed at once and cancels its
+  /// work, but it releases the nodes only after every hold of this scope and
+  /// of its descendants closed, or after a call with `ignoreHolds`. The
+  /// lookups answer until then.
+  ///
+  /// Throws [DisposedScopeError] when the disposal of this scope or of an
+  /// ancestor was requested.
+  ///
+  /// [debugLabel] names the holder in [openHolds], in [describe], and in the
+  /// reports of a slow wait and of a disposal that ignored the hold.
+  DisposeHold disposeHold({String? debugLabel});
+
+  /// The open holds of the disposal of this scope and of its descendants.
+  ///
+  /// The read does not throw in any phase and starts no mutation.
+  List<HoldState> get openHolds;
+
+  /// Whether [initialize] has completed for this scope. It stays true after
+  /// [dispose].
+  bool get isInitialized;
+
+  /// Whether [dispose] was called for this scope or an ancestor.
+  ///
+  /// It is true from the call, before the disposal runs, and it never
+  /// becomes false again: it is true in the phases
+  /// [ScopePhase.disposeRequested], [ScopePhase.disposing], and
+  /// [ScopePhase.disposed]. The read does not throw and starts no mutation.
+  bool get isDisposed;
+
+  /// The module that this scope was created with: its declarations.
+  ///
+  /// Each read returns the same object. A scope that was created without a
+  /// module returns an empty module. The component at a position of
+  /// `module.components` is the component of the [NodeState] at that position
+  /// of `state.nodeStates`, so a tool joins the shape of the module with the
+  /// state of the scope by position.
+  ///
+  /// The module holds the declarations of this scope only, and no component
+  /// of an ancestor or of a child scope. Its `publishes`, `requires`, and
+  /// `reads` state declared keys, not the keys that resolve now: read
+  /// [NodeState.missing] and [findNode] for those. An edit, such as
+  /// `module.replacing`, returns a new module and does not change this
+  /// scope.
+  ///
+  /// The read does not throw in any phase, also after the disposal, and
+  /// starts no mutation.
+  Module get module;
+
+  /// The state of this scope and its descendants, as an immutable value.
+  ///
+  /// The value holds the [ScopePhase] of the scope, a [NodeState] for each of
+  /// its nodes, and the state of each child scope that is not disposed. A
+  /// later transition gives a new value and leaves this one as it was. The
+  /// runtime keeps the object of a scope that a transition does not change,
+  /// so two reads without a transition between them return the same object,
+  /// and `identical` tells that nothing in the scope changed.
+  ///
+  /// The value holds no ancestor. Read the node of an ancestor with
+  /// [findNode] and keep its `state`.
+  ///
+  /// The read does not throw in any phase and starts no mutation.
+  ScopeState get state;
+
+  /// Creates a child whose lookup falls back to this scope.
+  ///
+  /// [module] declares the components of the child. Nothing is created until
+  /// the child's [initialize] runs. The child shares the runtime of its root.
+  /// Its bindings shadow the bindings of this scope, this scope cannot see
+  /// them, and disposing the child disposes its descendants and leaves this
+  /// scope intact. A child can initialize before this scope does; its nodes
+  /// then wait for the keys that this scope publishes later.
+  Scope child({Module? module});
+
+  /// The value of [key], from the nearest active publisher of this scope
+  /// and its ancestors. Without [key], the key is `DiKey<T>()`.
+  ///
+  /// Throws an [UnavailableKeyException] when the key has no value. Its
+  /// `message` states the case: no node publishes the key, a scope that is
+  /// not initialized declares it, or the node of the key waits, failed, or
+  /// has another phase. Its `failedNodeStates` holds the state of each failed
+  /// node behind the key, with the cause and the stack trace of each
+  /// failure. The runtime searches for the cause only on this path.
+  ///
+  /// Throws a [DisposedScopeError] for a disposed scope.
+  T get<T>({DiKey<T>? key});
+
+  /// The value of [key] as [get] reads it, or null when the key has no
+  /// value.
+  ///
+  /// The result is null also for a key whose node failed, because a later
+  /// change can activate that node. Call [get] where a failure must not
+  /// read as a key without a value.
+  T? maybeGet<T>({DiKey<T>? key});
+
+  /// One node for each declared component, in declaration order. Empty
+  /// until [initialize] completes. `state.nodeStates` holds the [NodeState]
+  /// of the node at each position, and holds it from the start of
+  /// [initialize].
+  ///
+  /// A member node reads the value, reports whether the member is active,
+  /// waits for it with `whenActive`, and disposes the member alone. Disposing
+  /// one member withdraws its bindings and deactivates its dependents first.
+  /// The disposal does not remove the other members.
+  List<ComponentNode<Object?>> get nodes;
+
+  /// The node of the one member that publishes [key].
+  ///
+  /// It finds a member the way `Module.replacing` does, so the caller does
+  /// not depend on the declaration order. The node reads the value as [T].
+  /// Use [nodes] for a member that publishes no key. The read looks at this
+  /// scope only; [findNode] gives the node that [get] reads, which can
+  /// belong to an ancestor.
+  ///
+  /// Throws a [StateError] before [initialize] completes, and an
+  /// [ArgumentError] when no member publishes [key].
+  ComponentNode<T> node<T>({required DiKey<T> key});
+
+  /// Completes with the value of [key] once it has one.
+  ///
+  /// It completes at once when [get] returns a value, and otherwise when a
+  /// node of this scope or of an ancestor commits [key]. Without [key], the
+  /// key is `DiKey<T>()`, as for [get].
+  ///
+  /// It waits while a scope of the chain can still publish [key]: a scope
+  /// that declares it and is not initialized yet, such as a parent that a
+  /// child initializes before, or a scope whose node of [key] waits, runs,
+  /// or is inactive.
+  ///
+  /// It fails with the [UnavailableKeyException] that [get] would throw when
+  /// an activation failure is behind [key]; the exception then holds the
+  /// failed nodes. It fails the same way when no scope of the chain can
+  /// publish [key] any more: no scope declares it, its node was disposed,
+  /// or its node is in [NodePhase.disposeFailed]. It fails with a
+  /// [DisposedScopeError] when the disposal of this scope or of an ancestor
+  /// is requested before [key] has a value.
+  ///
+  /// The call starts no mutation and changes no state. Do not await it
+  /// inside an activation: the value arrives in a mutation, so the wait can
+  /// last forever.
+  Future<T> getWhenAvailable<T>({DiKey<T>? key});
+
+  /// The node that publishes [key] for this scope, or null when this scope
+  /// and its ancestors have no such node.
+  ///
+  /// The error of [get] states why a key has no value. This read gives the
+  /// node: null means that no node publishes [key], and a node gives its
+  /// `state`, its `missing` keys, and its `activationException`. Without
+  /// [key], the key is `DiKey<T>()`, as for [get].
+  ///
+  /// When [get] returns a value, the result is the node that published it.
+  /// Otherwise the result is the nearest node whose component publishes
+  /// [key], from this scope to the root. A scope has nodes from its
+  /// [initialize] call, so a scope that only declares the key does not
+  /// count. A member that was disposed alone does not count.
+  ///
+  /// The node can belong to an ancestor, and its `dispose` then disposes a
+  /// member of that ancestor. Each call returns a new view of the node. The
+  /// read starts no mutation and changes no state.
+  ///
+  /// Throws a [DisposedScopeError] for a disposed scope.
+  ComponentNode<T>? findNode<T>({DiKey<T>? key});
+
+  /// A text that lists each node of this scope and its descendants, for
+  /// diagnostics.
+  ///
+  /// Each node entry states its label, its state (`active`, `activating`,
+  /// `deactivating`, `waiting`, `activation failed`, `dispose failed`, or
+  /// `inactive`), the
+  /// keys it publishes, and the required keys that do not resolve. A scope
+  /// that is not initialized lists its declared components with the state
+  /// `declared`. While `initialize` runs, a component that has a node shows
+  /// the state of the node instead. A child scope is indented below its
+  /// parent. The read starts no mutation and changes no state. The format
+  /// is for people and can change; do not parse it.
+  String describe();
+
+  /// The number of transitions of the state of the root. Two reads that
+  /// return the same number read the same state.
+  int get revision;
+
+  /// Automatic reactivation failures that cannot be returned to a caller.
+  ///
+  /// The stream reports a failure after the listener calls of the transition
+  /// that shows it.
+  Stream<DiException> get errors;
+
+  /// Adds [listener] to this scope.
+  ///
+  /// The runtime calls each listener of every scope of the root once at each
+  /// transition of the state, after it replaced the state. A listener reads
+  /// [state], compares it with the value that it kept, and returns. The
+  /// runtime has one state, so a listener also runs for a transition of
+  /// another scope of the root; `identical` on two reads of [state] tells
+  /// that this scope did not change.
+  ///
+  /// A listener runs inside the transition. A mutation that it requests
+  /// inside a mutation fails with [ReentrantMutationError]. After the
+  /// transition that disposes this scope, the runtime calls its listeners
+  /// and removes them. A listener that throws is removed, and [errors]
+  /// reports a [DiListenerException].
+  ///
+  /// One function is one listener of a scope: a second call with the same
+  /// function adds nothing. Throws [DisposedScopeError] once the disposal
+  /// mutation of this scope or of an ancestor starts. A disposal that waits
+  /// for holds still accepts a listener, which then hears the start and the
+  /// end of the disposal.
+  void addListener(void Function() listener);
+
+  /// Removes [listener] from this scope. It does not throw in any phase.
+  void removeListener(void Function() listener);
+}
+
+final class _RuntimeScopeHandle implements Scope {
+  _RuntimeScopeHandle._(this._runtime, this._scope);
+
+  final _Runtime _runtime;
+  final _RuntimeScope _scope;
+
+  @override
   Future<Scope> initialize() {
     if (_scope.disposalRequested) {
       return Future<Scope>.error(DisposedScopeError(), StackTrace.current);
@@ -267,23 +506,7 @@ final class Scope {
     });
   }
 
-  /// Disposes this scope, its descendants, and everything they own.
-  ///
-  /// A node releases after every node that read one of its values has
-  /// finished, so each release runs while the values it read are alive.
-  /// Nodes that do not read each other release at the same time; the dispose
-  /// functions of one node run one after another, last registered first. A
-  /// [DisposeException] lists its failures in reverse creation order (a
-  /// read cycle reports in the depth-first order of its release). Two
-  /// members that share an external resource without a key between them
-  /// need a token key to keep an order.
-  ///
-  /// The disposal waits while a hold of this scope or of a descendant is
-  /// open ([disposeHold]). In that time [isDisposed] is true, the lookups
-  /// answer, and no node starts an activation. With [ignoreHolds], the
-  /// disposal starts at once, also when an earlier call waits; that call
-  /// then completes with this disposal. Do not wait for the result before
-  /// you close the holds of this scope: the disposal waits for them.
+  @override
   Future<void> dispose({bool ignoreHolds = false}) {
     // The disposal of this scope or of an ancestor, if one was requested.
     // Its future completes after the whole mutation, which can still run
@@ -440,20 +663,7 @@ final class Scope {
     );
   }
 
-  /// Delays the disposal of this scope until the returned hold closes.
-  ///
-  /// A consumer that reads this scope from outside the runtime, such as a
-  /// page of a widget tree, takes a hold and closes it when it leaves. A
-  /// [dispose] call then marks the scope disposed at once and cancels its
-  /// work, but it releases the nodes only after every hold of this scope and
-  /// of its descendants closed, or after a call with `ignoreHolds`. The
-  /// lookups answer until then.
-  ///
-  /// Throws [DisposedScopeError] when the disposal of this scope or of an
-  /// ancestor was requested.
-  ///
-  /// [debugLabel] names the holder in [openHolds], in [describe], and in the
-  /// reports of a slow wait and of a disposal that ignored the hold.
+  @override
   DisposeHold disposeHold({String? debugLabel}) {
     if (_scope.disposalRequested) throw DisposedScopeError();
     final hold = _RuntimeHold(debugLabel);
@@ -462,69 +672,26 @@ final class Scope {
       return true;
     }());
     _scope.holds.add(hold);
-    return DisposeHold._(this, hold);
+    return _RuntimeDisposeHold._(this, hold);
   }
 
-  /// The open holds of the disposal of this scope and of its descendants.
-  ///
-  /// The read does not throw in any phase and starts no mutation.
+  @override
   List<HoldState> get openHolds =>
       List.unmodifiable(_runtime.holdStatesOf(_scope));
 
-  /// Whether [initialize] has completed for this scope. It stays true after
-  /// [dispose].
+  @override
   bool get isInitialized => _scope.initialized;
 
-  /// Whether [dispose] was called for this scope or an ancestor.
-  ///
-  /// It is true from the call, before the disposal runs, and it never
-  /// becomes false again: it is true in the phases
-  /// [ScopePhase.disposeRequested], [ScopePhase.disposing], and
-  /// [ScopePhase.disposed]. The read does not throw and starts no mutation.
+  @override
   bool get isDisposed => _scope.disposalRequested;
 
-  /// The module that this scope was created with: its declarations.
-  ///
-  /// Each read returns the same object. A scope that was created without a
-  /// module returns an empty module. The component at a position of
-  /// `module.components` is the component of the [NodeState] at that position
-  /// of `state.nodeStates`, so a tool joins the shape of the module with the
-  /// state of the scope by position.
-  ///
-  /// The module holds the declarations of this scope only, and no component
-  /// of an ancestor or of a child scope. Its `publishes`, `requires`, and
-  /// `reads` state declared keys, not the keys that resolve now: read
-  /// [NodeState.missing] and [findNode] for those. An edit, such as
-  /// `module.replacing`, returns a new module and does not change this
-  /// scope.
-  ///
-  /// The read does not throw in any phase, also after the disposal, and
-  /// starts no mutation.
+  @override
   Module get module => _scope.declared;
 
-  /// The state of this scope and its descendants, as an immutable value.
-  ///
-  /// The value holds the [ScopePhase] of the scope, a [NodeState] for each of
-  /// its nodes, and the state of each child scope that is not disposed. A
-  /// later transition gives a new value and leaves this one as it was. The
-  /// runtime keeps the object of a scope that a transition does not change,
-  /// so two reads without a transition between them return the same object,
-  /// and `identical` tells that nothing in the scope changed.
-  ///
-  /// The value holds no ancestor. Read the node of an ancestor with
-  /// [findNode] and keep its `state`.
-  ///
-  /// The read does not throw in any phase and starts no mutation.
+  @override
   ScopeState get state => _runtime.stateOf(_scope);
 
-  /// Creates a child whose lookup falls back to this scope.
-  ///
-  /// [module] declares the components of the child. Nothing is created until
-  /// the child's [initialize] runs. The child shares the runtime of its root.
-  /// Its bindings shadow the bindings of this scope, this scope cannot see
-  /// them, and disposing the child disposes its descendants and leaves this
-  /// scope intact. A child can initialize before this scope does; its nodes
-  /// then wait for the keys that this scope publishes later.
+  @override
   Scope child({Module? module}) {
     _checkActive();
     final childScope = _RuntimeScope(
@@ -533,24 +700,14 @@ final class Scope {
       module ?? Module(components: const []),
     );
     _scope.children.add(childScope);
-    final child = Scope._(_runtime, childScope);
+    final child = _RuntimeScopeHandle._(_runtime, childScope);
     childScope.public = child;
     _runtime.scopes.add(child);
     _runtime.childCreated(childScope);
     return child;
   }
 
-  /// The value of [key], from the nearest active publisher of this scope
-  /// and its ancestors. Without [key], the key is `DiKey<T>()`.
-  ///
-  /// Throws an [UnavailableKeyException] when the key has no value. Its
-  /// `message` states the case: no node publishes the key, a scope that is
-  /// not initialized declares it, or the node of the key waits, failed, or
-  /// has another phase. Its `failedNodeStates` holds the state of each failed
-  /// node behind the key, with the cause and the stack trace of each
-  /// failure. The runtime searches for the cause only on this path.
-  ///
-  /// Throws a [DisposedScopeError] for a disposed scope.
+  @override
   T get<T>({DiKey<T>? key}) {
     _checkActive();
     final actual = key ?? DiKey<T>();
@@ -559,39 +716,17 @@ final class Scope {
     return publisher.value as T;
   }
 
-  /// The value of [key] as [get] reads it, or null when the key has no
-  /// value.
-  ///
-  /// The result is null also for a key whose node failed, because a later
-  /// change can activate that node. Call [get] where a failure must not
-  /// read as a key without a value.
+  @override
   T? maybeGet<T>({DiKey<T>? key}) {
     _checkActive();
     final publisher = _scope.resolve(key ?? DiKey<T>());
     return publisher?.value as T?;
   }
 
-  /// One node for each declared component, in declaration order. Empty
-  /// until [initialize] completes. `state.nodeStates` holds the [NodeState]
-  /// of the node at each position, and holds it from the start of
-  /// [initialize].
-  ///
-  /// A member node reads the value, reports whether the member is active,
-  /// waits for it with `whenActive`, and disposes the member alone. Disposing
-  /// one member withdraws its bindings and deactivates its dependents first.
-  /// The disposal does not remove the other members.
+  @override
   List<ComponentNode<Object?>> get nodes => _scope.handles;
 
-  /// The node of the one member that publishes [key].
-  ///
-  /// It finds a member the way `Module.replacing` does, so the caller does
-  /// not depend on the declaration order. The node reads the value as [T].
-  /// Use [nodes] for a member that publishes no key. The read looks at this
-  /// scope only; [findNode] gives the node that [get] reads, which can
-  /// belong to an ancestor.
-  ///
-  /// Throws a [StateError] before [initialize] completes, and an
-  /// [ArgumentError] when no member publishes [key].
+  @override
   ComponentNode<T> node<T>({required DiKey<T> key}) {
     _checkActive();
     if (!_scope.initialized) {
@@ -606,28 +741,7 @@ final class Scope {
     throw ArgumentError.value(key, 'key', 'no member publishes it');
   }
 
-  /// Completes with the value of [key] once it has one.
-  ///
-  /// It completes at once when [get] returns a value, and otherwise when a
-  /// node of this scope or of an ancestor commits [key]. Without [key], the
-  /// key is `DiKey<T>()`, as for [get].
-  ///
-  /// It waits while a scope of the chain can still publish [key]: a scope
-  /// that declares it and is not initialized yet, such as a parent that a
-  /// child initializes before, or a scope whose node of [key] waits, runs,
-  /// or is inactive.
-  ///
-  /// It fails with the [UnavailableKeyException] that [get] would throw when
-  /// an activation failure is behind [key]; the exception then holds the
-  /// failed nodes. It fails the same way when no scope of the chain can
-  /// publish [key] any more: no scope declares it, its node was disposed,
-  /// or its node is in [NodePhase.disposeFailed]. It fails with a
-  /// [DisposedScopeError] when the disposal of this scope or of an ancestor
-  /// is requested before [key] has a value.
-  ///
-  /// The call starts no mutation and changes no state. Do not await it
-  /// inside an activation: the value arrives in a mutation, so the wait can
-  /// last forever.
+  @override
   Future<T> getWhenAvailable<T>({DiKey<T>? key}) {
     final actual = key ?? DiKey<T>();
     final completer = Completer<T>();
@@ -663,25 +777,7 @@ final class Scope {
     return completer.future;
   }
 
-  /// The node that publishes [key] for this scope, or null when this scope
-  /// and its ancestors have no such node.
-  ///
-  /// The error of [get] states why a key has no value. This read gives the
-  /// node: null means that no node publishes [key], and a node gives its
-  /// `state`, its `missing` keys, and its `activationException`. Without
-  /// [key], the key is `DiKey<T>()`, as for [get].
-  ///
-  /// When [get] returns a value, the result is the node that published it.
-  /// Otherwise the result is the nearest node whose component publishes
-  /// [key], from this scope to the root. A scope has nodes from its
-  /// [initialize] call, so a scope that only declares the key does not
-  /// count. A member that was disposed alone does not count.
-  ///
-  /// The node can belong to an ancestor, and its `dispose` then disposes a
-  /// member of that ancestor. Each call returns a new view of the node. The
-  /// read starts no mutation and changes no state.
-  ///
-  /// Throws a [DisposedScopeError] for a disposed scope.
+  @override
   ComponentNode<T>? findNode<T>({DiKey<T>? key}) {
     _checkActive();
     final actual = key ?? DiKey<T>();
@@ -691,18 +787,7 @@ final class Scope {
     return node == null ? null : _handleOf<T>(node);
   }
 
-  /// A text that lists each node of this scope and its descendants, for
-  /// diagnostics.
-  ///
-  /// Each node entry states its label, its state (`active`, `activating`,
-  /// `deactivating`, `waiting`, `activation failed`, `dispose failed`, or
-  /// `inactive`), the
-  /// keys it publishes, and the required keys that do not resolve. A scope
-  /// that is not initialized lists its declared components with the state
-  /// `declared`. While `initialize` runs, a component that has a node shows
-  /// the state of the node instead. A child scope is indented below its
-  /// parent. The read starts no mutation and changes no state. The format
-  /// is for people and can change; do not parse it.
+  @override
   String describe() {
     _checkActive();
     return coreDescribe<_RuntimeScope, _RuntimePublisher, _RuntimeNode>(
@@ -715,42 +800,19 @@ final class Scope {
     );
   }
 
-  /// The number of transitions of the state of the root. Two reads that
-  /// return the same number read the same state.
+  @override
   int get revision => _runtime.changes.revision;
 
-  /// Automatic reactivation failures that cannot be returned to a caller.
-  ///
-  /// The stream reports a failure after the listener calls of the transition
-  /// that shows it.
+  @override
   Stream<DiException> get errors => _runtime.changes.errors.stream;
 
-  /// Adds [listener] to this scope.
-  ///
-  /// The runtime calls each listener of every scope of the root once at each
-  /// transition of the state, after it replaced the state. A listener reads
-  /// [state], compares it with the value that it kept, and returns. The
-  /// runtime has one state, so a listener also runs for a transition of
-  /// another scope of the root; `identical` on two reads of [state] tells
-  /// that this scope did not change.
-  ///
-  /// A listener runs inside the transition. A mutation that it requests
-  /// inside a mutation fails with [ReentrantMutationError]. After the
-  /// transition that disposes this scope, the runtime calls its listeners
-  /// and removes them. A listener that throws is removed, and [errors]
-  /// reports a [DiListenerException].
-  ///
-  /// One function is one listener of a scope: a second call with the same
-  /// function adds nothing. Throws [DisposedScopeError] once the disposal
-  /// mutation of this scope or of an ancestor starts. A disposal that waits
-  /// for holds still accepts a listener, which then hears the start and the
-  /// end of the disposal.
+  @override
   void addListener(void Function() listener) {
     if (_scope.disposing || _scope.disposed) throw DisposedScopeError();
     _runtime.changes.add(_scope, listener);
   }
 
-  /// Removes [listener] from this scope. It does not throw in any phase.
+  @override
   void removeListener(void Function() listener) {
     _runtime.changes.remove(_scope, listener);
   }
@@ -812,7 +874,6 @@ final class Scope {
   }
 }
 
-/// The state that the runtime keeps for one [Scope].
 /// A hold of the disposal of a scope, from [Scope.disposeHold].
 ///
 /// While it is open, a requested disposal of the scope or of an ancestor
@@ -820,19 +881,24 @@ final class Scope {
 /// took it leaves.
 ///
 /// {@category Lifecycle}
-final class DisposeHold {
-  DisposeHold._(this._owner, this._hold);
-
-  final Scope _owner;
-  final _RuntimeHold _hold;
-  bool _closed = false;
-
+abstract interface class DisposeHold {
   /// Ends the hold. A waiting disposal starts when its last hold closes.
   ///
   /// A second call does nothing, and a call after the disposal started
   /// changes nothing. The call never throws, also inside a mutation of the
   /// runtime, a listener, or a dispose function: the disposal then starts
   /// after that mutation.
+  void close();
+}
+
+final class _RuntimeDisposeHold implements DisposeHold {
+  _RuntimeDisposeHold._(this._owner, this._hold);
+
+  final _RuntimeScopeHandle _owner;
+  final _RuntimeHold _hold;
+  bool _closed = false;
+
+  @override
   void close() {
     if (_closed) return;
     _closed = true;
@@ -963,8 +1029,8 @@ final class _RuntimeScope
   Map<DiKeyBase, _RuntimePublisher>? _resolveCache;
   int _resolveCacheVersion = -1;
 
-  /// The public scope of this state.
-  Scope? public;
+  /// The public view of this state.
+  _RuntimeScopeHandle? public;
 
   /// The disposal mutation of this scope or of an ancestor runs.
   set _disposing(bool value) => _setFlag(_flagDisposing, value);
