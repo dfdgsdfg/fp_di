@@ -1,164 +1,59 @@
-# fp_di - Algebraic dependency injection for Dart
+# fp_di Workspace
 
 [![CI](https://github.com/dfdgsdfg/fp_di/actions/workflows/ci.yml/badge.svg)](https://github.com/dfdgsdfg/fp_di/actions/workflows/ci.yml)
 
-**Automatic ordering. Safe release. Composed like functions and their
-inverses.**
+Algebraic Dart and Flutter workspace covering lifecycle-aware dependency injection, synchronous reactive signals, cooperative cancellation, typed routing, temporal verification, and composable state-machine architecture.
 
-Each dependency is a pair: `create` makes a value from the keys that it reads,
-and `dispose` releases that value. Pairs combine like functions with their
-inverses. The `create` functions run forward, and the `dispose` functions run
-backward:
+Start with [`fp_di` Motivation](packages/fp_di/doc/motivation.md), [Specifications](specs/spec.md), [Algebraic Architecture](specs/algebra/spec.md), [Formal Verification](specs/verification/formal/spec.md), or [Agent Setup](agents/README.md).
 
-```text
-(c₂, d₂) · (c₁, d₁)  =  (c₂ ∘ c₁ ,  d₁ ∘ d₂)
-```
+## Package Map
 
-```dart
-final pool = Dependency1<Config, Pool>(
-  create: (config) => Pool.open(config.url),
-  dispose: (pool) => pool.close(),
-);
-// Creates: open, then lease. Disposes: release, then close.
-final session = pool.map((pool) => pool.lease(), dispose: (s) => s.release());
-```
+### Foundations
 
-A scope composes the pairs of its components along the keys that they read:
-a component is created after the components whose keys it reads and disposed
-before them. A failure disposes what was created, in reverse. Modules of
-components are values that you combine, edit, and inspect before anything
-runs.
+| Package | Path | Platform | Responsibility | Docs & Spec |
+|---|---|---|---|---|
+| `fp_di` | [`packages/fp_di`](packages/fp_di) | Dart | Algebraic, lifecycle-aware DI runtime | [README](packages/fp_di/README.md) · [Motivation](packages/fp_di/doc/motivation.md) · [Spec](specs/di/lifecycle/spec.md) |
+| `fp_di_flutter` | [`packages/fp_di_flutter`](packages/fp_di_flutter) | Flutter | Widget-tree scope publication (`ScopeProvider`, `ScopeBuilder`, `ScopeBoundary`) | [README](packages/fp_di_flutter/README.md) · [Spec](specs/di/architecture/spec.md) |
+| `fp_signal` | [`packages/fp_signal`](packages/fp_signal) | Dart | Synchronous time-axis signals, selective algebra, atomic batches, static DAG tooling | [README](packages/fp_signal/README.md) · [Spec](specs/signal/core/spec.md) |
+| `fp_listenable` | [`packages/fp_listenable`](packages/fp_listenable) | Flutter | `ValueListenable` adapter over `fp_signal` and selector widget | [README](packages/fp_listenable/README.md) · [Spec](specs/signal/listenable/spec.md) |
+| `fp_cancel` | [`packages/fp_cancel`](packages/fp_cancel) | Dart | Zero-dependency cooperative cancellation lattice (`CancelToken`), `CancelScope`, `CancelTask` | [README](packages/fp_cancel/README.md) · [Spec](specs/cancel/core/spec.md) |
+| `fp_path` | [`packages/fp_path`](packages/fp_path) | Dart | Zero-dependency sealed `RouteablePath` ADT, typed codecs, URI parser | [README](packages/fp_path/README.md) · [Spec](specs/path/core/spec.md) |
 
-The workspace has six packages:
+### Temporal Verification
 
-- [`fp_di`](packages/fp_di): the Dart runtime. It has no dependencies and does
-  not import Flutter.
-- [`fp_di_flutter`](packages/fp_di_flutter): publishes a caller-owned scope to
-  the widget tree, owns the scope of one subtree with `ScopeBuilder`, and
-  reads with `BuildContext`.
-- [`fp_signal`](packages/fp_signal): synchronous time-axis signals for Dart,
-  with an algebra of derived signals, atomic batches, and static graph
-  inspection. It has no dependencies and does not import Flutter.
-- [`fp_listenable`](packages/fp_listenable): a Flutter adapter that composes
-  `ValueListenable` values over the engine of `fp_signal`, with a selector
-  widget.
-- [`fp_di_fpdart`](packages/fp_di_fpdart): a separate runtime of a static
-  component graph on fpdart, with every failure as a `Left`. It does not
-  depend on `fp_di`. It is experimental.
-- [`fp_di_devtools`](packages/fp_di_devtools): a DevTools extension that shows
-  the scopes and nodes of a running app. It is experimental, and a release of
-  `fp_di` does not ship it.
+| Package | Path | Platform | Responsibility | Docs & Spec |
+|---|---|---|---|---|
+| `temporal_prop_core` | [`packages/temporal_prop_core`](packages/temporal_prop_core) | Dart | Zero-dependency temporal contracts (`TemporalSpec`, ptLTL AST) and `assert`-only runtime monitor | [README](packages/temporal_prop_core/README.md) · [Spec](specs/temporal/monitor/spec.md) |
+| `temporal_prop` | [`packages/temporal_prop`](packages/temporal_prop) | Dart | Stateful/stateless PBT, Rose-tree `Gen`, BFS/Tarjan-SCC `ModelChecker`, spec-to-model bridge, benchmarks | [README](packages/temporal_prop/README.md) · [Spec](specs/temporal/architecture/spec.md) |
+| `temporal_prop_flutter` | [`packages/temporal_prop_flutter`](packages/temporal_prop_flutter) | Flutter | Widget lifecycle observer, async zone tracker, `widget_test` matchers | [README](packages/temporal_prop_flutter/README.md) · [Spec](specs/temporal/architecture/spec.md) |
 
-Start with the [`fp_di` README](packages/fp_di/README.md).
+### Dangular Architecture Stack
 
-## Motivation
+| Package | Path | Platform | Responsibility | Docs & Spec |
+|---|---|---|---|---|
+| `dangular_state_machine` | [`packages/dangular_state_machine`](packages/dangular_state_machine) | Dart | Command state machine over `fp_signal`/`fp_cancel` with `verification.dart` | [README](packages/dangular_state_machine/README.md) · [Spec](specs/state_machine/core/spec.md) |
+| `dangular_view_model` | [`packages/dangular_view_model`](packages/dangular_view_model) | Flutter | `CommandViewModel`, `ViewModelScope`, `fp_listenable` bindings | [README](packages/dangular_view_model/README.md) · [Spec](specs/state_machine/view_model/spec.md) |
+| `dangular_router` | [`packages/dangular_router`](packages/dangular_router) | Flutter | Queued `RouterStateMachine`, `Parse -> Resolve -> Apply`, session proxy | [README](packages/dangular_router/README.md) · [Spec](specs/router/core/spec.md) |
+| `dangular_overlay` | [`packages/dangular_overlay`](packages/dangular_overlay) | Flutter | Declarative overlay lanes, priority scheduler, router mediator | [README](packages/dangular_overlay/README.md) · [Spec](specs/router/overlay/spec.md) |
+| `dangular_fp_di` | [`packages/dangular_fp_di`](packages/dangular_fp_di) | Dart | Pure-Dart `fp_di` lifecycle and reactive key bindings | [README](packages/dangular_fp_di/README.md) · [Spec](specs/dangular/fp_di_binding/spec.md) |
+| `dangular` | [`packages/dangular`](packages/dangular) | Flutter | Full-stack umbrella integrating `dangular_*`, `fp_di_flutter`, and `temporal_prop_flutter` | [README](packages/dangular/README.md) · [Spec](specs/dangular/architecture/spec.md) |
 
-A dependency container answers two questions: where a value comes from, and
-when it exists. Most containers answer the first question. The application
-then owns the second: the order of startup, the cleanup after a failed start,
-and the order of release.
-In get_it, for example, the release order is the reverse of the registration
-order: a convention that the application keeps in step with the reads. In
-fp_di, the order follows from the composition of the pairs, and the tests
-check the laws of that composition.
+### Experimental & Examples
 
-Some libraries answer a part of the second question. In ZIO, a
-[`ZLayer`](https://zio.dev/reference/contextual/zlayer) describes the
-acquisition and the release of a service as one value. Layers compose, their
-construction runs in parallel, a failure releases the acquired resources, and
-`ZIO#provide` reports a missing dependency at compile time. A layer builds its
-environment one time, for the program that it provides. A service that goes
-away while the program runs, such as a user session at logout, is outside
-that model.
-
-fp_di keeps four guarantees together in one model:
-
-- **Dependency order.** A component is created after the components whose
-  keys it reads. Components that do not read each other start concurrently.
-- **Transactional start.** A failed start releases what it created, in
-  reverse, and publishes nothing.
-- **Reverse release.** A component is released before the components that it
-  reads. Components that do not read each other release concurrently.
-- **Reactive rebinding.** When a publisher goes away, the components that read
-  it are deactivated first, while the values that they read are still alive.
-  When a publisher comes back, they activate again and read the new value.
-
-The design adapts a subset of *A Programming Paradigm for Spatiotemporal
-Composability* ([arXiv:2608.25512](https://arxiv.org/abs/2608.25512v1)). The
-paper composes programs on two axes. On the spatial axis, components compose
-through the keys that they require and provide: these are coeffects. On the
-temporal axis, effects compose with their inverses: creation runs forward, and
-release runs backward. In fp_di, a `Dependency` is both. Its pairs of
-`create` and `dispose` are the effect algebra, and its shape of required and
-optional keys is the coeffect algebra.
-
-The lifecycle part of the paper (§4) keeps the two axes consistent while the
-set of available keys changes over time. When a provider unloads, its key
-stops being available first. The components that read the key deactivate
-while their reads are still alive, and the provider releases after them.
-Reactive rebinding comes from that part, and a layer that is built one time
-does not need it.
-
-Two parts of the paper are not adopted. A paper effect carries a witness that
-its inverse restores the state; a `dispose` function does not. A paper key
-carries operations with a commutativity contract, which make effects at
-different keys provably independent; a `DiKey` carries only a value. The
-independence and confluence theorems rest on those parts, so fp_di does not
-claim them. The
-[paper adoption](specs/di/architecture/spec.md#paper-adoption) table states what
-is adopted and what is left out.
-
-The combination is checked, not only stated:
-
-- [Property tests](packages/fp_di/test/laws_test.dart) check the laws of
-  shapes, components, modules, and values with generated inputs.
-- [TLA+ models](verification/tla) of lazy resources, activation, rollback,
-  reconciliation, cancellation, disposal, teardown, reentrancy, and failure
-  reporting, and one model of their interaction, are checked with TLC.
-
-Both are evidence within finite bounds and stated assumptions, not a proof.
-The [formal verification](specs/verification/formal/spec.md) spec states the
-bounds. The [specifications](specs/spec.md) state the requirements, the
-design, the known gaps, and the decisions. [Agent setup](agents/README.md)
-documents the shared guidance for coding agents.
-
-## Examples
-
-Each file in [`packages/fp_di/example`](packages/fp_di/example) runs with
-`dart run`, for example:
-
-```sh
-dart run packages/fp_di/example/basic.dart
-```
-
-Each file in [`packages/fp_di_flutter/example`](packages/fp_di_flutter/example)
-is one Flutter application. A widget test runs all of them:
-
-```sh
-flutter test packages/fp_di_flutter/test/example_test.dart
-```
-
-Each file in [`packages/fp_signal/example`](packages/fp_signal/example) runs
-with `dart run`. Each file in
-[`packages/fp_listenable/example`](packages/fp_listenable/example) is one
-Flutter application, and a widget test runs all of them:
-
-```sh
-dart run packages/fp_signal/example/basic.dart
-flutter test packages/fp_listenable/test/example_test.dart
-```
+| Package / Example | Path | Platform | Responsibility | Docs & Spec |
+|---|---|---|---|---|
+| `fp_di_fpdart` | [`packages/fp_di_fpdart`](packages/fp_di_fpdart) | Dart (experimental) | Standalone fpdart static component graph runtime | [README](packages/fp_di_fpdart/README.md) |
+| `fp_di_devtools` | [`packages/fp_di_devtools`](packages/fp_di_devtools) | Flutter (experimental) | DevTools scope and node inspector extension | [README](packages/fp_di_devtools/README.md) · [Spec](specs/di/devtools/spec.md) |
+| `membership_episode_example` | [`examples/membership_episode_example`](examples/membership_episode_example) | Dart | Composed `TemporalSpec` PBT and model-checking example | [Tests](examples/membership_episode_example/test) |
 
 ## Development
 
 ```sh
 flutter pub get
 dart analyze
-dart run agents/scripts/test_core.dart
-dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test
-flutter test packages/fp_di_flutter/test
-dart run agents/scripts/test_core.dart packages/fp_signal/test
-flutter test packages/fp_listenable/test
-flutter test packages/fp_di_devtools/test
+dart run agents/scripts/check_boundaries.dart
 dart run agents/scripts/validate_specs.dart --final
 dart run agents/scripts/check_vocabulary.dart --prose
 ```
+
+See [`AGENTS.md`](AGENTS.md#verification) for the full per-package test and verification matrix.
