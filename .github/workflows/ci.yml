@@ -310,3 +310,51 @@ jobs:
           name: formal-report
           path: output/verification/
           if-no-files-found: ignore
+
+  lean:
+    name: Lean 4 proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the pinned Flutter version
+        id: flutter
+        run: echo "version=$(sed -n 's/^flutter = "\(.*\)"/\1/p' .mise.toml)" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.flutter.outputs.version }}
+          channel: stable
+          cache: true
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            verification/lean/.lake
+          key: lean-${{ hashFiles('verification/toolchain.lock.json', 'verification/lean/lean-toolchain', 'verification/lean/lakefile.toml') }}
+
+      - name: Install pinned Lean 4 toolchain
+        run: |
+          if ! command -v elan >/dev/null 2>&1; then
+            TOOLCHAIN="$(tr -d '[:space:]' < verification/lean/lean-toolchain)"
+            curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain "$TOOLCHAIN" --no-modify-path
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - run: flutter pub get
+
+      - name: Evidence rules of the Lean runner
+        run: dart run agents/scripts/test_core.dart verification/test/lean_evidence_test.dart
+
+      - name: Check Lean proofs and audit axioms
+        run: dart run verification/check_lean.dart
+
+      - name: Keep the Lean evidence report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-report
+          path: output/verification/
+          if-no-files-found: ignore

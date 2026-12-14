@@ -8,5 +8,11 @@
   "java": {
     "minimumMajor": 11,
     "verifiedWith": "Eclipse Temurin 25.0.5"
+  },
+  "lean": {
+    "toolchain": "leanprover/lean4:v4.36.0",
+    "version": "4.36.0",
+    "projectDir": "verification/lean",
+    "toolchainFile": "verification/lean/lean-toolchain"
   }
 }

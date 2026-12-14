@@ -13,7 +13,7 @@ tags: [verification, formal, lifecycle]
 
 Pure-Dart explicit-state model checking in `temporal_prop` (`ModelChecker` / `ModelScenario`) is the workspace-wide primary model-checking approach across domain runtimes (`fp_di`, `fp_signal` / `fp_listenable`, `dangular`, and `temporal_prop`).
 TLA+ with pinned TLC (`verification/check.dart` over `verification/tla/differential/Differential.tla`) stays active solely as the Layer 1 external differential smoke oracle for `temporal_prop`.
-Lean remains optional for algebraic laws with explicit witnesses.
+Pinned Lean 4 (`verification/check_lean.dart` over `verification/lean/`) verifies unbounded algebraic laws and verifier-soundness theorems with explicit hypotheses and audited axioms.
 This workspace meta specification designs the formal verification system, pure-Dart `ModelScenario` suites under `verification/test/`, pinned TLC differential runner (`verification/check.dart`), and evidence rules (`verification/evidence.dart`). For the DI lifecycle, eight focused models, one integration model, and their suites are executable: `Lazy` (memoized resources), `Teardown` (concurrent release of a disposed scope), `Disposal` (callers of `dispose`), `Reentrancy` (mutation identity in callback zones), `Reporting` (delivery of failures), `Reconcile` (reconciliation and withdrawal), `Initialize` (one `initialize` call), `Cancellation` (the planned cancellation design), and `Integration` (histories that cross the cancellation, disposal, and reporting models). For the signal scheduler, the `Listenable` model checks push-pull rank ordering, automatic attach/detach, mid-flush pulls, and batch flush integrity. Each focused model owns a part of the lifecycle instead of one whole-runtime model, so each stays small enough to explore exhaustively. `verification/evidence.dart` holds the pure evidence rules of the TLC differential runner, and its tests check them. Lean proofs remain absent. The topic has no open gap; the model boundaries below state what each model leaves to tests. DI runtime semantics remain owned by [lifecycle](../../di/lifecycle/spec.md), DI package placement by [DI architecture](../../di/architecture/spec.md), signal architecture by [signal architecture](../../signal/architecture/spec.md), and concrete test methods by [automated tests](../test/spec.md).
 
 ## Verification Boundary
@@ -357,10 +357,14 @@ distinguishes property violations from evaluation/tool failures.
 | `verification/test/tla_port_listenable_test.dart` | present | Pure-Dart `ModelScenario` suite (12) for `Listenable`: two-phase push-pull scheduler, rank ordering, `0->1` / `1->0` attach-detach, mid-flush pulls, next-wave promotion, and abort cleanup |
 | `verification/test/tla_port_small_models_test.dart` | present | Pure-Dart `ModelScenario` suites (32) for `Obligation` (5), `AdapterLifecycle` (5), `Differential` (6), `StateMachine` (4), `Router` (4), `Overlay` (4), and `FpDiSession` (4) |
 | `verification/tla/differential/Differential.tla`, `*.cfg`, `scenarios.json` | present | Shared safety, stuttering, `WF`, and `SF` TLC smoke reference scenarios paired with `verification/test/tlc_differential_test.dart` |
-| `verification/toolchain.lock.json` | present | TLC 1.7.4 source URL and SHA-256, minimum Java; no floating latest download |
+| `verification/toolchain.lock.json` | present | TLC 1.7.4 and Lean 4.36.0 pinned toolchain metadata; no floating latest download |
 | `verification/check.dart` | present | Verifies the pinned jar, runs the differential TLC smoke scenarios, classifies pass/violation/incomplete, and writes evidence; nonzero on incomplete or unexpected outcome |
 | `verification/evidence.dart` | present | Pure evidence rules: log classification, configuration sections, scenario status, and report completeness, which `check.dart` applies to its own report before it writes it |
 | `verification/test/evidence_test.dart` | present | Complete, missing-field, interrupted, inconsistent, and unexpected-negative report fixtures; run with `dart run agents/scripts/test_core.dart verification/test` |
+| `verification/lean/` | present | Zero-dependency Lean 4.36.0 project (`lakefile.toml`, `Verification/*.lean`, `Verification/Audit.lean`) proving algebraic and verifier-soundness theorems |
+| `verification/check_lean.dart` | present | Verifies the pinned Lean toolchain, runs `lake build` and `Verification/Audit.lean`, audits axioms, and writes `output/verification/lean-<runId>/report.json` |
+| `verification/lean_evidence.dart` | present | Pure Lean evidence rules: `#print axioms` parsing, `sorryAx`/non-standard axiom rejection, and report completeness checks |
+| `verification/test/lean_evidence_test.dart` | present | Unit tests for `lean_evidence.dart` covering allowed axioms, `sorryAx`, non-standard axioms, missing theorems, and report validation |
 | `verification/test/tlc_differential_test.dart` | present | Layer 1 differential smoke test comparing `ModelChecker` against `verification/tla/differential/Differential.tla` and live TLC |
 | `output/verification/<run>/` | generated | Differential TLC logs, model/config/source hashes, bounds, enabled properties, state counts, status |
 
@@ -373,16 +377,20 @@ Generated reports belong in output artifacts, not chronological entries in the s
 
 ## Lean Boundary
 
-Lean MAY be introduced for reverse-order composition of dispose functions,
-shape-set laws, or a restricted independence theorem. Each theorem MUST state
-its effect model, witness obligations, and equality/observational equivalence
+Lean 4 verifies unbounded algebraic laws, cross-domain morphisms, and
+verifier-soundness theorems under `verification/lean/` using `lake build` and
+`dart run verification/check_lean.dart`. Each theorem MUST state its effect or
+semantic model, witness obligations, and equality/observational equivalence
 explicitly. Successful kernel checking is evidence for that theorem under its
-hypotheses, not for the
-Dart callback or interpreter. Proof artifacts MUST pin their toolchain, report
-used axioms, and exclude `sorry`/`admit`-backed obligations from passed results.
+hypotheses, not for an unmodeled Dart callback or runtime scheduler. Proof
+artifacts MUST pin their toolchain in `verification/toolchain.lock.json` and
+`verification/lean/lean-toolchain` (`leanprover/lean4:v4.36.0`), restrict used
+axioms to `{propext, Classical.choice, Quot.sound}`, audit every exported theorem
+via `Verification/Audit.lean`, and reject `sorry`/`admit`/`sorryAx` obligations.
 The [Lean reference](https://lean-lang.org/doc/reference/latest/The-Type-System/Propositions/)
-describes the proposition/proof framework, and [the Lean 4 mechanization catalog](../../algebra/spec.md#lean-4-mechanization-catalog) indexes the planned algebraic and verifier-soundness theorems. No Lean artifact is required for the
-initial lifecycle model or current package tests.
+describes the proposition/proof framework, and [the Lean 4 mechanization catalog](../../algebra/spec.md#lean-4-mechanization-catalog)
+tracks verified and planned modules. Lean remains unnecessary for finite
+interleaving models already covered by `temporal_prop` `ModelChecker` suites.
 
 ## Engine Self-Verification (3-Layer Strategy)
 
@@ -434,6 +442,15 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 - **Files:** `verification/test/evidence_test.dart`
 - **Fixtures:** Synthetic TLC logs (completed, invariant and temporal violations, parse error, timeout, empty) and reports (complete, missing field, interrupted scenario, negative control that passes, status that disagrees with the outcomes, missing state counts, empty, failed).
 - **Pass:** Only complete valid expected outcomes count as passed: `reportProblems` is empty only for the complete report, and the runner marks a run failed when its own report has problems.
+- **Evidence:** present
+
+### <a id="v-t-vr-form-005"></a>V-T-VR-FORM-005 — `[test]` Lean 4 kernel build, axiom audit, and evidence harness
+
+- **Layer:** Runner unit + Lean 4 kernel check
+- **Target:** `verification/lean_evidence.dart`, `verification/check_lean.dart`, `verification/lean/Verification/Audit.lean`
+- **Files:** `verification/test/lean_evidence_test.dart`, `verification/lean/`
+- **Fixtures:** Synthetic `#print axioms` logs (`sorryAx`, `Lean.ofReduceBool`, missing theorems, report fixtures) plus live `verification/lean/` pilot modules (`PastEvaluator`, `Lattice`, `Coordination`, `CommandPlan`)
+- **Pass:** `dart run agents/scripts/test_core.dart verification/test/lean_evidence_test.dart` and `dart run verification/check_lean.dart` exit 0 with pinned `4.36.0`, zero `sorryAx`, and only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`).
 - **Evidence:** present
 
 ### <a id="v-t-vr-fm-001"></a>V-T-VR-FM-001 — `[test]` Evidence classifier and report completeness unit tests

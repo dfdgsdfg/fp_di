@@ -68,6 +68,14 @@ correctness of unrestricted Dart callbacks.
   - Alternative flows: a Lean proof MAY support algebraic claims only with explicit hypotheses and an audited axiom set; unproved placeholders MUST NOT close a claim.
   - Postcondition: another checkout can reproduce the stated result and its limits.
 
+- <a id="r-uc-vr-form-004"></a>**R-UC-VR-FORM-004** — Run pinned Lean 4 kernel proofs and axiom audit
+  - Actor: verification runner or CI job
+  - Trigger: running `dart run verification/check_lean.dart`
+  - Preconditions: pinned toolchain in `verification/toolchain.lock.json` (`lean`) and `verification/lean/lean-toolchain`
+  - Main flow: The runner **MUST** verify the installed `lean` version matches `verification/toolchain.lock.json`, execute `lake build` and `lake env lean Verification/Audit.lean`, extract every `#print axioms` obligation, reject any `sorryAx` or non-standard axiom outside `{propext, Classical.choice, Quot.sound}`, and emit `output/verification/lean-<runId>/report.json`.
+  - Alternative flows: A missing or mismatched Lean toolchain **MUST** exit with code 2. Build failures, `sorry` warnings, missing audited theorems, or disallowed axioms **MUST** exit with code 1.
+  - Postcondition: All kernel-checked theorems pass with explicit source hashes and audited axiom reports.
+
 - <a id="r-uc-vr-fm-001"></a>**R-UC-VR-FM-001** — Run pinned TLC differential smoke scenarios with complete evidence validation
   - Actor: maintainer or CI runner
   - Trigger: running `dart run verification/check.dart` (with optional `--fetch` and `--scenario NAME`)
@@ -114,6 +122,7 @@ correctness of unrestricted Dart callbacks.
 - <a id="v-t-vr-form-002"></a>**V-T-VR-FORM-002** `[test]` Given deliberately defective configurations, when each runs, then the expected property is violated with a usable trace; paired conforming runs pass and tool errors fail the harness. Covers: R-US-VR-FORM-001, R-UC-VR-FORM-002.
 - <a id="v-t-vr-form-003"></a>**V-T-VR-FORM-003** `[test]` Given retained counterexample scenarios, when corresponding Dart regressions execute, then their observable assertions match the mapped lifecycle criteria. Covers: R-US-VR-FORM-001, R-UC-VR-FORM-002.
 - <a id="v-t-vr-form-004"></a>**V-T-VR-FORM-004** `[test]` Given a verification report, when the evidence harness checks it, then required metadata is present and absent/partial runs cannot be classified as passed. Covers: R-UC-VR-FORM-003.
+- <a id="v-t-vr-form-005"></a>**V-T-VR-FORM-005** `[test]` Given `verification/lean_evidence.dart` fixtures and the `verification/lean/` proof project, when `dart run agents/scripts/test_core.dart verification/test/lean_evidence_test.dart` and `dart run verification/check_lean.dart` execute, then the evidence classifier rejects `sorryAx`, non-standard axioms, and missing fields while the pinned Lean 4 build and axiom audit exit 0 with zero `sorryAx`. Covers: R-UC-VR-FORM-003, R-UC-VR-FORM-004.
 - <a id="v-t-vr-fm-001"></a>**V-T-VR-FM-001** `[test]` Given `verification/evidence.dart` and its fixture suite, when `dart run agents/scripts/test_core.dart verification/test` executes, then complete, missing-field, tool-error, cut-trace, and unexpected-negative evidence fixtures classify accurately. Covers: R-US-VR-FM-001, R-UC-VR-FM-001.
 - <a id="v-t-vr-fm-002"></a>**V-T-VR-FM-002** `[test]` Given `Obligation` conforming, progress, and negative scenarios in `verification/test/tla_port_small_models_test.dart`, when `ModelChecker.verifySuiteParallel` runs, then conforming and progress scenarios pass and every negative control triggers its exact expected violation with a complete trace. Covers: R-US-VR-FM-001, R-UC-VR-FM-002.
 - <a id="v-t-vr-fm-003"></a>**V-T-VR-FM-003** `[test]` Given `AdapterLifecycle` conforming, progress, and negative scenarios in `verification/test/tla_port_small_models_test.dart`, when `ModelChecker.verifySuiteParallel` runs, then conforming and progress scenarios pass and every negative control triggers its exact expected violation. Covers: R-US-VR-FM-001, R-UC-VR-FM-003.
