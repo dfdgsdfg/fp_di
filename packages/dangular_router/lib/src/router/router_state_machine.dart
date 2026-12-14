@@ -249,9 +249,10 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
               RouterState(stack: stack.sublist(0, stack.length - 1)),
             );
           } else {
+            final current = context.currentState;
             final next = [
               for (var i = 0; i < stack.length; i++)
-                if ('${stack[i].key}#$i#${stack[i].path}' != identity) stack[i],
+                if (current.pageIdentityAt(i) != identity) stack[i],
             ];
             if (next.length != stack.length) {
               context.emit(RouterState(stack: next));

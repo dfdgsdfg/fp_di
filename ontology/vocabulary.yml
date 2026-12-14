@@ -177,6 +177,7 @@ nodes:
       - string
       - success
       - summaries
+      - switch
       - teardown
       - text
       - through

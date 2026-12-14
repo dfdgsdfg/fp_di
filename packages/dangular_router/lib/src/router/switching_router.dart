@@ -1,0 +1,262 @@
+import 'dart:async';
+
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:flutter/widgets.dart';
+
+import '../route/contract.dart';
+import 'contract.dart';
+
+/// Signature for per-route [Page] wrappers owned by the active route scope.
+typedef RoutePageDecorator =
+    Page<dynamic> Function(AppRoute route, Page<dynamic> page);
+
+/// Capability interface implemented by routers providing an active
+/// [RoutePageDecorator] to [AppRouterDelegate].
+abstract interface class RoutePageDecoratorHost {
+  /// Optional [Page] decorator applied to pages built for the current scope.
+  RoutePageDecorator? get activePageDecorator;
+}
+
+/// Stable [AppRouter] proxy delegating navigation to an active scoped
+/// [AppRouter] while isolating page identities and system-back handling across
+/// scope transitions.
+final class SwitchingRouter
+    implements AppRouter, SystemBackHandleable, RoutePageDecoratorHost {
+  /// Creates a [SwitchingRouter] initially delegating to [initialRouter].
+  SwitchingRouter({
+    required AppRouter initialRouter,
+    String? initialScopeId,
+    RoutePageDecorator? initialPageDecorator,
+    bool disposeActiveOnDispose = false,
+  }) : _disposeActiveOnDispose = disposeActiveOnDispose,
+       _activeRouter = _requireLiveRouter(initialRouter),
+       _activeScopeId = initialScopeId,
+       _activePageDecorator = initialPageDecorator,
+       _emitter = SeededStateEmitter<RouterState>(
+         initialState: initialRouter.currentState.withScope(
+           scopeId: initialScopeId,
+           scopeGeneration: 0,
+         ),
+       ) {
+    _unlistenActive = initialRouter.state.listen(
+      (next) => _onActiveState(initialRouter, next),
+    );
+  }
+
+  static AppRouter _requireLiveRouter(AppRouter router) {
+    if (router.isDisposed || router.isDisposing) {
+      throw StateError(
+        'Cannot attach a disposed AppRouter to SwitchingRouter.',
+      );
+    }
+    return router;
+  }
+
+  final bool _disposeActiveOnDispose;
+  final SeededStateEmitter<RouterState> _emitter;
+
+  AppRouter? _activeRouter;
+  String? _activeScopeId;
+  RoutePageDecorator? _activePageDecorator;
+  int _generation = 0;
+  void Function()? _unlistenActive;
+  Future<bool> Function()? _onSystemBack;
+  bool _disposing = false;
+  bool _disposed = false;
+  Future<void>? _disposeFuture;
+
+  /// Currently attached delegate router, or `null` once disposed.
+  AppRouter? get activeRouter => _activeRouter;
+
+  /// Optional identifier of the active scope attached to this router.
+  String? get activeScopeId => _activeScopeId;
+
+  /// Monotonic switch generation incremented on every [switchRouter] call.
+  int get scopeGeneration => _generation;
+
+  @override
+  RoutePageDecorator? get activePageDecorator => _activePageDecorator;
+
+  @override
+  StateSource<RouterState> get state => _emitter;
+
+  @override
+  RouterState get currentState => _emitter.value;
+
+  @override
+  bool get isDisposing => _disposing;
+
+  @override
+  bool get isDisposed => _disposed;
+
+  @override
+  Future<bool> Function()? get onSystemBack {
+    final globalHandler = _onSystemBack;
+    final router = _activeRouter;
+    final activeHandler = router is SystemBackHandleable
+        ? (router as SystemBackHandleable).onSystemBack
+        : null;
+    if (globalHandler == null) return activeHandler;
+    if (activeHandler == null) return globalHandler;
+    return () async {
+      if (await globalHandler()) return true;
+      return activeHandler();
+    };
+  }
+
+  @override
+  set onSystemBack(Future<bool> Function()? handler) {
+    _onSystemBack = handler;
+  }
+
+  /// Synchronously switches delegation to [nextRouter], incrementing
+  /// [scopeGeneration], installing [scopeId] and [pageDecorator], and emitting
+  /// [nextRouter]'s current stack under the new generation.
+  void switchRouter(
+    AppRouter nextRouter, {
+    String? scopeId,
+    RoutePageDecorator? pageDecorator,
+  }) {
+    if (_disposed || _disposing) {
+      throw StateError('Cannot switch a disposed SwitchingRouter.');
+    }
+    _requireLiveRouter(nextRouter);
+    _unlistenActive?.call();
+    _unlistenActive = null;
+    _generation++;
+    _activeRouter = nextRouter;
+    _activeScopeId = scopeId;
+    _activePageDecorator = pageDecorator;
+    _unlistenActive = nextRouter.state.listen(
+      (next) => _onActiveState(nextRouter, next),
+    );
+    _emitter.emit(_wrapState(nextRouter.currentState));
+  }
+
+  void _onActiveState(AppRouter source, RouterState next) {
+    if (_disposed || _disposing || !identical(_activeRouter, source)) {
+      return;
+    }
+    _emitter.emit(_wrapState(next));
+  }
+
+  RouterState _wrapState(RouterState raw) =>
+      raw.withScope(scopeId: _activeScopeId, scopeGeneration: _generation);
+
+  void _settleEvent(Object event) {
+    if (event is CompletableEvent && !event.completer.isCompleted) {
+      event.completer.complete();
+    }
+  }
+
+  RouterEvent? _translateEvent(RouterEvent event) {
+    if (event is PopRouterEvent && event.pageIdentity != null) {
+      if (_generation == 0) return event;
+      final prefix = 's$_generation#';
+      final identity = event.pageIdentity!;
+      if (!identity.startsWith(prefix)) {
+        return null;
+      }
+      return PopRouterEvent.forPage(
+        identity.substring(prefix.length),
+        policy: event.policy,
+      );
+    }
+    return event;
+  }
+
+  @override
+  void add(RouterEvent event) {
+    final active = _activeRouter;
+    if (_disposed || _disposing || active == null) {
+      _settleEvent(event);
+      return;
+    }
+    final translated = _translateEvent(event);
+    if (translated == null) {
+      _settleEvent(event);
+      return;
+    }
+    active.add(translated);
+  }
+
+  @override
+  Future<void> addCompletable(RouterEvent event) {
+    final active = _activeRouter;
+    if (_disposed || _disposing || active == null) {
+      _settleEvent(event);
+      return Future<void>.value();
+    }
+    final translated = _translateEvent(event);
+    if (translated == null) {
+      _settleEvent(event);
+      return Future<void>.value();
+    }
+    return active.addCompletable(translated);
+  }
+
+  @override
+  Future<void> pushRoute(
+    AppRoute route, {
+    bool allowDuplicate = false,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => addCompletable(
+    PushRouterEvent(route, allowDuplicate: allowDuplicate, policy: policy),
+  );
+
+  @override
+  Future<void> pop({RouterQueuePolicy policy = RouterQueuePolicy.sequential}) =>
+      addCompletable(PopRouterEvent(policy: policy));
+
+  @override
+  Future<void> popUntil(
+    bool Function(AppRoute route) predicate, {
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => addCompletable(PopUntilRouterEvent(predicate, policy: policy));
+
+  @override
+  Future<void> replaceTop(
+    AppRoute route, {
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => addCompletable(ReplaceTopRouterEvent(route, policy: policy));
+
+  @override
+  Future<void> setStack(
+    List<AppRoute> routes, {
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => addCompletable(SetStackRouterEvent(routes, policy: policy));
+
+  /// Detaches the active router listener, clears retained scope references,
+  /// closes [state], and optionally disposes the currently attached router when
+  /// created with `disposeActiveOnDispose: true`.
+  FutureOr<void> dispose() {
+    if (_disposed || _disposing) return _disposeFuture;
+    _disposing = true;
+    _unlistenActive?.call();
+    _unlistenActive = null;
+    final active = _activeRouter;
+    _activeRouter = null;
+    _activeScopeId = null;
+    _activePageDecorator = null;
+    _onSystemBack = null;
+    _emitter.close();
+
+    if (_disposeActiveOnDispose &&
+        active is LifecycleManageable &&
+        !(active as LifecycleManageable).isDisposed &&
+        !(active as LifecycleManageable).isDisposing) {
+      final result = (active as LifecycleManageable).dispose();
+      if (result is Future<void>) {
+        final future = result.whenComplete(() {
+          _disposing = false;
+          _disposed = true;
+        });
+        _disposeFuture = future;
+        return future;
+      }
+    }
+    _disposing = false;
+    _disposed = true;
+    return null;
+  }
+}

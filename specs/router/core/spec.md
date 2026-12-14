@@ -72,8 +72,8 @@ flowchart LR
 
 ### 2. Queued `RouterStateMachine` (`lib/src/router/`)
 
-- `final class RouterState`: immutable `{List<AppRoute> stack}` with getters
-  `currentRoute`, `currentPath`, `currentPatternPath`, `canPop`, `length`.
+- `final class RouterState`: immutable `{List<AppRoute> stack, String? scopeId, int scopeGeneration}` with getters
+  `currentRoute`, `currentPath`, `currentPatternPath`, `canPop`, `length`, and helpers `pageIdentityAt(int)` and `withScope(...)`.
 - `abstract class RouterEvent`: open base event class (`PushRouterEvent` with
   optional `allowDuplicate`, `PopRouterEvent`, `PopUntilRouterEvent`,
   `ReplaceTopRouterEvent`, `SetStackRouterEvent`, `ResolveRawPathRouterEvent`)
@@ -151,6 +151,29 @@ flowchart LR
 - `final class RouterHistoryStore`: records deduplicated `RouterHistoryEntry`
   snapshots in a bounded `StateEmitter`-backed ring buffer (`maxEntries`,
   `matchingPattern`, `clear()`, and idempotent `dispose()`).
+
+### 6. Supervisor-Switched `SwitchingRouter` & `RoutePageDecoratorHost` (`lib/src/router/`)
+
+- `typedef RoutePageDecorator = Page<dynamic> Function(AppRoute route, Page<dynamic> page);`
+- `abstract interface class RoutePageDecoratorHost`: capability interface checked by
+  `AppRouterDelegate` to apply `activePageDecorator` before `decoratePage`.
+- `final class SwitchingRouter implements AppRouter, SystemBackHandleable, RoutePageDecoratorHost`:
+  - Wraps an active `AppRouter` behind a single stable `state` stream,
+    `currentState`, `Navigator`, `RouterHistoryStore`, and `SystemBackHandleable`
+    endpoint so application scopes (for example `GuestRouter` and
+    `fp_di`-managed `SessionRouter`) run as independent `RouterStateMachine`
+    instances with their own parsers, resolvers, and custom commands.
+  - `switchRouter(AppRouter nextRouter, {String? scopeId, RoutePageDecorator? pageDecorator})`
+    detaches the outgoing listener, increments `scopeGeneration`, swaps
+    `activeRouter` / `activeScopeId` / `activePageDecorator`, attaches to
+    `nextRouter.state`, and emits `nextRouter.currentState` tagged with
+    `scopeId` and `scopeGeneration`.
+  - Drops late emissions from any detached router, translates current-generation
+    `PopRouterEvent.forPage('s<gen>#...')` identities to the active router while
+    dropping expired-generation pops, and chains global `onSystemBack` ahead
+    of the active router's `onSystemBack`.
+  - Releases retained closures and listeners on `dispose()` without owning
+    scope lifecycles unless `disposeActiveOnDispose: true` is configured.
 
 ## Algebraic Invariants
 
@@ -249,6 +272,15 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/dangular_router/test/router_parity_features_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`
 - **Fakes / Fixtures:** `MaterialApp.router` with `PopScope`, `DropdownButton`, `PopupMenuButton`, `DelegatableEvent` wrappers, and `_TaggedRoute` leak fixtures
 - **Pass:** `PopScope` intercepts back after `onSystemBack`, `decoratePage` wraps pages once per identity, Material internal popups avoid false positives, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
+- **Evidence:** present
+
+#### <a id="v-t-nv-rtr-007"></a>V-T-NV-RTR-007 — `[test]` `SwitchingRouter` supervisor switching, page isolation, and GC isolation
+
+- **Layer:** unit / widget / temporal / formal (`flutter test`)
+- **Target:** `SwitchingRouter`, `RoutePageDecoratorHost`, `AppRouterDelegate`, `RouterState`
+- **Files:** `packages/dangular_router/test/switching_router_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
+- **Fakes / Fixtures:** independent guest vs. session `RouterStateMachine` pairs, custom scoped commands, `MaterialApp.router` with `RoutePageDecorator`, async cancellable commands, and `_TaggedRoute` leak fixtures
+- **Pass:** switching routers isolates parsers, resolvers, commands, `RoutePageDecorator`, `scopeGeneration` page caches, and `onSystemBack` chains; detached routers emit zero events; outgoing routers release cleanly (`notGced == 0`); temporal properties and BFS `ModelChecker` pass.
 - **Evidence:** present
 
 #### <a id="v-l-nv-rtr-001"></a>V-L-NV-RTR-001 — `[lint]` Router isolation from overlay and static analysis

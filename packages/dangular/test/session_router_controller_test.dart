@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular/dangular.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _Route extends AppRoute {
@@ -253,5 +253,183 @@ void main() {
         expect(scopes.value, same(next));
       },
     );
+
+    testWidgets('V-T-NV-RTR-007 integrates SwitchingRouter with fp_di-managed '
+        '_SessionRouter, ScopeBoundary decoration, and sync restore', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      var cancelled = false;
+      final guestRouter = RouterStateMachine(
+        initialRoutes: [_Route('guest-home')],
+      );
+      await guestRouter.init();
+      final switchingRouter = SwitchingRouter(
+        initialRouter: guestRouter,
+        initialScopeId: 'guest',
+      );
+      final sessionCtrl = FpDiSessionRouterController(
+        appScope: app,
+        scopeListenable: scopes,
+        rootRouter: switchingRouter,
+        sessionRouterResolver: (scope) => scope.get<_SessionRouter>(),
+        sessionPageDecoratorBuilder: (sessionScope) => (route, page) {
+          if (page is RouterMaterialPage<dynamic>) {
+            return page.withChild(
+              ScopeBoundary(
+                scope: sessionScope,
+                builder: (_, _, child) => child!,
+                child: page.child,
+              ),
+            );
+          }
+          return page;
+        },
+      );
+      addTearDown(() async {
+        await sessionCtrl.closeSession();
+        await switchingRouter.dispose();
+        await guestRouter.dispose();
+      });
+
+      final delegate = AppRouterDelegate(router: switchingRouter);
+      addTearDown(delegate.dispose);
+      await tester.pumpWidget(
+        ScopeProvider.listenable(
+          scope: scopes,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            routerDelegate: delegate,
+          ),
+        ),
+      );
+      expect(switchingRouter.activeRouter, same(guestRouter));
+      expect(switchingRouter.currentState.scopeId, 'guest');
+
+      Module buildSessionModule(String userName) => Module(
+        components: [
+          Component<_SessionValue>(
+            dependency: Dependency(create: _SessionValue.new),
+          ),
+          Component<_UserBanner>(
+            dependency: Dependency(create: () => _UserBanner(userName)),
+          ),
+          stateMachineComponent<_SessionRouter>(
+            dependency: Dependency.cancellation().map(
+              (cancelToken) => _SessionRouter(
+                parentCancelToken: cancelToken,
+                gate: gate,
+                onCancelled: () => cancelled = true,
+              ),
+            ),
+          ),
+        ],
+      );
+
+      final session = await sessionCtrl.openSession(
+        buildSessionModule('bound-user'),
+      );
+      await tester.pumpAndSettle();
+
+      final activeSessionRouter = session.get<_SessionRouter>();
+      expect(switchingRouter.activeRouter, same(activeSessionRouter));
+      expect(switchingRouter.currentState.scopeId, 'session');
+      expect(switchingRouter.currentState.currentRoute.key, 'member-home');
+      expect(find.text('bound-user'), findsOneWidget);
+
+      // Execute a session-specific async command through SwitchingRouter.
+      final inflight = switchingRouter.addCompletable(_SessionAsyncEvent());
+      await tester.pump();
+
+      final closingSession = sessionCtrl.closeSession();
+      // Synchronously restored guestRouter before awaiting disposal.
+      expect(switchingRouter.activeRouter, same(guestRouter));
+      expect(switchingRouter.currentState.scopeId, 'guest');
+      await tester.pumpAndSettle();
+      await closingSession;
+      await inflight;
+
+      expect(cancelled, isTrue);
+      expect(activeSessionRouter.isDisposed, isTrue);
+      expect(session.isDisposed, isTrue);
+      expect(guestRouter.isDisposed, isFalse);
+
+      // Opening a second session cleanly creates a fresh _SessionRouter.
+      final session2 = await sessionCtrl.openSession(
+        buildSessionModule('user-2'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        switchingRouter.activeRouter,
+        same(session2.get<_SessionRouter>()),
+      );
+      expect(find.text('user-2'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
+}
+
+final class _UserBanner {
+  const _UserBanner(this.name);
+  final String name;
+}
+
+final class _ScopedDiRoute extends AppRoute {
+  _ScopedDiRoute(this.key);
+
+  @override
+  final String key;
+
+  @override
+  CanonicalPath<Object?> get path => (PatternPath.root / key).toCanonical();
+
+  @override
+  PatternPath<Object?> get patternPath => path.toPattern();
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+    key: pageKey,
+    path: path,
+    patternPath: patternPath,
+    patternPathName: key,
+    child: Builder(
+      builder: (context) =>
+          Scaffold(body: Text(context.di<_UserBanner>().name)),
+    ),
+  );
+}
+
+final class _SessionRouter extends RouterStateMachine {
+  _SessionRouter({
+    required super.parentCancelToken,
+    required Completer<void> gate,
+    required void Function() onCancelled,
+  }) : super(
+         initialRoutes: [_ScopedDiRoute('member-home')],
+         extraCommands: [
+           _SessionAsyncCommand(gate: gate, onCancelled: onCancelled),
+         ],
+       );
+}
+
+final class _SessionAsyncEvent extends RouterEvent with CompletableEventMixin {}
+
+final class _SessionAsyncCommand
+    extends Command<RouterState, _SessionAsyncEvent> {
+  _SessionAsyncCommand({required this.gate, required this.onCancelled});
+  final Completer<void> gate;
+  final void Function() onCancelled;
+
+  @override
+  Future<void> execute(
+    CommandContext<RouterState, _SessionAsyncEvent> context,
+  ) async {
+    await Future.any<void>([gate.future, context.cancelToken.whenCancelled]);
+    if (context.cancelToken.isCancelled) {
+      onCancelled();
+    }
+    context.emit(
+      RouterState(stack: [...context.currentState.stack, _Route('late')]),
+    );
+  }
 }

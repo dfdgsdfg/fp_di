@@ -810,6 +810,61 @@ void main() {
 
       await router.dispose();
     });
+
+    test('Probe 7d: SwitchingRouter churn collects outgoing scoped routers, '
+        'pageDecorators, and routes while keeping host live', () async {
+      final guestRouter = RouterStateMachine(
+        initialRoutes: [_TaggedRoute('guest', _TaggedPayload('stayGuest7d'))],
+      );
+      await guestRouter.init();
+      final switching = SwitchingRouter(
+        initialRouter: guestRouter,
+        initialScopeId: 'guest',
+      );
+      final tracker = DisposalLeakTracker();
+
+      for (var i = 0; i < 6; i++) {
+        await _runSwitchingChurnCycle(tracker, switching, guestRouter, i);
+      }
+      expect(switching.activeRouter, same(guestRouter));
+
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+      expect(report.finalizedCount, report.createdCount);
+
+      await switching.dispose();
+      await guestRouter.dispose();
+    });
+
+    test('Probe 7e: Switching away from an in-flight async scoped router and '
+        'disposing it collects cancelled command captures', () async {
+      final guestRouter = RouterStateMachine(
+        initialRoutes: [_TaggedRoute('guest', _TaggedPayload('stayGuest7e'))],
+      );
+      await guestRouter.init();
+      final switching = SwitchingRouter(
+        initialRouter: guestRouter,
+        initialScopeId: 'guest',
+      );
+      final tracker = DisposalLeakTracker();
+
+      for (var i = 0; i < 4; i++) {
+        await _runCancelledSwitchCycle(tracker, switching, guestRouter, i);
+      }
+
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+      expect(report.finalizedCount, report.createdCount);
+
+      await switching.dispose();
+      await guestRouter.dispose();
+    });
   });
 }
 
@@ -854,4 +909,108 @@ Future<void> _disposeAndTrackRemainder(
   store.dispose();
   observer.dispose();
   await sub.cancel();
+}
+
+Future<void> _runSwitchingChurnCycle(
+  DisposalLeakTracker tracker,
+  SwitchingRouter switching,
+  RouterStateMachine guestRouter,
+  int index,
+) async {
+  final payload = _TaggedPayload('switchPayload_$index');
+  final entry = _TaggedRoute('switchEntry_$index', payload);
+  final scopedRouter = RouterStateMachine(
+    initialRoutes: [entry],
+    extraCommands: [_ScopedPayloadCommand(payload)],
+  );
+  await scopedRouter.init();
+  tracker
+    ..trackCreated(scopedRouter, label: 'scopedRouter_$index')
+    ..trackCreated(payload, label: payload.tag)
+    ..trackCreated(entry, label: 'switchEntry_$index');
+
+  switching.switchRouter(
+    scopedRouter,
+    scopeId: 'session-$index',
+    pageDecorator: (_, page) => _TaggedDecoratorPage(payload, page),
+  );
+  await switching.addCompletable(_ScopedPayloadEvent(entry));
+  switching.switchRouter(guestRouter, scopeId: 'guest');
+  await scopedRouter.dispose();
+  tracker
+    ..trackDisposed(scopedRouter)
+    ..trackDisposed(entry)
+    ..trackDisposed(payload);
+}
+
+Future<void> _runCancelledSwitchCycle(
+  DisposalLeakTracker tracker,
+  SwitchingRouter switching,
+  RouterStateMachine guestRouter,
+  int index,
+) async {
+  final payload = _TaggedPayload('cancelSwitchPayload_$index');
+  final route = _TaggedRoute('cancelSwitchRoute_$index', payload);
+  final gate = Completer<void>();
+  final scopedRouter = RouterStateMachine(
+    initialRoutes: [route],
+    extraCommands: [_GatedScopedPayloadCommand(payload, gate)],
+  );
+  await scopedRouter.init();
+  tracker
+    ..trackCreated(scopedRouter, label: 'cancelScopedRouter_$index')
+    ..trackCreated(payload, label: payload.tag)
+    ..trackCreated(route, label: 'cancelSwitchRoute_$index');
+
+  switching.switchRouter(scopedRouter, scopeId: 'cancel-$index');
+  final inflight = switching.addCompletable(_ScopedPayloadEvent(route));
+  await pumpEventQueue();
+  switching.switchRouter(guestRouter, scopeId: 'guest');
+  await scopedRouter.dispose();
+  await inflight;
+  tracker
+    ..trackDisposed(scopedRouter)
+    ..trackDisposed(route)
+    ..trackDisposed(payload);
+}
+
+final class _TaggedDecoratorPage extends Page<void> {
+  const _TaggedDecoratorPage(this.payload, this.inner);
+  final _TaggedPayload payload;
+  final Page<dynamic> inner;
+
+  @override
+  Route<void> createRoute(BuildContext context) => inner.createRoute(context);
+}
+
+final class _ScopedPayloadEvent extends RouterEvent with CompletableEventMixin {
+  _ScopedPayloadEvent(this.route);
+  final _TaggedRoute route;
+}
+
+final class _ScopedPayloadCommand
+    extends Command<RouterState, _ScopedPayloadEvent> {
+  const _ScopedPayloadCommand(this.payload);
+  final _TaggedPayload payload;
+
+  @override
+  void execute(CommandContext<RouterState, _ScopedPayloadEvent> context) {
+    context.emit(
+      RouterState(stack: [...context.currentState.stack, context.event.route]),
+    );
+  }
+}
+
+final class _GatedScopedPayloadCommand
+    extends Command<RouterState, _ScopedPayloadEvent> {
+  const _GatedScopedPayloadCommand(this.payload, this.gate);
+  final _TaggedPayload payload;
+  final Completer<void> gate;
+
+  @override
+  Future<void> execute(
+    CommandContext<RouterState, _ScopedPayloadEvent> context,
+  ) async {
+    await Future.any<void>([gate.future, context.cancelToken.whenCancelled]);
+  }
 }

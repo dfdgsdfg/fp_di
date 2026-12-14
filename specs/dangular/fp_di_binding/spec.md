@@ -107,23 +107,34 @@ flowchart LR
     - On `dispose()`, calls `unawaited(childScope.dispose())`.
 - `FpDiSessionRouterController` (`lib/src/session/fp_di_session_router_controller.dart`) implements `SessionRouterController`:
   - Coordinates `Scope appScope`, `ValueNotifier<Scope> scopeListenable`, and
-    `AppRouter rootRouter`.
-  - Exposes `Scope? get activeSessionScope` and `SessionRouterProxy? get activeSessionRouter`.
+    `AppRouter rootRouter`, plus optional `AppRouter? guestRouter`,
+    `String? guestScopeId`, `RoutePageDecorator? guestPageDecorator`,
+    `AppRouter Function(Scope sessionScope)? sessionRouterResolver`, and
+    `RoutePageDecorator Function(Scope sessionScope)? sessionPageDecoratorBuilder`.
+  - Exposes `Scope? get activeSessionScope` and
+    `SessionRouterProxy? get activeSessionRouter`.
   - `Future<Scope> openSession(Module sessionModule)`:
     - If a session is already active, closes it first via `closeSession()`.
     - Creates `sessionScope = appScope.child(module: sessionModule)` and awaits
       `sessionScope.initialize()`.
-    - Creates `SessionRouterProxy(rootRouter)` and updates
-      `scopeListenable.value = sessionScope`.
-    - If `initialize()` fails, disposes/rolls back without modifying
-      `scopeListenable.value`.
+    - Resolves `targetRouter` from `sessionRouterResolver(sessionScope)` when
+      `rootRouter` is a `SwitchingRouter` (or uses `rootRouter`), builds
+      `SessionRouterProxy(targetRouter)`, updates `scopeListenable.value = sessionScope`,
+      and switches `SwitchingRouter` to `targetRouter` with optional
+      `ScopeBoundary`-wrapping `pageDecorator`.
+    - If initialization or switching fails, restores `guestRouter` and
+      `appScope` and disposes `sessionScope` cleanly.
   - `Future<void> closeSession()`:
     - Idempotent and deduplicated against concurrent calls.
     - Step 1 (synchronous): calls `_activeSessionRouter?.detach()` and clears
       `_activeSessionRouter`.
-    - Step 2 (synchronous): sets `scopeListenable.value = appScope` BEFORE
-      calling `dispose()` so Flutter descendants never read a disposing scope.
-    - Step 3 (asynchronous): awaits `sessionScope.dispose()`.
+    - Step 2 (synchronous): sets `scopeListenable.value = appScope` and switches
+      `SwitchingRouter` back to `guestRouter` BEFORE calling `dispose()` so
+      session pages unmount (releasing `ScopeBoundary` holds) and Flutter
+      descendants never read a disposing scope.
+    - Step 3 (asynchronous): awaits `sessionScope.dispose()`, which disposes any
+      session `RouterStateMachine` components registered via
+      `stateMachineComponent`.
 
 ## Runtime Behavior
 

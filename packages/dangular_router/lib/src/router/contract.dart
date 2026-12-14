@@ -59,15 +59,31 @@ abstract interface class AppRouter implements EventSink<RouterEvent> {
 /// Immutable snapshot of the active navigation stack.
 final class RouterState {
   /// Creates a [RouterState] with a non-empty, unmodifiable [stack].
-  RouterState({required List<AppRoute> stack})
-    : stack = List.unmodifiable(stack) {
+  RouterState({
+    required List<AppRoute> stack,
+    this.scopeId,
+    this.scopeGeneration = 0,
+  }) : stack = List.unmodifiable(stack) {
     if (stack.isEmpty) {
       throw ArgumentError.value(stack, 'stack', 'Cannot be empty');
+    }
+    if (scopeGeneration < 0) {
+      throw ArgumentError.value(
+        scopeGeneration,
+        'scopeGeneration',
+        'Must be non-negative',
+      );
     }
   }
 
   /// Active routes ordered from root (`first`) to top (`last`).
   final List<AppRoute> stack;
+
+  /// Optional identifier of the active route scope that owns this snapshot.
+  final String? scopeId;
+
+  /// Monotonic route scope generation isolating cached pages across switches.
+  final int scopeGeneration;
 
   /// Topmost route on [stack].
   AppRoute get currentRoute => stack.last;
@@ -83,6 +99,29 @@ final class RouterState {
 
   /// Number of routes currently on [stack].
   int get length => stack.length;
+
+  /// Deterministic page identity key for the route at [index].
+  String pageIdentityAt(int index) {
+    final route = stack[index];
+    final base = '${route.key}#$index#${route.path}';
+    return scopeGeneration == 0 ? base : 's$scopeGeneration#$base';
+  }
+
+  /// Returns a snapshot preserving [stack] under [scopeId] and
+  /// [scopeGeneration].
+  RouterState withScope({
+    required String? scopeId,
+    required int scopeGeneration,
+  }) {
+    if (this.scopeId == scopeId && this.scopeGeneration == scopeGeneration) {
+      return this;
+    }
+    return RouterState(
+      stack: stack,
+      scopeId: scopeId,
+      scopeGeneration: scopeGeneration,
+    );
+  }
 }
 
 /// Queuing behavior applied when multiple events of the same type are queued.

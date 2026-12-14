@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../resolver/contract.dart';
 import '../route/contract.dart';
 import '../router/contract.dart';
+import '../router/switching_router.dart';
 import 'route_transition.dart';
 
 /// Flutter [RouterDelegate] synchronizing an [AppRouter] with [Navigator].
@@ -56,6 +57,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   final _pages = <String, Page<dynamic>>{};
   void Function()? _unlisten;
   List<AppRoute>? _cachedStack;
+  int _cachedScopeGeneration = -1;
   List<Page<dynamic>>? _cachedPages;
   bool _navigatorCanHandleSystemBack = false;
   bool _acceptedInitialPath = false;
@@ -66,11 +68,6 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   @protected
   Page<dynamic> decoratePage(AppRoute route, Page<dynamic> page) =>
       pageDecorator?.call(route, page) ?? page;
-
-  String _cacheKey(List<AppRoute> stack, int index) {
-    final route = stack[index];
-    return '${route.key}#$index#${route.path}';
-  }
 
   void _stateChanged() {
     if (_disposed) return;
@@ -93,25 +90,35 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
 
   @override
   Widget build(BuildContext context) {
-    final stack = router.currentState.stack;
+    final state = router.currentState;
+    final stack = state.stack;
+    final scopeGeneration = state.scopeGeneration;
     final List<Page<dynamic>> pages;
-    if (identical(stack, _cachedStack) && _cachedPages != null) {
+    if (identical(stack, _cachedStack) &&
+        scopeGeneration == _cachedScopeGeneration &&
+        _cachedPages != null) {
       pages = _cachedPages!;
     } else {
+      final host = router;
+      final scopeDecorator = host is RoutePageDecoratorHost
+          ? (host as RoutePageDecoratorHost).activePageDecorator
+          : null;
       final activeKeys = <String>{};
       pages = List<Page<dynamic>>.generate(stack.length, (index) {
-        final key = _cacheKey(stack, index);
+        final key = state.pageIdentityAt(index);
         activeKeys.add(key);
-        return _pages.putIfAbsent(
-          key,
-          () => decoratePage(
-            stack[index],
-            stack[index].buildPage(ValueKey<String>(key)),
-          ),
-        );
+        return _pages.putIfAbsent(key, () {
+          final route = stack[index];
+          final built = route.buildPage(ValueKey<String>(key));
+          final scoped = scopeDecorator == null
+              ? built
+              : scopeDecorator(route, built);
+          return decoratePage(route, scoped);
+        });
       }, growable: false);
       _pages.removeWhere((key, _) => !activeKeys.contains(key));
       _cachedStack = stack;
+      _cachedScopeGeneration = scopeGeneration;
       _cachedPages = pages;
     }
     return NotificationListener<NavigationNotification>(
@@ -202,6 +209,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
     _unlisten = null;
     _pages.clear();
     _cachedStack = null;
+    _cachedScopeGeneration = -1;
     _cachedPages = null;
     _navigatorCanHandleSystemBack = false;
     super.dispose();

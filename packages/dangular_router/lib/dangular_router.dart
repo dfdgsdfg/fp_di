@@ -14,3 +14,4 @@ export 'src/route/router_pages.dart';
 export 'src/router/router_history_store.dart';
 export 'src/router/router_state_machine.dart';
 export 'src/router/session_router_proxy.dart';
+export 'src/router/switching_router.dart';

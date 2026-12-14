@@ -133,9 +133,9 @@ nodes:
   queued_router:
     kind: concept
     term: Queued router
-    identifiers: [router, routes, route, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back, pageable]
+    identifiers: [router, routes, route, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back, pageable, switching, guest]
     definition: >-
-      An event-queued Flutter navigation state machine (`RouterStateMachine`, `AppRouterDelegate`) running
+      An event-queued Flutter navigation state machine (`RouterStateMachine`, `SwitchingRouter`, `AppRouterDelegate`) running
       `Parse -> Resolve -> Apply` via `PatternRouteParser`, `SessionRouterProxy`, `RouteExitTracker`,
       `StrayModalRouteDetector`, `RouterHistoryStore`, and `RouterNavigatorObserver`.
     domain: router
@@ -160,6 +160,12 @@ nodes:
       - type: file
         path: packages/dangular_router/lib/src/router/session_router_proxy.dart
         symbol: SessionRouterProxy
+      - type: file
+        path: packages/dangular_router/lib/src/router/switching_router.dart
+        symbol: SwitchingRouter
+      - type: file
+        path: packages/dangular_router/lib/src/router/switching_router.dart
+        symbol: RoutePageDecoratorHost
       - type: file
         path: packages/dangular_router/lib/src/router/router_history_store.dart
         symbol: RouterHistoryStore

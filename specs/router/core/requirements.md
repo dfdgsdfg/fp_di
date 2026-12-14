@@ -43,6 +43,9 @@ out of the router package.
 - Session safety primitives: `SessionRouterProxy` (instant `detach()` rejecting
   stale session events) and `RouteExitTracker` (bounded wait for session page
   unmount before scope teardown).
+- `SwitchingRouter` (`RoutePageDecoratorHost`) delegating to independent
+  per-scope `RouterStateMachine` instances while isolating `Page` cache keys,
+  per-route decorators, and `SystemBackHandleable` chains across transitions.
 - `StrayModalRouteDetector` (`NavigatorObserver`) flagging unauthorized raw
   `showDialog` / `showModalBottomSheet` modal routes pushed directly onto the
   page `Navigator`.
@@ -94,6 +97,14 @@ out of the router package.
   - Alternative flows: Router-owned modal pages marked with the router modal contract **MUST NOT** trigger `StrayModalRouteDetector`.
   - Postcondition: Expired sessions cannot mutate future routes, scope teardown waits safely for unmounts, and raw `showDialog` bypasses are caught immediately.
 
+- <a id="r-uc-nv-rtr-005"></a>**R-UC-NV-RTR-005** — Switch independent per-scope routers behind a stable AppRouter host
+  - Actor: session supervisor or scope coordinator
+  - Trigger: calling `switchRouter` on `SwitchingRouter` when entering or leaving a scoped lifecycle
+  - Preconditions: outgoing and incoming `AppRouter` instances managed independently (for example, by `fp_di`)
+  - Main flow: `SwitchingRouter` **MUST** implement `AppRouter`, `SystemBackHandleable`, and `RoutePageDecoratorHost` over an active delegate `AppRouter` without modifying `RouterStateMachine` registration rules. Calling `switchRouter(nextRouter, scopeId:, pageDecorator:)` **MUST** detach the previous active-state listener synchronously, increment monotonic `scopeGeneration`, install `nextRouter`, attach the new active-state listener, install `pageDecorator`, and emit `nextRouter`'s current stack under the new `scopeId` and `scopeGeneration`. `SwitchingRouter` **MUST** suppress emissions from any previously detached router, translate generation-prefixed `PopRouterEvent.forPage` removals to the active router while dropping removals from expired generations, and chain global `onSystemBack` before the active router's `onSystemBack`.
+  - Alternative flows: Activating a disposed router or switching a disposed `SwitchingRouter` **MUST** throw a `StateError`. Disposing `SwitchingRouter` **MUST** release references cleanly and optionally dispose the active router only when `disposeActiveOnDispose` is `true`.
+  - Postcondition: `AppRouterDelegate`, overlays, and history stores observe one stable `AppRouter` while independent scoped routers isolate parsers, resolvers, commands, and disposal.
+
 ## Verification
 
 - <a id="v-t-nv-rtr-001"></a>**V-T-NV-RTR-001** `[test]` Given `RouterStateMachine` with `sequential`, `restartable`, and `droppable` events, when push/pop/popUntil/replaceTop/setStack events arrive concurrently or with invalid empty stacks, then ordering holds, empty stacks are rejected, duplicate top pushes are dropped, and every `addCompletable` future settles cleanly. Covers: R-US-NV-RTR-001, R-UC-NV-RTR-001.
@@ -102,4 +113,5 @@ out of the router package.
 - <a id="v-t-nv-rtr-004"></a>**V-T-NV-RTR-004** `[test]` Given `SessionRouterProxy`, `RouteExitTracker`, and `StrayModalRouteDetector`, when a session detaches, session pages unmount (or hit timeout), and a raw `showDialog` vs. router-owned modal page pushes, then detached calls are rejected immediately, exit wait completes on unmount or timeout, and stray modals trigger the detector while allowed router modals do not. Covers: R-US-NV-RTR-003, R-UC-NV-RTR-004.
 - <a id="v-t-nv-rtr-005"></a>**V-T-NV-RTR-005** `[test]` Given an external plain `class` subclass of `RouterEvent` and a plain `class` subclass of `RouterStateMachine`, when dispatched through `extraCommands`, then the custom event executes in the router FIFO queue and settles `addCompletable` cleanly without requiring `base` or `final` modifiers. Covers: R-US-NV-RTR-001, R-UC-NV-RTR-001.
 - <a id="v-t-nv-rtr-006"></a>**V-T-NV-RTR-006** `[test]` Given `AppRouterDelegate` with `decoratePage`, `onTransition`, `PopScope`, `RouterMaterialPage`, `NoTransitionAppPage`, `RouterModalRoute`, `StrayModalRouteDetector` (`classifyPopupRoute`), `RouterNavigatorObserver`, `RouterHistoryStore`, `DelegatableEvent` wrappers, alias callbacks, and root-query initial routes, when exercised across unit and widget scenarios, then all 3-tier back checks, page decorations, popup exemptions, metadata streams, history ring eviction, and unwrapping rules pass without leaks. Covers: R-US-NV-RTR-001, R-US-NV-RTR-002, R-US-NV-RTR-003.
+- <a id="v-t-nv-rtr-007"></a>**V-T-NV-RTR-007** `[test]` Given `SwitchingRouter` and `FpDiSessionRouterController` switching between independent guest and `fp_di`-owned session `RouterStateMachine` instances with `ScopeBoundary` decorators, when scopes switch, async commands cancel on `Scope.dispose()`, stale `PopRouterEvent.forPage` calls arrive, or churn loops run, then `scopeGeneration` isolates pages, stale emissions/pops drop safely, zero `notGced` leaks occur, and temporal properties hold. Covers: R-US-NV-RTR-003, R-UC-NV-RTR-005.
 - <a id="v-l-nv-rtr-001"></a>**V-L-NV-RTR-001** `[lint]` Given `packages/dangular_router`, when boundary checks and `dart analyze` run, then `dangular_router` has zero `dangular_overlay` or cross-package `src/` imports and passes analysis cleanly. Covers: R-US-NV-RTR-001.
