@@ -400,8 +400,8 @@ into three independent layers.
 | Layer | Role | Target and evidence |
 |---|---|---|
 | **Layer 1 — External TLC Differential Oracle** | Cross-checks BFS shortest paths, WF/SF fairness, deadlock, constraints, symmetry, views, and witnesses against independent TLC 1.7.4 | [`Differential.tla`](../../../verification/tla/differential/Differential.tla), [`tlc_differential_test.dart`](../../../verification/test/tlc_differential_test.dart) (`V-T-VR-FM-004`) |
-| **Layer 2 — Independent Reference Meta-PBT** | Compares `PastEvaluator` against offline denotational ptLTL and verifies `TemporalSpec` monoids, graph laws, and DDMin 1-minimality | [`core_meta_laws_test.dart`](../../../packages/temporal_prop_core/test/core_meta_laws_test.dart), [`meta_laws_test.dart`](../../../packages/temporal_prop/test/meta_laws_test.dart) ([`V-T-VR-QL-001`](../test/requirements.md#v-t-vr-ql-001), [`V-T-VR-QL-002`](../test/requirements.md#v-t-vr-ql-002)) |
-| **Layer 3 — Self-Dogfooding Protocol and Bridge Suites** | Models `temporal_prop` internal protocols with Pass/Negative/Witness matrices and checks `TemporalSpecBridge` against offline ptLTL | [`self_verification_protocols_test.dart`](../../../packages/temporal_prop/test/self_verification_protocols_test.dart) |
+| **Layer 2 — Independent Reference Meta-PBT** | Compares `PastEvaluator` against offline denotational ptLTL and verifies `TemporalSpec` monoids, graph laws, and DDMin 1-minimality | [`core_meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/test/core_meta_laws_test.dart), [`meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/meta_laws_test.dart) ([`V-T-VR-QL-001`](../test/requirements.md#v-t-vr-ql-001), [`V-T-VR-QL-002`](../test/requirements.md#v-t-vr-ql-002)) |
+| **Layer 3 — Self-Dogfooding Protocol and Bridge Suites** | Models `temporal_prop` internal protocols with Pass/Negative/Witness matrices and checks `TemporalSpecBridge` against offline ptLTL | [`self_verification_protocols_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/self_verification_protocols_test.dart) |
 
 Engine verification **MUST** retain external Layer 1 TLC checks alongside Layer 2
 and Layer 3 suites so an engine bug cannot mask itself under self-checking.
@@ -466,7 +466,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 - **Layer:** formal (`temporal_prop`)
 - **Target:** `Obligation` model suite
-- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart`](../../../packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart)
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart)
 - **Fixtures:** `ObligationConforming`, `ObligationProgress`, and three `ObligationNeg*` configurations
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` exits 0 with every positive scenario passing and every negative control triggering its named violation.
 - **Evidence:** present
@@ -475,7 +475,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 - **Layer:** formal (`temporal_prop`)
 - **Target:** `AdapterLifecycle` model suite
-- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart), [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](../../../packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart)
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart), [`packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart)
 - **Fixtures:** `AdapterConforming`, `AdapterProgress`, and three `AdapterNeg*` configurations
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all `Adapter*` scenarios with exact match against expectations.
 - **Evidence:** present

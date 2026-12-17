@@ -92,13 +92,13 @@ nodes:
     domain: architecture
     bindings:
       - type: package
-        path: packages/temporal_prop_core
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
     evidence:
       - pubspec.yaml
-      - packages/temporal_prop_core/pubspec.yaml
-      - specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
   temporal_prop:
     kind: component
     definition: >-
@@ -107,13 +107,13 @@ nodes:
     domain: architecture
     bindings:
       - type: package
-        path: packages/temporal_prop
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
     evidence:
       - pubspec.yaml
-      - packages/temporal_prop/pubspec.yaml
-      - specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
   temporal_prop_flutter:
     kind: component
     definition: >-
@@ -122,13 +122,13 @@ nodes:
     domain: architecture
     bindings:
       - type: package
-        path: packages/temporal_prop_flutter
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
     evidence:
       - pubspec.yaml
-      - packages/temporal_prop_flutter/pubspec.yaml
-      - specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
   fp_cancel:
     kind: component
     definition: >-
@@ -321,35 +321,35 @@ relations:
     to: dart_sdk
     description: The temporal contract and runtime monitor core runs on the Dart VM without Flutter.
     evidence:
-      - packages/temporal_prop_core/pubspec.yaml
-      - specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
   - from: temporal_prop
     type: depends_on
     to: temporal_prop_core
     description: temporal_prop re-exports temporal_prop_core and adds model checking, PBT, and benchmarks.
     evidence:
-      - packages/temporal_prop/pubspec.yaml
-      - specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
   - from: temporal_prop
     type: runs_on
     to: dart_sdk
     description: The temporal verification suite runs on the Dart VM without Flutter.
     evidence:
-      - packages/temporal_prop/pubspec.yaml
-      - specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
   - from: temporal_prop_flutter
     type: depends_on
     to: temporal_prop
     description: The temporal Flutter adapter composes over the public temporal_prop API.
     evidence:
-      - packages/temporal_prop_flutter/pubspec.yaml
-      - specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
   - from: temporal_prop_flutter
     type: depends_on
     to: flutter_sdk
     description: The temporal Flutter adapter requires the Flutter SDK to build and run.
     evidence:
-      - packages/temporal_prop_flutter/pubspec.yaml
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/pubspec.yaml
   - from: fp_cancel
     type: runs_on
     to: dart_sdk

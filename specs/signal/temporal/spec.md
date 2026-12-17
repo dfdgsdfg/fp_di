@@ -7,14 +7,13 @@ depends_on:
   - "specs/signal/architecture/spec.md"
   - "specs/signal/core/spec.md"
   - "specs/signal/listenable/spec.md"
-  - "specs/temporal/architecture/spec.md"
 ---
 
 # Signal Temporal Contracts — Design
 
 [Requirements](requirements.md) · [Decision log](log.md)
 
-Architecture: [Signal architecture](../architecture/spec.md). Core signal runtime: [Signal core](../core/spec.md). Flutter adapter: [ValueListenable adapter](../listenable/spec.md). Temporal runtime: [Temporal architecture](../../temporal/architecture/spec.md).
+Architecture: [Signal architecture](../architecture/spec.md). Core signal runtime: [Signal core](../core/spec.md). Flutter adapter: [ValueListenable adapter](../listenable/spec.md). Temporal runtime: [Temporal architecture](../https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md).
 
 ## Overview
 
@@ -185,7 +184,7 @@ extension SignalTemporalSpecLift<T> on SignalTemporalSpec<T> {
 }
 ```
 
-- **Nullable State & Transition Alignment (`hasInitialState`, `hasState`, `hasPrevState`)**: `SignalTemporalSpecs` value predicates (`invariant`, `never`, `leadsTo`, `eventually`) **MUST** check `s.hasState` before casting `s.state as T` rather than checking `s.state != null`. Additionally, [the temporal runtime monitor](../../temporal/monitor/spec.md#unified-62-channel-snapshot-semantics) provides `TemporalMonitor.onCreate(..., hasInitialState: true)` and tracks `TemporalSnapshot.hasPrevState` inside `isStateTransition`, so nullable timelines (`Signal<int?>`) evaluate both initial `null` values and `null <-> non-null` transitions accurately. When `T` is nullable (`null is T`), returning `null` from `project` in `projectState` or `liftTo` projects a valid `null` state rather than filtering out the outer step; callers wanting to skip outer steps for nullable `T` **SHOULD** apply `guardedBy` on the lifted spec.
+- **Nullable State & Transition Alignment (`hasInitialState`, `hasState`, `hasPrevState`)**: `SignalTemporalSpecs` value predicates (`invariant`, `never`, `leadsTo`, `eventually`) **MUST** check `s.hasState` before casting `s.state as T` rather than checking `s.state != null`. Additionally, [the temporal runtime monitor](../https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md#unified-62-channel-snapshot-semantics) provides `TemporalMonitor.onCreate(..., hasInitialState: true)` and tracks `TemporalSnapshot.hasPrevState` inside `isStateTransition`, so nullable timelines (`Signal<int?>`) evaluate both initial `null` values and `null <-> non-null` transitions accurately. When `T` is nullable (`null is T`), returning `null` from `project` in `projectState` or `liftTo` projects a valid `null` state rather than filtering out the outer step; callers wanting to skip outer steps for nullable `T` **SHOULD** apply `guardedBy` on the lifted spec.
 
 ### 2. Test-Only Signal & Listenable Observers (`packages/fp_signal/lib/testing.dart` & `packages/fp_listenable/lib/testing.dart`)
 

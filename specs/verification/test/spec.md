@@ -64,8 +64,8 @@ or a formal refinement of the Dart implementation.
 | Flutter scope of a subtree | `ScopeBuilder`: phases, the failure of `initialize`, a replacement above, a transition from `State.dispose`, the disposal of its scope, the reports of a canceled rollback and a failed release, and the value constructor | [`scope_builder_test.dart`](../../../packages/fp_di_flutter/test/scope_builder_test.dart) |
 | Flutter borrowed scope | `ScopeBoundary`: a logout with exiting routes, a boundary that mounts after the request, a disposal that ignores the holds with a ticking descendant, a rebuild with another scope, a move with a `GlobalKey`, a covered route, and no `initialize` or `dispose` | [`scope_boundary_test.dart`](../../../packages/fp_di_flutter/test/scope_boundary_test.dart) |
 | Static analysis | analyzer diagnostics at workspace/package boundary | [`analysis_options.yaml`](../../../analysis_options.yaml) |
-| Temporal meta-PBT laws | seeded randomized laws for `PastEvaluator` vs offline denotational reference, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness laws, and DDMin 1-minimality | [`core_meta_laws_test.dart`](../../../packages/temporal_prop_core/test/core_meta_laws_test.dart), [`meta_laws_test.dart`](../../../packages/temporal_prop/test/meta_laws_test.dart) |
-| Temporal benchmark suite | standalone pure-Dart and AOT benchmark (`debugMonitor`, `releaseAot`, `modelCheckerScaling`, `pbtThroughput`) and smoke check | [`temporal_benchmark.dart`](../../../benchmark/temporal_benchmark.dart), [`benchmark_smoke_test.dart`](../../../packages/temporal_prop/test/benchmark_smoke_test.dart) |
+| Temporal meta-PBT laws | seeded randomized laws for `PastEvaluator` vs offline denotational reference, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness laws, and DDMin 1-minimality | [`core_meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/test/core_meta_laws_test.dart), [`meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/meta_laws_test.dart) |
+| Temporal benchmark suite | standalone pure-Dart and AOT benchmark (`debugMonitor`, `releaseAot`, `modelCheckerScaling`, `pbtThroughput`) and smoke check | [`temporal_benchmark.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/benchmark/temporal_benchmark.dart), [`benchmark_smoke_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/benchmark_smoke_test.dart) |
 | `dangular` PBT suites | seeded randomized algebraic, concurrency, router, and overlay PBT suites | [`fp_path_pbt_test.dart`](../../../packages/fp_path/test/fp_path_pbt_test.dart), [`state_machine_pbt_test.dart`](../../../packages/dangular_state_machine/test/state_machine_pbt_test.dart), [`router_pbt_test.dart`](../../../packages/dangular_router/test/router_pbt_test.dart), [`overlay_pbt_test.dart`](../../../packages/dangular_overlay/test/overlay_pbt_test.dart) |
 | `dangular` benchmarks | standalone pure-Dart and AOT benchmark CLI, smoke test, and `ValueListenableSelector` Flutter scaling test | [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`listenable_scaling_benchmark_test.dart`](../../../packages/dangular_view_model/test/listenable_scaling_benchmark_test.dart) |
 | `fp_` core benchmarks | Track 1 pure-Dart benchmark CLI with setup-only `Gen` DAG and URL workloads (`fpDiDagLifecycle`, `fpSignalDagBatch`, `fpPathMixedRoundTrip`) and smoke tests | [`fp_benchmark.dart`](../../../benchmark/fp_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart) |
@@ -665,7 +665,7 @@ The workspace separates timed throughput benchmarks from `temporal_prop` propert
 |---|---|---|
 | Throughput and latency regression | `benchmark/` loops + release AOT (`Gen` in setup only) | ops/sec, us/op, AOT byte delta |
 | Algorithmic blowup detection | `temporal_prop` (`forAll` / `TemporalGenerator`) | deterministic step, edge, and recomputation counters |
-| Monitor overhead verification | [`temporal_benchmark.dart`](../../../benchmark/temporal_benchmark.dart) | debug assert cost and release AOT zero-cost |
+| Monitor overhead verification | [`temporal_benchmark.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/benchmark/temporal_benchmark.dart) | debug assert cost and release AOT zero-cost |
 
 ## Verification
 
@@ -776,7 +776,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** unit (meta-PBT on Dart VM)
 - **Target:** `PastEvaluator`, `TemporalExpr`
-- **Files:** [`core_meta_laws_test.dart`](../../../packages/temporal_prop_core/test/core_meta_laws_test.dart)
+- **Files:** [`core_meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/test/core_meta_laws_test.dart)
 - **Fixtures:** deterministic seeded random AST generator (depth up to 5, >= 200 random formulas × random traces)
 - **Pass:** Online `PastEvaluator` matches `evalOffline` at every step of every trace and after `reset()`, and propositional short-circuiting prevents throwing guarded consequents.
 - **Evidence:** present
@@ -785,7 +785,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** unit (meta-PBT on Dart VM)
 - **Target:** `TemporalSpec`, `ModelChecker`, DDMin shrinker in `property_runner.dart`
-- **Files:** [`core_meta_laws_test.dart`](../../../packages/temporal_prop_core/test/core_meta_laws_test.dart), [`meta_laws_test.dart`](../../../packages/temporal_prop/test/meta_laws_test.dart)
+- **Files:** [`core_meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/test/core_meta_laws_test.dart), [`meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/meta_laws_test.dart)
 - **Fixtures:** seeded random spec, graph, and failing-history generators
 - **Pass:** All algebraic laws, BFS shortest-path checks, `none => WF => SF` liveness monotonicity, Lasso edge checks, and DDMin 1-minimality assertions pass across generated instances.
 - **Evidence:** present
@@ -794,7 +794,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** integration (Dart VM + AOT compile)
 - **Target:** `benchmark/temporal_benchmark.dart`
-- **Files:** [`benchmark_smoke_test.dart`](../../../packages/temporal_prop/test/benchmark_smoke_test.dart), [`temporal_benchmark.dart`](../../../benchmark/temporal_benchmark.dart)
+- **Files:** [`benchmark_smoke_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/benchmark_smoke_test.dart), [`temporal_benchmark.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/benchmark/temporal_benchmark.dart)
 - **Fixtures:** `--quick --json` CLI execution
 - **Pass:** Process exits 0 and emits valid JSON containing `debugMonitor`, `releaseAot`, `modelCheckerScaling`, and `pbtThroughput` sections with valid positive measurements.
 - **Evidence:** present

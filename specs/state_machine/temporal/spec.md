@@ -17,7 +17,7 @@ tags: [state-machine, view-model, temporal, verification, pbt, model-checker]
 2. **Contract-only `temporal.dart` barrels (`package:dangular_state_machine/temporal.dart`, `package:dangular_view_model/temporal.dart`)**: import strictly `package:temporal_prop_core/contract.dart` (via explicit `show`), `package:fp_signal/temporal.dart`, and `package:fp_listenable/temporal.dart` to expose `StateMachineTemporalSpecifiable`, `StateMachineTemporalSpecs`, `ViewModelTemporalSpecifiable`, `ViewModelTemporalSpecs`, and `SignalTemporalSpec` / `StateSelector` lifting helpers.
 3. **Test-only `testing.dart` & verification barrels (`testing.dart`, `verification.dart`)**: isolate `StateMachineTemporalObserver`, `ViewModelTemporalObserver`, `SignalTemporalObserver` / `ListenableTemporalObserver` bridges, `TemporalTestZone`, `DirectFiniteModelConfig`, `TemporalModelBinding`, and Stateful PBT runners cleanly from production code.
 
-This design fulfills [the state machine temporal verification requirements](requirements.md), records durable choices in [the decision log](log.md), and builds on [the state machine core spec](../core/spec.md), [the view model spec](../view_model/spec.md), and [the spec-to-model bridge spec](../../temporal/bridge/spec.md).
+This design fulfills [the state machine temporal verification requirements](requirements.md), records durable choices in [the decision log](log.md), and builds on [the state machine core spec](../core/spec.md), [the view model spec](../view_model/spec.md), and [the spec-to-model bridge spec](../https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/bridge/spec.md).
 
 ## Context & Boundaries
 
@@ -213,7 +213,7 @@ sequenceDiagram
 
 ## Trace Preservation and Quotient Bounds
 
-See [Workspace Algebraic Architecture](../../algebra/spec.md#5-track-a--track-b-trace-preservation--quotient-soundness-verificationdart--temporal_prop) and [Spec-to-Model Bridge](../../temporal/bridge/spec.md#soundness-and-semantic-bounds).
+See [Workspace Algebraic Architecture](../../algebra/spec.md#5-track-a--track-b-trace-preservation--quotient-soundness-verificationdart--temporal_prop) and [Spec-to-Model Bridge](../https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/bridge/spec.md#soundness-and-semantic-bounds).
 
 - **Single-edge snapshot collapse (Track A):** `DirectFiniteModelConfig` collapses the multi-step sequence of snapshots produced during one synchronous command (`event -> transition(busy) -> stateChange -> notification -> transition(idle)`) into a single `_DirectEdge` carrying only the settled `DirectMachineSnapshot`, the last captured `notification`/`failure`, and one `TemporalStepKind` selected by precedence. Consequently, Track A **MUST NOT** be used to verify specs asserting intra-command intermediate `busy` states, exact step counts (`previously` across sub-steps), or multiple notifications per event.
 - **Hidden-state quotient restriction:** `DirectMachineSnapshot` keys BFS states strictly by `(state, hasState, status, disposed)`. Machines whose transitions depend on `ShadowStateMixin` or private mutable fields outside `state` break bisimulation under Track A and **MUST** use Track B (`TemporalModelBinding` with explicit `abstractOf`) for exhaustive checking.

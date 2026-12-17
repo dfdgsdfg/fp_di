@@ -15,13 +15,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
       - type: file
-        path: packages/temporal_prop_core/lib/src/formula/temporal_spec.dart
-        symbol: TemporalSpec
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/formula/temporal_spec.dart
     evidence:
-      - specs/temporal/architecture/spec.md
-      - packages/temporal_prop_core/lib/src/formula/temporal_spec.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/formula/temporal_spec.dart
   temporal_expression:
     kind: concept
     term: Temporal expression
@@ -32,13 +31,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_core/lib/src/formula/temporal_expr.dart
-        symbol: TemporalExpr
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/formula/temporal_expr.dart
     evidence:
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_core/lib/src/formula/temporal_expr.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/formula/temporal_expr.dart
   temporal_property:
     kind: concept
     term: Temporal property
@@ -49,13 +47,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_core/lib/src/formula/temporal_property.dart
-        symbol: TemporalProperty
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/formula/temporal_property.dart
     evidence:
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_core/lib/src/formula/temporal_property.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/formula/temporal_property.dart
   temporal_snapshot:
     kind: concept
     term: Temporal snapshot
@@ -66,16 +63,14 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
-        symbol: TemporalSnapshot
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
       - type: file
-        path: packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
-        symbol: RouteLifecyclePhase
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
     evidence:
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/trace/temporal_snapshot.dart
   trace_ring_buffer:
     kind: concept
     term: Trace ring buffer
@@ -86,13 +81,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_core/lib/src/trace/trace_buffer.dart
-        symbol: TraceRingBuffer
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/trace/trace_buffer.dart
     evidence:
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_core/lib/src/trace/trace_buffer.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/trace/trace_buffer.dart
   past_evaluator:
     kind: concept
     term: Past evaluator
@@ -103,13 +97,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_core/lib/src/runtime/past_evaluator.dart
-        symbol: PastEvaluator
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/past_evaluator.dart
     evidence:
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_core/lib/src/runtime/past_evaluator.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/past_evaluator.dart
   temporal_monitor:
     kind: concept
     term: Temporal monitor
@@ -120,24 +113,20 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
-        symbol: TemporalMonitor
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
       - type: file
-        path: packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
-        symbol: TemporalSpecRuntime
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
       - type: file
-        path: packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart
-        symbol: TemporalRegistry
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart
       - type: file
-        path: packages/temporal_prop_core/lib/src/runtime/temporal_test_zone.dart
-        symbol: TemporalTestZone
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_test_zone.dart
     evidence:
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
-      - packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart
-      - packages/temporal_prop_core/lib/src/runtime/temporal_test_zone.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_monitor.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_registry.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/lib/src/runtime/temporal_test_zone.dart
   temporal_model:
     kind: concept
     term: Temporal model
@@ -148,13 +137,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/checker/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/model_checker/model_spec.dart
-        symbol: TemporalModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_spec.dart
     evidence:
-      - specs/temporal/checker/spec.md
-      - packages/temporal_prop/lib/src/model_checker/model_spec.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_spec.dart
   model_checker:
     kind: concept
     term: Model checker
@@ -165,13 +153,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/checker/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/model_checker/model_checker.dart
-        symbol: ModelChecker
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_checker.dart
     evidence:
-      - specs/temporal/checker/spec.md
-      - packages/temporal_prop/lib/src/model_checker/model_checker.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_checker.dart
   stdlib_lifecycle_models:
     kind: concept
     term: Composable lifecycle models
@@ -182,32 +169,27 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/checker/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
       - type: spec
-        path: specs/temporal/modules/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/modules/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/stdlib/composed_system.dart
-        symbol: ComposedSystem
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/composed_system.dart
       - type: file
-        path: packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
-        symbol: DartAsyncModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
       - type: file
-        path: packages/temporal_prop/lib/src/stdlib/stream_resource_model.dart
-        symbol: StreamResourceModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/stream_resource_model.dart
       - type: file
-        path: packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
-        symbol: FlutterWidgetModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
       - type: file
-        path: packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart
-        symbol: MediationChannelModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart
     evidence:
-      - specs/temporal/checker/spec.md
-      - specs/temporal/modules/spec.md
-      - packages/temporal_prop/lib/src/stdlib/composed_system.dart
-      - packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
-      - packages/temporal_prop/lib/src/stdlib/stream_resource_model.dart
-      - packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
-      - packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/modules/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/composed_system.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/dart_async_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/stream_resource_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/flutter_widget_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/mediation_channel_model.dart
   temporal_model_packs:
     kind: concept
     term: Temporal model packs
@@ -218,37 +200,30 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/modules/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/modules/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/stdlib/pack_descriptor.dart
-        symbol: TemporalPackDescriptor
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/pack_descriptor.dart
       - type: file
-        path: packages/temporal_prop/lib/src/packs/network_cache_retry_model.dart
-        symbol: NetworkCacheRetryModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/packs/network_cache_retry_model.dart
       - type: file
-        path: packages/temporal_prop/lib/src/packs/media_playback_session_model.dart
-        symbol: MediaPlaybackSessionModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/packs/media_playback_session_model.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/models/element_tree_lifecycle_model.dart
-        symbol: ElementTreeLifecycleModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/element_tree_lifecycle_model.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/models/flutter_frame_scheduler_model.dart
-        symbol: FlutterFrameSchedulerModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/flutter_frame_scheduler_model.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/models/gesture_pointer_focus_model.dart
-        symbol: GesturePointerFocusModel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/gesture_pointer_focus_model.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/models/flutter_pack_descriptor.dart
-        symbol: temporalPropFlutterPack
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/flutter_pack_descriptor.dart
     evidence:
-      - specs/temporal/modules/spec.md
-      - packages/temporal_prop/lib/src/stdlib/pack_descriptor.dart
-      - packages/temporal_prop/lib/src/packs/network_cache_retry_model.dart
-      - packages/temporal_prop/lib/src/packs/media_playback_session_model.dart
-      - packages/temporal_prop_flutter/lib/src/models/element_tree_lifecycle_model.dart
-      - packages/temporal_prop_flutter/lib/src/models/flutter_frame_scheduler_model.dart
-      - packages/temporal_prop_flutter/lib/src/models/gesture_pointer_focus_model.dart
-      - packages/temporal_prop_flutter/lib/src/models/flutter_pack_descriptor.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/modules/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/stdlib/pack_descriptor.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/packs/network_cache_retry_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/packs/media_playback_session_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/element_tree_lifecycle_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/flutter_frame_scheduler_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/gesture_pointer_focus_model.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/models/flutter_pack_descriptor.dart
   temporal_pbt:
     kind: concept
     term: Temporal property-based testing
@@ -259,17 +234,15 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/checker/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart
-        symbol: AsyncFuzzController
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart
       - type: file
-        path: packages/temporal_prop/lib/src/pbt/temporal_generator.dart
-        symbol: TemporalGenerator
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/temporal_generator.dart
     evidence:
-      - specs/temporal/checker/spec.md
-      - packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart
-      - packages/temporal_prop/lib/src/pbt/temporal_generator.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/async_fuzz_controller.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/temporal_generator.dart
 
   value_generators:
     kind: concept
@@ -283,21 +256,18 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/generators/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/generators/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/pbt/shrink_tree.dart
-        symbol: ShrinkTree
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/shrink_tree.dart
       - type: file
-        path: packages/temporal_prop/lib/src/pbt/gen.dart
-        symbol: Gen
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/gen.dart
       - type: file
-        path: packages/temporal_prop/lib/src/pbt/for_all.dart
-        symbol: forAll
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/for_all.dart
     evidence:
-      - specs/temporal/generators/spec.md
-      - packages/temporal_prop/lib/src/pbt/shrink_tree.dart
-      - packages/temporal_prop/lib/src/pbt/gen.dart
-      - packages/temporal_prop/lib/src/pbt/for_all.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/generators/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/shrink_tree.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/gen.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/for_all.dart
 
   parallel_execution:
     kind: concept
@@ -311,25 +281,21 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/parallel/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/parallel/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/parallel/parallel_config.dart
-        symbol: ParallelShardRange
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_config.dart
       - type: file
-        path: packages/temporal_prop/lib/src/parallel/parallel_for_all.dart
-        symbol: forAllParallel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_for_all.dart
       - type: file
-        path: packages/temporal_prop/lib/src/parallel/parallel_stateful.dart
-        symbol: temporalPropertyTestParallel
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_stateful.dart
       - type: file
-        path: packages/temporal_prop/lib/src/parallel/parallel_model_checker.dart
-        symbol: ModelCheckerParallelExtension
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_model_checker.dart
     evidence:
-      - specs/temporal/parallel/spec.md
-      - packages/temporal_prop/lib/src/parallel/parallel_config.dart
-      - packages/temporal_prop/lib/src/parallel/parallel_for_all.dart
-      - packages/temporal_prop/lib/src/parallel/parallel_stateful.dart
-      - packages/temporal_prop/lib/src/parallel/parallel_model_checker.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/parallel/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_config.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_for_all.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_stateful.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/parallel/parallel_model_checker.dart
 
   model_scenarios:
     kind: concept
@@ -342,21 +308,18 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/scenarios/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/scenarios/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/model_checker/model_spec.dart
-        symbol: ModelWitness
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_spec.dart
       - type: file
-        path: packages/temporal_prop/lib/src/model_checker/model_scenarios.dart
-        symbol: ModelScenario
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_scenarios.dart
       - type: file
-        path: packages/temporal_prop/lib/src/model_checker/model_checker.dart
-        symbol: ModelChecker
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_checker.dart
     evidence:
-      - specs/temporal/scenarios/spec.md
-      - packages/temporal_prop/lib/src/model_checker/model_spec.dart
-      - packages/temporal_prop/lib/src/model_checker/model_scenarios.dart
-      - packages/temporal_prop/lib/src/model_checker/model_checker.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/scenarios/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_spec.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_scenarios.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/model_checker/model_checker.dart
   spec_model_bridge:
     kind: concept
     term: Spec-to-model bridge
@@ -367,13 +330,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/bridge/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/bridge/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart
-        symbol: TemporalSpecBridge
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart
     evidence:
-      - specs/temporal/bridge/spec.md
-      - packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/bridge/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/bridge/spec_model_bridge.dart
   temporal_refinement:
     kind: concept
     term: Temporal refinement
@@ -384,13 +346,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/bridge/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/bridge/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/bridge/temporal_refinement.dart
-        symbol: TemporalRefinement
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/bridge/temporal_refinement.dart
     evidence:
-      - specs/temporal/bridge/spec.md
-      - packages/temporal_prop/lib/src/bridge/temporal_refinement.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/bridge/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/bridge/temporal_refinement.dart
   spec_inspector:
     kind: concept
     term: Temporal tooling inspector
@@ -401,12 +362,12 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/tooling/spec_inspector.dart
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/tooling/spec_inspector.dart
     evidence:
-      - specs/temporal/architecture/spec.md
-      - packages/temporal_prop/lib/src/tooling/spec_inspector.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/tooling/spec_inspector.dart
   temporal_flutter_adapter:
     kind: concept
     term: Temporal Flutter adapter
@@ -417,21 +378,18 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart
-        symbol: TemporalWidgetObserver
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart
-        symbol: TemporalAsyncZone
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart
-        symbol: FlutterTemporalSpecs
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart
     evidence:
-      - specs/temporal/architecture/spec.md
-      - packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart
-      - packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart
-      - packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_widget_observer.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_async_zone.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/flutter_temporal_specs.dart
   temporal_flutter_visual_pbt:
     kind: concept
     term: Flutter visual state-space PBT
@@ -443,25 +401,21 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/observed_state_graph.dart
-        symbol: ObservedStateGraph
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/observed_state_graph.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
-        symbol: WidgetPropertyRunResult
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
-        symbol: TemporalReplayPreview
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
-        symbol: TemporalStateGallery
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
     evidence:
-      - specs/temporal/architecture/spec.md
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_flutter/lib/src/observed_state_graph.dart
-      - packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
-      - packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/observed_state_graph.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_preview_widgets.dart
   temporal_artifact_bundle:
     kind: concept
     term: Temporal artifact bundle
@@ -473,18 +427,16 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
-        symbol: TemporalArtifactBundle
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
       - type: file
-        path: packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
-        symbol: TemporalArtifactManifest
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
     evidence:
-      - specs/temporal/architecture/spec.md
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
-      - packages/temporal_prop/lib/src/pbt/artifact_writer.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/artifact_writer.dart
   temporal_allocation_tracker:
     kind: concept
     term: Temporal allocation tracker
@@ -496,18 +448,16 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/monitor/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
-        symbol: TemporalAllocationTracker
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
       - type: file
-        path: packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
-        symbol: TemporalLeakedObject
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
     evidence:
-      - specs/temporal/architecture/spec.md
-      - specs/temporal/monitor/spec.md
-      - packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
-      - packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/monitor/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/temporal_allocation_tracker.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_flutter/lib/src/widget_property_runner.dart
   temporal_benchmark:
     kind: concept
     term: Temporal benchmark
@@ -524,108 +474,78 @@ nodes:
     domain: temporal
     bindings:
       - type: spec
-        path: specs/temporal/architecture/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
       - type: spec
-        path: specs/temporal/benchmark/spec.md
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/benchmark/spec.md
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
-        symbol: BenchmarkRunner
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
-        symbol: BenchmarkCase
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
-        symbol: BenchmarkCaseResult
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
-        symbol: BenchmarkSampleStats
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
-        symbol: BenchmarkMemoryStats
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
-        symbol: BenchmarkSuiteReport
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
-        symbol: BenchmarkSuiteFailure
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
-        symbol: BenchmarkDiff
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
-        symbol: BenchmarkCaseDiff
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
-        symbol: MemorySampler
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
-        symbol: MemorySnapshot
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
-        symbol: MemorySample
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
-        symbol: CompositeMemorySampler
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
-        symbol: RetainingPathNode
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
-        symbol: RetainingPath
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
-        symbol: RssMemorySampler
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
-        symbol: VmServiceMemorySampler
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
-        symbol: DisposalLeakKind
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
-        symbol: DisposalLeak
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
-        symbol: DisposalLeakReport
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
-        symbol: DisposalLeakTracker
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: RetentionMetricKind
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: MemoryRetentionReport
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: MemoryRetentionTrialEvent
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: MemoryRetentionReplayResult
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: MemoryRetentionCounterexample
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: MemoryRetentionFailure
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: runMemoryRetentionCheck
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: memoryRetentionPropertyTest
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
       - type: file
-        path: packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-        symbol: replayMemoryRetentionCounterexample
+        path: https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
     evidence:
-      - specs/temporal/architecture/spec.md
-      - specs/temporal/benchmark/spec.md
-      - packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
-      - packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
-      - packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
-      - packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
-      - packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
-      - packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart
-      - packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
-      - packages/temporal_prop/lib/src/benchmark/memory_retention.dart
-      - packages/temporal_prop/lib/src/pbt/artifact_bundle.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/benchmark/spec.md
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_report.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_diff.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/benchmark_runner.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler_io.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_sampler_stub.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/disposal_leak_tracker.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/benchmark/memory_retention.dart
+      - https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/lib/src/pbt/artifact_bundle.dart

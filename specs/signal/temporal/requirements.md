@@ -31,7 +31,7 @@ Embedding runtime monitors (`TemporalMonitor`, `TemporalRegistry`, `Expando` tab
 
 - Embedding `TemporalMonitor`, `TemporalRegistry`, `Expando` attachments, or `assert`-guarded recording hooks inside `MutableSignal`, `BatchValueNotifier`, or derived signal nodes.
 - Modifying the internal `fp_signal` scheduler or adding runtime hooks for engine-internal invariants such as selective inactive-branch detachment (covered by `fp_signal` unit, property, and formal test suites).
-- Standalone `ModelChecker` or `TemporalGenerator` exploration algorithms (owned by [Verification checker](../../temporal/checker/requirements.md)).
+- Standalone `ModelChecker` or `TemporalGenerator` exploration algorithms (owned by [Verification checker](../https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/checker/requirements.md)).
 - ViewModel and state-machine 6+2 channel temporal integration (owned by [State machine temporal verification](../../state_machine/temporal/requirements.md)).
 
 ## User Stories

@@ -195,8 +195,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('    sdk: flutter')
     ..writeln('  dangular_view_model:')
     ..writeln('    path: ../../packages/dangular_view_model')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop');
+    ..writeln('  temporal_prop: ^0.1.4');
 
   for (final entry in mergedPackages.entries) {
     buf.writeln('  ${entry.key}: ${entry.value}');
@@ -218,11 +217,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('  dangular_state_machine:')
     ..writeln('    path: ../../packages/dangular_state_machine')
     ..writeln('  dangular_view_model:')
-    ..writeln('    path: ../../packages/dangular_view_model')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop')
-    ..writeln('  temporal_prop_core:')
-    ..writeln('    path: ../../packages/temporal_prop_core');
+    ..writeln('    path: ../../packages/dangular_view_model');
 
   final pubspecFile = File('${runnerDir.path}/pubspec.yaml');
   final desired = buf.toString();

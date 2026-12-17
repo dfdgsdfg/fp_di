@@ -501,6 +501,30 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
+  temporal_prop:
+    dependency: "direct dev"
+    description:
+      name: temporal_prop
+      sha256: d8100714b8220b2f877a46c6544cd848ec7dc0d25a1b1bbc91c7fb07953335e0
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.4"
+  temporal_prop_core:
+    dependency: transitive
+    description:
+      name: temporal_prop_core
+      sha256: c9dee53c979a5e62ea58ade51e61c4dd9dde467fa28801c92a3059383648c352
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.2"
+  temporal_prop_flutter:
+    dependency: transitive
+    description:
+      name: temporal_prop_flutter
+      sha256: fd45ce57be5b06eb27e5467892e1e606db293aa8d475eb6409f4d85962b340d7
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.3"
   term_glyph:
     dependency: transitive
     description:

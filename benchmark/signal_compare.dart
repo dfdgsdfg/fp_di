@@ -207,8 +207,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('dependencies:')
     ..writeln('  fp_signal:')
     ..writeln('    path: ../../packages/fp_signal')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop');
+    ..writeln('  temporal_prop: ^0.1.4');
 
   for (final spec in activeExternal) {
     buf

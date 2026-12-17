@@ -1,4 +1,12 @@
 // Thin workspace alias delegating to the published `temporal_prop` executable.
-import '../../packages/temporal_prop/bin/temporal_hunt.dart' as cli;
+import 'dart:io';
 
-Future<void> main(List<String> args) => cli.main(args);
+/// Launches `dart run temporal_prop:temporal_hunt` with forwarded [args].
+Future<void> main(List<String> args) async {
+  final process = await Process.start(Platform.resolvedExecutable, <String>[
+    'run',
+    'temporal_prop:temporal_hunt',
+    ...args,
+  ], mode: ProcessStartMode.inheritStdio);
+  exit(await process.exitCode);
+}

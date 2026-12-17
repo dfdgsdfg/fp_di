@@ -213,8 +213,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('    sdk: flutter')
     ..writeln('  fp_listenable:')
     ..writeln('    path: ../../packages/fp_listenable')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop');
+    ..writeln('  temporal_prop: ^0.1.4');
 
   for (final spec in activeExternal) {
     buf
@@ -230,9 +229,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln()
     ..writeln('dependency_overrides:')
     ..writeln('  fp_signal:')
-    ..writeln('    path: ../../packages/fp_signal')
-    ..writeln('  temporal_prop_core:')
-    ..writeln('    path: ../../packages/temporal_prop_core');
+    ..writeln('    path: ../../packages/fp_signal');
 
   final overrides = <String, String>{};
   for (final spec in activeExternal) {

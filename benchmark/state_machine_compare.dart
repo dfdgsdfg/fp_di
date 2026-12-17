@@ -194,8 +194,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('dependencies:')
     ..writeln('  dangular_state_machine:')
     ..writeln('    path: ../../packages/dangular_state_machine')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop');
+    ..writeln('  temporal_prop: ^0.1.4');
 
   for (final entry in mergedPackages.entries) {
     buf.writeln('  ${entry.key}: ${entry.value}');
@@ -208,10 +207,6 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('    path: ../../packages/fp_cancel')
     ..writeln('  fp_signal:')
     ..writeln('    path: ../../packages/fp_signal')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop')
-    ..writeln('  temporal_prop_core:')
-    ..writeln('    path: ../../packages/temporal_prop_core')
     ..writeln('  dangular_state_machine:')
     ..writeln('    path: ../../packages/dangular_state_machine');
 

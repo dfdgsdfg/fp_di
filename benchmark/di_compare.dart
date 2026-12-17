@@ -190,8 +190,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('    path: ../../packages/fp_di')
     ..writeln('  fp_di_fpdart:')
     ..writeln('    path: ../../packages/fp_di_fpdart')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop');
+    ..writeln('  temporal_prop: ^0.1.4');
 
   for (final spec in activeExternal) {
     if (spec.pubPackage != null) {
@@ -203,9 +202,7 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln()
     ..writeln('dependency_overrides:')
     ..writeln('  fp_cancel:')
-    ..writeln('    path: ../../packages/fp_cancel')
-    ..writeln('  temporal_prop_core:')
-    ..writeln('    path: ../../packages/temporal_prop_core');
+    ..writeln('    path: ../../packages/fp_cancel');
 
   final pubspecFile = File('${runnerDir.path}/pubspec.yaml');
   final desired = buf.toString();

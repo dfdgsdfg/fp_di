@@ -122,8 +122,7 @@ Future<void> _prepareRunnerWorkspace(Directory root) async {
     ..writeln('    sdk: flutter')
     ..writeln('  dangular_router:')
     ..writeln('    path: ../../packages/dangular_router')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop')
+    ..writeln('  temporal_prop: ^0.1.4')
     ..writeln()
     ..writeln('dev_dependencies:')
     ..writeln('  flutter_test:')
@@ -139,11 +138,7 @@ Future<void> _prepareRunnerWorkspace(Directory root) async {
     ..writeln('  dangular_state_machine:')
     ..writeln('    path: ../../packages/dangular_state_machine')
     ..writeln('  dangular_router:')
-    ..writeln('    path: ../../packages/dangular_router')
-    ..writeln('  temporal_prop:')
-    ..writeln('    path: ../../packages/temporal_prop')
-    ..writeln('  temporal_prop_core:')
-    ..writeln('    path: ../../packages/temporal_prop_core');
+    ..writeln('    path: ../../packages/dangular_router');
 
   final pubspecFile = File('${runnerDir.path}/pubspec.yaml');
   final desired = buf.toString();
