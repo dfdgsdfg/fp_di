@@ -226,7 +226,7 @@ Future<void> main() async {
 
   // 3. Signal-driven exclusive teardown (disposeBeforeCreate: true).
   final exclusiveLog = <String>[];
-  final keySignal = MutableSignal<SessionPhase>(SessionPhase.guest);
+  final keySource = StateMachinePlanKeySource<SessionPhase>(plan: authPlan);
   var exclSeq = 0;
 
   final exclusiveSupervisor =
@@ -235,7 +235,7 @@ Future<void> main() async {
         SessionSnapshot,
         SessionEvent
       >.fromSignal(
-        keySignal: keySignal.readOnly,
+        keySignal: keySource.keySignal,
         plan: authPlan,
         disposeBeforeCreate: true,
         create: (phase, cancelToken) {
@@ -251,7 +251,7 @@ Future<void> main() async {
       );
 
   await exclusiveSupervisor.init();
-  keySignal.value = SessionPhase.signingIn;
+  keySource.transitionTo(SessionPhase.signingIn);
   await exclusiveSupervisor.settled;
 
   final disposeIndex = exclusiveLog.indexOf('guest#0:dispose_done');
@@ -264,5 +264,5 @@ Future<void> main() async {
   print('exclusiveLog=$exclusiveLog');
 
   await exclusiveSupervisor.dispose();
-  keySignal.dispose();
+  keySource.dispose();
 }

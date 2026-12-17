@@ -638,5 +638,63 @@ void main() {
       expect(created2[0].isDisposed, isTrue);
       expect(created2[1].isDisposed, isTrue);
     });
+
+    test('StateMachinePlanKeySource validates initialKey, guards transitions, '
+        'and drives fromSignal cleanly', () async {
+      final restrictedPlan = SupervisorPlan<_Phase>(
+        initial: _Phase.idle,
+        transitions: {
+          _Phase.idle: {_Phase.loading},
+          _Phase.loading: {_Phase.playing},
+          _Phase.playing: <_Phase>{},
+        },
+      );
+
+      expect(
+        () => StateMachinePlanKeySource<_Phase>(
+          plan: restrictedPlan,
+          initialKey: _Phase.error,
+        ),
+        throwsArgumentError,
+      );
+
+      final keySource = StateMachinePlanKeySource<_Phase>(plan: restrictedPlan);
+      final seen = <_Phase>[];
+      keySource.keySignal.addListener(() => seen.add(keySource.currentKey));
+
+      expect(keySource.currentKey, _Phase.idle);
+      expect(keySource.canTransitionTo(_Phase.playing), isFalse);
+      expect(keySource.tryTransitionTo(_Phase.playing), isFalse);
+      expect(() => keySource.transitionTo(_Phase.playing), throwsStateError);
+
+      final supervisor =
+          StateMachineSupervisor<_Phase, String, _ChildEvent>.fromSignal(
+            keySignal: keySource.keySignal,
+            plan: restrictedPlan,
+            create: (key, token) => _ScriptedMachine(
+              keyLabel: key.name,
+              cancelTokenObserved: token,
+              eventsLog: <String>[],
+              parentCancelToken: token,
+            ),
+          );
+
+      await supervisor.init();
+      expect(supervisor.currentKey, _Phase.idle);
+
+      keySource.transitionTo(_Phase.loading);
+      await supervisor.settled;
+      expect(supervisor.currentKey, _Phase.loading);
+      expect(keySource.tryTransitionTo(_Phase.playing), isTrue);
+      await supervisor.settled;
+      expect(supervisor.currentKey, _Phase.playing);
+      expect(seen, [_Phase.loading, _Phase.playing]);
+
+      await supervisor.dispose();
+      keySource.dispose();
+      expect(keySource.isDisposed, isTrue);
+      expect(keySource.tryTransitionTo(_Phase.idle), isFalse);
+      expect(() => keySource.transitionTo(_Phase.idle), throwsStateError);
+    });
   });
 }

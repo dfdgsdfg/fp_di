@@ -1,12 +1,23 @@
-# fp_di Workspace
+# dangular
 
 [![CI](https://github.com/dfdgsdfg/fp_di/actions/workflows/ci.yml/badge.svg)](https://github.com/dfdgsdfg/fp_di/actions/workflows/ci.yml)
 
-Algebraic Dart and Flutter workspace covering lifecycle-aware dependency injection, synchronous reactive signals, cooperative cancellation, typed routing, temporal verification, and composable state-machine architecture.
+Algebraic Dart and Flutter architecture stack covering command state machines, supervised lifecycles, provider-free view models, queued routing, declarative overlays, lifecycle-aware dependency injection, synchronous reactive signals, cooperative cancellation, and temporal verification.
 
-Start with [`fp_di` Motivation](packages/fp_di/doc/motivation.md), [Specifications](specs/spec.md), [Algebraic Architecture](specs/algebra/spec.md), [Formal Verification](specs/verification/formal/spec.md), or [Agent Setup](agents/README.md).
+Start with [`dangular` Umbrella](packages/dangular/README.md), [Dangular Architecture](specs/dangular/architecture/spec.md), [Specifications](specs/spec.md), [Algebraic Architecture](specs/algebra/spec.md), [Formal Verification](specs/verification/formal/spec.md), [`fp_di` Motivation](packages/fp_di/doc/motivation.md), or [Agent Setup](agents/README.md).
 
 ## Package Map
+
+### Dangular Architecture Stack
+
+| Package | Path | Platform | Responsibility | Docs & Spec |
+|---|---|---|---|---|
+| `dangular_state_machine` | [`packages/dangular_state_machine`](packages/dangular_state_machine) | Dart | Command state machine, `SupervisorPlan`, `StateMachinePlanKeySource`, `StateMachineSupervisor`, and `verification.dart` | [README](packages/dangular_state_machine/README.md) · [Spec](specs/state_machine/core/spec.md) · [Supervisor](specs/state_machine/supervisor/spec.md) |
+| `dangular_view_model` | [`packages/dangular_view_model`](packages/dangular_view_model) | Flutter | `CommandViewModel`, `ViewModelSupervisor`, `ViewModelScope`, `fp_listenable` bindings | [README](packages/dangular_view_model/README.md) · [Spec](specs/state_machine/view_model/spec.md) |
+| `dangular_router` | [`packages/dangular_router`](packages/dangular_router) | Flutter | Queued `RouterStateMachine`, `SwitchingRouter`, `Parse -> Resolve -> Apply`, session proxy | [README](packages/dangular_router/README.md) · [Spec](specs/router/core/spec.md) |
+| `dangular_overlay` | [`packages/dangular_overlay`](packages/dangular_overlay) | Flutter | Declarative overlay lanes, priority scheduler, router mediator | [README](packages/dangular_overlay/README.md) · [Spec](specs/router/overlay/spec.md) |
+| `dangular_fp_di` | [`packages/dangular_fp_di`](packages/dangular_fp_di) | Dart | Pure-Dart `fp_di` lifecycle and reactive key bindings | [README](packages/dangular_fp_di/README.md) · [Spec](specs/dangular/fp_di_binding/spec.md) |
+| `dangular` | [`packages/dangular`](packages/dangular) | Flutter | Full-stack umbrella integrating `dangular_*`, `fp_di_flutter`, and `temporal_prop_flutter` | [README](packages/dangular/README.md) · [Spec](specs/dangular/architecture/spec.md) |
 
 ### Foundations
 
@@ -26,17 +37,6 @@ Start with [`fp_di` Motivation](packages/fp_di/doc/motivation.md), [Specificatio
 | `temporal_prop_core` | [`packages/temporal_prop_core`](packages/temporal_prop_core) | Dart | Zero-dependency temporal contracts (`TemporalSpec`, ptLTL AST) and `assert`-only runtime monitor | [README](packages/temporal_prop_core/README.md) · [Spec](specs/temporal/monitor/spec.md) |
 | `temporal_prop` | [`packages/temporal_prop`](packages/temporal_prop) | Dart | Stateful/stateless PBT, Rose-tree `Gen`, BFS/Tarjan-SCC `ModelChecker`, spec-to-model bridge, benchmarks | [README](packages/temporal_prop/README.md) · [Spec](specs/temporal/architecture/spec.md) |
 | `temporal_prop_flutter` | [`packages/temporal_prop_flutter`](packages/temporal_prop_flutter) | Flutter | Widget lifecycle observer, async zone tracker, `widget_test` matchers | [README](packages/temporal_prop_flutter/README.md) · [Spec](specs/temporal/architecture/spec.md) |
-
-### Dangular Architecture Stack
-
-| Package | Path | Platform | Responsibility | Docs & Spec |
-|---|---|---|---|---|
-| `dangular_state_machine` | [`packages/dangular_state_machine`](packages/dangular_state_machine) | Dart | Command state machine over `fp_signal`/`fp_cancel` with `verification.dart` | [README](packages/dangular_state_machine/README.md) · [Spec](specs/state_machine/core/spec.md) |
-| `dangular_view_model` | [`packages/dangular_view_model`](packages/dangular_view_model) | Flutter | `CommandViewModel`, `ViewModelScope`, `fp_listenable` bindings | [README](packages/dangular_view_model/README.md) · [Spec](specs/state_machine/view_model/spec.md) |
-| `dangular_router` | [`packages/dangular_router`](packages/dangular_router) | Flutter | Queued `RouterStateMachine`, `Parse -> Resolve -> Apply`, session proxy | [README](packages/dangular_router/README.md) · [Spec](specs/router/core/spec.md) |
-| `dangular_overlay` | [`packages/dangular_overlay`](packages/dangular_overlay) | Flutter | Declarative overlay lanes, priority scheduler, router mediator | [README](packages/dangular_overlay/README.md) · [Spec](specs/router/overlay/spec.md) |
-| `dangular_fp_di` | [`packages/dangular_fp_di`](packages/dangular_fp_di) | Dart | Pure-Dart `fp_di` lifecycle and reactive key bindings | [README](packages/dangular_fp_di/README.md) · [Spec](specs/dangular/fp_di_binding/spec.md) |
-| `dangular` | [`packages/dangular`](packages/dangular) | Flutter | Full-stack umbrella integrating `dangular_*`, `fp_di_flutter`, and `temporal_prop_flutter` | [README](packages/dangular/README.md) · [Spec](specs/dangular/architecture/spec.md) |
 
 ### Experimental & Examples
 

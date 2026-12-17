@@ -973,7 +973,7 @@ void main() {
   });
 
   test(
-    'V-T-NV-RTR-008 TemporalGenerator verifies RouteScopeController + '
+    'V-T-NV-RTR-008 TemporalGenerator verifies StateMachinePlanKeySource + '
     'SwitchingRouter.fromSignal with zero illegal transitions or stale leaks',
     () async {
       final result = await runTemporalGenerator(
@@ -1396,8 +1396,8 @@ final class _SignalSwitchHarness
         initialRoutes: [_ModelRoute('session')],
       ),
     };
-    controller = RouteScopeController<_AuthNode>(
-      graph: RouteScopeGraph<_AuthNode>(
+    controller = StateMachinePlanKeySource<_AuthNode>(
+      plan: RouteScopeGraph<_AuthNode>(
         initial: _AuthNode.guest,
         transitions: {
           _AuthNode.guest: {_AuthNode.onboarding},
@@ -1415,7 +1415,7 @@ final class _SignalSwitchHarness
   }
 
   late final Map<_AuthNode, RouterStateMachine> routers;
-  late final RouteScopeController<_AuthNode> controller;
+  late final StateMachinePlanKeySource<_AuthNode> controller;
   late final Signal<RouteScope> scopeSignal;
   late final SwitchingRouter switching;
   late final void Function() _unlisten;
@@ -1508,10 +1508,10 @@ TemporalGenerator<_SignalSwitchHarness> _buildSignalSwitchGenerator() =>
           weight: 3,
           guard: (h) =>
               !h.switching.isDisposed &&
-              h.controller.graph.targetsOf(h.controller.currentKey).isNotEmpty,
+              h.controller.plan.targetsOf(h.controller.currentKey).isNotEmpty,
           run: (h, ctx) async {
             await h.ensureInit();
-            final choices = h.controller.graph
+            final choices = h.controller.plan
                 .targetsOf(h.controller.currentKey)
                 .toList();
             final target = choices[ctx.rng.nextInt(choices.length)];

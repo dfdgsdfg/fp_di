@@ -50,3 +50,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Imperative `switchRouter(...)` calls alone do not enforce which phase transitions are legal, cannot detect unreachable states statically, and require manual coordination to prevent torn router/decorator updates.
 - Decision: Add immutable `RouteScope`, statically validated `RouteScopeGraph<K>` (with `union`, `restrict`, `product`, and `toMermaid()`), guarded `RouteScopeController<K>`, and declarative `SwitchingRouter.fromSignal(Signal<RouteScope>)` driven glitch-free through `fp_signal`.
 - Consequences: Phase transitions become static graph invariants, reactive `Signal` composition eliminates torn switches and redundant generation bumps, and finite graphs bridge directly into `ModelChecker` verification.
+
+## [2026-12-17] decision | Promote RouteScopeController to StateMachinePlanKeySource in dangular_state_machine
+
+- Context: `RouteScopeController<K>` depended only on `SupervisorPlan<K>` (`RouteScopeGraph<K>`) and `fp_signal`, with no dependency on `AppRouter`, `RouteScope`, or Flutter. Keeping it in `dangular_router` under a router-specific controller name obscured its shared role across `StateMachineSupervisor`, `ViewModelSupervisor`, and `SwitchingRouter`.
+- Decision: Remove `RouteScopeController<K>` from `dangular_router` and replace its usages with `StateMachinePlanKeySource<K>` in `dangular_state_machine`.
+- Consequences: Router and supervisor modules share one pure-Dart guarded key source alongside `SupervisorPlan<K>`.

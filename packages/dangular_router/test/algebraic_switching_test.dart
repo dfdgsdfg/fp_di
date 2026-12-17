@@ -150,7 +150,7 @@ void main() {
       }
     });
 
-    test('RouteScopeController enforces graph transitions and exposes '
+    test('StateMachinePlanKeySource enforces graph transitions and exposes '
         'keySignal', () {
       final graph = RouteScopeGraph<_Phase>(
         initial: _Phase.guest,
@@ -160,7 +160,7 @@ void main() {
           _Phase.session: {_Phase.guest},
         },
       );
-      final controller = RouteScopeController<_Phase>(graph: graph);
+      final controller = StateMachinePlanKeySource<_Phase>(plan: graph);
       addTearDown(controller.dispose);
 
       final seen = <_Phase>[];
@@ -282,8 +282,8 @@ void main() {
         addTearDown(rGuest.dispose);
         addTearDown(rSession.dispose);
 
-        final controller = RouteScopeController<_Phase>(
-          graph: RouteScopeGraph<_Phase>(
+        final controller = StateMachinePlanKeySource<_Phase>(
+          plan: RouteScopeGraph<_Phase>(
             initial: _Phase.guest,
             transitions: {
               _Phase.guest: {_Phase.session},

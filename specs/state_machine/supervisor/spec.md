@@ -17,7 +17,7 @@ This specification fulfills [the supervisor requirements](requirements.md) and r
 
 ## Context & Boundaries
 
-Core pure-Dart contracts (`SupervisorPlan<K>`, `SupervisedMachineFactory<K, M>`) reside in `packages/dangular_state_machine/lib/src/supervisor/contract.dart` with zero `fp_signal` or `temporal_prop*` imports. Runtime orchestration lives in `StateMachineSupervisor<K, S, E>`, which depends solely on `fp_cancel` and `fp_signal`. Flutter bindings in `dangular_view_model` add `ViewModelSupervisor<K, S, N, E>` without modifying `ViewModelScope`. `dangular_router` aliases `RouteScopeGraph<K>` to `SupervisorPlan<K>`.
+Core pure-Dart contracts (`SupervisorPlan<K>`, `SupervisedMachineFactory<K, M>`) reside in `packages/dangular_state_machine/lib/src/supervisor/contract.dart` with zero `fp_signal` or `temporal_prop*` imports. Runtime orchestration lives in `StateMachineSupervisor<K, S, E>` and `StateMachinePlanKeySource<K>`, which depend solely on `fp_cancel` and `fp_signal`. Flutter bindings in `dangular_view_model` add `ViewModelSupervisor<K, S, N, E>` without modifying `ViewModelScope`. `dangular_router` aliases `RouteScopeGraph<K>` to `SupervisorPlan<K>`.
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,10 @@ flowchart LR
   fplst["fp_listenable"]
   subgraph smPkg["dangular_state_machine"]
     supContract["supervisor/contract.dart: SupervisorPlan & SupervisedMachineFactory"]
+    supKeySource["supervisor/state_machine_plan_key_source.dart: StateMachinePlanKeySource"]
     supRuntime["supervisor/state_machine_supervisor.dart: StateMachineSupervisor"]
+    supKeySource --> supContract
+    supKeySource --> fpsig
     supRuntime --> supContract
     supRuntime --> fpsig
     supRuntime --> fpcnl
@@ -89,6 +92,13 @@ Invariants enforced by `SupervisorPlan<K>`:
 3. `union` **MUST** require matching `initial` nodes (`initial == other.initial`).
 4. `restrict` **MUST** retain only edges matching `predicate` and nodes reachable from `initial`.
 5. `product<K2>` **MUST** construct the asynchronous Cartesian product graph with initial `(this.initial, other.initial)`.
+
+### `StateMachinePlanKeySource<K>` (`supervisor/state_machine_plan_key_source.dart`)
+
+`StateMachinePlanKeySource<K>` wraps a `MutableSignal<K>` guarded by a `SupervisorPlan<K>`:
+
+- **Constructor**: `StateMachinePlanKeySource({required SupervisorPlan<K> plan, K? initialKey})` validates that `initialKey ?? plan.initial` belongs to `plan.transitions` (otherwise throws `ArgumentError`).
+- **Getters & controls**: `plan`, `keySignal` (`Signal<K>`), `currentKey`, `isDisposed`, `canTransitionTo(K target)`, `transitionTo(K target)` (throws `StateError` when disposed or illegal), `tryTransitionTo(K target)`, and `dispose()`.
 
 ### `StateMachineSupervisor<K, S, E>`
 

@@ -452,3 +452,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add `coordination`, `drop`, `lane`, and `lanes` identifiers alongside `ExecutionLane`, `CommandCoordination`, and [coordination spec](../specs/state_machine/coordination/spec.md) bindings/evidence under `state_machine` in [dangular.yml](dangular.yml), and add `while` under `dart_words` in [vocabulary.yml](vocabulary.yml).
 - Consequences: Public API vocabulary checks cover all horizontal coordination contracts while keeping domain terms under `state_machine` and standard keyword words under `dart_words`.
 - References: [dangular.yml](dangular.yml), [vocabulary.yml](vocabulary.yml), [coordination spec](../specs/state_machine/coordination/spec.md).
+
+## [2026-12-17] decision | Move guarded key source binding from queued_router to state_machine as StateMachinePlanKeySource
+
+- Context: `RouteScopeController` in `dangular_router` had no router or Flutter dependency and operated solely on `SupervisorPlan` and `Signal`. Promoting it into `dangular_state_machine` as `StateMachinePlanKeySource` aligned its package ownership with `SupervisorPlan` and `StateMachineSupervisor`.
+- Decision: Remove the `RouteScopeController` binding from `queued_router` and bind `StateMachinePlanKeySource` (`packages/dangular_state_machine/lib/src/supervisor/state_machine_plan_key_source.dart`) under `state_machine` in [dangular.yml](dangular.yml).
+- Consequences: Concept bindings match the promoted pure-Dart ownership without introducing new vocabulary words.
+- References: [dangular.yml](dangular.yml), [supervisor spec](../specs/state_machine/supervisor/spec.md), [supervisor log](../specs/state_machine/supervisor/log.md).

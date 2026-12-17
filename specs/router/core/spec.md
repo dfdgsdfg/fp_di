@@ -187,9 +187,10 @@ flowchart LR
   dangling targets or unreachable nodes (`StateError`) at construction; exposes
   `nodes`, `targetsOf`, `canTransition`, `reachableNodes`, `terminalNodes`,
   `toMermaid()`, plus combinators `union`, `restrict`, and `product`.
-- `final class RouteScopeController<K>`: mutable state holder enforcing
-  `RouteScopeGraph<K>` legality on `transitionTo` / `tryTransitionTo` and
-  exposing a read-only `Signal<K> get keySignal`.
+- `StateMachinePlanKeySource<K>` (from `dangular_state_machine`): mutable key
+  source enforcing `SupervisorPlan<K>` (`RouteScopeGraph<K>`) legality on
+  `transitionTo` / `tryTransitionTo` and exposing a read-only
+  `Signal<K> get keySignal`.
 
 ## Algebraic Invariants
 
@@ -301,10 +302,10 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** switching routers isolates parsers, resolvers, commands, `RoutePageDecorator`, `scopeGeneration` page caches, and `onSystemBack` chains; detached routers emit zero events; outgoing routers release cleanly (`notGced == 0`); temporal properties and BFS `ModelChecker` pass.
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-008"></a>V-T-NV-RTR-008 — `[test]` Algebraic `RouteScopeGraph`, `RouteScopeController`, and `SwitchingRouter.fromSignal`
+#### <a id="v-t-nv-rtr-008"></a>V-T-NV-RTR-008 — `[test]` Algebraic `RouteScopeGraph`, `StateMachinePlanKeySource`, and `SwitchingRouter.fromSignal`
 
 - **Layer:** unit / widget / temporal / formal (`flutter test`)
-- **Target:** `RouteScope`, `RouteScopeGraph`, `RouteScopeController`, `SwitchingRouter.fromSignal`
+- **Target:** `RouteScope`, `RouteScopeGraph`, `StateMachinePlanKeySource`, `SwitchingRouter.fromSignal`
 - **Files:** `packages/dangular_router/test/algebraic_switching_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
 - **Fakes / Fixtures:** multi-phase `RouteScope` values, derived `SignalBatch` signals, nested `SwitchingRouter` instances, and `RouteScopeGraph` product models
 - **Pass:** invalid graphs throw on construction; `union` laws, `restrict`, and `product` hold; `fromSignal` preserves identity, scope deduplication, glitch-free `SignalBatch` switching, nested composition, `ModelChecker` invariants, and zero `notGced` leaks (`Probe 7f`).

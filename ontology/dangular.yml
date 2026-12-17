@@ -33,6 +33,9 @@ nodes:
         path: packages/dangular_state_machine/lib/src/supervisor/contract.dart
         symbol: SupervisedMachineFactory
       - type: file
+        path: packages/dangular_state_machine/lib/src/supervisor/state_machine_plan_key_source.dart
+        symbol: StateMachinePlanKeySource
+      - type: file
         path: packages/dangular_state_machine/lib/src/supervisor/state_machine_supervisor.dart
         symbol: StateMachineSupervisor
       - type: file
@@ -191,9 +194,6 @@ nodes:
       - type: file
         path: packages/dangular_router/lib/src/router/route_scope_graph.dart
         symbol: RouteScopeGraph
-      - type: file
-        path: packages/dangular_router/lib/src/router/route_scope_graph.dart
-        symbol: RouteScopeController
       - type: file
         path: packages/dangular_router/lib/src/router/router_history_store.dart
         symbol: RouterHistoryStore
