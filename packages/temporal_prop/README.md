@@ -72,24 +72,20 @@ stats—reaching deep edge cases systematically without weakening your tests.
 
 ## Quickstart
 
-### 1. Define the contract and `assert`-only hook in `lib/` (`temporal_prop_core`)
-
-Add `temporal_prop_core` to `dependencies:` only if your library exposes
-contracts or `assert`-guarded transition hooks; regular apps can keep everything
-in `test/` with only `dev_dependencies: temporal_prop`:
+Add `temporal_prop` to `dev_dependencies:`—production `lib/` code needs no
+imports:
 
 ```yaml
-dependencies:
-  temporal_prop_core: ^0.1.2 # Pure contracts + assert-only runtime monitor
-
 dev_dependencies:
-  temporal_prop: ^0.1.4      # ModelChecker, PBT, leak tracker, temporal_hunt CLI
+  temporal_prop: ^0.1.4
 ```
 
+### 1. Define a temporal spec in `test/`
+
 ```dart
-// lib/stream_session.dart
+// test/stream_session_test.dart
 import 'dart:async';
-import 'package:temporal_prop_core/temporal_prop_core.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 typedef StreamSessionState = ({
   bool subscribed,
@@ -122,62 +118,11 @@ final streamSessionSpec = TemporalSpec.all([
     target: (s) => s.state!.disposed,
   ),
 ]);
-
-final class StreamSessionHost
-    with TemporalHostMixin<StreamSessionState, void, String, void, void> {
-  StreamSessionHost() {
-    initTemporalMonitor(initialState: state);
-  }
-
-  bool subscribed = false;
-  bool controllerClosed = false;
-  bool disposed = false;
-
-  StreamSessionState get state => (
-    subscribed: subscribed,
-    controllerClosed: controllerClosed,
-    disposed: disposed,
-  );
-
-  @override
-  StreamSessionSpec get temporalSpec => streamSessionSpec;
-
-  void subscribe() {
-    subscribed = true;
-    recordTemporal((m) => m.onStateChange(state, event: 'Subscribe'));
-  }
-
-  void emit(String payload) {
-    recordTemporal((m) => m.onStateChange(state, event: 'Emit'));
-  }
-
-  void cancelSubscription() {
-    subscribed = false;
-    recordTemporal((m) => m.onStateChange(state, event: 'CancelSubscription'));
-  }
-
-  void closeAndDispose() {
-    if (subscribed) cancelSubscription();
-    controllerClosed = true;
-    recordTemporal((m) => m.onStateChange(state, event: 'CloseController'));
-    disposed = true;
-    recordTemporal((m) => m.onStateChange(state, event: 'DisposeHost'));
-    disposeTemporalMonitor();
-  }
-}
 ```
 
-Outside test zones, `TemporalHostMixin` stays off by default in debug builds and
-compiles out of release AOT builds.
-
-### 2. Model-check in `test/` (`temporal_prop`)
+### 2. Model-check in `test/` (custom spec + built-in `StreamResourceModel`)
 
 ```dart
-// test/stream_session_test.dart
-import 'dart:async';
-import 'package:temporal_prop/temporal_prop.dart';
-// import 'package:your_pkg/stream_session.dart';
-
 final suite = const ModelChecker().verifySuite<StreamSessionState>(
   'StreamDisposeOrdering',
   [
@@ -204,17 +149,19 @@ final builtInResult = const ModelChecker().verify(builtIn);
 assert(builtInResult.passed);
 ```
 
-### 3. Fuzz live async streams in `test/` and hill-climb with `temporal_hunt`
+### 3. Fuzz live async code in `test/` and hill-climb with `temporal_hunt`
 
-Inside `temporalPropertyTest`, the host's `TemporalHostMixin` monitor activates
-automatically inside `TemporalTestZone`:
+Wrap your plain Dart object inside `test/` with a monitor created from
+`streamSessionSpec.createMonitor()..onCreate(initialState: ...)` and call
+`monitor.onStateChange(...)` on transitions, then drive it with
+`temporalPropertyTest`:
 
 ```dart
-final report = await temporalPropertyTest<StreamSessionHost>(
-  create: (_, _) => StreamSessionHost(),
+final report = await temporalPropertyTest<StreamSessionHarness>(
+  create: (_, _) => StreamSessionHarness(streamSessionSpec),
   actions: [
     PbtAction.sync('Subscribe', (h) => h.subscribe()),
-    PbtAction.withInput<StreamSessionHost, String>(
+    PbtAction.withInput<StreamSessionHarness, String>(
       name: 'Emit',
       input: Gen.slug(),
       guard: (h) => !h.controllerClosed && !h.disposed,
@@ -229,7 +176,7 @@ final report = await temporalPropertyTest<StreamSessionHost>(
     PbtAction.sync('CancelSubscription', (h) => h.cancelSubscription()),
     PbtAction.sync('Dispose', (h) => h.closeAndDispose()),
   ],
-  dispose: (h) => h.closeAndDispose(),
+  dispose: (h) => h.dispose(),
   requireTriggered: const [
     'CancelSubscriptionBeforeClose',
     'NoLeakedSubscriptionOnDispose',
@@ -302,12 +249,48 @@ MemoryRetention(retainedEntries) failed: retainedEntries grew by 3entries over 3
     2. abortLeaking
 ```
 
-### Opt-in runtime monitoring in debug builds
+### Optional: Library contracts and opt-in runtime monitoring (`temporal_prop_core`)
+
+If you publish a library and want consumers to wire black-box tests without
+writing a custom wrapper, depend only on `temporal_prop_core` in `lib/` and keep
+`temporal_prop` in `dev_dependencies:`:
+
+```yaml
+dependencies:
+  temporal_prop_core: ^0.1.2 # Pure contracts + assert-only runtime monitor
+
+dev_dependencies:
+  temporal_prop: ^0.1.4      # ModelChecker, PBT, leak tracker, temporal_hunt CLI
+```
+
+```dart
+// lib/stream_session.dart
+import 'package:temporal_prop_core/temporal_prop_core.dart';
+
+final class StreamSessionHost
+    with TemporalHostMixin<StreamSessionState, void, String, void, void> {
+  StreamSessionHost() {
+    initTemporalMonitor(initialState: state);
+  }
+
+  @override
+  StreamSessionSpec get temporalSpec => streamSessionSpec;
+
+  void emit(String payload) {
+    recordTemporal((m) => m.onStateChange(state, event: 'Emit'));
+  }
+
+  void dispose() {
+    disposeTemporalMonitor();
+  }
+}
+```
 
 Runtime monitoring via `TemporalRegistry` and `TemporalHostMixin` defaults to
-`false` in debug apps, and activates automatically inside `TemporalTestZone`,
-`temporalPropertyTest`, and `widgetPropertyTest`. To enable runtime checks
-outside a test zone, set `TemporalRegistry.enabled = true` or pass
+`false` in debug apps, activates automatically inside `TemporalTestZone`,
+`temporalPropertyTest`, and `widgetPropertyTest`, and compiles out of release
+AOT builds. To enable runtime checks outside a test zone, set
+`TemporalRegistry.enabled = true` or pass
 `--dart-define=TEMPORAL_PROP_ENABLED=true`.
 
 ## Examples
