@@ -1,0 +1,642 @@
+import 'dart:async';
+
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:test/test.dart';
+
+enum _Phase { idle, loading, playing, error }
+
+enum _Axis { online, offline }
+
+sealed class _ChildEvent {
+  const _ChildEvent();
+}
+
+final class _EmitValue extends _ChildEvent {
+  const _EmitValue(this.value);
+  final String value;
+}
+
+final class _CompletableEmit extends _ChildEvent
+    with CompletableEventMixin
+    implements CompletableEvent {
+  _CompletableEmit(this.value);
+  final String value;
+}
+
+final class _EmitCmd extends Command<String, _EmitValue> {
+  @override
+  void execute(CommandContext<String, _EmitValue> context) {
+    context.emit(context.event.value);
+  }
+}
+
+final class _CompletableEmitCmd extends Command<String, _CompletableEmit> {
+  @override
+  void execute(CommandContext<String, _CompletableEmit> context) {
+    context.emit(context.event.value);
+  }
+}
+
+final class _ScriptedMachine extends CommandStateMachine<String, _ChildEvent> {
+  _ScriptedMachine({
+    required this.keyLabel,
+    required this.cancelTokenObserved,
+    required this.eventsLog,
+    this.initGate,
+    this.failInit = false,
+    this.disposeGate,
+    super.parentCancelToken,
+  }) : super(initialState: '$keyLabel:created') {
+    on(_EmitCmd());
+    on(_CompletableEmitCmd());
+  }
+
+  final String keyLabel;
+  final CancelToken cancelTokenObserved;
+  final List<String> eventsLog;
+  final Completer<void>? initGate;
+  final bool failInit;
+  final Completer<void>? disposeGate;
+
+  void forceEmitOutside(String value) {
+    // Uses public command dispatch to simulate a child attempting late output.
+    add(_EmitValue(value));
+  }
+
+  @override
+  Future<void> onInit() async {
+    eventsLog.add('$keyLabel:init_start');
+    if (initGate != null) {
+      await initGate!.future;
+    }
+    if (failInit) {
+      eventsLog.add('$keyLabel:init_fail');
+      throw StateError('$keyLabel init failure');
+    }
+    eventsLog.add('$keyLabel:init_done');
+  }
+
+  @override
+  Future<void> onDispose() async {
+    eventsLog.add('$keyLabel:dispose_start');
+    if (disposeGate != null) {
+      await disposeGate!.future;
+    }
+    eventsLog.add('$keyLabel:dispose_done');
+  }
+}
+
+final class _RecordingObserver implements StateMachineObserver {
+  final List<String> log = <String>[];
+  final List<Object> errors = <Object>[];
+
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> machine) {
+    log.add('create');
+  }
+
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> machine, Object event) {
+    log.add('event:$event');
+  }
+
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> machine,
+    Object? previous,
+    Object? next,
+  ) {
+    log.add('change:$previous->$next');
+  }
+
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> machine,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    errors.add(error);
+    log.add('error:$error');
+  }
+
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> machine) {
+    log.add('dispose');
+  }
+}
+
+void main() {
+  group('V-T-SM-SUP-001 SupervisorPlan algebra & validation', () {
+    test('single and complete construct valid immutable graphs', () {
+      final single = SupervisorPlan.single(_Phase.idle);
+      expect(single.initial, _Phase.idle);
+      expect(single.nodes, {_Phase.idle});
+      expect(single.targetsOf(_Phase.idle), isEmpty);
+      expect(single.terminalNodes, {_Phase.idle});
+      expect(single.reachableNodes, {_Phase.idle});
+      expect(single.canTransition(_Phase.idle, _Phase.idle), isFalse);
+
+      final complete = SupervisorPlan.complete(
+        _Phase.values,
+        initial: _Phase.idle,
+      );
+      expect(complete.nodes, _Phase.values.toSet());
+      expect(complete.terminalNodes, isEmpty);
+      expect(complete.canTransition(_Phase.idle, _Phase.loading), isTrue);
+      expect(complete.canTransition(_Phase.idle, _Phase.idle), isFalse);
+
+      final completeLoop = SupervisorPlan.complete(
+        [_Phase.idle, _Phase.loading],
+        initial: _Phase.idle,
+        allowSelfLoops: true,
+      );
+      expect(completeLoop.canTransition(_Phase.idle, _Phase.idle), isTrue);
+    });
+
+    test('rejects missing initial, dangling target, and unreachable nodes', () {
+      expect(
+        () => SupervisorPlan<_Phase>(
+          initial: _Phase.idle,
+          transitions: {_Phase.loading: <_Phase>{}},
+        ),
+        throwsArgumentError,
+      );
+
+      expect(
+        () => SupervisorPlan<_Phase>(
+          initial: _Phase.idle,
+          transitions: {
+            _Phase.idle: {_Phase.loading},
+          },
+        ),
+        throwsStateError,
+      );
+
+      expect(
+        () => SupervisorPlan<_Phase>(
+          initial: _Phase.idle,
+          transitions: {_Phase.idle: <_Phase>{}, _Phase.error: <_Phase>{}},
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('union, restrict, product, toMermaid, and equality preserve laws', () {
+      final p1 = SupervisorPlan<_Phase>(
+        initial: _Phase.idle,
+        transitions: {
+          _Phase.idle: {_Phase.loading},
+          _Phase.loading: {_Phase.playing},
+          _Phase.playing: <_Phase>{},
+        },
+      );
+      final p2 = SupervisorPlan<_Phase>(
+        initial: _Phase.idle,
+        transitions: {
+          _Phase.idle: {_Phase.error},
+          _Phase.error: {_Phase.idle},
+        },
+      );
+
+      final combined = p1.union(p2);
+      expect(combined.nodes, {
+        _Phase.idle,
+        _Phase.loading,
+        _Phase.playing,
+        _Phase.error,
+      });
+      expect(combined.canTransition(_Phase.idle, _Phase.loading), isTrue);
+      expect(combined.canTransition(_Phase.idle, _Phase.error), isTrue);
+
+      final mismatch = SupervisorPlan<_Phase>(
+        initial: _Phase.loading,
+        transitions: {_Phase.loading: <_Phase>{}},
+      );
+      expect(() => p1.union(mismatch), throwsArgumentError);
+
+      final restricted = combined.restrict(
+        (from, to) => to != _Phase.playing && to != _Phase.error,
+      );
+      expect(restricted.nodes, {_Phase.idle, _Phase.loading});
+      expect(restricted.terminalNodes, {_Phase.loading});
+
+      final axis = SupervisorPlan<_Axis>(
+        initial: _Axis.online,
+        transitions: {
+          _Axis.online: {_Axis.offline},
+          _Axis.offline: {_Axis.online},
+        },
+      );
+      final prod = p1.product(axis);
+      expect(prod.initial, (_Phase.idle, _Axis.online));
+      expect(
+        prod.canTransition(
+          (_Phase.idle, _Axis.online),
+          (_Phase.loading, _Axis.online),
+        ),
+        isTrue,
+      );
+      expect(
+        prod.canTransition(
+          (_Phase.idle, _Axis.online),
+          (_Phase.idle, _Axis.offline),
+        ),
+        isTrue,
+      );
+      expect(prod.nodes.length, 6);
+
+      final p1Copy = SupervisorPlan<_Phase>(
+        initial: _Phase.idle,
+        transitions: {
+          _Phase.idle: {_Phase.loading},
+          _Phase.loading: {_Phase.playing},
+          _Phase.playing: <_Phase>{},
+        },
+      );
+      expect(p1, p1Copy);
+      expect(p1.hashCode, p1Copy.hashCode);
+
+      final mermaid = p1.toMermaid();
+      expect(mermaid, contains('stateDiagram-v2'));
+      expect(mermaid, contains('[*] --> _Phase.idle'));
+      expect(mermaid, contains('_Phase.idle --> _Phase.loading'));
+    });
+  });
+
+  group('V-T-SM-SUP-002 StateMachineSupervisor lifecycle orchestration', () {
+    final plan = SupervisorPlan<_Phase>(
+      initial: _Phase.idle,
+      transitions: {
+        _Phase.idle: {_Phase.loading, _Phase.error},
+        _Phase.loading: {_Phase.playing, _Phase.error},
+        _Phase.playing: {_Phase.idle, _Phase.error},
+        _Phase.error: {_Phase.idle},
+      },
+    );
+
+    test(
+      'init, idempotent transition, legal swap, reboot, and add delegation',
+      () async {
+        final log = <String>[];
+        final created = <_ScriptedMachine>[];
+        final observer = _RecordingObserver();
+
+        final supervisor = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+          plan: plan,
+          observers: [observer],
+          create: (key, token) {
+            final m = _ScriptedMachine(
+              keyLabel: '${key.name}#${created.length}',
+              cancelTokenObserved: token,
+              eventsLog: log,
+              parentCancelToken: token,
+            );
+            created.add(m);
+            return m;
+          },
+        );
+
+        expect(supervisor.isInitialized, isFalse);
+        expect(supervisor.generation, 0);
+        expect(supervisor.currentKey, _Phase.idle);
+
+        await supervisor.init();
+        expect(supervisor.isInitialized, isTrue);
+        expect(supervisor.generation, 1);
+        expect(supervisor.currentKey, _Phase.idle);
+        expect(supervisor.state.value, 'idle#0:created');
+
+        // Idempotent transition to current key is a no-op.
+        await supervisor.transitionTo(_Phase.idle);
+        expect(supervisor.generation, 1);
+        expect(created.length, 1);
+
+        // Commands dispatch to active child.
+        final ev = _CompletableEmit('idle#0:worked');
+        await supervisor.addCompletable(ev);
+        expect(supervisor.state.value, 'idle#0:worked');
+
+        // Illegal transition throws StateError and tryTransitionTo returns
+        // false.
+        await expectLater(
+          supervisor.transitionTo(_Phase.playing),
+          throwsStateError,
+        );
+        expect(await supervisor.tryTransitionTo(_Phase.playing), isFalse);
+        expect(supervisor.generation, 1);
+
+        // Legal transition swaps to new child and disposes prior child.
+        expect(await supervisor.tryTransitionTo(_Phase.loading), isTrue);
+        expect(supervisor.currentKey, _Phase.loading);
+        expect(supervisor.generation, 2);
+        expect(supervisor.state.value, 'loading#1:created');
+        expect(created[0].isDisposed, isTrue);
+        expect(created[0].cancelTokenObserved.isCancelled, isTrue);
+
+        // reboot() forces a new generation on current key even without
+        // self-loop.
+        await supervisor.reboot();
+        expect(supervisor.currentKey, _Phase.loading);
+        expect(supervisor.generation, 3);
+        expect(created.length, 3);
+        expect(created[1].isDisposed, isTrue);
+
+        await supervisor.dispose();
+        expect(supervisor.isDisposed, isTrue);
+        expect(created[2].isDisposed, isTrue);
+        expect(observer.log, contains('dispose'));
+
+        // Completable events sent after disposal resolve without hanging.
+        final lateEvent = _CompletableEmit('late');
+        await supervisor.addCompletable(lateEvent);
+        expect(lateEvent.completer.isCompleted, isTrue);
+      },
+    );
+
+    test(
+      'atomic rollback keeps healthy child when disposeBeforeCreate is false',
+      () async {
+        final log = <String>[];
+        final created = <_ScriptedMachine>[];
+        final observer = _RecordingObserver();
+        var failNext = false;
+
+        final supervisor = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+          plan: plan,
+          observers: [observer],
+          create: (key, token) {
+            final m = _ScriptedMachine(
+              keyLabel: '${key.name}#${created.length}',
+              cancelTokenObserved: token,
+              eventsLog: log,
+              failInit: failNext,
+              parentCancelToken: token,
+            );
+            created.add(m);
+            return m;
+          },
+        );
+
+        await supervisor.init();
+        supervisor.add(const _EmitValue('healthy_state'));
+        expect(supervisor.state.value, 'healthy_state');
+
+        failNext = true;
+        await expectLater(
+          supervisor.transitionTo(_Phase.loading),
+          throwsStateError,
+        );
+
+        // Failed incoming child rolled back; prior healthy child stayed alive.
+        expect(created[1].isDisposed, isTrue);
+        expect(created[1].cancelTokenObserved.isCancelled, isTrue);
+        expect(supervisor.currentKey, _Phase.idle);
+        expect(supervisor.generation, 1);
+        expect(supervisor.activeMachine, same(created[0]));
+        expect(created[0].isDisposed, isFalse);
+        expect(supervisor.state.value, 'healthy_state');
+        expect(observer.errors, hasLength(1));
+
+        await supervisor.dispose();
+      },
+    );
+
+    test(
+      'disposeBeforeCreate disposes old child strictly before creating new',
+      () async {
+        final log = <String>[];
+        final disposeGate = Completer<void>();
+        var callIndex = 0;
+
+        final supervisor = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+          plan: plan,
+          disposeBeforeCreate: true,
+          create: (key, token) {
+            final idx = callIndex++;
+            log.add('create:${key.name}#$idx');
+            return _ScriptedMachine(
+              keyLabel: '${key.name}#$idx',
+              cancelTokenObserved: token,
+              eventsLog: log,
+              disposeGate: idx == 0 ? disposeGate : null,
+              failInit: idx == 1,
+              parentCancelToken: token,
+            );
+          },
+        );
+
+        await supervisor.init();
+        final pendingTransition = supervisor.transitionTo(_Phase.loading);
+        await Future<void>.delayed(Duration.zero);
+
+        // Old child started disposing, and new child has NOT been created yet.
+        expect(log, contains('idle#0:dispose_start'));
+        expect(log, isNot(contains('create:loading#1')));
+
+        disposeGate.complete();
+        await expectLater(pendingTransition, throwsStateError);
+
+        // After failed incoming init under disposeBeforeCreate, active is null.
+        expect(
+          log.indexOf('idle#0:dispose_done'),
+          lessThan(log.indexOf('create:loading#1')),
+        );
+        expect(supervisor.activeMachine, isNull);
+
+        // Recovery reboot brings up a fresh machine cleanly.
+        await supervisor.reboot();
+        expect(supervisor.activeMachine, isNotNull);
+        expect(supervisor.generation, 2);
+
+        await supervisor.dispose();
+      },
+    );
+
+    test(
+      'concurrent transitions serialize cleanly and isolate stale children',
+      () async {
+        final log = <String>[];
+        final loadingGate = Completer<void>();
+        final playingGate = Completer<void>();
+        final created = <_ScriptedMachine>[];
+
+        final supervisor = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+          plan: plan,
+          create: (key, token) {
+            final m = _ScriptedMachine(
+              keyLabel: '${key.name}#${created.length}',
+              cancelTokenObserved: token,
+              eventsLog: log,
+              initGate: key == _Phase.loading
+                  ? loadingGate
+                  : (key == _Phase.playing ? playingGate : null),
+              parentCancelToken: token,
+            );
+            created.add(m);
+            return m;
+          },
+        );
+
+        await supervisor.init();
+        final f1 = supervisor.transitionTo(_Phase.loading);
+        final f2 = supervisor.transitionTo(_Phase.playing);
+
+        await Future<void>.delayed(Duration.zero);
+        expect(created.length, 2); // loading queued, playing waiting behind f1
+
+        loadingGate.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(created.length, 3); // playing now initializing
+
+        playingGate.complete();
+        await Future.wait([f1, f2]);
+        await supervisor.settled;
+
+        expect(supervisor.currentKey, _Phase.playing);
+        expect(supervisor.generation, 3);
+        expect(supervisor.state.value, 'playing#2:created');
+
+        // Stale child emitting after replacement must NOT alter outer state.
+        created[0].forceEmitOutside('stale_emission');
+        created[1].forceEmitOutside('stale_emission_2');
+        await Future<void>.delayed(Duration.zero);
+        expect(supervisor.state.value, 'playing#2:created');
+
+        await supervisor.dispose();
+      },
+    );
+
+    test(
+      'fromSignal follows signal updates and reports illegal transitions once',
+      () async {
+        final log = <String>[];
+        final keySignal = MutableSignal<_Phase>(_Phase.idle);
+        final observer = _RecordingObserver();
+        final supervisor =
+            StateMachineSupervisor<_Phase, String, _ChildEvent>.fromSignal(
+              keySignal: keySignal.readOnly,
+              plan: plan,
+              observers: [observer],
+              create: (key, token) => _ScriptedMachine(
+                keyLabel: key.name,
+                cancelTokenObserved: token,
+                eventsLog: log,
+                parentCancelToken: token,
+              ),
+            );
+
+        await supervisor.init();
+        expect(supervisor.currentKey, _Phase.idle);
+
+        keySignal.value = _Phase.loading;
+        await supervisor.settled;
+        expect(supervisor.currentKey, _Phase.loading);
+        expect(supervisor.generation, 2);
+
+        // Illegal edge idle-skipping loading -> idle is reported cleanly once.
+        keySignal.value = _Phase.idle;
+        await supervisor.settled;
+        expect(supervisor.currentKey, _Phase.loading);
+        expect(observer.errors, hasLength(1));
+
+        await supervisor.dispose();
+        keySignal.value = _Phase.error;
+        await Future<void>.delayed(Duration.zero);
+        expect(supervisor.isDisposed, isTrue);
+        keySignal.dispose();
+      },
+    );
+
+    test('fromSignal boots on updated signal key even without direct edge from '
+        'constructor key', () async {
+      final keySignal = MutableSignal<_Phase>(_Phase.idle);
+      final supervisor =
+          StateMachineSupervisor<_Phase, String, _ChildEvent>.fromSignal(
+            keySignal: keySignal.readOnly,
+            plan: plan,
+            create: (key, token) => _ScriptedMachine(
+              keyLabel: key.name,
+              cancelTokenObserved: token,
+              eventsLog: <String>[],
+              parentCancelToken: token,
+            ),
+          );
+
+      // Update signal before init() to a node with no direct edge from idle.
+      keySignal.value = _Phase.playing;
+      await supervisor.init();
+
+      expect(supervisor.currentKey, _Phase.playing);
+      expect(supervisor.generation, 1);
+      expect(supervisor.state.value, 'playing:created');
+
+      await supervisor.dispose();
+      keySignal.dispose();
+    });
+
+    test('parentCancelToken cancels child synchronously and dispose aborts '
+        'in-flight init', () async {
+      final parent = CancelSource();
+      final log = <String>[];
+      final loadingGate = Completer<void>();
+      final created = <_ScriptedMachine>[];
+
+      final supervisor = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+        plan: plan,
+        parentCancelToken: parent.token,
+        create: (key, token) {
+          final m = _ScriptedMachine(
+            keyLabel: '${key.name}#${created.length}',
+            cancelTokenObserved: token,
+            eventsLog: log,
+            initGate: key == _Phase.loading ? loadingGate : null,
+            parentCancelToken: token,
+          );
+          created.add(m);
+          return m;
+        },
+      );
+
+      await supervisor.init();
+      expect(created[0].cancelTokenObserved.isCancelled, isFalse);
+
+      parent.cancel(const ExternalCancelReason('parent stopped'));
+      expect(created[0].cancelTokenObserved.isCancelled, isTrue);
+      expect(await supervisor.tryTransitionTo(_Phase.loading), isFalse);
+      await supervisor.dispose();
+      parent.dispose();
+
+      // Now test dispose() during async in-flight child init.
+      final log2 = <String>[];
+      final created2 = <_ScriptedMachine>[];
+      final slowInitGate = Completer<void>();
+      final sup2 = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+        plan: plan,
+        create: (key, token) {
+          final m = _ScriptedMachine(
+            keyLabel: '${key.name}#${created2.length}',
+            cancelTokenObserved: token,
+            eventsLog: log2,
+            initGate: key == _Phase.loading ? slowInitGate : null,
+            parentCancelToken: token,
+          );
+          created2.add(m);
+          return m;
+        },
+      );
+
+      await sup2.init();
+      final pendingSwap = sup2.transitionTo(_Phase.loading);
+      await Future<void>.delayed(Duration.zero);
+
+      final disposeFuture = sup2.dispose();
+      slowInitGate.complete();
+
+      await expectLater(pendingSwap, throwsStateError);
+      await disposeFuture;
+      expect(sup2.isDisposed, isTrue);
+      expect(created2[0].isDisposed, isTrue);
+      expect(created2[1].isDisposed, isTrue);
+    });
+  });
+}

@@ -213,6 +213,7 @@ final class _LeakMachine extends CommandStateMachine<Object?, _LeakEvent>
     super.initialState,
     super.parentCancelToken,
     required _TaggedPayload commandPayload,
+    this.failInit = false,
   }) {
     on(
       _PayloadCommand(commandPayload),
@@ -231,6 +232,15 @@ final class _LeakMachine extends CommandStateMachine<Object?, _LeakEvent>
     on(_TimeoutInnerCmd().withTimeout(const Duration(hours: 1)));
     on(_StreamCmd());
     on(_PeriodicCmd());
+  }
+
+  final bool failInit;
+
+  @override
+  Future<void> onInit() async {
+    if (failInit) {
+      throw StateError('fail during init test');
+    }
   }
 
   @override
@@ -1380,4 +1390,118 @@ void main() {
       await machine.dispose();
     });
   });
+
+  group('Supervisor lifecycle 7-probe memory leak checks', () {
+    test(
+      'Probe S1: repeated transitions, failed rollbacks, reboots, and '
+      'fromSignal disposals collect all retired child machines and payloads',
+      () async {
+        final tracker = DisposalLeakTracker();
+        await _runSupervisedLifecycleChurn(tracker);
+
+        final report = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 3,
+        );
+        expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+        expect(report.finalizedCount, report.createdCount);
+      },
+    );
+  });
+}
+
+Future<void> _runSupervisedLifecycleChurn(DisposalLeakTracker tracker) async {
+  final plan = SupervisorPlan<int>(
+    initial: 0,
+    transitions: {
+      0: {1},
+      1: {0},
+    },
+  );
+  final keySignal = MutableSignal<int>(0);
+  var seq = 0;
+  var failNext = false;
+
+  final supervisor =
+      StateMachineSupervisor<int, Object?, _LeakEvent>.fromSignal(
+        keySignal: keySignal.readOnly,
+        plan: plan,
+        create: (key, token) {
+          final idx = seq++;
+          final cmdPayload = _TaggedPayload('supChildCmd_$idx');
+          final child = _LeakMachine(
+            initialState: 'boot_${key}_$idx',
+            parentCancelToken: token,
+            commandPayload: cmdPayload,
+            failInit: failNext,
+          );
+          tracker
+            ..trackCreated(cmdPayload, label: cmdPayload.tag)
+            ..trackCreated(child, label: 'supChild_$idx')
+            ..trackDisposed(cmdPayload)
+            ..trackDisposed(child);
+          return child;
+        },
+      );
+
+  tracker.trackCreated(supervisor, label: 'smSupervisor');
+  await supervisor.init();
+
+  for (var i = 0; i < 6; i++) {
+    keySignal.value = i.isEven ? 1 : 0;
+    await supervisor.settled;
+    await supervisor.reboot();
+  }
+
+  // Trigger failed incoming init rollback with disposeBeforeCreate: false.
+  failNext = true;
+  try {
+    await supervisor.transitionTo(supervisor.currentKey == 0 ? 1 : 0);
+  } on StateError {
+    /* Expected rollback failure. */
+  }
+  failNext = false;
+
+  await supervisor.dispose();
+  keySignal.dispose();
+  tracker.trackDisposed(supervisor);
+
+  // Also test disposeBeforeCreate: true with failed incoming init + reboot.
+  var failExclusive = false;
+  final exclusiveSupervisor = StateMachineSupervisor<int, Object?, _LeakEvent>(
+    plan: plan,
+    disposeBeforeCreate: true,
+    create: (key, token) {
+      final idx = seq++;
+      final cmdPayload = _TaggedPayload('supExclCmd_$idx');
+      final child = _LeakMachine(
+        initialState: 'excl_${key}_$idx',
+        parentCancelToken: token,
+        commandPayload: cmdPayload,
+        failInit: failExclusive,
+      );
+      tracker
+        ..trackCreated(cmdPayload, label: cmdPayload.tag)
+        ..trackCreated(child, label: 'supExcl_$idx')
+        ..trackDisposed(cmdPayload)
+        ..trackDisposed(child);
+      return child;
+    },
+  );
+
+  tracker.trackCreated(exclusiveSupervisor, label: 'smExclusiveSupervisor');
+  await exclusiveSupervisor.init();
+  await exclusiveSupervisor.transitionTo(1);
+
+  failExclusive = true;
+  try {
+    await exclusiveSupervisor.transitionTo(0);
+  } on StateError {
+    /* Expected exclusive teardown failure. */
+  }
+  failExclusive = false;
+
+  await exclusiveSupervisor.reboot();
+  await exclusiveSupervisor.dispose();
+  tracker.trackDisposed(exclusiveSupervisor);
 }

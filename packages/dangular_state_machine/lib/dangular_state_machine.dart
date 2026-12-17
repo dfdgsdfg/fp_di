@@ -17,3 +17,4 @@ export 'src/mixins/external_channel_mixin.dart'
 export 'src/mixins/periodic_event_mixin.dart';
 export 'src/mixins/shadow_state_mixin.dart';
 export 'src/state/state_emitter.dart';
+export 'src/supervisor/state_machine_supervisor.dart';

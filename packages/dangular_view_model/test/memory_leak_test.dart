@@ -52,9 +52,19 @@ final class _LeakViewModel extends CommandViewModel<Object?, Object?, _VmEv> {
     super.initialState,
     super.parentCancelToken,
     required _TaggedPayload commandPayload,
+    this.failInit = false,
   }) {
     on(_SetCmd(commandPayload));
     on(_NotifyCmd());
+  }
+
+  final bool failInit;
+
+  @override
+  Future<void> onInit() async {
+    if (failInit) {
+      throw StateError('fail during vm init');
+    }
   }
 }
 
@@ -961,6 +971,24 @@ void main() {
       },
     );
   });
+
+  group('Supervisor lifecycle 7-probe memory leak checks', () {
+    test(
+      'Probe S1: repeated rotations, failed rollbacks, disposeBeforeCreate, '
+      'and fromSignal disposals collect all retired ViewModel children',
+      () async {
+        final tracker = DisposalLeakTracker();
+        await _runSupervisedVmChurn(tracker);
+
+        final report = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 3,
+        );
+        expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+        expect(report.finalizedCount, report.createdCount);
+      },
+    );
+  });
 }
 
 void _pumpDebouncedPayloads(
@@ -987,4 +1015,111 @@ void _pumpPendingDebounceBeforeUnmount(
   tracker
     ..trackCreated(p, label: p.tag)
     ..trackDisposed(p);
+}
+
+Future<void> _runSupervisedVmChurn(DisposalLeakTracker tracker) async {
+  final plan = SupervisorPlan<int>(
+    initial: 0,
+    transitions: {
+      0: {1},
+      1: {0},
+    },
+  );
+  var seq = 0;
+  var failNext = false;
+  final supervisor = ViewModelSupervisor<int, Object?, Object?, _VmEv>(
+    plan: plan,
+    create: (key, token) {
+      final idx = seq++;
+      final cmdPayload = _TaggedPayload('supVmCmd_$idx');
+      final vm = _LeakViewModel(
+        initialState: 'boot_${key}_$idx',
+        parentCancelToken: token,
+        commandPayload: cmdPayload,
+        failInit: failNext,
+      );
+      tracker
+        ..trackCreated(cmdPayload, label: cmdPayload.tag)
+        ..trackCreated(vm, label: 'supVm_$idx')
+        ..trackDisposed(cmdPayload)
+        ..trackDisposed(vm);
+      return vm;
+    },
+  );
+
+  tracker.trackCreated(supervisor, label: 'vmSupervisor');
+  await supervisor.init();
+
+  final received = <String>[];
+  final sub = supervisor.notification.listen((n) {
+    if (n is _TaggedPayload) received.add(n.tag);
+  });
+
+  for (var i = 0; i < 6; i++) {
+    await supervisor.transitionTo(i.isEven ? 1 : 0);
+    final noticePayload = _TaggedPayload('supVmNotice_$i');
+    supervisor.add(_NotifyEv(noticePayload));
+    tracker
+      ..trackCreated(noticePayload, label: noticePayload.tag)
+      ..trackDisposed(noticePayload);
+    await supervisor.reboot();
+  }
+
+  // Trigger atomic rollback on failed incoming init.
+  failNext = true;
+  try {
+    await supervisor.transitionTo(1);
+  } on StateError {
+    /* Expected rollback error. */
+  }
+  failNext = false;
+
+  await sub.cancel();
+  await supervisor.dispose();
+  tracker.trackDisposed(supervisor);
+
+  // Also exercise disposeBeforeCreate: true and fromSignal churn + failure.
+  final keySignal = MutableSignal<int>(0);
+  var failExclusive = false;
+  final exclusiveSupervisor =
+      ViewModelSupervisor<int, Object?, Object?, _VmEv>.fromSignal(
+        keySignal: keySignal.readOnly,
+        plan: plan,
+        disposeBeforeCreate: true,
+        create: (key, token) {
+          final idx = seq++;
+          final cmdPayload = _TaggedPayload('supVmExclCmd_$idx');
+          final vm = _LeakViewModel(
+            initialState: 'excl_${key}_$idx',
+            parentCancelToken: token,
+            commandPayload: cmdPayload,
+            failInit: failExclusive,
+          );
+          tracker
+            ..trackCreated(cmdPayload, label: cmdPayload.tag)
+            ..trackCreated(vm, label: 'supVmExcl_$idx')
+            ..trackDisposed(cmdPayload)
+            ..trackDisposed(vm);
+          return vm;
+        },
+      );
+
+  tracker.trackCreated(exclusiveSupervisor, label: 'vmExclusiveSupervisor');
+  await exclusiveSupervisor.init();
+
+  keySignal.value = 1;
+  await exclusiveSupervisor.settled;
+
+  failExclusive = true;
+  try {
+    await exclusiveSupervisor.transitionTo(0);
+  } on StateError {
+    /* Expected failed init under disposeBeforeCreate. */
+  }
+  failExclusive = false;
+
+  await exclusiveSupervisor.reboot();
+  await exclusiveSupervisor.dispose();
+  keySignal.dispose();
+  tracker.trackDisposed(exclusiveSupervisor);
 }

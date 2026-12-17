@@ -1,0 +1,230 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+
+import 'contract.dart';
+import 'listenable_state_emitter.dart';
+
+/// Supervises monotonic single-use [ViewModel] children over `fp_listenable`
+/// and exposes stable [state], [transition], and [notification] channels.
+class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
+    implements ViewModel<S, N, E> {
+  /// Creates a [ViewModelSupervisor] starting at [initialKey] (defaults to
+  /// `plan.initial`).
+  ViewModelSupervisor({
+    required super.plan,
+    required SupervisedMachineFactory<K, ViewModel<S, N, E>> create,
+    super.initialKey,
+    super.initialState,
+    super.disposeBeforeCreate,
+    super.parentCancelToken,
+    Iterable<StateMachineObserver> observers = const [],
+    super.stateEmitter,
+    super.selectorOverrides,
+    MutableSeededStateSource<TransitionStatus>? transitionEmitter,
+    List<StateSelectorOverride<TransitionStatus, Object?>>
+        transitionSelectorOverrides =
+        const [],
+  }) : _transition = transitionEmitter == null
+           ? SeededListenableStateEmitter<TransitionStatus>(
+               initialState: TransitionStatus.init,
+               overrides: transitionSelectorOverrides,
+             )
+           : SeededListenableStateEmitter<TransitionStatus>.from(
+               transitionEmitter,
+               overrides: transitionSelectorOverrides,
+             ),
+       _ownsTransition = transitionEmitter == null,
+       super(create: create, observers: observers) {
+    _viewObservers.addAll(observers.whereType<ViewModelObserver>());
+    _detachTransitionCommit = _transition.listen(_onCommittedTransition);
+  }
+
+  /// Creates a [ViewModelSupervisor] synchronized with [keySignal].
+  ViewModelSupervisor.fromSignal({
+    required super.keySignal,
+    required super.plan,
+    required SupervisedMachineFactory<K, ViewModel<S, N, E>> create,
+    super.initialState,
+    super.disposeBeforeCreate,
+    super.parentCancelToken,
+    Iterable<StateMachineObserver> observers = const [],
+    super.stateEmitter,
+    super.selectorOverrides,
+    MutableSeededStateSource<TransitionStatus>? transitionEmitter,
+    List<StateSelectorOverride<TransitionStatus, Object?>>
+        transitionSelectorOverrides =
+        const [],
+  }) : _transition = transitionEmitter == null
+           ? SeededListenableStateEmitter<TransitionStatus>(
+               initialState: TransitionStatus.init,
+               overrides: transitionSelectorOverrides,
+             )
+           : SeededListenableStateEmitter<TransitionStatus>.from(
+               transitionEmitter,
+               overrides: transitionSelectorOverrides,
+             ),
+       _ownsTransition = transitionEmitter == null,
+       super.fromSignal(create: create, observers: observers) {
+    _viewObservers.addAll(observers.whereType<ViewModelObserver>());
+    _detachTransitionCommit = _transition.listen(_onCommittedTransition);
+  }
+
+  final SeededListenableStateEmitter<TransitionStatus> _transition;
+  final bool _ownsTransition;
+  final _notifications = StreamController<N>.broadcast();
+  final _viewObservers = LinkedHashSet<ViewModelObserver>.identity();
+
+  late final ListenableStateSource<S> _state = ListenableStateSourceView<S>(
+    super.state,
+  );
+
+  VoidCallback? _detachTransitionCommit;
+  VoidCallback? _detachChildTransition;
+  VoidCallback? _detachChildNotification;
+
+  @override
+  ListenableStateSource<S> get state => _state;
+
+  @override
+  SeededListenableStateSource<TransitionStatus> get transition => _transition;
+
+  @override
+  Stream<N> get notification => _notifications.stream;
+
+  @override
+  bool get isBusy => transition.value.isBusy;
+
+  @override
+  ViewModel<S, N, E>? get activeMachine =>
+      super.activeMachine as ViewModel<S, N, E>?;
+
+  @override
+  void registerObserver(StateMachineObserver observer) {
+    super.registerObserver(observer);
+    if (!isDisposing && !isDisposed && observer is ViewModelObserver) {
+      _viewObservers.add(observer);
+    }
+  }
+
+  @override
+  void unregisterObserver(StateMachineObserver observer) {
+    super.unregisterObserver(observer);
+    if (observer is ViewModelObserver) {
+      _viewObservers.remove(observer);
+    }
+  }
+
+  void _detachChildChannels() {
+    _detachChildTransition?.call();
+    _detachChildTransition = null;
+    _detachChildNotification?.call();
+    _detachChildNotification = null;
+  }
+
+  VoidCallback _listenStream(Stream<N> stream, void Function(N) onData) {
+    final subscription = stream.listen(onData);
+    return () => unawaited(subscription.cancel());
+  }
+
+  void _emitTransition(TransitionStatus status) {
+    if (isDisposing || isDisposed || isCancelled) return;
+    _transition.emit(status);
+  }
+
+  void _emitNotification(N value) {
+    if (isDisposing || isDisposed || isCancelled || _notifications.isClosed) {
+      return;
+    }
+    _notifications.add(value);
+    final Object? boxed = value;
+    if (boxed != null && _viewObservers.isNotEmpty) {
+      for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
+        try {
+          observer.onNotification(this, boxed);
+        } catch (_) {
+          /* Isolate view observers cleanly. */
+        }
+      }
+    }
+  }
+
+  void _onCommittedTransition(TransitionStatus status) {
+    if (isDisposed || _viewObservers.isEmpty) return;
+    for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
+      try {
+        observer.onTransition(this, status);
+      } catch (_) {
+        /* Isolate view observers cleanly. */
+      }
+    }
+  }
+
+  @override
+  void onTransitionStarting(K target) {
+    _emitTransition(TransitionStatus.busy);
+  }
+
+  @override
+  void onActiveMachineChanged(
+    StateMachine<S, E>? previous,
+    StateMachine<S, E>? current,
+  ) {
+    _detachChildChannels();
+    if (current is! ViewModel<S, N, E>) return;
+    _detachChildTransition = current.transition.listen((status) {
+      if (!identical(activeMachine, current) ||
+          isDisposing ||
+          isDisposed ||
+          isCancelled) {
+        return;
+      }
+      _emitTransition(status);
+    });
+    _detachChildNotification = _listenStream(current.notification, (event) {
+      if (!identical(activeMachine, current) ||
+          isDisposing ||
+          isDisposed ||
+          isCancelled) {
+        return;
+      }
+      _emitNotification(event);
+    });
+  }
+
+  @override
+  void onTransitionSucceeded(K key, int generation) {
+    final active = activeMachine;
+    if (active == null) {
+      _emitTransition(TransitionStatus.idle);
+      return;
+    }
+    final childStatus = active.transition.value;
+    _emitTransition(childStatus.isInit ? TransitionStatus.idle : childStatus);
+  }
+
+  @override
+  void onTransitionFailed(K target, Object error, StackTrace stackTrace) {
+    _emitTransition(TransitionStatus.failure);
+  }
+
+  @override
+  void onSupervisorDisposeStart() {
+    _detachChildChannels();
+  }
+
+  @override
+  void onSupervisorDisposeComplete() {
+    _detachChildChannels();
+    _detachTransitionCommit?.call();
+    _detachTransitionCommit = null;
+    if (_ownsTransition) {
+      _transition.close();
+    }
+    if (!_notifications.isClosed) {
+      unawaited(_notifications.close());
+    }
+    _viewObservers.clear();
+  }
+}

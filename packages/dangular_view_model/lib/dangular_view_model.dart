@@ -10,4 +10,5 @@ export 'src/bindings.dart';
 export 'src/view_model/command_view_model.dart';
 export 'src/view_model/fake_view_model.dart';
 export 'src/view_model/listenable_state_emitter.dart';
+export 'src/view_model/view_model_supervisor.dart';
 export 'src/widgets.dart';

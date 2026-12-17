@@ -181,11 +181,12 @@ flowchart LR
     imperative `switchRouter` calls with a `StateError`.
 - `final class RouteScope`: immutable equality-comparable product
   `{AppRouter router, String? id, RoutePageDecorator? pageDecorator}`.
-- `final class RouteScopeGraph<K>`: statically validated directed transition
-  graph (`initial`, `Map<K, Set<K>> transitions`) rejecting missing `initial`,
-  dangling targets, or unreachable nodes at construction; exposes `nodes`,
-  `targetsOf`, `canTransition`, `reachableNodes`, `terminalNodes`, `toMermaid()`,
-  plus combinators `union`, `restrict`, and `product`.
+- `typedef RouteScopeGraph<K> = SupervisorPlan<K>`: statically validated
+  directed transition graph (`initial`, `Map<K, Set<K>> transitions`) from
+  `dangular_state_machine` rejecting missing `initial` (`ArgumentError`) and
+  dangling targets or unreachable nodes (`StateError`) at construction; exposes
+  `nodes`, `targetsOf`, `canTransition`, `reachableNodes`, `terminalNodes`,
+  `toMermaid()`, plus combinators `union`, `restrict`, and `product`.
 - `final class RouteScopeController<K>`: mutable state holder enforcing
   `RouteScopeGraph<K>` legality on `transitionTo` / `tryTransitionTo` and
   exposing a read-only `Signal<K> get keySignal`.

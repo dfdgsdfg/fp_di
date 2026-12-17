@@ -7,3 +7,4 @@ export 'src/coordination/contract.dart';
 export 'src/machine/contract.dart';
 export 'src/mixins/contract.dart';
 export 'src/state/contract.dart';
+export 'src/supervisor/contract.dart';
