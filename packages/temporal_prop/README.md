@@ -72,10 +72,24 @@ stats—reaching deep edge cases systematically without weakening your tests.
 
 ## Quickstart
 
-### 1. Specify stream dispose ordering
+### 1. Define the contract and `assert`-only hook in `lib/` (`temporal_prop_core`)
+
+Add `temporal_prop_core` to `dependencies:` only if your library exposes
+contracts or `assert`-guarded transition hooks; regular apps can keep everything
+in `test/` with only `dev_dependencies: temporal_prop`:
+
+```yaml
+dependencies:
+  temporal_prop_core: ^0.1.2 # Pure contracts + assert-only runtime monitor
+
+dev_dependencies:
+  temporal_prop: ^0.1.4      # ModelChecker, PBT, leak tracker, temporal_hunt CLI
+```
 
 ```dart
-import 'package:temporal_prop/temporal_prop.dart';
+// lib/stream_session.dart
+import 'dart:async';
+import 'package:temporal_prop_core/temporal_prop_core.dart';
 
 typedef StreamSessionState = ({
   bool subscribed,
@@ -108,11 +122,62 @@ final streamSessionSpec = TemporalSpec.all([
     target: (s) => s.state!.disposed,
   ),
 ]);
+
+final class StreamSessionHost
+    with TemporalHostMixin<StreamSessionState, void, String, void, void> {
+  StreamSessionHost() {
+    initTemporalMonitor(initialState: state);
+  }
+
+  bool subscribed = false;
+  bool controllerClosed = false;
+  bool disposed = false;
+
+  StreamSessionState get state => (
+    subscribed: subscribed,
+    controllerClosed: controllerClosed,
+    disposed: disposed,
+  );
+
+  @override
+  StreamSessionSpec get temporalSpec => streamSessionSpec;
+
+  void subscribe() {
+    subscribed = true;
+    recordTemporal((m) => m.onStateChange(state, event: 'Subscribe'));
+  }
+
+  void emit(String payload) {
+    recordTemporal((m) => m.onStateChange(state, event: 'Emit'));
+  }
+
+  void cancelSubscription() {
+    subscribed = false;
+    recordTemporal((m) => m.onStateChange(state, event: 'CancelSubscription'));
+  }
+
+  void closeAndDispose() {
+    if (subscribed) cancelSubscription();
+    controllerClosed = true;
+    recordTemporal((m) => m.onStateChange(state, event: 'CloseController'));
+    disposed = true;
+    recordTemporal((m) => m.onStateChange(state, event: 'DisposeHost'));
+    disposeTemporalMonitor();
+  }
+}
 ```
 
-### 2. Model-check in native Dart (custom spec + built-in `StreamResourceModel`)
+Outside test zones, `TemporalHostMixin` stays off by default in debug builds and
+compiles out of release AOT builds.
+
+### 2. Model-check in `test/` (`temporal_prop`)
 
 ```dart
+// test/stream_session_test.dart
+import 'dart:async';
+import 'package:temporal_prop/temporal_prop.dart';
+// import 'package:your_pkg/stream_session.dart';
+
 final suite = const ModelChecker().verifySuite<StreamSessionState>(
   'StreamDisposeOrdering',
   [
@@ -139,11 +204,14 @@ final builtInResult = const ModelChecker().verify(builtIn);
 assert(builtInResult.passed);
 ```
 
-### 3. Fuzz live async streams and hill-climb with `temporal_hunt`
+### 3. Fuzz live async streams in `test/` and hill-climb with `temporal_hunt`
+
+Inside `temporalPropertyTest`, the host's `TemporalHostMixin` monitor activates
+automatically inside `TemporalTestZone`:
 
 ```dart
 final report = await temporalPropertyTest<StreamSessionHost>(
-  create: (_, _) => StreamSessionHost(streamSessionSpec),
+  create: (_, _) => StreamSessionHost(),
   actions: [
     PbtAction.sync('Subscribe', (h) => h.subscribe()),
     PbtAction.withInput<StreamSessionHost, String>(
@@ -161,7 +229,7 @@ final report = await temporalPropertyTest<StreamSessionHost>(
     PbtAction.sync('CancelSubscription', (h) => h.cancelSubscription()),
     PbtAction.sync('Dispose', (h) => h.closeAndDispose()),
   ],
-  dispose: (h) => h.dispose(),
+  dispose: (h) => h.closeAndDispose(),
   requireTriggered: const [
     'CancelSubscriptionBeforeClose',
     'NoLeakedSubscriptionOnDispose',
