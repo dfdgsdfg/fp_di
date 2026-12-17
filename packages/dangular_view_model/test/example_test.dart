@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../example/main.dart' as counter_example;
 import '../example/media_coordination.dart' as media_example;
 import '../example/search_transform.dart' as search_example;
+import '../example/supervised_view_model.dart' as supervisor_example;
 
 void main() {
   testWidgets(
@@ -158,4 +159,75 @@ void main() {
       sessionSource.dispose();
     },
   );
+
+  testWidgets('supervised_view_model.dart rotates child ViewModels, rolls back '
+      'failures, and reboots with stable UI listeners', (
+    WidgetTester tester,
+  ) async {
+    final created = <supervisor_example.AccountChildViewModel>[];
+    var failNext = false;
+    final supervisor = supervisor_example.createAccountSupervisor(
+      onChildCreated: created.add,
+      shouldFailNextInit: () => failNext,
+    );
+    await supervisor.init();
+
+    await tester.pumpWidget(
+      supervisor_example.SupervisedSessionApp(supervisor: supervisor),
+    );
+
+    expect(find.text('Phase: guest'), findsOneWidget);
+    expect(find.text('Label: guest#0'), findsOneWidget);
+    expect(find.text('Generation: 1'), findsOneWidget);
+    expect(find.text('Status: idle'), findsOneWidget);
+    expect(find.text('Notice: None'), findsOneWidget);
+
+    await tester.tap(find.text('Ping'));
+    await tester.pump();
+    expect(find.text('Pings: 1'), findsOneWidget);
+    expect(find.text('Notice: guest#0:ping#1'), findsOneWidget);
+
+    // Sign In rotates to member#1 and disposes guest#0.
+    await tester.tap(find.text('Sign In'));
+    await tester.pump();
+    expect(find.text('Phase: member'), findsOneWidget);
+    expect(find.text('Label: member#1'), findsOneWidget);
+    expect(find.text('Generation: 2'), findsOneWidget);
+    expect(created[0].isDisposed, isTrue);
+
+    await tester.tap(find.text('Ping'));
+    await tester.pump();
+    expect(find.text('Pings: 1'), findsOneWidget);
+    expect(find.text('Notice: member#1:ping#1'), findsOneWidget);
+
+    // Failed Sign Out rolls back to member#1 and reflects failure status.
+    failNext = true;
+    await tester.tap(find.text('Sign Out'));
+    await tester.pump();
+    failNext = false;
+    expect(find.text('Phase: member'), findsOneWidget);
+    expect(find.text('Label: member#1'), findsOneWidget);
+    expect(find.text('Status: failure'), findsOneWidget);
+    expect(created[2].isDisposed, isTrue);
+
+    // Reboot replaces member#1 with member#3 and restores idle status.
+    await tester.tap(find.text('Reboot'));
+    await tester.pump();
+    expect(find.text('Label: member#3'), findsOneWidget);
+    expect(find.text('Generation: 3'), findsOneWidget);
+    expect(find.text('Status: idle'), findsOneWidget);
+    expect(created[1].isDisposed, isTrue);
+
+    // Sign Out rotates cleanly to guest#4.
+    await tester.tap(find.text('Sign Out'));
+    await tester.pump();
+    expect(find.text('Phase: guest'), findsOneWidget);
+    expect(find.text('Label: guest#4'), findsOneWidget);
+    expect(find.text('Generation: 4'), findsOneWidget);
+    expect(created[3].isDisposed, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await supervisor.dispose();
+    expect(created[4].isDisposed, isTrue);
+  });
 }
