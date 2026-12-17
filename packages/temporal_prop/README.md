@@ -1,9 +1,12 @@
-# temporal_prop — Temporal formal verification and agent-driven property testing
+# temporal_prop — TLA+-style model checking, stateful PBT, and runtime monitoring in zero-dep Dart
 
-`temporal_prop` unifies runtime temporal logic monitoring, property-based testing
-with shrinking, and explicit-state model checking in pure Dart with zero
-external dependencies. Debug monitors attach inside `assert` blocks, so release
-AOT builds remove monitor overhead.
+`temporal_prop` unifies explicit-state model checking (BFS safety, Tarjan SCC
+liveness under weak/strong fairness, differential-tested against TLC), stateful
+property-based testing with 3-axis shrinking, and `assert`-guarded runtime
+temporal monitoring in pure Dart with zero external dependencies. Its
+`temporal_hunt` workflow keeps `TemporalSpec` locked as an immutable oracle so
+developers or AI coding agents evolve generators from coverage and vacuity
+telemetry without weakening assertions.
 
 ## What Is It?
 
@@ -191,6 +194,45 @@ dart run temporal_prop:temporal_hunt diff \
 See [example/stream_and_async_races.dart](https://github.com/dfdgsdfg/fp_di/blob/main/packages/temporal_prop/example/stream_and_async_races.dart)
 for the complete runnable Stream dispose-ordering script covering pass/negative
 model checking, built-in `DartAsyncModel` + `StreamResourceModel`, and shrunk async PBT failures.
+
+### Sample output
+
+Running `dart run packages/temporal_prop/example/stream_and_async_races.dart`
+produces the shortest model-checker counterexample and shrunk live async PBT
+race trace:
+
+```text
+[ModelSuite] StreamDisposeOrdering :: ALL MATCHED (2/2, states=7, transitions=10)
+  [OK] OrderedDispose (expected pass(allowTruncated=false, allowConstrained=false)) -> [ModelCheck] PASSED :: StreamDisposeOrdered (states=4, transitions=5, maxDepth=2)
+  [OK] CloseBeforeCancelBug (expected violates(CancelSubscriptionBeforeClose (Invariant))) -> [ModelCheck] VIOLATED :: StreamCloseBeforeCancelBug :: CancelSubscriptionBeforeClose (Invariant)
+  Reason: Action "CloseController" reached a state that violates always(CancelSubscriptionBeforeClose)
+  Explored: states=3, transitions=5, maxDepth=2
+  Counterexample (3 states):
+    # 0 [<Init>] (controllerClosed: false, disposed: false, subscribed: false)
+    # 1 [Subscribe] (controllerClosed: false, disposed: false, subscribed: true)
+    # 2 [CloseController] (controllerClosed: true, disposed: false, subscribed: true)
+...
+[TemporalPBT] PASSED: 40 runs, 106 total steps (seed=2026)
+  Property Coverage:
+    - NoEmitAfterClose (Always): evals=217, triggers=120, resolutions=0, violations=0
+    - CloseEventuallyDisposes (LeadsTo): evals=217, triggers=120, resolutions=120, violations=0
+  Action Stats:
+    - Subscribe: executed=21, guardBlocked=62, attempts=123
+    - CancelSubscription: executed=8, guardBlocked=98, attempts=123
+Caught & shrank NoEmitAfterClose: 3 -> 2 steps
+Minimized race trace: Emit(a) -> Dispose
+```
+
+Memory-retention hunting (`example/memory_benchmark_and_retention.dart`)
+similarly shrinks leaking action sequences with DDMin:
+
+```text
+MemoryRetention(retainedEntries) failed: retainedEntries grew by 3entries over 3 cycle(s) (maxGrowth=0entries)
+  baseline=1entries readings=[2, 3, 4]entries growth=3entries (1.00/cycle)
+  seed=2026 run=#3 steps=11->2 (shrinkAttempts=9)
+    1. open
+    2. abortLeaking
+```
 
 ### Opt-in runtime monitoring in debug builds
 
