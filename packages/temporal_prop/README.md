@@ -33,12 +33,12 @@ against your live Dart code. When an invariant breaks, the engine automatically
 
 #### Agent-driven property testing
 
-Random generators often stall on guards or miss deep branches. With
-**agent-driven PBT (`temporal_hunt`)**, your `TemporalSpec` rules stay locked as
-an immutable oracle while a developer or AI coding agent iteratively improves
-the generator using Dart VM line coverage, vacuous-property diagnostics, and
-blocked-guard stats—reaching deep edge cases systematically without weakening
-your tests.
+Random generators often stall on guards or miss deep branches. Inspired by
+[Ephyra](https://github.com/datadog-labs/ephyra), **agent-driven PBT
+(`temporal_hunt`)** keeps your `TemporalSpec` rules locked as an immutable
+oracle while a developer or AI coding agent iteratively improves the generator
+using Dart VM line coverage, vacuous-property diagnostics, and blocked-guard
+stats—reaching deep edge cases systematically without weakening your tests.
 
 ## Features
 
@@ -277,3 +277,23 @@ Install bundled skills into your workspace with:
 ```sh
 dart run skills@ get
 ```
+
+## Inspiration & Prior Art
+
+`temporal_prop` combines ideas from established verification and testing tools
+into one zero-dependency Dart/Flutter workflow:
+
+- **[TLA+ / TLC](https://lamport.azurewebsites.net/tla/tla.html)** — explicit-state
+  safety, deadlock, and fairness-constrained liveness semantics (`WF`/`SF`),
+  used as the differential-testing reference for `ModelChecker`.
+- **[QuickCheck](https://hackage.haskell.org/package/QuickCheck) &
+  [Hypothesis](https://hypothesis.readthedocs.io/)** — property-based testing
+  with integrated shrinking and stateful transition testing.
+- **[Ephyra](https://github.com/datadog-labs/ephyra)** (*Ephyra: A
+  Property-Based Testing Framework for the LLM Era*,
+  [arXiv:2611.23282](https://arxiv.org/abs/2611.23282)) — inductive
+  generator hill-climbing driven by coverage and observability feedback
+  (`temporal_hunt`), paired here with an immutable `TemporalSpec` oracle.
+- **[Stateright](https://github.com/stateright/stateright) &
+  [Quint](https://github.com/informalsystems/quint)** — bringing model checking
+  into everyday programming ecosystems rather than separate proof toolchains.
