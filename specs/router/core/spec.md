@@ -192,6 +192,36 @@ flowchart LR
   `transitionTo` / `tryTransitionTo` and exposing a read-only
   `Signal<K> get keySignal`.
 
+### 7. Phase-Supervised Navigation (`RouterSupervisor` & `SupervisedRouteScope`)
+
+- `final class SupervisedRouteScope`: packages an `AppRouter`, optional `scopeId`,
+  optional `pageDecorator`, `disposeRouter` ownership flag (`true` by default),
+  and an optional `SupervisedRouteScopeDisposer? onDispose` callback invoked with
+  `{required bool exitTimedOut}`.
+- `final class RouterSupervisor<K> implements AppRouter, LifecycleManageable, SystemBackHandleable, RoutePageDecoratorHost`:
+  - Mirrors `StateMachineSupervisor` and `ViewModelSupervisor` for phase-scoped
+    navigation, accepting either imperative transitions (`RouterSupervisor(...)`)
+    or a reactive `Signal<K>` (`RouterSupervisor.fromSignal(...)`).
+  - Requires a non-empty `initialRoutes` placeholder before `init()`, serializes
+    `init`, `transitionTo`, `tryTransitionTo`, and `reboot` operations through an
+    async queue, and initializes any uninitialized `LifecycleManageable` router.
+  - Commits the incoming scope atomically under the next `scopeGeneration`,
+    cancels superseded async factories with `SupersededCancelReason`, rolls back
+    failed incoming scopes without disturbing an active previous scope, waits for
+    outgoing-generation routes via an optional `RouteExitTracker`, disposes the
+    outgoing router (when `disposeRouter` is `true`), and runs `onDispose`.
+  - Translates active-generation `PopRouterEvent.forPage('s<gen>#...')` pops,
+    drops expired-generation pops, and chains global `onSystemBack` ahead of
+    the active router's `onSystemBack`.
+- `AppRouterDelegate` root-back & cold-start hooks:
+  - `onRootBack`: tier-4 back callback invoked in `popRoute()` when tiers 1-3
+    (`onSystemBack`, `PopScope` / `maybePop`, and `RouterState.canPop`) do not
+    consume the back press.
+  - `bufferPlatformRoutePaths` + `onNewRoutePath` + `pendingRouteInformationPaths`:
+    when `bufferPlatformRoutePaths` is `true` and `onNewRoutePath` is `null`,
+    `setNewRoutePath` records incoming configurations in FIFO order and replays
+    them immediately once `onNewRoutePath` is installed.
+
 ## Algebraic Invariants
 
 - **Non-empty stack quotient:** Every valid `RouterState` satisfies `stack.length >= 1`; `PopRouterEvent` clamps at length 1 and `PushRouterEvent` deduplicates consecutive equal `CanonicalPath` tops unless `allowDuplicate` is `true`.
@@ -309,6 +339,15 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/dangular_router/test/algebraic_switching_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
 - **Fakes / Fixtures:** multi-phase `RouteScope` values, derived `SignalBatch` signals, nested `SwitchingRouter` instances, and `RouteScopeGraph` product models
 - **Pass:** invalid graphs throw on construction; `union` laws, `restrict`, and `product` hold; `fromSignal` preserves identity, scope deduplication, glitch-free `SignalBatch` switching, nested composition, `ModelChecker` invariants, and zero `notGced` leaks (`Probe 7f`).
+- **Evidence:** present
+
+#### <a id="v-t-nv-rtr-009"></a>V-T-NV-RTR-009 — `[test]` `RouterSupervisor`, `AppRouterDelegate.onRootBack`, and pre-install buffering
+
+- **Layer:** unit / widget / temporal / leak (`flutter test`)
+- **Target:** `RouterSupervisor`, `SupervisedRouteScope`, `AppRouterDelegate` (`onRootBack`, `bufferPlatformRoutePaths`, `onNewRoutePath`)
+- **Files:** `packages/dangular_router/test/router_supervisor_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/example_test.dart`
+- **Fakes / Fixtures:** multi-phase `_Phase` plan fixtures, `StateMachinePlanKeySource`, async cancellable factories, `RouteExitTracker`, `PopScope` routes, and `_TaggedRoute` leak fixtures
+- **Pass:** pre-`init()` state and plan validation work; failed incoming scopes roll back while preserving the active scope; `RouteExitTracker` waits or reports `exitTimedOut`; superseded factories cancel; 4-tier `onRootBack` and FIFO `bufferPlatformRoutePaths` replay pass; `TemporalGenerator` and `Probe 7g` pass with zero `notGced` leaks.
 - **Evidence:** present
 
 #### <a id="v-l-nv-rtr-001"></a>V-L-NV-RTR-001 — `[lint]` Router isolation from overlay and static analysis

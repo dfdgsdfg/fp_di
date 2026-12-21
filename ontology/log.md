@@ -459,3 +459,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Remove the `RouteScopeController` binding from `queued_router` and bind `StateMachinePlanKeySource` (`packages/dangular_state_machine/lib/src/supervisor/state_machine_plan_key_source.dart`) under `state_machine` in [dangular.yml](dangular.yml).
 - Consequences: Concept bindings match the promoted pure-Dart ownership without introducing new vocabulary words.
 - References: [dangular.yml](dangular.yml), [supervisor spec](../specs/state_machine/supervisor/spec.md), [supervisor log](../specs/state_machine/supervisor/log.md).
+
+## [2026-12-17] decision | Bind RouterSupervisor and SupervisedRouteScope in ontology/dangular.yml
+
+- Context: Adding `RouterSupervisor<K>`, `SupervisedRouteScope`, `SupervisedRouteScopeDisposer`, and `SupervisedRouterFactory<K>` in `dangular_router` plus `AppRouterDelegate` buffering/root-back hooks introduced phase-supervised router symbols under `queued_router`.
+- Decision: Bind `RouterSupervisor` and `SupervisedRouteScope` (`packages/dangular_router/lib/src/router/router_supervisor.dart`) and add `supervisor`, `supervised`, `disposer`, `factory`, and `platform` identifiers under `queued_router` in [dangular.yml](dangular.yml).
+- Consequences: Public API vocabulary and concept bindings reflect the complete `dangular_router` supervisor surface.
+- References: [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [router core log](../specs/router/core/log.md).

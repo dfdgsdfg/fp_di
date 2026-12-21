@@ -20,7 +20,11 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
     List<NavigatorObserver> observers = const [],
     this.pageDecorator,
     this.onTransition,
+    this.onRootBack,
+    FutureOr<void> Function(String configuration)? onNewRoutePath,
+    this.bufferPlatformRoutePaths = false,
   }) : navigatorKey = navigatorKey ?? GlobalKey<NavigatorState>(),
+       _onNewRoutePath = onNewRoutePath,
        observers = List.unmodifiable(observers) {
     _resolvedObservers = onTransition == null
         ? this.observers
@@ -55,6 +59,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
 
   late final List<NavigatorObserver> _resolvedObservers;
   final _pages = <String, Page<dynamic>>{};
+  final List<String> _pendingRoutePaths = <String>[];
   void Function()? _unlisten;
   List<AppRoute>? _cachedStack;
   int _cachedScopeGeneration = -1;
@@ -63,6 +68,42 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   bool _acceptedInitialPath = false;
   bool _notificationPending = false;
   bool _disposed = false;
+  FutureOr<void> Function(String configuration)? _onNewRoutePath;
+
+  /// Optional tier-4 fallback invoked when [popRoute] reaches the root of the
+  /// active navigation stack without [onSystemBack], [PopScope], or
+  /// [RouterState.canPop] consuming the back press.
+  final Future<bool> Function()? onRootBack;
+
+  /// Whether [setNewRoutePath] buffers incoming route configurations while
+  /// [onNewRoutePath] is `null`, instead of dispatching
+  /// [ResolveRawPathRouterEvent] immediately.
+  final bool bufferPlatformRoutePaths;
+
+  /// Buffered route configurations collected while
+  /// [bufferPlatformRoutePaths] is `true` and [onNewRoutePath] was unset.
+  List<String> get pendingRouteInformationPaths =>
+      List<String>.unmodifiable(_pendingRoutePaths);
+
+  /// Optional custom handler for incoming platform route configurations.
+  ///
+  /// Setting a non-null handler immediately replays and clears any
+  /// [pendingRouteInformationPaths] in arrival order.
+  FutureOr<void> Function(String configuration)? get onNewRoutePath =>
+      _onNewRoutePath;
+  set onNewRoutePath(FutureOr<void> Function(String configuration)? handler) {
+    _onNewRoutePath = handler;
+    if (handler != null && !_disposed && _pendingRoutePaths.isNotEmpty) {
+      final pending = List<String>.of(_pendingRoutePaths);
+      _pendingRoutePaths.clear();
+      for (final path in pending) {
+        final result = handler(path);
+        if (result is Future<void>) {
+          unawaited(result);
+        }
+      }
+    }
+  }
 
   /// Decorates [page] produced for [route] before passing it to [Navigator].
   @protected
@@ -168,11 +209,20 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   }
 
   @override
-  Future<void> setNewRoutePath(String configuration) {
+  Future<void> setNewRoutePath(String configuration) async {
     if (_disposed || router.isDisposed || router.isDisposing) {
-      return Future<void>.value();
+      return;
     }
-    return router.addCompletable(
+    final customHandler = _onNewRoutePath;
+    if (customHandler != null) {
+      await customHandler(configuration);
+      return;
+    }
+    if (bufferPlatformRoutePaths) {
+      _pendingRoutePaths.add(configuration);
+      return;
+    }
+    await router.addCompletable(
       ResolveRawPathRouterEvent(
         Uri.parse(configuration),
         entryType: entryType,
@@ -196,9 +246,13 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
       return true;
     }
     if (_disposed || router.isDisposed || router.isDisposing) return false;
-    if (!router.currentState.canPop) return false;
-    await router.pop();
-    return true;
+    if (router.currentState.canPop) {
+      await router.pop();
+      return true;
+    }
+    final rootBackHandler = onRootBack;
+    if (rootBackHandler != null && await rootBackHandler()) return true;
+    return false;
   }
 
   @override
@@ -207,6 +261,8 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
     _disposed = true;
     _unlisten?.call();
     _unlisten = null;
+    _pendingRoutePaths.clear();
+    _onNewRoutePath = null;
     _pages.clear();
     _cachedStack = null;
     _cachedScopeGeneration = -1;

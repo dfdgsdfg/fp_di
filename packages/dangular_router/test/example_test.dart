@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../example/back_and_modals.dart' as back_example;
 import '../example/main.dart' as catalog_example;
 import '../example/observability_and_queues.dart' as obs_example;
+import '../example/router_supervisor.dart' as supervisor_example;
 import '../example/switching_scopes.dart' as switching_example;
 
 void main() {
@@ -193,4 +194,60 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('example/router_supervisor.dart orchestrates cold-start phases, '
+      'buffered deep links, and onRootBack fallback', (
+    WidgetTester tester,
+  ) async {
+    final runtime =
+        await supervisor_example.RouterSupervisorExampleRuntime.create();
+
+    try {
+      await tester.pumpWidget(
+        supervisor_example.RouterSupervisorExampleApp(runtime: runtime),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Splash Loading'), findsOneWidget);
+
+      // Cold-start platform link arrived during splash and buffers safely.
+      await runtime.delegate.setNewRoutePath('/inbox');
+      expect(runtime.delegate.pendingRouteInformationPaths, ['/inbox']);
+
+      // Bootstrap completes to guest and replays buffered path to member.
+      final bootFuture = runtime.completeBootstrap(
+        supervisor_example.AppPhase.guest,
+      );
+      await tester.pumpAndSettle();
+      await bootFuture;
+      expect(runtime.delegate.pendingRouteInformationPaths, isEmpty);
+      expect(runtime.pendingMemberDeepLink, '/inbox');
+      expect(find.text('Guest Welcome'), findsOneWidget);
+
+      // Signing in swaps cleanly into member phase with Banner decorator.
+      final signInFuture = runtime.signIn();
+      await tester.pumpAndSettle();
+      await signInFuture;
+      await tester.pumpAndSettle();
+      expect(find.text('Member Inbox'), findsOneWidget);
+      expect(find.byType(Banner), findsOneWidget);
+      expect(runtime.pendingMemberDeepLink, isNull);
+
+      // Popping inbox returns to member-home (stack len 2 -> 1), then root
+      // back delegates through Tier-4 onRootBack.
+      expect(await runtime.delegate.popRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('Member Home'), findsOneWidget);
+      expect(await runtime.delegate.popRoute(), isTrue);
+      expect(runtime.rootBackCount, 1);
+
+      // Sign out returns to guest scope cleanly.
+      final signOutFuture = runtime.signOut();
+      await tester.pumpAndSettle();
+      await signOutFuture;
+      expect(find.text('Guest Welcome'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await runtime.dispose();
+    }
+  });
 }

@@ -56,3 +56,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `RouteScopeController<K>` depended only on `SupervisorPlan<K>` (`RouteScopeGraph<K>`) and `fp_signal`, with no dependency on `AppRouter`, `RouteScope`, or Flutter. Keeping it in `dangular_router` under a router-specific controller name obscured its shared role across `StateMachineSupervisor`, `ViewModelSupervisor`, and `SwitchingRouter`.
 - Decision: Remove `RouteScopeController<K>` from `dangular_router` and replace its usages with `StateMachinePlanKeySource<K>` in `dangular_state_machine`.
 - Consequences: Router and supervisor modules share one pure-Dart guarded key source alongside `SupervisorPlan<K>`.
+
+## [2026-12-17] decision | Add RouterSupervisor and AppRouterDelegate root-back/pre-install buffering
+
+- Context: Multi-phase applications transitioning across bootstrap (`splash`), visitor (`guest`), and authenticated (`member`) sessions need automatic scope factory execution, rollback on failed scope initialization, `RouteExitTracker`-aware outgoing teardown, pre-install platform deep-link buffering, and a tier-4 `onRootBack` fallback—matching `StateMachineSupervisor` and `ViewModelSupervisor` ergonomics.
+- Decision: Add `RouterSupervisor<K>` and `SupervisedRouteScope` (unnamed and `.fromSignal`) in `dangular_router`, and extend `AppRouterDelegate` with `onRootBack`, `bufferPlatformRoutePaths`, `pendingRouteInformationPaths`, and the `onNewRoutePath` getter/setter with FIFO pre-install replay while retaining `SwitchingRouter`.
+- Consequences: Feature apps gain full cold-start, multi-phase lifecycle supervision behind one `AppRouterDelegate` without breaking existing `SwitchingRouter` or `FpDiSessionRouterController` callers.

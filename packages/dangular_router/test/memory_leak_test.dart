@@ -901,6 +901,26 @@ void main() {
         await guestRouter.dispose();
       },
     );
+
+    test(
+      'Probe 7g: RouterSupervisor.fromSignal + StateMachinePlanKeySource churn '
+      '(phase switches, failed rollbacks, reboots, disposal) retains zero '
+      'objects',
+      () async {
+        final tracker = DisposalLeakTracker();
+
+        for (var i = 0; i < 3; i++) {
+          await _runRouterSupervisorChurn(tracker, i);
+        }
+
+        final report = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 3,
+        );
+        expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+        expect(report.finalizedCount, report.createdCount);
+      },
+    );
   });
 }
 
@@ -1078,4 +1098,83 @@ final class _GatedScopedPayloadCommand
   ) async {
     await Future.any<void>([gate.future, context.cancelToken.whenCancelled]);
   }
+}
+
+enum _SupervisorLeakPhase { splash, guest, member }
+
+Future<void> _runRouterSupervisorChurn(
+  DisposalLeakTracker tracker,
+  int cycle,
+) async {
+  final prePayload = _TaggedPayload('supPre_${cycle}_0');
+  final preRoute = _TaggedRoute('supPre_${cycle}_0', prePayload);
+  final plan = SupervisorPlan<_SupervisorLeakPhase>(
+    initial: _SupervisorLeakPhase.splash,
+    transitions: const {
+      _SupervisorLeakPhase.splash: {_SupervisorLeakPhase.guest},
+      _SupervisorLeakPhase.guest: {_SupervisorLeakPhase.member},
+      _SupervisorLeakPhase.member: {_SupervisorLeakPhase.guest},
+    },
+  );
+  final keySource = StateMachinePlanKeySource<_SupervisorLeakPhase>(plan: plan);
+  var seq = 0;
+  var failNextFactory = false;
+
+  final supervisor = RouterSupervisor<_SupervisorLeakPhase>.fromSignal(
+    plan: keySource.plan,
+    keySignal: keySource.keySignal,
+    initialRoutes: [preRoute],
+    factory: (phase, _) {
+      if (failNextFactory) {
+        failNextFactory = false;
+        throw StateError('injected factory rollback $cycle');
+      }
+      final idx = ++seq;
+      final payload = _TaggedPayload('sup_${cycle}_${phase.name}_$idx');
+      final route = _TaggedRoute('sup_${cycle}_${phase.name}_$idx', payload);
+      final router = RouterStateMachine(initialRoutes: [route]);
+      tracker
+        ..trackCreated(router, label: 'supRouter_${cycle}_$idx')
+        ..trackCreated(route, label: 'supRoute_${cycle}_$idx')
+        ..trackCreated(payload, label: payload.tag);
+      return SupervisedRouteScope(
+        router: router,
+        scopeId: '${phase.name}-$idx',
+        pageDecorator: (_, page) => _TaggedDecoratorPage(payload, page),
+        onDispose: ({required exitTimedOut}) {
+          tracker
+            ..trackDisposed(router)
+            ..trackDisposed(route)
+            ..trackDisposed(payload);
+        },
+      );
+    },
+  );
+
+  tracker
+    ..trackCreated(supervisor, label: 'routerSupervisor_$cycle')
+    ..trackCreated(keySource, label: 'planKeySource_$cycle')
+    ..trackCreated(preRoute, label: 'supPreRoute_$cycle')
+    ..trackCreated(prePayload, label: prePayload.tag);
+
+  await supervisor.init();
+  keySource.transitionTo(_SupervisorLeakPhase.guest);
+  await pumpEventQueue();
+  keySource.transitionTo(_SupervisorLeakPhase.member);
+  await pumpEventQueue();
+
+  failNextFactory = true;
+  await expectLater(supervisor.reboot(), throwsStateError);
+  await supervisor.reboot();
+  keySource.transitionTo(_SupervisorLeakPhase.guest);
+  await pumpEventQueue();
+
+  await supervisor.dispose();
+  keySource.dispose();
+
+  tracker
+    ..trackDisposed(supervisor)
+    ..trackDisposed(keySource)
+    ..trackDisposed(preRoute)
+    ..trackDisposed(prePayload);
 }
