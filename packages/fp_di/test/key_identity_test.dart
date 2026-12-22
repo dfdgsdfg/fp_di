@@ -73,5 +73,54 @@ void main() {
       const contract.IdentityKey idKey = contract.TypedIdentityKey<int>();
       expect(idKey, const TypedIdentityKey<int>(IdentityKey.root));
     });
+
+    test(
+      'resolves hierarchical instance names via typed<T>(), scoped, and under',
+      () async {
+        const payments = ValueIdentityKey('payments');
+        const analytics = ValueIdentityKey('analytics');
+        const primary = ValueIdentityKey('primary');
+
+        final viaPath = (payments / primary).typed<String>();
+        final viaScoped = const TypedIdentityKey<String>()
+            .scoped(payments)
+            .scoped(primary);
+        final viaUnder = const TypedIdentityKey<String>.named(
+          'primary',
+        ).under(payments);
+        final analyticsKey = (analytics / primary).typed<String>();
+        final intKey = (payments / primary).typed<int>();
+
+        expect(viaPath, viaScoped);
+        expect(viaScoped, viaUnder);
+        expect(intKey.needsName, isFalse);
+
+        final consumerKey = (payments / const ValueIdentityKey('consumer'))
+            .typed<String>();
+
+        final scope = Scope(
+          module: Module(
+            components: [
+              Component<String>.value(value: 'pay-endpoint', key: viaPath),
+              Component<String>.value(
+                value: 'analytics-endpoint',
+                key: analyticsKey,
+              ),
+              Component<String>(
+                key: consumerKey,
+                dependency: Dependency.require<String>(
+                  key: viaUnder,
+                ).map((endpoint) => 'client($endpoint)'),
+              ),
+            ],
+          ),
+        );
+        await scope.initialize();
+        expect(scope.get<String>(key: viaScoped), 'pay-endpoint');
+        expect(scope.get<String>(key: analyticsKey), 'analytics-endpoint');
+        expect(scope.get<String>(key: consumerKey), 'client(pay-endpoint)');
+        await scope.dispose();
+      },
+    );
   });
 }

@@ -116,6 +116,60 @@ theorem typed_injective {V O U T : Type} {t₁ t₂ : T} {k₁ k₂ : IdentityKe
   injection hhead with ht hk
   exact ⟨ht, hk⟩
 
+/-! ## Phantom-Typed Bimodule Monoid Actions (`typed`, `scoped`, `under`) -/
+
+/-- Phantom-typed handle preserving tag `T` across monoid scoping actions. -/
+structure TypedKey (V O U T : Type) : Type where
+  tag : T
+  inner : IdentityKey V O U T
+
+/-- `IdentityKey.typed<T>()`. -/
+def typed {V O U T : Type} (t : T) (k : IdentityKey V O U T) : TypedKey V O U T :=
+  ⟨t, k⟩
+
+/-- Right monoid action `TypedIdentityKey.scoped(qualifier)`. -/
+def scopedTyped {V O U T : Type} (k : TypedKey V O U T) (q : IdentityKey V O U T) :
+    TypedKey V O U T :=
+  ⟨k.tag, append k.inner q⟩
+
+/-- Left monoid action `TypedIdentityKey.under(prefix)`. -/
+def underTyped {V O U T : Type} (k : TypedKey V O U T) (p : IdentityKey V O U T) :
+    TypedKey V O U T :=
+  ⟨k.tag, append p k.inner⟩
+
+theorem scopedTyped_root {V O U T : Type} (k : TypedKey V O U T) :
+    scopedTyped k root = k := by
+  cases k
+  simp [scopedTyped, append_root]
+
+theorem scopedTyped_append {V O U T : Type} (k : TypedKey V O U T)
+    (a b : IdentityKey V O U T) :
+    scopedTyped (scopedTyped k a) b = scopedTyped k (append a b) := by
+  simp [scopedTyped, append_assoc]
+
+theorem underTyped_root {V O U T : Type} (k : TypedKey V O U T) :
+    underTyped k root = k := by
+  cases k
+  simp [underTyped, root_append]
+
+theorem underTyped_append {V O U T : Type} (k : TypedKey V O U T)
+    (a b : IdentityKey V O U T) :
+    underTyped (underTyped k a) b = underTyped k (append b a) := by
+  simp [underTyped, append_assoc]
+
+theorem underTyped_scopedTyped_comm {V O U T : Type} (k : TypedKey V O U T)
+    (a b : IdentityKey V O U T) :
+    scopedTyped (underTyped k a) b = underTyped (scopedTyped k b) a := by
+  simp [scopedTyped, underTyped, append_assoc]
+
+theorem typed_append_eq_scoped {V O U T : Type} (t : T)
+    (a b : IdentityKey V O U T) :
+    typed t (append a b) = scopedTyped (typed t a) b := rfl
+
+theorem typed_append_eq_under {V O U T : Type} (t : T)
+    (a b : IdentityKey V O U T) :
+    typed t (append a b) = underTyped (typed t b) a := rfl
+
 /-! ## Flutter LocalKey Bidirectional Bridge -/
 
 /-- Flutter `LocalKey` carrier model (explicitly excluding `GlobalKey`). -/

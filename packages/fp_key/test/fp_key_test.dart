@@ -313,5 +313,53 @@ void main() {
         expect(() => actual.segments.add(a), throwsUnsupportedError);
       },
     );
+
+    test(
+      'IdentityKey.typed, TypedIdentityKey.scoped, and '
+      'TypedIdentityKey.under preserve phantom type under monoid actions',
+      () {
+        const payments = ValueIdentityKey('payments');
+        const primary = ValueIdentityKey('primary');
+        const port = ValueIdentityKey('port');
+
+        expect(IdentityKey.root.typed<int>(), const TypedIdentityKey<int>());
+        expect(port.typed<int>(), const TypedIdentityKey<int>.named('port'));
+
+        const base = TypedIdentityKey<int>.named('port');
+        expect(base.scoped(IdentityKey.root), same(base));
+        expect(base.under(IdentityKey.root), same(base));
+
+        final rightNested = base.scoped(payments).scoped(primary);
+        final rightDirect = base.scoped(payments / primary);
+        expect(rightNested, rightDirect);
+        expect(rightNested.hashCode, rightDirect.hashCode);
+
+        final leftNested = base.under(payments).under(primary);
+        final leftDirect = base.under(primary / payments);
+        expect(leftNested, leftDirect);
+        expect(leftNested.hashCode, leftDirect.hashCode);
+
+        expect(
+          base.under(payments).scoped(primary),
+          base.scoped(primary).under(payments),
+        );
+
+        final fromNamespace = (payments / primary).typed<int>();
+        final fromScoped = const TypedIdentityKey<int>()
+            .scoped(payments)
+            .scoped(primary);
+        final fromUnder = const TypedIdentityKey<int>.named(
+          'primary',
+        ).under(payments);
+        expect(fromNamespace, fromScoped);
+        expect(fromScoped, fromUnder);
+        expect(fromNamespace.hashCode, fromScoped.hashCode);
+        expect(fromScoped.hashCode, fromUnder.hashCode);
+
+        expect(fromNamespace.valueType, int);
+        expect(fromNamespace == (payments / primary).typed<num>(), isFalse);
+        expect(fromNamespace == (payments / primary).typed<Object?>(), isFalse);
+      },
+    );
   });
 }

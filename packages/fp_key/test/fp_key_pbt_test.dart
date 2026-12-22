@@ -305,5 +305,35 @@ void main() {
         expect(scopedMap[linear], i);
       }
     });
+
+    test('TypedIdentityKey scoped, under, and typed satisfy bimodule '
+        'monoid-action laws', () {
+      final random = Random(_seed + 5);
+      final ctx = _KeyGenContext();
+
+      for (var i = 0; i < _trials; i++) {
+        final inner = _genKey(random, ctx);
+        final a = _genKey(random, ctx);
+        final b = _genKey(random, ctx);
+        final k = inner.typed<int>();
+
+        expect(k.scoped(IdentityKey.root), k);
+        expect(k.under(IdentityKey.root), k);
+
+        final rightNested = k.scoped(a).scoped(b);
+        final rightFlat = k.scoped(a / b);
+        expect(rightNested, rightFlat);
+        expect(rightNested.hashCode, rightFlat.hashCode);
+
+        final leftNested = k.under(a).under(b);
+        final leftFlat = k.under(b / a);
+        expect(leftNested, leftFlat);
+        expect(leftNested.hashCode, leftFlat.hashCode);
+
+        expect(k.under(a).scoped(b), k.scoped(b).under(a));
+        expect((a / b).typed<int>(), a.typed<int>().scoped(b));
+        expect((a / b).typed<int>(), b.typed<int>().under(a));
+      }
+    });
   });
 }

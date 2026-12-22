@@ -50,13 +50,13 @@ flowchart LR
 
 ### 1. Pure-Dart `IdentityKey` Algebra (`packages/fp_key/lib/src/key.dart`)
 
-- `sealed class IdentityKey`: base interface exposing `static const root`, `factory IdentityKey.fromSegments(Iterable<IdentityKey>)`, `segments`, `operator /`, `hasPrefix`, and `stripPrefix`.
+- `sealed class IdentityKey`: base interface exposing `static const root`, `factory IdentityKey.fromSegments(Iterable<IdentityKey>)`, `segments`, `operator /`, `hasPrefix`, `stripPrefix`, and `typed<T>()`.
 - `final class RootIdentityKey`: canonical identity element (`segments == []`).
 - `final class ValueIdentityKey<V>`: structural `==` key with `mapValue<R>(fn)` to retain reified `<V>` across projections.
 - `final class ObjectIdentityKey`: reference `identical` key for mutable or arbitrary object handles.
 - `base class UniqueIdentityKey`: non-`const` nominal token key extended by `CancelGroup` and `ExecutionLane` in `dangular_state_machine`.
 - `final class ScopedIdentityKey`: canonical flattened list of two or more atomic `IdentityKey` segments formed by `/`.
-- `base class TypedIdentityKey<T>`: phantom-typed key preserving exact `runtimeType` (`T`), with `const TypedIdentityKey([key])`, `const TypedIdentityKey.named(name)`, `mapType<R>(fn)`, and inline allocation-free equality for `.named(...)` keys.
+- `base class TypedIdentityKey<T>`: phantom-typed key preserving exact `runtimeType` (`T`), with `const TypedIdentityKey([key])`, `const TypedIdentityKey.named(name)`, `mapType<R>(fn)`, monoid actions `scoped(qualifier)` / `under(prefix)`, and inline allocation-free equality for `.named(...)` keys.
 - Domain wrappers MAY define `extension type const` handles implementing `IdentityKey` or exposing static `TypedIdentityKey<T>.named(...)` tokens for zero-cost type safety; erased scalar and collection extension types MUST supply a non-root qualifier.
 
 ### 2. Flutter `LocalKey` Bridge (`packages/fp_key_flutter/lib/src/local_key_bridge.dart`)

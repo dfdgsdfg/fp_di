@@ -47,7 +47,7 @@ import Flutter.
 | `ObjectIdentityKey` | Reference `identical` on `value` | Identity for mutable or arbitrary object handles |
 | `UniqueIdentityKey` | Allocation `identical` (non-`const`) | Nominal tokens (`CancelGroup`, `ExecutionLane`, signal sources) |
 | `ScopedIdentityKey` | Structural element-wise equality | Canonical flattened sequence of 2+ `IdentityKey` segments via `/` |
-| `TypedIdentityKey<T>` | Exact `runtimeType` (`T`) + `key` | Phantom-typed DI and scope slots (`const TypedIdentityKey()`, `.named(...)`, `mapType<R>`) |
+| `TypedIdentityKey<T>` | Exact `runtimeType` (`T`) + `key` | Phantom-typed DI and scope slots (`const TypedIdentityKey()`, `.named(...)`, `.typed<T>()`, `.scoped()`, `.under()`, `mapType<R>`) |
 
 ## Key guarantees
 
@@ -63,6 +63,8 @@ import Flutter.
   [`IdentityKey.lean`](https://github.com/dfdgsdfg/fp_di/blob/main/verification/lean/Verification/Key/IdentityKey.lean).
 - **Exact phantom types & erasure naming rule.** `TypedIdentityKey<T>` checks
   exact `runtimeType` (`TypedIdentityKey<int>() != TypedIdentityKey<num>()`).
+  Derive qualified typed keys without losing `<T>` via `.typed<T>()`,
+  `.scoped(qualifier)`, and `.under(prefix)` (`(a / b).typed<T>() == a.typed<T>().scoped(b)`).
   Because Dart erases `extension type`s at runtime, give scalar or erased
   collection `extension type` keys a non-root qualifier such as `.named(...)`.
 - **Zero-cost `extension type` domain keys.** Wrap `IdentityKey`,

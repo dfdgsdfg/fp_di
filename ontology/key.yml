@@ -6,7 +6,7 @@ nodes:
   identity_key:
     kind: concept
     term: Identity key
-    identifiers: [identity, key, root, value, object, unique, scoped, typed, segments, prefix, strip, local, bridge]
+    identifiers: [identity, key, root, value, object, unique, scoped, typed, under, segments, prefix, strip, local, bridge]
     definition: >-
       A pure-Dart sealed IdentityKey ADT separating structural ValueIdentityKey, reference
       ObjectIdentityKey, nominal UniqueIdentityKey, canonical ScopedIdentityKey, and phantom-typed

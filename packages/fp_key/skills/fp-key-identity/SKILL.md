@@ -23,7 +23,9 @@ Use explicit equality species and free-monoid `/` scoping instead of raw
   constructor (`JobLane('sync') != JobLane('sync')`). Subclass (`final class` /
   `base class`) for cancel groups, execution lanes, and reactive node tokens.
 - **`TypedIdentityKey<T>`**: Phantom type slot preserving exact `runtimeType`
-  (`TypedIdentityKey<int>() != TypedIdentityKey<num>()`). Subclass as
+  (`TypedIdentityKey<int>() != TypedIdentityKey<num>()`). Derive qualified
+  typed handles without erasing `<T>` via `namespace.typed<T>()`,
+  `typedKey.scoped(qualifier)`, and `typedKey.under(prefix)`. Subclass as
   `final`/`base class` when building domain collections (such as `DiSetKey<T>`).
 - Never rely on cross-species equality: all six `IdentityKey` variants are
   pairwise disjoint under `==`.

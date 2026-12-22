@@ -5,6 +5,7 @@ All notable changes to this package will be documented in this file.
 ## 0.1.1
 
 - Added `IdentityKey.fromSegments(Iterable<IdentityKey>)` factory for single-allocation O(n) multi-segment canonical key construction (`RootIdentityKey` elision and `ScopedIdentityKey` flattening).
+- Added type-preserving bimodule monoid actions: `IdentityKey.typed<T>()`, `TypedIdentityKey<T>.scoped(qualifier)`, and `TypedIdentityKey<T>.under(prefix)`.
 
 ## 0.1.0
 

@@ -51,6 +51,19 @@ siblings cannot see each other. Bindings use `TypedIdentityKey<T>()` by
 default; `TypedIdentityKey<T>.named('name')` (or any non-root `IdentityKey`)
 supports multiple values of the same type.
 
+For multi-instance or feature-namespaced bindings, use `/` with `.typed<T>()`,
+`.scoped(qualifier)`, or `.under(prefix)` to preserve `<T>`:
+
+```dart
+const payments = ValueIdentityKey('payments');
+const primary = ValueIdentityKey('primary');
+
+final endpointKey = (payments / primary).typed<HttpClient>();
+// Equivalent:
+// const TypedIdentityKey<HttpClient>().scoped(payments).scoped(primary)
+// const TypedIdentityKey<HttpClient>.named('primary').under(payments)
+```
+
 **Name a key of a core value type.** Dart erases an extension type to its
 representation type at run time, so `TypedIdentityKey<PoolSize>()` of an
 extension type over `int` is `TypedIdentityKey<int>()`. Two such types would

@@ -65,6 +65,13 @@ sealed class IdentityKey {
     if (rest.length == 1) return rest.first;
     return ScopedIdentityKey._(List<IdentityKey>.unmodifiable(rest));
   }
+
+  /// Tags this [IdentityKey] with phantom Dart type [T] as a
+  /// [TypedIdentityKey<T>].
+  ///
+  /// Satisfies `(a / b).typed<T>() == a.typed<T>().scoped(b)` and
+  /// `IdentityKey.root.typed<T>() == const TypedIdentityKey<T>()`.
+  TypedIdentityKey<T> typed<T>() => TypedIdentityKey<T>(this);
 }
 
 /// Canonical identity element of the `/` scoping monoid on [IdentityKey].
@@ -206,6 +213,24 @@ base class TypedIdentityKey<T> extends IdentityKey {
 
   /// Invokes [fn] with this key's reified type parameter [T].
   R mapType<R>(R Function<X>() fn) => fn<T>();
+
+  /// Appends [qualifier] to this key's inner [key] under `/` while preserving
+  /// phantom type [T] (right monoid action).
+  ///
+  /// Satisfies `k.scoped(IdentityKey.root) == k` and
+  /// `k.scoped(a).scoped(b) == k.scoped(a / b)`.
+  TypedIdentityKey<T> scoped(IdentityKey qualifier) =>
+      qualifier is RootIdentityKey
+      ? this
+      : TypedIdentityKey<T>(key / qualifier);
+
+  /// Prepends [prefix] before this key's inner [key] under `/` while preserving
+  /// phantom type [T] (left monoid action).
+  ///
+  /// Satisfies `k.under(IdentityKey.root) == k` and
+  /// `k.under(a).under(b) == k.under(b / a)`.
+  TypedIdentityKey<T> under(IdentityKey prefix) =>
+      prefix is RootIdentityKey ? this : TypedIdentityKey<T>(prefix / key);
 
   @override
   List<IdentityKey> get segments =>
