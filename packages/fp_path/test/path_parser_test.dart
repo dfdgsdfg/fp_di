@@ -247,5 +247,41 @@ void main() {
         expect(positive.decode('0'), isNull);
       },
     );
+
+    test('PathCodecs.enumByName supports structural equality across calls and '
+        'nonEmptyString rejects empty strings', () {
+      final enumA = PathCodecs.enumByName(Mode.values);
+      final enumB = PathCodecs.enumByName(Mode.values);
+      expect(enumA, enumB);
+      expect(enumA.hashCode, enumB.hashCode);
+
+      final p1 = PatternPath.root
+          .literal('docs')
+          .param(
+            PathParam<Mode>(
+              name: 'mode',
+              codec: PathCodecs.enumByName(Mode.values),
+            ),
+          );
+      final p2 = PatternPath.root
+          .literal('docs')
+          .param(
+            PathParam<Mode>(
+              name: 'mode',
+              codec: PathCodecs.enumByName(Mode.values),
+            ),
+          );
+      expect(p1, p2);
+      expect(p1.hashCode, p2.hashCode);
+      final parsed = PatternPathParser([
+        p1,
+      ]).toCanonicalPath(Uri.parse('/docs/write'))!.match(p2)!;
+      expect(parsed.params, Mode.write);
+
+      expect(PathCodecs.nonEmptyString.decode('ok'), 'ok');
+      expect(PathCodecs.nonEmptyString.decode(''), isNull);
+      expect(PathCodecs.nonEmptyString.encode('ok'), 'ok');
+      expect(() => PathCodecs.nonEmptyString.encode(''), throwsArgumentError);
+    });
   });
 }

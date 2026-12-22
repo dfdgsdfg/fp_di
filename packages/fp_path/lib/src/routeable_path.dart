@@ -933,17 +933,23 @@ final class PatternPath<P> extends RouteablePath<P> {
   /// Declared query parameter slots of this pattern.
   final List<QuerySlot<Object?>> querySlots;
 
+  static const IdentityKey _patternNamespace =
+      TypedIdentityKey<PatternPath<Object?>>();
+
+  /// Structural schema [IdentityKey] combining a [PatternPath] namespace,
+  /// [segments], and name-sorted [querySlots].
+  ///
+  /// Remains disjoint from [CanonicalPath.identityKey] (even at root `'/'`)
+  /// and excludes [aliases] and `.imap` payload closures.
   @override
-  IdentityKey get identityKey {
-    var key = IdentityKey.root;
-    for (final segment in segments) {
-      key = key / ValueIdentityKey<PathSegment>(segment);
-    }
-    for (final slot in querySlots) {
-      key = key / ValueIdentityKey<QuerySlot<Object?>>(slot);
-    }
-    return key;
-  }
+  late final IdentityKey identityKey = IdentityKey.fromSegments([
+    _patternNamespace,
+    for (final segment in segments) ValueIdentityKey<PathSegment>(segment),
+    if (querySlots.isNotEmpty)
+      for (final slot
+          in (querySlots.toList()..sort((a, b) => a.name.compareTo(b.name))))
+        ValueIdentityKey<QuerySlot<Object?>>(slot),
+  ]);
 
   final List<_SlotEntry<Object?>> _slots;
   final _PayloadCodec<P> _codec;
@@ -967,12 +973,45 @@ final class PatternPath<P> extends RouteablePath<P> {
   /// Appends a static [String] [literal] segment to this pattern.
   PatternPath<P> operator /(String literal) => this.literal(literal);
 
-  /// Returns a copy of this pattern with [aliases] attached.
-  PatternPath<P> withAliases(List<PatternPath<P>> aliases) =>
-      PatternPath<P>._(segments, querySlots, _slots, _codec, aliases);
+  List<PatternPath<P>> _flattenAliases(Iterable<PatternPath<P>> input) {
+    final flattened = <PatternPath<P>>[];
+    void collect(PatternPath<P> candidate) {
+      flattened.add(
+        PatternPath<P>._(
+          candidate.segments,
+          candidate.querySlots,
+          candidate._slots,
+          candidate._codec,
+          const [],
+        ),
+      );
+      for (final nested in candidate.aliases) {
+        collect(nested);
+      }
+    }
+
+    for (final alias in input) {
+      collect(alias);
+    }
+    return flattened;
+  }
+
+  /// Returns a copy with [aliases] appended (recursively flattening nested
+  /// aliases).
+  PatternPath<P> withAliases(List<PatternPath<P>> aliases) => PatternPath<P>._(
+    segments,
+    querySlots,
+    _slots,
+    _codec,
+    [...this.aliases, ..._flattenAliases(aliases)],
+  );
 
   /// Projects this pattern's payload [P] into [R] via [decode] and [encode],
   /// propagating to [aliases].
+  ///
+  /// Passing anonymous closures limits [PatternPath.==] to closure identity;
+  /// reuse `static final` patterns or pass top-level / `static` tear-offs when
+  /// structural schema equality (such as `CanonicalPath.match`) is required.
   PatternPath<R> imap<R>({
     required R? Function(P value) decode,
     required P Function(R value) encode,
@@ -1075,13 +1114,21 @@ final class PatternPath<P> extends RouteablePath<P> {
         throw StateError('Cannot encode slot ${entry.name}: $error');
       }
     }
-    final values = <String>[
-      for (final segment in segments)
-        switch (segment) {
-          LiteralSegment(:final value) => value,
-          ParamSegment<Object?>(:final param) => rawPath[param.name]!,
-        },
-    ];
+    final values = <String>[];
+    for (final segment in segments) {
+      switch (segment) {
+        case LiteralSegment(:final value):
+          values.add(value);
+        case ParamSegment<Object?>(:final param):
+          final encoded = rawPath[param.name]!;
+          if (encoded.isEmpty) {
+            throw StateError(
+              'Cannot encode empty path parameter ${param.name} for $this',
+            );
+          }
+          values.add(encoded);
+      }
+    }
     return CanonicalPath<P>._(this, values, rawQuery, rawPath, params);
   }
 
@@ -1098,6 +1145,7 @@ final class PatternPath<P> extends RouteablePath<P> {
         case LiteralSegment(:final value):
           if (value != uriSegments[i]) return (ok: false, value: null);
         case ParamSegment<Object?>(:final param):
+          if (uriSegments[i].isEmpty) return (ok: false, value: null);
           rawPath[param.name] = uriSegments[i];
       }
     }
@@ -1115,14 +1163,23 @@ final class PatternPath<P> extends RouteablePath<P> {
       _ParserEntry<P>(primary: this, template: template),
   ];
 
+  /// Deterministic unencoded path template without query slots (for example
+  /// `'/'` or `'/clubs/:clubId'`).
+  String get pathTemplate => segments.isEmpty
+      ? '/'
+      : '/${segments.map((s) => switch (s) {
+          LiteralSegment(:final value) => value,
+          ParamSegment<Object?>(:final param) => ':${param.name}',
+        }).join('/')}';
+
+  /// Renders the unencoded template including declared query slots
+  /// (`'/clubs/:clubId?mode&page?'`).
+  ///
+  /// Use [pathTemplate] to omit query slots, or [CanonicalPath.toString] for a
+  /// percent-encoded URL string.
   @override
   String toString() {
-    final path = segments.isEmpty
-        ? '/'
-        : '/${segments.map((s) => switch (s) {
-            LiteralSegment(:final value) => value,
-            ParamSegment<Object?>(:final param) => ':${param.name}',
-          }).join('/')}';
+    final path = pathTemplate;
     if (querySlots.isEmpty) return path;
     final query = querySlots
         .map((slot) => slot.isRequired ? slot.name : '${slot.name}?')
@@ -1484,22 +1541,18 @@ final class CanonicalPath<P> extends RouteablePath<P> {
   /// Strongly-typed bound payload for this canonical path.
   final P params;
 
+  /// Structural URL [IdentityKey] built from unescaped [segments] and sorted
+  /// [query] entries (returning [IdentityKey.root] at root `'/'`).
+  ///
+  /// Deliberately omits [boundPattern] so structurally equal URLs share the
+  /// same boundary identity across navigation and cache lookups.
   @override
-  IdentityKey get identityKey {
-    var key = IdentityKey.root;
-    for (final segment in segments) {
-      key = key / ValueIdentityKey<String>(segment);
-    }
-    if (query.isNotEmpty) {
-      final sortedKeys = query.keys.toList()..sort();
-      for (final queryKey in sortedKeys) {
-        key =
-            key /
-            ValueIdentityKey<(String, String)>((queryKey, query[queryKey]!));
-      }
-    }
-    return key;
-  }
+  late final IdentityKey identityKey = IdentityKey.fromSegments([
+    for (final segment in segments) ValueIdentityKey<String>(segment),
+    if (query.isNotEmpty)
+      for (final queryKey in (query.keys.toList()..sort()))
+        ValueIdentityKey<(String, String)>((queryKey, query[queryKey]!)),
+  ]);
 
   /// Whether this path carries named parameter bindings.
   bool get hasNamedParams => boundPattern != null || _rawPath.isNotEmpty;

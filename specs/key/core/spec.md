@@ -50,7 +50,7 @@ flowchart LR
 
 ### 1. Pure-Dart `IdentityKey` Algebra (`packages/fp_key/lib/src/key.dart`)
 
-- `sealed class IdentityKey`: base interface exposing `static const root`, `segments`, `operator /`, `hasPrefix`, and `stripPrefix`.
+- `sealed class IdentityKey`: base interface exposing `static const root`, `factory IdentityKey.fromSegments(Iterable<IdentityKey>)`, `segments`, `operator /`, `hasPrefix`, and `stripPrefix`.
 - `final class RootIdentityKey`: canonical identity element (`segments == []`).
 - `final class ValueIdentityKey<V>`: structural `==` key with `mapValue<R>(fn)` to retain reified `<V>` across projections.
 - `final class ObjectIdentityKey`: reference `identical` key for mutable or arbitrary object handles.
@@ -80,12 +80,12 @@ flowchart LR
 
 - <a id="v-t-fp-key-001"></a>**V-T-FP-KEY-001** `[test]` Free monoid, prefix stripping, and disjoint equality semantics
   - **Covers:** `R-US-FP-KEY-001`, `R-UC-FP-KEY-001`, `R-UC-FP-KEY-002`
-  - **Artifact:** `packages/fp_key/test/fp_key_test.dart`
+  - **Artifact:** `packages/fp_key/test/fp_key_test.dart`, `packages/fp_key/test/fp_key_pbt_test.dart`
   - **Assertion:** Confirms `(IdentityKey, /, root)` monoid laws, `hasPrefix`/`stripPrefix` inversion, pairwise disjoint species, nominal `UniqueIdentityKey`, and exact `TypedIdentityKey<T>` equality.
   - **Evidence:** present.
 - <a id="v-t-fp-key-002"></a>**V-T-FP-KEY-002** `[test]` Flutter `LocalKey` round-trips and `StatefulWidget` preservation
   - **Covers:** `R-US-FP-KEY-002`, `R-UC-FP-KEY-003`
-  - **Artifact:** `packages/fp_key_flutter/test/fp_key_flutter_test.dart`, `packages/fp_key_flutter/test/example_test.dart`
+  - **Artifact:** `packages/fp_key_flutter/test/fp_key_flutter_test.dart`, `packages/fp_key_flutter/test/fp_key_flutter_pbt_test.dart`, `packages/fp_key_flutter/test/example_test.dart`
   - **Assertion:** Verifies lossless round-trips for `ValueKey`, `ObjectKey`, `UniqueKey`, custom `LocalKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, and `TypedIdentityKey`, plus widget state retention across rebuilds.
   - **Evidence:** present.
 - <a id="v-t-fp-key-003"></a>**V-T-FP-KEY-003** `[test]` Foundational and workspace integration (`fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `dangular_state_machine`)

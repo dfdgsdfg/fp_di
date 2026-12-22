@@ -34,9 +34,10 @@ final parsed = parser
 // parsed.params == (42, 2)
 ```
 
-The core package depends only on `fp_key` (zero-dependency pure Dart, re-exporting
-`package:fp_key/contract.dart`), exposes `RouteablePath.identityKey` for
-structural page/route identities, and does not import Flutter.
+The core package depends only on `fp_key` (`^0.1.1`, pure Dart, re-exporting
+`package:fp_key/contract.dart`), exposes cached `RouteablePath.identityKey`
+(`PatternPath` uses a typed schema namespace disjoint from `CanonicalPath`
+even at `'/'`), and does not import Flutter.
 
 ## Why fp_path
 
@@ -98,18 +99,25 @@ Built-in codecs on `PathCodecs`:
 
 | Codec | Type | Decode behavior |
 |---|---|---|
-| `PathCodecs.string` | `String` | Identity string codec |
+| `PathCodecs.string` | `String` | Identity string codec (empty values allowed in query slots; rejected in `ParamSegment`) |
+| `PathCodecs.nonEmptyString` | `String` | Accepts non-empty strings only (decodes `''` to `null`; throws on encoding `''`) |
 | `PathCodecs.integer` | `int` | `int.tryParse` (decimal integers only) |
 | `PathCodecs.doubleValue` | `double` | `double.tryParse` |
 | `PathCodecs.boolean` | `bool` | Accepts `'true'` and `'false'` only |
-| `PathCodecs.enumByName(values)` | `E extends Enum` | Exact match against `value.name` |
+| `PathCodecs.enumByName(values)` | `E extends Enum` | Exact match against `value.name` with structural codec equality |
 
 ## Building and reading paths
 
 Build `PatternPath<()>` static schemas with `/` or `.literal`, accumulate slots
 with `.param`, `.query`, and `.optionalQuery` (flat Records up to 8 slots, nested
-tuples beyond 8), and project payloads with `.imap<R>`. `PatternPath.toString()`
-renders the route template, such as `/clubs/:clubId?mode&page?`:
+tuples beyond 8), and project payloads with `.imap<R>`. `PatternPath.pathTemplate`
+renders only segments (`/clubs/:clubId`) for analytics screen names, while
+`PatternPath.toString()` includes declared query slots (`/clubs/:clubId?mode&page?`):
+
+> **Equality note on `.imap`:** `PatternPath.==` compares codec and projection
+> functions by identity. Reuse `static final` patterns or pass top-level /
+> `static` tear-offs into `.imap(...)` and `MappedPathCodec` so `==` and
+> `CanonicalPath.match` hold reliably.
 
 ```dart
 typedef ClubArgs = ({ClubId clubId, ViewMode mode, int? page});

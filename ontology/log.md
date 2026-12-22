@@ -474,3 +474,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add the `key` domain in [domains.yml](domains.yml), register `identity_key` concept and identifiers (`unique`, `strip`, etc.) in [key.yml](key.yml), register `fp_key` and `fp_key_flutter` component nodes in [workspace.yml](workspace.yml), and add the new public library barrels in `check_vocabulary.dart`.
 - Consequences: Public boundary key identifiers and Flutter `LocalKey` adapters resolve cleanly across `check_vocabulary.dart` and `check_boundaries.dart`.
 - References: [key.yml](key.yml), [workspace.yml](workspace.yml), [key spec](../specs/key/core/spec.md).
+
+## [2026-12-22] decision | Register pathTemplate vocabulary under pattern_path in ontology/path.yml
+
+- Context: Adding `PatternPath.pathTemplate` (and `IdentityKey.fromSegments` plus `PathCodecs.nonEmptyString`) introduced the public identifier word `template`.
+- Decision: Add `template` to `pattern_path.identifiers` in [path.yml](path.yml) (`from` and `non`/`empty`/`string` already exist in vocabulary).
+- Consequences: `check_vocabulary.dart --prose` passes with zero unknown API words across updated `fp_key` and `fp_path` surfaces.
+- References: [path.yml](path.yml), [path spec](../specs/path/core/spec.md).

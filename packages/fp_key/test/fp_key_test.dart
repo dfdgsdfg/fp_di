@@ -16,6 +16,14 @@ final class _NominalChild extends UniqueIdentityKey {
   _NominalChild([super.debugLabel]);
 }
 
+final class _TypedChild<T> extends TypedIdentityKey<T> {
+  const _TypedChild([super.key]);
+
+  const _TypedChild.named(super.name) : super.named();
+}
+
+Type _typeOf<T>() => T;
+
 void main() {
   group('IdentityKey algebraic laws', () {
     test('free monoid laws under / and IdentityKey.root', () {
@@ -117,5 +125,193 @@ void main() {
       expect(k1 == kDefault, isFalse);
       expect(k1 == const ValueIdentityKey('port'), isFalse);
     });
+
+    test('IdentityKey.fromSegments builds canonical keys in linear pass', () {
+      const a = ValueIdentityKey('a');
+      const b = ValueIdentityKey('b');
+      const c = ValueIdentityKey('c');
+
+      expect(IdentityKey.fromSegments(const []), IdentityKey.root);
+      expect(
+        IdentityKey.fromSegments(const [IdentityKey.root, IdentityKey.root]),
+        IdentityKey.root,
+      );
+      expect(
+        IdentityKey.fromSegments(const [IdentityKey.root, a, IdentityKey.root]),
+        same(a),
+      );
+      final chained = a / b / c;
+      final linear = IdentityKey.fromSegments([
+        IdentityKey.root,
+        a / b,
+        IdentityKey.root,
+        c,
+      ]);
+      expect(linear, chained);
+      expect(linear.hashCode, chained.hashCode);
+      expect(linear.hasPrefix(a / b), isTrue);
+      expect(linear.stripPrefix(a / b), c);
+    });
+
+    test('ValueIdentityKey.mapValue and TypedIdentityKey.mapType preserve '
+        'reified types', () {
+      final typedInt = const ValueIdentityKey<int>(
+        7,
+      ).mapValue(<T>(T v) => (T, v));
+      expect(typedInt, (int, 7));
+
+      final typedNull = const ValueIdentityKey<String?>(
+        null,
+      ).mapValue(<T>(T v) => (T, v));
+      expect(typedNull, (_typeOf<String?>(), null));
+
+      final typedObj = const ValueIdentityKey<Object?>(
+        7,
+      ).mapValue(<T>(T v) => (T, v));
+      expect(typedObj, (_typeOf<Object?>(), 7));
+
+      expect(
+        const TypedIdentityKey<int>.named('port').mapType(<T>() => T),
+        int,
+      );
+      expect(
+        const TypedIdentityKey<List<String>>().mapType(<T>() => T),
+        _typeOf<List<String>>(),
+      );
+      expect(
+        const TypedIdentityKey<String?>.named('opt').mapType(<T>() => T),
+        _typeOf<String?>(),
+      );
+    });
+
+    test('null payloads maintain equality and species disjointness', () {
+      const valStringNull = ValueIdentityKey<String?>(null);
+      const valObjNull = ValueIdentityKey<Object?>(null);
+      const objNullA = ObjectIdentityKey(null);
+      const objNullB = ObjectIdentityKey(null);
+
+      expect(valStringNull, valObjNull);
+      expect(valStringNull.hashCode, valObjNull.hashCode);
+      expect(objNullA, objNullB);
+      expect(objNullA.hashCode, objNullB.hashCode);
+      expect(valObjNull == objNullA, isFalse);
+      expect(objNullA == valObjNull, isFalse);
+    });
+
+    test('TypedIdentityKey subclass disjointness and nested inner keys', () {
+      const childNamed = _TypedChild<int>.named('x');
+      const childVal = _TypedChild<int>(ValueIdentityKey('x'));
+      const baseNamed = TypedIdentityKey<int>.named('x');
+      const childNum = _TypedChild<num>.named('x');
+
+      expect(childNamed, childVal);
+      expect(childNamed.hashCode, childVal.hashCode);
+      expect(childNamed == baseNamed, isFalse);
+      expect(baseNamed == childNamed, isFalse);
+      expect(childNamed == childNum, isFalse);
+
+      const a = ValueIdentityKey('a');
+      const b = ValueIdentityKey('b');
+      final scopedA = TypedIdentityKey<int>(a / b);
+      final scopedB = TypedIdentityKey<int>(a / b);
+      expect(scopedA, scopedB);
+      expect(scopedA.hashCode, scopedB.hashCode);
+      expect(scopedA.key, a / b);
+
+      final unique = UniqueIdentityKey('u');
+      final uniqueKeyA = TypedIdentityKey<int>(unique);
+      final uniqueKeyB = TypedIdentityKey<int>(unique);
+      final otherUniqueKey = TypedIdentityKey<int>(UniqueIdentityKey('u'));
+      expect(uniqueKeyA, uniqueKeyB);
+      expect(uniqueKeyA.hashCode, uniqueKeyB.hashCode);
+      expect(uniqueKeyA == otherUniqueKey, isFalse);
+    });
+
+    test('toString formats all six species', () {
+      final box = _Box(1);
+      final unlabeled = UniqueIdentityKey();
+      final labeled = UniqueIdentityKey('auth');
+      const a = ValueIdentityKey('a');
+      const b = ValueIdentityKey('b');
+
+      expect(IdentityKey.root.toString(), 'IdentityKey.root');
+      expect(a.toString(), 'ValueIdentityKey(a)');
+      expect(
+        ObjectIdentityKey(box).toString(),
+        'ObjectIdentityKey(#${identityHashCode(box)})',
+      );
+      expect(
+        unlabeled.toString(),
+        'UniqueIdentityKey#${identityHashCode(unlabeled)}',
+      );
+      expect(labeled.toString(), 'UniqueIdentityKey(auth)');
+      expect((a / b).toString(), 'ValueIdentityKey(a) / ValueIdentityKey(b)');
+      expect(const TypedIdentityKey<int>().toString(), 'TypedIdentityKey<int>');
+      expect(
+        const TypedIdentityKey<int>.named('port').toString(),
+        'TypedIdentityKey<int>(port)',
+      );
+      expect(
+        TypedIdentityKey<int>(a / b).toString(),
+        'TypedIdentityKey<int>(ValueIdentityKey(a) / ValueIdentityKey(b))',
+      );
+    });
+
+    test(
+      'segments returns canonical unmodifiable lists across all six species',
+      () {
+        const a = ValueIdentityKey('a');
+        const b = ValueIdentityKey('b');
+        final obj = ObjectIdentityKey(_Box(1));
+        final uniq = UniqueIdentityKey('u');
+        final scoped = a / b;
+        const typed = TypedIdentityKey<int>.named('port');
+
+        expect(IdentityKey.root.segments, isEmpty);
+        expect(a.segments, [a]);
+        expect(obj.segments, [obj]);
+        expect(uniq.segments, [uniq]);
+        expect(scoped.segments, [a, b]);
+        expect(typed.segments, [typed]);
+
+        for (final key in <IdentityKey>[
+          IdentityKey.root,
+          a,
+          obj,
+          uniq,
+          scoped,
+          typed,
+        ]) {
+          expect(() => key.segments.add(a), throwsUnsupportedError);
+        }
+      },
+    );
+
+    test(
+      'IdentityKey.fromSegments accepts lazy iterables with mixed species',
+      () {
+        final box = _Box(9);
+        final uniq = UniqueIdentityKey('tok');
+        const a = ValueIdentityKey('a');
+        const b = ValueIdentityKey('b');
+        const typed = TypedIdentityKey<int>.named('p');
+
+        Iterable<IdentityKey> lazy() sync* {
+          yield IdentityKey.root;
+          yield ObjectIdentityKey(box);
+          yield uniq;
+          yield typed;
+          yield IdentityKey.root;
+          yield a / b;
+        }
+
+        final actual = IdentityKey.fromSegments(lazy());
+        final folded = lazy().fold(IdentityKey.root, (acc, next) => acc / next);
+
+        expect(actual, folded);
+        expect(actual.hashCode, folded.hashCode);
+        expect(() => actual.segments.add(a), throwsUnsupportedError);
+      },
+    );
   });
 }

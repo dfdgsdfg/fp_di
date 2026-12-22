@@ -84,6 +84,11 @@ final class MappedPathCodec<S, T> extends PathCodec<T> {
 }
 
 /// Invariant functor composition for [PathCodec].
+///
+/// Codecs constructed from anonymous closures compare by closure identity in
+/// [PathCodec.==]; pass top-level or `static` tear-offs, or reuse a shared
+/// `static final` instance, when structural equality on `PatternPath` is
+/// required.
 extension PathCodecAlgebra<T> on PathCodec<T> {
   /// Derives a [PathCodec] for [R] using [decode] and [encode].
   PathCodec<R> imap<R>({
@@ -94,6 +99,14 @@ extension PathCodecAlgebra<T> on PathCodec<T> {
 
 String _encodeString(String value) => value;
 String _decodeString(String value) => value;
+String _encodeNonEmptyString(String value) {
+  if (value.isEmpty) {
+    throw ArgumentError.value(value, 'value', 'Must be non-empty');
+  }
+  return value;
+}
+
+String? _decodeNonEmptyString(String value) => value.isEmpty ? null : value;
 String _encodeInt(int value) => value.toString();
 String _encodeDouble(double value) => value.toString();
 String _encodeBool(bool value) => value.toString();
@@ -103,12 +116,48 @@ bool? _decodeBool(String value) => switch (value) {
   _ => null,
 };
 
+final class _EnumByNamePathCodec<E extends Enum> extends PathCodec<E> {
+  _EnumByNamePathCodec(List<E> values)
+    : _values = List<E>.unmodifiable(values),
+      super._();
+
+  final List<E> _values;
+
+  @override
+  String encode(E value) => value.name;
+
+  @override
+  E? decode(String value) {
+    for (final candidate in _values) {
+      if (candidate.name == value) return candidate;
+    }
+    return null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _EnumByNamePathCodec<E> &&
+      runtimeType == other.runtimeType &&
+      _listEquals(_values, other._values);
+
+  @override
+  int get hashCode =>
+      Object.hash(_EnumByNamePathCodec, E, Object.hashAll(_values));
+}
+
 /// Built-in [PathCodec] implementations for common primitive and enum types.
 abstract final class PathCodecs {
-  /// Identity codec for [String] values.
+  /// Identity codec for [String] values (including empty query values).
   static const PathCodec<String> string = PathCodec<String>(
     encode: _encodeString,
     decode: _decodeString,
+  );
+
+  /// Codec requiring non-empty [String] values; decodes `''` to `null` and
+  /// throws [ArgumentError] when encoding `''`.
+  static const PathCodec<String> nonEmptyString = PathCodec<String>(
+    encode: _encodeNonEmptyString,
+    decode: _decodeNonEmptyString,
   );
 
   /// Codec for base-10 [int] values.
@@ -129,19 +178,9 @@ abstract final class PathCodecs {
     decode: _decodeBool,
   );
 
-  /// Creates a codec that matches enum [values] by their `.name`.
-  static PathCodec<E> enumByName<E extends Enum>(List<E> values) {
-    final snapshot = List<E>.unmodifiable(values);
-    return PathCodec<E>(
-      encode: (v) => v.name,
-      decode: (name) {
-        for (final value in snapshot) {
-          if (value.name == name) return value;
-        }
-        return null;
-      },
-    );
-  }
+  /// Creates a structurally comparable codec matching [values] by `.name`.
+  static PathCodec<E> enumByName<E extends Enum>(List<E> values) =>
+      _EnumByNamePathCodec<E>(values);
 }
 
 /// Typed named segment parameter in a [PatternPath].

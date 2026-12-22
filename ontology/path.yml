@@ -27,7 +27,7 @@ nodes:
   pattern_path:
     kind: concept
     term: Pattern path
-    identifiers: [pattern, patterns, aliases]
+    identifiers: [pattern, patterns, aliases, template]
     definition: >-
       An immutable typed URL template (`PatternPath<P>`) built from segments, query slots, `.imap` projections,
       and optional legacy aliases.

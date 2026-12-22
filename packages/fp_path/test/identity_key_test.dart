@@ -3,9 +3,16 @@ import 'package:test/test.dart';
 
 void main() {
   group('RouteablePath.identityKey', () {
-    test('maps root paths to IdentityKey.root', () {
+    test('separates PatternPath root namespace from CanonicalPath.root', () {
       expect(CanonicalPath.root.identityKey, IdentityKey.root);
-      expect(PatternPath.root.identityKey, IdentityKey.root);
+      expect(
+        PatternPath.root.identityKey,
+        const TypedIdentityKey<PatternPath<Object?>>(),
+      );
+      expect(
+        PatternPath.root.identityKey,
+        isNot(equals(CanonicalPath.root.identityKey)),
+      );
     });
 
     test('preserves free-monoid structure and prefix stripping', () {
@@ -39,6 +46,15 @@ void main() {
           .withQuery('b', '2');
 
       expect(first.identityKey, second.identityKey);
+      expect(identical(first.identityKey, first.identityKey), isTrue);
+
+      const qA = QueryParam<String>(name: 'a', codec: PathCodecs.string);
+      const qB = QueryParam<String>(name: 'b', codec: PathCodecs.string);
+      final p1 = (PatternPath.root / 'search').query(qB).query(qA);
+      final p2 = (PatternPath.root / 'search').query(qA).query(qB);
+      expect(p1.identityKey, p2.identityKey);
+      expect(p1.identityKey.hashCode, p2.identityKey.hashCode);
+      expect(identical(p1.identityKey, p1.identityKey), isTrue);
     });
 
     test(

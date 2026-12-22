@@ -54,10 +54,12 @@ import Flutter.
 - **Pairwise disjoint equality species.** Value, object reference, nominal
   allocation, scoped path, root, and phantom-typed keys never compare equal
   across variants.
-- **Canonical `/` free monoid.** `(IdentityKey, /, IdentityKey.root)` satisfies
-  left/right identity, canonical flattening associativity
-  (`(a / b) / c == a / (b / c)`), and exact prefix stripping
-  (`(p / q).stripPrefix(p) == q`). Mechanized in Lean 4 at
+- **Canonical `/` free monoid & $O(n)$ batch construction.**
+  `(IdentityKey, /, IdentityKey.root)` satisfies left/right identity, canonical
+  flattening associativity (`(a / b) / c == a / (b / c)`), and exact prefix
+  stripping (`(p / q).stripPrefix(p) == q`). Prefer
+  `IdentityKey.fromSegments(segments)` when building a key from 3 or more
+  segments in one pass. Mechanized in Lean 4 at
   [`IdentityKey.lean`](https://github.com/dfdgsdfg/fp_di/blob/main/verification/lean/Verification/Key/IdentityKey.lean).
 - **Exact phantom types & erasure naming rule.** `TypedIdentityKey<T>` checks
   exact `runtimeType` (`TypedIdentityKey<int>() != TypedIdentityKey<num>()`).

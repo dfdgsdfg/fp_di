@@ -23,7 +23,7 @@ dependencies:
   fp_key: ^0.1.0
   fp_key_flutter: ^0.1.0
   fp_listenable: ^0.5.0
-  fp_path: ^0.1.0
+  fp_path: ^0.2.0
   fp_signal: ^0.5.0
   temporal_prop: ^0.1.0
   temporal_prop_core: ^0.1.0

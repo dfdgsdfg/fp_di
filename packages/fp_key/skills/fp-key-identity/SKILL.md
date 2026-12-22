@@ -32,6 +32,9 @@ Use explicit equality species and free-monoid `/` scoping instead of raw
 
 - Compose nested scopes with `/`: `IdentityKey.root` is the two-sided unit, and
   `ScopedIdentityKey` flattens associatively (`(a / b) / c == a / (b / c)`).
+- When assembling a multi-segment key from a loop or list (`n >= 2`), prefer
+  `IdentityKey.fromSegments(segments)` for O(n) single-pass allocation instead
+  of repeated `key = key / segment`.
 - Test prefixes with `key.hasPrefix(prefix)` and peel prefixes with
   `key.stripPrefix(prefix)` (returns `IdentityKey.root` on exact match, `null`
   when absent) instead of encoding `'s$gen#'` string delimiters.

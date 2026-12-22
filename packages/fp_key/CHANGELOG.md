@@ -2,6 +2,10 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.1.1
+
+- Added `IdentityKey.fromSegments(Iterable<IdentityKey>)` factory for single-allocation O(n) multi-segment canonical key construction (`RootIdentityKey` elision and `ScopedIdentityKey` flattening).
+
 ## 0.1.0
 
 - Initial release of the zero-dependency pure-Dart boundary `IdentityKey` ADT: `RootIdentityKey` (`IdentityKey.root`), `ValueIdentityKey<V>` (with `mapValue<R>`), `ObjectIdentityKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, and `TypedIdentityKey<T>` (default and `.named(...)` `const` constructors, `mapType<R>`, and inline allocation-free `.named` equality).

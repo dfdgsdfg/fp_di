@@ -36,3 +36,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Add `README.md`, `CHANGELOG.md`, `LICENSE`, pubspec `topics`, `fp-key-identity` and `fp-key-flutter` Agent Skills, `fp_key_flutter/test/example_test.dart`, `.github/workflows/publish_fp_key.yml`, and `.github/workflows/publish_fp_key_flutter.yml`; integrate `fp_key` and `fp_key_flutter` into `.github/workflows/ci.yml` (`checks` and `minimum-sdk`); and synchronize `specs/` references to `TypedIdentityKey<T>` and `IdentityKey`.
 - Consequences: `fp_key` passes `dart pub publish --dry-run` with clean metadata, CI tests both packages against minimum and current SDKs, and package skills and specs reflect `extension type` key conventions without legacy `DiKey` wording.
 - References: [spec.md](spec.md), [root README](../../../README.md), [CI](../../../.github/workflows/ci.yml).
+
+## [2026-12-22] decision | Add O(n) IdentityKey.fromSegments factory in fp_key 0.1.1
+
+- Context: Multi-segment key builders (`RouteablePath.identityKey`) chained `key = key / seg` inside loops, causing O(n^2) list copying across segments and query slots.
+- Decision: Add `factory IdentityKey.fromSegments(Iterable<IdentityKey> segments)` on `IdentityKey` (`fp_key 0.1.1`) to flatten nested `ScopedIdentityKey`s and skip `RootIdentityKey` in a single O(n) allocation pass.
+- Consequences: Consumers such as `fp_path` assemble arbitrarily nested scoped keys in O(n) while keeping canonical monoid equivalence with `/`.
+- References: [spec.md](spec.md), [path spec](../../path/core/spec.md).

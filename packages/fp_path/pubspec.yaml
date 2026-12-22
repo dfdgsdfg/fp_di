@@ -1,6 +1,6 @@
 name: fp_path
 description: Pure-Dart sealed RouteablePath ADT (PatternPath and CanonicalPath) with typed path/query slots, IdentityKey projection, and alias parsing.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_path
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
 topics:
@@ -15,7 +15,7 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  fp_key: ^0.1.0
+  fp_key: ^0.1.1
 
 dev_dependencies:
   lints: ^6.0.0

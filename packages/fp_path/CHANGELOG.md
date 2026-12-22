@@ -1,4 +1,8 @@
-## Unreleased
+# Changelog
+
+All notable changes to this package will be documented in this file.
+
+## 0.2.0
 
 - Upgrade `RouteablePath<P>`, `PatternPath<P>`, and `CanonicalPath<P>` to
   strongly-typed generics with existential aliases (`AnyRouteablePath`,
@@ -14,11 +18,18 @@
   `CanonicalPath<()>` (`EmptyCanonicalPath`).
 - Enforce compile-time payload type equivalence in
   `PatternPath<P>.withAliases(List<PatternPath<P>>)` with downstream combinator
-  propagation.
+  propagation, additive chaining, and recursive nested-alias flattening.
 - Replace erased `Object? metadata` on `PathParam` and `QuerySlot` with
   strongly-typed `TaggedPathParam<T, M>`, `TaggedQueryParam<T, M>`, and
   `TaggedOptionalQueryParam<T, M>`.
-- Depend on `fp_key: ^0.1.0`, re-export `package:fp_key/contract.dart`, and expose `RouteablePath.identityKey` projecting `PatternPath` and `CanonicalPath` onto canonical `/` `IdentityKey` monoids.
+- Depend on `fp_key: ^0.1.1`, re-export `package:fp_key/contract.dart`, and
+  expose cached `RouteablePath.identityKey` (`O(n)` via `IdentityKey.fromSegments`,
+  disjoint `PatternPath` namespace at `/`, sorted query slots/entries).
+- Fix `PathCodecs.enumByName` structural equality via `_EnumByNamePathCodec<E>`.
+- Add `PathCodecs.nonEmptyString`, reject empty `ParamSegment` encodings and
+  inbound empty path parameter segments (closing `G-FP-PTH-001` while allowing
+  empty query parameter values with `PathCodecs.string`), and add
+  `PatternPath.pathTemplate` (query-free template string).
 - Bundled Dart `package:skills` Agent Skill (`skills/fp-path-routing`).
 
 ## 0.1.0

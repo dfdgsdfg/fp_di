@@ -484,6 +484,68 @@ void main() {
         expect(PatternPath.root.toUri().toString(), '/');
       },
     );
+
+    test('pathTemplate omits query slots, ParamSegment rejects empty values, '
+        'and withAliases appends + flattens nested aliases', () {
+      expect(PatternPath.root.pathTemplate, '/');
+      expect(pattern.pathTemplate, '/clubs/:id');
+      expect(pattern.toString(), '/clubs/:id?mode&page?');
+
+      // Empty ParamSegment values are rejected cleanly at root or leaf.
+      const slug = PathParam<String>(name: 'slug', codec: PathCodecs.string);
+      final rootParam = PatternPath.root.param(slug);
+      final itemParam = PatternPath.root.literal('items').param(slug);
+      expect(() => rootParam.toCanonical(''), throwsStateError);
+      expect(() => itemParam.toCanonical(''), throwsStateError);
+      expect(itemParam.parseUri(Uri.parse('/items/')), isNull);
+      expect(
+        PatternPathParser([itemParam]).toCanonicalPath(Uri.parse('/items/')),
+        isNull,
+      );
+
+      // Query parameters still accept empty strings when allowed by codec.
+      const emptyOk = QueryParam<String>(name: 'q', codec: PathCodecs.string);
+      final searchPattern = (PatternPath.root / 'search').query(emptyOk);
+      final emptyQuery = searchPattern.toCanonical('');
+      expect(searchPattern.parseUri(emptyQuery.toUri()), emptyQuery);
+
+      // withAliases appends instead of overwriting and flattens nesting.
+      final v1 = PatternPath.root.literal('v1').literal('item').param(id);
+      final v2 = PatternPath.root
+          .literal('v2')
+          .literal('item')
+          .param(id)
+          .withAliases([v1]);
+      final v3 = PatternPath.root.literal('v3').literal('item').param(id);
+      final items = PatternPath.root
+          .literal('items')
+          .param(id)
+          .withAliases([v2])
+          .withAliases([v3]);
+      final multiParser = PatternPathParser([items]);
+      expect(
+        multiParser
+            .toCanonicalPath(Uri.parse('/v1/item/7'))!
+            .match(items)!
+            .params,
+        7,
+      );
+      expect(
+        multiParser
+            .toCanonicalPath(Uri.parse('/v2/item/8'))!
+            .match(items)!
+            .params,
+        8,
+      );
+      expect(
+        multiParser
+            .toCanonicalPath(Uri.parse('/v3/item/9'))!
+            .match(items)!
+            .params,
+        9,
+      );
+      expect(items.parseUri(Uri.parse('/v1/item/7'))!.params, 7);
+    });
   });
 }
 

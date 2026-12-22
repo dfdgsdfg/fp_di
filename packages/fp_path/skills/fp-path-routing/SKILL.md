@@ -26,8 +26,10 @@ mismatched route arguments at compile time.
 - Declare reusable top-level `const` slots with `PathParam<T>`, `QueryParam<T>`,
   `OptionalQueryParam<T>`, or `Tagged*<T, M>` for typed metadata (for example
   analytics IDs or auth policies).
-- Built-in codecs on `PathCodecs`: `string`, `integer`, `doubleValue`,
-  `boolean` (strict `'true'`/`'false'`), and `enumByName(values)`.
+- Built-in codecs on `PathCodecs`: `string` (empty values allowed in queries,
+  non-empty required on `ParamSegment`), `nonEmptyString`, `integer`,
+  `doubleValue`, `boolean` (strict `'true'`/`'false'`), and
+  `enumByName(values)` (structurally comparable by `values`).
 - Derive validated value-object or extension-type codecs with
   `MappedPathCodec<S, T>(source: ..., decode: ..., encode: ...)` or `.imap`.
 
@@ -39,12 +41,18 @@ mismatched route arguments at compile time.
   tuples beyond 8). Duplicate parameter or query names fail fast with
   `ArgumentError`.
 - Project accumulated tuples into named domain structs/records using
-  `pattern.imap<R>(decode: ..., encode: ...)`.
+  `pattern.imap<R>(decode: ..., encode: ...)`; ALWAYS pass top-level or `static`
+  tear-offs (or reuse a `static final` pattern) because anonymous closures
+  break `PatternPath.==` and `CanonicalPath.match`.
+- Use `pattern.pathTemplate` when formatting query-free route names (e.g.
+  `/clubs/:clubId` for analytics), versus `CanonicalPath.toString()` for
+  percent-encoded URLs.
 
 ## Inbound Parsing, Aliases, & Narrowing
 
-- Attach legacy URLs to a primary route via `.withAliases([...])` (compile-time
-  payload type parity guaranteed across aliases).
+- Attach legacy URLs to a primary route via `.withAliases([...])` (additive and
+  recursively flattened; compile-time payload type parity guaranteed across
+  aliases).
 - Parse incoming URIs with `PatternPath.parseUri` or `PatternPathParser(routes)`:
   - **Static-first precedence**: Literal segments always beat parameter
     segments regardless of route registration order.

@@ -36,7 +36,8 @@ supports legacy URL aliases without polluting fallback policies.
 - Compile-time binding (`PatternPath<()>.toCanonical()` / `toUri()` and
   `PatternPath<P>.toCanonical(P)`), direct typed payload access (`params`),
   safe narrowing (`CanonicalPath.match<R>`), and compile-time typed aliases
-  (`withAliases(List<PatternPath<P>>)`).
+  (`withAliases(List<PatternPath<P>>)`), and query-free route templates
+  (`pathTemplate`).
 - Legacy URL alias matching that resolves inbound URIs to their primary pattern
   and bound payload.
 - App-agnostic path parser contract for inbound URI matching and round-trip
@@ -69,7 +70,7 @@ supports legacy URL aliases without polluting fallback policies.
   - Trigger: binding a typed payload onto a pattern
   - Preconditions: pattern schema declared
   - Main flow: Binding **MUST** accept the pattern's strongly-typed payload `P` via `toCanonical(P)`. Missing required slots, duplicate slot bindings, and foreign slot mixing **MUST** be rejected at compile time. Optional query slots **MUST** map to nullable `T?` fields in `P` and omit cleanly when `null`. Codec or projection encode errors **MUST** throw `StateError`. A bound `CanonicalPath<P>` **MUST** preserve its originating `boundPattern` so `toPattern()` recovers it, expose `P params` without casts, and support safe existential narrowing via `match<R>(PatternPath<R>)`.
-  - Alternative flows: Callers **MAY** format any `CanonicalPath<P>` to a normalized URL string or `Uri` with percent-encoding, and **MAY** format a `PatternPath<P>` template with `toString()`. Literal fixture helpers (`/` and `withQuery`) **MUST** apply only to `CanonicalPath<()>`. Aliases **MUST** match the primary pattern's payload type `P` at compile time via `withAliases(List<PatternPath<P>>)` and propagate subsequent combinators.
+  - Alternative flows: Callers **MAY** format any `CanonicalPath<P>` to a normalized URL string or `Uri` with percent-encoding, and **MAY** format a `PatternPath<P>` template with `pathTemplate` (segments only) or `toString()`. Literal fixture helpers (`/` and `withQuery`) **MUST** apply only to `CanonicalPath<()>`. Aliases **MUST** match the primary pattern's payload type `P` at compile time via `withAliases(List<PatternPath<P>>)`, append recursively flattened nested aliases, and propagate subsequent combinators. `ParamSegment` encoding and parsing **MUST** reject empty segment values while query slots **MAY** hold empty strings under `PathCodecs.string`.
   - Postcondition: Incomplete URLs fail at compile time rather than at deep-link emission time.
 
 - <a id="r-uc-fp-pth-003"></a>**R-UC-FP-PTH-003** — Parse inbound URIs with typed slot decoding and aliases

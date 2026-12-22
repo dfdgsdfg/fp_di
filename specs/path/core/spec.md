@@ -7,7 +7,7 @@ tags: [path, url, adt, fp_path]
 
 # Typed Path Algebra — Spec
 
-[Requirements](requirements.md) · [Decisions](log.md) · [Known gaps](gap.md)
+[Requirements](requirements.md) · [Decisions](log.md)
 
 ## Overview
 
@@ -53,6 +53,13 @@ flowchart LR
     reified `ParamSegment<T>`), immutable `List<QuerySlot<Object?>>`, immutable
     `List<PatternPath<P>> aliases`, and an internal structural `_PayloadCodec<P>`.
     - Static seed: `PatternPath.root` (`PatternPath<()>`).
+    - `IdentityKey get identityKey`: cached $O(n)$ via
+      `IdentityKey.fromSegments` under a `TypedIdentityKey<PatternPath<Object?>>`
+      namespace with name-sorted `querySlots` (disjoint from
+      `CanonicalPath.identityKey` even at `'/'`; excludes `aliases` and `.imap`
+      closures).
+    - `String get pathTemplate`: deterministic unencoded route template without
+      query slots (e.g., `'/'`, `'/clubs/:clubId'`).
     - Static segment builders:
       - `PatternPath<P> operator /(String literal)` and
         `PatternPath<P> literal(String value)` — validates a trimmed non-empty
@@ -74,12 +81,15 @@ flowchart LR
         projects `P` into a domain value `R` (or rejects cross-slot invalid
         values by returning `null` from `decode`) and propagates to `aliases`.
     - Aliases and direct parsing:
-      - `PatternPath<P> withAliases(List<PatternPath<P>> aliases)` — enforces
-        compile-time payload type equivalence across primary and alias patterns.
+      - `PatternPath<P> withAliases(List<PatternPath<P>> aliases)` — appends
+        and recursively flattens nested aliases while enforcing compile-time
+        payload type equivalence across primary and alias patterns.
       - `CanonicalPath<P>? parseUri(Uri uri)` — matches `[this, ...aliases]`
         with static-before-parameter precedence and returns `CanonicalPath<P>?`.
-      - `String toString()` — deterministic template string (e.g., `'/'`,
-        `'/clubs/:id'`, `'/clubs/:id?mode&page?'`).
+      - `String toString()` — deterministic unencoded template string with
+        declared query slots (e.g., `'/'`, `'/clubs/:id'`,
+        `'/clubs/:id?mode&page?'`); use `CanonicalPath.toString()` for
+        percent-encoded concrete URLs.
     - Conversion extensions:
       - `EmptyPatternPath on PatternPath<()>`: `CanonicalPath<()> toCanonical([() params = ()])`
         and `Uri toUri()`.
@@ -90,6 +100,9 @@ flowchart LR
         throws.
   - `CanonicalPath<P>`: holds optional `PatternPath<P>? boundPattern`, immutable
     encoded path segments, immutable encoded query map, and typed `final P params`.
+    - `IdentityKey get identityKey`: cached $O(n)$ structural URL identity via
+      `IdentityKey.fromSegments` (`IdentityKey.root` at `'/'`, sorted query
+      entries, excludes `boundPattern`).
     - Static seed: `CanonicalPath.root` (`CanonicalPath<()>`), with
       `EmptyCanonicalPath on CanonicalPath<()>` exposing `operator /(String)`
       and `withQuery(String, String)` that clear `boundPattern` so literal
@@ -112,9 +125,12 @@ flowchart LR
 - `sealed class PathCodec<T>`: `const factory PathCodec({required String Function(T) encode, required T? Function(String) decode})`.
   - `final class MappedPathCodec<S, T> extends PathCodec<T>`: `const MappedPathCodec({required PathCodec<S> source, required T? Function(S) decode, required S Function(T) encode})`.
   - `extension PathCodecAlgebra<T> on PathCodec<T>`: `imap<R>({required R? Function(T) decode, required T Function(R) encode})` delegating to `MappedPathCodec<T, R>`.
-  - Built-in codecs: `static const` `PathCodecs.string`, `PathCodecs.integer`,
-    `PathCodecs.doubleValue`, `PathCodecs.boolean`, plus
-    `PathCodecs.enumByName<E extends Enum>(List<E> values)`.
+  - Built-in codecs: `static const` `PathCodecs.string`,
+    `PathCodecs.nonEmptyString`, `PathCodecs.integer`,
+    `PathCodecs.doubleValue`, `PathCodecs.boolean`, plus structurally
+    comparable `PathCodecs.enumByName<E extends Enum>(List<E> values)`. Note
+    that `MappedPathCodec` and `.imap` compare closures by identity; pass
+    top-level or `static` tear-offs when schema equality is needed.
 - `sealed class PathParam<T>`: `const factory PathParam({required String name, required PathCodec<T> codec})` and
   `final class TaggedPathParam<T, M> extends PathParam<T>` carrying typed non-null `final M metadata`.
 - `sealed class QuerySlot<T>`:
@@ -143,7 +159,7 @@ flowchart LR
 | **Invariant Functor (`imap`)** | `c.imap(decode: (x) => x, encode: (x) => x) ≡ c`, `(c.imap(decode: d1, encode: e1)).imap(decode: d2, encode: e2) ≡ c.imap(decode: composeOpt(d2, d1), encode: (z) => e1(e2(z)))` | Holds on `PathCodec<T>` and `PatternPath<P>` for partial `decode` and total inverse `encode` |
 | **Indexed Monoid Action (`/`)** | `PatternPath.root` (`PatternPath<()>`) acts as the empty segment identity; valid literal segments append associatively to the segment list without altering `P` | Rejects empty strings or strings containing `/` with `ArgumentError` |
 | **Alias Homomorphism** | `(p.withAliases(A) / s) ≡ (p / s).withAliases(A.map((a) => a / s))` (and symmetrically for `.param`, `.query`, `.optionalQuery`, `.imap`) | Every builder combinator distributes into `aliases` in declaration order |
-| **Pattern Prism Round-Trip** | `p.parseUri(p.toCanonical(x).toUri()) == p.toCanonical(x)` | Requires valid codec values and **non-empty final `ParamSegment`**; recorded divergence: [`G-FP-PTH-001`](gap.md#g-fp-pth-001) |
+| **Pattern Prism Round-Trip** | `p.parseUri(p.toCanonical(x).toUri()) == p.toCanonical(x)` | Requires valid codec values; `ParamSegment` rejects empty segment encodings (`StateError` on `toCanonical`, `null` on parse), allowing total round-trip without trailing-slash ambiguity |
 | **Parser Precedence Order** | `_compareTemplateSegments` defines a strict weak ordering (irreflexive, asymmetric, transitive) ranking literal segments before parameter segments at each index, then shorter paths first | Combined with unique normalized templates in `PatternPathParser`, dispatch is deterministic and order-independent |
 
 **Explicit non-laws:** `PatternPath.withAliases` does not reject duplicate templates locally (only `PatternPathParser` enforces global template uniqueness). `EmptyCanonicalPath` operators (`/` and `withQuery`) intentionally drop `boundPattern` so ad-hoc fixtures cannot forge bound schemas.

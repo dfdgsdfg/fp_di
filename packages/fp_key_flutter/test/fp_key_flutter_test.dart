@@ -86,6 +86,60 @@ void main() {
     );
   });
 
+  test(
+    'ValueKey<T>.toIdentityKey preserves generic type vs LocalKey upcast',
+    () {
+      const typedLocal = ValueKey<int>(42);
+      final preserved = typedLocal.toIdentityKey();
+      final erased = (typedLocal as LocalKey).toIdentityKey();
+
+      expect(preserved, isA<ValueIdentityKey<int>>());
+      expect(erased, isA<ValueIdentityKey<Object?>>());
+      expect(preserved, erased);
+      expect((preserved as ValueIdentityKey<int>).mapValue(<T>(T v) => T), int);
+    },
+  );
+
+  test('ValueKey<IdentityKey> unwraps IdentityKey directly', () {
+    final scoped =
+        const ValueIdentityKey<String>('scope') /
+        const ValueIdentityKey<String>('child');
+    const typed = TypedIdentityKey<int>.named('port');
+
+    for (final expected in <IdentityKey>[IdentityKey.root, scoped, typed]) {
+      final wrapped = ValueKey<IdentityKey>(expected);
+      expect(wrapped.toIdentityKey(), expected);
+      expect((wrapped as LocalKey).toIdentityKey(), expected);
+    }
+  });
+
+  test('ObjectIdentityKey and ObjectKey handle null, LocalKey, and '
+      'UniqueIdentityKey', () {
+    const nullObjId = ObjectIdentityKey(null);
+    expect(nullObjId.toLocalKey(), const ObjectKey(null));
+    expect(nullObjId.toLocalKey().toIdentityKey(), nullObjId);
+
+    const customLocal = _CustomLocalKey(99);
+    expect(
+      const ObjectIdentityKey(customLocal).toLocalKey(),
+      same(customLocal),
+    );
+
+    final token = _Token('session');
+    expect(ObjectKey(token).toIdentityKey(), same(token));
+  });
+
+  test('TypedIdentityKey.named round-trips through LocalKey', () {
+    const named = TypedIdentityKey<int>.named('port');
+    const explicit = TypedIdentityKey<int>(ValueIdentityKey<String>('port'));
+    final roundTripped = named.toLocalKey().toIdentityKey();
+
+    expect(roundTripped, named);
+    expect(roundTripped, explicit);
+    expect(roundTripped.hashCode, named.hashCode);
+    expect(roundTripped.hashCode, explicit.hashCode);
+  });
+
   testWidgets(
     'IdentityKey.toLocalKey preserves and resets StatefulWidget state',
     (tester) async {

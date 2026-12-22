@@ -4,6 +4,25 @@ sealed class IdentityKey {
   /// Base constructor for [IdentityKey] variants.
   const IdentityKey();
 
+  /// Composes [segments] into a single canonical [IdentityKey] in linear time.
+  ///
+  /// Drops [RootIdentityKey] segments, flattens nested [ScopedIdentityKey]s,
+  /// and avoids repeated intermediate list allocations when chaining `/`.
+  factory IdentityKey.fromSegments(Iterable<IdentityKey> segments) {
+    final flat = <IdentityKey>[];
+    for (final segment in segments) {
+      if (segment is RootIdentityKey) continue;
+      if (segment is ScopedIdentityKey) {
+        flat.addAll(segment.segments);
+      } else {
+        flat.add(segment);
+      }
+    }
+    if (flat.isEmpty) return root;
+    if (flat.length == 1) return flat.first;
+    return ScopedIdentityKey._(List<IdentityKey>.unmodifiable(flat));
+  }
+
   /// Identity element (`root / k == k` and `k / root == k`).
   static const IdentityKey root = RootIdentityKey._();
 
