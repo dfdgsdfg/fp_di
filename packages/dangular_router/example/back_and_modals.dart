@@ -6,6 +6,25 @@ import 'package:dangular_router/dangular_router.dart';
 import 'package:flutter/material.dart';
 import 'package:fp_path/fp_path.dart';
 
+/// Zero-cost domain route key over [IdentityKey] for the back/modals example.
+extension type const ModalsRouteKey._(IdentityKey _raw) implements IdentityKey {
+  /// Home route key.
+  static const home = ModalsRouteKey._(ValueIdentityKey<String>('home'));
+
+  /// Guarded editor route key.
+  static const editor = ModalsRouteKey._(ValueIdentityKey<String>('editor'));
+
+  /// Confirm modal route key.
+  static const confirmModal = ModalsRouteKey._(
+    ValueIdentityKey<String>('confirm-modal'),
+  );
+
+  /// Initial boot route key.
+  static const bootHome = ModalsRouteKey._(
+    ValueIdentityKey<String>('boot-home'),
+  );
+}
+
 /// Home route launching editor, declarative modal, PopupMenu, and stray tests.
 final class ModalsHomeRoute extends AppRoute {
   /// Creates a [ModalsHomeRoute].
@@ -15,7 +34,7 @@ final class ModalsHomeRoute extends AppRoute {
   final BackAndModalsRuntime runtime;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('home');
+  ModalsRouteKey get key => ModalsRouteKey.home;
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root;
@@ -42,7 +61,7 @@ final class ProtectedEditorRoute extends AppRoute {
   final BackAndModalsRuntime runtime;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('editor');
+  ModalsRouteKey get key => ModalsRouteKey.editor;
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root / 'editor';
@@ -71,7 +90,7 @@ final class ConfirmModalRoute extends RouterModalRoute<void> {
   final BackAndModalsRuntime runtime;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('confirm-modal');
+  ModalsRouteKey get key => ModalsRouteKey.confirmModal;
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root / 'confirm';
@@ -182,7 +201,7 @@ final class _DeferredModalsHome extends AppRoute {
   final BackAndModalsRuntime Function() readRuntime;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('boot-home');
+  ModalsRouteKey get key => ModalsRouteKey.bootHome;
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root;

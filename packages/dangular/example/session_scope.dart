@@ -31,11 +31,16 @@ final class SessionProfileViewModel
   }
 }
 
+extension type const _SessionRouteKey._(IdentityKey _raw)
+    implements IdentityKey {
+  static const root = _SessionRouteKey._(ValueIdentityKey<String>('root'));
+}
+
 final class _PlaceholderRoute extends AppRoute {
   const _PlaceholderRoute();
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('root');
+  _SessionRouteKey get key => _SessionRouteKey.root;
 
   @override
   PatternPath<()> get patternPath => PatternPath.root;

@@ -1,15 +1,16 @@
-A key is the identity of a value in a scope. A `DiKey` has at most one
-publisher in a scope. A collection key collects the elements that several
-components contribute.
+A key is the identity of a value in a scope. A `TypedIdentityKey<T>` (from
+`fp_key`) has at most one publisher in a scope. A collection key collects the
+elements that several components contribute.
 
-- `DiKey<T>()` names the one value of type `T`. Pass `name` for a second
-  value of the same type.
-- `DiSetKey<T>` and `DiMapKey<T>` are collection keys. Components contribute
-  elements, and a reader gets the set or the map of the scope and its
-  ancestors.
-- `DiMapEntryKey<T>` is the key of one entry of a map, from
+- `TypedIdentityKey<T>()` names the one value of type `T`. Use
+  `TypedIdentityKey<T>.named('name')` or wrap any `IdentityKey` qualifier
+  (scoped, nominal, or value) for additional bindings of the same type.
+- `DiSetKey<T>` and `DiMapKey<T>` are collection keys extending
+  `TypedIdentityKey`. Components contribute elements, and a reader gets the set
+  or the map of the scope and its ancestors.
+- `DiMapEntryKey<T>` is a `TypedIdentityKey<T>` for one entry of a map, from
   `DiMapKey.entryKey(id)`.
-- `DiKeyBase` is the supertype of every key, so a set of keys of different
+- `IdentityKey` is the supertype of every key, so a set of keys of different
   types has this element type.
 
 ## Collection keys in the shape
@@ -46,26 +47,27 @@ so it is a publication, and a member can require one entry.
 root; each test can create its own, so no state leaks between tests. `child()`
 creates a child scope whose lookup falls back to its parent. A binding in the
 child shadows the parent binding, the parent cannot see child bindings, and
-siblings cannot see each other. Bindings use `DiKey<T>()` by default;
-`DiKey<T>(name: 'name')` supports multiple values of the same type.
+siblings cannot see each other. Bindings use `TypedIdentityKey<T>()` by
+default; `TypedIdentityKey<T>.named('name')` (or any non-root `IdentityKey`)
+supports multiple values of the same type.
 
 **Name a key of a core value type.** Dart erases an extension type to its
-representation type at run time, so `DiKey<PoolSize>()` of an extension type
-over `int` is `DiKey<int>()`. Two such types would collide, and one alone
-would serve every reader of `int`. A `Component` therefore rejects a key
-without a name of `bool`, `int`, `double`, `num`, `String`, `BigInt`,
-`DateTime`, `Duration`, `Uri`, `Symbol`, `RegExp`, or `Object`, nullable or
-not, in its key and in its reads. Give the extension type its key once, as
-`PoolSize.key` above, and read it with
+representation type at run time, so `TypedIdentityKey<PoolSize>()` of an
+extension type over `int` is `TypedIdentityKey<int>()`. Two such types would
+collide, and one alone would serve every reader of `int`. A `Component`
+therefore rejects a key without a qualifier of `bool`, `int`, `double`, `num`,
+`String`, `BigInt`, `DateTime`, `Duration`, `Uri`, `Symbol`, `RegExp`, or
+`Object`, nullable or not, in its key and in its reads. Give the extension type
+its key once, as `PoolSize.key`, and read it with
 `Dependency.require<PoolSize>(key: PoolSize.key)`.
 
 The check covers these scalar value types only. An extension type over a
 class, a generic type, or a collection type still erases to that type, and
 the `Component` does not reject its key. For example,
 `extension type UserIds(List<String> ids)` erases to `List<String>`, so
-`DiKey<UserIds>()` equals `DiKey<List<String>>()`. A child binding of one
-then shadows the parent binding of the other. Such a key MUST have a name,
-or use a wrapper class.
+`TypedIdentityKey<UserIds>()` equals `TypedIdentityKey<List<String>>()`. A
+child binding of one then shadows the parent binding of the other. Such a key
+MUST carry a qualifier (such as `.named('UserIds')`), or use a wrapper class.
 
 ## Collections
 
@@ -109,15 +111,15 @@ final startObserver = Component<ScopeObserver>(
 - **Set.** Equal values of two contributors are one element, at the position
   of the first. A set contribution has no key. `replacing`, `without`, and
   `overriddenBy` do not select it, and `where` does.
-- **Map.** An entry key is a `DiKey`, so another member reads one entry with
-  `Dependency.require(key: map.entryKey(id))`, and `overriddenBy` replaces one
-  entry in a test. An id selects the nearest active entry, as that `require`
-  does, and keeps the position of its first declaration. Two entries of one
-  id in one scope throw `DuplicateKeyError`.
+- **Map.** An entry key is a `TypedIdentityKey<T>`, so another member reads one
+  entry with `Dependency.require(key: map.entryKey(id))`, and `overriddenBy`
+  replaces one entry in a test. An id selects the nearest active entry, as that
+  `require` does, and keeps the position of its first declaration. Two entries
+  of one id in one scope throw `DuplicateKeyError`.
 - **Identity.** The kind, the element type, and the name identify a
-  collection key. An entry key is a `DiMapEntryKey`, a `DiKey` that carries
-  its map key and its id, so it equals no plain `DiKey` and no entry of
-  another map.
+  collection key. An entry key is a `DiMapEntryKey`, a `TypedIdentityKey` that
+  carries its map key and its id (`mapKey / ValueIdentityKey<String>(id)`), so
+  it equals no plain `TypedIdentityKey` and no entry of another map.
 - **Shape.** A collection key is in `reads` and never in `requires`.
   `Module.contributes` counts the set contributions per key; compare it across
   the variants, because the runtime does not detect a contribution to a wrong

@@ -48,6 +48,32 @@ final catalogItemPattern = PatternPath.root
 /// Not-found fallback route pattern (`/not-found`).
 final catalogNotFoundPattern = PatternPath.root.literal('not-found');
 
+/// Zero-cost domain route key over [IdentityKey] for catalog pages.
+extension type const CatalogRouteKey._(IdentityKey _raw)
+    implements IdentityKey {
+  /// Home route key.
+  static const home = CatalogRouteKey._(ValueIdentityKey<String>('home'));
+
+  /// Initial boot route key.
+  static const bootHome = CatalogRouteKey._(
+    ValueIdentityKey<String>('boot-home'),
+  );
+
+  /// Scoped item route key for [itemId] and optional [tab].
+  factory CatalogRouteKey.item(int itemId, [String tab = 'overview']) =>
+      CatalogRouteKey._(
+        const ValueIdentityKey<String>('item') /
+            ValueIdentityKey<int>(itemId) /
+            ValueIdentityKey<String>(tab),
+      );
+
+  /// Scoped fallback key for [missingUri].
+  factory CatalogRouteKey.notFound(String missingUri) => CatalogRouteKey._(
+    const ValueIdentityKey<String>('not-found') /
+        ValueIdentityKey<String>(missingUri),
+  );
+}
+
 /// Home page route rendered with a standard Material transition.
 final class CatalogHomeRoute extends AppRoute {
   /// Creates a [CatalogHomeRoute].
@@ -57,7 +83,7 @@ final class CatalogHomeRoute extends AppRoute {
   final CatalogRouterRuntime runtime;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('home');
+  CatalogRouteKey get key => CatalogRouteKey.home;
 
   @override
   PatternPath<Object?> get patternPath => catalogHomePattern;
@@ -100,10 +126,7 @@ final class CatalogItemRoute extends AppRoute {
   final bool instantTransition;
 
   @override
-  IdentityKey get key =>
-      const ValueIdentityKey<String>('item') /
-      ValueIdentityKey<int>(itemId) /
-      ValueIdentityKey<String>(tab ?? 'overview');
+  CatalogRouteKey get key => CatalogRouteKey.item(itemId, tab ?? 'overview');
 
   @override
   PatternPath<Object?> get patternPath => catalogItemPattern;
@@ -149,9 +172,7 @@ final class CatalogNotFoundRoute extends AppRoute {
   final CatalogRouterRuntime runtime;
 
   @override
-  IdentityKey get key =>
-      const ValueIdentityKey<String>('not-found') /
-      ValueIdentityKey<String>(missingUri);
+  CatalogRouteKey get key => CatalogRouteKey.notFound(missingUri);
 
   @override
   PatternPath<Object?> get patternPath => catalogNotFoundPattern;
@@ -325,7 +346,7 @@ final class _DeferredHomeRoute extends AppRoute {
   final CatalogRouterRuntime Function() readRuntime;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('boot-home');
+  CatalogRouteKey get key => CatalogRouteKey.bootHome;
 
   @override
   PatternPath<Object?> get patternPath => catalogHomePattern;

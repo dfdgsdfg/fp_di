@@ -58,6 +58,12 @@ void main() {
     page: 2,
   ));
   print('canonical: $bound');
+  final clubsPrefix = (CanonicalPath.root / 'clubs').identityKey;
+  print(
+    'identityKey: ${bound.identityKey} '
+    '(under /clubs: ${bound.identityKey.hasPrefix(clubsPrefix)}, '
+    'suffix: ${bound.identityKey.stripPrefix(clubsPrefix)})',
+  );
 
   final direct = clubPattern.parseUri(Uri.parse('/clubs/42?mode=read'))!;
   print('direct parse -> ${direct.params}');

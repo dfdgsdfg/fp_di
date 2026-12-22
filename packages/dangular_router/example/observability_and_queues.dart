@@ -60,6 +60,13 @@ final class _AsyncLoadStepCommand
   }
 }
 
+/// Zero-cost domain route key over [IdentityKey] for observed workflow steps.
+extension type const StepRouteKey._(IdentityKey _raw) implements IdentityKey {
+  /// Creates a [StepRouteKey] for [stepName].
+  factory StepRouteKey(String stepName) =>
+      StepRouteKey._(ValueIdentityKey<String>(stepName));
+}
+
 /// Simple route tagged with [stepName] for transition and history inspection.
 final class ObservedStepRoute extends AppRoute {
   /// Creates an [ObservedStepRoute].
@@ -69,7 +76,7 @@ final class ObservedStepRoute extends AppRoute {
   final String stepName;
 
   @override
-  IdentityKey get key => ValueIdentityKey<String>(stepName);
+  StepRouteKey get key => StepRouteKey(stepName);
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root / stepName;

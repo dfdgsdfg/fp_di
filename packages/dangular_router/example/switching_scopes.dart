@@ -40,6 +40,13 @@ final class _OpenMemberProfileCommand
   }
 }
 
+/// Zero-cost domain route key over [IdentityKey] for scoped guest/member pages.
+extension type const ScopedRouteKey._(IdentityKey _raw) implements IdentityKey {
+  /// Creates a [ScopedRouteKey] for [id].
+  factory ScopedRouteKey(String id) =>
+      ScopedRouteKey._(ValueIdentityKey<String>(id));
+}
+
 /// Generic page route displaying [label].
 final class ScopedLabelRoute extends AppRoute {
   /// Creates a [ScopedLabelRoute].
@@ -59,7 +66,7 @@ final class ScopedLabelRoute extends AppRoute {
   final CanonicalPath<Object?> routePath;
 
   @override
-  IdentityKey get key => ValueIdentityKey<String>(id);
+  ScopedRouteKey get key => ScopedRouteKey(id);
 
   @override
   CanonicalPath<Object?> get path => routePath;

@@ -20,6 +20,13 @@ enum AppPhase {
   member,
 }
 
+/// Zero-cost domain route key over [IdentityKey] for supervisor phase routes.
+extension type const PhaseRouteKey._(IdentityKey _raw) implements IdentityKey {
+  /// Creates a [PhaseRouteKey] for [name].
+  factory PhaseRouteKey(String name) =>
+      PhaseRouteKey._(ValueIdentityKey<String>(name));
+}
+
 /// Simple route rendering a centered label and key.
 final class PhaseLabelRoute extends AppRoute {
   /// Creates a [PhaseLabelRoute].
@@ -28,12 +35,12 @@ final class PhaseLabelRoute extends AppRoute {
     required this.label,
     required this.path,
   }) : _name = key,
-       key = ValueIdentityKey<String>(key);
+       key = PhaseRouteKey(key);
 
   final String _name;
 
   @override
-  final IdentityKey key;
+  final PhaseRouteKey key;
 
   /// Human-readable label shown inside the page.
   final String label;

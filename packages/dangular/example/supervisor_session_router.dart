@@ -117,6 +117,12 @@ final class SupervisorSessionRouter extends RouterStateMachine {
   final SupervisorUser user;
 }
 
+extension type const _SupervisorRouteKey._(IdentityKey _raw)
+    implements IdentityKey {
+  factory _SupervisorRouteKey(String name) =>
+      _SupervisorRouteKey._(ValueIdentityKey<String>(name));
+}
+
 final class _SimpleSupervisorRoute extends AppRoute {
   _SimpleSupervisorRoute({
     required this.keyName,
@@ -129,7 +135,7 @@ final class _SimpleSupervisorRoute extends AppRoute {
   final WidgetBuilder childBuilder;
 
   @override
-  IdentityKey get key => ValueIdentityKey<String>(keyName);
+  _SupervisorRouteKey get key => _SupervisorRouteKey(keyName);
 
   @override
   CanonicalPath<Object?> get path => routePath;

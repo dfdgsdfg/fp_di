@@ -109,17 +109,58 @@ final class LifecycleBanner {
 
 enum Platform { mobile, web }
 
-// --- Collection keys -------------------------------------------------------
+// --- Typed extension-type keys & collection keys ---------------------------
 //
 // Declare each collection key once, as a constant that contributors import.
-// The runtime does not detect a contribution to a wrong key.
+// Keep `DiMapKey` private behind opaque `extension type`s so raw strings never
+// leak into call sites and wrapping `Map<String, AppScope>` costs zero copies.
+
+/// Typed entry id for [_startScopes].
+extension type const StartScopeId._(String _raw) {
+  static const connectivity = StartScopeId._('connectivity');
+  static const lifecycle = StartScopeId._('lifecycle');
+  static const deepLink = StartScopeId._('deepLink');
+  static const broken = StartScopeId._('broken');
+  static const session = StartScopeId._('session');
+
+  String get raw => _raw;
+}
+
+/// Zero-copy typed view over the map produced by [_startScopes].
+extension type const StartScopeMap(Map<String, AppScope> _raw) {
+  AppScope? operator [](StartScopeId id) => _raw[id._raw];
+  Iterable<StartScopeId> get keys => _raw.keys.map(StartScopeId._);
+  Iterable<AppScope> get values => _raw.values;
+}
+
+/// Extension type giving `List<String>` a dedicated DI key.
+extension type const ScopeNames(List<String> values) implements List<String> {
+  static const key = TypedIdentityKey<ScopeNames>.named('ScopeNames');
+}
+
+/// Extension type over [TypedIdentityKey] naming each [ScopeObserver] binding.
+extension type const ScopeObserverKey._(TypedIdentityKey<ScopeObserver> _raw)
+    implements TypedIdentityKey<ScopeObserver> {
+  static const start = ScopeObserverKey._(
+    TypedIdentityKey<ScopeObserver>.named('start'),
+  );
+  static const foreground = ScopeObserverKey._(
+    TypedIdentityKey<ScopeObserver>.named('foreground'),
+  );
+}
 
 /// The scopes that start at once. A map, so that one entry can be read and
-/// replaced by its id.
-const startScopes = DiMapKey<AppScope>(name: 'start');
+/// replaced by its typed [StartScopeId].
+const _startScopes = DiMapKey<AppScope>(name: 'start');
+
+DiMapEntryKey<AppScope> startScopeKey(StartScopeId id) =>
+    _startScopes.entryKey(id._raw);
+
+Dependency<StartScopeMap> requireStartScopes() =>
+    Dependency.requireMap<AppScope>(key: _startScopes).map(StartScopeMap.new);
 
 /// The scopes that start at the first foreground, when an activity exists.
-/// The element type is the same as for [startScopes]; the key keeps them
+/// The element type is the same as for [_startScopes]; the key keeps them
 /// apart.
 const foregroundScopes = DiSetKey<AppScope>(name: 'foreground');
 
@@ -131,16 +172,16 @@ const foregroundScopes = DiSetKey<AppScope>(name: 'foreground');
 final deviceModule = Module(
   components: [
     Component<AppScope>(
-      key: startScopes.entryKey('connectivity'),
+      key: startScopeKey(StartScopeId.connectivity),
       dependency: Dependency<AppScope>(create: ConnectivityScope.new),
     ),
     Component<AppScope>(
-      key: startScopes.entryKey('lifecycle'),
+      key: startScopeKey(StartScopeId.lifecycle),
       dependency: Dependency<AppScope>(create: LifecycleScope.new),
     ),
     Component<LifecycleBanner>(
       dependency: Dependency1<AppScope, LifecycleBanner>(
-        key1: startScopes.entryKey('lifecycle'),
+        key1: startScopeKey(StartScopeId.lifecycle),
         create: LifecycleBanner.new,
       ),
     ),
@@ -150,7 +191,7 @@ final deviceModule = Module(
 Module engagementModule(Platform platform) => Module(
   components: [
     Component<AppScope>(
-      key: startScopes.entryKey('deepLink'),
+      key: startScopeKey(StartScopeId.deepLink),
       dependency: Dependency<AppScope>(
         create: switch (platform) {
           Platform.mobile => DeepLinkScope.mobile,
@@ -171,18 +212,14 @@ Module engagementModule(Platform platform) => Module(
   ],
 );
 
-const startObserver = TypedIdentityKey<ScopeObserver>.named('start');
-const foregroundObserver = TypedIdentityKey<ScopeObserver>.named('foreground');
-const scopeNames = TypedIdentityKey<List<String>>.named('names');
-
 final observerModule = Module(
   components: [
     // Two steps: the first step owns the observer, and the second step starts
     // it. When a start fails, the rollback of the first step stops the scopes
     // that started.
     Component<ScopeObserver>(
-      key: startObserver,
-      dependency: Dependency.requireMap(key: startScopes)
+      key: ScopeObserverKey.start,
+      dependency: requireStartScopes()
           .map(
             (scopes) => ScopeObserver(scopes.values.toList()),
             dispose: (observer) => observer.stop(),
@@ -190,7 +227,7 @@ final observerModule = Module(
           .map((observer) => observer..start()),
     ),
     Component<ScopeObserver>(
-      key: foregroundObserver,
+      key: ScopeObserverKey.foreground,
       dependency: Dependency.requireSet(key: foregroundScopes).map(
         (scopes) => ScopeObserver(scopes.toList()),
         dispose: (observer) => observer.stop(),
@@ -211,7 +248,7 @@ Module appModule(Platform platform) => Module.all(
 final testFakes = Module(
   components: [
     Component<AppScope>(
-      key: startScopes.entryKey('lifecycle'),
+      key: startScopeKey(StartScopeId.lifecycle),
       dependency: Dependency<AppScope>(create: FakeLifecycleScope.new),
     ),
   ],
@@ -229,7 +266,7 @@ final class BrokenScope extends LoggedScope {
 final brokenEntry = Module(
   components: [
     Component<AppScope>(
-      key: startScopes.entryKey('broken'),
+      key: startScopeKey(StartScopeId.broken),
       dependency: Dependency<AppScope>(create: BrokenScope.new),
     ),
   ],
@@ -242,7 +279,7 @@ Future<void> run(String label, Module module) async {
   log('requires ${module.requires}, contributes ${module.contributes}');
   final scope = await Scope(module: module).initialize();
   log('first foreground');
-  scope.get(key: foregroundObserver).start();
+  scope.get(key: ScopeObserverKey.foreground).start();
   log('dispose');
   await scope.dispose(); // each observer stops before its scopes go
 }
@@ -275,31 +312,34 @@ Future<void> main() async {
         module: Module(
           components: [
             Component<AppScope>(
-              key: startScopes.entryKey('session'),
+              key: startScopeKey(StartScopeId.session),
               dependency: Dependency<AppScope>(
                 create: () => SessionScope('alice'),
               ),
             ),
-            Component<List<String>>(
-              key: scopeNames,
-              dependency: Dependency.requireMap(
-                key: startScopes,
-              ).map((scopes) => scopes.keys.toList()),
+            Component<ScopeNames>(
+              key: ScopeNames.key,
+              dependency: requireStartScopes().map(
+                (scopes) => ScopeNames([for (final id in scopes.keys) id.raw]),
+              ),
             ),
           ],
         ),
       )
       .initialize();
-  final names = session.get(key: scopeNames);
+  final names = session.get(key: ScopeNames.key);
   log('session reads $names');
-  log('app observer has ${app.get(key: startObserver).scopes.length} scopes');
+  log(
+    'app observer has ${app.get(key: ScopeObserverKey.start).scopes.length} '
+    'scopes',
+  );
 
   print('a member disposed by itself leaves the collection');
   final appsFlyer = app.nodes.firstWhere(
     (member) => member.isActive && member.value is AppsFlyerScope,
   );
   await appsFlyer.dispose();
-  final foreground = app.get(key: foregroundObserver).scopes;
+  final foreground = app.get(key: ScopeObserverKey.foreground).scopes;
   log('foreground: ${[for (final scope in foreground) scope.name]}');
   await app.dispose();
 }

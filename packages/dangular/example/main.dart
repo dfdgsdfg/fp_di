@@ -84,6 +84,25 @@ final class WorkspaceViewModel
   final WorkspaceConfig config;
 }
 
+/// Zero-cost domain route key over [IdentityKey] for the workspace router.
+extension type const WorkspaceRouteKey._(IdentityKey _raw)
+    implements IdentityKey {
+  /// Home route key.
+  static const home = WorkspaceRouteKey._(ValueIdentityKey<String>('home'));
+
+  /// Detail route key.
+  static const detail = WorkspaceRouteKey._(ValueIdentityKey<String>('detail'));
+}
+
+/// Zero-cost domain overlay key over [IdentityKey] for workspace dialogs.
+extension type const WorkspaceOverlayKey._(IdentityKey _raw)
+    implements IdentityKey {
+  /// Help dialog overlay key.
+  static const help = WorkspaceOverlayKey._(
+    ValueIdentityKey<String>('workspace-help'),
+  );
+}
+
 /// Home route hosting the DI-resolved [WorkspaceViewModel].
 final class HomeRoute extends AppRoute {
   /// Creates a [HomeRoute].
@@ -93,7 +112,7 @@ final class HomeRoute extends AppRoute {
   final WorkspaceRuntime Function() runtimeOf;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('home');
+  WorkspaceRouteKey get key => WorkspaceRouteKey.home;
 
   @override
   PatternPath<()> get patternPath => PatternPath.root / 'home';
@@ -117,7 +136,7 @@ final class DetailRoute extends AppRoute {
   final WorkspaceRuntime runtime;
 
   @override
-  IdentityKey get key => const ValueIdentityKey<String>('detail');
+  WorkspaceRouteKey get key => WorkspaceRouteKey.detail;
 
   @override
   PatternPath<()> get patternPath => PatternPath.root / 'detail';
@@ -206,7 +225,7 @@ final class WorkspaceRuntime {
   /// Pushes a confirmation overlay dialog above the workspace router.
   Future<void> showHelpOverlay() => overlayNavigator.push(
     DialogOverlayRoute<void>(
-      key: const ValueIdentityKey<String>('workspace-help'),
+      key: WorkspaceOverlayKey.help,
       builder: (BuildContext dialogContext) => Center(
         child: Material(
           child: Padding(

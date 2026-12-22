@@ -9,6 +9,7 @@ extension type const FeatureFlag(bool enabled) {
 extension type const Endpoint(String url) implements String {
   static const legacyKey = TypedIdentityKey<Endpoint>.named('LegacyEndpoint');
   static const modernKey = TypedIdentityKey<Endpoint>.named('ModernEndpoint');
+  static const activeKey = TypedIdentityKey<Endpoint>.named('ActiveEndpoint');
 }
 
 final class Backend {
@@ -57,7 +58,7 @@ final optionalTelemetry = Component<Telemetry?>(
 );
 
 final fallbackUrl = Component<Endpoint>(
-  key: const TypedIdentityKey<Endpoint>.named('ActiveEndpoint'),
+  key: Endpoint.activeKey,
   dependency: Dependency.maybe<Endpoint>(
     key: Endpoint.modernKey,
   ).orElse(Dependency.require<Endpoint>(key: Endpoint.legacyKey)),
