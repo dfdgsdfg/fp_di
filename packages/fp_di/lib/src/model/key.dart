@@ -24,14 +24,22 @@ extension DiTypedIdentityKey<T> on TypedIdentityKey<T> {
   /// that is also called `Future` stays reachable. A top type, such as
   /// `Object?`, or `FutureOr<Object?>`, which normalizes to it, stays
   /// reachable too.
-  bool get isUnreachable => mapType<bool>(
-    <X>() =>
-        X != _objectType &&
-        X != _nullableObjectType &&
-        X != _dynamicType &&
-        X != _voidType &&
-        <Future<Never>>[] is List<X>,
-  );
+  @pragma('vm:prefer-inline')
+  bool get isUnreachable {
+    final vt = valueType;
+    if (vt == _objectType ||
+        vt == _nullableObjectType ||
+        vt == _dynamicType ||
+        vt == _voidType) {
+      return false;
+    }
+    if (vt == T) return const <Future<Never>>[] is List<T>;
+    return _isUnreachableErased();
+  }
+
+  @pragma('vm:never-inline')
+  bool _isUnreachableErased() =>
+      mapType<bool>(<X>() => const <Future<Never>>[] is List<X>);
 
   static final Type _objectType = _typeOf<Object>();
   static final Type _nullableObjectType = _typeOf<Object?>();

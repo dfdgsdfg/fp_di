@@ -69,7 +69,8 @@ final class _NodeDesc {
 
   String get id => 's${scope}n$index';
 
-  core.DiKey<int> coreKey() => core.DiKey<int>(name: keyName);
+  core.TypedIdentityKey<int> coreKey() =>
+      core.TypedIdentityKey<int>.named(keyName);
   fp.DiKey<int> fpKey() => fp.DiKey<int>(name: keyName);
 }
 
@@ -765,7 +766,10 @@ final class _DiffHarness {
           if (cn.phase.name != fn.phase.name) {
             nodePhases.add('s${s}n$i:${cn.phase.name}!=${fn.phase.name}');
           }
-          final cMissing = [for (final k in cn.missing) '$k'];
+          final cMissing = [
+            for (final k in cn.missing)
+              '$k'.replaceFirst('TypedIdentityKey<', 'DiKey<'),
+          ];
           final fMissing = [for (final k in fn.missing) '$k'];
           if (cMissing.join(',') != fMissing.join(',')) {
             nodePhases.add('s${s}n$i:missing($cMissing!=$fMissing)');

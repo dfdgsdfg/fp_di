@@ -24,19 +24,10 @@ import 'lazy.dart';
 ///
 /// {@category Dependency}
 final class Dependency<A> {
-  // The shape is cached here from the memo of the root step, so reading it
-  // stays constant time.
-  Dependency._(DependencyStep<A> step)
-    : _step = step,
-      requires = step.requires,
-      conditionalRequires = step.conditionalRequires,
-      optional = step.optional,
-      collectionKeys = step.collectionKeys,
-      conditionalCollectionKeys = step.conditionalCollectionKeys,
-      optionalCollectionKeys = step.optionalCollectionKeys;
+  Dependency._(this._step);
 
   /// Keys that must resolve before the component may activate.
-  final Set<IdentityKey> requires;
+  Set<IdentityKey> get requires => _step.requires;
 
   /// Keys required only on selected conditional branches (`select`, `branch`,
   /// `choose`, `when`, `orElse`).
@@ -44,25 +35,27 @@ final class Dependency<A> {
   /// Never overlaps [requires]. Exempt from `UndeclaredKeyError` and
   /// `Module.requiring`, while included in `Component.reads` and
   /// `Module.reads`.
-  final Set<IdentityKey> conditionalRequires;
+  Set<IdentityKey> get conditionalRequires => _step.conditionalRequires;
 
   /// Keys that are read optionally but still tracked for changes.
-  final Set<IdentityKey> optional;
+  Set<IdentityKey> get optional => _step.optional;
 
   /// Collection keys whose every contribution must resolve before the
   /// component may activate. They are never in [requires]: an empty collection
   /// is valid.
-  final Set<DiCollectionKey<Object?>> collectionKeys;
+  Set<DiCollectionKey<Object?>> get collectionKeys => _step.collectionKeys;
 
   /// Conditional collection keys read strictly only on selected branches.
   ///
   /// Never overlaps [collectionKeys]. Included in `Component.reads` and
   /// `Module.reads`.
-  final Set<DiCollectionKey<Object?>> conditionalCollectionKeys;
+  Set<DiCollectionKey<Object?>> get conditionalCollectionKeys =>
+      _step.conditionalCollectionKeys;
 
   /// Collection keys that are read optionally: only the active contributions
   /// are read, and the component never waits for one.
-  final Set<DiCollectionKey<Object?>> optionalCollectionKeys;
+  Set<DiCollectionKey<Object?>> get optionalCollectionKeys =>
+      _step.optionalCollectionKeys;
 
   final DependencyStep<A> _step;
 
@@ -875,60 +868,119 @@ final class BranchStep<A, B, C> extends DependencyStep<C> {
 
 /// The reads interpreter: the shape of [step], from its own data and the
 /// memo of its children.
-_Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
-  CreateStep<Object?>() || CancellationStep() => _noShape,
-  final ReadStep<Object?> n => _Shape(
-    Set<IdentityKey>.unmodifiable(<IdentityKey>{n.key}),
-    _noKeys,
-    _noKeys,
-    _noCollections,
-    _noCollections,
-    _noCollections,
-  ),
-  final MaybeStep<Object?> n => _Shape(
-    _noKeys,
-    _noKeys,
-    Set<IdentityKey>.unmodifiable(<IdentityKey>{n.key}),
-    _noCollections,
-    _noCollections,
-    _noCollections,
-  ),
-  final ReadSetStep<Object?> n => _collectionShape(n.key, n.strict),
-  final ReadMapStep<Object?> n => _collectionShape(n.key, n.strict),
-  final ReadAllStep<Object?> n => _Shape(
-    Set<IdentityKey>.unmodifiable(n.keys),
-    _noKeys,
-    _noKeys,
-    _noCollections,
-    _noCollections,
-    _noCollections,
-  ),
-  final ReadAllMapStep<Object?> n => _Shape(
-    Set<IdentityKey>.unmodifiable(n.keys),
-    _noKeys,
-    _noKeys,
-    _noCollections,
-    _noCollections,
-    _noCollections,
-  ),
-  final MapStep<Object?, Object?> n => n.source._shape,
-  final ZipStep<Object?, Object?> n => _zipShape(n.left._shape, n.right._shape),
-  final ZipMap2Step<Object?, Object?, Object?> n => _zipShape(
-    n.left._shape,
-    n.right._shape,
-  ),
-  final ZipAllStep<Object?> n => _zipAllShape(n.steps),
-  final SelectStep<Object?, Object?> n => _selectShape(
-    n.source._shape,
-    n.onLeft._shape,
-  ),
-  final BranchStep<Object?, Object?, Object?> n => _branchShape(
-    n.source._shape,
-    n.onLeft._shape,
-    n.onRight._shape,
-  ),
-  final LazyStep<Object?> n => n.source._shape,
-};
+_Shape _deriveShape(DependencyStep<Object?> root) {
+  var step = root;
+  while (true) {
+    if (step is MapStep<Object?, Object?>) {
+      step = step.source;
+    } else if (step is LazyStep<Object?>) {
+      step = step.source;
+    } else {
+      break;
+    }
+  }
+  return switch (step) {
+    CreateStep<Object?>() || CancellationStep() => _noShape,
+    final ReadStep<Object?> n => _Shape(
+      Set<IdentityKey>.unmodifiable(<IdentityKey>{n.key}),
+      _noKeys,
+      _noKeys,
+      _noCollections,
+      _noCollections,
+      _noCollections,
+    ),
+    final MaybeStep<Object?> n => _Shape(
+      _noKeys,
+      _noKeys,
+      Set<IdentityKey>.unmodifiable(<IdentityKey>{n.key}),
+      _noCollections,
+      _noCollections,
+      _noCollections,
+    ),
+    final ReadSetStep<Object?> n => _collectionShape(n.key, n.strict),
+    final ReadMapStep<Object?> n => _collectionShape(n.key, n.strict),
+    final ReadAllStep<Object?> n => _Shape(
+      Set<IdentityKey>.unmodifiable(n.keys),
+      _noKeys,
+      _noKeys,
+      _noCollections,
+      _noCollections,
+      _noCollections,
+    ),
+    final ReadAllMapStep<Object?> n => _Shape(
+      Set<IdentityKey>.unmodifiable(n.keys),
+      _noKeys,
+      _noKeys,
+      _noCollections,
+      _noCollections,
+      _noCollections,
+    ),
+    final ZipStep<Object?, Object?> n => _collectZipShape(n.left, n.right),
+    final ZipMap2Step<Object?, Object?, Object?> n => _collectZipShape(
+      n.left,
+      n.right,
+    ),
+    final ZipAllStep<Object?> n => _zipAllShape(n.steps),
+    final SelectStep<Object?, Object?> n => _selectShape(
+      n.source._shape,
+      n.onLeft._shape,
+    ),
+    final BranchStep<Object?, Object?, Object?> n => _branchShape(
+      n.source._shape,
+      n.onLeft._shape,
+      n.onRight._shape,
+    ),
+    MapStep<Object?, Object?>() || LazyStep<Object?>() => _noShape,
+  };
+}
+
+_Shape _collectZipShape(
+  DependencyStep<Object?> left,
+  DependencyStep<Object?> right,
+) {
+  final stack = <DependencyStep<Object?>>[right, left];
+  final leaves = <DependencyStep<Object?>>[];
+  while (stack.isNotEmpty) {
+    var current = stack.removeLast();
+    while (true) {
+      if (current is MapStep<Object?, Object?>) {
+        current = current.source;
+      } else if (current is LazyStep<Object?>) {
+        current = current.source;
+      } else {
+        break;
+      }
+    }
+    switch (current) {
+      case final ZipStep<Object?, Object?> z:
+        stack
+          ..add(z.right)
+          ..add(z.left);
+      case final ZipMap2Step<Object?, Object?, Object?> z:
+        stack
+          ..add(z.right)
+          ..add(z.left);
+      case final ZipAllStep<Object?> z:
+        final steps = z.steps;
+        for (var i = steps.length - 1; i >= 0; i--) {
+          stack.add(steps[i]);
+        }
+      default:
+        leaves.add(current);
+    }
+  }
+  return _zipAllShape(leaves);
+}
+
+Set<T>? _addShapeKey<T>(Set<T> single, Set<T>? buf, T key) {
+  if (buf != null) {
+    buf.add(key);
+    return buf;
+  }
+  if (single.isEmpty) return <T>{key};
+  if (single.contains(key)) return null;
+  return <T>{...single, key};
+}
 
 _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
   Set<IdentityKey> requires = _noKeys;
@@ -944,7 +996,54 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
   Set<DiCollectionKey<Object?>>? condColBuf;
   Set<DiCollectionKey<Object?>>? optColBuf;
 
-  for (final step in steps) {
+  for (var i = 0; i < steps.length; i++) {
+    var step = steps[i];
+    while (true) {
+      if (step is MapStep<Object?, Object?>) {
+        step = step.source;
+      } else if (step is LazyStep<Object?>) {
+        step = step.source;
+      } else {
+        break;
+      }
+    }
+    switch (step) {
+      case CreateStep<Object?>() || CancellationStep():
+        continue;
+      case final ReadStep<Object?> n:
+        reqBuf = _addShapeKey(requires, reqBuf, n.key);
+        continue;
+      case final MaybeStep<Object?> n:
+        optBuf = _addShapeKey(optional, optBuf, n.key);
+        continue;
+      case final ReadSetStep<Object?> n:
+        if (n.strict) {
+          colBuf = _addShapeKey(collections, colBuf, n.key);
+        } else {
+          optColBuf = _addShapeKey(optCollections, optColBuf, n.key);
+        }
+        continue;
+      case final ReadMapStep<Object?> n:
+        if (n.strict) {
+          colBuf = _addShapeKey(collections, colBuf, n.key);
+        } else {
+          optColBuf = _addShapeKey(optCollections, optColBuf, n.key);
+        }
+        continue;
+      case final ReadAllStep<Object?> n:
+        for (final key in n.keys) {
+          reqBuf = _addShapeKey(requires, reqBuf, key);
+        }
+        continue;
+      case final ReadAllMapStep<Object?> n:
+        for (final key in n.keys) {
+          reqBuf = _addShapeKey(requires, reqBuf, key);
+        }
+        continue;
+      default:
+        break;
+    }
+
     final s = step._shape;
     if (s.requires.isNotEmpty) {
       if (reqBuf != null) {
@@ -1051,34 +1150,6 @@ _Shape _collectionShape(DiCollectionKey<Object?> key, bool strict) => strict
         _noCollections,
         Set<DiCollectionKey<Object?>>.unmodifiable({key}),
       );
-
-_Shape _zipShape(_Shape left, _Shape right) {
-  final requires = _union(left.requires, right.requires);
-  final collections = _unionCollections(
-    left.collectionKeys,
-    right.collectionKeys,
-  );
-  return _Shape(
-    requires,
-    _difference(
-      _union(left.conditionalRequires, right.conditionalRequires),
-      requires,
-    ),
-    _union(left.optional, right.optional),
-    collections,
-    _difference(
-      _unionCollections(
-        left.conditionalCollectionKeys,
-        right.conditionalCollectionKeys,
-      ),
-      collections,
-    ),
-    _unionCollections(
-      left.optionalCollectionKeys,
-      right.optionalCollectionKeys,
-    ),
-  );
-}
 
 _Shape _selectShape(_Shape source, _Shape onLeft) {
   final requires = source.requires;

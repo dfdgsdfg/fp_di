@@ -118,7 +118,8 @@ Future<Map<String, Object?>> _benchDagLifecycle16(int cycles) async {
   const memberCount = 16;
   final rng = Random(0x667001);
   final coreKeys = [
-    for (var i = 0; i < memberCount; i++) core.DiKey<int>(name: 'node_$i'),
+    for (var i = 0; i < memberCount; i++)
+      core.TypedIdentityKey<int>.named('node_$i'),
   ];
   final fpKeys = [
     for (var i = 0; i < memberCount; i++) fp.DiKey<int>(name: 'node_$i'),
@@ -302,7 +303,7 @@ Future<Map<String, Object?>> _benchDagLifecycle16(int cycles) async {
 Future<Map<String, Object?>> _benchChainScale500(int cycles) async {
   const count = 500;
   final coreKeys = [
-    for (var i = 0; i < count; i++) core.DiKey<int>(name: 'c_$i'),
+    for (var i = 0; i < count; i++) core.TypedIdentityKey<int>.named('c_$i'),
   ];
   final fpKeys = [for (var i = 0; i < count; i++) fp.DiKey<int>(name: 'c_$i')];
 
@@ -386,9 +387,9 @@ Future<Map<String, Object?>> _benchChainScale500(int cycles) async {
 // ---------------------------------------------------------------------------
 
 Future<Map<String, Object?>> _benchHotLookup(int lookups) async {
-  const kRoot = core.DiKey<int>(name: 'root');
-  const kMid = core.DiKey<int>(name: 'mid');
-  const kLeaf = core.DiKey<int>(name: 'leaf');
+  const kRoot = core.TypedIdentityKey<int>.named('root');
+  const kMid = core.TypedIdentityKey<int>.named('mid');
+  const kLeaf = core.TypedIdentityKey<int>.named('leaf');
   const fkRoot = fp.DiKey<int>(name: 'root');
   const fkMid = fp.DiKey<int>(name: 'mid');
   const fkLeaf = fp.DiKey<int>(name: 'leaf');
@@ -478,8 +479,8 @@ Future<Map<String, Object?>> _benchHotLookup(int lookups) async {
 // ---------------------------------------------------------------------------
 
 Future<Map<String, Object?>> _benchReactiveReconcile(int cycles) async {
-  const cSource = core.DiKey<int>(name: 'source');
-  const cSink = core.DiKey<int>(name: 'sink');
+  const cSource = core.TypedIdentityKey<int>.named('source');
+  const cSink = core.TypedIdentityKey<int>.named('sink');
   const fSource = fp.DiKey<int>(name: 'source');
   const fSink = fp.DiKey<int>(name: 'sink');
 
