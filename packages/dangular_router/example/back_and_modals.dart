@@ -15,7 +15,7 @@ final class ModalsHomeRoute extends AppRoute {
   final BackAndModalsRuntime runtime;
 
   @override
-  String get key => 'home';
+  IdentityKey get key => const ValueIdentityKey<String>('home');
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root;
@@ -42,7 +42,7 @@ final class ProtectedEditorRoute extends AppRoute {
   final BackAndModalsRuntime runtime;
 
   @override
-  String get key => 'editor';
+  IdentityKey get key => const ValueIdentityKey<String>('editor');
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root / 'editor';
@@ -71,7 +71,7 @@ final class ConfirmModalRoute extends RouterModalRoute<void> {
   final BackAndModalsRuntime runtime;
 
   @override
-  String get key => 'confirm-modal';
+  IdentityKey get key => const ValueIdentityKey<String>('confirm-modal');
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root / 'confirm';
@@ -182,7 +182,7 @@ final class _DeferredModalsHome extends AppRoute {
   final BackAndModalsRuntime Function() readRuntime;
 
   @override
-  String get key => 'boot-home';
+  IdentityKey get key => const ValueIdentityKey<String>('boot-home');
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root;

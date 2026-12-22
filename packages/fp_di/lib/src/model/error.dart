@@ -1,4 +1,4 @@
-import 'key.dart';
+import 'package:fp_key/contract.dart';
 
 /// A wiring mistake in the program: fix the code, do not catch it.
 ///
@@ -30,7 +30,7 @@ sealed class DiError extends Error {
 /// {@category Errors}
 final class UndeclaredKeyError extends DiError {
   /// Creates the error for the [undeclared] keys that members require.
-  UndeclaredKeyError(Iterable<({String label, DiKeyBase key})> undeclared)
+  UndeclaredKeyError(Iterable<({String label, IdentityKey key})> undeclared)
     : undeclared = List.unmodifiable(undeclared),
       super(
         '${undeclared.map((m) => '${m.label} requires ${m.key}').join('; ')}, '
@@ -41,7 +41,7 @@ final class UndeclaredKeyError extends DiError {
 
   /// The label of each member and the required key that nothing declares, in
   /// declaration order.
-  final List<({String label, DiKeyBase key})> undeclared;
+  final List<({String label, IdentityKey key})> undeclared;
 }
 
 /// Two members of one scope publish the same key.
@@ -64,7 +64,7 @@ final class DuplicateKeyError extends DiError {
       );
 
   /// The key that more than one publisher claims.
-  final DiKeyBase key;
+  final IdentityKey key;
 
   /// The labels of the members that publish [key], in declaration order.
   final List<String> labels;
@@ -121,7 +121,7 @@ final class OutsideActivationError extends DiError {
 /// A binding was keyed by a type no lookup can name.
 ///
 /// No lookup names a `FutureOr<...>` or `Future<...>` key, so
-/// `key: DiKey<FutureOr<Repository>>()` would bind a value that no
+/// `key: TypedIdentityKey<FutureOr<Repository>>()` would bind a value that no
 /// `Dependency.require<Repository>()` could ever find. The runtime rejects such
 /// a key instead of publishing an unreachable binding.
 ///
@@ -131,11 +131,12 @@ final class UnreachableKeyError extends DiError {
   UnreachableKeyError(this.key)
     : super(
         'Cannot bind $key: a FutureOr/Future key can never be resolved. '
-        'Publish under the value type, for example DiKey<Repository>().',
+        'Publish under the value type, for example '
+        'TypedIdentityKey<Repository>().',
       );
 
   /// The key that no lookup can name.
-  final DiKeyBase key;
+  final IdentityKey key;
 }
 
 /// A lifecycle mutation was attempted from inside another one.

@@ -24,7 +24,7 @@ extension DangularStateMachineDependency<
 /// Wraps a [StateMachine] dependency in a lifecycle-managed [Component].
 Component<SM> stateMachineComponent<SM extends StateMachine<dynamic, dynamic>>({
   required Dependency<SM> dependency,
-  DiKey<SM>? key,
+  TypedIdentityKey<SM>? key,
   bool autoInit = true,
   String? debugLabel,
 }) => Component<SM>(

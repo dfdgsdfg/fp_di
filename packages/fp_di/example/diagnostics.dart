@@ -33,7 +33,7 @@ Future<void> main() async {
 
   // The child initializes first, so the repository waits for the app.
   await feature.initialize();
-  final node = feature.node(key: DiKey<UserRepository>());
+  final node = feature.node(key: TypedIdentityKey<UserRepository>());
   print('waiting');
   print('  missing: ${node.missing}');
   print(feature.describe());
@@ -50,7 +50,7 @@ Future<void> main() async {
     module: Module(
       components: [
         // Without <Database>, Dart infers PgDatabase, and the component
-        // publishes DiKey<PgDatabase>.
+        // publishes TypedIdentityKey<PgDatabase>.
         Component(dependency: Dependency(create: PgDatabase.new)),
         repository,
       ],

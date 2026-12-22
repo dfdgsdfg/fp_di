@@ -3,7 +3,7 @@
   "version": 1,
   "reads": [
     {
-      "key": "DiKey<int>(token)",
+      "key": "TypedIdentityKey<int>(token)",
       "kind": "require",
       "resolves": false,
       "publisher": 0
@@ -16,7 +16,7 @@
       "node": 1,
       "phase": "waiting",
       "waitsFor": [
-        "DiKey<int>(token)"
+        "TypedIdentityKey<int>(token)"
       ]
     },
     {

@@ -4,39 +4,44 @@ import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 
 void main() {
-  group('DiKeyLocalKeyBridge', () {
-    test('round-trips DiKey, DiSetKey, DiMapKey, and DiMapEntryKey', () {
-      const plainKey = DiKey<int>(name: 'count');
-      const unnamedKey = DiKey<int>();
-      const setKey = DiSetKey<int>(name: 'tags');
-      const mapKey = DiMapKey<String>(name: 'routes');
-      final entryKey = mapKey.entryKey('home');
+  group('fp_di_flutter direct IdentityKey/LocalKey interop', () {
+    test(
+      'round-trips TypedIdentityKey, DiSetKey, DiMapKey, and DiMapEntryKey',
+      () {
+        const plainKey = TypedIdentityKey<int>.named('count');
+        const unnamedKey = TypedIdentityKey<int>();
+        const setKey = DiSetKey<int>(name: 'tags');
+        const mapKey = DiMapKey<String>(name: 'routes');
+        final entryKey = mapKey.entryKey('home');
 
-      for (final diKey in <DiKeyBase>[
-        plainKey,
-        unnamedKey,
-        setKey,
-        mapKey,
-        entryKey,
-      ]) {
-        final localKey = diKey.toLocalKey();
-        expect(localKey, isNot(isA<GlobalKey>()));
-        expect(localKey.toIdentityKey(), diKey.identityKey);
-      }
+        for (final diKey in <IdentityKey>[
+          plainKey,
+          unnamedKey,
+          setKey,
+          mapKey,
+          entryKey,
+        ]) {
+          final localKey = diKey.toLocalKey();
+          expect(localKey, isNot(isA<GlobalKey>()));
+          expect(localKey.toIdentityKey(), diKey);
+        }
 
-      expect(
-        plainKey.toLocalKey(),
-        const DiKey<int>(name: 'count').toLocalKey(),
-      );
-      expect(
-        plainKey.toLocalKey(),
-        isNot(equals(const DiKey<num>(name: 'count').toLocalKey())),
-      );
-      expect(
-        mapKey.toLocalKey(),
-        isNot(equals(const DiSetKey<String>(name: 'routes').toLocalKey())),
-      );
-    });
+        expect(
+          plainKey.toLocalKey(),
+          const TypedIdentityKey<int>.named('count').toLocalKey(),
+        );
+        expect(
+          plainKey.toLocalKey(),
+          isNot(
+            equals(const TypedIdentityKey<num>.named('count').toLocalKey()),
+          ),
+        );
+        expect(
+          mapKey.toLocalKey(),
+          isNot(equals(const DiSetKey<String>(name: 'routes').toLocalKey())),
+        );
+      },
+    );
 
     testWidgets(
       'preserves ScopeBuilder and StatefulWidget state across rebuilds',
@@ -44,13 +49,16 @@ void main() {
         final root = Scope(
           module: Module(
             components: [
-              Component.value(value: 10, key: const DiKey<int>(name: 'base')),
+              Component.value(
+                value: 10,
+                key: const TypedIdentityKey<int>.named('base'),
+              ),
             ],
           ),
         );
         await root.initialize();
 
-        const scopeKey = DiKey<String>(name: 'sessionScope');
+        const scopeKey = TypedIdentityKey<String>.named('sessionScope');
         var childCreates = 0;
 
         Widget buildTree(int outerTick) => Directionality(

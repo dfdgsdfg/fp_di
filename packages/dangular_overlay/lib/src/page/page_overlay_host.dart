@@ -71,7 +71,7 @@ class _PageOverlayHostState extends State<PageOverlayHost>
           OverlayRouteNavigator.scope(
             key: ObjectKey(entry.value),
             onPop: (result) =>
-                widget.pageOverlay.popPageOverlay(entry.value.id, result),
+                widget.pageOverlay.popPageOverlay(entry.value.key, result),
             builder: entry.value.builder,
           ),
       ],

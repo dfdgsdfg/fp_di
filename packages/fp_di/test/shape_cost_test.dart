@@ -15,7 +15,9 @@ void main() {
     test(
       'a 5000-deep Dependency.map chain computes every shape within a bound',
       () {
-        var chain = Dependency.require<int>(key: const DiKey(name: 'shared'));
+        var chain = Dependency.require<int>(
+          key: const TypedIdentityKey.named('shared'),
+        );
         for (var i = 1; i < depth; i++) {
           chain = chain.map((v) => v + i);
         }
@@ -28,10 +30,10 @@ void main() {
         final name = component.debugLabel;
         watch.stop();
 
-        expect(requires, {const DiKey<int>(name: 'shared')});
+        expect(requires, {const TypedIdentityKey<int>.named('shared')});
         expect(optional, isEmpty);
         expect(key, isNull);
-        expect(reads, {const DiKey<int>(name: 'shared')});
+        expect(reads, {const TypedIdentityKey<int>.named('shared')});
         expect(name, isNull);
         expect(watch.elapsed, lessThan(bound));
       },
@@ -40,7 +42,9 @@ void main() {
     test(
       'a 5000-deep map-with-dispose chain computes every shape within a bound',
       () {
-        var chain = Dependency.maybe<int>(key: const DiKey(name: 'w'));
+        var chain = Dependency.maybe<int>(
+          key: const TypedIdentityKey.named('w'),
+        );
         for (var i = 1; i < depth; i++) {
           chain = chain.map<int?>((v) => v, dispose: (_) {});
         }
@@ -53,9 +57,9 @@ void main() {
         watch.stop();
 
         expect(requires, isEmpty);
-        expect(optional, {const DiKey<int>(name: 'w')});
+        expect(optional, {const TypedIdentityKey<int>.named('w')});
         expect(key, isNull);
-        expect(reads, {const DiKey<int>(name: 'w')});
+        expect(reads, {const TypedIdentityKey<int>.named('w')});
         expect(watch.elapsed, lessThan(bound));
       },
     );
@@ -64,10 +68,13 @@ void main() {
       const width = 2000;
       final watch = Stopwatch()..start();
       Dependency<Object?> zip = Dependency.require<int>(
-        key: const DiKey(name: 'r0'),
+        key: const TypedIdentityKey.named('r0'),
       );
       for (var i = 1; i < width; i++) {
-        zip = (zip, Dependency.require<int>(key: DiKey<int>(name: 'r$i'))).zip;
+        zip = (
+          zip,
+          Dependency.require<int>(key: TypedIdentityKey<int>.named('r$i')),
+        ).zip;
       }
       final component = Component.effect(dependency: zip);
       final requires = component.requires;
@@ -86,10 +93,10 @@ void main() {
     test('shape getters return stable results across calls', () {
       final tree = Component(
         dependency: (
-          Dependency.require<int>(key: const DiKey(name: 'a')),
-          Dependency.maybe<double>(key: const DiKey(name: 'w')),
+          Dependency.require<int>(key: const TypedIdentityKey.named('a')),
+          Dependency.maybe<double>(key: const TypedIdentityKey.named('w')),
         ).zip.map((v) => v.$1),
-        key: const DiKey<int>(name: 'out'),
+        key: const TypedIdentityKey<int>.named('out'),
       );
 
       expect(identical(tree.requires, tree.requires), isTrue);
@@ -97,17 +104,17 @@ void main() {
       expect(identical(tree.reads, tree.reads), isTrue);
       expect(tree.requires, tree.requires);
       expect(
-        () => tree.requires.add(const DiKey<int>(name: 'z')),
+        () => tree.requires.add(const TypedIdentityKey<int>.named('z')),
         throwsUnsupportedError,
       );
     });
   });
 
   group('shape of a small tree', () {
-    const a = DiKey<int>(name: 'a');
-    const s = DiKey<String>(name: 's');
-    const w = DiKey<double>(name: 'w');
-    const out = DiKey<String>(name: 'out');
+    const a = TypedIdentityKey<int>.named('a');
+    const s = TypedIdentityKey<String>.named('s');
+    const w = TypedIdentityKey<double>.named('w');
+    const out = TypedIdentityKey<String>.named('out');
 
     test('matches the hand-computed algebra', () {
       final needsA = Dependency.require<int>(key: a);
@@ -158,10 +165,10 @@ void main() {
       final base = Component.effect(dependency: source);
       final published = Component(
         dependency: source,
-        key: const DiKey<int>(name: 'out'),
+        key: const TypedIdentityKey<int>.named('out'),
       );
       expect(published.requires, {a});
-      expect(published.key, const DiKey<int>(name: 'out'));
+      expect(published.key, const TypedIdentityKey<int>.named('out'));
       expect(base.key, isNull);
 
       final named = Component.effect(dependency: source, debugLabel: 'label');
@@ -178,7 +185,8 @@ void main() {
         const setKey = DiSetKey<int>(name: 'gen_tags');
         final rng = Random(0xF0D101);
         final keys = [
-          for (var i = 0; i < memberCount; i++) DiKey<int>(name: 'g$i'),
+          for (var i = 0; i < memberCount; i++)
+            TypedIdentityKey<int>.named('g$i'),
         ];
         final predGen = Gen.list<int>(
           Gen.integer(min: 0, max: memberCount - 1),

@@ -92,15 +92,20 @@ void main() {
 
     test('TypedIdentityKey preserves exact phantom type identity', () {
       const k1 = TypedIdentityKey<int>(ValueIdentityKey('port'));
-      const k2 = TypedIdentityKey<int>(ValueIdentityKey('port'));
-      const kNum = TypedIdentityKey<num>(ValueIdentityKey('port'));
-      const kDyn = TypedIdentityKey<Object?>(ValueIdentityKey('port'));
+      const k2 = TypedIdentityKey<int>.named('port');
+      const kDefault = TypedIdentityKey<int>();
+      const kNum = TypedIdentityKey<num>.named('port');
+      const kDyn = TypedIdentityKey<Object?>.named('port');
 
       expect(k1, k2);
       expect(k1.hashCode, k2.hashCode);
       expect(k1.valueType, int);
+      expect(k1.toString(), 'TypedIdentityKey<int>(port)');
+      expect(kDefault.toString(), 'TypedIdentityKey<int>');
+      expect(kDefault, const TypedIdentityKey<int>(IdentityKey.root));
       expect(k1 == kNum, isFalse);
       expect(k1 == kDyn, isFalse);
+      expect(k1 == kDefault, isFalse);
       expect(k1 == const ValueIdentityKey('port'), isFalse);
     });
   });

@@ -301,17 +301,17 @@ relations:
   - from: fp_di_core
     type: depends_on
     to: fp_key
-    description: DiKeyBase keys project canonically onto fp_key IdentityKey and TypedIdentityKey.
+    description: fp_di uses fp_key IdentityKey, TypedIdentityKey, and UniqueIdentityKey directly as its dependency keys.
     evidence:
       - packages/fp_di/pubspec.yaml
       - packages/fp_di/lib/src/model/key.dart
   - from: fp_di_flutter
     type: depends_on
     to: fp_key_flutter
-    description: The Flutter DI adapter bridges DiKeyBase keys onto Flutter LocalKey via fp_key_flutter.
+    description: The Flutter DI adapter re-exports fp_key_flutter so DI IdentityKeys bridge directly to Flutter LocalKey.
     evidence:
       - packages/fp_di_flutter/pubspec.yaml
-      - packages/fp_di_flutter/lib/src/di_extensions.dart
+      - packages/fp_di_flutter/lib/fp_di_flutter.dart
   - from: fp_di_flutter
     type: depends_on
     to: fp_di_core

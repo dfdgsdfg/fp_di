@@ -24,25 +24,29 @@ void main() {
       final required = Component.effect(
         dependency: Dependency.require<Database>(),
       );
-      expect(required.requires, {DiKey<Database>()});
+      expect(required.requires, {TypedIdentityKey<Database>()});
       expect(required.optional, isEmpty);
       expect(required.key, isNull);
 
       final optional = Component.effect(
         dependency: Dependency.maybe<Database>(),
       );
-      expect(optional.optional, {DiKey<Database>()});
+      expect(optional.optional, {TypedIdentityKey<Database>()});
       expect(optional.requires, isEmpty);
 
-      expect(Dependency.require<Database>().requires, {DiKey<Database>()});
-      expect(Dependency.maybe<Database>().optional, {DiKey<Database>()});
+      expect(Dependency.require<Database>().requires, {
+        TypedIdentityKey<Database>(),
+      });
+      expect(Dependency.maybe<Database>().optional, {
+        TypedIdentityKey<Database>(),
+      });
       expect(Dependency.maybe<Database>().requires, isEmpty);
 
       final published = Component.value(
         value: Database('a'),
-        key: DiKey<Database>(),
+        key: TypedIdentityKey<Database>(),
       );
-      expect(published.key, DiKey<Database>());
+      expect(published.key, TypedIdentityKey<Database>());
       expect(published.requires, isEmpty);
     });
 
@@ -51,7 +55,7 @@ void main() {
         dependency: Dependency.require<Database>().map((db) => db.dsn),
         debugLabel: 'repo',
       );
-      expect(source.requires, {DiKey<Database>()});
+      expect(source.requires, {TypedIdentityKey<Database>()});
       expect(source.debugLabel, 'repo');
     });
   });
@@ -66,7 +70,7 @@ void main() {
             Component.value(
               value: Database('dsn'),
               debugLabel: 'database',
-              key: DiKey<Database>(),
+              key: TypedIdentityKey<Database>(),
             ),
           ],
         ),
@@ -79,7 +83,7 @@ void main() {
                 UserRepository.new,
               ),
               debugLabel: 'repository',
-              key: DiKey<UserRepository>(),
+              key: TypedIdentityKey<UserRepository>(),
             ),
           ],
         ),
@@ -91,8 +95,14 @@ void main() {
         () => repository.value,
         throwsA(
           isA<InactiveNodeException>()
-              .having((e) => e.missing, 'missing', [DiKey<Database>()])
-              .having((e) => e.message, 'message', contains('DiKey<Database>')),
+              .having((e) => e.missing, 'missing', [
+                TypedIdentityKey<Database>(),
+              ])
+              .having(
+                (e) => e.message,
+                'message',
+                contains('TypedIdentityKey<Database>'),
+              ),
         ),
       );
 
@@ -116,7 +126,10 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: Database('dsn'), key: DiKey<Database>()),
+            Component.value(
+              value: Database('dsn'),
+              key: TypedIdentityKey<Database>(),
+            ),
           ],
         ),
       );
@@ -147,7 +160,10 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: Database('dsn'), key: DiKey<Database>()),
+            Component.value(
+              value: Database('dsn'),
+              key: TypedIdentityKey<Database>(),
+            ),
           ],
         ),
       );
@@ -185,7 +201,10 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: Database('dsn'), key: DiKey<Database>()),
+            Component.value(
+              value: Database('dsn'),
+              key: TypedIdentityKey<Database>(),
+            ),
           ],
         ),
       );
@@ -222,21 +241,21 @@ void main() {
 
   group('key', () {
     test('adds its key to the source shape', () {
-      final repo = DiKey<String>(name: 'repo');
+      final repo = TypedIdentityKey<String>.named('repo');
       final c = Component(
         dependency: Dependency.require<int>(
-          key: const DiKey(name: 'count'),
+          key: const TypedIdentityKey.named('count'),
         ).map((n) => 'repo$n'),
         key: repo,
       );
-      expect(c.requires, {DiKey<int>(name: 'count')});
+      expect(c.requires, {TypedIdentityKey<int>.named('count')});
       expect(c.key, repo);
 
       final declared = Component(
         dependency: Dependency<String>(create: () => 'x'),
-        key: DiKey<String>(name: 'text'),
+        key: TypedIdentityKey<String>.named('text'),
       );
-      expect(declared.key, DiKey<String>(name: 'text'));
+      expect(declared.key, TypedIdentityKey<String>.named('text'));
     });
 
     test('publishes a created value and releases it on disposal', () async {
@@ -249,7 +268,7 @@ void main() {
                 create: () => 'db',
                 dispose: (_) => events.add('released'),
               ),
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
@@ -257,9 +276,12 @@ void main() {
       await di.initialize();
       final handle = di.nodes.single;
       expect(handle.value, 'db');
-      expect(di.get<String>(key: const DiKey(name: 'text')), 'db');
+      expect(di.get<String>(key: const TypedIdentityKey.named('text')), 'db');
       await handle.dispose();
-      expect(di.maybeGet<String>(key: const DiKey(name: 'text')), isNull);
+      expect(
+        di.maybeGet<String>(key: const TypedIdentityKey.named('text')),
+        isNull,
+      );
       expect(events, ['released']);
       await di.dispose();
     });
@@ -267,25 +289,32 @@ void main() {
     test('a failed composition publishes nothing', () async {
       final events = <String>[];
       final failing = Component(
-        dependency: Dependency.require<int>(key: const DiKey(name: 'count'))
-            .map<String>((_) {
-              events.add('acquired');
-              return 'staged';
-            }, dispose: (_) => events.add('released'))
-            .map<String>((_) => throw StateError('boom')),
-        key: DiKey<String>(name: 'text'),
+        dependency:
+            Dependency.require<int>(key: const TypedIdentityKey.named('count'))
+                .map<String>((_) {
+                  events.add('acquired');
+                  return 'staged';
+                }, dispose: (_) => events.add('released'))
+                .map<String>((_) => throw StateError('boom')),
+        key: TypedIdentityKey<String>.named('text'),
       );
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
             failing,
           ],
         ),
       );
       await expectLater(di.initialize(), throwsA(isA<ActivationException>()));
       expect(di.isInitialized, isFalse);
-      expect(di.maybeGet<String>(key: const DiKey(name: 'text')), isNull);
+      expect(
+        di.maybeGet<String>(key: const TypedIdentityKey.named('text')),
+        isNull,
+      );
       expect(events, ['acquired', 'released']);
       await di.dispose();
     });
@@ -296,18 +325,21 @@ void main() {
           components: [
             Component.value(
               value: 'existing',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
             Component(
               dependency: Dependency(create: () => 'dup'),
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
       );
       await expectLater(di.initialize(), throwsA(isA<DuplicateKeyError>()));
       expect(di.isInitialized, isFalse);
-      expect(di.maybeGet<String>(key: const DiKey(name: 'text')), isNull);
+      expect(
+        di.maybeGet<String>(key: const TypedIdentityKey.named('text')),
+        isNull,
+      );
       await di.dispose();
     });
   });

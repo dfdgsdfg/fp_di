@@ -215,7 +215,7 @@ Future<void> _prepareRunnerWorkspace(
       ..writeln('    path: ../../${spec.packageRelDir}');
   }
 
-  final overrides = <String, String>{};
+  final overrides = <String, String>{'fp_key': '../../packages/fp_key'};
   for (final spec in activeExternal) {
     for (final entry in spec.extraPathDeps.entries) {
       overrides[entry.key] = '../../${entry.value}';

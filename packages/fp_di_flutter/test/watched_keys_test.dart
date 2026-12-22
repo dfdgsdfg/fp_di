@@ -11,10 +11,10 @@ import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 import 'package:fp_di_flutter/src/watched_keys.dart';
 
-const _a = DiKey<int>(name: 'a');
-const _b = DiKey<int>(name: 'b');
-const _c = DiKey<int>(name: 'c');
-const _d = DiKey<int>(name: 'd');
+const _a = TypedIdentityKey<int>.named('a');
+const _b = TypedIdentityKey<int>.named('b');
+const _c = TypedIdentityKey<int>.named('c');
+const _d = TypedIdentityKey<int>.named('d');
 
 Module _module() => Module(
   components: [
@@ -24,7 +24,7 @@ Module _module() => Module(
 );
 
 /// The keys that the closest provider compares now.
-Set<DiKey<Object?>> _watched(WidgetTester tester) =>
+Set<TypedIdentityKey<Object?>> _watched(WidgetTester tester) =>
     (tester.state(find.byType(ScopeProvider)) as WatchedKeys).debugWatchedKeys;
 
 Widget _host(Scope scope, List<Widget> children) => Directionality(
@@ -35,14 +35,14 @@ Widget _host(Scope scope, List<Widget> children) => Directionality(
   ),
 );
 
-Widget _watchDi(DiKey<int> key) =>
+Widget _watchDi(TypedIdentityKey<int> key) =>
     Builder(builder: (context) => Text('${context.watchDi<int>(key: key)}'));
 
-Widget _watchMaybeDi(DiKey<int> key) => Builder(
+Widget _watchMaybeDi(TypedIdentityKey<int> key) => Builder(
   builder: (context) => Text('${context.watchMaybeDi<int>(key: key)}'),
 );
 
-Widget _watchMaybeDiNode(DiKey<int> key) => Builder(
+Widget _watchMaybeDiNode(TypedIdentityKey<int> key) => Builder(
   builder: (context) =>
       Text('${context.watchMaybeDiNode<int>(key: key)?.state.phase}'),
 );
@@ -98,12 +98,12 @@ void main() {
     tester,
   ) async {
     final scope = await Scope(module: _module()).initialize();
-    final keys = ValueNotifier<List<DiKey<int>>>([_a]);
+    final keys = ValueNotifier<List<TypedIdentityKey<int>>>([_a]);
     addTearDown(keys.dispose);
     var builds = 0;
     await tester.pumpWidget(
       _host(scope, [
-        ValueListenableBuilder<List<DiKey<int>>>(
+        ValueListenableBuilder<List<TypedIdentityKey<int>>>(
           valueListenable: keys,
           builder: (context, watched, _) {
             builds++;

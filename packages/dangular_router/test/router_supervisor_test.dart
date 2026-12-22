@@ -10,11 +10,13 @@ import 'package:temporal_prop/temporal_prop.dart';
 enum _Phase { splash, guest, member }
 
 final class _TestRoute extends AppRoute {
-  _TestRoute(this.key, {CanonicalPath<Object?>? path, this.buildWidget})
-    : path = path ?? (PatternPath.root / key).toCanonical();
+  _TestRoute(this.name, {CanonicalPath<Object?>? path, this.buildWidget})
+    : path = path ?? (PatternPath.root / name).toCanonical();
+
+  final String name;
 
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
 
   @override
   final CanonicalPath<Object?> path;
@@ -29,10 +31,10 @@ final class _TestRoute extends AppRoute {
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: key,
+    patternPathName: name,
     child: buildWidget != null
         ? Builder(builder: buildWidget!)
-        : Center(child: Text(key)),
+        : Center(child: Text(name)),
   );
 }
 
@@ -110,7 +112,10 @@ void main() {
       expect(supervisor.currentKey, _Phase.splash);
       expect(supervisor.scopeGeneration, 0);
       expect(supervisor.currentRouter, isNull);
-      expect(supervisor.currentState.currentRoute.key, 'pre-boot');
+      expect(
+        supervisor.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('pre-boot'),
+      );
 
       expect(() => supervisor.transitionTo(_Phase.guest), throwsStateError);
       expect(await supervisor.tryTransitionTo(_Phase.guest), isFalse);
@@ -122,7 +127,10 @@ void main() {
       expect(supervisor.currentKey, _Phase.splash);
       expect(supervisor.currentState.scopeId, 'phase:splash');
       expect(supervisor.currentState.scopeGeneration, 1);
-      expect(supervisor.currentState.currentRoute.key, 'splash-root');
+      expect(
+        supervisor.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('splash-root'),
+      );
       expect(supervisor.currentRouter, same(created[_Phase.splash]!.single));
 
       // Transition splash -> guest tears down splash router + invokes hook.
@@ -130,7 +138,10 @@ void main() {
       expect(supervisor.currentKey, _Phase.guest);
       expect(supervisor.scopeGeneration, 2);
       expect(supervisor.currentState.scopeId, 'phase:guest');
-      expect(supervisor.currentState.currentRoute.key, 'guest-root');
+      expect(
+        supervisor.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('guest-root'),
+      );
       expect(created[_Phase.splash]!.single.isDisposed, isTrue);
       expect(disposedScopes, ['splash:false']);
 
@@ -143,7 +154,10 @@ void main() {
       // Legal push inside guest router propagates stamped state.
       await supervisor.pushRoute(_TestRoute('guest-login'));
       expect(supervisor.currentState.length, 2);
-      expect(supervisor.currentState.currentRoute.key, 'guest-login');
+      expect(
+        supervisor.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('guest-login'),
+      );
       expect(supervisor.currentState.scopeId, 'phase:guest');
       expect(supervisor.currentState.scopeGeneration, 2);
 
@@ -154,7 +168,10 @@ void main() {
       expect(supervisor.scopeGeneration, 3);
       expect(firstGuestRouter.isDisposed, isTrue);
       expect(supervisor.currentState.length, 1);
-      expect(supervisor.currentState.currentRoute.key, 'guest-root');
+      expect(
+        supervisor.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('guest-root'),
+      );
       expect(disposedScopes, ['splash:false', 'guest:false']);
     });
 
@@ -408,7 +425,10 @@ void main() {
           isTrue,
         );
         expect(supervisor.currentKey, _Phase.member);
-        expect(supervisor.currentState.currentRoute.key, 'member-home');
+        expect(
+          supervisor.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('member-home'),
+        );
         expect(disposed, containsAll(['splash', 'guest']));
 
         await supervisor.dispose();
@@ -570,7 +590,10 @@ void main() {
           expect(find.text('splash-1:1'), findsOneWidget);
 
           final gen1FeedIdentity = supervisor.currentState.pageIdentityAt(0);
-          expect(gen1FeedIdentity, startsWith('s1#'));
+          expect(
+            gen1FeedIdentity.hasPrefix(RouterState.scopePrefix(1)),
+            isTrue,
+          );
 
           await supervisor.transitionTo(_Phase.guest);
           await tester.pumpAndSettle();
@@ -590,13 +613,19 @@ void main() {
 
           // Current gen2 identity translates prefix and pops cleanly.
           final gen2DetailIdentity = supervisor.currentState.pageIdentityAt(1);
-          expect(gen2DetailIdentity, startsWith('s2#'));
+          expect(
+            gen2DetailIdentity.hasPrefix(RouterState.scopePrefix(2)),
+            isTrue,
+          );
           await supervisor.addCompletable(
             PopRouterEvent.forPage(gen2DetailIdentity),
           );
           await tester.pumpAndSettle();
           expect(supervisor.currentState.length, 1);
-          expect(supervisor.currentState.currentRoute.key, 'feed');
+          expect(
+            supervisor.currentState.currentRoute.key,
+            const ValueIdentityKey<String>('feed'),
+          );
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
           delegate.dispose();
@@ -719,7 +748,10 @@ void main() {
         '/invite/123',
         '/promo?code=abc',
       ]);
-      expect(router.currentState.currentRoute.key, 'boot');
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('boot'),
+      );
 
       final replayed = <String>[];
       delegate.onNewRoutePath = (path) async {

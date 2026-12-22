@@ -100,11 +100,19 @@ final class RouterState {
   /// Number of routes currently on [stack].
   int get length => stack.length;
 
-  /// Deterministic page identity key for the route at [index].
-  String pageIdentityAt(int index) {
+  /// Canonical [IdentityKey] prefix scoping page identities for [generation].
+  ///
+  /// Returns [IdentityKey.root] when [generation] is `0`.
+  static IdentityKey scopePrefix(int generation) => generation == 0
+      ? IdentityKey.root
+      : TypedIdentityKey<RouterState>(ValueIdentityKey<int>(generation));
+
+  /// Deterministic page [IdentityKey] for the route at [index].
+  IdentityKey pageIdentityAt(int index) {
     final route = stack[index];
-    final base = '${route.key}#$index#${route.path}';
-    return scopeGeneration == 0 ? base : 's$scopeGeneration#$base';
+    final base =
+        route.key / ValueIdentityKey<int>(index) / route.path.identityKey;
+    return scopePrefix(scopeGeneration) / base;
   }
 
   /// Returns a snapshot preserving [stack] under [scopeId] and
@@ -170,7 +178,7 @@ class PopRouterEvent extends RouterEvent {
   const PopRouterEvent.forPage(this.pageIdentity, {super.policy});
 
   /// Cached page identity removed by `Navigator`, or `null` for top pop.
-  final String? pageIdentity;
+  final IdentityKey? pageIdentity;
 }
 
 /// Event that pops routes until [predicate] returns `true`.

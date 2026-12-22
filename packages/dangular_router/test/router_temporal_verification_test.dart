@@ -10,11 +10,13 @@ import 'package:temporal_prop/temporal_prop.dart';
 enum _TestEntry { internal, deepLink, notification }
 
 final class _ModelRoute extends AppRoute {
-  _ModelRoute(this.key, {CanonicalPath<Object?>? path})
-    : path = path ?? (PatternPath.root / key).toCanonical();
+  _ModelRoute(this.name, {CanonicalPath<Object?>? path})
+    : path = path ?? (PatternPath.root / name).toCanonical();
+
+  final String name;
 
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
 
   @override
   final CanonicalPath<Object?> path;
@@ -1314,7 +1316,10 @@ TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
               beforeLen - 1,
             );
             final fakeOld =
-                's0#${currentIdentity.split('#').skip(1).join('#')}';
+                currentIdentity.stripPrefix(
+                  RouterState.scopePrefix(h.switching.scopeGeneration),
+                ) ??
+                currentIdentity;
             await h.switching.addCompletable(PopRouterEvent.forPage(fakeOld));
             if (h.switching.currentState.length != beforeLen) {
               h.expiredPopsAccepted++;

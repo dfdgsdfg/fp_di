@@ -6,11 +6,11 @@ import 'dart:convert';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di/src/runtime/runtime_inspector_hooks.dart';
 
-const baseKey = DiKey<int>(name: 'base');
-const tokenKey = DiKey<int>(name: 'token');
-const configKey = DiKey<String>(name: 'config');
-const doomedKey = DiKey<int>(name: 'doomed');
-const registryKey = DiKey<List<String>>(name: 'registry');
+const baseKey = TypedIdentityKey<int>.named('base');
+const tokenKey = TypedIdentityKey<int>.named('token');
+const configKey = TypedIdentityKey<String>.named('config');
+const doomedKey = TypedIdentityKey<int>.named('doomed');
+const registryKey = TypedIdentityKey<List<String>>.named('registry');
 const plugins = DiSetKey<String>(name: 'plugins');
 
 /// A fixed stack trace, so a recorded answer holds no path of the machine.
@@ -119,7 +119,7 @@ final class DevtoolsFixture {
           ),
           Component<int>.value(value: 1, key: baseKey, debugLabel: 'base'),
           Component<String>(
-            key: const DiKey<String>(name: 'greeting'),
+            key: const TypedIdentityKey<String>.named('greeting'),
             debugLabel: 'greeter',
             dependency: Dependency.require<String>(
               key: configKey,
@@ -144,7 +144,7 @@ final class DevtoolsFixture {
           ),
           Component<int>.value(value: 7, key: doomedKey, debugLabel: 'doomed'),
           Component<int>(
-            key: const DiKey<int>(name: 'orphan'),
+            key: const TypedIdentityKey<int>.named('orphan'),
             debugLabel: 'orphan',
             dependency: Dependency.require<int>(
               key: doomedKey,
@@ -168,7 +168,7 @@ final class DevtoolsFixture {
             ),
           ),
           Component<String>(
-            key: const DiKey<String>(name: 'profile'),
+            key: const TypedIdentityKey<String>.named('profile'),
             debugLabel: 'profile',
             dependency: Dependency.require<int>(
               key: tokenKey,

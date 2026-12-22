@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 
-const _name = DiKey<String>(name: 'name');
+const _name = TypedIdentityKey<String>.named('name');
 
 Module _module(String name, List<String> log) => Module(
   components: [
@@ -300,7 +300,7 @@ void main() {
       'ancestor during the wait, also below a provider that mounts then', (
     tester,
   ) async {
-    const outer = DiKey<String>(name: 'outer');
+    const outer = TypedIdentityKey<String>.named('outer');
     final app = await Scope(
       module: Module(
         components: [Component<String>.value(value: 'up', key: outer)],

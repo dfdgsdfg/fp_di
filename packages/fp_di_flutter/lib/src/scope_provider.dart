@@ -75,14 +75,15 @@ class ScopeProvider extends StatefulWidget {
   /// when the [Scope] object itself is replaced. With none of them, the
   /// lookup registers no rebuild dependency at all.
   ///
-  /// A watched key is a [DiKey]. A scope has no lookup for a collection key,
+  /// A watched key is a [TypedIdentityKey]. A scope has no lookup for a
+  /// collection key,
   /// so a collection key has no watcher.
   /// Throws a [FlutterError] when no [ScopeProvider] is above [buildContext].
   /// Use [maybeOf] when a provider is optional.
   static Scope of(
     BuildContext buildContext, {
-    DiKey<Object?>? key,
-    DiKey<Object?>? nodeKey,
+    TypedIdentityKey<Object?>? key,
+    TypedIdentityKey<Object?>? nodeKey,
     bool listenToScope = false,
   }) {
     final state = _stateOf(
@@ -110,8 +111,8 @@ class ScopeProvider extends StatefulWidget {
   /// ```
   static Scope? maybeOf(
     BuildContext buildContext, {
-    DiKey<Object?>? key,
-    DiKey<Object?>? nodeKey,
+    TypedIdentityKey<Object?>? key,
+    TypedIdentityKey<Object?>? nodeKey,
     bool listenToScope = false,
   }) => _stateOf(
     buildContext,
@@ -124,13 +125,13 @@ class ScopeProvider extends StatefulWidget {
   /// the arguments ask for, or null when no provider is above.
   static _ScopeProviderState? _stateOf(
     BuildContext buildContext, {
-    required DiKey<Object?>? key,
-    required DiKey<Object?>? nodeKey,
+    required TypedIdentityKey<Object?>? key,
+    required TypedIdentityKey<Object?>? nodeKey,
     required bool listenToScope,
   }) {
     if (key != null || nodeKey != null) {
       _ScopeProviderState? state;
-      for (final (watched, aspect) in <(DiKey<Object?>, Object)>[
+      for (final (watched, aspect) in <(TypedIdentityKey<Object?>, Object)>[
         if (nodeKey != null) (nodeKey, _NodeAspect(nodeKey)),
         if (key != null) (key, key),
       ]) {
@@ -174,8 +175,8 @@ class _ScopeProviderState extends State<ScopeProvider> implements WatchedKeys {
 
   /// The state of the node of each watched key at the last comparison, or
   /// null when no node publishes the key.
-  final Map<DiKey<Object?>, NodeState?> _watched =
-      <DiKey<Object?>, NodeState?>{};
+  final Map<TypedIdentityKey<Object?>, NodeState?> _watched =
+      <TypedIdentityKey<Object?>, NodeState?>{};
 
   /// The frame callback of the scheduled comparison, or null.
   int? _comparison;
@@ -276,21 +277,21 @@ class _ScopeProviderState extends State<ScopeProvider> implements WatchedKeys {
   }
 
   /// Starts to compare the node of [key] at each comparison.
-  void watch(DiKey<Object?> key) {
+  void watch(TypedIdentityKey<Object?> key) {
     if (!_watched.containsKey(key)) _watched[key] = _read(key);
   }
 
   /// Stops to compare the node of [key]. The element of the model calls it
   /// when no dependent watches [key].
-  void unwatch(DiKey<Object?> key) {
+  void unwatch(TypedIdentityKey<Object?> key) {
     _watched.remove(key);
   }
 
   @override
-  Set<DiKey<Object?>> get debugWatchedKeys =>
-      Set<DiKey<Object?>>.unmodifiable(_watched.keys);
+  Set<TypedIdentityKey<Object?>> get debugWatchedKeys =>
+      Set<TypedIdentityKey<Object?>>.unmodifiable(_watched.keys);
 
-  NodeState? _read(DiKey<Object?> key) {
+  NodeState? _read(TypedIdentityKey<Object?> key) {
     if (!_answers(_subscribed)) return null;
     return _subscribed.findNode<Object?>(key: key)?.state;
   }
@@ -460,10 +461,12 @@ final class _InheritedDiModelElement extends InheritedModelElement<Object> {
 
   /// The number of aspects of all dependents that watch each key: one for
   /// the value and one for the node of the key.
-  final Map<DiKey<Object?>, int> _counts = HashMap<DiKey<Object?>, int>();
+  final Map<TypedIdentityKey<Object?>, int> _counts =
+      HashMap<TypedIdentityKey<Object?>, int>();
 
   /// The keys whose count fell to zero since the last sweep.
-  final Set<DiKey<Object?>> _released = HashSet<DiKey<Object?>>();
+  final Set<TypedIdentityKey<Object?>> _released =
+      HashSet<TypedIdentityKey<Object?>>();
 
   /// The number of sweeps. A sweep runs after each frame that has a lookup,
   /// so a lookup of a later build reads another number.
@@ -563,9 +566,9 @@ final class _InheritedDiModelElement extends InheritedModelElement<Object> {
     }
   }
 
-  static DiKey<Object?> _keyOf(Object aspect) => switch (aspect) {
+  static TypedIdentityKey<Object?> _keyOf(Object aspect) => switch (aspect) {
     _NodeAspect(:final key) => key,
-    _ => aspect as DiKey<Object?>,
+    _ => aspect as TypedIdentityKey<Object?>,
   };
 }
 
@@ -578,7 +581,7 @@ typedef _Lookups = ({int frame, Widget widget, Set<Object> aspects});
 class _NodeAspect {
   const _NodeAspect(this.key);
 
-  final DiKey<Object?> key;
+  final TypedIdentityKey<Object?> key;
 
   @override
   bool operator ==(Object other) => other is _NodeAspect && other.key == key;

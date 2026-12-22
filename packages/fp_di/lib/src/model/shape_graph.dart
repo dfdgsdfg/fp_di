@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:fp_key/contract.dart';
+
 import 'key.dart';
 import 'module.dart';
 
@@ -48,7 +50,7 @@ final class DiShapeEdge {
   final int to;
 
   /// The key of the read: the published key, or the collection key.
-  final DiKeyBase key;
+  final IdentityKey key;
 
   /// The kind of the read that creates the edge.
   final DiShapeEdgeKind kind;
@@ -97,7 +99,7 @@ final class DiShapeGraph {
     final members = module.components;
     final count = members.length;
 
-    final publishers = <DiKeyBase, List<int>>{};
+    final publishers = <IdentityKey, List<int>>{};
     final contributors = <DiSetKey<Object?>, List<int>>{};
     final entries = <DiMapKey<Object?>, List<int>>{};
     for (var i = 0; i < count; i++) {
@@ -113,7 +115,7 @@ final class DiShapeGraph {
     }
 
     final edges = <DiShapeEdge>[];
-    void connect(int from, DiKeyBase key, DiShapeEdgeKind kind) {
+    void connect(int from, IdentityKey key, DiShapeEdgeKind kind) {
       final targets = switch (key) {
         final DiSetKey<Object?> set => contributors[set],
         final DiMapKey<Object?> map => entries[map],
@@ -195,7 +197,7 @@ final class DiShapeGraph {
       chain.add(components[c].reduce((a, b) => a < b ? a : b));
     }
 
-    final declared = <DiKeyBase>{
+    final declared = <IdentityKey>{
       for (final ancestor in ancestorModules) ...ancestor.publishes,
     };
     return DiShapeGraph._(
@@ -211,11 +213,11 @@ final class DiShapeGraph {
             List<int>.unmodifiable(component.toList()..sort()),
       ]),
       longestChain: List<int>.unmodifiable(chain.reversed),
-      undeclared: List<DiKeyBase>.unmodifiable([
+      undeclared: List<IdentityKey>.unmodifiable([
         for (final key in module.requires)
           if (!declared.contains(key)) key,
       ]),
-      duplicates: List<DiKeyBase>.unmodifiable([
+      duplicates: List<IdentityKey>.unmodifiable([
         for (final MapEntry(:key, :value) in publishers.entries)
           if (value.length > 1) key,
       ]),
@@ -246,11 +248,11 @@ final class DiShapeGraph {
 
   /// The required keys that neither the module nor an ancestor publishes:
   /// `initialize` would throw `UndeclaredKeyError` for them.
-  final List<DiKeyBase> undeclared;
+  final List<IdentityKey> undeclared;
 
   /// The keys that more than one member publishes: `initialize` would throw
   /// `DuplicateKeyError` for them.
-  final List<DiKeyBase> duplicates;
+  final List<IdentityKey> duplicates;
 
   /// The format name of [toJsonObject].
   static const format = 'fp_di.shape';
@@ -261,7 +263,7 @@ final class DiShapeGraph {
 
   /// The shape as a JSON value. Keys appear as their text.
   Map<String, Object?> toJsonObject() {
-    List<String> keys(Iterable<DiKeyBase> keys) => [
+    List<String> keys(Iterable<IdentityKey> keys) => [
       for (final key in keys) '$key',
     ];
     final members = module.components;
@@ -370,10 +372,10 @@ final class DiShapeGraph {
     final answering = [for (final _ in ancestorModules) <int>{}];
     final crossing =
         <
-          ({int from, int scope, int to, DiKeyBase key, DiShapeEdgeKind kind})
+          ({int from, int scope, int to, IdentityKey key, DiShapeEdgeKind kind})
         >[];
     for (var i = 0; i < members.length; i++) {
-      void connect(DiKeyBase key, DiShapeEdgeKind kind) {
+      void connect(IdentityKey key, DiShapeEdgeKind kind) {
         for (final (scope, to) in _ancestorTargets(key)) {
           answering[scope].add(to);
           crossing.add((from: i, scope: scope, to: to, key: key, kind: kind));
@@ -474,7 +476,7 @@ final class DiShapeGraph {
       String line(
         String from,
         DiShapeEdgeKind kind,
-        DiKeyBase key,
+        IdentityKey key,
         String to,
       ) => switch (kind) {
         DiShapeEdgeKind.require => '  $from --> $to',
@@ -520,7 +522,7 @@ final class DiShapeGraph {
   /// A plain key and each entry of a map key go to the nearest scope that
   /// declares a publisher, so the module itself comes first. A set key goes
   /// to its contributors in every ancestor.
-  Iterable<(int, int)> _ancestorTargets(DiKeyBase key) sync* {
+  Iterable<(int, int)> _ancestorTargets(IdentityKey key) sync* {
     if (key is DiSetKey<Object?>) {
       for (var scope = 0; scope < ancestorModules.length; scope++) {
         final members = ancestorModules[scope].components;
@@ -530,10 +532,10 @@ final class DiShapeGraph {
       }
       return;
     }
-    final declared = <DiKeyBase>{...module.publishes};
+    final declared = <IdentityKey>{...module.publishes};
     for (var scope = ancestorModules.length - 1; scope >= 0; scope--) {
       final members = ancestorModules[scope].components;
-      final found = <DiKeyBase>{};
+      final found = <IdentityKey>{};
       for (var to = 0; to < members.length; to++) {
         final published = members[to].key;
         final matches = key is DiMapKey<Object?>

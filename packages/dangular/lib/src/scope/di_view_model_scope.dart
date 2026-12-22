@@ -10,7 +10,7 @@ import 'package:fp_di_flutter/fp_di_flutter.dart';
 Component<VM>
 viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>({
   required Dependency<VM> dependency,
-  DiKey<VM>? key,
+  TypedIdentityKey<VM>? key,
   bool autoInit = true,
   String? debugLabel,
 }) => stateMachineComponent<VM>(
@@ -25,7 +25,7 @@ class DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
     extends StatefulWidget {
   /// Resolves [VM] from the ambient `Scope` and binds it to [child].
   const DiViewModelScope({
-    DiKey<VM>? key,
+    TypedIdentityKey<VM>? key,
     this.placeholderBuilder,
     this.errorBuilder,
     required this.child,
@@ -35,14 +35,14 @@ class DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
   /// Creates a child `Scope` from [moduleBuilder] and binds [VM] to [child].
   const DiViewModelScope.childScope({
     required Module Function(BuildContext context) this.moduleBuilder,
-    DiKey<VM>? key,
+    TypedIdentityKey<VM>? key,
     this.placeholderBuilder,
     this.errorBuilder,
     required this.child,
   }) : diKey = key;
 
   /// Optional DI key used to look up [VM].
-  final DiKey<VM>? diKey;
+  final TypedIdentityKey<VM>? diKey;
 
   /// Optional builder for a child [Module] scoped to this widget.
   final Module Function(BuildContext)? moduleBuilder;

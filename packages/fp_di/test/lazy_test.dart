@@ -34,16 +34,22 @@ void main() {
   });
 
   test('has an empty shape and composes with a key', () {
-    final c = Component(dependency: repo().lazy(), key: DiKey<Lazy<Repo>>());
+    final c = Component(
+      dependency: repo().lazy(),
+      key: TypedIdentityKey<Lazy<Repo>>(),
+    );
     expect(c.requires, isEmpty);
-    expect(c.key, DiKey<Lazy<Repo>>());
+    expect(c.key, TypedIdentityKey<Lazy<Repo>>());
   });
 
   test('acquires on first force only and shares the value', () async {
     final di = Scope(
       module: Module(
         components: [
-          Component(dependency: repo().lazy(), key: DiKey<Lazy<Repo>>()),
+          Component(
+            dependency: repo().lazy(),
+            key: TypedIdentityKey<Lazy<Repo>>(),
+          ),
         ],
       ),
     );
@@ -109,10 +115,12 @@ void main() {
     final di = Scope(
       module: Module(
         components: [
-          Component.value(value: 1, key: DiKey<int>(name: 'count')),
+          Component.value(value: 1, key: TypedIdentityKey<int>.named('count')),
           Component.effect(
             dependency: (
-              Dependency.require<int>(key: const DiKey(name: 'count')).map(
+              Dependency.require<int>(
+                key: const TypedIdentityKey.named('count'),
+              ).map(
                 (_) => 'dep',
                 dispose: (_) => events.add('dependency released'),
               ),
@@ -171,21 +179,21 @@ void main() {
     test('keep the shape', () {
       final eager = Component(
         dependency: Dependency.require<int>(
-          key: const DiKey(name: 'count'),
+          key: const TypedIdentityKey.named('count'),
         ).map((_) => create(), dispose: release),
-        key: DiKey<Repo>(),
+        key: TypedIdentityKey<Repo>(),
       );
-      expect(eager.requires, {DiKey<int>(name: 'count')});
-      expect(eager.key, DiKey<Repo>());
+      expect(eager.requires, {TypedIdentityKey<int>.named('count')});
+      expect(eager.key, TypedIdentityKey<Repo>());
 
       final memo = Component(
         dependency: Dependency.require<int>(
-          key: const DiKey(name: 'count'),
+          key: const TypedIdentityKey.named('count'),
         ).map((_) => create(), dispose: release).lazy(),
-        key: DiKey<Lazy<Repo>>(),
+        key: TypedIdentityKey<Lazy<Repo>>(),
       );
-      expect(memo.requires, {DiKey<int>(name: 'count')});
-      expect(memo.key, DiKey<Lazy<Repo>>());
+      expect(memo.requires, {TypedIdentityKey<int>.named('count')});
+      expect(memo.key, TypedIdentityKey<Lazy<Repo>>());
     });
 
     test('a dispose step builds from the result and releases first', () async {
@@ -197,13 +205,13 @@ void main() {
                 create: () => 10,
                 dispose: (_) => events.add('seed released'),
               ),
-              key: DiKey<int>(name: 'count'),
+              key: TypedIdentityKey<int>.named('count'),
             ),
             Component(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ).map((n) => Repo(n), dispose: release),
-              key: DiKey<Repo>(),
+              key: TypedIdentityKey<Repo>(),
             ),
           ],
         ),
@@ -226,7 +234,10 @@ void main() {
         final di = Scope(
           module: Module(
             components: [
-              Component.value(value: 1, key: DiKey<int>(name: 'count')),
+              Component.value(
+                value: 1,
+                key: TypedIdentityKey<int>.named('count'),
+              ),
             ],
           ),
         );
@@ -235,9 +246,9 @@ void main() {
             components: [
               Component(
                 dependency: Dependency.require<int>(
-                  key: const DiKey(name: 'count'),
+                  key: const TypedIdentityKey.named('count'),
                 ).map((_) => create(), dispose: release).lazy(),
-                key: DiKey<Lazy<Repo>>(),
+                key: TypedIdentityKey<Lazy<Repo>>(),
               ),
             ],
           ),
@@ -259,7 +270,7 @@ void main() {
     );
 
     test('the keys of a lazy dependency stay tracked', () async {
-      final version = DiKey<int>(name: 'version');
+      final version = TypedIdentityKey<int>.named('version');
       final root = Scope(
         module: Module(components: [Component.value(value: 1, key: version)]),
       );
@@ -273,7 +284,7 @@ void main() {
               dependency: Dependency.require<int>(
                 key: version,
               ).map(Repo.new, dispose: release).lazy(),
-              key: DiKey<Lazy<Repo>>(),
+              key: TypedIdentityKey<Lazy<Repo>>(),
             ),
           ],
         ),

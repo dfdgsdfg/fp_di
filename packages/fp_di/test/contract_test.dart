@@ -8,21 +8,23 @@ void main() {
   group('package:fp_di/contract.dart pure contracts', () {
     test('public NodeState and ScopeState constructors create defensive '
         'immutable snapshots', () {
-      final sourceMissing = <contract.DiKeyBase>[
-        const contract.DiKey<int>(name: 'missing'),
+      final sourceMissing = <contract.IdentityKey>[
+        const contract.TypedIdentityKey<int>.named('missing'),
       ];
       final nodeState = contract.NodeState(
         id: 1,
         label: 'worker',
-        key: const contract.DiKey<String>(name: 'worker'),
+        key: const contract.TypedIdentityKey<String>.named('worker'),
         phase: contract.NodePhase.waiting,
         missing: sourceMissing,
         commits: 2,
       );
       sourceMissing.clear();
-      expect(nodeState.missing, [const contract.DiKey<int>(name: 'missing')]);
+      expect(nodeState.missing, [
+        const contract.TypedIdentityKey<int>.named('missing'),
+      ]);
       expect(
-        () => nodeState.missing.add(const contract.DiKey<int>()),
+        () => nodeState.missing.add(const contract.TypedIdentityKey<int>()),
         throwsA(isA<UnsupportedError>()),
       );
 
@@ -47,7 +49,7 @@ void main() {
       final updatedNode = contract.NodeState(
         id: 1,
         label: 'worker',
-        key: const contract.DiKey<String>(name: 'worker'),
+        key: const contract.TypedIdentityKey<String>.named('worker'),
         phase: contract.NodePhase.active,
         commits: 3,
       );
@@ -61,7 +63,7 @@ void main() {
 
     test('standalone FakeScope, FakeComponentNode, and FakeDisposeHold satisfy '
         'contract types', () async {
-      const greetingKey = contract.DiKey<String>(name: 'greeting');
+      const greetingKey = contract.TypedIdentityKey<String>.named('greeting');
       final fake = _FakeScope({greetingKey: 'hello'});
       expect(fake.isInitialized, isFalse);
 
@@ -92,7 +94,7 @@ void main() {
     test(
       'initialize returns wrapper identity and propagates failures',
       () async {
-        const key = DiKey<int>(name: 'count');
+        const key = TypedIdentityKey<int>.named('count');
         final log = <String>[];
         final scope = _TracingScope(
           Scope(
@@ -130,9 +132,9 @@ void main() {
 
     test('overrides get, maybeGet, child, node, findNode, and dispose cleanly '
         'while delegating remaining Scope members', () async {
-      const rootKey = DiKey<int>(name: 'root');
-      const childKey = DiKey<String>(name: 'child');
-      const missingKey = DiKey<double>(name: 'absent');
+      const rootKey = TypedIdentityKey<int>.named('root');
+      const childKey = TypedIdentityKey<String>.named('child');
+      const missingKey = TypedIdentityKey<double>.named('absent');
       final log = <String>[];
 
       final rawRoot = Scope(
@@ -205,19 +207,19 @@ void main() {
       expect(log, [
         'root:init:start',
         'root:init:done',
-        'root:get(DiKey<int>(root))=42',
-        'root:maybeGet(DiKey<double>(absent))=null',
+        'root:get(TypedIdentityKey<int>(root))=42',
+        'root:maybeGet(TypedIdentityKey<double>(absent))=null',
         'root:node.value(42)',
         'root:child:init:start',
         'root:child:init:done',
-        'root:child:get(DiKey<String>(child))=n=42',
+        'root:child:get(TypedIdentityKey<String>(child))=n=42',
         'root:dispose(ignoreHolds: false)',
       ]);
     });
 
     test('ComponentNodeBase forwards unoverridden calls and lets dispose '
         'override run', () async {
-      const key = DiKey<int>(name: 'item');
+      const key = TypedIdentityKey<int>.named('item');
       final log = <String>[];
       final scope = _TracingScope(
         Scope(
@@ -252,16 +254,16 @@ final class _TracingScope extends ScopeBase {
   }
 
   @override
-  T get<T>({DiKey<T>? key}) {
+  T get<T>({TypedIdentityKey<T>? key}) {
     final value = super.get<T>(key: key);
-    log.add(_tag('get(${key ?? DiKey<T>()})=$value'));
+    log.add(_tag('get(${key ?? TypedIdentityKey<T>()})=$value'));
     return value;
   }
 
   @override
-  T? maybeGet<T>({DiKey<T>? key}) {
+  T? maybeGet<T>({TypedIdentityKey<T>? key}) {
     final value = super.maybeGet<T>(key: key);
-    log.add(_tag('maybeGet(${key ?? DiKey<T>()})=$value'));
+    log.add(_tag('maybeGet(${key ?? TypedIdentityKey<T>()})=$value'));
     return value;
   }
 
@@ -273,14 +275,15 @@ final class _TracingScope extends ScopeBase {
   );
 
   @override
-  ComponentNode<T> node<T>({required DiKey<T> key}) => _TracingNode<T>(
-    super.node<T>(key: key),
-    log: log,
-    name: name,
-  );
+  ComponentNode<T> node<T>({required TypedIdentityKey<T> key}) =>
+      _TracingNode<T>(
+        super.node<T>(key: key),
+        log: log,
+        name: name,
+      );
 
   @override
-  ComponentNode<T>? findNode<T>({DiKey<T>? key}) {
+  ComponentNode<T>? findNode<T>({TypedIdentityKey<T>? key}) {
     final inner = super.findNode<T>(key: key);
     return inner == null ? null : _TracingNode<T>(inner, log: log, name: name);
   }
@@ -332,14 +335,14 @@ final class _FakeComponentNode<A> implements contract.ComponentNode<A> {
   _FakeComponentNode({
     required this.id,
     required this.label,
-    required contract.DiKey<A> key,
+    required contract.TypedIdentityKey<A> key,
     required A value,
   }) : _key = key,
        _value = value;
 
   final int id;
   final String label;
-  final contract.DiKey<A> _key;
+  final contract.TypedIdentityKey<A> _key;
   final A _value;
   bool _disposed = false;
 
@@ -358,7 +361,7 @@ final class _FakeComponentNode<A> implements contract.ComponentNode<A> {
       : Future<A>.value(_value);
 
   @override
-  List<contract.DiKeyBase> get missing => const [];
+  List<contract.IdentityKey> get missing => const [];
 
   @override
   contract.NodeState get state => contract.NodeState(
@@ -381,7 +384,7 @@ final class _FakeComponentNode<A> implements contract.ComponentNode<A> {
 final class _FakeScope implements contract.Scope {
   _FakeScope(this._values);
 
-  final Map<contract.DiKeyBase, Object?> _values;
+  final Map<contract.IdentityKey, Object?> _values;
   final _listeners = <void Function()>[];
   final _errors = StreamController<contract.DiException>.broadcast();
   final _holds = <_FakeDisposeHold>[];
@@ -450,8 +453,8 @@ final class _FakeScope implements contract.Scope {
   contract.Scope child({contract.Module? module}) => _FakeScope(_values);
 
   @override
-  T get<T>({contract.DiKey<T>? key}) {
-    final actual = key ?? contract.DiKey<T>();
+  T get<T>({contract.TypedIdentityKey<T>? key}) {
+    final actual = key ?? contract.TypedIdentityKey<T>();
     if (!_values.containsKey(actual)) {
       throw contract.UnavailableKeyException(actual);
     }
@@ -459,28 +462,29 @@ final class _FakeScope implements contract.Scope {
   }
 
   @override
-  T? maybeGet<T>({contract.DiKey<T>? key}) =>
-      _values[key ?? contract.DiKey<T>()] as T?;
+  T? maybeGet<T>({contract.TypedIdentityKey<T>? key}) =>
+      _values[key ?? contract.TypedIdentityKey<T>()] as T?;
 
   @override
   List<contract.ComponentNode<Object?>> get nodes => const [];
 
   @override
-  contract.ComponentNode<T> node<T>({required contract.DiKey<T> key}) =>
-      _FakeComponentNode<T>(
-        id: 0,
-        label: '$key',
-        key: key,
-        value: get<T>(key: key),
-      );
+  contract.ComponentNode<T> node<T>({
+    required contract.TypedIdentityKey<T> key,
+  }) => _FakeComponentNode<T>(
+    id: 0,
+    label: '$key',
+    key: key,
+    value: get<T>(key: key),
+  );
 
   @override
-  Future<T> getWhenAvailable<T>({contract.DiKey<T>? key}) =>
+  Future<T> getWhenAvailable<T>({contract.TypedIdentityKey<T>? key}) =>
       Future<T>.value(get<T>(key: key));
 
   @override
-  contract.ComponentNode<T>? findNode<T>({contract.DiKey<T>? key}) {
-    final actual = key ?? contract.DiKey<T>();
+  contract.ComponentNode<T>? findNode<T>({contract.TypedIdentityKey<T>? key}) {
+    final actual = key ?? contract.TypedIdentityKey<T>();
     if (!_values.containsKey(actual)) return null;
     return node<T>(key: actual);
   }

@@ -99,7 +99,7 @@ void main() {
       module: Module(
         components: [
           Component<int>(
-            key: DiKey<int>(name: 'count'),
+            key: TypedIdentityKey<int>.named('count'),
             debugLabel: 'socket',
             dependency: Dependency(
               create: () => 1,
@@ -107,7 +107,7 @@ void main() {
             ),
           ),
           Component<String>(
-            key: DiKey<String>(name: 'text'),
+            key: TypedIdentityKey<String>.named('text'),
             debugLabel: 'cache',
             dependency: Dependency(create: () => 'c', dispose: (_) {}),
           ),
@@ -141,7 +141,7 @@ void main() {
       module: Module(
         components: [
           Component<int>(
-            key: DiKey<int>(name: 'count'),
+            key: TypedIdentityKey<int>.named('count'),
             debugLabel: 'session',
             dependency: Dependency<int>(
               create: () => 1,

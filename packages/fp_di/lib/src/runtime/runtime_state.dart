@@ -6,23 +6,13 @@ part of 'scope.dart';
 // is `_RuntimeActivation` in runtime_activation.dart.
 
 /// The key under which one declared set contribution publishes. Each
-/// declaration has its own key, so every contribution is one binding of one
-/// key in one scope. It never leaves the runtime: `NodeState.key` is null for a
-/// contribution.
-final class _DiContributionKey implements DiKeyBase {
-  _DiContributionKey(this.set);
+/// declaration has its own nominal key, so every contribution is one binding of
+/// one key in one scope. It never leaves the runtime: `NodeState.key` is null
+/// for a contribution.
+final class _DiContributionKey extends UniqueIdentityKey {
+  _DiContributionKey(this.set) : super('contribution to $set');
 
   final DiSetKey<Object?> set;
-  final UniqueIdentityKey _contributionKey = UniqueIdentityKey('contribution');
-
-  @override
-  Type get type => set.type;
-
-  @override
-  String? get name => null;
-
-  @override
-  IdentityKey get identityKey => set.identityKey / _contributionKey;
 
   @override
   String toString() => 'contribution to $set';
@@ -103,7 +93,7 @@ final class _RuntimeWithdrawal {
 final class _RuntimePublisher implements CorePublisher<_RuntimeNode> {
   _RuntimePublisher(this.key, this.value, this.scope, this.owner);
 
-  final DiKeyBase key;
+  final IdentityKey key;
   final Object? value;
   final _RuntimeScope scope;
   @override
@@ -143,16 +133,16 @@ final class _RuntimeNode
   final FutureOr<Object?> Function(DiContext context) run;
 
   @override
-  final Set<DiKeyBase> declaredRequires;
+  final Set<IdentityKey> declaredRequires;
   @override
-  final Set<DiKeyBase> conditionalRequires;
-  final Set<DiKeyBase> declaredOptional;
+  final Set<IdentityKey> conditionalRequires;
+  final Set<IdentityKey> declaredOptional;
 
   /// Every plain key that this node can read (`Under` and `Over`).
   @override
-  final Set<DiKeyBase> declaredPlainReads;
+  final Set<IdentityKey> declaredPlainReads;
   @override
-  final Set<DiKeyBase> declaredPublishes;
+  final Set<IdentityKey> declaredPublishes;
 
   /// The position of the component of this node in the module of its scope.
   @override
@@ -178,7 +168,7 @@ final class _RuntimeNode
   /// The key of the component, which `NodeState.key` shows, or null. A
   /// contribution key is never one.
   @override
-  final DiKeyBase? publicKey;
+  final IdentityKey? publicKey;
 
   /// The collection that this node contributes to, as a set contribution or
   /// a map entry, or null. Its commit, its withdrawal, and its removal can
@@ -196,15 +186,15 @@ final class _RuntimeNode
   /// collection key before this contribution key resolves or leaves, so the
   /// runtime refreshes the node only then. Only `_Runtime._track` writes it.
   @override
-  Map<DiCollectionKey<Object?>, ({DiKeyBase key, int index})> witnesses =
+  Map<DiCollectionKey<Object?>, ({IdentityKey key, int index})> witnesses =
       const {};
 
   /// The contribution keys of each strict collection read, as
   /// [contributionKeysOf] returned them at [membershipVersion]. Only
   /// `_Runtime._track` reads and writes the two fields.
-  Map<DiCollectionKey<Object?>, List<DiKeyBase>>? _membership;
-  Map<DiCollectionKey<Object?>, List<DiKeyBase>> get membership =>
-      _membership ??= <DiCollectionKey<Object?>, List<DiKeyBase>>{};
+  Map<DiCollectionKey<Object?>, List<IdentityKey>>? _membership;
+  Map<DiCollectionKey<Object?>, List<IdentityKey>> get membership =>
+      _membership ??= <DiCollectionKey<Object?>, List<IdentityKey>>{};
   void clearMembership() => _membership?.clear();
   int membershipVersion = -1;
 
@@ -214,7 +204,7 @@ final class _RuntimeNode
   NodePhase _statePhase = NodePhase.waiting;
   int _stateCommits = 0;
   ActivationException? _stateException;
-  List<DiKeyBase> _stateMissing = const <DiKeyBase>[];
+  List<IdentityKey> _stateMissing = const <IdentityKey>[];
 
   /// The state of this node in the state of the runtime. Materialized lazily
   /// from fields written by `_Runtime._syncNodeState`, so each public read of a
@@ -269,18 +259,18 @@ final class _RuntimeNode
   @override
   List<_RuntimePublisher> publishers = const <_RuntimePublisher>[];
   @override
-  Map<DiKeyBase, _RuntimePublisher?> committed =
-      const <DiKeyBase, _RuntimePublisher?>{};
+  Map<IdentityKey, _RuntimePublisher?> committed =
+      const <IdentityKey, _RuntimePublisher?>{};
 
   /// The membership of each collection read at the committed activation.
   @override
-  Map<DiCollectionKey<Object?>, List<DiKeyBase>> committedMembership =
-      const <DiCollectionKey<Object?>, List<DiKeyBase>>{};
+  Map<DiCollectionKey<Object?>, List<IdentityKey>> committedMembership =
+      const <DiCollectionKey<Object?>, List<IdentityKey>>{};
 
   /// Wait target recorded when a chosen selective branch lacks keys.
   @override
   CoreDynamicWaitTarget<_RuntimePublisher>? dynamicWaitTarget;
-  Set<DiKeyBase>? dynamicIndexedKeys;
+  Set<IdentityKey>? dynamicIndexedKeys;
   Set<DiCollectionKey<Object?>>? dynamicIndexedCollections;
 
   /// Whether this node is parked on a selective [dynamicWaitTarget] whose
@@ -353,17 +343,17 @@ final class _RuntimeNode
 
   /// The nearest available publisher of [key] that this node does not own.
   @override
-  _RuntimePublisher? resolve(DiKeyBase key) =>
+  _RuntimePublisher? resolve(IdentityKey key) =>
       scope.resolve(key, excludeOwner: this);
 
   /// The contribution keys of [key] that this node reads, as
   /// [coreContributionKeysOf] computes them.
-  List<DiKeyBase> contributionKeysOf(DiCollectionKey<Object?> key) =>
+  List<IdentityKey> contributionKeysOf(DiCollectionKey<Object?> key) =>
       coreContributionKeysOf(this, key);
 
   /// Every key whose publisher identity this node is bound to now: its plain
   /// reads and the contribution keys of its collection reads.
-  Iterable<DiKeyBase> get plainReads => corePlainReads(this);
+  Iterable<IdentityKey> get plainReads => corePlainReads(this);
 
   /// Whether every declared requirement of this node resolves now, and
   /// every contribution key of each of its strict collection reads.
@@ -371,11 +361,11 @@ final class _RuntimeNode
 
   /// For each strict collection read with a contribution key that does not
   /// resolve now, the last such contribution key.
-  Map<DiCollectionKey<Object?>, DiKeyBase> get unresolvedContributions =>
+  Map<DiCollectionKey<Object?>, IdentityKey> get unresolvedContributions =>
       coreUnresolvedContributions(this);
 
   /// The keys gating this node that do not resolve now, in a stable order:
   /// its required keys, then each strict collection key with a contribution
   /// key that does not resolve.
-  List<DiKeyBase> get unmet => coreUnmet(this);
+  List<IdentityKey> get unmet => coreUnmet(this);
 }

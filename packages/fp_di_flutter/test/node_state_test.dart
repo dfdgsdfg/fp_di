@@ -13,10 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 
-const _source = DiKey<int>(name: 'source');
-const _good = DiKey<String>(name: 'good');
-const _bad = DiKey<String>(name: 'bad');
-const _absent = DiKey<String>(name: 'absent');
+const _source = TypedIdentityKey<int>.named('source');
+const _good = TypedIdentityKey<String>.named('good');
+const _bad = TypedIdentityKey<String>.named('bad');
+const _absent = TypedIdentityKey<String>.named('absent');
 
 Module _parentModule() =>
     Module(components: [Component<int>.value(value: 1, key: _source)]);
@@ -55,14 +55,19 @@ void main() {
     final parent = Scope(module: _parentModule());
     final child = parent.child(module: _childModule());
     await child.initialize();
-    final builds = <DiKey<String>, int>{_good: 0, _bad: 0, _absent: 0};
+    final builds = <TypedIdentityKey<String>, int>{
+      _good: 0,
+      _bad: 0,
+      _absent: 0,
+    };
     var plainBuilds = 0;
 
-    Widget watcher(DiKey<String> key) => Builder(
+    Widget watcher(TypedIdentityKey<String> key) => Builder(
       builder: (context) {
         builds[key] = builds[key]! + 1;
         final node = context.watchMaybeDiNode<String>(key: key);
-        return Text('${key.name}: ${_describe(node)}');
+        final label = (key.key as ValueIdentityKey<String>).value;
+        return Text('$label: ${_describe(node)}');
       },
     );
 

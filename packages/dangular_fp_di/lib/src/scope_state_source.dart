@@ -19,7 +19,7 @@ final class ScopeKeyStateSource<T> implements StateSource<T?> {
   final Scope scope;
 
   /// Optional binding key observed inside [scope].
-  final DiKey<T>? key;
+  final TypedIdentityKey<T>? key;
   late final StateEmitter<T?> _emitter;
   bool _closed = false;
 

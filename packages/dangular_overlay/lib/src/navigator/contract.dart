@@ -58,11 +58,11 @@ abstract interface class OverlayNavigator
   /// Whether this navigator has been disposed.
   bool get isDisposed;
 
-  /// Pushes [route] onto the overlay stack, replacing any matching id.
+  /// Pushes [route] onto the overlay stack, replacing any matching [key].
   Future<void> push(OverlayRoute<dynamic> route);
 
-  /// Dismisses the overlay with [id], completing its future with [result].
-  Future<void> pop(String id, [Object? result]);
+  /// Dismisses the overlay with [key], completing its future with [result].
+  Future<void> pop(IdentityKey key, [Object? result]);
 
   /// Removes non-preserved overlays, optionally keeping pinned or persistent
   /// routes.
@@ -90,13 +90,13 @@ final class PushOverlayEvent extends OverlayNavigatorEvent {
   final OverlayRoute<dynamic> route;
 }
 
-/// Event that pops the overlay matching [id] with an optional [result].
+/// Event that pops the overlay matching [key] with an optional [result].
 final class PopOverlayEvent extends OverlayNavigatorEvent {
-  /// Creates a [PopOverlayEvent] for [id].
-  const PopOverlayEvent({required this.id, this.result});
+  /// Creates a [PopOverlayEvent] for [key].
+  const PopOverlayEvent({required this.key, this.result});
 
-  /// Identifier of the overlay route to dismiss.
-  final String id;
+  /// [IdentityKey] of the overlay route to dismiss.
+  final IdentityKey key;
 
   /// Result passed to the dismissed route's completion future.
   final Object? result;

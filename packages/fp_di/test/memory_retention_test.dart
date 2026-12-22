@@ -19,15 +19,15 @@ final class _PayloadError extends Error {
   final _Payload payload;
 }
 
-const _depKey = DiKey<_Payload>(name: 'dep');
-const _sibKey = DiKey<_Payload>(name: 'sib');
-const _lazyKey = DiKey<Lazy<_Payload>>(name: 'lazy');
-const _parentKey = DiKey<_Payload>(name: 'parent');
-const _childKey = DiKey<_Payload>(name: 'child');
-const _flagKey = DiKey<bool>(name: 'flag');
-const _outKey = DiKey<_Payload>(name: 'out');
-const _dormantReqKey = DiKey<_Payload>(name: 'dormantReq');
-const _dormantOutKey = DiKey<_Payload>(name: 'dormantOut');
+const _depKey = TypedIdentityKey<_Payload>.named('dep');
+const _sibKey = TypedIdentityKey<_Payload>.named('sib');
+const _lazyKey = TypedIdentityKey<Lazy<_Payload>>.named('lazy');
+const _parentKey = TypedIdentityKey<_Payload>.named('parent');
+const _childKey = TypedIdentityKey<_Payload>.named('child');
+const _flagKey = TypedIdentityKey<bool>.named('flag');
+const _outKey = TypedIdentityKey<_Payload>.named('out');
+const _dormantReqKey = TypedIdentityKey<_Payload>.named('dormantReq');
+const _dormantOutKey = TypedIdentityKey<_Payload>.named('dormantOut');
 
 void Function() _makeListener(_Payload cap) => () {
   if (cap.label.isEmpty) throw StateError('unreachable');

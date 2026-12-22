@@ -9,5 +9,5 @@ import 'package:fp_di/fp_di.dart';
 abstract interface class WatchedKeys {
   /// The keys that the provider compares now.
   @visibleForTesting
-  Set<DiKey<Object?>> get debugWatchedKeys;
+  Set<TypedIdentityKey<Object?>> get debugWatchedKeys;
 }

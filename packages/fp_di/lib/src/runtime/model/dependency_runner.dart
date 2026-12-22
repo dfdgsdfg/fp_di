@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fp_cancel/contract.dart';
+import 'package:fp_key/contract.dart';
 
 import '../../model/choice.dart';
 import '../../model/component.dart';
@@ -376,17 +377,17 @@ Future<A> _finishBranchApplyAsync<A>(
 /// Reads the keys of [source] at activation and acquires a [LazyHolder] that
 /// runs [source] on the first `Lazy.force`.
 FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
-  final values = <DiKeyBase, Object?>{
+  final values = <IdentityKey, Object?>{
     for (final key in source.requires)
-      key: context.require<Object?>(key: key as DiKey<Object?>),
+      key: context.require<Object?>(key: key as TypedIdentityKey<Object?>),
     for (final key in source.optional)
-      key: context.maybeGet<Object?>(key: key as DiKey<Object?>),
+      key: context.maybeGet<Object?>(key: key as TypedIdentityKey<Object?>),
     for (final key in source.collectionKeys)
       key: _readCollection(context, key, true),
     for (final key in source.optionalCollectionKeys)
       key: _readCollection(context, key, false),
   };
-  final absentKeys = <DiKeyBase>{};
+  final absentKeys = <IdentityKey>{};
   for (final key in source.conditionalRequires) {
     final snap = context.snapshotOptional(key);
     if (snap.present) {
@@ -464,8 +465,8 @@ final class _SnapshotContext implements DiContext {
   @override
   bool get ownerDisposalRequested => _ownerClosed();
 
-  final Map<DiKeyBase, Object?> _values;
-  final Set<DiKeyBase> _absentKeys;
+  final Map<IdentityKey, Object?> _values;
+  final Set<IdentityKey> _absentKeys;
   final Set<DiCollectionKey<Object?>> _incompleteCollections;
   final CancelController _cancellationController;
   final CancelController Function({CancelToken? parent})
@@ -497,7 +498,7 @@ final class _SnapshotContext implements DiContext {
 
   @override
   void checkBranchKeys(
-    Set<DiKeyBase> requires,
+    Set<IdentityKey> requires,
     Set<DiCollectionKey<Object?>> collectionKeys,
   ) {
     for (final key in requires) {
@@ -511,7 +512,7 @@ final class _SnapshotContext implements DiContext {
   }
 
   @override
-  ({bool present, Object? value}) snapshotOptional(DiKeyBase key) {
+  ({bool present, Object? value}) snapshotOptional(IdentityKey key) {
     if (_absentKeys.contains(key)) return (present: false, value: null);
     return (present: _values.containsKey(key), value: _values[key]);
   }
@@ -524,21 +525,21 @@ final class _SnapshotContext implements DiContext {
   final List<DisposeFunction> _releases = <DisposeFunction>[];
 
   @override
-  T require<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  T require<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     if (_absentKeys.contains(actual)) throw UnavailableKeyException(actual);
     return _values[actual] as T;
   }
 
   @override
-  T? maybeGet<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  T? maybeGet<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     if (_absentKeys.contains(actual)) return null;
     return _values[actual] as T?;
   }
 
   @override
-  T publish<T>(T value, {required DiKey<T> key}) =>
+  T publish<T>(T value, {required TypedIdentityKey<T> key}) =>
       throw StateError('A Dependency never publishes.');
 
   @override

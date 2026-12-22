@@ -6,12 +6,12 @@ import 'package:fp_di/testing.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
-const _authKey = DiKey<String>(name: 'auth');
-const _repoKey = DiKey<String>(name: 'repo');
-const _overrideKey = DiKey<String>(name: 'override');
-const _leftKey = DiKey<String>(name: 'leftOnly');
-const _branchKey = DiKey<String>(name: 'branch');
-const _childDepKey = DiKey<String>(name: 'childDep');
+const _authKey = TypedIdentityKey<String>.named('auth');
+const _repoKey = TypedIdentityKey<String>.named('repo');
+const _overrideKey = TypedIdentityKey<String>.named('override');
+const _leftKey = TypedIdentityKey<String>.named('leftOnly');
+const _branchKey = TypedIdentityKey<String>.named('branch');
+const _childDepKey = TypedIdentityKey<String>.named('childDep');
 
 final class _HostSpec implements DiTemporalSpecifiable {
   const _HostSpec(this.temporalSpec);

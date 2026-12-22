@@ -6,9 +6,9 @@ import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop/tooling.dart';
 import 'package:test/test.dart';
 
-const _authKey = DiKey<String>(name: 'auth');
-const _countKey = DiKey<int>(name: 'count');
-const _repoKey = DiKey<String>(name: 'repo');
+const _authKey = TypedIdentityKey<String>.named('auth');
+const _countKey = TypedIdentityKey<int>.named('count');
+const _repoKey = TypedIdentityKey<String>.named('repo');
 
 final class _HostWithSpec implements DiTemporalSpecifiable {
   const _HostWithSpec(this.temporalSpec);

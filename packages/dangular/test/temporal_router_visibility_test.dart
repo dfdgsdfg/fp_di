@@ -4,11 +4,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class TestRoute extends AppRoute {
-  const TestRoute(this.key);
+  const TestRoute(this.name);
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   @override
-  PatternPath<()> get patternPath => PatternPath.root / key;
+  PatternPath<()> get patternPath => PatternPath.root / name;
   @override
   CanonicalPath<()> get path => patternPath.toCanonical();
   @override
@@ -84,7 +85,8 @@ void main() {
       final bridge = TemporalRouterVisibilityObserver(
         router: router,
         widgetObserver: observer,
-        matchesRoute: (route) => route.key == 'home',
+        matchesRoute: (route) =>
+            route.key == const ValueIdentityKey<String>('home'),
       );
       final start = monitor.trace.length;
       await router.setStack([detail]);

@@ -6,7 +6,7 @@ import 'package:fp_di/contract.dart' as contract;
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 
-const _count = DiKey<int>(name: 'count');
+const _count = TypedIdentityKey<int>.named('count');
 
 void main() {
   testWidgets('di is non-listening and watchDi observes publisher identity', (
@@ -16,12 +16,16 @@ void main() {
     // widgets build, so their publications arrive as late changes.
     final root = Scope(
       module: Module(
-        components: [Component.value(value: 1, key: DiKey<int>(name: 'count'))],
+        components: [
+          Component.value(value: 1, key: TypedIdentityKey<int>.named('count')),
+        ],
       ),
     );
     final local = root.child(
       module: Module(
-        components: [Component.value(value: 2, key: DiKey<int>(name: 'count'))],
+        components: [
+          Component.value(value: 2, key: TypedIdentityKey<int>.named('count')),
+        ],
       ),
     );
     final unrelated = local.child(
@@ -29,7 +33,7 @@ void main() {
         components: [
           Component.value(
             value: 'unrelated',
-            key: DiKey<String>(name: 'text'),
+            key: TypedIdentityKey<String>.named('text'),
           ),
         ],
       ),
@@ -38,7 +42,7 @@ void main() {
     final sibling = root.child(
       module: Module(
         components: [
-          Component.value(value: 99, key: DiKey<int>(name: 'count')),
+          Component.value(value: 99, key: TypedIdentityKey<int>.named('count')),
         ],
       ),
     );
@@ -116,9 +120,9 @@ void main() {
     );
     expect(find.text('base:10'), findsOneWidget);
     expect(events, contains('hold:decorated-boundary'));
-    expect(events, contains('get:DiKey<int>(count)'));
+    expect(events, contains('get:TypedIdentityKey<int>(count)'));
 
-    const labelKey = DiKey<String>(name: 'label');
+    const labelKey = TypedIdentityKey<String>.named('label');
     final fake = _WidgetFakeScope(_count, 'initial');
     await tester.pumpWidget(
       Directionality(
@@ -149,8 +153,8 @@ final class _DecoratedScope extends ScopeBase {
   final List<String> events;
 
   @override
-  T get<T>({DiKey<T>? key}) {
-    events.add('get:${key ?? DiKey<T>()}');
+  T get<T>({TypedIdentityKey<T>? key}) {
+    events.add('get:${key ?? TypedIdentityKey<T>()}');
     return super.get<T>(key: key);
   }
 
@@ -165,7 +169,7 @@ final class _WidgetFakeNode<A> implements contract.ComponentNode<A> {
   _WidgetFakeNode(this._scope, this._key);
 
   final _WidgetFakeScope _scope;
-  final contract.DiKey<A> _key;
+  final contract.TypedIdentityKey<A> _key;
 
   @override
   A get value => _scope.get<A>(key: _key);
@@ -177,7 +181,7 @@ final class _WidgetFakeNode<A> implements contract.ComponentNode<A> {
   Future<A> get whenActive => Future<A>.value(value);
 
   @override
-  List<contract.DiKeyBase> get missing => const [];
+  List<contract.IdentityKey> get missing => const [];
 
   @override
   contract.NodeState get state => contract.NodeState(
@@ -196,17 +200,20 @@ final class _WidgetFakeNode<A> implements contract.ComponentNode<A> {
 }
 
 final class _WidgetFakeScope implements contract.Scope {
-  _WidgetFakeScope(DiKey<int> intKey, String initialLabel)
-    : _values = {intKey: 1, const DiKey<String>(name: 'label'): initialLabel};
+  _WidgetFakeScope(TypedIdentityKey<int> intKey, String initialLabel)
+    : _values = {
+        intKey: 1,
+        const TypedIdentityKey<String>.named('label'): initialLabel,
+      };
 
-  final Map<contract.DiKeyBase, Object?> _values;
+  final Map<contract.IdentityKey, Object?> _values;
   final _listeners = <void Function()>[];
   final _errors = StreamController<contract.DiException>.broadcast();
   int _revision = 1;
   int _commits = 1;
 
   void update(String nextLabel) {
-    _values[const DiKey<String>(name: 'label')] = nextLabel;
+    _values[const TypedIdentityKey<String>.named('label')] = nextLabel;
     _revision++;
     _commits++;
     for (final listener in List<void Function()>.of(_listeners)) {
@@ -236,18 +243,18 @@ final class _WidgetFakeScope implements contract.Scope {
   Stream<contract.DiException> get errors => _errors.stream;
 
   @override
-  contract.ComponentNode<T>? findNode<T>({contract.DiKey<T>? key}) {
-    final actual = key ?? contract.DiKey<T>();
+  contract.ComponentNode<T>? findNode<T>({contract.TypedIdentityKey<T>? key}) {
+    final actual = key ?? contract.TypedIdentityKey<T>();
     if (!_values.containsKey(actual)) return null;
     return _WidgetFakeNode<T>(this, actual);
   }
 
   @override
-  T get<T>({contract.DiKey<T>? key}) =>
-      _values[key ?? contract.DiKey<T>()] as T;
+  T get<T>({contract.TypedIdentityKey<T>? key}) =>
+      _values[key ?? contract.TypedIdentityKey<T>()] as T;
 
   @override
-  Future<T> getWhenAvailable<T>({contract.DiKey<T>? key}) =>
+  Future<T> getWhenAvailable<T>({contract.TypedIdentityKey<T>? key}) =>
       Future<T>.value(get<T>(key: key));
 
   @override
@@ -257,15 +264,16 @@ final class _WidgetFakeScope implements contract.Scope {
   bool get isInitialized => true;
 
   @override
-  T? maybeGet<T>({contract.DiKey<T>? key}) =>
-      _values[key ?? contract.DiKey<T>()] as T?;
+  T? maybeGet<T>({contract.TypedIdentityKey<T>? key}) =>
+      _values[key ?? contract.TypedIdentityKey<T>()] as T?;
 
   @override
   contract.Module get module => contract.Module(components: const []);
 
   @override
-  contract.ComponentNode<T> node<T>({required contract.DiKey<T> key}) =>
-      throw UnimplementedError();
+  contract.ComponentNode<T> node<T>({
+    required contract.TypedIdentityKey<T> key,
+  }) => throw UnimplementedError();
 
   @override
   List<contract.ComponentNode<Object?>> get nodes => const [];

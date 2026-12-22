@@ -35,7 +35,7 @@ final class _PlaceholderRoute extends AppRoute {
   const _PlaceholderRoute();
 
   @override
-  String get key => 'root';
+  IdentityKey get key => const ValueIdentityKey<String>('root');
 
   @override
   PatternPath<()> get patternPath => PatternPath.root;

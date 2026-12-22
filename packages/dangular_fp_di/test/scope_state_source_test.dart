@@ -27,7 +27,7 @@ void main() {
           ),
         );
         var generation = 0;
-        final key = DiKey<_Value>(name: 'observed');
+        final key = TypedIdentityKey<_Value>.named('observed');
         final child = parent.child(
           module: Module(
             components: [
@@ -51,7 +51,9 @@ void main() {
         expect(seeded.value, same(child.get<_Value>(key: key)));
         await parent.initialize();
         expect(source.value!.id, 2);
-        await parent.node<_Trigger>(key: DiKey<_Trigger>()).dispose();
+        await parent
+            .node<_Trigger>(key: TypedIdentityKey<_Trigger>())
+            .dispose();
         expect(source.value!.id, 3);
         await child.node<_Value>(key: key).dispose();
         expect(source.value, isNull);
@@ -89,7 +91,7 @@ void main() {
       values.clear();
       source.close();
       source.close();
-      await parent.node<_Trigger>(key: DiKey<_Trigger>()).dispose();
+      await parent.node<_Trigger>(key: TypedIdentityKey<_Trigger>()).dispose();
       expect(values, isEmpty);
       await parent.dispose();
     });
@@ -109,11 +111,11 @@ void main() {
       final source = ScopeKeyStateSource<_Value>(scope);
       final values = <_Value?>[];
       final detach = source.listen(values.add);
-      await scope.node<_Trigger>(key: DiKey<_Trigger>()).dispose();
+      await scope.node<_Trigger>(key: TypedIdentityKey<_Trigger>()).dispose();
       expect(source.value, same(value));
       expect(values, isEmpty);
       detach();
-      await scope.node<_Value>(key: DiKey<_Value>()).dispose();
+      await scope.node<_Value>(key: TypedIdentityKey<_Value>()).dispose();
       expect(values, isEmpty);
       source.close();
       await scope.dispose();

@@ -10,16 +10,18 @@ enum _Entry { deepLink }
 
 final class _MaterialRoute extends AppRoute {
   _MaterialRoute(
-    this.key, {
+    this.name, {
     CanonicalPath<Object?>? path,
     Widget? child,
     this.noTransition = false,
     this.patternName,
-  }) : path = path ?? (PatternPath.root / key).toCanonical(),
+  }) : path = path ?? (PatternPath.root / name).toCanonical(),
        _child = child;
 
+  final String name;
+
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
 
   @override
   final CanonicalPath<Object?> path;
@@ -33,7 +35,7 @@ final class _MaterialRoute extends AppRoute {
 
   @override
   Page<dynamic> buildPage(LocalKey pageKey) {
-    final body = _child ?? Scaffold(body: Text(key));
+    final body = _child ?? Scaffold(body: Text(name));
     if (noTransition) {
       return NoTransitionAppPage<void>(
         key: pageKey,
@@ -54,11 +56,12 @@ final class _MaterialRoute extends AppRoute {
 }
 
 final class _DialogModalRoute extends RouterModalRoute<void> {
-  _DialogModalRoute(this.key, this.content)
-    : path = (PatternPath.root / key).toCanonical();
+  _DialogModalRoute(this.name, this.content)
+    : path = (PatternPath.root / name).toCanonical();
 
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   final String content;
 
   @override
@@ -126,7 +129,7 @@ final class _InnerPush {
 
 final class _InnerPushCommand extends Command<RouterState, _InnerPush> {
   _InnerPushCommand(this.started);
-  final List<String> started;
+  final List<IdentityKey> started;
 
   @override
   Type get eventType => _InnerPush;
@@ -216,7 +219,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(await delegate.popRoute(), isTrue);
       await tester.pumpAndSettle();
-      expect(router.currentState.currentRoute.key, 'guarded');
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('guarded'),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -393,18 +399,33 @@ void main() {
     addTearDown(delegate.dispose);
 
     await delegate.setInitialRoutePath('/');
-    expect(router.currentState.currentRoute.key, 'boot');
+    expect(
+      router.currentState.currentRoute.key,
+      const ValueIdentityKey<String>('boot'),
+    );
     await delegate.setInitialRoutePath('/?tab=3');
-    expect(router.currentState.currentRoute.key, 'tab:3');
+    expect(
+      router.currentState.currentRoute.key,
+      const ValueIdentityKey<String>('tab:3'),
+    );
     expect(delegate.currentConfiguration, '/?tab=3');
 
     await delegate.setInitialRoutePath('/item/7');
-    expect(router.currentState.currentRoute.key, 'tab:3');
+    expect(
+      router.currentState.currentRoute.key,
+      const ValueIdentityKey<String>('tab:3'),
+    );
 
     await delegate.setRestoredRoutePath('/');
-    expect(router.currentState.currentRoute.key, 'tab:3');
+    expect(
+      router.currentState.currentRoute.key,
+      const ValueIdentityKey<String>('tab:3'),
+    );
     await delegate.setRestoredRoutePath('/item/7');
-    expect(router.currentState.currentRoute.key, 'item7');
+    expect(
+      router.currentState.currentRoute.key,
+      const ValueIdentityKey<String>('item7'),
+    );
   });
 
   test(
@@ -437,7 +458,7 @@ void main() {
       expect(matchedAliases, ['/legacy/4']);
 
       final gate = Completer<void>();
-      final started = <String>[];
+      final started = <IdentityKey>[];
       final router = RouterStateMachine(
         initialRoutes: [_MaterialRoute('root')],
         extraCommands: [_InnerPushCommand(started)],
@@ -455,7 +476,7 @@ void main() {
         ),
       );
       await dropped;
-      expect(started, ['active']);
+      expect(started, const [ValueIdentityKey<String>('active')]);
 
       final stale = router.addCompletable(
         _WrappedGatedPush(_InnerPush(_MaterialRoute('stale'))),
@@ -469,11 +490,14 @@ void main() {
       await stale;
       gate.complete();
       await Future.wait([first, latest]);
-      expect(started, ['active', 'latest']);
-      expect(router.currentState.stack.map((r) => r.key), [
-        'root',
-        'active',
-        'latest',
+      expect(started, const [
+        ValueIdentityKey<String>('active'),
+        ValueIdentityKey<String>('latest'),
+      ]);
+      expect(router.currentState.stack.map((r) => r.key), const [
+        ValueIdentityKey<String>('root'),
+        ValueIdentityKey<String>('active'),
+        ValueIdentityKey<String>('latest'),
       ]);
     },
   );

@@ -93,7 +93,7 @@ final class HomeRoute extends AppRoute {
   final WorkspaceRuntime Function() runtimeOf;
 
   @override
-  String get key => 'home';
+  IdentityKey get key => const ValueIdentityKey<String>('home');
 
   @override
   PatternPath<()> get patternPath => PatternPath.root / 'home';
@@ -117,7 +117,7 @@ final class DetailRoute extends AppRoute {
   final WorkspaceRuntime runtime;
 
   @override
-  String get key => 'detail';
+  IdentityKey get key => const ValueIdentityKey<String>('detail');
 
   @override
   PatternPath<()> get patternPath => PatternPath.root / 'detail';
@@ -206,7 +206,7 @@ final class WorkspaceRuntime {
   /// Pushes a confirmation overlay dialog above the workspace router.
   Future<void> showHelpOverlay() => overlayNavigator.push(
     DialogOverlayRoute<void>(
-      id: 'workspace-help',
+      key: const ValueIdentityKey<String>('workspace-help'),
       builder: (BuildContext dialogContext) => Center(
         child: Material(
           child: Padding(

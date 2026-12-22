@@ -18,7 +18,7 @@ final class PgDatabase implements Database {
   final String dsn;
 }
 
-const _dsnKey = DiKey<String>(name: 'dsn');
+const _dsnKey = TypedIdentityKey<String>.named('dsn');
 
 /// A consumer of the default key of [Database].
 Component<String> _dsnReader() => Component<String>(
@@ -41,7 +41,7 @@ void main() {
       expect(
         () => Component(
           dependency: Dependency(create: () => Foo(1)),
-          key: DiKey<String>(name: 'text'),
+          key: TypedIdentityKey<String>.named('text'),
         ),
         throwsA(
           isA<ArgumentError>().having(
@@ -54,7 +54,7 @@ void main() {
       expect(
         () => Component.value(
           value: Foo(1),
-          key: DiKey<String>(name: 'text'),
+          key: TypedIdentityKey<String>.named('text'),
         ),
         throwsArgumentError,
       );
@@ -67,18 +67,18 @@ void main() {
           // key, so the port key Object binds a Foo.
           Component(
             dependency: Dependency(create: () => Foo(7)),
-            key: DiKey<Object>(name: 'port'),
+            key: TypedIdentityKey<Object>.named('port'),
           ),
           Component(
             dependency: Dependency.require<Object>(
-              key: const DiKey<Object>(name: 'port'),
+              key: const TypedIdentityKey<Object>.named('port'),
             ).map((port) => (port as Foo).id),
-            key: DiKey<int>(name: 'count'),
+            key: TypedIdentityKey<int>.named('count'),
           ),
         ],
       );
       final di = await Scope(module: module).initialize();
-      expect(di.get<int>(key: const DiKey(name: 'count')), 7);
+      expect(di.get<int>(key: const TypedIdentityKey.named('count')), 7);
       expect(di.nodes.first, isA<ComponentNode<Object?>>());
       await di.dispose();
     });
@@ -86,20 +86,20 @@ void main() {
     test('a key of the inferred type passes without a type argument', () {
       final component = Component(
         dependency: Dependency(create: () => Foo(1)),
-        key: DiKey<Foo>(),
+        key: TypedIdentityKey<Foo>(),
       );
       expect(component, isA<Component<Foo>>());
-      expect(component.key, DiKey<Foo>());
+      expect(component.key, TypedIdentityKey<Foo>());
     });
 
     test('does not acquire when the component is built', () {
       var calls = 0;
       final published = Component<Foo>(
         dependency: Dependency(create: () => Foo(++calls)),
-        key: DiKey<Foo>(),
+        key: TypedIdentityKey<Foo>(),
       );
       expect(calls, 0);
-      expect(published.key, DiKey<Foo>());
+      expect(published.key, TypedIdentityKey<Foo>());
       expect(calls, 0, reason: 'reading the shape does not acquire');
     });
 
@@ -111,7 +111,7 @@ void main() {
           components: [
             Component<Foo>(
               dependency: Dependency(create: () => Foo(++calls)),
-              key: DiKey<Foo>(),
+              key: TypedIdentityKey<Foo>(),
             ),
             Component<String>(
               dependency: Dependency(
@@ -120,7 +120,7 @@ void main() {
                   return 'x';
                 },
               ),
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         );
@@ -169,7 +169,7 @@ void main() {
           components: [
             Component<Foo>(
               dependency: Dependency(create: () => gate.future),
-              key: DiKey<Foo>(),
+              key: TypedIdentityKey<Foo>(),
             ),
           ],
         ),
@@ -196,7 +196,7 @@ void main() {
                 dependency: Dependency(
                   create: () async => throw StateError('boom'),
                 ),
-                key: DiKey<Foo>(),
+                key: TypedIdentityKey<Foo>(),
               ),
             ],
           ),
@@ -216,14 +216,20 @@ void main() {
       final outer = di.child(
         module: Module(
           components: [
-            Component<int>.value(value: 2, key: DiKey<int>(name: 'count')),
+            Component<int>.value(
+              value: 2,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
       final inner = outer.child(
         module: Module(
           components: [
-            Component<int>.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component<int>.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -232,9 +238,9 @@ void main() {
           components: [
             Component(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ).map((n) => Foo(++calls * 100 + n)),
-              key: DiKey<Foo>(),
+              key: TypedIdentityKey<Foo>(),
             ),
             Component.effect(dependency: Dependency(create: () => 0)),
           ],
@@ -271,7 +277,7 @@ void main() {
           },
           dispose: (foo) => log.add('release ${foo.id}'),
         ),
-        key: DiKey<Foo>(),
+        key: TypedIdentityKey<Foo>(),
       );
       final di = Scope();
       final first = di.child(module: Module(components: [component]));
@@ -353,10 +359,10 @@ void main() {
       final component = Component<Database>(
         dependency: Dependency(create: () => PgDatabase('pg')),
       );
-      expect(component.key, DiKey<Database>());
+      expect(component.key, TypedIdentityKey<Database>());
       expect(component.reads, isEmpty);
       final module = Module(components: [component, _dsnReader()]);
-      expect(module.publishes, contains(DiKey<Database>()));
+      expect(module.publishes, contains(TypedIdentityKey<Database>()));
 
       final di = await Scope(module: module).initialize();
       expect(di.get<Database>().dsn, 'pg');
@@ -366,9 +372,9 @@ void main() {
 
     test('a Component.value without a key publishes the key of its type', () {
       final component = Component<Database>.value(value: PgDatabase('value'));
-      expect(component.key, DiKey<Database>());
+      expect(component.key, TypedIdentityKey<Database>());
       final module = Module(components: [component, _dsnReader()]);
-      expect(module.publishes, contains(DiKey<Database>()));
+      expect(module.publishes, contains(TypedIdentityKey<Database>()));
     });
 
     test('a Component.value without a key activates its consumer', () async {
@@ -386,26 +392,30 @@ void main() {
     });
 
     test('an explicit key is the key that the component publishes', () async {
-      const primary = DiKey<Database>(name: 'primary');
+      const primary = TypedIdentityKey<Database>.named('primary');
       final created = Component<Database>(
         dependency: Dependency(create: () => PgDatabase('created')),
         key: primary,
       );
       final valued = Component<Database>.value(
         value: PgDatabase('valued'),
-        key: const DiKey<Database>(name: 'replica'),
+        key: const TypedIdentityKey<Database>.named('replica'),
       );
       expect(created.key, primary);
-      expect(valued.key, const DiKey<Database>(name: 'replica'));
+      expect(valued.key, const TypedIdentityKey<Database>.named('replica'));
       final module = Module(components: [created, valued]);
-      expect(module.publishes, {
-        primary,
-        const DiKey<Database>(name: 'replica'),
-      }, reason: 'the default key DiKey<Database>() is not published');
+      expect(
+        module.publishes,
+        {primary, const TypedIdentityKey<Database>.named('replica')},
+        reason: 'the default key TypedIdentityKey<Database>() is not published',
+      );
 
       final di = await Scope(module: module).initialize();
       expect(di.get<Database>(key: primary).dsn, 'created');
-      expect(di.get<Database>(key: const DiKey(name: 'replica')).dsn, 'valued');
+      expect(
+        di.get<Database>(key: const TypedIdentityKey.named('replica')).dsn,
+        'valued',
+      );
       expect(di.maybeGet<Database>(), isNull);
       await di.dispose();
     });
@@ -425,7 +435,7 @@ void main() {
       expect(effect.reads, isEmpty);
       final module = Module(components: [effect]);
       expect(module.publishes, isEmpty);
-      expect(module.publishes, isNot(contains(DiKey<Database>())));
+      expect(module.publishes, isNot(contains(TypedIdentityKey<Database>())));
 
       final di = Scope(module: module);
       expect(log, isEmpty, reason: 'building acquires nothing');
@@ -480,7 +490,7 @@ void main() {
       );
       final fake = Component<Database>.value(value: PgDatabase('fake'));
       final module = Module(components: [effect]);
-      const key = DiKey<Database>();
+      const key = TypedIdentityKey<Database>();
 
       expect(
         () => module.replacing(key: key, component: fake),

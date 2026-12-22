@@ -1,5 +1,6 @@
+import 'package:fp_key/contract.dart';
+
 import '../../model/exception.dart';
-import '../../model/key.dart';
 import '../../model/state.dart';
 
 /// Creates a [ComponentNode] from the functions of one scope. Only the runtime
@@ -58,7 +59,7 @@ abstract interface class ComponentNode<A> {
   ///
   /// It is empty for an active or a disposed node, and for a node
   /// whose keys resolve but whose last activation failed.
-  List<DiKeyBase> get missing;
+  List<IdentityKey> get missing;
 
   /// The state of this node now, as an immutable value. It is the
   /// [NodeState] of this node in `Scope.state` of its scope. The read starts
@@ -102,7 +103,7 @@ abstract base class ComponentNodeBase<A> implements ComponentNode<A> {
   Future<A> get whenActive => delegate.whenActive;
 
   @override
-  List<DiKeyBase> get missing => delegate.missing;
+  List<IdentityKey> get missing => delegate.missing;
 
   @override
   NodeState get state => delegate.state;
@@ -143,7 +144,7 @@ final class _RuntimeComponentNode<A> implements ComponentNode<A> {
   Future<A> get whenActive => _whenActive();
 
   @override
-  List<DiKeyBase> get missing => _state().missing;
+  List<IdentityKey> get missing => _state().missing;
 
   @override
   NodeState get state => _state();

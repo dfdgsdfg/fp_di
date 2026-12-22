@@ -58,9 +58,9 @@ final class ShopPage extends StatelessWidget {
             TextButton(
               // Disposes the one member that publishes `Promotion`. The
               // other members of the scope stay.
-              onPressed: () => ScopeProvider.of(
-                context,
-              ).node<Promotion>(key: const DiKey<Promotion>()).dispose(),
+              onPressed: () => ScopeProvider.of(context)
+                  .node<Promotion>(key: const TypedIdentityKey<Promotion>())
+                  .dispose(),
               child: const Text('End the promotion'),
             ),
           ],

@@ -228,6 +228,10 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('    sdk: flutter')
     ..writeln()
     ..writeln('dependency_overrides:')
+    ..writeln('  fp_key:')
+    ..writeln('    path: ../../packages/fp_key')
+    ..writeln('  fp_key_flutter:')
+    ..writeln('    path: ../../packages/fp_key_flutter')
     ..writeln('  fp_signal:')
     ..writeln('    path: ../../packages/fp_signal');
 

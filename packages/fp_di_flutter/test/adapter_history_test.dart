@@ -33,13 +33,13 @@ import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 
 /// The app scope publishes 0, and each session scope publishes its number.
-const _k = DiKey<int>(name: 'k');
+const _k = TypedIdentityKey<int>.named('k');
 
 /// Only a session scope publishes this key.
-const _m = DiKey<String>(name: 'm');
+const _m = TypedIdentityKey<String>.named('m');
 
 /// Only the scope of a page publishes this key.
-const _p = DiKey<int>(name: 'p');
+const _p = TypedIdentityKey<int>.named('p');
 
 /// One defect of the harness for a control.
 enum _Defect {
@@ -530,13 +530,15 @@ Future<List<String>> _run(
   check();
 
   /// A member of a session whose release the harness logs.
-  Component<T> member<T>(int id, DiKey<T> key, T value) => Component<T>(
-    dependency: Dependency<T>(
-      create: () => value,
-      dispose: (_) => world.released(id, '${key.name}'),
-    ),
-    key: key,
-  );
+  Component<T> member<T>(int id, TypedIdentityKey<T> key, T value) =>
+      Component<T>(
+        dependency: Dependency<T>(
+          create: () => value,
+          dispose: (_) =>
+              world.released(id, (key.key as ValueIdentityKey<String>).value),
+        ),
+        key: key,
+      );
 
   Future<void> login() async {
     final id = ++world.sessions;

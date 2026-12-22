@@ -121,14 +121,14 @@ void main() {
       ]) {
         expect(find.text(label), findsWidgets, reason: label);
       }
-      expect(find.text('DiKey<String>(config)'), findsOneWidget);
+      expect(find.text('TypedIdentityKey<String>(config)'), findsOneWidget);
       // The key of `doomed` and the missing key of `orphan`.
-      expect(find.text('DiKey<int>(doomed)'), findsNWidgets(2));
+      expect(find.text('TypedIdentityKey<int>(doomed)'), findsNWidgets(2));
       // A missing key of the waiting node.
       expect(
         find.descendant(
           of: find.byKey(const Key('node-9')),
-          matching: find.text('DiKey<int>(doomed)'),
+          matching: find.text('TypedIdentityKey<int>(doomed)'),
         ),
         findsOneWidget,
       );
@@ -147,7 +147,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('node-1')),
-          matching: find.text('DiKey<int>(token)'),
+          matching: find.text('TypedIdentityKey<int>(token)'),
         ),
         findsOneWidget,
       );
@@ -250,7 +250,7 @@ void main() {
       expect(
         find.descendant(
           of: details,
-          matching: find.text('waits for DiKey<int>(token)'),
+          matching: find.text('waits for TypedIdentityKey<int>(token)'),
         ),
         findsOneWidget,
       );
@@ -406,14 +406,14 @@ void main() {
       expect(
         find.descendant(
           of: login,
-          matching: find.text('publishes DiKey<int>(token)'),
+          matching: find.text('publishes TypedIdentityKey<int>(token)'),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: profile,
-          matching: find.text('waits for DiKey<int>(token)'),
+          matching: find.text('waits for TypedIdentityKey<int>(token)'),
         ),
         findsOneWidget,
       );
@@ -439,8 +439,8 @@ void main() {
         ..['cycles'] = [
           [0, 1],
         ]
-        ..['undeclared'] = ['DiKey<int>(missing)']
-        ..['duplicates'] = ['DiKey<int>(twice)'];
+        ..['undeclared'] = ['TypedIdentityKey<int>(missing)']
+        ..['duplicates'] = ['TypedIdentityKey<int>(twice)'];
       final fake = FakeInspectorClient()..shapeOverride = graph;
       await pumpApp(tester, client: fake);
       await selectScope(tester, 2);
@@ -454,14 +454,14 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('undeclared')),
-          matching: find.text('DiKey<int>(missing)'),
+          matching: find.text('TypedIdentityKey<int>(missing)'),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: find.byKey(const Key('duplicates')),
-          matching: find.text('DiKey<int>(twice)'),
+          matching: find.text('TypedIdentityKey<int>(twice)'),
         ),
         findsOneWidget,
       );

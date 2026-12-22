@@ -13,12 +13,12 @@ import 'dart:isolate';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
-const _k = DiKey<String>(name: 'k');
-const _a = DiKey<String>(name: 'a');
-const _b = DiKey<String>(name: 'b');
-const _c = DiKey<String>(name: 'c');
-const _w = DiKey<String>(name: 'w');
-const _lazy = DiKey<Lazy<String>>(name: 'lazy');
+const _k = TypedIdentityKey<String>.named('k');
+const _a = TypedIdentityKey<String>.named('a');
+const _b = TypedIdentityKey<String>.named('b');
+const _c = TypedIdentityKey<String>.named('c');
+const _w = TypedIdentityKey<String>.named('w');
+const _lazy = TypedIdentityKey<Lazy<String>>.named('lazy');
 
 Module _appModule() => Module(
   components: [Component<String>.value(value: 'k', key: _k)],
@@ -75,17 +75,18 @@ Module _childModule(List<String> log) => Module(
   ],
 );
 
-Module _single(List<String> log, String name, DiKey<String> key) => Module(
-  components: [
-    Component<String>(
-      dependency: Dependency<String>(
-        create: () => name,
-        dispose: (_) => log.add(name),
-      ),
-      key: key,
-    ),
-  ],
-);
+Module _single(List<String> log, String name, TypedIdentityKey<String> key) =>
+    Module(
+      components: [
+        Component<String>(
+          dependency: Dependency<String>(
+            create: () => name,
+            dispose: (_) => log.add(name),
+          ),
+          key: key,
+        ),
+      ],
+    );
 
 void main() {
   test('holds delay the release, and the scope stays readable', () async {

@@ -8,14 +8,14 @@ import 'package:test/test.dart';
 void main() {
   group('runtime tuple-elision fusion', () {
     test('uses fused AST nodes for zip.mapN and Dependency2..8', () {
-      final k1 = const DiKey<int>(name: 'k1');
-      final k2 = const DiKey<int>(name: 'k2');
-      final k3 = const DiKey<int>(name: 'k3');
-      final k4 = const DiKey<int>(name: 'k4');
-      final k5 = const DiKey<int>(name: 'k5');
-      final k6 = const DiKey<int>(name: 'k6');
-      final k7 = const DiKey<int>(name: 'k7');
-      final k8 = const DiKey<int>(name: 'k8');
+      final k1 = const TypedIdentityKey<int>.named('k1');
+      final k2 = const TypedIdentityKey<int>.named('k2');
+      final k3 = const TypedIdentityKey<int>.named('k3');
+      final k4 = const TypedIdentityKey<int>.named('k4');
+      final k5 = const TypedIdentityKey<int>.named('k5');
+      final k6 = const TypedIdentityKey<int>.named('k6');
+      final k7 = const TypedIdentityKey<int>.named('k7');
+      final k8 = const TypedIdentityKey<int>.named('k8');
 
       final zip2 = (
         Dependency.require<int>(key: k1),
@@ -65,9 +65,9 @@ void main() {
       'order',
       () async {
         final log = <String>[];
-        const ka = DiKey<int>(name: 'a');
-        const kb = DiKey<int>(name: 'b');
-        const kc = DiKey<int>(name: 'c');
+        const ka = TypedIdentityKey<int>.named('a');
+        const kb = TypedIdentityKey<int>.named('b');
+        const kc = TypedIdentityKey<int>.named('c');
 
         final doubleZip2 =
             (Dependency.require<int>(key: ka), Dependency.require<int>(key: kb))
@@ -112,9 +112,9 @@ void main() {
             }, dispose: (v) => log.add('dispose r2_second $v'));
         expect(dependencyStepOf(doubleReq2), isA<MapStep<(int, int), int>>());
 
-        const kOutZip2 = DiKey<int>(name: 'outZip2');
-        const kOutZip3 = DiKey<int>(name: 'outZip3');
-        const kOutReq2 = DiKey<int>(name: 'outReq2');
+        const kOutZip2 = TypedIdentityKey<int>.named('outZip2');
+        const kOutZip3 = TypedIdentityKey<int>.named('outZip3');
+        const kOutReq2 = TypedIdentityKey<int>.named('outReq2');
 
         final parent = Scope(
           module: Module(
@@ -164,7 +164,7 @@ void main() {
         'arities', () async {
       final log = <String>[];
       final setKey = const DiSetKey<int>(name: 'tags');
-      final optKey = const DiKey<String>(name: 'opt');
+      final optKey = const TypedIdentityKey<String>.named('opt');
 
       final scope = Scope(
         module: Module(
@@ -173,17 +173,29 @@ void main() {
               key: setKey,
               dependency: Dependency(create: () => 5),
             ),
-            Component<int>.value(key: const DiKey<int>(name: 'n1'), value: 1),
-            Component<int>.value(key: const DiKey<int>(name: 'n2'), value: 2),
-            Component<int>.value(key: const DiKey<int>(name: 'n3'), value: 3),
-            Component<int>.value(key: const DiKey<int>(name: 'n4'), value: 4),
+            Component<int>.value(
+              key: const TypedIdentityKey<int>.named('n1'),
+              value: 1,
+            ),
+            Component<int>.value(
+              key: const TypedIdentityKey<int>.named('n2'),
+              value: 2,
+            ),
+            Component<int>.value(
+              key: const TypedIdentityKey<int>.named('n3'),
+              value: 3,
+            ),
+            Component<int>.value(
+              key: const TypedIdentityKey<int>.named('n4'),
+              value: 4,
+            ),
             Component<int>(
-              key: const DiKey<int>(name: 'sum4'),
+              key: const TypedIdentityKey<int>.named('sum4'),
               dependency: Dependency4<int, int, int, int, int>(
-                key1: const DiKey<int>(name: 'n1'),
-                key2: const DiKey<int>(name: 'n2'),
-                key3: const DiKey<int>(name: 'n3'),
-                key4: const DiKey<int>(name: 'n4'),
+                key1: const TypedIdentityKey<int>.named('n1'),
+                key2: const TypedIdentityKey<int>.named('n2'),
+                key3: const TypedIdentityKey<int>.named('n3'),
+                key4: const TypedIdentityKey<int>.named('n4'),
                 create: (a, b, c, d) async {
                   await Future<void>.value();
                   return a + b + c + d;
@@ -192,10 +204,12 @@ void main() {
               ),
             ),
             Component<String>(
-              key: const DiKey<String>(name: 'joined'),
+              key: const TypedIdentityKey<String>.named('joined'),
               dependency:
                   (
-                    Dependency.require<int>(key: const DiKey<int>(name: 'n1')),
+                    Dependency.require<int>(
+                      key: const TypedIdentityKey<int>.named('n1'),
+                    ),
                     Dependency<int>(
                       create: () async {
                         await Future<void>.value();
@@ -216,14 +230,17 @@ void main() {
       );
 
       final joinedNode = scope.module.components.last;
-      expect(joinedNode.requires, {const DiKey<int>(name: 'n1')});
+      expect(joinedNode.requires, {const TypedIdentityKey<int>.named('n1')});
       expect(joinedNode.optional, {optKey});
       expect(joinedNode.collectionKeys, {setKey});
 
       await scope.initialize();
-      expect(scope.get<int>(key: const DiKey<int>(name: 'sum4')), 10);
       expect(
-        scope.get<String>(key: const DiKey<String>(name: 'joined')),
+        scope.get<int>(key: const TypedIdentityKey<int>.named('sum4')),
+        10,
+      );
+      expect(
+        scope.get<String>(key: const TypedIdentityKey<String>.named('joined')),
         '1+20+none+5',
       );
 

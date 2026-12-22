@@ -12,11 +12,13 @@ import '../router_harness.dart';
 enum _BenchEntry { internal, deepLink }
 
 final class _BenchRoute extends AppRoute {
-  _BenchRoute(this.key, {CanonicalPath<Object?>? path})
-    : path = path ?? (PatternPath.root / key).toCanonical();
+  _BenchRoute(this.name, {CanonicalPath<Object?>? path})
+    : path = path ?? (PatternPath.root / name).toCanonical();
+
+  final String name;
 
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
 
   @override
   final CanonicalPath<Object?> path;
@@ -26,7 +28,7 @@ final class _BenchRoute extends AppRoute {
 
   @override
   Page<dynamic> buildPage(LocalKey pageKey) =>
-      _BenchPage(key: pageKey, name: key, label: key);
+      _BenchPage(key: pageKey, name: name, label: name);
 }
 
 final class _BenchPage extends Page<void> {

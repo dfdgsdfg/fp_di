@@ -205,6 +205,8 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln('dependency_overrides:')
     ..writeln('  fp_cancel:')
     ..writeln('    path: ../../packages/fp_cancel')
+    ..writeln('  fp_key:')
+    ..writeln('    path: ../../packages/fp_key')
     ..writeln('  fp_signal:')
     ..writeln('    path: ../../packages/fp_signal')
     ..writeln('  dangular_state_machine:')

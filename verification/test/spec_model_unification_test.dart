@@ -242,8 +242,10 @@ TemporalModel<_DiModelState> _buildDiModel({
   ],
 );
 
-final DiKey<int> _uBaseKey = DiKey<int>(name: 'u_base');
-final DiKey<int> _uDerivedKey = DiKey<int>(name: 'u_derived');
+final TypedIdentityKey<int> _uBaseKey = TypedIdentityKey<int>.named('u_base');
+final TypedIdentityKey<int> _uDerivedKey = TypedIdentityKey<int>.named(
+  'u_derived',
+);
 
 final class _LiveDiUnifiedHost {
   _LiveDiUnifiedHost() {

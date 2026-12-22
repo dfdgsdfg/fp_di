@@ -23,10 +23,17 @@ enum AppPhase {
 /// Simple route rendering a centered label and key.
 final class PhaseLabelRoute extends AppRoute {
   /// Creates a [PhaseLabelRoute].
-  PhaseLabelRoute({required this.key, required this.label, required this.path});
+  PhaseLabelRoute({
+    required String key,
+    required this.label,
+    required this.path,
+  }) : _name = key,
+       key = ValueIdentityKey<String>(key);
+
+  final String _name;
 
   @override
-  final String key;
+  final IdentityKey key;
 
   /// Human-readable label shown inside the page.
   final String label;
@@ -42,7 +49,7 @@ final class PhaseLabelRoute extends AppRoute {
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: key,
+    patternPathName: _name,
     child: Scaffold(body: Center(child: Text(label))),
   );
 }

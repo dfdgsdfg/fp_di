@@ -34,8 +34,8 @@ class PageOverlayStateMachine
   }
 
   @override
-  void popPageOverlay(String id, [Object? result]) =>
-      add(PopPageOverlayEvent(id, result));
+  void popPageOverlay(IdentityKey key, [Object? result]) =>
+      add(PopPageOverlayEvent(key, result));
   @override
   void popAllPageOverlays() => add(const PopAllPageOverlaysEvent());
   void _apply(CommandContext<PageOverlayState, PageOverlayEvent> c) {
@@ -44,13 +44,13 @@ class PageOverlayStateMachine
     final List<PageOverlayRoute<dynamic>> next;
     switch (c.event) {
       case PushPageOverlayEvent(:final route):
-        removed.addAll(old.where((r) => r.id == route.id));
-        next = [...old.where((r) => r.id != route.id), route];
-      case PopPageOverlayEvent(:final id, :final result):
-        for (final route in old.where((r) => r.id == id)) {
+        removed.addAll(old.where((r) => r.key == route.key));
+        next = [...old.where((r) => r.key != route.key), route];
+      case PopPageOverlayEvent(:final key, :final result):
+        for (final route in old.where((r) => r.key == key)) {
           route.dismissDynamic(result);
         }
-        next = old.where((r) => r.id != id).toList();
+        next = old.where((r) => r.key != key).toList();
       case PopAllPageOverlaysEvent():
         removed.addAll(old);
         next = [];

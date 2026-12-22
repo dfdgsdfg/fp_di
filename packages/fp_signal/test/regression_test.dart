@@ -74,7 +74,7 @@ final class _Bridge<T> implements SignalBridge<T> {
   final _CountingObservable _observable;
 
   @override
-  final Object sourceIdentity;
+  final UniqueIdentityKey sourceIdentity;
 
   @override
   final String? debugLabel;
@@ -702,7 +702,7 @@ void main() {
 
     test('a bridge labels its debugLabel or its type', () {
       final observable = _CountingObservable(1);
-      final identity = Object();
+      final identity = UniqueIdentityKey('ext');
       final labelled = _Bridge<int>(observable, identity, debugLabel: 'ext');
       expect(SignalShapeGraph.of(labelled).root.label, 'ext');
       final unlabelled = _Bridge<int>(observable, identity);
@@ -713,7 +713,7 @@ void main() {
   group('V-T-RT-SG-004 bridge identity', () {
     test('covariant bridges of one source share one rank-0 node', () {
       final observable = _CountingObservable(1);
-      final identity = Object();
+      final identity = UniqueIdentityKey('shared');
       final asObj = _Bridge<Object?>(observable, identity);
       final asInt = _Bridge<int>(observable, identity);
 
@@ -744,8 +744,8 @@ void main() {
 
     test('bridges with distinct identities stay distinct sources', () {
       final observable = _CountingObservable(1);
-      final a = _Bridge<int>(observable, Object());
-      final b = _Bridge<int>(observable, Object());
+      final a = _Bridge<int>(observable, UniqueIdentityKey('a'));
+      final b = _Bridge<int>(observable, UniqueIdentityKey('b'));
       final sum = (a, b).zip.mapN((int x, int y) => x + y);
       final shape = SignalShapeGraph.of(sum);
       expect(shape.hasDiamond, isFalse);

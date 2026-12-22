@@ -67,8 +67,11 @@ nodes:
       - type: spec
         path: specs/di/lifecycle/spec.md
       - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: TypedIdentityKey
+      - type: file
         path: packages/fp_di/lib/src/model/key.dart
-        symbol: DiKey
+        symbol: DiTypedIdentityKey
     evidence:
       - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/model/key.dart

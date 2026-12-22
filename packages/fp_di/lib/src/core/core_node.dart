@@ -1,3 +1,4 @@
+import 'package:fp_key/contract.dart';
 // The rules that read one node: what it reads, what it waits for, and its
 // phase. Each rule reads the views of `core_graph.dart` and changes nothing.
 import '../model/key.dart';
@@ -12,7 +13,7 @@ import 'core_graph.dart';
 /// The rule reads the declarations each time, so a contribution of a scope
 /// that is not initialized counts, and a contribution that is disposed by
 /// itself leaves. The own contribution of [node] does not count.
-List<DiKeyBase> coreContributionKeysOf<
+List<IdentityKey> coreContributionKeysOf<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
@@ -25,12 +26,12 @@ List<DiKeyBase> coreContributionKeysOf<
   ) {
     chain.add(scope);
   }
-  final result = <DiKeyBase>[];
-  final seen = <DiKeyBase>{};
+  final result = <IdentityKey>[];
+  final seen = <IdentityKey>{};
   for (final scope in chain.reversed) {
     final components = scope.declared.components;
     for (var i = 0; i < components.length; i++) {
-      final DiKeyBase? contribution = switch (key) {
+      final IdentityKey? contribution = switch (key) {
         DiSetKey() =>
           components[i].contributesTo == key ? scope.contributionKeys[i] : null,
         DiMapKey() => switch (components[i].key) {
@@ -48,7 +49,7 @@ List<DiKeyBase> coreContributionKeysOf<
 }
 
 /// The contribution keys of the strict collection reads of [node].
-Iterable<DiKeyBase> _strictContributionKeys<
+Iterable<IdentityKey> _strictContributionKeys<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
@@ -60,7 +61,7 @@ Iterable<DiKeyBase> _strictContributionKeys<
 
 /// Every key whose publisher identity [node] is bound to now: its plain
 /// reads and the contribution keys of its collection reads.
-Iterable<DiKeyBase> corePlainReads<
+Iterable<IdentityKey> corePlainReads<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
@@ -91,13 +92,13 @@ bool coreSatisfied<
 /// does not resolve now, the last such contribution key. Members activate in
 /// declaration order when nothing else orders them, so the last key is the
 /// one that resolves last.
-Map<DiCollectionKey<Object?>, DiKeyBase> coreUnresolvedContributions<
+Map<DiCollectionKey<Object?>, IdentityKey> coreUnresolvedContributions<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
 >(CoreNode<S, P, N> node) {
   if (node.collectionKeys.isEmpty) return const {};
-  final result = <DiCollectionKey<Object?>, DiKeyBase>{};
+  final result = <DiCollectionKey<Object?>, IdentityKey>{};
   for (final key in node.collectionKeys) {
     final contributions = coreContributionKeysOf(node, key);
     for (var i = contributions.length - 1; i >= 0; i--) {
@@ -144,12 +145,12 @@ bool coreDynamicWaitChanged<
 /// The keys that gate [node] and do not resolve now, in a stable order: its
 /// required keys, then each strict collection key with a contribution key
 /// that does not resolve, or the unresolved keys of a parked selective branch.
-List<DiKeyBase> coreUnmet<
+List<IdentityKey> coreUnmet<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
 >(CoreNode<S, P, N> node) {
-  final unmet = <DiKeyBase>[
+  final unmet = <IdentityKey>[
     for (final key in node.declaredRequires)
       if (node.resolve(key) == null) key,
     ...coreUnresolvedContributions(node).keys,
@@ -159,7 +160,7 @@ List<DiKeyBase> coreUnmet<
   if (dynamicTarget != null && !coreDynamicWaitChanged(node)) {
     return dynamicTarget.missing;
   }
-  return const <DiKeyBase>[];
+  return const <IdentityKey>[];
 }
 
 /// Whether the target of [node] changed: an actually read key in the node's
@@ -187,7 +188,7 @@ bool coreTargetChanged<
 }
 
 /// Whether [a] and [b] hold equal keys in the same order.
-bool coreSameKeys(List<DiKeyBase> a, List<DiKeyBase> b) {
+bool coreSameKeys(List<IdentityKey> a, List<IdentityKey> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;
@@ -249,7 +250,7 @@ NodeState coreNodeState<
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
 >(CoreNode<S, P, N> node, {bool tracked = false}) {
-  var missing = const <DiKeyBase>[];
+  var missing = const <IdentityKey>[];
   final NodePhase phase;
   if (node.removed) {
     phase = NodePhase.disposed;
@@ -288,11 +289,11 @@ NodeState coreNodeState<
 /// The keys that `describe` lists as missing for [node], computed from its
 /// fields. `describe` does not read the held state, so the two can be
 /// compared.
-List<DiKeyBase> coreMissingOf<
+List<IdentityKey> coreMissingOf<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
 >(CoreNode<S, P, N> node) =>
     !node.removed && (!node.active || node.deactivating)
-    ? List<DiKeyBase>.unmodifiable(coreUnmet(node))
-    : const <DiKeyBase>[];
+    ? List<IdentityKey>.unmodifiable(coreUnmet(node))
+    : const <IdentityKey>[];

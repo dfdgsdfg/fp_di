@@ -152,7 +152,10 @@ void main() {
 
       expect(runtime.executedSteps, ['step1', 'step2']);
       expect(runtime.historyStore.current.length, 3);
-      expect(runtime.historyStore.current.latest?.currentRoute?.key, 'step2');
+      expect(
+        runtime.historyStore.current.latest?.currentRoute?.key,
+        const ValueIdentityKey<String>('step2'),
+      );
       expect(runtime.transitions, isNotEmpty);
       expect(runtime.navigatorRecords, isNotEmpty);
 

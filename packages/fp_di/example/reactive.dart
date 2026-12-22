@@ -32,16 +32,16 @@ void Function() trace(Scope scope) {
 
 /// An extension type names the key of each `String` once.
 extension type const Theme(String value) implements String {
-  static const key = DiKey<Theme>(name: 'Theme');
+  static const key = TypedIdentityKey<Theme>.named('Theme');
 }
 
 extension type const Locale(String value) implements String {
-  static const key = DiKey<Locale>(name: 'Locale');
+  static const key = TypedIdentityKey<Locale>.named('Locale');
 }
 
 /// The time at which the clock started.
 extension type const StartedAt(DateTime value) implements DateTime {
-  static const key = DiKey<StartedAt>(name: 'StartedAt');
+  static const key = TypedIdentityKey<StartedAt>.named('StartedAt');
 }
 
 final class Analytics {
@@ -60,7 +60,7 @@ final class Greeter {
   final Analytics? analytics;
 }
 
-Component<T> value<T>(DiKey<T> key, T text) =>
+Component<T> value<T>(TypedIdentityKey<T> key, T text) =>
     Component<T>.value(key: key, value: text);
 
 /// Reads two named strings and an optional `Analytics`.

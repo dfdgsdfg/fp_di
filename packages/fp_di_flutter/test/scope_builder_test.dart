@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 
-const _name = DiKey<String>(name: 'name');
-const _greeting = DiKey<String>(name: 'greeting');
-const _slow = DiKey<String>(name: 'slow');
+const _name = TypedIdentityKey<String>.named('name');
+const _greeting = TypedIdentityKey<String>.named('greeting');
+const _slow = TypedIdentityKey<String>.named('slow');
 
 Module _appModule(String name) => Module(
   components: [Component<String>.value(value: name, key: _name)],
@@ -45,7 +45,7 @@ Widget _host(Scope parent, Widget child) => Directionality(
 );
 
 /// Watches [key] with a context below the builder.
-Widget _reader(DiKey<String> key) => Builder(
+Widget _reader(TypedIdentityKey<String> key) => Builder(
   builder: (context) =>
       Text(context.watchMaybeDi<String>(key: key) ?? 'absent'),
 );

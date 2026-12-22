@@ -79,6 +79,7 @@ final class _BridgeHub {
   int value = 1;
   int addCount = 0;
   int removeCount = 0;
+  final contract.UniqueIdentityKey identity = contract.UniqueIdentityKey('hub');
   final Set<contract.SignalListener> _listeners = <contract.SignalListener>{};
 
   void add(contract.SignalListener listener) {
@@ -106,7 +107,7 @@ final class _FakeBridgeSignal<T> implements contract.SignalBridge<T> {
   final T Function(int raw) _read;
 
   @override
-  Object get sourceIdentity => _hub;
+  contract.UniqueIdentityKey get sourceIdentity => _hub.identity;
 
   @override
   final String? debugLabel;

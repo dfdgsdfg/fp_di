@@ -4,11 +4,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
 
+IdentityKey _k(String value) => ValueIdentityKey<String>(value);
+
 class TestAppRoute extends AppRoute {
-  TestAppRoute(this.key, {CanonicalPath<Object?>? path})
-    : path = path ?? (PatternPath.root / key).toCanonical();
+  TestAppRoute(this.name, {CanonicalPath<Object?>? path})
+    : path = path ?? (PatternPath.root / name).toCanonical();
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   @override
   final CanonicalPath<Object?> path;
   @override
@@ -58,17 +61,17 @@ void main() {
       nav.add(
         PushOverlayEvent(
           DialogOverlayRoute<void>(
-            id: 'filtered',
+            key: _k('filtered'),
             builder: content,
             allowedRoutes: {next.patternPath},
           ),
         ),
       );
       expect(nav.state.value.visibleStack, isEmpty);
-      final local = PageOverlayRoute<int>(id: 'local', builder: content);
+      final local = PageOverlayRoute<int>(key: _k('local'), builder: content);
       page.pushPageOverlay(local);
       await router.pushRoute(next);
-      expect(nav.state.value.visibleStack.single.id, 'filtered');
+      expect(nav.state.value.visibleStack.single.key, _k('filtered'));
       expect(page.state.value.stack, isEmpty);
       await expectLater(local.future, completion(isNull));
       mediator.dispose();
@@ -76,9 +79,15 @@ void main() {
       expect(router.onSystemBack, isNull);
       await router.pop();
       expect(nav.state.value.currentPatternPath, next.patternPath);
-      final queued = DialogOverlayRoute<void>(id: 'detached', builder: content);
+      final queued = DialogOverlayRoute<void>(
+        key: _k('detached'),
+        builder: content,
+      );
       scheduler.enqueue(AppOverlaySchedulerRoute(queued));
-      expect(nav.state.value.stack.any((r) => r.id == 'detached'), isFalse);
+      expect(
+        nav.state.value.stack.any((r) => r.key == _k('detached')),
+        isFalse,
+      );
     },
   );
 
@@ -104,12 +113,12 @@ void main() {
         for (final dismissible in [false, true]) {
           final route = sheet
               ? BottomSheetOverlayRoute<void>(
-                  id: 'modal',
+                  key: _k('modal'),
                   builder: content,
                   isDismissible: dismissible,
                 )
               : DialogOverlayRoute<void>(
-                  id: 'modal',
+                  key: _k('modal'),
                   builder: content,
                   barrierDismissible: dismissible,
                 );
@@ -117,7 +126,9 @@ void main() {
           expect(await delegate.popRoute(), isTrue);
           expect(router.currentState.length, 2);
           expect(nav.state.value.stack.isEmpty, dismissible);
-          nav.add(const PopOverlayEvent(id: 'modal'));
+          nav.add(
+            const PopOverlayEvent(key: ValueIdentityKey<String>('modal')),
+          );
           await expectLater(route.future, completion(isNull));
         }
       }
@@ -148,20 +159,20 @@ void main() {
         nav.add(
           PushOverlayEvent(
             debug
-                ? DebugOverlayRoute(id: 'chrome', builder: content)
-                : PersistentOverlayRoute(id: 'chrome', builder: content),
+                ? DebugOverlayRoute(key: _k('chrome'), builder: content)
+                : PersistentOverlayRoute(key: _k('chrome'), builder: content),
           ),
         );
         expect(await mediator.handleSystemBack(), isFalse);
         expect(await delegate.popRoute(), isTrue);
         expect(router.currentState.length, 1);
-        expect(nav.state.value.stack.single.id, 'chrome');
-        nav.add(const PopOverlayEvent(id: 'chrome'));
+        expect(nav.state.value.stack.single.key, _k('chrome'));
+        nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('chrome')));
       }
       nav.add(
         PushOverlayEvent(
           DialogOverlayRoute<void>(
-            id: 'invisible',
+            key: _k('invisible'),
             builder: content,
             allowedRoutes: {},
           ),
@@ -186,7 +197,7 @@ void main() {
       )..initialize();
       addTearDown(mediator.dispose);
       final dialog = DialogOverlayRoute<void>(
-        id: 'dialog',
+        key: _k('dialog'),
         priority: 999,
         builder: content,
       );
@@ -194,20 +205,20 @@ void main() {
       nav.add(
         PushOverlayEvent(
           BottomSheetOverlayRoute<void>(
-            id: 'sheet',
+            key: _k('sheet'),
             priority: -999,
             builder: content,
           ),
         ),
       );
       nav.add(
-        PushOverlayEvent(DebugOverlayRoute(id: 'debug', builder: content)),
+        PushOverlayEvent(DebugOverlayRoute(key: _k('debug'), builder: content)),
       );
       expect(await mediator.handleSystemBack(), isFalse);
-      nav.add(const PopOverlayEvent(id: 'debug'));
+      nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('debug')));
       expect(await mediator.handleSystemBack(), isTrue);
       await expectLater(dialog.future, completion(isNull));
-      expect(nav.state.value.topVisible?.id, 'sheet');
+      expect(nav.state.value.topVisible?.key, _k('sheet'));
     },
   );
 }

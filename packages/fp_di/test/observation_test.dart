@@ -7,16 +7,16 @@ import 'package:test/test.dart';
 Component<int> _number(int value) => Component.value(
   value: value,
   debugLabel: 'number',
-  key: DiKey<int>(name: 'count'),
+  key: TypedIdentityKey<int>.named('count'),
 );
 
 /// Reads the `int` key and publishes a text built from it.
 Component<String> _text() => Component(
   dependency: Dependency.require<int>(
-    key: const DiKey(name: 'count'),
+    key: const TypedIdentityKey.named('count'),
   ).map((value) => 'v$value'),
   debugLabel: 'text',
-  key: DiKey<String>(name: 'text'),
+  key: TypedIdentityKey<String>.named('text'),
 );
 
 /// Lets pending microtasks and timers run.
@@ -46,7 +46,7 @@ void main() {
       await child.initialize();
       final member = child.nodes.single;
       final waiting = member.whenActive;
-      expect(member.missing, [DiKey<int>(name: 'count')]);
+      expect(member.missing, [TypedIdentityKey<int>.named('count')]);
       await di.initialize();
       expect(await waiting, 'v3');
       await di.dispose();
@@ -104,7 +104,7 @@ void main() {
           components: [
             Component.effect(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ).map<String>((_) => throw StateError('boom')),
               debugLabel: 'failing',
             ),
@@ -139,7 +139,10 @@ void main() {
       final doubles = ints.child(
         module: Module(
           components: [
-            Component.value(value: 2.0, key: DiKey<double>(name: 'ratio')),
+            Component.value(
+              value: 2.0,
+              key: TypedIdentityKey<double>.named('ratio'),
+            ),
           ],
         ),
       );
@@ -148,8 +151,8 @@ void main() {
           components: [
             Component.effect(
               dependency: Dependency.require2<int, double>(
-                key1: const DiKey(name: 'count'),
-                key2: const DiKey(name: 'ratio'),
+                key1: const TypedIdentityKey.named('count'),
+                key2: const TypedIdentityKey.named('ratio'),
               ).mapN((i, d) => i + d),
               debugLabel: 'pair',
             ),
@@ -159,16 +162,16 @@ void main() {
       await consumer.initialize();
       final pair = consumer.nodes.single;
       expect(pair.missing, [
-        DiKey<int>(name: 'count'),
-        DiKey<double>(name: 'ratio'),
+        TypedIdentityKey<int>.named('count'),
+        TypedIdentityKey<double>.named('ratio'),
       ]);
       expect(
-        () => pair.missing.add(DiKey<bool>(name: 'enabled')),
+        () => pair.missing.add(TypedIdentityKey<bool>.named('enabled')),
         throwsUnsupportedError,
       );
 
       await ints.initialize();
-      expect(pair.missing, [DiKey<double>(name: 'ratio')]);
+      expect(pair.missing, [TypedIdentityKey<double>.named('ratio')]);
 
       await doubles.initialize();
       expect(pair.isActive, isTrue);
@@ -203,10 +206,13 @@ void main() {
       final di = await Scope(
         module: Module(
           components: [
-            Component<int>.value(key: DiKey<int>(name: 'port'), value: 1),
+            Component<int>.value(
+              key: TypedIdentityKey<int>.named('port'),
+              value: 1,
+            ),
             Component<int>.effect(dependency: Dependency(create: () => 2)),
             Component<bool>.value(
-              key: DiKey<bool>(name: 'enabled'),
+              key: TypedIdentityKey<bool>.named('enabled'),
               value: true,
               debugLabel: 'flag',
             ),
@@ -214,9 +220,9 @@ void main() {
         ),
       ).initialize();
       final lines = di.describe().split('\n');
-      expect(lines[1], '  - DiKey<int>(port): active');
+      expect(lines[1], '  - TypedIdentityKey<int>(port): active');
       expect(lines[2], matches(RegExp(r'^  - Component<int>#\d+: active$')));
-      expect(lines[3], '  - flag (DiKey<bool>(enabled)): active');
+      expect(lines[3], '  - flag (TypedIdentityKey<bool>(enabled)): active');
       expect(di.nodes.first.toString(), isNotEmpty);
       await di.dispose();
     });
@@ -226,7 +232,10 @@ void main() {
       final outer = Scope(
         module: Module(
           components: [
-            Component.value(value: true, key: DiKey<bool>(name: 'enabled')),
+            Component.value(
+              value: true,
+              key: TypedIdentityKey<bool>.named('enabled'),
+            ),
           ],
         ),
       );
@@ -236,7 +245,7 @@ void main() {
             Component.value(
               value: 'hi',
               debugLabel: 'greeting',
-              key: DiKey<String>(name: 'greeting'),
+              key: TypedIdentityKey<String>.named('greeting'),
             ),
             _number(1),
           ],
@@ -247,14 +256,14 @@ void main() {
           components: [
             Component(
               dependency: Dependency.require<bool>(
-                key: const DiKey(name: 'enabled'),
+                key: const TypedIdentityKey.named('enabled'),
               ).map((flag) => '$flag'),
               debugLabel: 'flagged',
-              key: DiKey<String>(name: 'flag'),
+              key: TypedIdentityKey<String>.named('flag'),
             ),
             Component.effect(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ).map((v) => v * 2),
               debugLabel: 'twice',
             ),
@@ -268,17 +277,19 @@ void main() {
         di.describe(),
         [
           'scope',
-          '  - greeting (DiKey<String>(greeting)): active',
-          '  - number (DiKey<int>(count)): active',
+          '  - greeting (TypedIdentityKey<String>(greeting)): active',
+          '  - number (TypedIdentityKey<int>(count)): active',
           '  child scope 1',
-          ('    - flagged (DiKey<String>(flag)): waiting; '
-              'missing DiKey<bool>(enabled)'),
+          ('    - flagged (TypedIdentityKey<String>(flag)): waiting; '
+              'missing TypedIdentityKey<bool>(enabled)'),
           '    - twice: active',
         ].join('\n'),
       );
       expect(
         child.describe(),
-        startsWith('scope\n  - flagged (DiKey<String>(flag)): waiting'),
+        startsWith(
+          'scope\n  - flagged (TypedIdentityKey<String>(flag)): waiting',
+        ),
       );
       await outer.dispose();
     });
@@ -289,8 +300,8 @@ void main() {
         di.describe(),
         [
           'scope (not initialized)',
-          '  - number (DiKey<int>(count)): declared',
-          '  - text (DiKey<String>(text)): declared',
+          '  - number (TypedIdentityKey<int>(count)): declared',
+          '  - text (TypedIdentityKey<String>(text)): declared',
         ].join('\n'),
       );
 
@@ -299,8 +310,8 @@ void main() {
         di.describe(),
         [
           'scope',
-          '  - number (DiKey<int>(count)): active',
-          '  - text (DiKey<String>(text)): active',
+          '  - number (TypedIdentityKey<int>(count)): active',
+          '  - text (TypedIdentityKey<String>(text)): active',
         ].join('\n'),
       );
       await di.dispose();
@@ -320,13 +331,13 @@ void main() {
             // automatically.
             Component.effect(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ).map<int>((_) => throw StateError('boom')),
               debugLabel: 'failing',
             ),
             Component.effect(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ).map<int>((v) => v, dispose: (_) => throw StateError('release')),
               debugLabel: 'brittle',
             ),
@@ -362,7 +373,7 @@ void main() {
             Component.effect(
               dependency:
                   Dependency.require<int>(
-                    key: const DiKey(name: 'count'),
+                    key: const TypedIdentityKey.named('count'),
                   ).map<int>((v) async {
                     await gate.future;
                     return v;
@@ -379,7 +390,7 @@ void main() {
         di.describe(),
         [
           'scope (not initialized)',
-          '  - number (DiKey<int>(count)): active',
+          '  - number (TypedIdentityKey<int>(count)): active',
           '  - slow: activating',
         ].join('\n'),
       );
@@ -390,7 +401,7 @@ void main() {
         di.describe(),
         [
           'scope',
-          '  - number (DiKey<int>(count)): active',
+          '  - number (TypedIdentityKey<int>(count)): active',
           '  - slow: active',
         ].join('\n'),
       );
@@ -407,7 +418,7 @@ void main() {
             Component.effect(
               dependency:
                   Dependency.require<int>(
-                    key: const DiKey(name: 'count'),
+                    key: const TypedIdentityKey.named('count'),
                   ).map<int>((v) async {
                     started = true;
                     await gate.future;
@@ -438,7 +449,7 @@ void main() {
     });
 
     group('after a failed automatic activation', () {
-      final count = DiKey<int>(name: 'count');
+      final count = TypedIdentityKey<int>.named('count');
 
       /// A child scope with a reader that throws until [failures] is spent.
       Scope failingChild(Scope parent, int Function() nextFailure) {
@@ -486,7 +497,10 @@ void main() {
 
         await di.node(key: count).dispose();
         final text = child.describe();
-        expect(text, contains('  - flaky: waiting; missing DiKey<int>(count)'));
+        expect(
+          text,
+          contains('  - flaky: waiting; missing TypedIdentityKey<int>(count)'),
+        );
         expect(text, isNot(contains('activation failed')));
         await subscription.cancel();
         await di.dispose();
@@ -494,7 +508,7 @@ void main() {
     });
 
     test('a canceled activation is not named a failure', () async {
-      final count = DiKey<int>(name: 'count');
+      final count = TypedIdentityKey<int>.named('count');
       final readerGate = Completer<void>();
       final rollbackGate = Completer<void>();
       final withdrawalGate = Completer<void>();
@@ -607,7 +621,7 @@ void main() {
         module: Module(
           components: [
             Component<int>(
-              key: const DiKey(name: 'count'),
+              key: const TypedIdentityKey.named('count'),
               dependency: Dependency<int>(
                 create: () => 1,
                 dispose: (_) => gate.future,
@@ -646,7 +660,7 @@ void main() {
   });
 
   group('activationException', () {
-    const count = DiKey<int>(name: 'count');
+    const count = TypedIdentityKey<int>.named('count');
 
     /// A child scope with one reader of [count] whose `create` runs [body].
     Scope readerChild(Scope parent, int Function(int value) body) {
@@ -694,7 +708,9 @@ void main() {
     });
 
     test('keeps the cause and the stack trace of a DiException', () async {
-      final thrown = UnavailableKeyException(DiKey<String>(name: 'text'));
+      final thrown = UnavailableKeyException(
+        TypedIdentityKey<String>.named('text'),
+      );
       final di = Scope(module: Module(components: [_number(1)]));
       final errors = <DiException>[];
       final subscription = di.errors.listen(errors.add);
@@ -779,8 +795,8 @@ void main() {
   });
 
   group('findNode', () {
-    const count = DiKey<int>(name: 'count');
-    const text = DiKey<String>(name: 'text');
+    const count = TypedIdentityKey<int>.named('count');
+    const text = TypedIdentityKey<String>.named('text');
 
     test('is null for a key that no node publishes', () async {
       final di = await Scope(
@@ -891,7 +907,8 @@ void main() {
       expect(reader.state.phase, NodePhase.waiting);
       final behind = [
         for (final key in reader.missing)
-          if (key is DiKey<Object?>) child.findNode<Object?>(key: key),
+          if (key is TypedIdentityKey<Object?>)
+            child.findNode<Object?>(key: key),
       ];
       expect(behind.single?.state.phase, NodePhase.activationFailed);
       expect(behind.single?.activationException?.cause, isA<StateError>());
@@ -963,34 +980,38 @@ void main() {
     text.missing;
     text.state;
     text.activationException;
-    di.findNode<String>(key: const DiKey(name: 'text'));
+    di.findNode<String>(key: const TypedIdentityKey.named('text'));
     di.isDisposed;
     unawaited(text.whenActive.then((_) {}, onError: (Object _) {}));
     expect(di.revision, before);
     await pending.dispose();
   });
   group('cause of an unavailable key (V-T-RT-LC-035)', () {
-    const gate = DiKey<int>(name: 'gate');
-    const first = DiKey<String>(name: 'first');
-    const second = DiKey<String>(name: 'second');
-    const third = DiKey<String>(name: 'third');
-    const other = DiKey<int>(name: 'other');
+    const gate = TypedIdentityKey<int>.named('gate');
+    const first = TypedIdentityKey<String>.named('first');
+    const second = TypedIdentityKey<String>.named('second');
+    const third = TypedIdentityKey<String>.named('third');
+    const other = TypedIdentityKey<int>.named('other');
 
     /// Reads [gate] and publishes [key]. Its `create` runs [body].
-    Component<String> gated(DiKey<String> key, String Function() body) =>
-        Component<String>(
-          dependency: Dependency.require<int>(key: gate).map((_) => body()),
-          key: key,
-        );
+    Component<String> gated(
+      TypedIdentityKey<String> key,
+      String Function() body,
+    ) => Component<String>(
+      dependency: Dependency.require<int>(key: gate).map((_) => body()),
+      key: key,
+    );
 
     /// Reads [from] and publishes [key].
-    Component<String> behind(DiKey<String> key, DiKey<String> from) =>
-        Component<String>(
-          dependency: Dependency.require<String>(
-            key: from,
-          ).map((value) => '$value>'),
-          key: key,
-        );
+    Component<String> behind(
+      TypedIdentityKey<String> key,
+      TypedIdentityKey<String> from,
+    ) => Component<String>(
+      dependency: Dependency.require<String>(
+        key: from,
+      ).map((value) => '$value>'),
+      key: key,
+    );
 
     /// A root scope that publishes [gate] and [other].
     Scope rootScope() => Scope(
@@ -1004,7 +1025,10 @@ void main() {
 
     /// The exception of `get` for [key]. `maybeGet` returns null, and the
     /// revision of the runtime stays the same.
-    UnavailableKeyException thrownBy(Scope scope, DiKey<String> key) {
+    UnavailableKeyException thrownBy(
+      Scope scope,
+      TypedIdentityKey<String> key,
+    ) {
       final before = scope.revision;
       try {
         scope.get<String>(key: key);
@@ -1031,13 +1055,13 @@ void main() {
       );
       await child.initialize();
       // Before the root initializes, each node only waits.
-      final waitsFor = <DiKeyBase, DiKeyBase>{
+      final waitsFor = <IdentityKey, IdentityKey>{
         first: gate,
         second: first,
         third: second,
       };
       for (final MapEntry(:key, value: missing) in waitsFor.entries) {
-        final waiting = thrownBy(child, key as DiKey<String>);
+        final waiting = thrownBy(child, key as TypedIdentityKey<String>);
         expect(waiting.failedNodeStates, isEmpty);
         expect(waiting.message, contains('waits for $missing'));
       }
@@ -1062,7 +1086,7 @@ void main() {
     });
 
     test('holds two failed nodes in the order of the missing keys', () async {
-      const both = DiKey<String>(name: 'both');
+      const both = TypedIdentityKey<String>.named('both');
       final root = rootScope();
       final child = root.child(
         module: Module(
@@ -1285,7 +1309,10 @@ void main() {
           .child(
             module: Module(
               components: [
-                Component.value(value: 3, key: const DiKey<int>(name: 'spare')),
+                Component.value(
+                  value: 3,
+                  key: const TypedIdentityKey<int>.named('spare'),
+                ),
               ],
             ),
           )
@@ -1300,7 +1327,7 @@ void main() {
     test('searches a chain of 2000 waiting nodes in linear time', () async {
       const length = 2000;
       final keys = [
-        for (var i = 0; i < length; i++) DiKey<String>(name: 'c$i'),
+        for (var i = 0; i < length; i++) TypedIdentityKey<String>.named('c$i'),
       ];
       final root = rootScope();
       final chain = root.child(

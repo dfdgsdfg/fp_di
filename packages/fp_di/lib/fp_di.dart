@@ -1,6 +1,7 @@
 /// Lifecycle-aware dependency injection for Dart.
 ///
-/// A [Component] publishes a value under a [DiKey], and its [Dependency]
+/// A [Component] publishes a value under a [TypedIdentityKey], and its
+/// [Dependency]
 /// states the keys that the value reads. A [Module] lists components. A
 /// [Scope] declares a module and creates its components in
 /// [Scope.initialize]. A component activates when each key that it requires

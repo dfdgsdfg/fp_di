@@ -5,7 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'router_overlay_mediator_test.dart' show TestAppRoute, content;
 
 DialogOverlayRoute<void> app(String id, {int priority = 0}) =>
-    DialogOverlayRoute<void>(id: id, builder: content, priority: priority);
+    DialogOverlayRoute<void>(
+      key: ValueIdentityKey<String>(id),
+      builder: content,
+      priority: priority,
+    );
 
 Future<void> flush() async {
   // Each completion can skip another dead target in a subsequent microtask.
@@ -95,10 +99,16 @@ void main() {
     addTearDown(mediator.dispose);
     final first = app('first');
     final last = app('last');
-    final local = PageOverlayRoute<String>(id: 'local', builder: content);
-    final deadRoute = PageOverlayRoute<void>(id: 'dead', builder: content);
+    final local = PageOverlayRoute<String>(
+      key: const ValueIdentityKey<String>('local'),
+      builder: content,
+    );
+    final deadRoute = PageOverlayRoute<void>(
+      key: const ValueIdentityKey<String>('dead'),
+      builder: content,
+    );
     final missingRoute = PageOverlayRoute<void>(
-      id: 'missing',
+      key: const ValueIdentityKey<String>('missing'),
       builder: content,
     );
     queue.enqueue(AppOverlaySchedulerRoute(first));
@@ -118,18 +128,18 @@ void main() {
     );
     expect(nav.state.value.stack, [first]);
     expect(page.state.value.stack, isEmpty);
-    nav.add(PopOverlayEvent(id: first.id));
+    nav.add(PopOverlayEvent(key: first.key));
     await flush();
     await expectLater(deadRoute.future, completion(isNull));
     await expectLater(missingRoute.future, completion(isNull));
     expect(nav.state.value.stack, isEmpty);
     expect(page.state.value.stack, [local]);
-    page.popPageOverlay(local.id, 'done');
+    page.popPageOverlay(local.key, 'done');
     await flush();
     expect(await local.future, 'done');
     expect(page.state.value.stack, isEmpty);
     expect(nav.state.value.stack, [last]);
-    nav.add(PopOverlayEvent(id: last.id));
+    nav.add(PopOverlayEvent(key: last.key));
     await flush();
     expect(queue.state.value.active, isNull);
   });
@@ -159,13 +169,13 @@ void main() {
     final current = AppOverlaySchedulerRoute(app('current'));
     queue.enqueue(current);
     queue.enqueue(AppOverlaySchedulerRoute(app('pending')));
-    nav.add(PopOverlayEvent(id: old.id));
+    nav.add(PopOverlayEvent(key: old.key));
     await flush();
     expect(queue.state.value.active, current);
     expect(queue.state.value.pendingCount, 1);
     mediator.dispose();
     expect(queue.state.value.pendingCount, 0);
-    nav.add(const PopOverlayEvent(id: 'current'));
+    nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('current')));
     await flush();
     expect(nav.state.value.stack, isEmpty);
   });
@@ -191,13 +201,19 @@ void main() {
       addTearDown(queue.dispose);
       addTearDown(mediator.dispose);
       mediator.registerPageTarget(page);
-      final local = PageOverlayRoute<void>(id: 'local', builder: content);
+      final local = PageOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('local'),
+        builder: content,
+      );
       queue.enqueue(PageOverlaySchedulerRoute(target: page, route: local));
       queue.enqueue(AppOverlaySchedulerRoute(app('next')));
       mediator.unregisterPageTarget(page);
       await flush();
       await expectLater(local.future, completion(isNull));
-      expect(nav.state.value.stack.single.id, 'next');
+      expect(
+        nav.state.value.stack.single.key,
+        const ValueIdentityKey<String>('next'),
+      );
     },
   );
 }

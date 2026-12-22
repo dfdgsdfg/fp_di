@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 
-const _count = DiKey<int>(name: 'count');
-const _text = DiKey<String>(name: 'text');
+const _count = TypedIdentityKey<int>.named('count');
+const _text = TypedIdentityKey<String>.named('text');
 
 void main() {
   testWidgets('a lookup reads the current scope before the next frame', (

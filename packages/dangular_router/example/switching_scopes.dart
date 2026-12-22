@@ -59,7 +59,7 @@ final class ScopedLabelRoute extends AppRoute {
   final CanonicalPath<Object?> routePath;
 
   @override
-  String get key => id;
+  IdentityKey get key => ValueIdentityKey<String>(id);
 
   @override
   CanonicalPath<Object?> get path => routePath;

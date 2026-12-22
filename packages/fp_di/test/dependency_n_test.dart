@@ -20,7 +20,7 @@ final class Repository {
 Module _inputs(List<String> log) => Module(
   components: [
     Component<Api>(
-      key: DiKey<Api>(),
+      key: TypedIdentityKey<Api>(),
       dependency: Dependency(
         create: () {
           log.add('up api');
@@ -29,7 +29,10 @@ Module _inputs(List<String> log) => Module(
         dispose: (_) => log.add('down api'),
       ),
     ),
-    Component<Clock>.value(key: DiKey<Clock>(), value: const Clock(7)),
+    Component<Clock>.value(
+      key: TypedIdentityKey<Clock>(),
+      value: const Clock(7),
+    ),
   ],
 );
 
@@ -37,16 +40,16 @@ void main() {
   group('Dependency1 to Dependency8', () {
     test('derive the shape of the matching requireN', () {
       final dependency = Dependency2<Api, Clock, Repository>(
-        key1: const DiKey<Api>(name: 'remote'),
+        key1: const TypedIdentityKey<Api>.named('remote'),
         create: Repository.new,
       );
       expect(dependency.requires, {
-        const DiKey<Api>(name: 'remote'),
-        DiKey<Clock>(),
+        const TypedIdentityKey<Api>.named('remote'),
+        TypedIdentityKey<Clock>(),
       });
       expect(dependency.optional, isEmpty);
       expect(Dependency1<Api, String>(create: (api) => api.name).requires, {
-        DiKey<Api>(),
+        TypedIdentityKey<Api>(),
       });
     });
 
@@ -63,7 +66,7 @@ void main() {
         module: Module(
           components: [
             Component<Repository>(
-              key: DiKey<Repository>(),
+              key: TypedIdentityKey<Repository>(),
               dependency: Dependency2(create: Repository.new),
             ),
           ],
@@ -85,7 +88,7 @@ void main() {
         module: Module(
           components: [
             Component<Repository>(
-              key: DiKey<Repository>(),
+              key: TypedIdentityKey<Repository>(),
               dependency: Dependency2<Api, Clock, Repository>(
                 create: (api, clock) {
                   log.add('up repository');
@@ -110,7 +113,7 @@ void main() {
         module: Module(
           components: [
             Component<String>(
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
               dependency: Dependency1<Api, String>(
                 create: (_) => throw StateError('boom'),
                 dispose: (_) => log.add('down text'),
@@ -124,7 +127,10 @@ void main() {
         throwsA(isA<ActivationException>()),
       );
       expect(feature.isInitialized, isFalse);
-      expect(feature.maybeGet<String>(key: const DiKey(name: 'text')), isNull);
+      expect(
+        feature.maybeGet<String>(key: const TypedIdentityKey.named('text')),
+        isNull,
+      );
       expect(log, ['up api'], reason: 'nothing was created to release');
       await di.dispose();
     });
@@ -135,11 +141,11 @@ void main() {
           components: [
             for (var i = 1; i <= 8; i++)
               Component<int>.value(
-                key: DiKey<int>(name: 'k$i'),
+                key: TypedIdentityKey<int>.named('k$i'),
                 value: i,
               ),
             Component<List<int>>(
-              key: DiKey<List<int>>(),
+              key: TypedIdentityKey<List<int>>(),
               dependency:
                   Dependency8<
                     int,
@@ -152,14 +158,14 @@ void main() {
                     int,
                     List<int>
                   >(
-                    key1: const DiKey<int>(name: 'k1'),
-                    key2: const DiKey<int>(name: 'k2'),
-                    key3: const DiKey<int>(name: 'k3'),
-                    key4: const DiKey<int>(name: 'k4'),
-                    key5: const DiKey<int>(name: 'k5'),
-                    key6: const DiKey<int>(name: 'k6'),
-                    key7: const DiKey<int>(name: 'k7'),
-                    key8: const DiKey<int>(name: 'k8'),
+                    key1: const TypedIdentityKey<int>.named('k1'),
+                    key2: const TypedIdentityKey<int>.named('k2'),
+                    key3: const TypedIdentityKey<int>.named('k3'),
+                    key4: const TypedIdentityKey<int>.named('k4'),
+                    key5: const TypedIdentityKey<int>.named('k5'),
+                    key6: const TypedIdentityKey<int>.named('k6'),
+                    key7: const TypedIdentityKey<int>.named('k7'),
+                    key8: const TypedIdentityKey<int>.named('k8'),
                     create: (a, b, c, d, e, f, g, h) => [
                       a,
                       b,
@@ -187,7 +193,7 @@ void main() {
         module: Module(
           components: [
             Component<String>(
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
               dependency: Dependency1<Api, String>(
                 create: (api) => api.name,
               ).map((name) => name.toUpperCase()),
@@ -197,7 +203,10 @@ void main() {
       );
       await di.initialize();
       await feature.initialize();
-      expect(feature.get<String>(key: const DiKey(name: 'text')), 'MAIN');
+      expect(
+        feature.get<String>(key: const TypedIdentityKey.named('text')),
+        'MAIN',
+      );
       await di.dispose();
     });
   });

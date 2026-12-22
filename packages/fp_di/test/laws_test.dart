@@ -26,8 +26,8 @@ import 'package:test/test.dart';
 const int _keyCount = 6;
 
 /// The keys `k0` ... `k5`, all of one type.
-final List<DiKey<int>> _keys = <DiKey<int>>[
-  for (var i = 0; i < _keyCount; i++) DiKey<int>(name: 'k$i'),
+final List<TypedIdentityKey<int>> _keys = <TypedIdentityKey<int>>[
+  for (var i = 0; i < _keyCount; i++) TypedIdentityKey<int>.named('k$i'),
 ];
 
 /// The collection keys `s0` and `s1`.
@@ -37,7 +37,7 @@ final List<DiSetKey<int>> _sets = <DiSetKey<int>>[
 ];
 
 /// The key that a value law reads the result from.
-final DiKey<int> _outKey = DiKey<int>(name: 'out');
+final TypedIdentityKey<int> _outKey = TypedIdentityKey<int>.named('out');
 
 // ---------------------------------------------------------------------------
 // Dependency descriptors
@@ -97,7 +97,7 @@ Module _module(ModuleSpec spec) => Module(
 // Shape helpers
 
 /// The sorted names of [keys]. Each key prints its type and its name.
-List<String> _names(Iterable<DiKeyBase> keys) =>
+List<String> _names(Iterable<IdentityKey> keys) =>
     (<String>{for (final key in keys) '$key'}.toList()..sort());
 
 /// The four key sets of [d]: requires, optional, collection, optional
@@ -137,7 +137,7 @@ List<List<String>> _unionShape(Iterable<List<List<String>>> shapes) =>
     ];
 
 /// The names in [a] that [b] does not hold.
-List<String> _missing(Iterable<DiKeyBase> a, Iterable<DiKeyBase> b) {
+List<String> _missing(Iterable<IdentityKey> a, Iterable<IdentityKey> b) {
   final held = _names(b).toSet();
   return _names(a).where((name) => !held.contains(name)).toList();
 }
@@ -251,7 +251,7 @@ int _oracleValue(List<Atom> atoms, Map<int, int> published) {
 /// Runs [d] in a scope next to the value components in [published], and
 /// returns the value that the component of [d] publishes.
 Future<T> _valueOf<T>(Dependency<T> d, Map<int, int> published) async {
-  final key = DiKey<T>(name: 'out');
+  final key = TypedIdentityKey<T>.named('out');
   final scope = Scope(
     module: Module(
       components: <ComponentBase>[
@@ -272,8 +272,8 @@ Future<T> _valueOf<T>(Dependency<T> d, Map<int, int> published) async {
 // ---------------------------------------------------------------------------
 // Chains for the release laws
 
-final List<DiKey<int>> _chainKeys = <DiKey<int>>[
-  for (var i = 0; i < 8; i++) DiKey<int>(name: 'c$i'),
+final List<TypedIdentityKey<int>> _chainKeys = <TypedIdentityKey<int>>[
+  for (var i = 0; i < 8; i++) TypedIdentityKey<int>.named('c$i'),
 ];
 
 /// One step of a chain: it logs its creation, and fails when [failAt] is
@@ -422,11 +422,11 @@ Future<_HoldTree> _holdTree(TreeSpec spec) async {
     for (var i = 1; i < size; i++) rawParents[i - 1] % i,
   ];
   final failIndex = failing < 0 ? -1 : failing % (2 * size);
-  final keysA = <DiKey<String>>[
-    for (var i = 0; i < size; i++) DiKey<String>(name: 's${i}a'),
+  final keysA = <TypedIdentityKey<String>>[
+    for (var i = 0; i < size; i++) TypedIdentityKey<String>.named('s${i}a'),
   ];
-  final keysB = <DiKey<String>>[
-    for (var i = 0; i < size; i++) DiKey<String>(name: 's${i}b'),
+  final keysB = <TypedIdentityKey<String>>[
+    for (var i = 0; i < size; i++) TypedIdentityKey<String>.named('s${i}b'),
   ];
   void Function(String) release(int member, String name) => (_) {
     log.add(name);
@@ -663,11 +663,11 @@ void main() {
     );
 
     test('5 without a key, a component of a core-free type publishes '
-        'DiKey<T>()', () {
+        'TypedIdentityKey<T>()', () {
       final component = Component<_Tag>(
         dependency: Dependency<int>(create: () => 1).map<_Tag>(_Tag.new),
       );
-      expect(component.key, equals(DiKey<_Tag>()));
+      expect(component.key, equals(TypedIdentityKey<_Tag>()));
     });
 
     test('5 without a key, a component of a core type needs a name', () {
@@ -684,7 +684,7 @@ void main() {
       _moduleSpec,
       (spec) {
         final m = _module(spec);
-        final expected = <DiKeyBase>{
+        final expected = <IdentityKey>{
           for (final member in spec.$1)
             if (member.$2 >= 0) _keys[member.$2],
         };
@@ -698,7 +698,7 @@ void main() {
       _moduleSpec,
       (spec) {
         final m = _module(spec);
-        final expected = <DiKeyBase>{};
+        final expected = <IdentityKey>{};
         for (var i = 0; i < spec.$1.length; i++) {
           for (final (kind, index) in spec.$1[i].$1) {
             if (kind != 0) continue;
@@ -762,7 +762,7 @@ void main() {
         final m2 = _module(c.$2);
         expect(
           _names((m1 + m2).publishes),
-          equals(_names(<DiKeyBase>{...m1.publishes, ...m2.publishes})),
+          equals(_names(<IdentityKey>{...m1.publishes, ...m2.publishes})),
         );
       },
     );
@@ -774,7 +774,7 @@ void main() {
         final m1 = _module(c.$1);
         final m2 = _module(c.$2);
         expect(
-          _missing((m1 + m2).requires, <DiKeyBase>{
+          _missing((m1 + m2).requires, <IdentityKey>{
             ...m1.requires,
             ...m2.requires,
           }),
@@ -789,8 +789,8 @@ void main() {
       Gen.combine3(_moduleSpec, _keyIndexes, _keyIndexes),
       (c) {
         final m = _module(c.$1);
-        final keys = <DiKeyBase>[for (final i in c.$2) _keys[i]];
-        final ancestors = <DiKeyBase>[for (final i in c.$3) _keys[i]];
+        final keys = <IdentityKey>[for (final i in c.$2) _keys[i]];
+        final ancestors = <IdentityKey>[for (final i in c.$3) _keys[i]];
         final membersBefore = List<ComponentBase>.of(m.components);
         final originsBefore = List<String?>.of(m.origins);
         final requiresBefore = _names(m.requires);
@@ -830,7 +830,10 @@ void main() {
           );
         }
         expect(
-          _missing(without.requires, <DiKeyBase>{...m.requires, ...ancestors}),
+          _missing(without.requires, <IdentityKey>{
+            ...m.requires,
+            ...ancestors,
+          }),
           isEmpty,
         );
 
@@ -1513,7 +1516,7 @@ void main() {
               Component<int>(dependency: branchDep, key: _keys[1]),
               Component<int?>(
                 dependency: whenDep,
-                key: DiKey<int?>(name: 'w'),
+                key: TypedIdentityKey<int?>.named('w'),
               ),
               Component<int>(dependency: orElseDep, key: _keys[2]),
             ],
@@ -1522,7 +1525,7 @@ void main() {
         await scope.initialize();
         expect(scope.get<int>(key: _keys[0]), scope.get<int>(key: _keys[1]));
         expect(
-          scope.get<int?>(key: const DiKey<int?>(name: 'w')),
+          scope.get<int?>(key: const TypedIdentityKey<int?>.named('w')),
           flag ? v1 : null,
         );
         expect(scope.get<int>(key: _keys[2]), optInt ?? v2);
@@ -1535,7 +1538,7 @@ void main() {
       '26 Under/Over shape soundness holds on generated selective trees',
       _selTreeGen(0),
       (tree) async {
-        final recorded = <DiKeyBase>{};
+        final recorded = <IdentityKey>{};
         Dependency<int> build(_SelTree node) => switch (node) {
           _SelReq(:final keyIndex) =>
             Dependency.require<int>(key: _keys[keyIndex]).map((v) {

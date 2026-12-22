@@ -120,16 +120,16 @@ class RouterOverlayMediator implements OverlayMediator {
         if (overlayNavigator.state.value.stack.any(
           (r) => identical(r, route),
         )) {
-          overlayNavigator.add(PopOverlayEvent(id: route.id));
+          overlayNavigator.add(PopOverlayEvent(key: route.key));
         }
       case PageOverlaySchedulerRoute(:final target, :final route):
-        // Avoid removing a newer page route that reused this candidate's id.
+        // Avoid removing a newer page route that reused this candidate's key.
         final Object candidate = target;
         if (candidate is StateMachine<PageOverlayState, dynamic> &&
             !candidate.state.value.stack.any((r) => identical(r, route))) {
           return;
         }
-        if (target.isAlive) target.popPageOverlay(route.id);
+        if (target.isAlive) target.popPageOverlay(route.key);
       case null:
         return;
     }
@@ -142,12 +142,12 @@ class RouterOverlayMediator implements OverlayMediator {
     switch (route) {
       case DialogOverlayRoute<dynamic>():
         if (route.barrierDismissible) {
-          overlayNavigator.add(PopOverlayEvent(id: route.id));
+          overlayNavigator.add(PopOverlayEvent(key: route.key));
         }
         return true;
       case BottomSheetOverlayRoute<dynamic>():
         if (route.isDismissible) {
-          overlayNavigator.add(PopOverlayEvent(id: route.id));
+          overlayNavigator.add(PopOverlayEvent(key: route.key));
         }
         return true;
       default:

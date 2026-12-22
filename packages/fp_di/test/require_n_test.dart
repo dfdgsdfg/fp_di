@@ -13,15 +13,15 @@ void main() {
     test('is the derived set of keys with no declaration', () {
       final shape = Component.effect(
         dependency: Dependency.require3<String, int, bool>(
-          key1: const DiKey(name: 'text'),
-          key2: const DiKey(name: 'count'),
-          key3: const DiKey(name: 'enabled'),
+          key1: const TypedIdentityKey.named('text'),
+          key2: const TypedIdentityKey.named('count'),
+          key3: const TypedIdentityKey.named('enabled'),
         ),
       );
       expect(shape.requires, {
-        DiKey<String>(name: 'text'),
-        DiKey<int>(name: 'count'),
-        DiKey<bool>(name: 'enabled'),
+        TypedIdentityKey<String>.named('text'),
+        TypedIdentityKey<int>.named('count'),
+        TypedIdentityKey<bool>.named('enabled'),
       });
       expect(shape.optional, isEmpty);
       expect(shape.key, isNull);
@@ -32,24 +32,24 @@ void main() {
     test('uses named keys where given', () {
       final shape = Component.effect(
         dependency: Dependency.require2<String, String>(
-          key1: const DiKey(name: 'first'),
-          key2: const DiKey(name: 'second'),
+          key1: const TypedIdentityKey.named('first'),
+          key2: const TypedIdentityKey.named('second'),
         ),
       );
       expect(shape.requires, {
-        const DiKey<String>(name: 'first'),
-        const DiKey<String>(name: 'second'),
+        const TypedIdentityKey<String>.named('first'),
+        const TypedIdentityKey<String>.named('second'),
       });
     });
 
     test('mapN, mapN with dispose, and a key keep the shape', () {
       final base = Dependency.require2<String, int>(
-        key2: const DiKey(name: 'port'),
-        key1: const DiKey(name: 'text'),
+        key2: const TypedIdentityKey.named('port'),
+        key1: const TypedIdentityKey.named('text'),
       );
       final expected = {
-        DiKey<String>(name: 'text'),
-        const DiKey<int>(name: 'port'),
+        TypedIdentityKey<String>.named('text'),
+        const TypedIdentityKey<int>.named('port'),
       };
       expect(
         Component.effect(
@@ -65,24 +65,26 @@ void main() {
       );
       final published = Component(
         dependency: base.mapN((name, port) => '$name:$port'),
-        key: DiKey<String>(name: 'text'),
+        key: TypedIdentityKey<String>.named('text'),
       );
       expect(published.requires, expected);
-      expect(published.key, DiKey<String>(name: 'text'));
+      expect(published.key, TypedIdentityKey<String>.named('text'));
     });
 
     test('composes with a record zip like any derived shape', () {
       final consumer = Dependency.require2<String, int>(
-        key1: const DiKey(name: 'text'),
-        key2: const DiKey(name: 'count'),
+        key1: const TypedIdentityKey.named('text'),
+        key2: const TypedIdentityKey.named('count'),
       );
-      final other = Dependency.maybe<bool>(key: const DiKey(name: 'enabled'));
+      final other = Dependency.maybe<bool>(
+        key: const TypedIdentityKey.named('enabled'),
+      );
       final both = Component.effect(dependency: (consumer, other).zip);
       expect(both.requires, {
-        DiKey<String>(name: 'text'),
-        DiKey<int>(name: 'count'),
+        TypedIdentityKey<String>.named('text'),
+        TypedIdentityKey<int>.named('count'),
       });
-      expect(both.optional, {DiKey<bool>(name: 'enabled')});
+      expect(both.optional, {TypedIdentityKey<bool>.named('enabled')});
       expect(both.key, isNull);
     });
   });
@@ -92,17 +94,23 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: true, key: DiKey<bool>(name: 'enabled')),
-            Component.value(value: 8080, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: true,
+              key: TypedIdentityKey<bool>.named('enabled'),
+            ),
+            Component.value(
+              value: 8080,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
             Component.value(
               value: 'api',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
             Component.effect(
               dependency: Dependency.require3<String, int, bool>(
-                key1: const DiKey(name: 'text'),
-                key2: const DiKey(name: 'count'),
-                key3: const DiKey(name: 'enabled'),
+                key1: const TypedIdentityKey.named('text'),
+                key2: const TypedIdentityKey.named('count'),
+                key3: const TypedIdentityKey.named('enabled'),
               ).mapN(Config.new),
             ),
           ],
@@ -118,14 +126,14 @@ void main() {
     });
 
     test('keeps every arity from two to eight in order', () async {
-      DiKey<int> k(int i) => DiKey<int>(name: 'k$i');
+      TypedIdentityKey<int> k(int i) => TypedIdentityKey<int>.named('k$i');
       final di = Scope(
         module: Module(
           components: [
             for (var i = 1; i <= 8; i++)
               Component.value(
                 value: i,
-                key: DiKey<int>(name: 'k$i'),
+                key: TypedIdentityKey<int>.named('k$i'),
               ),
             Component.effect(
               dependency: Dependency.require2<int, int>(key1: k(1), key2: k(2)),
@@ -171,16 +179,16 @@ void main() {
           components: [
             Component.value(
               value: 'localhost',
-              key: const DiKey<String>(name: 'host'),
+              key: const TypedIdentityKey<String>.named('host'),
             ),
             Component.value(
               value: 'admin',
-              key: const DiKey<String>(name: 'user'),
+              key: const TypedIdentityKey<String>.named('user'),
             ),
             Component.effect(
               dependency: Dependency.require2<String, String>(
-                key1: const DiKey(name: 'host'),
-                key2: const DiKey(name: 'user'),
+                key1: const TypedIdentityKey.named('host'),
+                key2: const TypedIdentityKey.named('user'),
               ).mapN((host, user) => '$user@$host'),
             ),
           ],
@@ -201,7 +209,7 @@ void main() {
           components: [
             Component.value(
               value: 'api',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
@@ -209,14 +217,20 @@ void main() {
       final ints = strings.child(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
       final bools = ints.child(
         module: Module(
           components: [
-            Component.value(value: false, key: DiKey<bool>(name: 'enabled')),
+            Component.value(
+              value: false,
+              key: TypedIdentityKey<bool>.named('enabled'),
+            ),
           ],
         ),
       );
@@ -226,9 +240,9 @@ void main() {
             Component.effect(
               dependency:
                   Dependency.require3<String, int, bool>(
-                    key1: const DiKey(name: 'text'),
-                    key2: const DiKey(name: 'count'),
-                    key3: const DiKey(name: 'enabled'),
+                    key1: const TypedIdentityKey.named('text'),
+                    key2: const TypedIdentityKey.named('count'),
+                    key3: const TypedIdentityKey.named('enabled'),
                   ).mapN((name, port, debug) {
                     builds++;
                     return Config(name, port, debug);
@@ -250,7 +264,7 @@ void main() {
         () => handle.value,
         throwsA(
           isA<InactiveNodeException>().having((e) => e.missing, 'missing', [
-            DiKey<bool>(name: 'enabled'),
+            TypedIdentityKey<bool>.named('enabled'),
           ]),
         ),
       );
@@ -270,7 +284,7 @@ void main() {
           components: [
             Component.value(
               value: 'api',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
@@ -278,14 +292,20 @@ void main() {
       final later = top.child(
         module: Module(
           components: [
-            Component.value(value: 2, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 2,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
       final first = later.child(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -294,8 +314,8 @@ void main() {
           components: [
             Component.effect(
               dependency: Dependency.require2<String, int>(
-                key1: const DiKey(name: 'text'),
-                key2: const DiKey(name: 'count'),
+                key1: const TypedIdentityKey.named('text'),
+                key2: const TypedIdentityKey.named('count'),
               ).mapN((n, p) => '$n:$p'),
             ),
           ],
@@ -324,19 +344,22 @@ void main() {
                 create: () => 'db',
                 dispose: (_) => events.add('host'),
               ),
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
-            Component.value(value: 5, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 5,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
             Component(
               dependency:
                   Dependency.require2<String, int>(
-                    key1: const DiKey(name: 'text'),
-                    key2: const DiKey(name: 'count'),
+                    key1: const TypedIdentityKey.named('text'),
+                    key2: const TypedIdentityKey.named('count'),
                   ).mapN((name, size) {
                     events.add('open $name/$size');
                     return '$name/$size';
                   }, dispose: (value) => events.add('close $value')),
-              key: const DiKey<String>(name: 'pool'),
+              key: const TypedIdentityKey<String>.named('pool'),
             ),
           ],
         ),
@@ -345,7 +368,10 @@ void main() {
       final host = di.nodes.first;
       final pool = di.nodes.last;
       expect(pool.value, 'db/5');
-      expect(di.get<String>(key: const DiKey<String>(name: 'pool')), 'db/5');
+      expect(
+        di.get<String>(key: const TypedIdentityKey<String>.named('pool')),
+        'db/5',
+      );
 
       await host.dispose();
       expect(pool.isActive, isFalse);
@@ -364,13 +390,16 @@ void main() {
             components: [
               Component.value(
                 value: 'a',
-                key: DiKey<String>(name: 'text'),
+                key: TypedIdentityKey<String>.named('text'),
               ),
-              Component.value(value: 1, key: DiKey<int>(name: 'count')),
+              Component.value(
+                value: 1,
+                key: TypedIdentityKey<int>.named('count'),
+              ),
               Component.effect(
                 dependency: Dependency.require2<String, int>(
-                  key1: const DiKey(name: 'text'),
-                  key2: const DiKey(name: 'count'),
+                  key1: const TypedIdentityKey.named('text'),
+                  key2: const TypedIdentityKey.named('count'),
                 ).mapN((a, b) => '$a$b', dispose: (_) => released++),
               ),
             ],
@@ -392,7 +421,10 @@ void main() {
       final pending = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -401,13 +433,13 @@ void main() {
           components: [
             Component.value(
               value: 'a',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
             Component.effect(
               dependency:
                   Dependency.require2<String, int>(
-                    key1: const DiKey(name: 'text'),
-                    key2: const DiKey(name: 'count'),
+                    key1: const TypedIdentityKey.named('text'),
+                    key2: const TypedIdentityKey.named('count'),
                   ).mapN((a, b) {
                     acquired++;
                     return '$a$b';

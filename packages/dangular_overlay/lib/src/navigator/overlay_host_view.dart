@@ -146,7 +146,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
   Widget _render(OverlayRoute<dynamic> route) {
     void pop(Object? result) => widget.overlayNavigator.add(
-      PopOverlayEvent(id: route.id, result: result),
+      PopOverlayEvent(key: route.key, result: result),
     );
     final content = OverlayRouteNavigator.scope(
       key: ObjectKey(route),

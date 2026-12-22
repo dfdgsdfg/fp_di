@@ -7,7 +7,7 @@ void main() {
   test(
     'a dependent cleanup failure does not block the publisher reload',
     () async {
-      final trigger = DiKey<int>(name: 'trigger');
+      final trigger = TypedIdentityKey<int>.named('trigger');
       final root = Scope(
         module: Module(components: [Component.value(value: 0, key: trigger)]),
       );
@@ -26,12 +26,12 @@ void main() {
                 return 'service';
               }),
               debugLabel: 'publisher',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
             Component.effect(
               dependency:
                   Dependency.require<String>(
-                    key: const DiKey(name: 'text'),
+                    key: const TypedIdentityKey.named('text'),
                   ).map(
                     (_) => 1,
                     dispose: (_) =>
@@ -67,12 +67,16 @@ void main() {
   test('a component whose own cleanup fails stays blocked', () async {
     final root = Scope(
       module: Module(
-        components: [Component.value(value: 1, key: DiKey<int>(name: 'count'))],
+        components: [
+          Component.value(value: 1, key: TypedIdentityKey<int>.named('count')),
+        ],
       ),
     );
     final mid = root.child(
       module: Module(
-        components: [Component.value(value: 2, key: DiKey<int>(name: 'count'))],
+        components: [
+          Component.value(value: 2, key: TypedIdentityKey<int>.named('count')),
+        ],
       ),
     );
     var activations = 0;
@@ -80,8 +84,10 @@ void main() {
       module: Module(
         components: [
           Component.effect(
-            dependency: Dependency.require<int>(key: const DiKey(name: 'count'))
-                .map(
+            dependency:
+                Dependency.require<int>(
+                  key: const TypedIdentityKey.named('count'),
+                ).map(
                   (_) => ++activations,
                   dispose: (_) => throw StateError('own cleanup failed'),
                 ),
@@ -193,7 +199,9 @@ void main() {
     final di = Scope();
     final other = di.child(
       module: Module(
-        components: [Component.value(value: 1, key: DiKey<int>(name: 'count'))],
+        components: [
+          Component.value(value: 1, key: TypedIdentityKey<int>.named('count')),
+        ],
       ),
     );
     final outer = di.child(
@@ -224,7 +232,10 @@ void main() {
       final other = root.child(
         module: Module(
           components: [
-            Component.value(value: 9, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 9,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -258,7 +269,7 @@ void main() {
         components: [
           Component<FutureOr<String>>(
             dependency: Dependency(create: () => 'inner'),
-            key: DiKey<FutureOr<String>>(),
+            key: TypedIdentityKey<FutureOr<String>>(),
           ),
         ],
       ),
@@ -268,7 +279,10 @@ void main() {
       throwsA(isA<UnreachableKeyError>()),
     );
     expect(rejected.isInitialized, isFalse);
-    expect(rejected.maybeGet<String>(key: const DiKey(name: 'text')), isNull);
+    expect(
+      rejected.maybeGet<String>(key: const TypedIdentityKey.named('text')),
+      isNull,
+    );
     await rejected.dispose();
 
     // The explicit type argument is the documented way out.
@@ -277,13 +291,13 @@ void main() {
         components: [
           Component<String>(
             dependency: Dependency(create: () => 'inner'),
-            key: DiKey<String>(name: 'text'),
+            key: TypedIdentityKey<String>.named('text'),
           ),
         ],
       ),
     );
     await di.initialize();
-    expect(di.get<String>(key: const DiKey(name: 'text')), 'inner');
+    expect(di.get<String>(key: const TypedIdentityKey.named('text')), 'inner');
     await di.dispose();
   });
 
@@ -299,7 +313,7 @@ void main() {
                 return 1;
               },
             ),
-            key: DiKey<int>(name: 'slow'),
+            key: TypedIdentityKey<int>.named('slow'),
           ),
         ],
       ),
@@ -307,7 +321,7 @@ void main() {
     final other = root.child(
       module: Module(
         components: [
-          Component.value(value: 2, key: DiKey<int>(name: 'queued')),
+          Component.value(value: 2, key: TypedIdentityKey<int>.named('queued')),
         ],
       ),
     );
@@ -317,7 +331,7 @@ void main() {
     release.complete();
     await slow;
     await queued;
-    expect(other.get<int>(key: DiKey<int>(name: 'queued')), 2);
+    expect(other.get<int>(key: TypedIdentityKey<int>.named('queued')), 2);
     await root.dispose();
   });
 
@@ -325,7 +339,9 @@ void main() {
       'activates (G-RT-LC-002, Reconcile.tla SkipRecheck)', () async {
     final di = Scope(
       module: Module(
-        components: [Component.value(value: 1, key: DiKey<int>(name: 'count'))],
+        components: [
+          Component.value(value: 1, key: TypedIdentityKey<int>.named('count')),
+        ],
       ),
     );
     final consumers = di.child(
@@ -333,15 +349,15 @@ void main() {
         components: [
           Component<String?>.effect(
             dependency: Dependency.maybe<String>(
-              key: const DiKey(name: 'text'),
+              key: const TypedIdentityKey.named('text'),
             ),
             debugLabel: 'watcher',
           ),
           Component<String>(
             dependency: Dependency.require<int>(
-              key: const DiKey(name: 'count'),
+              key: const TypedIdentityKey.named('count'),
             ).map((_) => 'ready'),
-            key: DiKey<String>(name: 'text'),
+            key: TypedIdentityKey<String>.named('text'),
           ),
         ],
       ),
@@ -351,16 +367,22 @@ void main() {
     expect(consumers.nodes.first.value, isNull);
     // The producer activates and publishes in the mutation of the root.
     await di.initialize();
-    expect(consumers.get<String>(key: const DiKey(name: 'text')), 'ready');
+    expect(
+      consumers.get<String>(key: const TypedIdentityKey.named('text')),
+      'ready',
+    );
     expect(consumers.nodes.first.value, 'ready');
     await di.dispose();
   });
 
   /// x reads K optionally and publishes L; y requires L and publishes K.
   /// With `outside`, x also requires a key that the parent publishes.
-  List<ComponentBase> feedback(void Function() onRun, {DiKey<int>? outside}) {
-    final k = DiKey<int>(name: 'K');
-    final l = DiKey<int>(name: 'L');
+  List<ComponentBase> feedback(
+    void Function() onRun, {
+    TypedIdentityKey<int>? outside,
+  }) {
+    final k = TypedIdentityKey<int>.named('K');
+    final l = TypedIdentityKey<int>.named('L');
     final optionalK = Dependency.maybe<int>(key: k);
     return [
       Component<int>(
@@ -405,7 +427,7 @@ void main() {
     // Two nodes allow three passes, so x runs a bounded number of times.
     expect(runs, lessThanOrEqualTo(4));
     expect(di.isInitialized, isFalse, reason: 'the call rolls back');
-    expect(di.maybeGet<int>(key: DiKey<int>(name: 'L')), isNull);
+    expect(di.maybeGet<int>(key: TypedIdentityKey<int>.named('L')), isNull);
     await Future<void>.delayed(Duration.zero);
     expect(errors, isEmpty, reason: 'the caller receives the error');
     await subscription.cancel();
@@ -414,7 +436,7 @@ void main() {
 
   test('optional feedback in a woken child is reported, and the parent '
       'initializes', () async {
-    final outside = DiKey<int>(name: 'outside');
+    final outside = TypedIdentityKey<int>.named('outside');
     final root = Scope(
       module: Module(components: [Component.value(value: 0, key: outside)]),
     );
@@ -446,7 +468,9 @@ void main() {
       'reconciliation and again on a later mutation', () async {
     final root = Scope(
       module: Module(
-        components: [Component.value(value: 1, key: DiKey<int>(name: 'count'))],
+        components: [
+          Component.value(value: 1, key: TypedIdentityKey<int>.named('count')),
+        ],
       ),
     );
     var attempts = 0;
@@ -454,9 +478,11 @@ void main() {
       module: Module(
         components: [
           Component<String>(
-            key: DiKey<String>(name: 'text'),
-            dependency: Dependency.require<int>(key: const DiKey(name: 'count'))
-                .map((_) {
+            key: TypedIdentityKey<String>.named('text'),
+            dependency:
+                Dependency.require<int>(
+                  key: const TypedIdentityKey.named('count'),
+                ).map((_) {
                   attempts++;
                   if (attempts == 1) throw StateError('first attempt');
                   return 'ok';
@@ -473,19 +499,25 @@ void main() {
     expect(attempts, 1, reason: 'one attempt in that reconciliation');
     expect(root.isInitialized, isTrue, reason: 'the mutation succeeds');
     expect(errors.single, isA<ActivationException>());
-    expect(consumers.maybeGet<String>(key: const DiKey(name: 'text')), isNull);
+    expect(
+      consumers.maybeGet<String>(key: const TypedIdentityKey.named('text')),
+      isNull,
+    );
 
     // A later mutation reconciles again, and the consumer activates.
     await root.child().initialize();
     expect(attempts, 2);
-    expect(consumers.get<String>(key: const DiKey(name: 'text')), 'ok');
+    expect(
+      consumers.get<String>(key: const TypedIdentityKey.named('text')),
+      'ok',
+    );
     await subscription.cancel();
     await root.dispose();
   });
 
   test('a disposed consumer does not activate again when its publisher '
       'leaves and a new one arrives (V-T-RT-LC-003)', () async {
-    final key = DiKey<int>(name: 'value');
+    final key = TypedIdentityKey<int>.named('value');
     final root = Scope(
       module: Module(components: [Component.value(value: 1, key: key)]),
     );
@@ -499,7 +531,7 @@ void main() {
       module: Module(
         components: [
           Component<int>(
-            key: DiKey<int>(name: 'consumer'),
+            key: TypedIdentityKey<int>.named('consumer'),
             dependency: Dependency.require<int>(key: key).map((v) {
               creations++;
               return v;
@@ -517,7 +549,10 @@ void main() {
     await root.node(key: key).dispose();
     await mid.initialize();
     expect(creations, 1, reason: 'a disposed member never activates again');
-    expect(consumers.maybeGet<int>(key: DiKey<int>(name: 'consumer')), isNull);
+    expect(
+      consumers.maybeGet<int>(key: TypedIdentityKey<int>.named('consumer')),
+      isNull,
+    );
     await root.dispose();
   });
 }

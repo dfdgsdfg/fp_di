@@ -2,6 +2,8 @@ import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+IdentityKey _k(String value) => ValueIdentityKey<String>(value);
+
 Widget content(String id, {VoidCallback? onTap}) => GestureDetector(
   behavior: HitTestBehavior.opaque,
   onTap: onTap,
@@ -23,27 +25,39 @@ void main() {
       final page = PageOverlayStateMachine();
       await page.init();
       expect(page.isAlive, isTrue);
-      final a = PageOverlayRoute<int>(id: 'a', builder: (_) => content('a'));
-      final b = PageOverlayRoute<int>(id: 'a', builder: (_) => content('b'));
+      final a = PageOverlayRoute<int>(
+        key: _k('a'),
+        builder: (_) => content('a'),
+      );
+      final b = PageOverlayRoute<int>(
+        key: _k('a'),
+        builder: (_) => content('b'),
+      );
       page.pushPageOverlay(a);
       page.pushPageOverlay(b);
       await expectLater(a.future, completion(isNull));
       expect(page.state.value.stack, [b]);
       expect(() => page.state.value.stack.clear(), throwsUnsupportedError);
-      page.popPageOverlay('a', 123);
+      page.popPageOverlay(_k('a'), 123);
       expect(await b.future, 123);
-      page.popPageOverlay('unknown');
-      final c = PageOverlayRoute<void>(id: 'c', builder: (_) => content('c'));
+      page.popPageOverlay(_k('unknown'));
+      final c = PageOverlayRoute<void>(
+        key: _k('c'),
+        builder: (_) => content('c'),
+      );
       page.pushPageOverlay(c);
       page.popAllPageOverlays();
       await expectLater(c.future, completion(isNull));
-      final d = PageOverlayRoute<void>(id: 'd', builder: (_) => content('d'));
+      final d = PageOverlayRoute<void>(
+        key: _k('d'),
+        builder: (_) => content('d'),
+      );
       page.pushPageOverlay(d);
       await page.dispose();
       await expectLater(d.future, completion(isNull));
       expect(page.isAlive, isFalse);
       final late = PageOverlayRoute<void>(
-        id: 'late',
+        key: _k('late'),
         builder: (_) => content('late'),
       );
       page.pushPageOverlay(late);
@@ -58,7 +72,7 @@ void main() {
       await page.init();
       addTearDown(() => page.isDisposed ? null : page.dispose());
       final local = PageOverlayRoute<String>(
-        id: 'local',
+        key: _k('local'),
         builder: (context) => content(
           'local',
           onTap: () =>
@@ -88,14 +102,14 @@ void main() {
       final taps = <String>[];
       page.pushPageOverlay(
         PageOverlayRoute<void>(
-          id: 'page',
+          key: _k('page'),
           builder: (_) => content('page', onTap: () => taps.add('page')),
         ),
       );
       nav.add(
         PushOverlayEvent(
           PersistentOverlayRoute(
-            id: 'persistent',
+            key: _k('persistent'),
             builder: (_) =>
                 content('persistent', onTap: () => taps.add('persistent')),
           ),
@@ -118,7 +132,7 @@ void main() {
       nav.add(
         PushOverlayEvent(
           DialogOverlayRoute<void>(
-            id: 'dialog',
+            key: _k('dialog'),
             builder: (_) => content('dialog', onTap: () => taps.add('dialog')),
           ),
         ),
@@ -142,7 +156,7 @@ void main() {
       await page.init();
       addTearDown(() => page.isDisposed ? null : page.dispose());
       final open = PageOverlayRoute<void>(
-        id: 'open',
+        key: _k('open'),
         builder: (_) => content('open'),
       );
       page.pushPageOverlay(open);
@@ -151,7 +165,7 @@ void main() {
       await expectLater(open.future, completion(isNull));
       expect(page.isAlive, isFalse);
       final late = PageOverlayRoute<void>(
-        id: 'late',
+        key: _k('late'),
         builder: (_) => content('late'),
       );
       page.pushPageOverlay(late);
@@ -170,7 +184,7 @@ void main() {
       addTearDown(() => first.isDisposed ? null : first.dispose());
       addTearDown(() => next.isDisposed ? null : next.dispose());
       final old = PageOverlayRoute<void>(
-        id: 'old',
+        key: _k('old'),
         builder: (_) => content('old'),
       );
       first.pushPageOverlay(old);
@@ -183,7 +197,7 @@ void main() {
               if (next.state.value.stack.isEmpty) {
                 next.pushPageOverlay(
                   PageOverlayRoute<void>(
-                    id: 'build',
+                    key: _k('build'),
                     builder: (_) => content('build'),
                   ),
                 );

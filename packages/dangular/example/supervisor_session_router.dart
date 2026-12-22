@@ -129,7 +129,7 @@ final class _SimpleSupervisorRoute extends AppRoute {
   final WidgetBuilder childBuilder;
 
   @override
-  String get key => keyName;
+  IdentityKey get key => ValueIdentityKey<String>(keyName);
 
   @override
   CanonicalPath<Object?> get path => routePath;

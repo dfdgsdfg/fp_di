@@ -198,16 +198,19 @@ void main() {
     await router.init();
     addTearDown(router.dispose);
     final proxy = SessionRouterProxy(router);
-    final seen = <String>[];
+    final seen = <IdentityKey>[];
     final unlisten = proxy.state.listen((s) => seen.add(s.currentRoute.key));
     addTearDown(unlisten);
     await proxy.pushRoute(TestRoute('session'));
-    expect(seen, ['session']);
+    expect(seen, const [ValueIdentityKey<String>('session')]);
 
     proxy.detach();
     await router.setStack([TestRoute('next-session')]);
-    expect(seen, ['session']);
-    expect(proxy.currentState.currentRoute.key, 'session');
+    expect(seen, const [ValueIdentityKey<String>('session')]);
+    expect(
+      proxy.currentState.currentRoute.key,
+      const ValueIdentityKey<String>('session'),
+    );
   });
 
   testWidgets(

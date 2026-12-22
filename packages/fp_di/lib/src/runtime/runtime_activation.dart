@@ -15,8 +15,8 @@ final class _RuntimeActivation implements DiContext {
   List<_RuntimePublisher>? _staged;
   _RuntimeJournal? _cleanups;
   Set<_RuntimePublisher>? _dependencies;
-  Map<DiKeyBase, _RuntimePublisher?>? _committed;
-  Map<DiCollectionKey<Object?>, List<DiKeyBase>>? _committedMembership;
+  Map<IdentityKey, _RuntimePublisher?>? _committed;
+  Map<DiCollectionKey<Object?>, List<IdentityKey>>? _committedMembership;
 
   bool get hasStaged => _staged != null && _staged!.isNotEmpty;
   List<_RuntimePublisher> get staged => _staged ?? const <_RuntimePublisher>[];
@@ -34,18 +34,18 @@ final class _RuntimeActivation implements DiContext {
   }
 
   bool get hasCommitted => _committed != null && _committed!.isNotEmpty;
-  Map<DiKeyBase, _RuntimePublisher?> get committed =>
-      _committed ?? const <DiKeyBase, _RuntimePublisher?>{};
+  Map<IdentityKey, _RuntimePublisher?> get committed =>
+      _committed ?? const <IdentityKey, _RuntimePublisher?>{};
 
-  void recordCommitted(DiKeyBase key, _RuntimePublisher? publisher) {
-    (_committed ??= <DiKeyBase, _RuntimePublisher?>{})[key] = publisher;
+  void recordCommitted(IdentityKey key, _RuntimePublisher? publisher) {
+    (_committed ??= <IdentityKey, _RuntimePublisher?>{})[key] = publisher;
   }
 
   bool get hasCommittedMembership =>
       _committedMembership != null && _committedMembership!.isNotEmpty;
-  Map<DiCollectionKey<Object?>, List<DiKeyBase>> get committedMembership =>
+  Map<DiCollectionKey<Object?>, List<IdentityKey>> get committedMembership =>
       _committedMembership ??
-      const <DiCollectionKey<Object?>, List<DiKeyBase>>{};
+      const <DiCollectionKey<Object?>, List<IdentityKey>>{};
 
   /// Releases that failed after their activation was gone, which the
   /// cleanup list never saw and so cannot report on its own.
@@ -141,24 +141,24 @@ final class _RuntimeActivation implements DiContext {
 
   @override
   void checkBranchKeys(
-    Set<DiKeyBase> requires,
+    Set<IdentityKey> requires,
     Set<DiCollectionKey<Object?>> collectionKeys,
   ) {
-    List<DiKeyBase>? missing;
+    List<IdentityKey>? missing;
     for (final key in requires) {
-      if (node.resolve(key) == null) (missing ??= <DiKeyBase>[]).add(key);
+      if (node.resolve(key) == null) (missing ??= <IdentityKey>[]).add(key);
     }
     for (final key in collectionKeys) {
       final contributions = node.contributionKeysOf(key);
       if (contributions.any((c) => node.resolve(c) == null)) {
-        (missing ??= <DiKeyBase>[]).add(key);
+        (missing ??= <IdentityKey>[]).add(key);
       }
     }
     if (missing != null) throw BranchUnsatisfiedSignal(missing);
   }
 
   @override
-  ({bool present, Object? value}) snapshotOptional(DiKeyBase key) {
+  ({bool present, Object? value}) snapshotOptional(IdentityKey key) {
     assert(
       RuntimeFaults.selfChecksMuted || _inShape(key, node.declaredPlainReads),
       'SelfCheck ReadsWithinShape: ${node.label} reads $key outside its '
@@ -185,7 +185,7 @@ final class _RuntimeActivation implements DiContext {
     );
     final keys = node.contributionKeysOf(key);
     (_committedMembership ??=
-            <DiCollectionKey<Object?>, List<DiKeyBase>>{})[key] =
+            <DiCollectionKey<Object?>, List<IdentityKey>>{})[key] =
         keys;
     var complete = true;
     switch (key) {
@@ -207,7 +207,7 @@ final class _RuntimeActivation implements DiContext {
           if (entry == null) {
             complete = false;
           } else {
-            result[contribution.name!] = entry.$1;
+            result[(contribution as DiMapEntryKey<Object?>).id] = entry.$1;
           }
         }
         return (
@@ -218,8 +218,8 @@ final class _RuntimeActivation implements DiContext {
   }
 
   @override
-  T require<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  T require<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     assert(
       RuntimeFaults.selfChecksMuted ||
           _inShape(actual, node.declaredRequires) ||
@@ -235,8 +235,8 @@ final class _RuntimeActivation implements DiContext {
   }
 
   @override
-  T? maybeGet<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  T? maybeGet<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     assert(
       RuntimeFaults.selfChecksMuted ||
           _inShape(actual, node.declaredPlainReads),
@@ -256,7 +256,7 @@ final class _RuntimeActivation implements DiContext {
   }
 
   @override
-  T publish<T>(T value, {required DiKey<T> key}) {
+  T publish<T>(T value, {required TypedIdentityKey<T> key}) {
     _ensureActivating('publish');
     if (key.isUnreachable) throw UnreachableKeyError(key);
     if (node.scope.bindings.containsKey(key) ||
@@ -279,7 +279,7 @@ final class _RuntimeActivation implements DiContext {
     );
     final keys = node.contributionKeysOf(key);
     (_committedMembership ??=
-            <DiCollectionKey<Object?>, List<DiKeyBase>>{})[key] =
+            <DiCollectionKey<Object?>, List<IdentityKey>>{})[key] =
         keys;
     final result = <T>{};
     for (final contribution in keys) {
@@ -298,19 +298,21 @@ final class _RuntimeActivation implements DiContext {
     );
     final keys = node.contributionKeysOf(key);
     (_committedMembership ??=
-            <DiCollectionKey<Object?>, List<DiKeyBase>>{})[key] =
+            <DiCollectionKey<Object?>, List<IdentityKey>>{})[key] =
         keys;
     final result = <String, T>{};
     for (final contribution in keys) {
       final value = _readContribution(contribution, key, strict: strict);
-      if (value != null) result[contribution.name!] = value.$1 as T;
+      if (value != null) {
+        result[(contribution as DiMapEntryKey<Object?>).id] = value.$1 as T;
+      }
     }
     return Map<String, T>.unmodifiable(result);
   }
 
   /// Whether [key] is in [declared], a key set of the shape of the node. The
   /// fault compares the read with an empty shape.
-  bool _inShape(DiKeyBase key, Set<DiKeyBase> declared) =>
+  bool _inShape(IdentityKey key, Set<IdentityKey> declared) =>
       !RuntimeFaults.breaks(RuntimeSelfCheckFault.readsWithinShape) &&
       declared.contains(key);
 
@@ -324,7 +326,7 @@ final class _RuntimeActivation implements DiContext {
   /// The value of the publisher of [contribution], tracked as a plain read, or
   /// null when it does not resolve and [strict] is false.
   (Object?,)? _readContribution(
-    DiKeyBase contribution,
+    IdentityKey contribution,
     DiCollectionKey<Object?> collection, {
     required bool strict,
   }) {

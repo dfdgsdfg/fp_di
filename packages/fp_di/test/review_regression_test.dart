@@ -43,7 +43,7 @@ void main() {
   test(
     '2a. a failed Lazy creation keeps its cause and its rollback failure',
     () async {
-      final key = DiKey<Lazy<int>>();
+      final key = TypedIdentityKey<Lazy<int>>();
       final scope = await Scope(
         module: Module(
           components: [
@@ -78,7 +78,7 @@ void main() {
   test(
     '2b. a Lazy rollback that fails during owner shutdown reaches dispose()',
     () async {
-      final key = DiKey<Lazy<int>>();
+      final key = TypedIdentityKey<Lazy<int>>();
       final gate = Completer<void>();
       final scope = await Scope(
         module: Module(
@@ -152,7 +152,7 @@ void main() {
   test('4. the rollback failures of every failed member are kept', () async {
     Component<int> failing(String name, {bool brokenRelease = false}) =>
         Component<int>(
-          key: DiKey<int>(name: name),
+          key: TypedIdentityKey<int>.named(name),
           dependency:
               Dependency<int>(
                 create: () => 1,
@@ -242,7 +242,7 @@ void main() {
     });
 
     test('member', () async {
-      final key = DiKey<int>(name: 'count');
+      final key = TypedIdentityKey<int>.named('count');
       late final Scope scope;
       scope = Scope(
         module: Module(

@@ -37,11 +37,8 @@ abstract class AppRoute {
   /// Concrete canonical path represented by this route instance.
   CanonicalPath<Object?> get path;
 
-  /// Logical key identifying this route in the navigator page cache.
-  String get key;
-
-  /// Generalized boundary [IdentityKey] derived from [key].
-  IdentityKey get identityKey => ValueIdentityKey<String>(key);
+  /// Logical [IdentityKey] identifying this route in the navigator page cache.
+  IdentityKey get key;
 
   /// Builds the Flutter [Page] corresponding to this route for [pageKey].
   Page<dynamic> buildPage(LocalKey pageKey);

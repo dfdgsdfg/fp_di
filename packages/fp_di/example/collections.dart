@@ -171,9 +171,9 @@ Module engagementModule(Platform platform) => Module(
   ],
 );
 
-const startObserver = DiKey<ScopeObserver>(name: 'start');
-const foregroundObserver = DiKey<ScopeObserver>(name: 'foreground');
-const scopeNames = DiKey<List<String>>(name: 'names');
+const startObserver = TypedIdentityKey<ScopeObserver>.named('start');
+const foregroundObserver = TypedIdentityKey<ScopeObserver>.named('foreground');
+const scopeNames = TypedIdentityKey<List<String>>.named('names');
 
 final observerModule = Module(
   components: [

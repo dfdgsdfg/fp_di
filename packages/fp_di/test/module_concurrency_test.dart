@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
-DiKey<int> _k(String name) => DiKey<int>(name: name);
+TypedIdentityKey<int> _k(String name) => TypedIdentityKey<int>.named(name);
 
 /// Collects the node changes that a listener of [scope] sees. Each call of the
 /// listener compares `scope.state` with the value that the last call kept.

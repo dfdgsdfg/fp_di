@@ -202,7 +202,9 @@ Future<void> _prepareRunnerWorkspace(
     ..writeln()
     ..writeln('dependency_overrides:')
     ..writeln('  fp_cancel:')
-    ..writeln('    path: ../../packages/fp_cancel');
+    ..writeln('    path: ../../packages/fp_cancel')
+    ..writeln('  fp_key:')
+    ..writeln('    path: ../../packages/fp_key');
 
   final pubspecFile = File('${runnerDir.path}/pubspec.yaml');
   final desired = buf.toString();

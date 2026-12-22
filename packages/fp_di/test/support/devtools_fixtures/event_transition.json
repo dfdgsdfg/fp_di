@@ -10,7 +10,7 @@
       "after": {
         "id": 2,
         "label": "config",
-        "key": "DiKey<String>(config)",
+        "key": "TypedIdentityKey<String>(config)",
         "phase": "active",
         "missing": [],
         "failure": null,
@@ -23,7 +23,7 @@
       "after": {
         "id": 3,
         "label": "base",
-        "key": "DiKey<int>(base)",
+        "key": "TypedIdentityKey<int>(base)",
         "phase": "active",
         "missing": [],
         "failure": null,
@@ -36,7 +36,7 @@
       "after": {
         "id": 4,
         "label": "greeter",
-        "key": "DiKey<String>(greeting)",
+        "key": "TypedIdentityKey<String>(greeting)",
         "phase": "active",
         "missing": [],
         "failure": null,
@@ -75,7 +75,7 @@
       "after": {
         "id": 7,
         "label": "registry",
-        "key": "DiKey<List<String>>(registry)",
+        "key": "TypedIdentityKey<List<String>>(registry)",
         "phase": "active",
         "missing": [],
         "failure": null,
@@ -88,7 +88,7 @@
       "after": {
         "id": 8,
         "label": "doomed",
-        "key": "DiKey<int>(doomed)",
+        "key": "TypedIdentityKey<int>(doomed)",
         "phase": "disposed",
         "missing": [],
         "failure": null,
@@ -101,10 +101,10 @@
       "after": {
         "id": 9,
         "label": "orphan",
-        "key": "DiKey<int>(orphan)",
+        "key": "TypedIdentityKey<int>(orphan)",
         "phase": "waiting",
         "missing": [
-          "DiKey<int>(doomed)"
+          "TypedIdentityKey<int>(doomed)"
         ],
         "failure": null,
         "commits": 1
@@ -115,10 +115,10 @@
       "before": {
         "id": 0,
         "label": "login",
-        "key": "DiKey<int>(token)",
+        "key": "TypedIdentityKey<int>(token)",
         "phase": "waiting",
         "missing": [
-          "DiKey<int>(base)"
+          "TypedIdentityKey<int>(base)"
         ],
         "failure": null,
         "commits": 0
@@ -126,7 +126,7 @@
       "after": {
         "id": 0,
         "label": "login",
-        "key": "DiKey<int>(token)",
+        "key": "TypedIdentityKey<int>(token)",
         "phase": "activationFailed",
         "missing": [],
         "failure": {

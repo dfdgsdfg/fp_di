@@ -5,11 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _Route extends AppRoute {
-  _Route(this.key);
+  _Route(this.name);
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   @override
-  CanonicalPath<Object?> get path => (PatternPath.root / key).toCanonical();
+  CanonicalPath<Object?> get path => (PatternPath.root / name).toCanonical();
   @override
   PatternPath<Object?> get patternPath => path.toPattern();
   @override
@@ -334,7 +335,10 @@ void main() {
       final activeSessionRouter = session.get<_SessionRouter>();
       expect(switchingRouter.activeRouter, same(activeSessionRouter));
       expect(switchingRouter.currentState.scopeId, 'session');
-      expect(switchingRouter.currentState.currentRoute.key, 'member-home');
+      expect(
+        switchingRouter.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('member-home'),
+      );
       expect(find.text('bound-user'), findsOneWidget);
 
       // Execute a session-specific async command through SwitchingRouter.
@@ -375,13 +379,15 @@ final class _UserBanner {
 }
 
 final class _ScopedDiRoute extends AppRoute {
-  _ScopedDiRoute(this.key);
+  _ScopedDiRoute(this.name);
+
+  final String name;
 
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
 
   @override
-  CanonicalPath<Object?> get path => (PatternPath.root / key).toCanonical();
+  CanonicalPath<Object?> get path => (PatternPath.root / name).toCanonical();
 
   @override
   PatternPath<Object?> get patternPath => path.toPattern();
@@ -391,7 +397,7 @@ final class _ScopedDiRoute extends AppRoute {
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: key,
+    patternPathName: name,
     child: Builder(
       builder: (context) =>
           Scaffold(body: Text(context.di<_UserBanner>().name)),

@@ -50,7 +50,7 @@ void main() {
       final path = dangular.PatternPath.root / 'items';
       expect(path.toCanonical().segments, ['items']);
 
-      final vmKey = dangular.DiKey<_UmbrellaVm>(name: 'vm');
+      final vmKey = dangular.TypedIdentityKey<_UmbrellaVm>.named('vm');
       final scope = dangular.Scope(
         module: dangular.Module(
           components: [

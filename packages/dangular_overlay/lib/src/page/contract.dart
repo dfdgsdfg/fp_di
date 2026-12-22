@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart' hide OverlayRoute;
+import 'package:fp_key/contract.dart';
 
 import '../route/contract.dart';
 
@@ -6,12 +7,12 @@ import '../route/contract.dart';
 class PageOverlayRoute<T> extends OverlayRoute<T> {
   /// Creates a [PageOverlayRoute].
   PageOverlayRoute({
-    required this.id,
+    required this.key,
     required this.builder,
     this.priority = 0,
   });
   @override
-  final String id;
+  final IdentityKey key;
   @override
   final WidgetBuilder builder;
   @override
@@ -28,8 +29,8 @@ abstract interface class PageOverlayTarget {
   /// Pushes [route] onto the page overlay stack.
   void pushPageOverlay(PageOverlayRoute<dynamic> route);
 
-  /// Dismisses the page overlay matching [id] with an optional [result].
-  void popPageOverlay(String id, [Object? result]);
+  /// Dismisses the page overlay matching [key] with an optional [result].
+  void popPageOverlay(IdentityKey key, [Object? result]);
 
   /// Dismisses all overlays currently on this page target.
   void popAllPageOverlays();
@@ -60,13 +61,13 @@ final class PushPageOverlayEvent extends PageOverlayEvent {
   final PageOverlayRoute<dynamic> route;
 }
 
-/// Event that dismisses the page overlay matching [id] with [result].
+/// Event that dismisses the page overlay matching [key] with [result].
 final class PopPageOverlayEvent extends PageOverlayEvent {
-  /// Creates a [PopPageOverlayEvent] for [id].
-  const PopPageOverlayEvent(this.id, [this.result]);
+  /// Creates a [PopPageOverlayEvent] for [key].
+  const PopPageOverlayEvent(this.key, [this.result]);
 
-  /// Identifier of the page overlay route to dismiss.
-  final String id;
+  /// [IdentityKey] of the page overlay route to dismiss.
+  final IdentityKey key;
 
   /// Optional result passed to the route's completion future.
   final Object? result;

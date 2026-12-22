@@ -18,17 +18,18 @@ void main() {
     );
 
     test('deduplicates covariant SignalBridge views by sourceIdentity', () {
-      final sharedRaw = Object();
-      final rawInt = _Bridge<int>(1, sharedRaw);
-      final rawNum = _Bridge<num>(1, sharedRaw);
-      final sharedKey = UniqueIdentityKey('shared');
-      final keyedInt = _Bridge<int>(1, sharedKey);
-      final keyedNum = _Bridge<num>(1, sharedKey);
+      final sharedKeyA = UniqueIdentityKey('sharedA');
+      final sharedKeyB = UniqueIdentityKey('sharedB');
+      final viewA1 = _Bridge<int>(1, sharedKeyA);
+      final viewA2 = _Bridge<num>(1, sharedKeyA);
+      final viewB1 = _Bridge<int>(1, sharedKeyB);
+      final viewB2 = _Bridge<num>(1, sharedKeyB);
 
-      expect(rawInt.identityKey, same(rawNum.identityKey));
-      expect(keyedInt.identityKey, same(sharedKey));
-      expect(keyedNum.identityKey, same(sharedKey));
-      expect(rawInt.identityKey, isNot(equals(keyedInt.identityKey)));
+      expect(viewA1.identityKey, same(sharedKeyA));
+      expect(viewA2.identityKey, same(sharedKeyA));
+      expect(viewB1.identityKey, same(sharedKeyB));
+      expect(viewB2.identityKey, same(sharedKeyB));
+      expect(viewA1.identityKey, isNot(equals(viewB1.identityKey)));
     });
 
     test('supports const ConstantSignal instances stably', () {
@@ -68,7 +69,7 @@ final class _Bridge<T> implements SignalBridge<T> {
   final T value;
 
   @override
-  final Object sourceIdentity;
+  final UniqueIdentityKey sourceIdentity;
 
   @override
   String? get debugLabel => 'bridge';

@@ -1,5 +1,6 @@
+import 'package:fp_key/contract.dart';
+
 import 'exception.dart';
-import 'key.dart';
 
 /// The place of a scope in its machine. `Scope.state` holds it.
 ///
@@ -80,9 +81,9 @@ final class NodeState {
   factory NodeState({
     required int id,
     required String label,
-    DiKeyBase? key,
+    IdentityKey? key,
     required NodePhase phase,
-    Iterable<DiKeyBase> missing = const <DiKeyBase>[],
+    Iterable<IdentityKey> missing = const <IdentityKey>[],
     ActivationException? activationException,
     int commits = 0,
   }) => NodeState._(
@@ -91,8 +92,8 @@ final class NodeState {
     key: key,
     phase: phase,
     missing: missing.isEmpty
-        ? const <DiKeyBase>[]
-        : List<DiKeyBase>.unmodifiable(missing),
+        ? const <IdentityKey>[]
+        : List<IdentityKey>.unmodifiable(missing),
     activationException: activationException,
     commits: commits,
   );
@@ -114,14 +115,14 @@ final class NodeState {
   final String label;
 
   /// The published key, or null for a node without one.
-  final DiKeyBase? key;
+  final IdentityKey? key;
 
   /// The [NodePhase] of the node in this state.
   final NodePhase phase;
 
   /// The required keys that do not resolve in this state. Empty in the phases
   /// [NodePhase.active] and [NodePhase.disposed].
-  final List<DiKeyBase> missing;
+  final List<IdentityKey> missing;
 
   /// The failure of the last activation in the phase
   /// [NodePhase.activationFailed], otherwise null.
@@ -289,9 +290,9 @@ bool _equalLists<T>(List<T> a, List<T> b) {
 NodeState createNodeState({
   required int id,
   required String label,
-  required DiKeyBase? key,
+  required IdentityKey? key,
   required NodePhase phase,
-  required List<DiKeyBase> missing,
+  required List<IdentityKey> missing,
   required ActivationException? activationException,
   required int commits,
 }) => NodeState._(
@@ -299,7 +300,7 @@ NodeState createNodeState({
   label: label,
   key: key,
   phase: phase,
-  missing: missing.isEmpty ? const [] : List<DiKeyBase>.unmodifiable(missing),
+  missing: missing.isEmpty ? const [] : List<IdentityKey>.unmodifiable(missing),
   activationException: activationException,
   commits: commits,
 );

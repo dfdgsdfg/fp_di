@@ -65,7 +65,7 @@ final class _TestSignalBridge<T> implements SignalBridge<T> {
   final _MutableExternalSignal<T> _inner;
 
   @override
-  final Object sourceIdentity;
+  final UniqueIdentityKey sourceIdentity;
 
   @override
   String? get debugLabel => 'TestBridge';
@@ -393,7 +393,7 @@ Signal<_TaggedPayload> _setupOrElseSnapshot(
 void _setupExternalAdaptersAndBridges(DisposalLeakTracker tracker) {
   for (var i = 0; i < 40; i++) {
     final ext = _MutableExternalSignal<int>(i);
-    final bridge = _TestSignalBridge<int>(ext, Object());
+    final bridge = _TestSignalBridge<int>(ext, UniqueIdentityKey('bridge_$i'));
     final derived = bridge.map((x) => x + 1);
     tracker.trackCreated(ext, label: 'ext_$i');
     tracker.trackCreated(derived, label: 'derived_$i');

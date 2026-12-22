@@ -6,10 +6,10 @@ import 'package:temporal_prop_core/runtime.dart'
     show TemporalSpecRuntime, TemporalTestZone;
 import 'package:test/test.dart';
 
-const _authKey = DiKey<String>(name: 'auth');
-const _repoKey = DiKey<String>(name: 'repo');
-const _leftKey = DiKey<int>(name: 'left');
-const _rightKey = DiKey<int>(name: 'right');
+const _authKey = TypedIdentityKey<String>.named('auth');
+const _repoKey = TypedIdentityKey<String>.named('repo');
+const _leftKey = TypedIdentityKey<int>.named('left');
+const _rightKey = TypedIdentityKey<int>.named('right');
 
 final class _SessionHost implements DiTemporalSpecifiable {
   @override

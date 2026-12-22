@@ -10,10 +10,10 @@
         "id": 0,
         "label": "login",
         "origin": "session",
-        "publishes": "DiKey<int>(token)",
+        "publishes": "TypedIdentityKey<int>(token)",
         "contributesTo": null,
         "requires": [
-          "DiKey<int>(base)"
+          "TypedIdentityKey<int>(base)"
         ],
         "optional": [],
         "collections": [],
@@ -24,10 +24,10 @@
         "id": 1,
         "label": "profile",
         "origin": "session",
-        "publishes": "DiKey<String>(profile)",
+        "publishes": "TypedIdentityKey<String>(profile)",
         "contributesTo": null,
         "requires": [
-          "DiKey<int>(token)"
+          "TypedIdentityKey<int>(token)"
         ],
         "optional": [],
         "collections": [],
@@ -39,19 +39,19 @@
       {
         "from": 1,
         "to": 0,
-        "key": "DiKey<int>(token)",
+        "key": "TypedIdentityKey<int>(token)",
         "kind": "require"
       }
     ],
     "publishes": [
-      "DiKey<int>(token)",
-      "DiKey<String>(profile)"
+      "TypedIdentityKey<int>(token)",
+      "TypedIdentityKey<String>(profile)"
     ],
     "requires": [
-      "DiKey<int>(base)"
+      "TypedIdentityKey<int>(base)"
     ],
     "reads": [
-      "DiKey<int>(base)"
+      "TypedIdentityKey<int>(base)"
     ],
     "contributes": {},
     "ancestors": {
@@ -59,12 +59,12 @@
         "app"
       ],
       "publishes": [
-        "DiKey<String>(config)",
-        "DiKey<int>(base)",
-        "DiKey<String>(greeting)",
-        "DiKey<List<String>>(registry)",
-        "DiKey<int>(doomed)",
-        "DiKey<int>(orphan)"
+        "TypedIdentityKey<String>(config)",
+        "TypedIdentityKey<int>(base)",
+        "TypedIdentityKey<String>(greeting)",
+        "TypedIdentityKey<List<String>>(registry)",
+        "TypedIdentityKey<int>(doomed)",
+        "TypedIdentityKey<int>(orphan)"
       ]
     },
     "undeclared": [],

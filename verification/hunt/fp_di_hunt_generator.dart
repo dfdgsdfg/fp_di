@@ -83,10 +83,14 @@ fpDiHuntSpec = TemporalSpec<FpDiHuntObs, void, String, void, void>.all([
   ),
 ], debugLabel: 'FpDiHunt');
 
-final DiKey<int> _baseKey = DiKey<int>(name: 'base');
-final DiKey<int> _derivedKey = DiKey<int>(name: 'derived');
-final DiKey<Lazy<int>> _lazyKey = DiKey<Lazy<int>>(name: 'lazy');
-final DiKey<int> _childKey = DiKey<int>(name: 'child');
+final TypedIdentityKey<int> _baseKey = TypedIdentityKey<int>.named('base');
+final TypedIdentityKey<int> _derivedKey = TypedIdentityKey<int>.named(
+  'derived',
+);
+final TypedIdentityKey<Lazy<int>> _lazyKey = TypedIdentityKey<Lazy<int>>.named(
+  'lazy',
+);
+final TypedIdentityKey<int> _childKey = TypedIdentityKey<int>.named('child');
 
 /// Live [Scope] host driven by Ephyra-style shallow vs. guided generators.
 final class FpDiHuntHost {

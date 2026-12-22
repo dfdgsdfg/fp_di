@@ -19,10 +19,10 @@ import 'package:test/test.dart';
 
 const _setKey = DiSetKey<int>(name: 'set');
 const _mapKey = DiMapKey<int>(name: 'map');
-const _a = DiKey<int>(name: 'a');
-const _b = DiKey<String>(name: 'b');
-const _c = DiKey<double>(name: 'c');
-const _unbound = DiKey<int>(name: 'unbound');
+const _a = TypedIdentityKey<int>.named('a');
+const _b = TypedIdentityKey<String>.named('b');
+const _c = TypedIdentityKey<double>.named('c');
+const _unbound = TypedIdentityKey<int>.named('unbound');
 
 /// A context that logs each call with the microtask count of the run so far.
 final class _TraceContext implements DiContext {
@@ -30,23 +30,23 @@ final class _TraceContext implements DiContext {
 
   final List<String> log;
   final int Function() ticks;
-  final DiKeyBase? cancelOnRequire;
+  final IdentityKey? cancelOnRequire;
 
   final CancelSource source = CancelSource();
   final List<DisposeFunction> releases = <DisposeFunction>[];
 
-  static final Map<DiKeyBase, Object?> values = <DiKeyBase, Object?>{
+  static final Map<IdentityKey, Object?> values = <IdentityKey, Object?>{
     _a: 1,
     _b: 'two',
     _c: 3.0,
-    for (var i = 0; i < 8; i++) DiKey<int>(name: 'n$i'): i,
+    for (var i = 0; i < 8; i++) TypedIdentityKey<int>.named('n$i'): i,
   };
 
   void _log(String text) => log.add('$text@${ticks()}');
 
   @override
-  T require<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  T require<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     _log('require $actual');
     if (actual == cancelOnRequire) source.cancel(const DisposedCancelReason());
     final value = values[actual];
@@ -55,14 +55,14 @@ final class _TraceContext implements DiContext {
   }
 
   @override
-  T? maybeGet<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  T? maybeGet<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     _log('maybeGet $actual');
     return values[actual] as T?;
   }
 
   @override
-  T publish<T>(T value, {required DiKey<T> key}) =>
+  T publish<T>(T value, {required TypedIdentityKey<T> key}) =>
       throw StateError('not used');
 
   @override
@@ -98,12 +98,12 @@ final class _TraceContext implements DiContext {
 
   @override
   void checkBranchKeys(
-    Set<DiKeyBase> requires,
+    Set<IdentityKey> requires,
     Set<DiCollectionKey<Object?>> collectionKeys,
   ) {}
 
   @override
-  ({bool present, Object? value}) snapshotOptional(DiKeyBase key) =>
+  ({bool present, Object? value}) snapshotOptional(IdentityKey key) =>
       values.containsKey(key)
       ? (present: true, value: values[key])
       : (present: false, value: null);
@@ -136,7 +136,7 @@ final class _TraceContext implements DiContext {
 /// Runs [dependency] in a zone that counts the microtasks it schedules.
 Future<List<String>> _trace(
   Dependency<Object?> Function(List<String> log) build, {
-  DiKeyBase? cancelOnRequire,
+  IdentityKey? cancelOnRequire,
   Future<void> Function(Object? value, List<String> log)? after,
 }) async {
   final log = <String>[];
@@ -196,7 +196,7 @@ Future<Map<String, List<String>>> _scenarios() async {
   Future<void> run(
     String name,
     Dependency<Object?> Function(List<String> log) build, {
-    DiKeyBase? cancelOnRequire,
+    IdentityKey? cancelOnRequire,
     Future<void> Function(Object? value, List<String> log)? after,
   }) async => out[name] = await _trace(
     build,
@@ -241,14 +241,14 @@ Future<Map<String, List<String>>> _scenarios() async {
         Dependency.require3<int, String, double>(key1: _a, key2: _b, key3: _c),
   );
   const n = [
-    DiKey<int>(name: 'n0'),
-    DiKey<int>(name: 'n1'),
-    DiKey<int>(name: 'n2'),
-    DiKey<int>(name: 'n3'),
-    DiKey<int>(name: 'n4'),
-    DiKey<int>(name: 'n5'),
-    DiKey<int>(name: 'n6'),
-    DiKey<int>(name: 'n7'),
+    TypedIdentityKey<int>.named('n0'),
+    TypedIdentityKey<int>.named('n1'),
+    TypedIdentityKey<int>.named('n2'),
+    TypedIdentityKey<int>.named('n3'),
+    TypedIdentityKey<int>.named('n4'),
+    TypedIdentityKey<int>.named('n5'),
+    TypedIdentityKey<int>.named('n6'),
+    TypedIdentityKey<int>.named('n7'),
   ];
   await run(
     'require8',
@@ -456,10 +456,10 @@ Future<Map<String, List<String>>> _scenarios() async {
 
 void _expectShape(
   Dependency<Object?> dependency, {
-  Set<DiKeyBase> requires = const {},
-  Set<DiKeyBase> optional = const {},
-  Set<DiKeyBase> collections = const {},
-  Set<DiKeyBase> optionalCollections = const {},
+  Set<IdentityKey> requires = const {},
+  Set<IdentityKey> optional = const {},
+  Set<IdentityKey> collections = const {},
+  Set<IdentityKey> optionalCollections = const {},
 }) {
   expect(dependency.requires, requires);
   expect(dependency.optional, optional);
@@ -470,14 +470,14 @@ void _expectShape(
 void main() {
   group('the shape derived from the program', () {
     const keys = [
-      DiKey<int>(name: 'n0'),
-      DiKey<int>(name: 'n1'),
-      DiKey<int>(name: 'n2'),
-      DiKey<int>(name: 'n3'),
-      DiKey<int>(name: 'n4'),
-      DiKey<int>(name: 'n5'),
-      DiKey<int>(name: 'n6'),
-      DiKey<int>(name: 'n7'),
+      TypedIdentityKey<int>.named('n0'),
+      TypedIdentityKey<int>.named('n1'),
+      TypedIdentityKey<int>.named('n2'),
+      TypedIdentityKey<int>.named('n3'),
+      TypedIdentityKey<int>.named('n4'),
+      TypedIdentityKey<int>.named('n5'),
+      TypedIdentityKey<int>.named('n6'),
+      TypedIdentityKey<int>.named('n7'),
     ];
 
     test('a leaf reads what its constructor names', () {
@@ -605,11 +605,11 @@ void main() {
     test('a default key is the key of the type', () {
       _expectShape(
         Dependency.require<Duration>(),
-        requires: {const DiKey<Duration>()},
+        requires: {const TypedIdentityKey<Duration>()},
       );
       _expectShape(
         Dependency.maybe<Duration>(),
-        optional: {const DiKey<Duration>()},
+        optional: {const TypedIdentityKey<Duration>()},
       );
     });
   });
@@ -660,19 +660,19 @@ end@0
 value _ControllerTokenView:Instance of '_ControllerTokenView'@1
 end@1
 # require
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 value int:1@1
 end@1
 # require unbound
-require DiKey<int>(unbound)@0
+require TypedIdentityKey<int>(unbound)@0
 error UnavailableKeyException@0
 end@0
 # maybe
-maybeGet DiKey<int>(a)@0
+maybeGet TypedIdentityKey<int>(a)@0
 value int:1@1
 end@1
 # maybe unbound
-maybeGet DiKey<int>(unbound)@0
+maybeGet TypedIdentityKey<int>(unbound)@0
 value Null:null@1
 end@1
 # requireSet
@@ -692,41 +692,41 @@ readMap DiMapKey<int>(map) strict=false@0
 value _Map<String, int>:{}@1
 end@1
 # require2
-require DiKey<int>(a)@0
-require DiKey<String>(b)@0
+require TypedIdentityKey<int>(a)@0
+require TypedIdentityKey<String>(b)@0
 value (int, String):(1, two)@1
 end@1
 # require3
-require DiKey<int>(a)@0
-require DiKey<String>(b)@0
-require DiKey<double>(c)@0
+require TypedIdentityKey<int>(a)@0
+require TypedIdentityKey<String>(b)@0
+require TypedIdentityKey<double>(c)@0
 value (int, String, double):(1, two, 3.0)@1
 end@1
 # require8
-require DiKey<int>(n0)@0
-require DiKey<int>(n1)@0
-require DiKey<int>(n2)@0
-require DiKey<int>(n3)@0
-require DiKey<int>(n4)@0
-require DiKey<int>(n5)@0
-require DiKey<int>(n6)@0
-require DiKey<int>(n7)@0
+require TypedIdentityKey<int>(n0)@0
+require TypedIdentityKey<int>(n1)@0
+require TypedIdentityKey<int>(n2)@0
+require TypedIdentityKey<int>(n3)@0
+require TypedIdentityKey<int>(n4)@0
+require TypedIdentityKey<int>(n5)@0
+require TypedIdentityKey<int>(n6)@0
+require TypedIdentityKey<int>(n7)@0
 value (int, int, int, int, int, int, int, int):(0, 1, 2, 3, 4, 5, 6, 7)@1
 end@1
 # map
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 map 1
 value int:2@1
 end@1
 # map async
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 map 1
 value int:2@1
 end@1
 # map dispose
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 acquire<Object?>@0
 map 1
@@ -736,7 +736,7 @@ dispose 2
 released@2
 end@2
 # map dispose async
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 acquire<Object?>@0
 map 1
@@ -746,12 +746,12 @@ dispose 2
 released@2
 end@2
 # map throws
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 error _Boom@0
 end@0
 # map chain
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 checkpoint@0
 acquire<int>@0
@@ -767,29 +767,29 @@ dispose 4
 released@4
 end@4
 # map chain canceled
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 error ActivationCanceledException@0
 end@0
 # zip2
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
-require DiKey<String>(b)@0
+require TypedIdentityKey<String>(b)@0
 value (int, String):(1, two)@1
 end@1
 # zip2 canceled
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 error ActivationCanceledException@0
 end@0
 # zip3 mapN
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 checkpoint@0
 acquire<String>@0
 acquired<String>@0
 checkpoint@0
-maybeGet DiKey<double>(c)@0
+maybeGet TypedIdentityKey<double>(c)@0
 checkpoint@0
 acquire<Object?>@0
 acquired<Object?>@0
@@ -800,21 +800,21 @@ dispose x
 released@3
 end@3
 # zip8 mapN
-require DiKey<int>(n0)@0
+require TypedIdentityKey<int>(n0)@0
 checkpoint@0
-require DiKey<int>(n1)@0
+require TypedIdentityKey<int>(n1)@0
 checkpoint@0
-require DiKey<int>(n2)@0
+require TypedIdentityKey<int>(n2)@0
 checkpoint@0
-require DiKey<int>(n3)@0
+require TypedIdentityKey<int>(n3)@0
 checkpoint@0
-require DiKey<int>(n4)@0
+require TypedIdentityKey<int>(n4)@0
 checkpoint@0
-require DiKey<int>(n5)@0
+require TypedIdentityKey<int>(n5)@0
 checkpoint@0
-require DiKey<int>(n6)@0
+require TypedIdentityKey<int>(n6)@0
 checkpoint@0
-require DiKey<int>(n7)@0
+require TypedIdentityKey<int>(n7)@0
 checkpoint@0
 value int:28@1
 end@1
@@ -825,13 +825,13 @@ readMap DiMapKey<int>(map) strict=false@0
 value (_Set<int>, _Map<String, int>):({}, {})@1
 end@1
 # Dependency1
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 checkpoint@0
 value String:1@1
 end@1
 # Dependency2 dispose
-require DiKey<int>(a)@0
-require DiKey<String>(b)@0
+require TypedIdentityKey<int>(a)@0
+require TypedIdentityKey<String>(b)@0
 checkpoint@0
 acquire<String>@0
 acquired<String>@1
@@ -840,34 +840,34 @@ dispose 1two
 released@2
 end@2
 # Dependency3
-require DiKey<int>(a)@0
-require DiKey<String>(b)@0
-require DiKey<double>(c)@0
+require TypedIdentityKey<int>(a)@0
+require TypedIdentityKey<String>(b)@0
+require TypedIdentityKey<double>(c)@0
 checkpoint@0
 value String:1two3.0@1
 end@1
 # Dependency8
-require DiKey<int>(n0)@0
-require DiKey<int>(n1)@0
-require DiKey<int>(n2)@0
-require DiKey<int>(n3)@0
-require DiKey<int>(n4)@0
-require DiKey<int>(n5)@0
-require DiKey<int>(n6)@0
-require DiKey<int>(n7)@0
+require TypedIdentityKey<int>(n0)@0
+require TypedIdentityKey<int>(n1)@0
+require TypedIdentityKey<int>(n2)@0
+require TypedIdentityKey<int>(n3)@0
+require TypedIdentityKey<int>(n4)@0
+require TypedIdentityKey<int>(n5)@0
+require TypedIdentityKey<int>(n6)@0
+require TypedIdentityKey<int>(n7)@0
 checkpoint@0
 value int:7@1
 end@1
 # lazy not forced
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 acquire<Lazy<int>>@0
 acquired<Lazy<int>>@0
 value Lazy<int>:Lazy@1
 released@2
 end@2
 # lazy forced
-require DiKey<int>(a)@0
-maybeGet DiKey<String>(b)@0
+require TypedIdentityKey<int>(a)@0
+maybeGet TypedIdentityKey<String>(b)@0
 readSet DiSetKey<int>(set) strict=true@0
 readMap DiMapKey<int>(map) strict=false@0
 acquire<Lazy<int>>@0
@@ -879,7 +879,7 @@ dispose 2
 released@5
 end@5
 # lazy forced throws
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 acquire<Lazy<int>>@0
 acquired<Lazy<int>>@0
 value Lazy<int>:Lazy@1
@@ -888,7 +888,7 @@ rollback failures 1
 released@3
 end@3
 # lazy of lazy
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 acquire<Lazy<Lazy<int>>>@0
 acquired<Lazy<Lazy<int>>>@0
 value Lazy<Lazy<int>>:Lazy@1
@@ -896,7 +896,7 @@ inner 1
 released@6
 end@6
 # lazy with cancellation
-require DiKey<int>(a)@0
+require TypedIdentityKey<int>(a)@0
 acquire<Lazy<int>>@0
 acquired<Lazy<int>>@0
 value Lazy<int>:Lazy@1

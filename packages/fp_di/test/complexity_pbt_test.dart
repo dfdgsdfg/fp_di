@@ -77,7 +77,8 @@ void main() {
           (dag) async {
             final nodeCount = dag.nodes.length;
             final keys = [
-              for (var i = 0; i < nodeCount; i++) DiKey<int>(name: 'n$i'),
+              for (var i = 0; i < nodeCount; i++)
+                TypedIdentityKey<int>.named('n$i'),
             ];
             const setKey = DiSetKey<int>(name: 'set');
             final createCounts = List<int>.filled(nodeCount, 0);
@@ -181,7 +182,8 @@ void main() {
             final nodeCount = dag.nodes.length;
             final failId = dag.failLogicalIndex ?? 0;
             final keys = [
-              for (var i = 0; i < nodeCount; i++) DiKey<int>(name: 'f$i'),
+              for (var i = 0; i < nodeCount; i++)
+                TypedIdentityKey<int>.named('f$i'),
             ];
             final acquired = List<bool>.filled(nodeCount, false);
             final createCounts = List<int>.filled(nodeCount, 0);
@@ -247,7 +249,8 @@ void main() {
         (dag) {
           final nodeCount = dag.nodes.length;
           final keys = [
-            for (var i = 0; i < nodeCount; i++) DiKey<int>(name: 's$i'),
+            for (var i = 0; i < nodeCount; i++)
+              TypedIdentityKey<int>.named('s$i'),
           ];
           var expectedEdges = 0;
           final components = <ComponentBase>[];

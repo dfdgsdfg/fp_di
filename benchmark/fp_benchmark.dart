@@ -172,7 +172,8 @@ _DiDagSetup _prepareDiDag(int cycles) {
   const memberCount = 16;
   final rng = Random(0x667001);
   final keys = [
-    for (var i = 0; i < memberCount; i++) DiKey<int>(name: 'node_$i'),
+    for (var i = 0; i < memberCount; i++)
+      TypedIdentityKey<int>.named('node_$i'),
   ];
   const tagSet = DiSetKey<int>(name: 'tags');
   final edgeGen = Gen.list<int>(

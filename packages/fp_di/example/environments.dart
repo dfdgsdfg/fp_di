@@ -5,7 +5,8 @@
 // - Platform (mobile, web): a different implementation. Only the few adapters
 //   at the platform boundary vary, so they get their own small module.
 // - Flavor (dev, stag, prod): mostly configuration. The flavor is a value
-//   under `DiKey<Flavor>`, and a component reads it like any other key. A
+//   under `TypedIdentityKey<Flavor>`, and a component reads it like any other
+//   key. A
 //   flavor-only member, such as a debug menu, is a Dart `if` in the module.
 // - Test: a replacement, not a flavor. The fakes live in test code and replace
 //   members with `overriddenBy`. The production modules never contain them.
@@ -110,7 +111,8 @@ final class GreetingUseCase {
 
 // --- Production modules ----------------------------------------------------
 
-/// The members that every environment runs. It reads `DiKey<Flavor>` from
+/// The members that every environment runs. It reads `TypedIdentityKey<Flavor>`
+/// from
 /// the boot scope and `ScreenshotGuard` from the platform module.
 final coreModule = Module(
   components: [
@@ -175,7 +177,8 @@ Module appModule({required Flavor flavor, required Platform platform}) =>
 
 /// A root without a boot stage, for a compile-time flavor and for tests.
 ///
-/// One argument gives both the `DiKey<Flavor>` value and the choice of
+/// One argument gives both the `TypedIdentityKey<Flavor>` value and the choice
+/// of
 /// members, so the two cannot disagree.
 Module appRoot({required Flavor flavor, required Platform platform}) =>
     Module(
@@ -206,8 +209,8 @@ final testFakes = Module(
 );
 
 /// The keys that more than one member of [module] publishes.
-Set<DiKeyBase> duplicatesOf(Module module) {
-  final seen = <DiKeyBase>{};
+Set<IdentityKey> duplicatesOf(Module module) {
+  final seen = <IdentityKey>{};
   return {
     for (final member in module.components)
       if (member.key case final key? when !seen.add(key)) key,

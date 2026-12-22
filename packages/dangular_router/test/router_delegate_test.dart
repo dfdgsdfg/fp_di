@@ -74,9 +74,9 @@ void main() {
     gate.complete();
     await Future.wait([active, pushed]);
     await tester.pumpAndSettle();
-    expect(router.currentState.stack.map((route) => route.key), [
-      'root',
-      'newer',
+    expect(router.currentState.stack.map((route) => route.key), const [
+      ValueIdentityKey<String>('root'),
+      ValueIdentityKey<String>('newer'),
     ]);
     await tester.pumpWidget(const SizedBox());
   });
@@ -108,7 +108,10 @@ void main() {
       await tester.pumpAndSettle();
       final pages = tester.widget<Navigator>(find.byType(Navigator)).pages;
       expect(identical(pages.first, rootPage), isTrue);
-      expect(pages.last.key, const ValueKey<String>('detail#1#/detail'));
+      expect(
+        pages.last.key,
+        ValueKey<IdentityKey>(router.currentState.pageIdentityAt(1)),
+      );
       final detailPage = pages.last;
       await tester.tap(find.text('detail:0'));
       await tester.pump();
@@ -156,10 +159,16 @@ void main() {
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
       delegate.navigatorKey.currentState!.pop();
       await tester.pumpAndSettle();
-      expect(router.currentState.currentRoute.key, 'a');
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('a'),
+      );
       await router.pop();
       await tester.pumpAndSettle();
-      expect(router.currentState.currentRoute.key, 'root');
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('root'),
+      );
       expect(router.currentState.length, 1);
       await tester.pumpWidget(const SizedBox());
     },

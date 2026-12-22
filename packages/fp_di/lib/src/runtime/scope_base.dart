@@ -49,24 +49,24 @@ abstract base class ScopeBase implements Scope {
   Scope child({Module? module}) => delegate.child(module: module);
 
   @override
-  T get<T>({DiKey<T>? key}) => delegate.get<T>(key: key);
+  T get<T>({TypedIdentityKey<T>? key}) => delegate.get<T>(key: key);
 
   @override
-  T? maybeGet<T>({DiKey<T>? key}) => delegate.maybeGet<T>(key: key);
+  T? maybeGet<T>({TypedIdentityKey<T>? key}) => delegate.maybeGet<T>(key: key);
 
   @override
   List<ComponentNode<Object?>> get nodes => delegate.nodes;
 
   @override
-  ComponentNode<T> node<T>({required DiKey<T> key}) =>
+  ComponentNode<T> node<T>({required TypedIdentityKey<T> key}) =>
       delegate.node<T>(key: key);
 
   @override
-  Future<T> getWhenAvailable<T>({DiKey<T>? key}) =>
+  Future<T> getWhenAvailable<T>({TypedIdentityKey<T>? key}) =>
       delegate.getWhenAvailable<T>(key: key);
 
   @override
-  ComponentNode<T>? findNode<T>({DiKey<T>? key}) =>
+  ComponentNode<T>? findNode<T>({TypedIdentityKey<T>? key}) =>
       delegate.findNode<T>(key: key);
 
   @override

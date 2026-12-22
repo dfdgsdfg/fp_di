@@ -71,7 +71,10 @@ void main() {
       expect(success.path.toString(), '/item/42');
       expect(success.path.match(pattern)?.params, 42);
       expect(success.routes.length, 2);
-      expect(success.routes.last.key, 'item:42');
+      expect(
+        success.routes.last.key,
+        const ValueIdentityKey<String>('item:42'),
+      );
       expect(() => success.routes.clear(), throwsUnsupportedError);
     }
     expect(
@@ -142,7 +145,10 @@ void main() {
       await resolve('/missing', _Entry.internal);
       expect(identical(router.currentState, snapshot), isTrue);
       await resolve('/missing', _Entry.deepLink);
-      expect(router.currentState.currentRoute.key, 'fallback');
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('fallback'),
+      );
       await resolve(
         '/item/8',
         _Entry.notification,
@@ -241,7 +247,10 @@ void main() {
           entryType: _Entry.internal,
         ),
       );
-      expect(router.currentState.currentRoute.key, 'stub');
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('stub'),
+      );
     },
   );
 

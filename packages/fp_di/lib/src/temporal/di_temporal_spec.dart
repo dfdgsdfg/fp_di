@@ -234,8 +234,8 @@ abstract final class DiTemporalSpecs {
   /// or deactivating (a publisher retains its value until dependents finish
   /// releasing).
   static DiTemporalSpec nodeActiveRequiresKey(
-    DiKeyBase dependentKey,
-    DiKeyBase publisherKey, {
+    IdentityKey dependentKey,
+    IdentityKey publisherKey, {
     bool includeChildren = false,
     String? name,
     String? debugLabel,
@@ -270,8 +270,8 @@ abstract final class DiTemporalSpecs {
 
   /// Asserts that [leftKey] and [rightKey] are never active simultaneously.
   static DiTemporalSpec nodesMutuallyExclusive(
-    DiKeyBase leftKey,
-    DiKeyBase rightKey, {
+    IdentityKey leftKey,
+    IdentityKey rightKey, {
     bool includeChildren = false,
     String? name,
     String? debugLabel,
@@ -299,7 +299,7 @@ abstract final class DiTemporalSpecs {
   /// Asserts that a node publishing [key] eventually reaches
   /// [NodePhase.active].
   static DiTemporalSpec nodeEventuallyActive(
-    DiKeyBase key, {
+    IdentityKey key, {
     bool includeChildren = false,
     int? withinSteps,
     Duration? within,

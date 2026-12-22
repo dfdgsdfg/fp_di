@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fp_cancel/contract.dart';
+import 'package:fp_key/contract.dart';
 
 import 'choice.dart';
 import 'key.dart';
@@ -35,7 +36,7 @@ final class Dependency<A> {
       optionalCollectionKeys = step.optionalCollectionKeys;
 
   /// Keys that must resolve before the component may activate.
-  final Set<DiKeyBase> requires;
+  final Set<IdentityKey> requires;
 
   /// Keys required only on selected conditional branches (`select`, `branch`,
   /// `choose`, `when`, `orElse`).
@@ -43,10 +44,10 @@ final class Dependency<A> {
   /// Never overlaps [requires]. Exempt from `UndeclaredKeyError` and
   /// `Module.requiring`, while included in `Component.reads` and
   /// `Module.reads`.
-  final Set<DiKeyBase> conditionalRequires;
+  final Set<IdentityKey> conditionalRequires;
 
   /// Keys that are read optionally but still tracked for changes.
-  final Set<DiKeyBase> optional;
+  final Set<IdentityKey> optional;
 
   /// Collection keys whose every contribution must resolve before the
   /// component may activate. They are never in [requires]: an empty collection
@@ -91,14 +92,14 @@ final class Dependency<A> {
   ///
   /// This is the one-key form. Use [require2] to [require8] for several keys
   /// at once; there is no `require1`.
-  static Dependency<T> require<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  static Dependency<T> require<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     return Dependency<T>._(ReadStep<T>(actual));
   }
 
   /// Reads [T] if it is bound, and reloads when that changes either way.
-  static Dependency<T?> maybe<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  static Dependency<T?> maybe<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     return Dependency<T?>._(MaybeStep<T>(actual));
   }
 
@@ -130,13 +131,17 @@ final class Dependency<A> {
 
   /// Reads two keys and yields their values as a record, in order.
   ///
-  /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key2` to
+  /// Each key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to
+  /// `key2` to
   /// select a named key. The component waits until every key resolves.
-  static Dependency<(A, B)> require2<A, B>({DiKey<A>? key1, DiKey<B>? key2}) {
-    final k1 = key1 ?? DiKey<A>();
-    final k2 = key2 ?? DiKey<B>();
+  static Dependency<(A, B)> require2<A, B>({
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+  }) {
+    final k1 = key1 ?? TypedIdentityKey<A>();
+    final k2 = key2 ?? TypedIdentityKey<B>();
     return Dependency<(A, B)>._(
-      ReadAllStep<(A, B)>(<DiKey<Object?>>[k1, k2], (require) {
+      ReadAllStep<(A, B)>(<TypedIdentityKey<Object?>>[k1, k2], (require) {
         return (require<A>(key: k1), require<B>(key: k2));
       }),
     );
@@ -144,18 +149,21 @@ final class Dependency<A> {
 
   /// Reads three keys and yields their values as a record, in order.
   ///
-  /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key3` to
+  /// Each key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to
+  /// `key3` to
   /// select a named key. The component waits until every key resolves.
   static Dependency<(A, B, C)> require3<A, B, C>({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
   }) {
-    final k1 = key1 ?? DiKey<A>();
-    final k2 = key2 ?? DiKey<B>();
-    final k3 = key3 ?? DiKey<C>();
+    final k1 = key1 ?? TypedIdentityKey<A>();
+    final k2 = key2 ?? TypedIdentityKey<B>();
+    final k3 = key3 ?? TypedIdentityKey<C>();
     return Dependency<(A, B, C)>._(
-      ReadAllStep<(A, B, C)>(<DiKey<Object?>>[k1, k2, k3], (require) {
+      ReadAllStep<(A, B, C)>(<TypedIdentityKey<Object?>>[k1, k2, k3], (
+        require,
+      ) {
         return (require<A>(key: k1), require<B>(key: k2), require<C>(key: k3));
       }),
     );
@@ -163,20 +171,23 @@ final class Dependency<A> {
 
   /// Reads four keys and yields their values as a record, in order.
   ///
-  /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key4` to
+  /// Each key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to
+  /// `key4` to
   /// select a named key. The component waits until every key resolves.
   static Dependency<(A, B, C, D)> require4<A, B, C, D>({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
   }) {
-    final k1 = key1 ?? DiKey<A>();
-    final k2 = key2 ?? DiKey<B>();
-    final k3 = key3 ?? DiKey<C>();
-    final k4 = key4 ?? DiKey<D>();
+    final k1 = key1 ?? TypedIdentityKey<A>();
+    final k2 = key2 ?? TypedIdentityKey<B>();
+    final k3 = key3 ?? TypedIdentityKey<C>();
+    final k4 = key4 ?? TypedIdentityKey<D>();
     return Dependency<(A, B, C, D)>._(
-      ReadAllStep<(A, B, C, D)>(<DiKey<Object?>>[k1, k2, k3, k4], (require) {
+      ReadAllStep<(A, B, C, D)>(<TypedIdentityKey<Object?>>[k1, k2, k3, k4], (
+        require,
+      ) {
         return (
           require<A>(key: k1),
           require<B>(key: k2),
@@ -189,56 +200,59 @@ final class Dependency<A> {
 
   /// Reads five keys and yields their values as a record, in order.
   ///
-  /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key5` to
+  /// Each key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to
+  /// `key5` to
   /// select a named key. The component waits until every key resolves.
   static Dependency<(A, B, C, D, E)> require5<A, B, C, D, E>({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
   }) {
-    final k1 = key1 ?? DiKey<A>();
-    final k2 = key2 ?? DiKey<B>();
-    final k3 = key3 ?? DiKey<C>();
-    final k4 = key4 ?? DiKey<D>();
-    final k5 = key5 ?? DiKey<E>();
+    final k1 = key1 ?? TypedIdentityKey<A>();
+    final k2 = key2 ?? TypedIdentityKey<B>();
+    final k3 = key3 ?? TypedIdentityKey<C>();
+    final k4 = key4 ?? TypedIdentityKey<D>();
+    final k5 = key5 ?? TypedIdentityKey<E>();
     return Dependency<(A, B, C, D, E)>._(
-      ReadAllStep<(A, B, C, D, E)>(<DiKey<Object?>>[k1, k2, k3, k4, k5], (
-        require,
-      ) {
-        return (
-          require<A>(key: k1),
-          require<B>(key: k2),
-          require<C>(key: k3),
-          require<D>(key: k4),
-          require<E>(key: k5),
-        );
-      }),
+      ReadAllStep<(A, B, C, D, E)>(
+        <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5],
+        (require) {
+          return (
+            require<A>(key: k1),
+            require<B>(key: k2),
+            require<C>(key: k3),
+            require<D>(key: k4),
+            require<E>(key: k5),
+          );
+        },
+      ),
     );
   }
 
   /// Reads six keys and yields their values as a record, in order.
   ///
-  /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key6` to
+  /// Each key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to
+  /// `key6` to
   /// select a named key. The component waits until every key resolves.
   static Dependency<(A, B, C, D, E, F)> require6<A, B, C, D, E, F>({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
-    DiKey<F>? key6,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
+    TypedIdentityKey<F>? key6,
   }) {
-    final k1 = key1 ?? DiKey<A>();
-    final k2 = key2 ?? DiKey<B>();
-    final k3 = key3 ?? DiKey<C>();
-    final k4 = key4 ?? DiKey<D>();
-    final k5 = key5 ?? DiKey<E>();
-    final k6 = key6 ?? DiKey<F>();
+    final k1 = key1 ?? TypedIdentityKey<A>();
+    final k2 = key2 ?? TypedIdentityKey<B>();
+    final k3 = key3 ?? TypedIdentityKey<C>();
+    final k4 = key4 ?? TypedIdentityKey<D>();
+    final k5 = key5 ?? TypedIdentityKey<E>();
+    final k6 = key6 ?? TypedIdentityKey<F>();
     return Dependency<(A, B, C, D, E, F)>._(
       ReadAllStep<(A, B, C, D, E, F)>(
-        <DiKey<Object?>>[k1, k2, k3, k4, k5, k6],
+        <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5, k6],
         (require) {
           return (
             require<A>(key: k1),
@@ -255,27 +269,28 @@ final class Dependency<A> {
 
   /// Reads seven keys and yields their values as a record, in order.
   ///
-  /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key7` to
+  /// Each key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to
+  /// `key7` to
   /// select a named key. The component waits until every key resolves.
   static Dependency<(A, B, C, D, E, F, G)> require7<A, B, C, D, E, F, G>({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
-    DiKey<F>? key6,
-    DiKey<G>? key7,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
+    TypedIdentityKey<F>? key6,
+    TypedIdentityKey<G>? key7,
   }) {
-    final k1 = key1 ?? DiKey<A>();
-    final k2 = key2 ?? DiKey<B>();
-    final k3 = key3 ?? DiKey<C>();
-    final k4 = key4 ?? DiKey<D>();
-    final k5 = key5 ?? DiKey<E>();
-    final k6 = key6 ?? DiKey<F>();
-    final k7 = key7 ?? DiKey<G>();
+    final k1 = key1 ?? TypedIdentityKey<A>();
+    final k2 = key2 ?? TypedIdentityKey<B>();
+    final k3 = key3 ?? TypedIdentityKey<C>();
+    final k4 = key4 ?? TypedIdentityKey<D>();
+    final k5 = key5 ?? TypedIdentityKey<E>();
+    final k6 = key6 ?? TypedIdentityKey<F>();
+    final k7 = key7 ?? TypedIdentityKey<G>();
     return Dependency<(A, B, C, D, E, F, G)>._(
       ReadAllStep<(A, B, C, D, E, F, G)>(
-        <DiKey<Object?>>[k1, k2, k3, k4, k5, k6, k7],
+        <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5, k6, k7],
         (require) {
           return (
             require<A>(key: k1),
@@ -293,29 +308,30 @@ final class Dependency<A> {
 
   /// Reads eight keys and yields their values as a record, in order.
   ///
-  /// Each key defaults to `DiKey<T>()` for its type; pass `key1` to `key8` to
+  /// Each key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to
+  /// `key8` to
   /// select a named key. The component waits until every key resolves.
   static Dependency<(A, B, C, D, E, F, G, H)> require8<A, B, C, D, E, F, G, H>({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
-    DiKey<F>? key6,
-    DiKey<G>? key7,
-    DiKey<H>? key8,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
+    TypedIdentityKey<F>? key6,
+    TypedIdentityKey<G>? key7,
+    TypedIdentityKey<H>? key8,
   }) {
-    final k1 = key1 ?? DiKey<A>();
-    final k2 = key2 ?? DiKey<B>();
-    final k3 = key3 ?? DiKey<C>();
-    final k4 = key4 ?? DiKey<D>();
-    final k5 = key5 ?? DiKey<E>();
-    final k6 = key6 ?? DiKey<F>();
-    final k7 = key7 ?? DiKey<G>();
-    final k8 = key8 ?? DiKey<H>();
+    final k1 = key1 ?? TypedIdentityKey<A>();
+    final k2 = key2 ?? TypedIdentityKey<B>();
+    final k3 = key3 ?? TypedIdentityKey<C>();
+    final k4 = key4 ?? TypedIdentityKey<D>();
+    final k5 = key5 ?? TypedIdentityKey<E>();
+    final k6 = key6 ?? TypedIdentityKey<F>();
+    final k7 = key7 ?? TypedIdentityKey<G>();
+    final k8 = key8 ?? TypedIdentityKey<H>();
     return Dependency<(A, B, C, D, E, F, G, H)>._(
       ReadAllStep<(A, B, C, D, E, F, G, H)>(
-        <DiKey<Object?>>[k1, k2, k3, k4, k5, k6, k7, k8],
+        <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5, k6, k7, k8],
         (require) {
           return (
             require<A>(key: k1),
@@ -358,7 +374,7 @@ final class Dependency<A> {
   String toString() => 'Dependency<$A>';
 }
 
-const Set<DiKeyBase> _noKeys = <DiKeyBase>{};
+const Set<IdentityKey> _noKeys = <IdentityKey>{};
 
 const Set<DiCollectionKey<Object?>> _noCollections =
     <DiCollectionKey<Object?>>{};
@@ -372,10 +388,10 @@ Set<DiCollectionKey<Object?>> _unionCollections(
   return Set<DiCollectionKey<Object?>>.unmodifiable({...a, ...b});
 }
 
-Set<DiKeyBase> _union(Set<DiKeyBase> a, Set<DiKeyBase> b) {
+Set<IdentityKey> _union(Set<IdentityKey> a, Set<IdentityKey> b) {
   if (b.isEmpty || identical(a, b)) return a;
   if (a.isEmpty) return b;
-  return Set<DiKeyBase>.unmodifiable(<DiKeyBase>{...a, ...b});
+  return Set<IdentityKey>.unmodifiable(<IdentityKey>{...a, ...b});
 }
 
 Set<T> _difference<T>(Set<T> a, Set<T> b) {
@@ -416,13 +432,13 @@ sealed class DependencyStep<A> {
   late final _Shape _shape = _deriveShape(this);
 
   /// Keys that must resolve before the step runs.
-  Set<DiKeyBase> get requires => _shape.requires;
+  Set<IdentityKey> get requires => _shape.requires;
 
   /// Keys required only on selected conditional branches.
-  Set<DiKeyBase> get conditionalRequires => _shape.conditionalRequires;
+  Set<IdentityKey> get conditionalRequires => _shape.conditionalRequires;
 
   /// Keys read optionally by the step.
-  Set<DiKeyBase> get optional => _shape.optional;
+  Set<IdentityKey> get optional => _shape.optional;
 
   /// Strict collection keys read by the step.
   Set<DiCollectionKey<Object?>> get collectionKeys => _shape.collectionKeys;
@@ -447,9 +463,9 @@ final class _Shape {
     this.optionalCollectionKeys,
   );
 
-  final Set<DiKeyBase> requires;
-  final Set<DiKeyBase> conditionalRequires;
-  final Set<DiKeyBase> optional;
+  final Set<IdentityKey> requires;
+  final Set<IdentityKey> conditionalRequires;
+  final Set<IdentityKey> optional;
   final Set<DiCollectionKey<Object?>> collectionKeys;
   final Set<DiCollectionKey<Object?>> conditionalCollectionKeys;
   final Set<DiCollectionKey<Object?>> optionalCollectionKeys;
@@ -500,7 +516,7 @@ final class ReadStep<A> extends DependencyStep<A> {
   ReadStep(this.key);
 
   /// Required key.
-  final DiKey<A> key;
+  final TypedIdentityKey<A> key;
 }
 
 /// Reads one key if it is bound. Not public API.
@@ -509,10 +525,10 @@ final class MaybeStep<A> extends DependencyStep<A?> {
   MaybeStep(this.key);
 
   /// Optional key.
-  final DiKey<A> key;
+  final TypedIdentityKey<A> key;
 
   /// Dispatches [maybeGet] preserving the generic parameter [A].
-  A? readWith(T? Function<T>({DiKey<T>? key}) maybeGet) =>
+  A? readWith(T? Function<T>({TypedIdentityKey<T>? key}) maybeGet) =>
       maybeGet<A>(key: key);
 }
 
@@ -557,10 +573,10 @@ final class ReadAllStep<A> extends DependencyStep<A> {
   ReadAllStep(this.keys, this.build);
 
   /// Ordered required keys.
-  final List<DiKey<Object?>> keys;
+  final List<TypedIdentityKey<Object?>> keys;
 
   /// Builder reading each required key in order.
-  final A Function(T Function<T>({DiKey<T>? key}) require) build;
+  final A Function(T Function<T>({TypedIdentityKey<T>? key}) require) build;
 }
 
 /// Fused multi-key read + creation/acquisition step, eliding intermediate
@@ -570,11 +586,11 @@ final class ReadAllMapStep<R> extends DependencyStep<R> {
   ReadAllMapStep(this.keys, this.runWith);
 
   /// Ordered required keys.
-  final List<DiKey<Object?>> keys;
+  final List<TypedIdentityKey<Object?>> keys;
 
   /// Executes the reads, cancellation checkpoint, and creation/acquisition.
   final FutureOr<R> Function(
-    T Function<T>({DiKey<T>? key}) require,
+    T Function<T>({TypedIdentityKey<T>? key}) require,
     void Function() checkpoint,
     FutureOr<T> Function<T>(
       FutureOr<T> Function() create, {
@@ -862,7 +878,7 @@ final class BranchStep<A, B, C> extends DependencyStep<C> {
 _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
   CreateStep<Object?>() || CancellationStep() => _noShape,
   final ReadStep<Object?> n => _Shape(
-    Set<DiKeyBase>.unmodifiable(<DiKeyBase>{n.key}),
+    Set<IdentityKey>.unmodifiable(<IdentityKey>{n.key}),
     _noKeys,
     _noKeys,
     _noCollections,
@@ -872,7 +888,7 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
   final MaybeStep<Object?> n => _Shape(
     _noKeys,
     _noKeys,
-    Set<DiKeyBase>.unmodifiable(<DiKeyBase>{n.key}),
+    Set<IdentityKey>.unmodifiable(<IdentityKey>{n.key}),
     _noCollections,
     _noCollections,
     _noCollections,
@@ -880,7 +896,7 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
   final ReadSetStep<Object?> n => _collectionShape(n.key, n.strict),
   final ReadMapStep<Object?> n => _collectionShape(n.key, n.strict),
   final ReadAllStep<Object?> n => _Shape(
-    Set<DiKeyBase>.unmodifiable(n.keys),
+    Set<IdentityKey>.unmodifiable(n.keys),
     _noKeys,
     _noKeys,
     _noCollections,
@@ -888,7 +904,7 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
     _noCollections,
   ),
   final ReadAllMapStep<Object?> n => _Shape(
-    Set<DiKeyBase>.unmodifiable(n.keys),
+    Set<IdentityKey>.unmodifiable(n.keys),
     _noKeys,
     _noKeys,
     _noCollections,
@@ -915,15 +931,15 @@ _Shape _deriveShape(DependencyStep<Object?> step) => switch (step) {
 };
 
 _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
-  Set<DiKeyBase> requires = _noKeys;
-  Set<DiKeyBase> condRequires = _noKeys;
-  Set<DiKeyBase> optional = _noKeys;
+  Set<IdentityKey> requires = _noKeys;
+  Set<IdentityKey> condRequires = _noKeys;
+  Set<IdentityKey> optional = _noKeys;
   Set<DiCollectionKey<Object?>> collections = _noCollections;
   Set<DiCollectionKey<Object?>> condCollections = _noCollections;
   Set<DiCollectionKey<Object?>> optCollections = _noCollections;
-  Set<DiKeyBase>? reqBuf;
-  Set<DiKeyBase>? condReqBuf;
-  Set<DiKeyBase>? optBuf;
+  Set<IdentityKey>? reqBuf;
+  Set<IdentityKey>? condReqBuf;
+  Set<IdentityKey>? optBuf;
   Set<DiCollectionKey<Object?>>? colBuf;
   Set<DiCollectionKey<Object?>>? condColBuf;
   Set<DiCollectionKey<Object?>>? optColBuf;
@@ -936,7 +952,7 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
       } else if (requires.isEmpty) {
         requires = s.requires;
       } else if (!identical(requires, s.requires)) {
-        reqBuf = <DiKeyBase>{...requires, ...s.requires};
+        reqBuf = <IdentityKey>{...requires, ...s.requires};
       }
     }
     if (s.conditionalRequires.isNotEmpty) {
@@ -945,7 +961,7 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
       } else if (condRequires.isEmpty) {
         condRequires = s.conditionalRequires;
       } else if (!identical(condRequires, s.conditionalRequires)) {
-        condReqBuf = <DiKeyBase>{...condRequires, ...s.conditionalRequires};
+        condReqBuf = <IdentityKey>{...condRequires, ...s.conditionalRequires};
       }
     }
     if (s.optional.isNotEmpty) {
@@ -954,7 +970,7 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
       } else if (optional.isEmpty) {
         optional = s.optional;
       } else if (!identical(optional, s.optional)) {
-        optBuf = <DiKeyBase>{...optional, ...s.optional};
+        optBuf = <IdentityKey>{...optional, ...s.optional};
       }
     }
     if (s.collectionKeys.isNotEmpty) {
@@ -995,10 +1011,10 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
     }
   }
   final resolvedRequires = reqBuf != null
-      ? Set<DiKeyBase>.unmodifiable(reqBuf)
+      ? Set<IdentityKey>.unmodifiable(reqBuf)
       : requires;
   final resolvedCondRequires = condReqBuf != null
-      ? Set<DiKeyBase>.unmodifiable(condReqBuf)
+      ? Set<IdentityKey>.unmodifiable(condReqBuf)
       : condRequires;
   final resolvedCollections = colBuf != null
       ? Set<DiCollectionKey<Object?>>.unmodifiable(colBuf)
@@ -1009,7 +1025,7 @@ _Shape _zipAllShape(List<DependencyStep<Object?>> steps) {
   return _Shape(
     resolvedRequires,
     _difference(resolvedCondRequires, resolvedRequires),
-    optBuf != null ? Set<DiKeyBase>.unmodifiable(optBuf) : optional,
+    optBuf != null ? Set<IdentityKey>.unmodifiable(optBuf) : optional,
     resolvedCollections,
     _difference(resolvedCondCollections, resolvedCollections),
     optColBuf != null
@@ -1552,12 +1568,12 @@ extension DependencyRecord8<A, B, C, D, E, F, G, H>
 }
 
 Dependency<R> _readMapN2<A, B, R>(
-  List<DiKey<Object?>> keys,
+  List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B) create,
   FutureOr<void> Function(R value)? dispose,
 ) {
-  final k1 = keys[0] as DiKey<A>;
-  final k2 = keys[1] as DiKey<B>;
+  final k1 = keys[0] as TypedIdentityKey<A>;
+  final k2 = keys[1] as TypedIdentityKey<B>;
   return Dependency<R>._(
     ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
       final a = require<A>(key: k1);
@@ -1571,13 +1587,13 @@ Dependency<R> _readMapN2<A, B, R>(
 }
 
 Dependency<R> _readMapN3<A, B, C, R>(
-  List<DiKey<Object?>> keys,
+  List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C) create,
   FutureOr<void> Function(R value)? dispose,
 ) {
-  final k1 = keys[0] as DiKey<A>;
-  final k2 = keys[1] as DiKey<B>;
-  final k3 = keys[2] as DiKey<C>;
+  final k1 = keys[0] as TypedIdentityKey<A>;
+  final k2 = keys[1] as TypedIdentityKey<B>;
+  final k3 = keys[2] as TypedIdentityKey<C>;
   return Dependency<R>._(
     ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
       final a = require<A>(key: k1);
@@ -1592,14 +1608,14 @@ Dependency<R> _readMapN3<A, B, C, R>(
 }
 
 Dependency<R> _readMapN4<A, B, C, D, R>(
-  List<DiKey<Object?>> keys,
+  List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D) create,
   FutureOr<void> Function(R value)? dispose,
 ) {
-  final k1 = keys[0] as DiKey<A>;
-  final k2 = keys[1] as DiKey<B>;
-  final k3 = keys[2] as DiKey<C>;
-  final k4 = keys[3] as DiKey<D>;
+  final k1 = keys[0] as TypedIdentityKey<A>;
+  final k2 = keys[1] as TypedIdentityKey<B>;
+  final k3 = keys[2] as TypedIdentityKey<C>;
+  final k4 = keys[3] as TypedIdentityKey<D>;
   return Dependency<R>._(
     ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
       final a = require<A>(key: k1);
@@ -1615,15 +1631,15 @@ Dependency<R> _readMapN4<A, B, C, D, R>(
 }
 
 Dependency<R> _readMapN5<A, B, C, D, E, R>(
-  List<DiKey<Object?>> keys,
+  List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E) create,
   FutureOr<void> Function(R value)? dispose,
 ) {
-  final k1 = keys[0] as DiKey<A>;
-  final k2 = keys[1] as DiKey<B>;
-  final k3 = keys[2] as DiKey<C>;
-  final k4 = keys[3] as DiKey<D>;
-  final k5 = keys[4] as DiKey<E>;
+  final k1 = keys[0] as TypedIdentityKey<A>;
+  final k2 = keys[1] as TypedIdentityKey<B>;
+  final k3 = keys[2] as TypedIdentityKey<C>;
+  final k4 = keys[3] as TypedIdentityKey<D>;
+  final k5 = keys[4] as TypedIdentityKey<E>;
   return Dependency<R>._(
     ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
       final a = require<A>(key: k1);
@@ -1640,16 +1656,16 @@ Dependency<R> _readMapN5<A, B, C, D, E, R>(
 }
 
 Dependency<R> _readMapN6<A, B, C, D, E, F, R>(
-  List<DiKey<Object?>> keys,
+  List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E, F) create,
   FutureOr<void> Function(R value)? dispose,
 ) {
-  final k1 = keys[0] as DiKey<A>;
-  final k2 = keys[1] as DiKey<B>;
-  final k3 = keys[2] as DiKey<C>;
-  final k4 = keys[3] as DiKey<D>;
-  final k5 = keys[4] as DiKey<E>;
-  final k6 = keys[5] as DiKey<F>;
+  final k1 = keys[0] as TypedIdentityKey<A>;
+  final k2 = keys[1] as TypedIdentityKey<B>;
+  final k3 = keys[2] as TypedIdentityKey<C>;
+  final k4 = keys[3] as TypedIdentityKey<D>;
+  final k5 = keys[4] as TypedIdentityKey<E>;
+  final k6 = keys[5] as TypedIdentityKey<F>;
   return Dependency<R>._(
     ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
       final a = require<A>(key: k1);
@@ -1667,17 +1683,17 @@ Dependency<R> _readMapN6<A, B, C, D, E, F, R>(
 }
 
 Dependency<R> _readMapN7<A, B, C, D, E, F, G, R>(
-  List<DiKey<Object?>> keys,
+  List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E, F, G) create,
   FutureOr<void> Function(R value)? dispose,
 ) {
-  final k1 = keys[0] as DiKey<A>;
-  final k2 = keys[1] as DiKey<B>;
-  final k3 = keys[2] as DiKey<C>;
-  final k4 = keys[3] as DiKey<D>;
-  final k5 = keys[4] as DiKey<E>;
-  final k6 = keys[5] as DiKey<F>;
-  final k7 = keys[6] as DiKey<G>;
+  final k1 = keys[0] as TypedIdentityKey<A>;
+  final k2 = keys[1] as TypedIdentityKey<B>;
+  final k3 = keys[2] as TypedIdentityKey<C>;
+  final k4 = keys[3] as TypedIdentityKey<D>;
+  final k5 = keys[4] as TypedIdentityKey<E>;
+  final k6 = keys[5] as TypedIdentityKey<F>;
+  final k7 = keys[6] as TypedIdentityKey<G>;
   return Dependency<R>._(
     ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
       final a = require<A>(key: k1);
@@ -1696,18 +1712,18 @@ Dependency<R> _readMapN7<A, B, C, D, E, F, G, R>(
 }
 
 Dependency<R> _readMapN8<A, B, C, D, E, F, G, H, R>(
-  List<DiKey<Object?>> keys,
+  List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E, F, G, H) create,
   FutureOr<void> Function(R value)? dispose,
 ) {
-  final k1 = keys[0] as DiKey<A>;
-  final k2 = keys[1] as DiKey<B>;
-  final k3 = keys[2] as DiKey<C>;
-  final k4 = keys[3] as DiKey<D>;
-  final k5 = keys[4] as DiKey<E>;
-  final k6 = keys[5] as DiKey<F>;
-  final k7 = keys[6] as DiKey<G>;
-  final k8 = keys[7] as DiKey<H>;
+  final k1 = keys[0] as TypedIdentityKey<A>;
+  final k2 = keys[1] as TypedIdentityKey<B>;
+  final k3 = keys[2] as TypedIdentityKey<C>;
+  final k4 = keys[3] as TypedIdentityKey<D>;
+  final k5 = keys[4] as TypedIdentityKey<E>;
+  final k6 = keys[5] as TypedIdentityKey<F>;
+  final k7 = keys[6] as TypedIdentityKey<G>;
+  final k8 = keys[7] as TypedIdentityKey<H>;
   return Dependency<R>._(
     ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
       final a = require<A>(key: k1);
@@ -1732,14 +1748,15 @@ Dependency<R> _readMapN8<A, B, C, D, E, F, G, H, R>(
 /// [create] receives the value. Without [dispose] it is a plain step, as
 /// [Dependency.map] is; with [dispose] the value is owned and disposed before
 /// the values it reads, as [Dependency.map] with a `dispose` is. Each key
-/// defaults to `DiKey<T>()` for its type; pass `key1` to select a named key. A
+/// defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to select a
+/// named key. A
 /// constructor tear-off works, and its parameter types give the type arguments.
 ///
 /// {@category Dependency}
 final class Dependency1<A, R> extends Dependency<R> {
   /// Reads the key and builds the value with [create].
   Dependency1({
-    DiKey<A>? key1,
+    TypedIdentityKey<A>? key1,
     required FutureOr<R> Function(A) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
@@ -1755,7 +1772,8 @@ final class Dependency1<A, R> extends Dependency<R> {
 /// [create] receives the values in key order. Without [dispose] it is a plain
 /// step, as [Dependency.map] is; with [dispose] the value is owned and disposed
 /// before the values it reads, as [Dependency.map] with a `dispose` is. Each
-/// key defaults to `DiKey<T>()` for its type; pass `key1` to `key2` to select a
+/// key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to `key2`
+/// to select a
 /// named key. A constructor tear-off works, and its parameter types give the
 /// type arguments.
 ///
@@ -1763,13 +1781,16 @@ final class Dependency1<A, R> extends Dependency<R> {
 final class Dependency2<A, B, R> extends Dependency<R> {
   /// Reads the keys and builds the value with [create].
   Dependency2({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
     required FutureOr<R> Function(A, B) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
          _readMapN2<A, B, R>(
-           <DiKey<Object?>>[key1 ?? DiKey<A>(), key2 ?? DiKey<B>()],
+           <TypedIdentityKey<Object?>>[
+             key1 ?? TypedIdentityKey<A>(),
+             key2 ?? TypedIdentityKey<B>(),
+           ],
            create,
            dispose,
          ),
@@ -1784,7 +1805,8 @@ final class Dependency2<A, B, R> extends Dependency<R> {
 /// [create] receives the values in key order. Without [dispose] it is a plain
 /// step, as [Dependency.map] is; with [dispose] the value is owned and disposed
 /// before the values it reads, as [Dependency.map] with a `dispose` is. Each
-/// key defaults to `DiKey<T>()` for its type; pass `key1` to `key3` to select a
+/// key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to `key3`
+/// to select a
 /// named key. A constructor tear-off works, and its parameter types give the
 /// type arguments.
 ///
@@ -1792,17 +1814,17 @@ final class Dependency2<A, B, R> extends Dependency<R> {
 final class Dependency3<A, B, C, R> extends Dependency<R> {
   /// Reads the keys and builds the value with [create].
   Dependency3({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
     required FutureOr<R> Function(A, B, C) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
          _readMapN3<A, B, C, R>(
-           <DiKey<Object?>>[
-             key1 ?? DiKey<A>(),
-             key2 ?? DiKey<B>(),
-             key3 ?? DiKey<C>(),
+           <TypedIdentityKey<Object?>>[
+             key1 ?? TypedIdentityKey<A>(),
+             key2 ?? TypedIdentityKey<B>(),
+             key3 ?? TypedIdentityKey<C>(),
            ],
            create,
            dispose,
@@ -1818,7 +1840,8 @@ final class Dependency3<A, B, C, R> extends Dependency<R> {
 /// [create] receives the values in key order. Without [dispose] it is a plain
 /// step, as [Dependency.map] is; with [dispose] the value is owned and disposed
 /// before the values it reads, as [Dependency.map] with a `dispose` is. Each
-/// key defaults to `DiKey<T>()` for its type; pass `key1` to `key4` to select a
+/// key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to `key4`
+/// to select a
 /// named key. A constructor tear-off works, and its parameter types give the
 /// type arguments.
 ///
@@ -1826,19 +1849,19 @@ final class Dependency3<A, B, C, R> extends Dependency<R> {
 final class Dependency4<A, B, C, D, R> extends Dependency<R> {
   /// Reads the keys and builds the value with [create].
   Dependency4({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
     required FutureOr<R> Function(A, B, C, D) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
          _readMapN4<A, B, C, D, R>(
-           <DiKey<Object?>>[
-             key1 ?? DiKey<A>(),
-             key2 ?? DiKey<B>(),
-             key3 ?? DiKey<C>(),
-             key4 ?? DiKey<D>(),
+           <TypedIdentityKey<Object?>>[
+             key1 ?? TypedIdentityKey<A>(),
+             key2 ?? TypedIdentityKey<B>(),
+             key3 ?? TypedIdentityKey<C>(),
+             key4 ?? TypedIdentityKey<D>(),
            ],
            create,
            dispose,
@@ -1854,7 +1877,8 @@ final class Dependency4<A, B, C, D, R> extends Dependency<R> {
 /// [create] receives the values in key order. Without [dispose] it is a plain
 /// step, as [Dependency.map] is; with [dispose] the value is owned and disposed
 /// before the values it reads, as [Dependency.map] with a `dispose` is. Each
-/// key defaults to `DiKey<T>()` for its type; pass `key1` to `key5` to select a
+/// key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to `key5`
+/// to select a
 /// named key. A constructor tear-off works, and its parameter types give the
 /// type arguments.
 ///
@@ -1862,21 +1886,21 @@ final class Dependency4<A, B, C, D, R> extends Dependency<R> {
 final class Dependency5<A, B, C, D, E, R> extends Dependency<R> {
   /// Reads the keys and builds the value with [create].
   Dependency5({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
     required FutureOr<R> Function(A, B, C, D, E) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
          _readMapN5<A, B, C, D, E, R>(
-           <DiKey<Object?>>[
-             key1 ?? DiKey<A>(),
-             key2 ?? DiKey<B>(),
-             key3 ?? DiKey<C>(),
-             key4 ?? DiKey<D>(),
-             key5 ?? DiKey<E>(),
+           <TypedIdentityKey<Object?>>[
+             key1 ?? TypedIdentityKey<A>(),
+             key2 ?? TypedIdentityKey<B>(),
+             key3 ?? TypedIdentityKey<C>(),
+             key4 ?? TypedIdentityKey<D>(),
+             key5 ?? TypedIdentityKey<E>(),
            ],
            create,
            dispose,
@@ -1892,7 +1916,8 @@ final class Dependency5<A, B, C, D, E, R> extends Dependency<R> {
 /// [create] receives the values in key order. Without [dispose] it is a plain
 /// step, as [Dependency.map] is; with [dispose] the value is owned and disposed
 /// before the values it reads, as [Dependency.map] with a `dispose` is. Each
-/// key defaults to `DiKey<T>()` for its type; pass `key1` to `key6` to select a
+/// key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to `key6`
+/// to select a
 /// named key. A constructor tear-off works, and its parameter types give the
 /// type arguments.
 ///
@@ -1900,23 +1925,23 @@ final class Dependency5<A, B, C, D, E, R> extends Dependency<R> {
 final class Dependency6<A, B, C, D, E, F, R> extends Dependency<R> {
   /// Reads the keys and builds the value with [create].
   Dependency6({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
-    DiKey<F>? key6,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
+    TypedIdentityKey<F>? key6,
     required FutureOr<R> Function(A, B, C, D, E, F) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
          _readMapN6<A, B, C, D, E, F, R>(
-           <DiKey<Object?>>[
-             key1 ?? DiKey<A>(),
-             key2 ?? DiKey<B>(),
-             key3 ?? DiKey<C>(),
-             key4 ?? DiKey<D>(),
-             key5 ?? DiKey<E>(),
-             key6 ?? DiKey<F>(),
+           <TypedIdentityKey<Object?>>[
+             key1 ?? TypedIdentityKey<A>(),
+             key2 ?? TypedIdentityKey<B>(),
+             key3 ?? TypedIdentityKey<C>(),
+             key4 ?? TypedIdentityKey<D>(),
+             key5 ?? TypedIdentityKey<E>(),
+             key6 ?? TypedIdentityKey<F>(),
            ],
            create,
            dispose,
@@ -1932,7 +1957,8 @@ final class Dependency6<A, B, C, D, E, F, R> extends Dependency<R> {
 /// [create] receives the values in key order. Without [dispose] it is a plain
 /// step, as [Dependency.map] is; with [dispose] the value is owned and disposed
 /// before the values it reads, as [Dependency.map] with a `dispose` is. Each
-/// key defaults to `DiKey<T>()` for its type; pass `key1` to `key7` to select a
+/// key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to `key7`
+/// to select a
 /// named key. A constructor tear-off works, and its parameter types give the
 /// type arguments.
 ///
@@ -1940,25 +1966,25 @@ final class Dependency6<A, B, C, D, E, F, R> extends Dependency<R> {
 final class Dependency7<A, B, C, D, E, F, G, R> extends Dependency<R> {
   /// Reads the keys and builds the value with [create].
   Dependency7({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
-    DiKey<F>? key6,
-    DiKey<G>? key7,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
+    TypedIdentityKey<F>? key6,
+    TypedIdentityKey<G>? key7,
     required FutureOr<R> Function(A, B, C, D, E, F, G) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
          _readMapN7<A, B, C, D, E, F, G, R>(
-           <DiKey<Object?>>[
-             key1 ?? DiKey<A>(),
-             key2 ?? DiKey<B>(),
-             key3 ?? DiKey<C>(),
-             key4 ?? DiKey<D>(),
-             key5 ?? DiKey<E>(),
-             key6 ?? DiKey<F>(),
-             key7 ?? DiKey<G>(),
+           <TypedIdentityKey<Object?>>[
+             key1 ?? TypedIdentityKey<A>(),
+             key2 ?? TypedIdentityKey<B>(),
+             key3 ?? TypedIdentityKey<C>(),
+             key4 ?? TypedIdentityKey<D>(),
+             key5 ?? TypedIdentityKey<E>(),
+             key6 ?? TypedIdentityKey<F>(),
+             key7 ?? TypedIdentityKey<G>(),
            ],
            create,
            dispose,
@@ -1974,7 +2000,8 @@ final class Dependency7<A, B, C, D, E, F, G, R> extends Dependency<R> {
 /// [create] receives the values in key order. Without [dispose] it is a plain
 /// step, as [Dependency.map] is; with [dispose] the value is owned and disposed
 /// before the values it reads, as [Dependency.map] with a `dispose` is. Each
-/// key defaults to `DiKey<T>()` for its type; pass `key1` to `key8` to select a
+/// key defaults to `TypedIdentityKey<T>()` for its type; pass `key1` to `key8`
+/// to select a
 /// named key. A constructor tear-off works, and its parameter types give the
 /// type arguments.
 ///
@@ -1982,27 +2009,27 @@ final class Dependency7<A, B, C, D, E, F, G, R> extends Dependency<R> {
 final class Dependency8<A, B, C, D, E, F, G, H, R> extends Dependency<R> {
   /// Reads the keys and builds the value with [create].
   Dependency8({
-    DiKey<A>? key1,
-    DiKey<B>? key2,
-    DiKey<C>? key3,
-    DiKey<D>? key4,
-    DiKey<E>? key5,
-    DiKey<F>? key6,
-    DiKey<G>? key7,
-    DiKey<H>? key8,
+    TypedIdentityKey<A>? key1,
+    TypedIdentityKey<B>? key2,
+    TypedIdentityKey<C>? key3,
+    TypedIdentityKey<D>? key4,
+    TypedIdentityKey<E>? key5,
+    TypedIdentityKey<F>? key6,
+    TypedIdentityKey<G>? key7,
+    TypedIdentityKey<H>? key8,
     required FutureOr<R> Function(A, B, C, D, E, F, G, H) create,
     FutureOr<void> Function(R value)? dispose,
   }) : this._from(
          _readMapN8<A, B, C, D, E, F, G, H, R>(
-           <DiKey<Object?>>[
-             key1 ?? DiKey<A>(),
-             key2 ?? DiKey<B>(),
-             key3 ?? DiKey<C>(),
-             key4 ?? DiKey<D>(),
-             key5 ?? DiKey<E>(),
-             key6 ?? DiKey<F>(),
-             key7 ?? DiKey<G>(),
-             key8 ?? DiKey<H>(),
+           <TypedIdentityKey<Object?>>[
+             key1 ?? TypedIdentityKey<A>(),
+             key2 ?? TypedIdentityKey<B>(),
+             key3 ?? TypedIdentityKey<C>(),
+             key4 ?? TypedIdentityKey<D>(),
+             key5 ?? TypedIdentityKey<E>(),
+             key6 ?? TypedIdentityKey<F>(),
+             key7 ?? TypedIdentityKey<G>(),
+             key8 ?? TypedIdentityKey<H>(),
            ],
            create,
            dispose,

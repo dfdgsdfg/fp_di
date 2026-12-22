@@ -32,20 +32,23 @@ Future<AssertionError?> _failureOf(Future<void> Function() scenario) async {
   return null;
 }
 
-final _a = DiKey<int>(name: 'a');
-final _b = DiKey<int>(name: 'b');
+final _a = TypedIdentityKey<int>.named('a');
+final _b = TypedIdentityKey<int>.named('b');
 
-Component<int> _valued(DiKey<int> key, {void Function(int)? dispose}) =>
-    Component<int>(
-      dependency: Dependency<int>(create: () => 1, dispose: dispose),
-      key: key,
-    );
-
-/// A component that reads [from] and publishes [key].
-Component<int> _reader(DiKey<int> key, DiKey<int> from) => Component<int>(
-  dependency: Dependency.require<int>(key: from).map((v) => v + 1),
+Component<int> _valued(
+  TypedIdentityKey<int> key, {
+  void Function(int)? dispose,
+}) => Component<int>(
+  dependency: Dependency<int>(create: () => 1, dispose: dispose),
   key: key,
 );
+
+/// A component that reads [from] and publishes [key].
+Component<int> _reader(TypedIdentityKey<int> key, TypedIdentityKey<int> from) =>
+    Component<int>(
+      dependency: Dependency.require<int>(key: from).map((v) => v + 1),
+      key: key,
+    );
 
 /// A scenario for each fault. Without the fault, it ends without an
 /// AssertionError.

@@ -5,8 +5,8 @@ import 'dart:async';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
-DiKey<int> _k(String name) => DiKey<int>(name: name);
-DiKey<bool> _flag(String name) => DiKey<bool>(name: name);
+TypedIdentityKey<int> _k(String name) => TypedIdentityKey<int>.named(name);
+TypedIdentityKey<bool> _flag(String name) => TypedIdentityKey<bool>.named(name);
 
 Future<void> _pump() async {
   for (var i = 0; i < 10; i++) {
@@ -41,7 +41,7 @@ void main() {
         final events = <String>[];
         var mode = const DiChoice<int, String>.left(10);
 
-        final key = DiKey<String>(name: 'out');
+        final key = TypedIdentityKey<String>.named('out');
         final flagKey = _k('trigger');
         final scope = Scope(
           module: Module(
@@ -126,10 +126,10 @@ void main() {
       () async {
         final log = <String>[];
         final bFlag = _flag('flag');
-        final optKey = DiKey<String>(name: 'opt');
+        final optKey = TypedIdentityKey<String>.named('opt');
         final chosenKey = _k('chosen');
-        final whenKey = DiKey<int?>(name: 'when');
-        final elseKey = DiKey<String>(name: 'orElse');
+        final whenKey = TypedIdentityKey<int?>.named('when');
+        final elseKey = TypedIdentityKey<String>.named('orElse');
 
         final scope = Scope(
           module: Module(
@@ -299,8 +299,8 @@ void main() {
       final log = <String>[];
       final flagKey = _flag('useA');
       final optAKey = _k('branchA');
-      final nullKey = DiKey<int?>(name: 'nullableBranch');
-      final lazyKey = DiKey<Lazy<int>>(name: 'lazy');
+      final nullKey = TypedIdentityKey<int?>.named('nullableBranch');
+      final lazyKey = TypedIdentityKey<Lazy<int>>.named('lazy');
 
       var flagVal = true;
       final parent = Scope(
@@ -409,8 +409,10 @@ void main() {
         const setKey = DiSetKey<int>(name: 'items');
         const mapKey = DiMapKey<int>(name: 'entries');
         final gateKey = _k('gate');
-        final lazySetKey = DiKey<Lazy<Set<int>>>(name: 'lazySet');
-        final lazyMapKey = DiKey<Lazy<Map<String, int>>>(name: 'lazyMap');
+        final lazySetKey = TypedIdentityKey<Lazy<Set<int>>>.named('lazySet');
+        final lazyMapKey = TypedIdentityKey<Lazy<Map<String, int>>>.named(
+          'lazyMap',
+        );
 
         final boot = Scope(
           module: Module(
@@ -488,7 +490,7 @@ void main() {
         'contributor activates', () async {
       const setKey = DiSetKey<int>(name: 'dynSet');
       final gateKey = _k('gate');
-      final lazyKey = DiKey<Lazy<Set<int>>>(name: 'lazySet');
+      final lazyKey = TypedIdentityKey<Lazy<Set<int>>>.named('lazySet');
 
       final boot = Scope(
         module: Module(

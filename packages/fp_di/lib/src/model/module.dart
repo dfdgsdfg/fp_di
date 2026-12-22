@@ -1,3 +1,4 @@
+import 'package:fp_key/contract.dart';
 import 'component.dart';
 import 'key.dart';
 
@@ -88,9 +89,9 @@ final class Module {
   final List<String?> origins;
 
   /// The keys that the members publish.
-  late final Set<DiKeyBase> publishes = Set<DiKeyBase>.unmodifiable(<DiKeyBase>{
-    for (final member in components) ?member.key,
-  });
+  late final Set<IdentityKey> publishes = Set<IdentityKey>.unmodifiable(
+    <IdentityKey>{for (final member in components) ?member.key},
+  );
 
   /// The required keys that no other member publishes.
   ///
@@ -98,7 +99,7 @@ final class Module {
   /// keys; otherwise `Scope.initialize` throws `UndeclaredKeyError`.
   /// A member that injects a key it publishes itself still needs another
   /// member to publish it, so its own publication does not count.
-  late final Set<DiKeyBase> requires = _external((member) => member.requires);
+  late final Set<IdentityKey> requires = _external((member) => member.requires);
 
   /// Every key that a member reads, required or optional, that no other
   /// member publishes.
@@ -110,7 +111,7 @@ final class Module {
   /// A collection key that a member reads is always in [reads] and never in
   /// [requires]: an ancestor can add members, and an empty collection is
   /// valid.
-  late final Set<DiKeyBase> reads = _external((member) => member.reads);
+  late final Set<IdentityKey> reads = _external((member) => member.reads);
 
   /// The set keys that members contribute to, each with its number of
   /// contributors, in declaration order.
@@ -127,22 +128,22 @@ final class Module {
     return Map<DiSetKey<Object?>, int>.unmodifiable(counts);
   }();
 
-  Set<DiKeyBase> _external(
-    Set<DiKeyBase> Function(ComponentBase member) select,
+  Set<IdentityKey> _external(
+    Set<IdentityKey> Function(ComponentBase member) select,
   ) {
-    final result = <DiKeyBase>{};
+    final result = <IdentityKey>{};
     for (final member in components) {
       for (final key in select(member)) {
         if (!publishedByOtherMember(this, member, key)) result.add(key);
       }
     }
-    return Set<DiKeyBase>.unmodifiable(result);
+    return Set<IdentityKey>.unmodifiable(result);
   }
 
   /// The number of members that publish each key. A module may hold two
   /// publishers of a key until `Scope.initialize` rejects it.
-  late final Map<DiKeyBase, int> _publisherCounts = () {
-    final counts = <DiKeyBase, int>{};
+  late final Map<IdentityKey, int> _publisherCounts = () {
+    final counts = <IdentityKey, int>{};
     for (final member in components) {
       if (member.key case final key?) counts[key] = (counts[key] ?? 0) + 1;
     }
@@ -164,7 +165,7 @@ final class Module {
   /// name mismatch, a `Component.effect`, a `Component.into`, or a widened
   /// type mismatch).
   Module replacing<T>({
-    required DiKey<T> key,
+    required TypedIdentityKey<T> key,
     required Component<T> component,
   }) {
     if (component.key != key) {
@@ -243,10 +244,11 @@ final class Module {
 
   /// A module without the one member that publishes [key].
   ///
-  /// Only a [DiKey] can be removed by key, so collection keys are rejected at
+  /// Only a [TypedIdentityKey] can be removed by key, so collection keys are
+  /// rejected at
   /// compile time. Throws an [ArgumentError] when no member or more than one
   /// member publishes [key].
-  Module without<T>({required DiKey<T> key}) {
+  Module without<T>({required TypedIdentityKey<T> key}) {
     final index = _indexOf(key);
     var position = 0;
     return where((_) => position++ != index);
@@ -275,7 +277,7 @@ final class Module {
   /// names all of those members, and [withoutRequiring] removes them:
   ///
   /// ```dart
-  /// final absent = {const DiKey<Camera>()};
+  /// final absent = {const TypedIdentityKey<Camera>()};
   /// final root = Scope(module: all.withoutRequiring(keys: absent));
   /// // A test compares the removed members with an expected list.
   /// final removed = all.requiring(keys: absent).components;
@@ -297,8 +299,8 @@ final class Module {
   /// the [debugLabel], as [where] does. The call does not throw: a key that
   /// no member requires changes nothing.
   Module requiring({
-    required Iterable<DiKeyBase> keys,
-    Iterable<DiKeyBase> ancestorKeys = const <DiKeyBase>[],
+    required Iterable<IdentityKey> keys,
+    Iterable<IdentityKey> ancestorKeys = const <IdentityKey>[],
   }) => _selected(_requiring(keys, ancestorKeys), true);
 
   /// A module without the members that [requiring] returns for the same
@@ -320,8 +322,8 @@ final class Module {
   /// );
   /// ```
   Module withoutRequiring({
-    required Iterable<DiKeyBase> keys,
-    Iterable<DiKeyBase> ancestorKeys = const <DiKeyBase>[],
+    required Iterable<IdentityKey> keys,
+    Iterable<IdentityKey> ancestorKeys = const <IdentityKey>[],
   }) => _selected(_requiring(keys, ancestorKeys), false);
 
   /// For each position, whether the member requires a key of [keys] or the
@@ -331,18 +333,18 @@ final class Module {
   /// each absent key one time. The time is therefore near-linear in the
   /// members plus their required keys, in every declaration order.
   List<bool> _requiring(
-    Iterable<DiKeyBase> keys,
-    Iterable<DiKeyBase> ancestorKeys,
+    Iterable<IdentityKey> keys,
+    Iterable<IdentityKey> ancestorKeys,
   ) {
-    final readers = <DiKeyBase, List<int>>{};
+    final readers = <IdentityKey, List<int>>{};
     for (var i = 0; i < components.length; i++) {
       for (final key in components[i].requires) {
         (readers[key] ??= <int>[]).add(i);
       }
     }
-    final ancestors = Set<DiKeyBase>.of(ancestorKeys);
-    final absent = <DiKeyBase>{};
-    final pending = <DiKeyBase>[];
+    final ancestors = Set<IdentityKey>.of(ancestorKeys);
+    final absent = <IdentityKey>{};
+    final pending = <IdentityKey>[];
     for (final key in keys) {
       if (absent.add(key)) pending.add(key);
     }
@@ -374,7 +376,7 @@ final class Module {
     );
   }
 
-  int _indexOf(DiKeyBase key) {
+  int _indexOf(IdentityKey key) {
     final matches = <int>[
       for (var i = 0; i < components.length; i++)
         if (components[i].key == key) i,
@@ -405,5 +407,5 @@ final class Module {
 bool publishedByOtherMember(
   Module module,
   ComponentBase member,
-  DiKeyBase key,
+  IdentityKey key,
 ) => (module._publisherCounts[key] ?? 0) > (member.key == key ? 1 : 0);

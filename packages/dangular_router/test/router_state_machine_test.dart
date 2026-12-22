@@ -7,10 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
 
 class TestRoute extends AppRoute {
-  TestRoute(this.key, {CanonicalPath<Object?>? path, this.child})
-    : path = path ?? (PatternPath.root / key).toCanonical();
+  TestRoute(this.name, {CanonicalPath<Object?>? path, this.child})
+    : path = path ?? (PatternPath.root / name).toCanonical();
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   @override
   final CanonicalPath<Object?> path;
   final Widget? child;
@@ -19,8 +20,8 @@ class TestRoute extends AppRoute {
   @override
   Page<dynamic> buildPage(LocalKey pageKey) => PageRouteBuilderPage(
     key: pageKey,
-    name: key,
-    child: child ?? Text(key, textDirection: TextDirection.ltr),
+    name: name,
+    child: child ?? Text(name, textDirection: TextDirection.ltr),
   );
 }
 
@@ -48,7 +49,7 @@ final class _AwaitedPush extends PushRouterEvent with CompletableEventMixin {
 
 final class _GatedCommand extends Command<RouterState, _AwaitedPush> {
   _GatedCommand(this.started);
-  final List<String> started;
+  final List<IdentityKey> started;
   @override
   Type get eventType => _AwaitedPush;
   @override
@@ -118,10 +119,10 @@ void main() {
       gate.complete();
       await Future.wait([custom, builtIn]);
       expect(settled, isTrue);
-      expect(router.currentState.stack.map((route) => route.key), [
-        "root",
-        "custom",
-        "built-in",
+      expect(router.currentState.stack.map((route) => route.key), const [
+        ValueIdentityKey<String>('root'),
+        ValueIdentityKey<String>('custom'),
+        ValueIdentityKey<String>('built-in'),
       ]);
     },
   );
@@ -144,8 +145,13 @@ void main() {
       await router.pushRoute(a, allowDuplicate: true);
       expect(router.currentState.length, 3);
       await router.replaceTop(TestRoute('b'));
-      expect(router.currentState.currentRoute.key, 'b');
-      await router.popUntil((route) => route.key == 'a');
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('b'),
+      );
+      await router.popUntil(
+        (route) => route.key == const ValueIdentityKey<String>('a'),
+      );
       expect(router.currentState.length, 2);
       await router.popUntil((route) => false);
       expect(router.currentState.stack, [root]);
@@ -160,7 +166,7 @@ void main() {
 
   test('V-T-NV-RTR-001 FIFO queue serializes different event types', () async {
     final gate = Completer<void>();
-    final started = <String>[];
+    final started = <IdentityKey>[];
     final router = ObservedRouter(
       initialRoutes: [TestRoute('root')],
       extraCommands: [_GatedCommand(started)],
@@ -171,18 +177,21 @@ void main() {
     final first = router.addCompletable(event);
     final second = router.pushRoute(TestRoute('b'));
     final third = router.pop();
-    expect(started, ['a']);
+    expect(started, const [ValueIdentityKey<String>('a')]);
     expect(router.currentState.length, 1);
     gate.complete();
     await Future.wait([first, second, third, event.completer.future]);
-    expect(router.currentState.stack.map((r) => r.key), ['root', 'a']);
+    expect(router.currentState.stack.map((r) => r.key), const [
+      ValueIdentityKey<String>('root'),
+      ValueIdentityKey<String>('a'),
+    ]);
   });
 
   test(
     'V-T-NV-RTR-001 restartable supersedes queued same-type work only',
     () async {
       final gate = Completer<void>();
-      final started = <String>[];
+      final started = <IdentityKey>[];
       final router = ObservedRouter(
         initialRoutes: [TestRoute('root')],
         extraCommands: [_GatedCommand(started)],
@@ -200,7 +209,7 @@ void main() {
       final other = router.pushRoute(TestRoute('other'));
       final last = router.addCompletable(latest);
       await Future.wait([staleFuture, stale.completer.future]);
-      expect(started, ['active']);
+      expect(started, const [ValueIdentityKey<String>('active')]);
       gate.complete();
       await Future.wait([
         first,
@@ -209,12 +218,15 @@ void main() {
         active.completer.future,
         latest.completer.future,
       ]);
-      expect(started, ['active', 'latest']);
-      expect(router.currentState.stack.map((r) => r.key), [
-        'root',
-        'active',
-        'other',
-        'latest',
+      expect(started, const [
+        ValueIdentityKey<String>('active'),
+        ValueIdentityKey<String>('latest'),
+      ]);
+      expect(router.currentState.stack.map((r) => r.key), const [
+        ValueIdentityKey<String>('root'),
+        ValueIdentityKey<String>('active'),
+        ValueIdentityKey<String>('other'),
+        ValueIdentityKey<String>('latest'),
       ]);
     },
   );
@@ -223,7 +235,7 @@ void main() {
     'V-T-NV-RTR-001 droppable settles while same type is active or queued',
     () async {
       final gate = Completer<void>();
-      final started = <String>[];
+      final started = <IdentityKey>[];
       final router = ObservedRouter(
         initialRoutes: [TestRoute('root')],
         extraCommands: [_GatedCommand(started)],
@@ -246,10 +258,10 @@ void main() {
       );
       gate.complete();
       await Future.wait([first, queued]);
-      expect(router.currentState.stack.map((r) => r.key), [
-        'root',
-        'active',
-        'queued',
+      expect(router.currentState.stack.map((r) => r.key), const [
+        ValueIdentityKey<String>('root'),
+        ValueIdentityKey<String>('active'),
+        ValueIdentityKey<String>('queued'),
       ]);
     },
   );
@@ -312,7 +324,9 @@ void main() {
     expect(router.isDisposed, isFalse);
     gate.complete();
     await Future<void>.delayed(Duration.zero);
-    expect(router.currentState.stack.map((r) => r.key), ['root']);
+    expect(router.currentState.stack.map((r) => r.key), const [
+      ValueIdentityKey<String>('root'),
+    ]);
   });
 
   test(
@@ -322,21 +336,25 @@ void main() {
       await router.init();
       addTearDown(router.dispose);
       var pushedFollowUp = false;
-      final observedTops = <String>[];
+      final observedTops = <IdentityKey>[];
       final unlisten = router.state.listen((state) {
         observedTops.add(state.currentRoute.key);
-        if (!pushedFollowUp && state.currentRoute.key == 'first') {
+        if (!pushedFollowUp &&
+            state.currentRoute.key == const ValueIdentityKey<String>('first')) {
           pushedFollowUp = true;
           router.add(PushRouterEvent(TestRoute('second')));
         }
       });
       addTearDown(unlisten);
       await router.pushRoute(TestRoute('first'));
-      expect(observedTops, ['first', 'second']);
-      expect(router.currentState.stack.map((r) => r.key), [
-        'root',
-        'first',
-        'second',
+      expect(observedTops, const [
+        ValueIdentityKey<String>('first'),
+        ValueIdentityKey<String>('second'),
+      ]);
+      expect(router.currentState.stack.map((r) => r.key), const [
+        ValueIdentityKey<String>('root'),
+        ValueIdentityKey<String>('first'),
+        ValueIdentityKey<String>('second'),
       ]);
     },
   );

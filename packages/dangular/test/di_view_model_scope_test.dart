@@ -59,7 +59,7 @@ void main() {
       (tester) async {
         final gate = Completer<void>();
         final vm = _Vm(1, gate: gate);
-        final key = DiKey<_Vm>(name: 'screen');
+        final key = TypedIdentityKey<_Vm>.named('screen');
         final scope = Scope(
           module: Module(
             components: [
@@ -202,7 +202,7 @@ void main() {
         await parent.initialize();
         final gate = Completer<void>();
         final vm = _Vm(7, gate: gate);
-        final key = DiKey<_Vm>(name: 'child');
+        final key = TypedIdentityKey<_Vm>.named('child');
         var builds = 0;
         Scope? childScope;
         await tester.pumpWidget(

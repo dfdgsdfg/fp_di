@@ -74,10 +74,10 @@ final class _Runtime {
         ? requires
         : requires.isEmpty && conditionalRequires.isEmpty
         ? optional
-        : <DiKeyBase>{...requires, ...conditionalRequires, ...optional};
+        : <IdentityKey>{...requires, ...conditionalRequires, ...optional};
     final declaredPublishes = component.key == null && contributionKey == null
-        ? const <DiKeyBase>{}
-        : <DiKeyBase>{?component.key, ?contributionKey};
+        ? const <IdentityKey>{}
+        : <IdentityKey>{?component.key, ?contributionKey};
     final node = _RuntimeNode(
       id: id,
       scope: scope,
@@ -137,12 +137,12 @@ final class _Runtime {
   ///
   /// A scope has nodes from its `initialize` call, also before that call
   /// completes.
-  _RuntimeNode? nodeOf(_RuntimeScope scope, DiKeyBase key) =>
+  _RuntimeNode? nodeOf(_RuntimeScope scope, IdentityKey key) =>
       coreNodeOf(scope, key);
 
   /// The nearest node, other than [reader], that publishes [key] or has
   /// the contribution key [key], from the scope of [reader] to the root.
-  _RuntimeNode? _nodeBehind(_RuntimeNode reader, DiKeyBase key) =>
+  _RuntimeNode? _nodeBehind(_RuntimeNode reader, IdentityKey key) =>
       coreNodeBehind(reader, key);
 
   /// The error of a `Scope.get` call for [key] from [scope], when the key
@@ -150,7 +150,7 @@ final class _Runtime {
   /// key"). The search is [coreUnavailable].
   UnavailableKeyException unavailable(
     _RuntimeScope scope,
-    DiKey<Object?> key,
+    TypedIdentityKey<Object?> key,
   ) => coreUnavailable(
     scope,
     key,
@@ -222,16 +222,16 @@ final class _Runtime {
 
   /// The nodes that require each key. A commit or a withdrawal of a key can
   /// change the `missing` keys of these nodes, and of no other node.
-  final Map<DiKeyBase, Set<_RuntimeNode>> _requirers =
-      <DiKeyBase, Set<_RuntimeNode>>{};
+  final Map<IdentityKey, Set<_RuntimeNode>> _requirers =
+      <IdentityKey, Set<_RuntimeNode>>{};
 
   /// The nodes with a conditional required plain read of each key.
-  final Map<DiKeyBase, Set<_RuntimeNode>> _conditionalRequirers =
-      <DiKeyBase, Set<_RuntimeNode>>{};
+  final Map<IdentityKey, Set<_RuntimeNode>> _conditionalRequirers =
+      <IdentityKey, Set<_RuntimeNode>>{};
 
   /// The nodes with an optional plain read of each key (excluding required).
-  final Map<DiKeyBase, Set<_RuntimeNode>> _optionalReaders =
-      <DiKeyBase, Set<_RuntimeNode>>{};
+  final Map<IdentityKey, Set<_RuntimeNode>> _optionalReaders =
+      <IdentityKey, Set<_RuntimeNode>>{};
 
   /// The nodes with a strict read of each collection key.
   final Map<DiCollectionKey<Object?>, Set<_RuntimeNode>> _collectionReaders =
@@ -248,13 +248,13 @@ final class _Runtime {
 
   /// The nodes that wait for each contribution key: the values of
   /// `_RuntimeNode.witnesses`, by key.
-  final Map<DiKeyBase, Set<_RuntimeNode>> _waiters =
-      <DiKeyBase, Set<_RuntimeNode>>{};
+  final Map<IdentityKey, Set<_RuntimeNode>> _waiters =
+      <IdentityKey, Set<_RuntimeNode>>{};
 
   /// Dormant selective nodes parked on plain/contribution keys in their
   /// `dynamicWaitTarget`.
-  final Map<DiKeyBase, Set<_RuntimeNode>> _dynamicKeyWaiters =
-      <DiKeyBase, Set<_RuntimeNode>>{};
+  final Map<IdentityKey, Set<_RuntimeNode>> _dynamicKeyWaiters =
+      <IdentityKey, Set<_RuntimeNode>>{};
 
   /// Dormant selective nodes parked on collection keys in their
   /// `dynamicWaitTarget`.
@@ -277,7 +277,7 @@ final class _Runtime {
   ) {
     _clearDynamicWaitTarget(node);
     node.dynamicWaitTarget = target;
-    final indexedKeys = <DiKeyBase>{};
+    final indexedKeys = <IdentityKey>{};
     final indexedCollections = <DiCollectionKey<Object?>>{};
     for (final key in target.missing) {
       if (key is DiCollectionKey<Object?>) {
@@ -333,7 +333,7 @@ final class _Runtime {
     }
   }
 
-  void _markKeyReaders(DiKeyBase key, {bool activeOnly = false}) {
+  void _markKeyReaders(IdentityKey key, {bool activeOnly = false}) {
     final required = _requirers[key];
     if (required != null) {
       for (final reader in required) {
@@ -450,14 +450,15 @@ final class _Runtime {
     }
     if (node.collectionKeys.isEmpty) return;
     final before = node.witnesses;
-    var next = const <DiCollectionKey<Object?>, ({DiKeyBase key, int index})>{};
+    var next =
+        const <DiCollectionKey<Object?>, ({IdentityKey key, int index})>{};
     if (!node.removed && (!node.active || node.deactivating)) {
       final current = node.membershipVersion == _membershipVersion;
       if (!current) {
         node.clearMembership();
         node.membershipVersion = _membershipVersion;
       }
-      next = <DiCollectionKey<Object?>, ({DiKeyBase key, int index})>{};
+      next = <DiCollectionKey<Object?>, ({IdentityKey key, int index})>{};
       for (final collection in node.collectionKeys) {
         final keys = node.membership[collection] ??= node.contributionKeysOf(
           collection,
@@ -490,7 +491,7 @@ final class _Runtime {
     node.witnesses = next;
   }
 
-  static bool _sameMissingKeys(List<DiKeyBase> a, List<DiKeyBase> b) {
+  static bool _sameMissingKeys(List<IdentityKey> a, List<IdentityKey> b) {
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
@@ -503,20 +504,20 @@ final class _Runtime {
   /// materializing a [NodeState]. Returns whether any observable field changed.
   bool _syncNodeState(_RuntimeNode node, {required bool initial}) {
     final NodePhase nextPhase;
-    var nextMissing = const <DiKeyBase>[];
+    var nextMissing = const <IdentityKey>[];
     if (node.removed) {
       nextPhase = NodePhase.disposed;
     } else if (node.active && !node.deactivating) {
       nextPhase = NodePhase.active;
     } else {
-      List<DiKeyBase>? missing;
+      List<IdentityKey>? missing;
       for (final key in node.declaredRequires) {
-        if (node.resolve(key) == null) (missing ??= <DiKeyBase>[]).add(key);
+        if (node.resolve(key) == null) (missing ??= <IdentityKey>[]).add(key);
       }
       if (node.witnesses.isNotEmpty) {
         for (final key in node.collectionKeys) {
           if (node.witnesses.containsKey(key)) {
-            (missing ??= <DiKeyBase>[]).add(key);
+            (missing ??= <IdentityKey>[]).add(key);
           }
         }
       }
@@ -603,7 +604,7 @@ final class _Runtime {
   /// resolve to [node] now. Calls the listeners when a state changed.
   void nodeTransition(
     _RuntimeNode node, {
-    Iterable<DiKeyBase> keys = const [],
+    Iterable<IdentityKey> keys = const [],
     bool withdrawal = false,
     bool silent = false,
   }) {
@@ -893,7 +894,7 @@ final class _Runtime {
   CoreActivationOutcome _parkBranchUnsatisfied(
     _RuntimeNode node,
     _RuntimeActivation activation,
-    List<DiKeyBase> missing, {
+    List<IdentityKey> missing, {
     required CoreCause rollback,
   }) {
     if (node.disposalRequested) {
@@ -926,12 +927,12 @@ final class _Runtime {
       return const CoreBranchUnsatisfied();
     }
     final target = CoreDynamicWaitTarget<_RuntimePublisher>(
-      missing: List<DiKeyBase>.unmodifiable(missing),
-      plainReads: Map<DiKeyBase, _RuntimePublisher?>.unmodifiable(
+      missing: List<IdentityKey>.unmodifiable(missing),
+      plainReads: Map<IdentityKey, _RuntimePublisher?>.unmodifiable(
         activation.committed,
       ),
       collectionMemberships:
-          Map<DiCollectionKey<Object?>, List<DiKeyBase>>.unmodifiable(
+          Map<DiCollectionKey<Object?>, List<IdentityKey>>.unmodifiable(
             activation.committedMembership,
           ),
     );
@@ -954,7 +955,7 @@ final class _Runtime {
         throw DuplicateKeyError(publisher.key);
       }
     } else if (staged.length > 1) {
-      final stagedKeys = <DiKeyBase>{};
+      final stagedKeys = <IdentityKey>{};
       for (final publisher in staged) {
         if (!stagedKeys.add(publisher.key) ||
             node.scope.bindings.containsKey(publisher.key)) {
@@ -975,13 +976,13 @@ final class _Runtime {
           ? _RuntimeJournal.copyOf(activation.cleanups)
           : _RuntimeJournal.empty
       ..committed = activation.hasCommitted
-          ? Map<DiKeyBase, _RuntimePublisher?>.of(activation.committed)
-          : const <DiKeyBase, _RuntimePublisher?>{}
+          ? Map<IdentityKey, _RuntimePublisher?>.of(activation.committed)
+          : const <IdentityKey, _RuntimePublisher?>{}
       ..committedMembership = activation.hasCommittedMembership
-          ? Map<DiCollectionKey<Object?>, List<DiKeyBase>>.of(
+          ? Map<DiCollectionKey<Object?>, List<IdentityKey>>.of(
               activation.committedMembership,
             )
-          : const <DiCollectionKey<Object?>, List<DiKeyBase>>{}
+          : const <DiCollectionKey<Object?>, List<IdentityKey>>{}
       ..active = true
       ..reactivationBlocked = false
       ..commits += 1;
@@ -996,7 +997,7 @@ final class _Runtime {
     nodeTransition(
       node,
       keys: staged.isEmpty
-          ? const <DiKeyBase>[]
+          ? const <IdentityKey>[]
           : [for (final publisher in staged) publisher.key],
     );
     final waiters = node.activationWaiters?.values.toList();
@@ -1382,7 +1383,7 @@ final class _Runtime {
 
     // Leave the publisher set before waiting on dependents. Their releases
     // run first, while this node's values are still alive.
-    final withdrawn = <DiKeyBase>[];
+    final withdrawn = <IdentityKey>[];
     for (final publisher in node.publishers) {
       if (publisher.available) {
         publisher.available = false;
@@ -1429,9 +1430,9 @@ final class _Runtime {
     node.activationContext?.disposeController();
     node
       ..publishers = const <_RuntimePublisher>[]
-      ..committed = const <DiKeyBase, _RuntimePublisher?>{}
+      ..committed = const <IdentityKey, _RuntimePublisher?>{}
       ..committedMembership =
-          const <DiCollectionKey<Object?>, List<DiKeyBase>>{}
+          const <DiCollectionKey<Object?>, List<IdentityKey>>{}
       ..cleanups = _RuntimeJournal.empty
       ..value = null
       ..active = false
@@ -1448,7 +1449,7 @@ final class _Runtime {
     }
     nodeTransition(
       node,
-      keys: permanent ? node.declaredPublishes : const <DiKeyBase>[],
+      keys: permanent ? node.declaredPublishes : const <IdentityKey>[],
     );
   }
 

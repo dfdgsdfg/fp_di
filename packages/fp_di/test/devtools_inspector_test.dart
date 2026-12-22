@@ -303,11 +303,13 @@ void main() {
           'message': 'Bad state: boom',
         });
         expect(byLabel['profile']!['phase'], 'waiting');
-        expect(byLabel['profile']!['missing'], ['DiKey<int>(token)']);
+        expect(byLabel['profile']!['missing'], [
+          'TypedIdentityKey<int>(token)',
+        ]);
         expect(byLabel['doomed']!['phase'], 'disposed');
         expect(byLabel['orphan']!['phase'], 'waiting');
         expect(byLabel['config']!['phase'], 'active');
-        expect(byLabel['config']!['key'], 'DiKey<String>(config)');
+        expect(byLabel['config']!['key'], 'TypedIdentityKey<String>(config)');
         expect(byLabel['pluginA']!['key'], isNull);
         expect(byLabel['pluginA']!['origin'], 'app');
         expect(byLabel['config']!.containsKey('value'), isFalse);
@@ -370,7 +372,7 @@ void main() {
       expect(greeter['format'], 'fp_di.devtools');
       expect(greeter['reads'], [
         {
-          'key': 'DiKey<String>(config)',
+          'key': 'TypedIdentityKey<String>(config)',
           'kind': 'require',
           'resolves': true,
           'publisher': id('config'),
@@ -402,7 +404,7 @@ void main() {
       expect(failure.stackTrace.toString(), syntheticStack);
       expect(login['reads'], [
         {
-          'key': 'DiKey<int>(base)',
+          'key': 'TypedIdentityKey<int>(base)',
           'kind': 'require',
           'resolves': true,
           'publisher': id('base'),
@@ -420,7 +422,7 @@ void main() {
       final profile = await node('profile');
       expect(profile['reads'], [
         {
-          'key': 'DiKey<int>(token)',
+          'key': 'TypedIdentityKey<int>(token)',
           'kind': 'require',
           'resolves': false,
           // Without a value, the node that publishes the key: the failed one.
@@ -431,7 +433,7 @@ void main() {
         {
           'node': id('profile'),
           'phase': 'waiting',
-          'waitsFor': ['DiKey<int>(token)'],
+          'waitsFor': ['TypedIdentityKey<int>(token)'],
         },
         {
           'node': id('login'),
@@ -441,7 +443,9 @@ void main() {
       ]);
       Object? thrown;
       try {
-        fixture.session.get<String>(key: const DiKey<String>(name: 'profile'));
+        fixture.session.get<String>(
+          key: const TypedIdentityKey<String>.named('profile'),
+        );
       } on UnavailableKeyException catch (error) {
         thrown = error;
       }
@@ -465,7 +469,7 @@ void main() {
         {
           'node': id('orphan'),
           'phase': 'waiting',
-          'waitsFor': ['DiKey<int>(doomed)'],
+          'waitsFor': ['TypedIdentityKey<int>(doomed)'],
         },
       ]);
       expect(fixture.root.revision, revision, reason: 'a query is no mutation');
@@ -550,7 +554,10 @@ void main() {
         final otherId = roots.last['id']! as int;
         expect(otherId, isNot(root));
         final otherTree = _scopeOf(await _state(otherId));
-        final otherNode = nodeIdByLabel(otherTree, 'DiKey<int>(base)')!;
+        final otherNode = nodeIdByLabel(
+          otherTree,
+          'TypedIdentityKey<int>(base)',
+        )!;
         final inOther = await recorder.call('node', {
           'root': '$otherId',
           'node': '$otherNode',

@@ -5,7 +5,7 @@ import 'package:fp_di/testing.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
-const _messageKey = DiKey<String>(name: 'message');
+const _messageKey = TypedIdentityKey<String>.named('message');
 
 final class _WidgetScopeHarness {
   _WidgetScopeHarness({required this.scope, required this.mountedNotifier});

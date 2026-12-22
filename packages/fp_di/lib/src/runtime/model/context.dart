@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fp_cancel/contract.dart';
+import 'package:fp_key/contract.dart';
 
 import '../../model/key.dart';
 
@@ -12,7 +13,7 @@ final class BranchUnsatisfiedSignal implements Exception {
   const BranchUnsatisfiedSignal(this.missing);
 
   /// Unresolved keys of the chosen branch in declaration order.
-  final List<DiKeyBase> missing;
+  final List<IdentityKey> missing;
 }
 
 /// The operations a component uses while it activates. Only the runtime
@@ -21,16 +22,16 @@ abstract interface class DiContext {
   /// Reads the value of [key], or of the default key of [T]. The runtime
   /// records the read for change tracking. Throws `UnavailableKeyException`
   /// when the key does not resolve.
-  T require<T>({DiKey<T>? key});
+  T require<T>({TypedIdentityKey<T>? key});
 
   /// Reads the value of [key], or of the default key of [T]. Returns null
   /// when the key does not resolve. The runtime tracks the key even then.
-  T? maybeGet<T>({DiKey<T>? key});
+  T? maybeGet<T>({TypedIdentityKey<T>? key});
 
   /// Publishes [value] under [key] and returns [value]. The value becomes
   /// visible when the activation commits. Throws `DuplicateKeyError` when the
   /// scope already has a publisher of [key].
-  T publish<T>(T value, {required DiKey<T> key});
+  T publish<T>(T value, {required TypedIdentityKey<T> key});
 
   /// The values of the members of [key] in an unmodifiable set. With [strict],
   /// every member must resolve; otherwise only the active members are read.
@@ -61,12 +62,12 @@ abstract interface class DiContext {
   /// Checks whether all [requires] and [collectionKeys] of a selected branch
   /// resolve now; throws [BranchUnsatisfiedSignal] otherwise.
   void checkBranchKeys(
-    Set<DiKeyBase> requires,
+    Set<IdentityKey> requires,
     Set<DiCollectionKey<Object?>> collectionKeys,
   );
 
   /// Snapshots a conditional plain read [key] with optional semantics.
-  ({bool present, Object? value}) snapshotOptional(DiKeyBase key);
+  ({bool present, Object? value}) snapshotOptional(IdentityKey key);
 
   /// Snapshots a conditional collection read [key] with optional elements and
   /// whether every visible contributor resolved.

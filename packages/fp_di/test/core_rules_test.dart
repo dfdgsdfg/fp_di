@@ -26,10 +26,10 @@ final class FakeScope implements CoreScope<FakeScope, FakePublisher, FakeNode> {
   @override
   final Module declared;
   @override
-  List<DiKeyBase?> get contributionKeys =>
-      List<DiKeyBase?>.filled(declared.components.length, null);
+  List<IdentityKey?> get contributionKeys =>
+      List<IdentityKey?>.filled(declared.components.length, null);
   @override
-  final Map<DiKeyBase, int> declarationIndexes = {};
+  final Map<IdentityKey, int> declarationIndexes = {};
   @override
   List<FakeNode> nodes = [];
   @override
@@ -49,13 +49,13 @@ final class FakeScope implements CoreScope<FakeScope, FakePublisher, FakeNode> {
   @override
   int holdCount = 0;
 
-  final Map<DiKeyBase, FakePublisher> bindings = {};
+  final Map<IdentityKey, FakePublisher> bindings = {};
 
   @override
-  FakePublisher? bindingOf(DiKeyBase key) => bindings[key];
+  FakePublisher? bindingOf(IdentityKey key) => bindings[key];
 
   /// Adds a node for the component at [index] and returns it.
-  FakeNode addNode(int index, {Set<DiKeyBase> requires = const {}}) {
+  FakeNode addNode(int index, {Set<IdentityKey> requires = const {}}) {
     final component = declared.components[index];
     final node = FakeNode(this, index, component.label)
       ..declaredRequires = requires
@@ -92,13 +92,13 @@ final class FakeNode implements CoreNode<FakeScope, FakePublisher, FakeNode> {
   @override
   final int declarationIndex;
   @override
-  Set<DiKeyBase> declaredRequires = {};
+  Set<IdentityKey> declaredRequires = {};
   @override
-  Set<DiKeyBase> conditionalRequires = {};
+  Set<IdentityKey> conditionalRequires = {};
   @override
-  Set<DiKeyBase> declaredPlainReads = {};
+  Set<IdentityKey> declaredPlainReads = {};
   @override
-  Set<DiKeyBase> declaredPublishes = {};
+  Set<IdentityKey> declaredPublishes = {};
   @override
   Set<DiCollectionKey<Object?>> collectionKeys = {};
   @override
@@ -106,11 +106,11 @@ final class FakeNode implements CoreNode<FakeScope, FakePublisher, FakeNode> {
   @override
   Set<DiCollectionKey<Object?>> optionalCollectionKeys = {};
   @override
-  DiKeyBase? publicKey;
+  IdentityKey? publicKey;
   @override
   DiSetKey<Object?>? contributionSet;
   @override
-  Map<DiCollectionKey<Object?>, ({DiKeyBase key, int index})> witnesses = {};
+  Map<DiCollectionKey<Object?>, ({IdentityKey key, int index})> witnesses = {};
   @override
   int commits = 0;
   @override
@@ -118,9 +118,9 @@ final class FakeNode implements CoreNode<FakeScope, FakePublisher, FakeNode> {
   @override
   Set<FakePublisher> publishers = {};
   @override
-  Map<DiKeyBase, FakePublisher?> committed = {};
+  Map<IdentityKey, FakePublisher?> committed = {};
   @override
-  Map<DiCollectionKey<Object?>, List<DiKeyBase>> committedMembership = {};
+  Map<DiCollectionKey<Object?>, List<IdentityKey>> committedMembership = {};
   @override
   CoreDynamicWaitTarget<FakePublisher>? dynamicWaitTarget;
   @override
@@ -142,11 +142,11 @@ final class FakeNode implements CoreNode<FakeScope, FakePublisher, FakeNode> {
   NodeState get state => coreNodeState(this);
 
   @override
-  FakePublisher? resolve(DiKeyBase key) =>
+  FakePublisher? resolve(IdentityKey key) =>
       coreResolve(scope, key, excludeOwner: this);
 
   /// Publishes [key] in the scope of this node, as a commit does.
-  FakePublisher publish(DiKeyBase key) {
+  FakePublisher publish(IdentityKey key) {
     final publisher = FakePublisher(this);
     scope.bindings[key] = publisher;
     publishers.add(publisher);
@@ -161,16 +161,16 @@ Set<FakeNode> reachOf(FakeNode root) =>
 List<FakeNode>? pathBetween(FakeNode from, FakeNode target) =>
     corePath<FakeScope, FakePublisher, FakeNode>(from, target, <FakeNode>{});
 
-Module _module(List<DiKey<int>> keys) => Module(
+Module _module(List<TypedIdentityKey<int>> keys) => Module(
   components: [
     for (final key in keys) Component<int>.value(value: 0, key: key),
   ],
 );
 
 void main() {
-  final a = DiKey<int>(name: 'a');
-  final b = DiKey<int>(name: 'b');
-  final c = DiKey<int>(name: 'c');
+  final a = TypedIdentityKey<int>.named('a');
+  final b = TypedIdentityKey<int>.named('b');
+  final c = TypedIdentityKey<int>.named('c');
 
   group('resolve', () {
     test('the nearest scope shadows the farther one', () {
@@ -361,7 +361,7 @@ void main() {
     });
 
     test('a key without a node gives the case in the message', () {
-      final missing = DiKey<int>(name: 'missing');
+      final missing = TypedIdentityKey<int>.named('missing');
       expect(
         coreUnavailable(root, missing, dropFailedNodes: false).message,
         'No node publishes $missing.',
@@ -377,7 +377,10 @@ void main() {
       expect(coreCanPublish(root, a), isTrue);
       failed.reactivationBlocked = true;
       expect(coreCanPublish(root, a), isFalse);
-      expect(coreCanPublish(root, DiKey<int>(name: 'other')), isFalse);
+      expect(
+        coreCanPublish(root, TypedIdentityKey<int>.named('other')),
+        isFalse,
+      );
     });
   });
 
@@ -488,7 +491,9 @@ void main() {
           ),
           Component<int>(
             key: c,
-            dependency: Dependency.require<int>(key: DiKey<int>(name: 'x')),
+            dependency: Dependency.require<int>(
+              key: TypedIdentityKey<int>.named('x'),
+            ),
           ),
         ],
       );

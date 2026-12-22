@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/widgets.dart';
+import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 import '../delegate/route_exit_tracker.dart';
 import '../route/contract.dart';
@@ -435,8 +436,9 @@ final class RouterSupervisor<K>
     final settings = route.settings;
     if (settings is! Page<dynamic>) return false;
     final key = settings.key;
-    if (key is! ValueKey<String>) return false;
-    return key.value.startsWith('s$generation#');
+    if (key == null) return false;
+    return generation > 0 &&
+        key.toIdentityKey().hasPrefix(RouterState.scopePrefix(generation));
   }
 
   RouterEvent? _rewriteEvent(RouterEvent event) {
@@ -444,12 +446,11 @@ final class RouterSupervisor<K>
     final identity = event.pageIdentity;
     if (identity == null) return event;
     if (_generation > 0) {
-      final activePrefix = 's$_generation#';
-      if (identity.startsWith(activePrefix)) {
-        return PopRouterEvent.forPage(
-          identity.substring(activePrefix.length),
-          policy: event.policy,
-        );
+      final stripped = identity.stripPrefix(
+        RouterState.scopePrefix(_generation),
+      );
+      if (stripped != null) {
+        return PopRouterEvent.forPage(stripped, policy: event.policy);
       }
       return null;
     }

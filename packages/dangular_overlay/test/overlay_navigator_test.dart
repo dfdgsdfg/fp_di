@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
 
+IdentityKey _k(String value) => ValueIdentityKey<String>(value);
+
 Widget box(String id, {VoidCallback? onTap}) => GestureDetector(
   behavior: HitTestBehavior.opaque,
   onTap: onTap,
@@ -28,55 +30,55 @@ void main() {
     final b = a / 'b';
     final routes = <OverlayRoute<dynamic>>[
       DialogOverlayRoute<void>(
-        id: 'd2',
+        key: _k('d2'),
         builder: (_) => box('d2'),
         priority: 2,
       ),
-      PersistentOverlayRoute(id: 'p', builder: (_) => box('p')),
-      BottomSheetOverlayRoute<void>(id: 's', builder: (_) => box('s')),
+      PersistentOverlayRoute(key: _k('p'), builder: (_) => box('p')),
+      BottomSheetOverlayRoute<void>(key: _k('s'), builder: (_) => box('s')),
       DialogOverlayRoute<void>(
-        id: 'd0',
+        key: _k('d0'),
         builder: (_) => box('d0'),
         allowedRoutes: {a},
       ),
       DialogOverlayRoute<void>(
-        id: 'never',
+        key: _k('never'),
         builder: (_) => box('never'),
         allowedRoutes: {},
       ),
-      DebugOverlayRoute(id: 'debug', builder: (_) => box('debug')),
+      DebugOverlayRoute(key: _k('debug'), builder: (_) => box('debug')),
     ];
     for (final r in routes) {
       nav.add(PushOverlayEvent(r));
     }
     nav.add(RouteChangedOverlayEvent(a));
-    expect(nav.state.value.visibleStack.map((r) => r.id), [
-      'p',
-      's',
-      'd0',
-      'd2',
-      'debug',
+    expect(nav.state.value.visibleStack.map((r) => r.key), [
+      _k('p'),
+      _k('s'),
+      _k('d0'),
+      _k('d2'),
+      _k('debug'),
     ]);
-    expect(nav.state.value.paintStack.map((r) => r.id), [
-      'p',
-      's',
-      'd2',
-      'd0',
-      'debug',
+    expect(nav.state.value.paintStack.map((r) => r.key), [
+      _k('p'),
+      _k('s'),
+      _k('d2'),
+      _k('d0'),
+      _k('debug'),
     ]);
     expect(nav.state.value.topVisible, routes.last);
     expect(() => nav.state.value.stack.clear(), throwsUnsupportedError);
     expect(() => nav.state.value.visibleStack.clear(), throwsUnsupportedError);
     nav.add(RouteChangedOverlayEvent(b));
-    expect(nav.state.value.visibleStack.any((r) => r.id == 'd0'), isFalse);
+    expect(nav.state.value.visibleStack.any((r) => r.key == _k('d0')), isFalse);
     nav.add(RouteChangedOverlayEvent(PatternPath.root / 'a'));
-    expect(nav.state.value.visibleStack.any((r) => r.id == 'd0'), isTrue);
+    expect(nav.state.value.visibleStack.any((r) => r.key == _k('d0')), isTrue);
     nav.add(const RouteChangedOverlayEvent(null));
-    expect(nav.state.value.visibleStack.map((r) => r.id), [
-      'p',
-      's',
-      'd2',
-      'debug',
+    expect(nav.state.value.visibleStack.map((r) => r.key), [
+      _k('p'),
+      _k('s'),
+      _k('d2'),
+      _k('debug'),
     ]);
   });
 
@@ -84,27 +86,36 @@ void main() {
     'V-T-NV-OVL-001 replace, typed pop, lazy and idempotent results, dispose',
     () async {
       final nav = OverlayNavigatorStateMachine();
-      expect(() => nav.add(const PopOverlayEvent(id: 'x')), throwsStateError);
+      expect(
+        () =>
+            nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('x'))),
+        throwsStateError,
+      );
       await nav.init();
       final old = DialogOverlayRoute<int>(
-        id: 'same',
+        key: _k('same'),
         builder: (_) => box('old'),
       );
       final next = DialogOverlayRoute<int>(
-        id: 'same',
+        key: _k('same'),
         builder: (_) => box('new'),
       );
       nav.add(PushOverlayEvent(old));
       nav.add(PushOverlayEvent(next));
       await expectLater(old.future, completion(isNull));
       expect(nav.state.value.stack, [next]);
-      nav.add(const PopOverlayEvent(id: 'same', result: 42));
+      nav.add(
+        const PopOverlayEvent(
+          key: ValueIdentityKey<String>('same'),
+          result: 42,
+        ),
+      );
       expect(await next.future, 42);
       next.onDismiss(9);
       expect(await next.future, 42);
-      nav.add(const PopOverlayEvent(id: 'missing'));
+      nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('missing')));
       final outstanding = DialogOverlayRoute<String>(
-        id: 'last',
+        key: _k('last'),
         builder: (_) => box('last'),
       );
       nav.add(PushOverlayEvent(outstanding));
@@ -120,13 +131,19 @@ void main() {
         for (final includePinned in [false, true]) {
           final nav = OverlayNavigatorStateMachine();
           await nav.init();
-          final p = PersistentOverlayRoute(id: 'p', builder: (_) => box('p'));
+          final p = PersistentOverlayRoute(
+            key: _k('p'),
+            builder: (_) => box('p'),
+          );
           final pin = DialogOverlayRoute<void>(
-            id: 'pin',
+            key: _k('pin'),
             builder: (_) => box('pin'),
             isPinned: true,
           );
-          final d = DialogOverlayRoute<void>(id: 'd', builder: (_) => box('d'));
+          final d = DialogOverlayRoute<void>(
+            key: _k('d'),
+            builder: (_) => box('d'),
+          );
           for (final r in [p, pin, d]) {
             nav.add(PushOverlayEvent(r));
           }
@@ -158,7 +175,7 @@ void main() {
       await nav.init();
       addTearDown(nav.dispose);
       final debug = DebugOverlayRoute(
-        id: 'debug',
+        key: _k('debug'),
         builder: (_) => box('debug'),
       );
       nav.add(PushOverlayEvent(debug));
@@ -175,7 +192,7 @@ void main() {
       addTearDown(nav.dispose);
       final tapped = <String>[];
       final low = DialogOverlayRoute<String>(
-        id: 'low',
+        key: _k('low'),
         priority: -1,
         builder: (context) => box(
           'low',
@@ -189,7 +206,7 @@ void main() {
       nav.add(
         PushOverlayEvent(
           DialogOverlayRoute<void>(
-            id: 'high',
+            key: _k('high'),
             priority: 9,
             builder: (_) => box('high', onTap: () => tapped.add('high')),
           ),
@@ -217,14 +234,17 @@ void main() {
         nav.add(
           PushOverlayEvent(
             DialogOverlayRoute<void>(
-              id: id,
+              key: _k(id),
               builder: (_) => box(id, onTap: () => taps.add(id)),
             ),
           ),
         );
       }
-      expect(nav.state.value.visibleStack.map((r) => r.id), ['old', 'new']);
-      expect(nav.state.value.topVisible?.id, 'new');
+      expect(nav.state.value.visibleStack.map((r) => r.key), [
+        _k('old'),
+        _k('new'),
+      ]);
+      expect(nav.state.value.topVisible?.key, _k('new'));
       await tester.pumpWidget(host(nav));
       await tester.tapAt(const Offset(400, 300));
       expect(taps, ['new']);
@@ -252,13 +272,13 @@ void main() {
         for (final sheet in [false, true]) {
           final OverlayRoute<dynamic> route = sheet
               ? BottomSheetOverlayRoute<void>(
-                  id: 'modal',
+                  key: _k('modal'),
                   isDismissible: dismissible,
                   barrierColor: const Color(0xFF123456),
                   builder: (_) => box('sheet'),
                 )
               : DialogOverlayRoute<void>(
-                  id: 'modal',
+                  key: _k('modal'),
                   barrierDismissible: dismissible,
                   barrierColor: const Color(0xFF123456),
                   builder: (_) => box('dialog'),
@@ -273,7 +293,9 @@ void main() {
           await tester.pump();
           expect(underlying, 0);
           expect(nav.state.value.stack.isEmpty, dismissible);
-          nav.add(const PopOverlayEvent(id: 'modal'));
+          nav.add(
+            const PopOverlayEvent(key: ValueIdentityKey<String>('modal')),
+          );
           await expectLater(route.future, completion(isNull));
         }
       }
@@ -289,11 +311,13 @@ void main() {
       var taps = 0;
       nav.add(
         PushOverlayEvent(
-          PersistentOverlayRoute(id: 'p', builder: (_) => box('p')),
+          PersistentOverlayRoute(key: _k('p'), builder: (_) => box('p')),
         ),
       );
       nav.add(
-        PushOverlayEvent(DebugOverlayRoute(id: 'd', builder: (_) => box('d'))),
+        PushOverlayEvent(
+          DebugOverlayRoute(key: _k('d'), builder: (_) => box('d')),
+        ),
       );
       await tester.pumpWidget(
         host(
@@ -330,7 +354,7 @@ void main() {
                 second.add(
                   PushOverlayEvent(
                     PersistentOverlayRoute(
-                      id: 'during-build',
+                      key: _k('during-build'),
                       builder: (_) => box('during-build'),
                     ),
                   ),
@@ -346,7 +370,10 @@ void main() {
       expect(find.text('during-build'), findsOneWidget);
       first.add(
         PushOverlayEvent(
-          PersistentOverlayRoute(id: 'stale', builder: (_) => box('stale')),
+          PersistentOverlayRoute(
+            key: _k('stale'),
+            builder: (_) => box('stale'),
+          ),
         ),
       );
       await tester.pump();

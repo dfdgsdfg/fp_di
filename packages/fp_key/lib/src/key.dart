@@ -157,15 +157,28 @@ final class ScopedIdentityKey extends IdentityKey {
 }
 
 /// Phantom-typed [IdentityKey] tagging [key] with exact Dart type [T].
-final class TypedIdentityKey<T> extends IdentityKey {
+base class TypedIdentityKey<T> extends IdentityKey {
   /// Creates a phantom-typed [IdentityKey] wrapping [key] for type [T].
-  const TypedIdentityKey(this.key);
+  const TypedIdentityKey([IdentityKey key = IdentityKey.root])
+    : _key = key,
+      _name = null;
+
+  /// Creates a phantom-typed [IdentityKey] wrapping a [ValueIdentityKey] of
+  /// [name] for type [T].
+  const TypedIdentityKey.named(String name) : _key = null, _name = name;
+
+  final IdentityKey? _key;
+  final String? _name;
 
   /// Underlying boundary key scoped under [T].
-  final IdentityKey key;
+  IdentityKey get key => _key ?? ValueIdentityKey<String>(_name!);
 
   /// Reified Dart type [T] carried by this key.
+  @pragma('vm:prefer-inline')
   Type get valueType => T;
+
+  /// Invokes [fn] with this key's reified type parameter [T].
+  R mapType<R>(R Function<X>() fn) => fn<T>();
 
   @override
   List<IdentityKey> get segments =>
@@ -182,7 +195,11 @@ final class TypedIdentityKey<T> extends IdentityKey {
   int get hashCode => Object.hash(runtimeType, key);
 
   @override
-  String toString() => 'TypedIdentityKey<$T>($key)';
+  String toString() => switch (key) {
+    RootIdentityKey() => 'TypedIdentityKey<$T>',
+    final ValueIdentityKey<Object?> v => 'TypedIdentityKey<$T>(${v.value})',
+    final resolved => 'TypedIdentityKey<$T>($resolved)',
+  };
 }
 
 bool _listEquals(List<IdentityKey> a, List<IdentityKey> b) {

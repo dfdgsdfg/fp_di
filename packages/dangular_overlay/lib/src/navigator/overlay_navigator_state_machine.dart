@@ -37,8 +37,8 @@ class OverlayNavigatorStateMachine
   Future<void> push(OverlayRoute<dynamic> route) =>
       addCompletable(PushOverlayEvent(route));
   @override
-  Future<void> pop(String id, [Object? result]) =>
-      addCompletable(PopOverlayEvent(id: id, result: result));
+  Future<void> pop(IdentityKey key, [Object? result]) =>
+      addCompletable(PopOverlayEvent(key: key, result: result));
   @override
   Future<void> popAll({
     bool includePinned = false,
@@ -74,15 +74,15 @@ class OverlayNavigatorStateMachine
           route.onDismiss(null);
           return;
         }
-        removed.addAll(stack.where((r) => r.id == route.id));
-        stack = [...stack.where((r) => r.id != route.id), route];
-      case PopOverlayEvent(:final id, :final result):
-        final matches = stack.where((r) => r.id == id).toList();
+        removed.addAll(stack.where((r) => r.key == route.key));
+        stack = [...stack.where((r) => r.key != route.key), route];
+      case PopOverlayEvent(:final key, :final result):
+        final matches = stack.where((r) => r.key == key).toList();
         // Validate the result before removing the route.
         for (final route in matches) {
           route.dismissDynamic(result);
         }
-        stack = stack.where((r) => r.id != id).toList();
+        stack = stack.where((r) => r.key != key).toList();
       case PopAllOverlayEvent(:final includePinned, :final includePersistent):
         bool preserve(OverlayRoute<dynamic> r) =>
             r.layer == OverlayLayer.persistent

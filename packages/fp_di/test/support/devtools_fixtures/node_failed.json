@@ -3,7 +3,7 @@
   "version": 1,
   "reads": [
     {
-      "key": "DiKey<int>(base)",
+      "key": "TypedIdentityKey<int>(base)",
       "kind": "require",
       "resolves": true,
       "publisher": 3

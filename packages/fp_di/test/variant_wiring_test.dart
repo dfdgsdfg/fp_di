@@ -43,18 +43,21 @@ final class _DebugPanel {
 /// The parent scope that the application runs in. It publishes `_Config`.
 Module _boot(_Flavor flavor) => Module(
   components: [
-    Component<_Config>.value(key: DiKey<_Config>(), value: _Config(flavor)),
+    Component<_Config>.value(
+      key: TypedIdentityKey<_Config>(),
+      value: _Config(flavor),
+    ),
   ],
 );
 
 final _core = Module(
   components: [
     Component<_Api>(
-      key: DiKey<_Api>(),
+      key: TypedIdentityKey<_Api>(),
       dependency: Dependency1(create: _Api.new),
     ),
     Component<_Repository>(
-      key: DiKey<_Repository>(),
+      key: TypedIdentityKey<_Repository>(),
       dependency: Dependency2(create: _Repository.new),
     ),
   ],
@@ -64,11 +67,11 @@ Module _platform(_Platform platform) => Module(
   components: [
     switch (platform) {
       _Platform.mobile => Component<_Storage>(
-        key: DiKey<_Storage>(),
+        key: TypedIdentityKey<_Storage>(),
         dependency: Dependency(create: _FileStorage.new),
       ),
       _Platform.web => Component<_Storage>(
-        key: DiKey<_Storage>(),
+        key: TypedIdentityKey<_Storage>(),
         dependency: Dependency(create: _WebStorage.new),
       ),
     },
@@ -78,7 +81,7 @@ Module _platform(_Platform platform) => Module(
 final _debug = Module(
   components: [
     Component<_DebugPanel>(
-      key: DiKey<_DebugPanel>(),
+      key: TypedIdentityKey<_DebugPanel>(),
       dependency: Dependency1(create: _DebugPanel.new),
     ),
   ],
@@ -90,11 +93,11 @@ Module _app(_Flavor flavor, _Platform platform) => Module.all(
 );
 
 /// The problems that the module values show, without a runtime.
-({Set<DiKeyBase> missing, Set<DiKeyBase> duplicates}) _check(
+({Set<IdentityKey> missing, Set<IdentityKey> duplicates}) _check(
   Module app, {
   required Module parent,
 }) {
-  final seen = <DiKeyBase>{};
+  final seen = <IdentityKey>{};
   return (
     missing: app.requires.difference(parent.publishes),
     duplicates: {
@@ -128,7 +131,7 @@ void main() {
           expect(problems.missing, isEmpty);
           expect(problems.duplicates, isEmpty);
           expect(
-            app.publishes.contains(DiKey<_DebugPanel>()),
+            app.publishes.contains(TypedIdentityKey<_DebugPanel>()),
             flavor == _Flavor.dev,
             reason: 'an optional feature is a Dart if',
           );
@@ -143,7 +146,7 @@ void main() {
     test('a missing platform module', () async {
       final parent = _boot(_Flavor.prod);
       final problems = _check(_core, parent: parent);
-      expect(problems.missing, {DiKey<_Storage>()});
+      expect(problems.missing, {TypedIdentityKey<_Storage>()});
       expect(
         await _initialize(_core, parent: parent),
         isA<UndeclaredKeyError>(),
@@ -157,7 +160,7 @@ void main() {
       final problems = _check(twice, parent: parent);
       // A key with two publishers is not in requires; only the count shows it.
       expect(problems.missing, isEmpty);
-      expect(problems.duplicates, {DiKey<_Storage>()});
+      expect(problems.duplicates, {TypedIdentityKey<_Storage>()});
       expect(
         await _initialize(twice, parent: parent),
         isA<DuplicateKeyError>(),
@@ -167,7 +170,9 @@ void main() {
     test('a parent that does not publish the configuration', () async {
       final parent = Module(components: const []);
       final app = _app(_Flavor.prod, _Platform.web);
-      expect(_check(app, parent: parent).missing, {DiKey<_Config>()});
+      expect(_check(app, parent: parent).missing, {
+        TypedIdentityKey<_Config>(),
+      });
       expect(await _initialize(app, parent: parent), isA<UndeclaredKeyError>());
     });
   });
@@ -176,7 +181,7 @@ void main() {
     final fakes = Module(
       components: [
         Component<_Storage>(
-          key: DiKey<_Storage>(),
+          key: TypedIdentityKey<_Storage>(),
           dependency: Dependency(create: _WebStorage.new),
         ),
       ],

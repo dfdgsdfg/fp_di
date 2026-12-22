@@ -5,7 +5,7 @@ import 'package:fp_di/fp_di.dart';
 import 'package:fp_di/tooling.dart';
 import 'package:test/test.dart';
 
-DiKey<int> _k(String name) => DiKey<int>(name: name);
+TypedIdentityKey<int> _k(String name) => TypedIdentityKey<int>.named(name);
 
 const _plugins = DiSetKey<int>(name: 'plugins');
 const _routes = DiMapKey<int>(name: 'routes');
@@ -99,9 +99,9 @@ void main() {
       expect(members, hasLength(16));
       expect([for (final m in members) m['id']], List.generate(16, (i) => i));
       expect(members[1]['label'], 'b');
-      expect(members[1]['publishes'], 'DiKey<int>(b)');
-      expect(members[1]['requires'], ['DiKey<int>(a)']);
-      expect(members[4]['optional'], ['DiKey<int>(d)']);
+      expect(members[1]['publishes'], 'TypedIdentityKey<int>(b)');
+      expect(members[1]['requires'], ['TypedIdentityKey<int>(a)']);
+      expect(members[4]['optional'], ['TypedIdentityKey<int>(d)']);
       expect(members[5]['publishes'], isNull);
       expect(members[5]['contributesTo'], 'DiSetKey<int>(plugins)');
       expect(members[7]['collections'], ['DiSetKey<int>(plugins)']);
@@ -120,14 +120,14 @@ void main() {
           (edge.from, edge.to, '${edge.key}', edge.kind),
       };
       expect(edges, {
-        (1, 0, 'DiKey<int>(a)', DiShapeEdgeKind.require),
-        (2, 1, 'DiKey<int>(b)', DiShapeEdgeKind.require),
-        (4, 3, 'DiKey<int>(d)', DiShapeEdgeKind.optional),
+        (1, 0, 'TypedIdentityKey<int>(a)', DiShapeEdgeKind.require),
+        (2, 1, 'TypedIdentityKey<int>(b)', DiShapeEdgeKind.require),
+        (4, 3, 'TypedIdentityKey<int>(d)', DiShapeEdgeKind.optional),
         (7, 5, 'DiSetKey<int>(plugins)', DiShapeEdgeKind.collection),
         (7, 6, 'DiSetKey<int>(plugins)', DiShapeEdgeKind.collection),
         (9, 8, 'DiMapKey<int>(routes)', DiShapeEdgeKind.optionalCollection),
-        (14, 15, 'DiKey<int>(y)', DiShapeEdgeKind.optional),
-        (15, 14, 'DiKey<int>(x)', DiShapeEdgeKind.optional),
+        (14, 15, 'TypedIdentityKey<int>(y)', DiShapeEdgeKind.optional),
+        (15, 14, 'TypedIdentityKey<int>(x)', DiShapeEdgeKind.optional),
       });
       expect(
         graph.edges.where((edge) => edge.from == 10),
@@ -146,17 +146,24 @@ void main() {
     test('an ancestor key is undeclared only without the ancestor; a '
         'duplicate and an undeclared key are reported without an error', () {
       final withBoot = DiShapeGraph.of(module, ancestorModules: [boot]);
-      expect(withBoot.undeclared.map((key) => '$key'), ['DiKey<int>(nowhere)']);
-      expect(withBoot.duplicates.map((key) => '$key'), ['DiKey<int>(dup)']);
+      expect(withBoot.undeclared.map((key) => '$key'), [
+        'TypedIdentityKey<int>(nowhere)',
+      ]);
+      expect(withBoot.duplicates.map((key) => '$key'), [
+        'TypedIdentityKey<int>(dup)',
+      ]);
 
       final alone = DiShapeGraph.of(module);
       expect(alone.undeclared.map((key) => '$key'), [
-        'DiKey<int>(config)',
-        'DiKey<int>(nowhere)',
+        'TypedIdentityKey<int>(config)',
+        'TypedIdentityKey<int>(nowhere)',
       ]);
       final json = alone.toJsonObject();
-      expect(json['undeclared'], ['DiKey<int>(config)', 'DiKey<int>(nowhere)']);
-      expect(json['duplicates'], ['DiKey<int>(dup)']);
+      expect(json['undeclared'], [
+        'TypedIdentityKey<int>(config)',
+        'TypedIdentityKey<int>(nowhere)',
+      ]);
+      expect(json['duplicates'], ['TypedIdentityKey<int>(dup)']);
       expect((json['ancestors']! as Map)['publishes'], isEmpty);
       expect((withBoot.toJsonObject()['ancestors']! as Map)['labels'], [
         'boot',
@@ -226,7 +233,7 @@ void main() {
       expect(lines.sublist(0, 5), [
         'flowchart BT',
         '  subgraph s0["boot"]',
-        '    s0m0["DiKey#lt;int#gt;(config)"]',
+        '    s0m0["TypedIdentityKey#lt;int#gt;(config)"]',
         '  end',
         '  subgraph s1["app"]',
       ]);
@@ -599,7 +606,7 @@ void main() {
         components: [
           Component<bool>.value(
             value: true,
-            key: const DiKey<bool>(name: 'flag'),
+            key: const TypedIdentityKey<bool>.named('flag'),
             debugLabel: 'flag',
           ),
           Component<int>.value(
@@ -633,7 +640,7 @@ void main() {
             dependency:
                 (
                       Dependency.require<bool>(
-                        key: const DiKey<bool>(name: 'flag'),
+                        key: const TypedIdentityKey<bool>.named('flag'),
                       ),
                       Dependency.require<int>(key: _k('bothReqOpt')),
                       Dependency.maybe<int>(key: _k('condAndOpt')),
@@ -673,9 +680,9 @@ void main() {
       expect(
         consumerNode['conditionalRequires'],
         unorderedEquals([
-          'DiKey<int>(condOnly)',
-          'DiKey<int>(condAndOpt)',
-          'DiKey<int>(ancCond)',
+          'TypedIdentityKey<int>(condOnly)',
+          'TypedIdentityKey<int>(condAndOpt)',
+          'TypedIdentityKey<int>(ancCond)',
         ]),
       );
       expect(consumerNode['conditionalCollections'], [
@@ -692,17 +699,20 @@ void main() {
         edgeKinds.values,
         hasLength(graph.edges.length),
       ); // 1 edge per (from, to, key)
-      expect(edgeKinds[(6, 0, 'DiKey<bool>(flag)')], DiShapeEdgeKind.require);
       expect(
-        edgeKinds[(6, 1, 'DiKey<int>(bothReqOpt)')],
+        edgeKinds[(6, 0, 'TypedIdentityKey<bool>(flag)')],
         DiShapeEdgeKind.require,
       );
       expect(
-        edgeKinds[(6, 2, 'DiKey<int>(condAndOpt)')],
+        edgeKinds[(6, 1, 'TypedIdentityKey<int>(bothReqOpt)')],
+        DiShapeEdgeKind.require,
+      );
+      expect(
+        edgeKinds[(6, 2, 'TypedIdentityKey<int>(condAndOpt)')],
         DiShapeEdgeKind.conditionalRequire,
       );
       expect(
-        edgeKinds[(6, 3, 'DiKey<int>(condOnly)')],
+        edgeKinds[(6, 3, 'TypedIdentityKey<int>(condOnly)')],
         DiShapeEdgeKind.conditionalRequire,
       );
       expect(

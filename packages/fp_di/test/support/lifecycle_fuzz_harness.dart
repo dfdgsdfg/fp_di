@@ -83,7 +83,7 @@ final class PubDesc {
   };
 
   /// The key that the component publishes, else null for a contribution.
-  DiKey<int>? get key => switch (kind) {
+  TypedIdentityKey<int>? get key => switch (kind) {
     PubKind.key => plainKey(name),
     PubKind.entry => mapKeyOf(name).entryKey(id!),
     PubKind.contribution => null,
@@ -144,7 +144,7 @@ final class ReadDesc {
   String get keyId => id == null ? 'k:$name' : 'e:$name/$id';
 
   /// The key of a plain or an optional read.
-  DiKey<int> get key =>
+  TypedIdentityKey<int> get key =>
       id == null ? plainKey(name) : mapKeyOf(name).entryKey(id!);
 
   /// The collection key of a set or a map read.
@@ -182,7 +182,8 @@ final class ReadDesc {
   };
 }
 
-DiKey<int> plainKey(String name) => DiKey<int>(name: name);
+TypedIdentityKey<int> plainKey(String name) =>
+    TypedIdentityKey<int>.named(name);
 DiMapKey<int> mapKeyOf(String name) => DiMapKey<int>(name: name);
 DiSetKey<int> setKeyOf(String name) => DiSetKey<int>(name: name);
 
@@ -370,7 +371,7 @@ final class GraphDesc {
 
   /// The plain keys and the entry keys that a scope of the chain of [s]
   /// publishes, by key identity.
-  Map<String, DiKey<int>> lookupKeys(int s) => {
+  Map<String, TypedIdentityKey<int>> lookupKeys(int s) => {
     for (final j in chain(s))
       for (final n in scopes[j].nodes)
         if (n.pub.keyId != null) n.pub.keyId!: n.pub.key!,
@@ -2969,8 +2970,8 @@ final class Harness {
   /// The keys that [node] of [info] expects in `missing`: the plain keys that
   /// a required read cannot resolve, and each strict collection key with a
   /// visible contribution that does not resolve.
-  Set<DiKeyBase> _expectedMissing(ScopeInfo info, NodeDesc node) {
-    final expected = <DiKeyBase>{};
+  Set<IdentityKey> _expectedMissing(ScopeInfo info, NodeDesc node) {
+    final expected = <IdentityKey>{};
     for (final read in node.reads) {
       switch (read.kind) {
         case ReadKind.plain:
@@ -3076,7 +3077,7 @@ final class Harness {
         final settled =
             node.phase == NodePhase.active || node.phase == NodePhase.disposed;
         final expected = settled
-            ? <DiKeyBase>{}
+            ? <IdentityKey>{}
             : _expectedMissing(info, own[i]);
         final waits = node.phase == NodePhase.waiting;
         final rests =
@@ -3107,16 +3108,16 @@ final class Harness {
     for (var s = 0; s < graph.scopes.length; s++) {
       final desc = graph.scopes[s];
       final lookup = graph.lookupKeys(s);
-      final keys = <DiKeyBase>[
+      final keys = <IdentityKey>[
         for (final id in desc.requiringKeys) lookup[id]!,
       ];
-      final ancestorKeys = <DiKeyBase>[
+      final ancestorKeys = <IdentityKey>[
         for (final id in desc.ancestorKeys) lookup[id]!,
       ];
       final source = modules[s];
       final members = source.components;
       final name = graph.scopeName(s);
-      final absent = <DiKeyBase>{...keys};
+      final absent = <IdentityKey>{...keys};
       final selected = List<bool>.filled(members.length, false);
       var changed = true;
       while (changed) {

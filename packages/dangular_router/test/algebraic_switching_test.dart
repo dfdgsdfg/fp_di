@@ -9,13 +9,15 @@ enum _Phase { guest, onboarding, session, suspended }
 enum _NetworkAxis { online, maintenance }
 
 final class _ScopeRoute extends AppRoute {
-  _ScopeRoute(this.key);
+  _ScopeRoute(this.name);
+
+  final String name;
 
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
 
   @override
-  CanonicalPath<Object?> get path => (PatternPath.root / key).toCanonical();
+  CanonicalPath<Object?> get path => (PatternPath.root / name).toCanonical();
 
   @override
   PatternPath<Object?> get patternPath => path.toPattern();
@@ -25,8 +27,8 @@ final class _ScopeRoute extends AppRoute {
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: key,
-    child: Scaffold(body: Center(child: Text(key))),
+    patternPathName: name,
+    child: Scaffold(body: Center(child: Text(name))),
   );
 }
 
@@ -210,7 +212,10 @@ void main() {
         );
         addTearDown(identityHost.dispose);
         expect(identityHost.scopeGeneration, 0);
-        expect(identityHost.currentState.currentRoute.key, 'guest');
+        expect(
+          identityHost.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('guest'),
+        );
         expect(() => identityHost.switchRouter(rSession), throwsStateError);
 
         // 2. Idempotent deduplication & glitch-free SignalBatch.run.
@@ -253,7 +258,10 @@ void main() {
 
         // Mutations on detached rSession MUST NOT emit into switching.
         await rSession.pushRoute(_ScopeRoute('stale'));
-        expect(switching.currentState.currentRoute.key, 'onboard');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('onboard'),
+        );
 
         // 3. Nested associativity: outer SwitchingRouter.fromSignal over inner.
         final outerSignal = MutableSignal<RouteScope>(
@@ -262,9 +270,15 @@ void main() {
         addTearDown(outerSignal.dispose);
         final outer = SwitchingRouter.fromSignal(outerSignal);
         addTearDown(outer.dispose);
-        expect(outer.currentState.currentRoute.key, 'onboard');
+        expect(
+          outer.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('onboard'),
+        );
         maintSignal.value = _NetworkAxis.online;
-        expect(outer.currentState.currentRoute.key, 'guest');
+        expect(
+          outer.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('guest'),
+        );
       },
     );
 

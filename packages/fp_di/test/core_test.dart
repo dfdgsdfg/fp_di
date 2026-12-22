@@ -23,10 +23,10 @@ void main() {
             ),
             Component(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ).map((v) => '$v'),
               debugLabel: 'repo',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
@@ -36,7 +36,7 @@ void main() {
         throwsA(
           isA<UndeclaredKeyError>()
               .having((e) => e.undeclared, 'undeclared', [
-                (label: 'repo', key: DiKey<int>(name: 'count')),
+                (label: 'repo', key: TypedIdentityKey<int>.named('count')),
               ])
               .having((e) => e.message, 'message', contains('Component<T>')),
         ),
@@ -51,7 +51,10 @@ void main() {
       final root = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -61,7 +64,7 @@ void main() {
               components: [
                 Component.effect(
                   dependency: Dependency.require<int>(
-                    key: const DiKey(name: 'count'),
+                    key: const TypedIdentityKey.named('count'),
                   ).map((v) => '$v'),
                 ),
               ],
@@ -80,7 +83,7 @@ void main() {
           components: [
             Component.effect(
               dependency: Dependency.maybe<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ),
             ),
           ],
@@ -92,7 +95,7 @@ void main() {
     });
 
     test('counts a key only when another member publishes it', () async {
-      const k = DiKey<int>(name: 'k');
+      const k = TypedIdentityKey<int>.named('k');
       // `self` injects the key it publishes, so it needs another publisher;
       // `reader` injects the key and `self` publishes it.
       final self = Component(
@@ -120,7 +123,10 @@ void main() {
         final di = Scope(
           module: Module(
             components: [
-              Component.value(value: 1, key: DiKey<int>(name: 'count')),
+              Component.value(
+                value: 1,
+                key: TypedIdentityKey<int>.named('count'),
+              ),
             ],
           ),
         );
@@ -128,7 +134,7 @@ void main() {
         expect(di.isInitialized, isTrue);
         await expectLater(di.initialize(), throwsA(isA<StateError>()));
         expect(di.isInitialized, isTrue);
-        expect(di.get<int>(key: const DiKey(name: 'count')), 1);
+        expect(di.get<int>(key: const TypedIdentityKey.named('count')), 1);
         await di.dispose();
       },
     );
@@ -137,7 +143,10 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -163,7 +172,7 @@ void main() {
                 dispose: (_) => events.add('good-'),
               ),
               debugLabel: 'good',
-              key: DiKey<int>(name: 'count'),
+              key: TypedIdentityKey<int>.named('count'),
             ),
             Component(
               dependency: Dependency<String>(
@@ -174,7 +183,7 @@ void main() {
                 },
               ),
               debugLabel: 'flaky',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
@@ -183,15 +192,21 @@ void main() {
       await expectLater(di.initialize(), throwsA(isA<ActivationException>()));
       expect(di.isInitialized, isFalse);
       expect(di.nodes, isEmpty);
-      expect(di.maybeGet<int>(key: const DiKey(name: 'count')), isNull);
-      expect(di.maybeGet<String>(key: const DiKey(name: 'text')), isNull);
+      expect(
+        di.maybeGet<int>(key: const TypedIdentityKey.named('count')),
+        isNull,
+      );
+      expect(
+        di.maybeGet<String>(key: const TypedIdentityKey.named('text')),
+        isNull,
+      );
       expect(events, ['good+', 'good-']);
 
       await di.initialize();
       expect(di.isInitialized, isTrue);
       expect(di.nodes, hasLength(2));
-      expect(di.get<int>(key: const DiKey(name: 'count')), 1);
-      expect(di.get<String>(key: const DiKey(name: 'text')), 'ok');
+      expect(di.get<int>(key: const TypedIdentityKey.named('count')), 1);
+      expect(di.get<String>(key: const TypedIdentityKey.named('text')), 'ok');
       expect(attempts, 2);
       await di.dispose();
     });
@@ -200,17 +215,23 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
       expect(di.isInitialized, isFalse);
       expect(di.nodes, isEmpty);
       expect(
-        () => di.get<int>(key: const DiKey(name: 'count')),
+        () => di.get<int>(key: const TypedIdentityKey.named('count')),
         throwsA(isA<UnavailableKeyException>()),
       );
-      expect(di.maybeGet<int>(key: const DiKey(name: 'count')), isNull);
+      expect(
+        di.maybeGet<int>(key: const TypedIdentityKey.named('count')),
+        isNull,
+      );
       await di.dispose();
     });
 
@@ -219,7 +240,10 @@ void main() {
       final root = Scope(
         module: Module(
           components: [
-            Component.value(value: 7, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 7,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -228,7 +252,7 @@ void main() {
           components: [
             Component.effect(
               dependency: Dependency.require<int>(
-                key: const DiKey(name: 'count'),
+                key: const TypedIdentityKey.named('count'),
               ),
             ),
           ],
@@ -259,19 +283,22 @@ void main() {
             Component.value(
               value: 42,
               debugLabel: 'answer',
-              key: DiKey<int>(name: 'count'),
+              key: TypedIdentityKey<int>.named('count'),
             ),
           ],
         ),
       );
-      expect(di.maybeGet<int>(key: const DiKey(name: 'count')), isNull);
       expect(
-        () => di.get<int>(key: const DiKey(name: 'count')),
+        di.maybeGet<int>(key: const TypedIdentityKey.named('count')),
+        isNull,
+      );
+      expect(
+        () => di.get<int>(key: const TypedIdentityKey.named('count')),
         throwsA(isA<UnavailableKeyException>()),
       );
 
       await di.initialize();
-      expect(di.get<int>(key: const DiKey(name: 'count')), 42);
+      expect(di.get<int>(key: const TypedIdentityKey.named('count')), 42);
       expect(di.nodes.single.value, 42);
       await di.dispose();
     });
@@ -280,8 +307,14 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
-            Component.value(value: 2, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
+            Component.value(
+              value: 2,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -289,13 +322,16 @@ void main() {
       // The failed initialize rolls back the first publisher too.
       expect(di.isInitialized, isFalse);
       expect(di.nodes, isEmpty);
-      expect(di.maybeGet<int>(key: const DiKey(name: 'count')), isNull);
+      expect(
+        di.maybeGet<int>(key: const TypedIdentityKey.named('count')),
+        isNull,
+      );
       await di.dispose();
     });
 
     test('named keys and child bindings retain parent lookup', () async {
-      final primary = DiKey<String>(name: 'primary');
-      final analytics = DiKey<String>(name: 'analytics');
+      final primary = TypedIdentityKey<String>.named('primary');
+      final analytics = TypedIdentityKey<String>.named('analytics');
       final root = Scope(
         module: Module(
           components: [
@@ -336,7 +372,7 @@ void main() {
                 create: () => 'value',
                 dispose: (_) => events.add('grandchild'),
               ),
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
@@ -347,7 +383,7 @@ void main() {
       await child.dispose();
       expect(events, ['grandchild']);
       expect(
-        () => grandchild.get<String>(key: const DiKey(name: 'text')),
+        () => grandchild.get<String>(key: const TypedIdentityKey.named('text')),
         throwsA(isA<DisposedScopeError>()),
       );
       await root.dispose();
@@ -359,14 +395,17 @@ void main() {
         final di = Scope(
           module: Module(
             components: [
-              Component.value(value: 1, key: DiKey<int>(name: 'count')),
+              Component.value(
+                value: 1,
+                key: TypedIdentityKey<int>.named('count'),
+              ),
             ],
           ),
         );
         final reported = di.errors.first;
         di.addListener(() => throw StateError('listener failed'));
         await di.initialize();
-        expect(di.get<int>(key: const DiKey(name: 'count')), 1);
+        expect(di.get<int>(key: const TypedIdentityKey.named('count')), 1);
         expect(await reported, isA<DiListenerException>());
         await di.nodes.single.dispose();
         await di.dispose();
@@ -422,8 +461,8 @@ void main() {
       'a dependent releases first while its publisher value is still alive',
       () async {
         final events = <String>[];
-        final database = DiKey<String>(name: 'database');
-        final repository = DiKey<String>(name: 'repository');
+        final database = TypedIdentityKey<String>.named('database');
+        final repository = TypedIdentityKey<String>.named('repository');
         var databaseReleased = false;
         String? readDatabase;
 
@@ -587,8 +626,11 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'left')),
-            Component.value(value: 2, key: DiKey<int>(name: 'right')),
+            Component.value(value: 1, key: TypedIdentityKey<int>.named('left')),
+            Component.value(
+              value: 2,
+              key: TypedIdentityKey<int>.named('right'),
+            ),
           ],
         ),
       );
@@ -596,7 +638,7 @@ void main() {
       final [left, right] = di.nodes;
       await left.dispose();
       expect(right.isActive, isTrue);
-      expect(di.get<int>(key: DiKey<int>(name: 'right')), 2);
+      expect(di.get<int>(key: TypedIdentityKey<int>.named('right')), 2);
       await di.dispose();
     });
 
@@ -617,7 +659,7 @@ void main() {
                   return 1;
                 },
               ),
-              key: DiKey<int>(name: 'first'),
+              key: TypedIdentityKey<int>.named('first'),
             ),
           ],
         ),
@@ -632,7 +674,7 @@ void main() {
                   return 2;
                 },
               ),
-              key: DiKey<int>(name: 'second'),
+              key: TypedIdentityKey<int>.named('second'),
             ),
           ],
         ),
@@ -708,16 +750,17 @@ void main() {
 
       void release(int value) => events.add('$value-');
       final composed = Component.effect(
-        dependency: Dependency.require<int>(key: DiKey<int>(name: 'seed'))
-            .map(step, dispose: release)
-            .map((value) => value + 1)
-            .map(step, dispose: release)
-            .map((value) => step(value + 1), dispose: release),
+        dependency:
+            Dependency.require<int>(key: TypedIdentityKey<int>.named('seed'))
+                .map(step, dispose: release)
+                .map((value) => value + 1)
+                .map(step, dispose: release)
+                .map((value) => step(value + 1), dispose: release),
       );
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'seed')),
+            Component.value(value: 1, key: TypedIdentityKey<int>.named('seed')),
             composed,
           ],
         ),
@@ -761,7 +804,7 @@ void main() {
     test(
       'publisher removal deactivates and later replacement reactivates',
       () async {
-        final version = DiKey<int>(name: 'version');
+        final version = TypedIdentityKey<int>.named('version');
         final root = Scope(
           module: Module(components: [Component.value(value: 1, key: version)]),
         );
@@ -800,7 +843,7 @@ void main() {
     );
 
     test('a nearer binding reloads dependents by publisher identity', () async {
-      final version = DiKey<int>(name: 'version');
+      final version = TypedIdentityKey<int>.named('version');
       final root = Scope(
         module: Module(components: [Component.value(value: 1, key: version)]),
       );
@@ -832,14 +875,20 @@ void main() {
       final root = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
       final mid = root.child(
         module: Module(
           components: [
-            Component.value(value: 2, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 2,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -849,7 +898,9 @@ void main() {
           components: [
             Component.effect(
               dependency:
-                  Dependency.require<int>(key: const DiKey(name: 'count')).map(
+                  Dependency.require<int>(
+                    key: const TypedIdentityKey.named('count'),
+                  ).map(
                     (_) => ++activations,
                     dispose: (_) => throw StateError('not released'),
                   ),

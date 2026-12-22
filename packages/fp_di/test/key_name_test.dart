@@ -8,16 +8,16 @@ import 'package:test/test.dart';
 import 'support/domain_future.dart' as domain;
 
 extension type const PoolSize(int value) implements int {
-  static const key = DiKey<PoolSize>(name: 'PoolSize');
+  static const key = TypedIdentityKey<PoolSize>.named('PoolSize');
 }
 
 extension type const Timeout(int value) implements int {
-  static const key = DiKey<Timeout>(name: 'Timeout');
+  static const key = TypedIdentityKey<Timeout>.named('Timeout');
 }
 
 final class Service {}
 
-const _out = DiKey<int>(name: 'out');
+const _out = TypedIdentityKey<int>.named('out');
 const _set = DiSetKey<int>(name: 'numbers');
 
 Never _never() => throw StateError('the test never creates a value');
@@ -52,12 +52,12 @@ void forEachCoreType(void Function<T>() f) {
 
 /// The ways to use [key] in a `Component`. A null [key] selects the default
 /// key of each read.
-List<(String, Object Function())> builders<T>(DiKey<T>? key) => [
+List<(String, Object Function())> builders<T>(TypedIdentityKey<T>? key) => [
   (
     'published key',
     () => Component<T>(
       dependency: Dependency<T>(create: _never),
-      key: key ?? DiKey<T>(),
+      key: key ?? TypedIdentityKey<T>(),
     ),
   ),
   (
@@ -95,7 +95,7 @@ void expectRejected<T>(String use, Object Function() build) {
     build,
     throwsA(
       isA<ArgumentError>()
-          .having((e) => '$e', 'text', contains('${DiKey<T>()}'))
+          .having((e) => '$e', 'text', contains('${TypedIdentityKey<T>()}'))
           .having((e) => '${e.message}', 'message', contains('name')),
     ),
     reason: '$T as $use',
@@ -106,7 +106,7 @@ void main() {
   group('a key without a name', () {
     test('of a core value type is rejected in every use', () {
       forEachCoreType(<T>() {
-        for (final key in <DiKey<T>?>[null, DiKey<T>()]) {
+        for (final key in <TypedIdentityKey<T>?>[null, TypedIdentityKey<T>()]) {
           for (final (use, build) in builders<T>(key)) {
             expectRejected<T>(use, build);
           }
@@ -116,13 +116,16 @@ void main() {
 
     test('of a core value type is rejected by Component.value', () {
       expect(
-        () => Component.value(value: 1, key: DiKey<int>()),
+        () => Component.value(value: 1, key: TypedIdentityKey<int>()),
         throwsA(isA<ArgumentError>()),
       );
     });
 
     test('of a class type builds in every use', () {
-      for (final key in <DiKey<Service>?>[null, DiKey<Service>()]) {
+      for (final key in <TypedIdentityKey<Service>?>[
+        null,
+        TypedIdentityKey<Service>(),
+      ]) {
         for (final (use, build) in builders<Service>(key)) {
           expect(build, returnsNormally, reason: 'Service as $use');
         }
@@ -133,7 +136,7 @@ void main() {
   group('a named key', () {
     test('of a core value type builds in every use', () {
       forEachCoreType(<T>() {
-        final key = DiKey<T>(name: 'n');
+        final key = TypedIdentityKey<T>.named('n');
         for (final (use, build) in builders<T>(key)) {
           expect(build, returnsNormally, reason: '$T as $use');
         }
@@ -142,7 +145,10 @@ void main() {
 
     test('of a core value type builds with Component.value', () {
       expect(
-        () => Component.value(value: 1, key: const DiKey<int>(name: 'port')),
+        () => Component.value(
+          value: 1,
+          key: const TypedIdentityKey<int>.named('port'),
+        ),
         returnsNormally,
       );
     });
@@ -180,7 +186,7 @@ void main() {
               dependency: Dependency<Timeout>(create: () => Timeout(30)),
             ),
             Component<String>(
-              key: const DiKey<String>(name: 'summary'),
+              key: const TypedIdentityKey<String>.named('summary'),
               dependency: Dependency.require2<PoolSize, Timeout>(
                 key1: PoolSize.key,
                 key2: Timeout.key,
@@ -193,7 +199,7 @@ void main() {
       expect(scope.get<PoolSize>(key: PoolSize.key), 8);
       expect(scope.get<Timeout>(key: Timeout.key), 30);
       expect(
-        scope.get<String>(key: const DiKey<String>(name: 'summary')),
+        scope.get<String>(key: const TypedIdentityKey<String>.named('summary')),
         'pool=8 timeout=30',
       );
       await scope.dispose();
@@ -201,57 +207,72 @@ void main() {
 
     test('have different keys although they erase to int', () {
       expect(PoolSize.key, isNot(Timeout.key));
-      expect(PoolSize.key.type, int);
-      expect(Timeout.key.type, int);
+      expect(PoolSize.key.valueType, int);
+      expect(Timeout.key.valueType, int);
     });
   });
 
   group('an extension type over a collection type', () {
     test('erases to it, so a key without a name is not rejected', () {
       // `needsName` guards scalar value types only. The caller names the key.
-      expect(const DiKey<UserIds>().needsName, isFalse);
-      expect(const DiKey<UserIds>(), const DiKey<List<String>>());
-      expect(UserIds.key, isNot(const DiKey<List<String>>()));
+      expect(const TypedIdentityKey<UserIds>().needsName, isFalse);
+      expect(
+        const TypedIdentityKey<UserIds>(),
+        const TypedIdentityKey<List<String>>(),
+      );
+      expect(UserIds.key, isNot(const TypedIdentityKey<List<String>>()));
     });
   });
 
   group('isUnreachable', () {
     test('is true for Future and FutureOr of dart:async', () {
-      expect(const DiKey<Future<int>>().isUnreachable, isTrue);
-      expect(const DiKey<Future<int>?>().isUnreachable, isTrue);
-      expect(const DiKey<Future<void>>().isUnreachable, isTrue);
-      expect(const DiKey<Future<Object?>>().isUnreachable, isTrue);
-      expect(const DiKey<Future<dynamic>>().isUnreachable, isTrue);
-      expect(const DiKey<FutureOr<int>>().isUnreachable, isTrue);
-      expect(const DiKey<FutureOr<String>?>().isUnreachable, isTrue);
-      expect(const DiKey<FutureOr<Never>>().isUnreachable, isTrue);
-      expect(const DiKey<FutureOr<Null>>().isUnreachable, isTrue);
-      expect(const DiKey<Future<int>>(name: 'n').isUnreachable, isTrue);
+      expect(const TypedIdentityKey<Future<int>>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<Future<int>?>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<Future<void>>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<Future<Object?>>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<Future<dynamic>>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<FutureOr<int>>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<FutureOr<String>?>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<FutureOr<Never>>().isUnreachable, isTrue);
+      expect(const TypedIdentityKey<FutureOr<Null>>().isUnreachable, isTrue);
+      expect(
+        const TypedIdentityKey<Future<int>>.named('n').isUnreachable,
+        isTrue,
+      );
     });
 
     test('is false for a class of the application called Future', () {
-      expect(const DiKey<domain.Future<int>>().isUnreachable, isFalse);
-      expect(const DiKey<domain.Future<int>?>().isUnreachable, isFalse);
+      expect(
+        const TypedIdentityKey<domain.Future<int>>().isUnreachable,
+        isFalse,
+      );
+      expect(
+        const TypedIdentityKey<domain.Future<int>?>().isUnreachable,
+        isFalse,
+      );
     });
 
     test('is false for top types, Null, Never, and other types', () {
-      expect(const DiKey<Object>().isUnreachable, isFalse);
-      expect(const DiKey<Object?>().isUnreachable, isFalse);
-      expect(const DiKey<dynamic>().isUnreachable, isFalse);
-      expect(const DiKey<void>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<Object>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<Object?>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<dynamic>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<void>().isUnreachable, isFalse);
       // FutureOr<Object?> normalizes to Object?, which a lookup can name.
-      expect(const DiKey<FutureOr<Object?>>().isUnreachable, isFalse);
-      expect(const DiKey<FutureOr<Object>>().isUnreachable, isFalse);
-      expect(const DiKey<FutureOr<void>>().isUnreachable, isFalse);
-      expect(const DiKey<Null>().isUnreachable, isFalse);
-      expect(const DiKey<Never>().isUnreachable, isFalse);
-      expect(const DiKey<int>().isUnreachable, isFalse);
-      expect(const DiKey<Service>().isUnreachable, isFalse);
-      expect(const DiKey<Stream<int>>().isUnreachable, isFalse);
+      expect(
+        const TypedIdentityKey<FutureOr<Object?>>().isUnreachable,
+        isFalse,
+      );
+      expect(const TypedIdentityKey<FutureOr<Object>>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<FutureOr<void>>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<Null>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<Never>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<int>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<Service>().isUnreachable, isFalse);
+      expect(const TypedIdentityKey<Stream<int>>().isUnreachable, isFalse);
     });
 
     test('lets a component of a class called Future initialize', () async {
-      const key = DiKey<domain.Future<int>>();
+      const key = TypedIdentityKey<domain.Future<int>>();
       final scope = Scope(
         module: Module(
           components: [
@@ -270,5 +291,5 @@ void main() {
 }
 
 extension type const UserIds(List<String> ids) implements List<String> {
-  static const key = DiKey<UserIds>(name: 'UserIds');
+  static const key = TypedIdentityKey<UserIds>.named('UserIds');
 }

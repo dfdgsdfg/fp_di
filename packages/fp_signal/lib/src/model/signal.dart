@@ -1,3 +1,5 @@
+import 'package:fp_key/contract.dart';
+
 /// Synchronous listener callback invoked when a [Signal] notifies dependents.
 typedef SignalListener = void Function();
 
@@ -57,13 +59,9 @@ abstract interface class WritableSignal<T> implements Signal<T> {
 /// `SignalShapeGraph` treat them as one rank-0 source: a diamond over two such
 /// adapters attaches one upstream listener and notifies once for each change.
 abstract interface class SignalBridge<T> implements Signal<T> {
-  /// Opaque identity object that all covariant adapters of one external
-  /// source share.
-  ///
-  /// The scheduler uses it as an `Expando` key, so it must not be a [String],
-  /// a [num], a [bool], `null`, or a record. It should not give access to the
-  /// source itself.
-  Object get sourceIdentity;
+  /// Opaque nominal [UniqueIdentityKey] that all covariant adapters of one
+  /// external source share.
+  UniqueIdentityKey get sourceIdentity;
 
   /// Optional label used by static graph diagnostics.
   String? get debugLabel;

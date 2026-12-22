@@ -74,7 +74,8 @@ Component<AppScope> _entry(String id, String value, List<String> log) =>
       ),
     );
 
-DiKey<List<String>> _out(String name) => DiKey<List<String>>(name: name);
+TypedIdentityKey<List<String>> _out(String name) =>
+    TypedIdentityKey<List<String>>.named(name);
 
 /// A reader of a set key. It publishes the ids of the elements, in order.
 Component<List<String>> _setReader(
@@ -141,7 +142,7 @@ void main() {
               // contribute is not an element.
               Component<AppScope>.value(
                 value: Feature('plain'),
-                key: const DiKey<AppScope>(),
+                key: const TypedIdentityKey<AppScope>(),
               ),
             ],
           ),
@@ -348,7 +349,7 @@ void main() {
   });
 
   group('collection reads over time (V-T-RT-LC-020)', () {
-    final version = DiKey<int>(name: 'version');
+    final version = TypedIdentityKey<int>.named('version');
 
     test('a strict reader waits for the contributor of a later parent and '
         'an optional reader never waits', () async {
@@ -622,7 +623,7 @@ void main() {
     test('a dormant child entry leaves the parent entry selected and an '
         'active child entry needs no dormant parent entry', () async {
       final log = <String>[];
-      final token = DiKey<int>(name: 'token');
+      final token = TypedIdentityKey<int>.named('token');
       final root = Scope(
         module: Module(components: [_entry('home', 'parent', log)]),
       );
@@ -676,7 +677,7 @@ void main() {
   group('collection key identity (V-T-RT-LC-021)', () {
     const left = DiMapKey<String>(name: 'left');
     const right = DiMapKey<String>(name: 'right');
-    const plain = DiKey<String>(name: 'default');
+    const plain = TypedIdentityKey<String>.named('default');
     const set = DiSetKey<String>(name: 'default');
     const map = DiMapKey<String>(name: 'default');
 
@@ -704,10 +705,9 @@ void main() {
 
     test('an entry key is a DiMapEntryKey with its map and its id', () {
       final DiMapEntryKey<String> entry = left.entryKey('a');
-      expect(entry, isA<DiKey<String>>());
+      expect(entry, isA<TypedIdentityKey<String>>());
       expect(entry.mapKey, left);
       expect(entry.id, 'a');
-      expect(entry.name, 'a');
       expect(entry.needsName, isFalse);
       expect('$entry', 'DiMapKey<String>(left)[a]');
       expect(plain, isNot(isA<DiMapEntryKey<String>>()));
@@ -723,42 +723,45 @@ void main() {
       expect(left.entryKey('a'), isNot(left.entryKey('b')));
     });
 
-    test('both entries and the DiKey publish in one scope, each map sees its '
-        'own entry, and an override leaves the other map unchanged', () async {
-      Component<String> entry(DiMapKey<String> map, String value) =>
-          Component<String>.value(value: value, key: map.entryKey('default'));
-      Component<List<String>> mapReader(String name, DiMapKey<String> map) =>
-          Component<List<String>>(
-            key: _out(name),
-            dependency: Dependency.requireMap(
-              key: map,
-            ).map((m) => [for (final e in m.entries) '${e.key}=${e.value}']),
-          );
-      final module = Module(
-        components: [
-          entry(left, 'L'),
-          entry(right, 'R'),
-          Component<String>.value(value: 'P', key: plain),
-          mapReader('left', left),
-          mapReader('right', right),
-        ],
-      );
-      final scope = Scope(module: module);
-      await scope.initialize();
-      expect(_read(scope, 'left'), ['default=L']);
-      expect(_read(scope, 'right'), ['default=R']);
-      expect(scope.get<String>(key: plain), 'P');
-      await scope.dispose();
+    test(
+      'both entries and TypedIdentityKey publish in one scope, each map sees '
+      'its own entry, and an override leaves the other map unchanged',
+      () async {
+        Component<String> entry(DiMapKey<String> map, String value) =>
+            Component<String>.value(value: value, key: map.entryKey('default'));
+        Component<List<String>> mapReader(String name, DiMapKey<String> map) =>
+            Component<List<String>>(
+              key: _out(name),
+              dependency: Dependency.requireMap(
+                key: map,
+              ).map((m) => [for (final e in m.entries) '${e.key}=${e.value}']),
+            );
+        final module = Module(
+          components: [
+            entry(left, 'L'),
+            entry(right, 'R'),
+            Component<String>.value(value: 'P', key: plain),
+            mapReader('left', left),
+            mapReader('right', right),
+          ],
+        );
+        final scope = Scope(module: module);
+        await scope.initialize();
+        expect(_read(scope, 'left'), ['default=L']);
+        expect(_read(scope, 'right'), ['default=R']);
+        expect(scope.get<String>(key: plain), 'P');
+        await scope.dispose();
 
-      final overridden = Scope(
-        module: module.overriddenBy(Module(components: [entry(left, 'L2')])),
-      );
-      await overridden.initialize();
-      expect(_read(overridden, 'left'), ['default=L2']);
-      expect(_read(overridden, 'right'), ['default=R']);
-      expect(overridden.get<String>(key: plain), 'P');
-      await overridden.dispose();
-    });
+        final overridden = Scope(
+          module: module.overriddenBy(Module(components: [entry(left, 'L2')])),
+        );
+        await overridden.initialize();
+        expect(_read(overridden, 'left'), ['default=L2']);
+        expect(_read(overridden, 'right'), ['default=R']);
+        expect(overridden.get<String>(key: plain), 'P');
+        await overridden.dispose();
+      },
+    );
 
     test(
       'a collection read never resolves a plain key of the same name',
@@ -822,7 +825,7 @@ void main() {
             _contributor('b', log),
             _entry('home', 'h', log),
             Component<Lazy<Lazy<List<String>>>>(
-              key: DiKey<Lazy<Lazy<List<String>>>>(),
+              key: TypedIdentityKey<Lazy<Lazy<List<String>>>>(),
               dependency: dependency,
             ),
           ],
@@ -849,7 +852,7 @@ void main() {
               _contributor('a', log),
               _contributor('b', log),
               Component<Lazy<Lazy<List<String>>>>(
-                key: DiKey<Lazy<Lazy<List<String>>>>(),
+                key: TypedIdentityKey<Lazy<Lazy<List<String>>>>(),
                 dependency: Dependency.requireSet(key: features)
                     .map((set) => [for (final element in set) element.id])
                     .lazy()
@@ -972,12 +975,14 @@ void main() {
 
     test('requireSet, maybeSet, requireMap, and maybeMap return unmodifiable '
         'collections', () async {
-      const reqSetKey = DiKey<Set<AppScope>>(name: 'reqSet');
-      const optSetKey = DiKey<Set<AppScope>>(name: 'optSet');
-      const reqMapKey = DiKey<Map<String, AppScope>>(name: 'reqMap');
-      const optMapKey = DiKey<Map<String, AppScope>>(name: 'optMap');
-      const lazySetKey = DiKey<Lazy<Set<AppScope>>>(name: 'lazySet');
-      const lazyMapKey = DiKey<Lazy<Map<String, AppScope>>>(name: 'lazyMap');
+      const reqSetKey = TypedIdentityKey<Set<AppScope>>.named('reqSet');
+      const optSetKey = TypedIdentityKey<Set<AppScope>>.named('optSet');
+      const reqMapKey = TypedIdentityKey<Map<String, AppScope>>.named('reqMap');
+      const optMapKey = TypedIdentityKey<Map<String, AppScope>>.named('optMap');
+      const lazySetKey = TypedIdentityKey<Lazy<Set<AppScope>>>.named('lazySet');
+      const lazyMapKey = TypedIdentityKey<Lazy<Map<String, AppScope>>>.named(
+        'lazyMap',
+      );
 
       final scope = await Scope(
         module: Module(
@@ -1047,13 +1052,13 @@ void main() {
               ),
             ),
             Component<_RouteMap>(
-              key: const DiKey<_RouteMap>(name: 'routeMap'),
+              key: const TypedIdentityKey<_RouteMap>.named('routeMap'),
               dependency: Dependency.requireMap<AppScope>(
                 key: _typedRoutes,
               ).map(_RouteMap.new),
             ),
             Component<String>(
-              key: const DiKey<String>(name: 'homeId'),
+              key: const TypedIdentityKey<String>.named('homeId'),
               dependency: Dependency.require<AppScope>(
                 key: _routeKey(_RouteId.home),
               ).map((scope) => scope.id),
@@ -1073,13 +1078,15 @@ void main() {
         await scope.initialize();
 
         final routeMap = scope.get<_RouteMap>(
-          key: const DiKey<_RouteMap>(name: 'routeMap'),
+          key: const TypedIdentityKey<_RouteMap>.named('routeMap'),
         );
         expect(routeMap[_RouteId.home]?.id, 'home-v2');
         expect(routeMap[_RouteId.settings]?.id, 'settings');
         expect(routeMap.keys.toList(), [_RouteId.home, _RouteId.settings]);
         expect(
-          scope.get<String>(key: const DiKey<String>(name: 'homeId')),
+          scope.get<String>(
+            key: const TypedIdentityKey<String>.named('homeId'),
+          ),
           'home-v2',
         );
 

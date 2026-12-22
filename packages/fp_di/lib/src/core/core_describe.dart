@@ -1,6 +1,7 @@
 // The text of `Scope.describe`. The rule reads the views of `core_graph.dart`
 // and returns the text.
-import '../model/key.dart';
+import 'package:fp_key/contract.dart';
+
 import 'core_graph.dart';
 import 'core_node.dart';
 
@@ -78,5 +79,5 @@ String coreDescribe<
 
 /// The label of a member in `describe`, followed by its key when the label
 /// is not the key.
-String coreDescribedLabel(String label, DiKeyBase? key) =>
+String coreDescribedLabel(String label, IdentityKey? key) =>
     key == null || label == '$key' ? label : '$label ($key)';

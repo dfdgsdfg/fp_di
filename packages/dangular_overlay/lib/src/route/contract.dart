@@ -20,11 +20,8 @@ enum OverlayLayer {
 
 /// Base contract for declarative overlay routes producing a result of type [T].
 abstract class OverlayRoute<T> {
-  /// Unique identifier used for replacement and dismissal.
-  String get id;
-
-  /// Generalized boundary [IdentityKey] derived from [id].
-  IdentityKey get identityKey => ValueIdentityKey<String>(id);
+  /// Unique [IdentityKey] used for replacement and dismissal.
+  IdentityKey get key;
 
   /// Paint lane in which this overlay is rendered.
   OverlayLayer get layer;

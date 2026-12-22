@@ -59,7 +59,7 @@ final class _CovariantBridge<T> implements SignalBridge<T> {
   }) : _listeners = sharedListeners ?? <SignalListener>[];
 
   @override
-  final Object sourceIdentity;
+  final UniqueIdentityKey sourceIdentity;
   @override
   final String? debugLabel;
   final T Function() _read;
@@ -315,7 +315,7 @@ void main() {
       expect(swSrc.hasListeners, isFalse);
 
       // Covariant SignalBridge identity deduplication
-      final bridgeId = Object();
+      final bridgeId = UniqueIdentityKey('bridge');
       final sharedBridgeListeners = <SignalListener>[];
       var backing = 7;
       final b1 = _CovariantBridge<int?>(

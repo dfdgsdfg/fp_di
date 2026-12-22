@@ -1,3 +1,4 @@
+import 'package:fp_key/contract.dart';
 // The read-only views that the pure rules of `core/` read. The runtime
 // classes implement them and keep their fields, so a rule reads the object
 // graph in place and a change costs constant time. A rule never changes a
@@ -27,11 +28,11 @@ abstract interface class CoreScope<
 
   /// The internal contribution key of each declared set contribution, by
   /// declaration index, or null for another component.
-  List<DiKeyBase?> get contributionKeys;
+  List<IdentityKey?> get contributionKeys;
 
   /// The declaration index of the component that publishes a key, and of the
   /// set contribution that has a contribution key.
-  Map<DiKeyBase, int> get declarationIndexes;
+  Map<IdentityKey, int> get declarationIndexes;
 
   /// The nodes in declaration order, empty before `initialize` creates them.
   List<N> get nodes;
@@ -62,7 +63,7 @@ abstract interface class CoreScope<
   int get holdCount;
 
   /// The publisher that this scope binds to [key], or null.
-  P? bindingOf(DiKeyBase key);
+  P? bindingOf(IdentityKey key);
 }
 
 /// A publisher as the rules read it.
@@ -88,14 +89,14 @@ final class CoreDynamicWaitTarget<P extends Object> {
   });
 
   /// Unresolved keys of the unsatisfied branch in declaration order.
-  final List<DiKeyBase> missing;
+  final List<IdentityKey> missing;
 
   /// Plain reads (including explicit `null` for unbound optional reads and
   /// contribution resolutions) evaluated along the episode prefix.
-  final Map<DiKeyBase, P?> plainReads;
+  final Map<IdentityKey, P?> plainReads;
 
   /// Collection memberships evaluated along the episode prefix.
-  final Map<DiCollectionKey<Object?>, List<DiKeyBase>> collectionMemberships;
+  final Map<DiCollectionKey<Object?>, List<IdentityKey>> collectionMemberships;
 }
 
 /// A node as the rules read it.
@@ -117,16 +118,16 @@ abstract interface class CoreNode<
   int get declarationIndex;
 
   /// The keys that the node requires unconditionally.
-  Set<DiKeyBase> get declaredRequires;
+  Set<IdentityKey> get declaredRequires;
 
   /// The keys required only on selected conditional branches.
-  Set<DiKeyBase> get conditionalRequires;
+  Set<IdentityKey> get conditionalRequires;
 
   /// Every plain key that the node can read (`Under` and `Over`).
-  Set<DiKeyBase> get declaredPlainReads;
+  Set<IdentityKey> get declaredPlainReads;
 
   /// The keys that the node publishes, with its contribution key.
-  Set<DiKeyBase> get declaredPublishes;
+  Set<IdentityKey> get declaredPublishes;
 
   /// The collection keys that the node reads unconditionally and strictly.
   Set<DiCollectionKey<Object?>> get collectionKeys;
@@ -138,7 +139,7 @@ abstract interface class CoreNode<
   Set<DiCollectionKey<Object?>> get optionalCollectionKeys;
 
   /// The key of the component, or null. A contribution key is never one.
-  DiKeyBase? get publicKey;
+  IdentityKey? get publicKey;
 
   /// The set that this node contributes to, or null.
   DiSetKey<Object?>? get contributionSet;
@@ -148,7 +149,7 @@ abstract interface class CoreNode<
 
   /// For each strict collection read that is missing, the contribution key
   /// that the runtime found unresolved and its position.
-  Map<DiCollectionKey<Object?>, ({DiKeyBase key, int index})> get witnesses;
+  Map<DiCollectionKey<Object?>, ({IdentityKey key, int index})> get witnesses;
 
   /// The number of activations that the node committed.
   int get commits;
@@ -161,10 +162,10 @@ abstract interface class CoreNode<
 
   /// The publisher (or explicit `null` for an evaluated absent optional read)
   /// that each actually read key resolved to at the committed activation.
-  Map<DiKeyBase, P?> get committed;
+  Map<IdentityKey, P?> get committed;
 
   /// The membership of each collection read at the committed activation.
-  Map<DiCollectionKey<Object?>, List<DiKeyBase>> get committedMembership;
+  Map<DiCollectionKey<Object?>, List<IdentityKey>> get committedMembership;
 
   /// Dynamic wait target recorded when a chosen selective branch lacks keys.
   CoreDynamicWaitTarget<P>? get dynamicWaitTarget;
@@ -191,5 +192,5 @@ abstract interface class CoreNode<
   ActivationException? get activationException;
 
   /// The nearest available publisher of [key] that this node does not own.
-  P? resolve(DiKeyBase key);
+  P? resolve(IdentityKey key);
 }

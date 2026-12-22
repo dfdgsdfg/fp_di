@@ -1,3 +1,5 @@
+import 'package:fp_key/contract.dart';
+
 import 'dependency.dart';
 import 'key.dart';
 
@@ -15,13 +17,13 @@ sealed class ComponentBase {
   const ComponentBase();
 
   /// Keys that must resolve before this component may activate.
-  Set<DiKeyBase> get requires;
+  Set<IdentityKey> get requires;
 
   /// Keys required only on selected conditional branches.
-  Set<DiKeyBase> get conditionalRequires;
+  Set<IdentityKey> get conditionalRequires;
 
   /// Keys this component reads optionally but still tracks for changes.
-  Set<DiKeyBase> get optional;
+  Set<IdentityKey> get optional;
 
   /// Collection keys whose every member must resolve before this component
   /// may activate.
@@ -34,7 +36,7 @@ sealed class ComponentBase {
   Set<DiCollectionKey<Object?>> get optionalCollectionKeys;
 
   /// The key this component publishes into its owner scope, if any.
-  DiKeyBase? get key;
+  IdentityKey? get key;
 
   /// The set key this component contributes its value to, if any. A
   /// contribution publishes no key.
@@ -43,7 +45,7 @@ sealed class ComponentBase {
   /// All keys that this component reads: required, optional, and collection
   /// keys. A change of the member that publishes one of them, or of the
   /// members of a collection, activates this component again.
-  Set<DiKeyBase> get reads;
+  Set<IdentityKey> get reads;
 
   /// The label for lifecycle diagnostics: [debugLabel] if set, otherwise the
   /// published key, otherwise the type.
@@ -65,13 +67,15 @@ sealed class ComponentBase {
 /// reads no key, `Dependency(create: ...)`, makes a component that never waits.
 /// One that reads keys makes a component that waits until they resolve and
 /// activates again when the members that publish them change. A component
-/// publishes `DiKey<A>()` of its type argument, or the `key` argument when
+/// publishes `TypedIdentityKey<A>()` of its type argument, or the `key`
+/// argument when
 /// one is given. [Component.effect] publishes nothing. `initialize` creates
 /// one node of the `Scope` for each component.
 ///
 /// Like a `Provider<T>`, the type argument states what the component publishes:
 /// `Component<Db>(dependency: Dependency<Db>(create: PgDb.new))` publishes
-/// `DiKey<Db>()`. Write the type argument: without it, Dart infers the type of
+/// `TypedIdentityKey<Db>()`. Write the type argument: without it, Dart infers
+/// the type of
 /// the implementation, and the component publishes that type instead. The
 /// constructor checks that the type of a key is exactly [A], so a key of an
 /// unrelated type fails when the component is built, even when inference
@@ -92,19 +96,21 @@ final class Component<A> extends ComponentBase {
   /// never when the component is built, and what it owns is disposed at
   /// teardown. The shape comes from [dependency]: its `requires` and
   /// `optional`. The component publishes its value under [key], or under
-  /// `DiKey<A>()` without one. A member whose value no other member reads is
+  /// `TypedIdentityKey<A>()` without one. A member whose value no other member
+  /// reads is
   /// a [Component.effect]. [debugLabel] labels the component in diagnostics;
   /// without it the label is the key.
   ///
   /// Throws an [ArgumentError] when [A] is `void`, `dynamic`, or `Null`, when
   /// the type of [key] is not exactly [A], or when the published key or a key
-  /// that [dependency] reads is a [DiKey] without a name of a core value type
-  /// ([DiKey.needsName]). A key whose type is `Future<...>` or
+  /// that [dependency] reads is a [TypedIdentityKey] without a name of a core
+  /// value type
+  /// ([TypedIdentityKey.needsName]). A key whose type is `Future<...>` or
   /// `FutureOr<...>` of `dart:async` is rejected at activation with
-  /// `UnreachableKeyError` ([DiKey.isUnreachable]).
+  /// `UnreachableKeyError` ([TypedIdentityKey.isUnreachable]).
   factory Component({
     required Dependency<A> dependency,
-    DiKey<A>? key,
+    TypedIdentityKey<A>? key,
     String? debugLabel,
   }) {
     if (_publishesNothing.contains(A)) {
@@ -114,13 +120,21 @@ final class Component<A> extends ComponentBase {
         'effects, or state the type argument: Component<T>(...)',
       );
     }
-    key ??= DiKey<A>();
-    if (key.type != A) {
+    key ??= TypedIdentityKey<A>();
+    if (key is DiCollectionKey) {
       throw ArgumentError.value(
         key,
         'key',
-        'has type ${key.type}, but the type argument of the component is '
-            '$A. State the type argument: Component<${key.type}>(...)',
+        'cannot publish a collection key directly. Use Component.into for a '
+            'DiSetKey or mapKey.entryKey(id) for a DiMapKey.',
+      );
+    }
+    if (key.valueType != A) {
+      throw ArgumentError.value(
+        key,
+        'key',
+        'has type ${key.valueType}, but the type argument of the component is '
+            '$A. State the type argument: Component<${key.valueType}>(...)',
       );
     }
     _checkNamed(key, 'key');
@@ -137,7 +151,8 @@ final class Component<A> extends ComponentBase {
   /// component publishes. `replacing`, `without`, and `overriddenBy` cannot
   /// select an effect; `where` can.
   ///
-  /// Throws an [ArgumentError] when [dependency] reads a [DiKey] without a
+  /// Throws an [ArgumentError] when [dependency] reads a [TypedIdentityKey]
+  /// without a
   /// name of a core value type.
   factory Component.effect({
     required Dependency<A> dependency,
@@ -156,10 +171,10 @@ final class Component<A> extends ComponentBase {
   /// that needs a dispose with
   /// `Dependency(create: ..., dispose: ...)`. [key] follows the rules of the
   /// unnamed constructor, so without one the component publishes
-  /// `DiKey<A>()`.
+  /// `TypedIdentityKey<A>()`.
   factory Component.value({
     required A value,
-    DiKey<A>? key,
+    TypedIdentityKey<A>? key,
     String? debugLabel,
   }) => Component<A>(
     dependency: Dependency<A>(create: () => value),
@@ -177,7 +192,8 @@ final class Component<A> extends ComponentBase {
   /// belongs in a [DiMapKey] instead.
   ///
   /// Throws an [ArgumentError] when the element type of [key] is not exactly
-  /// [A], or when [dependency] reads a [DiKey] without a name of a core value
+  /// [A], or when [dependency] reads a [TypedIdentityKey] without a name of a
+  /// core value
   /// type.
   factory Component.into({
     required DiSetKey<A> key,
@@ -200,13 +216,13 @@ final class Component<A> extends ComponentBase {
   final Dependency<A> _dependency;
 
   @override
-  Set<DiKeyBase> get requires => _dependency.requires;
+  Set<IdentityKey> get requires => _dependency.requires;
 
   @override
-  Set<DiKeyBase> get conditionalRequires => _dependency.conditionalRequires;
+  Set<IdentityKey> get conditionalRequires => _dependency.conditionalRequires;
 
   @override
-  Set<DiKeyBase> get optional => _dependency.optional;
+  Set<IdentityKey> get optional => _dependency.optional;
 
   @override
   Set<DiCollectionKey<Object?>> get collectionKeys =>
@@ -221,13 +237,13 @@ final class Component<A> extends ComponentBase {
       _dependency.optionalCollectionKeys;
 
   @override
-  final DiKey<A>? key;
+  final TypedIdentityKey<A>? key;
 
   @override
   final DiSetKey<A>? contributesTo;
 
   @override
-  late final Set<DiKeyBase> reads =
+  late final Set<IdentityKey> reads =
       conditionalRequires.isEmpty &&
           collectionKeys.isEmpty &&
           conditionalCollectionKeys.isEmpty &&
@@ -236,11 +252,11 @@ final class Component<A> extends ComponentBase {
             ? requires
             : requires.isEmpty
             ? optional
-            : Set<DiKeyBase>.unmodifiable(<DiKeyBase>{
+            : Set<IdentityKey>.unmodifiable(<IdentityKey>{
                 ...requires,
                 ...optional,
               }))
-      : Set<DiKeyBase>.unmodifiable(<DiKeyBase>{
+      : Set<IdentityKey>.unmodifiable(<IdentityKey>{
           ...requires,
           ...conditionalRequires,
           ...optional,
@@ -268,17 +284,18 @@ final class Component<A> extends ComponentBase {
 /// The [Dependency] wrapped by [component]. Not part of the public API.
 Dependency<A> dependencyOf<A>(Component<A> component) => component._dependency;
 
-/// Rejects a [DiKey] without a name of a core value type (R-UC-RT-LC-025).
-void _checkNamed(DiKeyBase? key, String argument) {
-  if (key is! DiKey || !key.needsName) return;
+/// Rejects a [TypedIdentityKey] without a qualifier of a core value type
+/// (R-UC-RT-LC-025).
+void _checkNamed(IdentityKey? key, String argument) {
+  if (key is! TypedIdentityKey<Object?> || !key.needsName) return;
   throw ArgumentError.value(
     key,
     argument,
-    'has no name, and ${key.type} is a core value type. An extension type '
-    'over ${key.type} erases to it at run time, so the key needs a name: '
-    "DiKey<${key.type}>(name: 'port'), or an extension type with "
-    'its own key: extension type Port(${key.type} value) { static const '
-    "key = DiKey<Port>(name: 'Port'); }",
+    'has no name, and ${key.valueType} is a core value type. An extension type '
+    'over ${key.valueType} erases to it at run time, so the key needs a name: '
+    "TypedIdentityKey<${key.valueType}>.named('port'), or an extension type "
+    'with its own key: extension type Port(${key.valueType} value) { static '
+    "const key = TypedIdentityKey<Port>.named('Port'); }",
   );
 }
 

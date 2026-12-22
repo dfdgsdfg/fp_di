@@ -81,13 +81,13 @@ class FakeOverlayNavigator implements OverlayNavigator {
             currentPatternPath: currentState.currentPatternPath,
           ),
         );
-      case PopOverlayEvent(:final id, :final result):
-        for (final route in currentState.stack.where((r) => r.id == id)) {
+      case PopOverlayEvent(:final key, :final result):
+        for (final route in currentState.stack.where((r) => r.key == key)) {
           route.dismissDynamic(result);
         }
         _emitter.emit(
           OverlayNavigatorState(
-            stack: currentState.stack.where((r) => r.id != id).toList(),
+            stack: currentState.stack.where((r) => r.key != key).toList(),
             currentPatternPath: currentState.currentPatternPath,
           ),
         );
@@ -109,8 +109,8 @@ class FakeOverlayNavigator implements OverlayNavigator {
   Future<void> push(OverlayRoute<dynamic> route) =>
       addCompletable(PushOverlayEvent(route));
   @override
-  Future<void> pop(String id, [Object? result]) =>
-      addCompletable(PopOverlayEvent(id: id, result: result));
+  Future<void> pop(IdentityKey key, [Object? result]) =>
+      addCompletable(PopOverlayEvent(key: key, result: result));
   @override
   Future<void> popAll({
     bool includePinned = false,
@@ -120,7 +120,7 @@ class FakeOverlayNavigator implements OverlayNavigator {
       if (route.layer == OverlayLayer.persistent
           ? includePersistent
           : !route.isPinned || includePinned) {
-        await pop(route.id);
+        await pop(route.key);
       }
     }
   }
@@ -178,14 +178,20 @@ void main() {
     await page.init();
     addTearDown(nav.dispose);
     addTearDown(page.dispose);
-    final route = DialogOverlayRoute<int>(id: 'custom', builder: content);
-    final local = PageOverlayRoute<int>(id: 'local', builder: content);
+    final route = DialogOverlayRoute<int>(
+      key: const ValueIdentityKey<String>('custom'),
+      builder: content,
+    );
+    final local = PageOverlayRoute<int>(
+      key: const ValueIdentityKey<String>('local'),
+      builder: content,
+    );
     await nav.addCompletable(CustomOverlayEvent(route));
     await page.addCompletable(CustomPageOverlayEvent(local));
     expect(nav.currentState.stack, [route]);
     expect(page.state.value.stack, [local]);
-    await nav.pop(route.id, 42);
-    page.popPageOverlay(local.id, 7);
+    await nav.pop(route.key, 42);
+    page.popPageOverlay(local.key, 7);
     await expectLater(route.future, completion(42));
     await expectLater(local.future, completion(7));
   });
@@ -197,8 +203,14 @@ void main() {
     await page.init();
     addTearDown(nav.dispose);
     addTearDown(page.dispose);
-    final route = DialogOverlayRoute<void>(id: 'override', builder: content);
-    final local = PageOverlayRoute<void>(id: 'override', builder: content);
+    final route = DialogOverlayRoute<void>(
+      key: const ValueIdentityKey<String>('override'),
+      builder: content,
+    );
+    final local = PageOverlayRoute<void>(
+      key: const ValueIdentityKey<String>('override'),
+      builder: content,
+    );
     await nav.push(route);
     await page.addCompletable(PushPageOverlayEvent(local));
     expect(nav.currentState.stack, isEmpty);
@@ -217,10 +229,13 @@ void main() {
       await nav.setCurrentPatternPath(path);
       expect(nav.currentState.currentPatternPath, path);
       final persistent = PersistentOverlayRoute(
-        id: 'persistent',
+        key: const ValueIdentityKey<String>('persistent'),
         builder: content,
       );
-      final modal = DialogOverlayRoute<int>(id: 'modal', builder: content);
+      final modal = DialogOverlayRoute<int>(
+        key: const ValueIdentityKey<String>('modal'),
+        builder: content,
+      );
       await nav.push(persistent);
       await nav.push(modal);
       await nav.popAll();
@@ -236,7 +251,10 @@ void main() {
     for (final scheduler in [PriorityOverlayScheduler(), ExtendedScheduler()]) {
       expect(scheduler, isA<PriorityOverlayScheduler>());
       expect(scheduler.isDisposed, isFalse);
-      final route = DialogOverlayRoute<void>(id: 'scheduled', builder: content);
+      final route = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('scheduled'),
+        builder: content,
+      );
       scheduler.enqueue(AppOverlaySchedulerRoute(route));
       expect(scheduler.currentState.active?.route, route);
       scheduler.dispose();
@@ -271,7 +289,7 @@ void main() {
     );
     expect(nav.currentState.currentPatternPath, root.patternPath);
     final route = DialogOverlayRoute<int>(
-      id: 'custom',
+      key: const ValueIdentityKey<String>('custom'),
       builder: (context) => GestureDetector(
         onTap: () => OverlayRouteNavigator.of<int>(context).pop(42),
         child: const Text('custom overlay'),
@@ -290,7 +308,10 @@ void main() {
     expect(nav.currentState.currentPatternPath, next.patternPath);
     scheduler.enqueue(
       AppOverlaySchedulerRoute(
-        DialogOverlayRoute<void>(id: 'back', builder: content),
+        DialogOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('back'),
+          builder: content,
+        ),
       ),
     );
     expect(await mediator.handleSystemBack(), isTrue);

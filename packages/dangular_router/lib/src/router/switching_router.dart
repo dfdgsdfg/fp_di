@@ -221,15 +221,13 @@ final class SwitchingRouter
   RouterEvent? _translateEvent(RouterEvent event) {
     if (event is PopRouterEvent && event.pageIdentity != null) {
       if (_generation == 0) return event;
-      final prefix = 's$_generation#';
-      final identity = event.pageIdentity!;
-      if (!identity.startsWith(prefix)) {
+      final stripped = event.pageIdentity!.stripPrefix(
+        RouterState.scopePrefix(_generation),
+      );
+      if (stripped == null) {
         return null;
       }
-      return PopRouterEvent.forPage(
-        identity.substring(prefix.length),
-        policy: event.policy,
-      );
+      return PopRouterEvent.forPage(stripped, policy: event.policy);
     }
     return event;
   }

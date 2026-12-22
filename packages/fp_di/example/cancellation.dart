@@ -135,7 +135,7 @@ Future<void> withdrawalDuringRead() async {
 
   // Disposing the nearer value cancels its reader. The reader is not a
   // failure: it waits for the withdrawal, then reads the root value.
-  await mid.node(key: DiKey<Source>()).dispose();
+  await mid.node(key: TypedIdentityKey<Source>()).dispose();
   await setup;
   log.forEach(print);
   print('  now: ${feature.get<Reading>()}');

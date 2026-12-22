@@ -2,7 +2,8 @@
 // which, which nodes a withdrawal reaches, and in which order a release
 // visits the dependents. Each rule reads the views of `core_graph.dart` and
 // returns a value.
-import '../model/key.dart';
+import 'package:fp_key/contract.dart';
+
 import 'core_graph.dart';
 import 'core_node.dart';
 
@@ -19,7 +20,7 @@ import 'core_node.dart';
 >(List<CoreNode<S, P, N>> nodes) {
   final count = nodes.length;
   // `initialize` has rejected duplicate keys, so each key has one member.
-  final publisherOf = <DiKeyBase, int>{
+  final publisherOf = <IdentityKey, int>{
     for (var i = 0; i < count; i++)
       for (final key in nodes[i].declaredPublishes) key: i,
   };

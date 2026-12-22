@@ -14,7 +14,10 @@ void main() {
         final s = Scope(
           module: Module(
             components: [
-              Component.value(value: 1, key: const DiKey<int>(name: 'v')),
+              Component.value(
+                value: 1,
+                key: const TypedIdentityKey<int>.named('v'),
+              ),
             ],
           ),
         );
@@ -69,7 +72,7 @@ final class _Host implements DiTemporalSpecifiable {
 }
 
 Future<void> main() async {
-  const key = DiKey<int>(name: 'n');
+  const key = TypedIdentityKey<int>.named('n');
   final scope = TemporalScope.wrap(
     Scope(module: Module(components: [Component.value(value: 7, key: key)])),
     spec: () => DiTemporalSpecs.invariant(

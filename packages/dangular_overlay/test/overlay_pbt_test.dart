@@ -11,9 +11,10 @@ const _guard = Duration(seconds: 2);
 Widget _content(BuildContext context) => const SizedBox();
 
 class _Route extends AppRoute {
-  _Route(this.key) : path = (PatternPath.root / key).toCanonical();
+  _Route(this.name) : path = (PatternPath.root / name).toCanonical();
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   @override
   final CanonicalPath<Object?> path;
   @override
@@ -85,7 +86,7 @@ void main() {
           expect(
             completed.contains(route),
             isTrue,
-            reason: 'unsettled removed ${route.id} step=$step',
+            reason: 'unsettled removed ${route.key} step=$step',
           );
         }
       }
@@ -94,7 +95,7 @@ void main() {
         for (var step = 0; step < 48; step++) {
           final op = (step + trial) % 8;
           if (op < 4) {
-            final id = 'id${random.nextInt(6)}';
+            final key = ValueIdentityKey<String>('id${random.nextInt(6)}');
             final priority = random.nextInt(9) - 4;
             final Set<PatternPath<Object?>>? allowed = switch (random.nextInt(
               4,
@@ -107,39 +108,39 @@ void main() {
             final dismissible = random.nextBool();
             final OverlayRoute<dynamic> route = switch (op) {
               0 => DialogOverlayRoute<void>(
-                id: id,
+                key: key,
                 builder: _content,
                 priority: priority,
                 allowedRoutes: allowed,
                 barrierDismissible: dismissible,
               ),
               1 => BottomSheetOverlayRoute<void>(
-                id: id,
+                key: key,
                 builder: _content,
                 priority: priority,
                 allowedRoutes: allowed,
                 isDismissible: dismissible,
               ),
               2 => PersistentOverlayRoute(
-                id: id,
+                key: key,
                 builder: _content,
                 priority: priority,
                 allowedRoutes: allowed,
               ),
               _ => DebugOverlayRoute(
-                id: id,
+                key: key,
                 builder: _content,
                 priority: priority,
                 allowedRoutes: allowed,
               ),
             };
             track(route);
-            model = [...model.where((r) => r.id != id), route];
+            model = [...model.where((r) => r.key != key), route];
             await nav.addCompletable(PushOverlayEvent(route));
           } else if (op == 4) {
-            final id = 'id${random.nextInt(6)}';
-            model.removeWhere((r) => r.id == id);
-            await nav.addCompletable(PopOverlayEvent(id: id));
+            final key = ValueIdentityKey<String>('id${random.nextInt(6)}');
+            model.removeWhere((r) => r.key == key);
+            await nav.addCompletable(PopOverlayEvent(key: key));
           } else if (op == 5) {
             final pinned = random.nextBool();
             final persistent = random.nextBool();
@@ -229,7 +230,10 @@ void main() {
       final scheduledFutures = <Future<dynamic>>[];
       try {
         final first = AppOverlaySchedulerRoute(
-          DialogOverlayRoute<void>(id: 'blocker', builder: _content),
+          DialogOverlayRoute<void>(
+            key: const ValueIdentityKey<String>('blocker'),
+            builder: _content,
+          ),
         );
         scheduler.enqueue(first);
         scheduledFutures.add(first.route.future);
@@ -237,13 +241,16 @@ void main() {
           final priority = random.nextInt(7) - 3;
           final OverlaySchedulerRoute entry = random.nextBool()
               ? AppOverlaySchedulerRoute(
-                  DialogOverlayRoute<void>(id: 'app$i', builder: _content),
+                  DialogOverlayRoute<void>(
+                    key: ValueIdentityKey<String>('app$i'),
+                    builder: _content,
+                  ),
                   priority: priority,
                 )
               : PageOverlaySchedulerRoute(
                   target: pages[random.nextInt(pages.length)],
                   route: PageOverlayRoute<void>(
-                    id: 'local$i',
+                    key: ValueIdentityKey<String>('local$i'),
                     builder: _content,
                   ),
                   priority: priority,
@@ -256,7 +263,7 @@ void main() {
         }
         // Kill a registered target while its entries wait behind the blocker.
         await pages[1].dispose();
-        await scheduledNav.pop(first.route.id);
+        await scheduledNav.pop(first.route.key);
         for (var step = 0; step < 20; step++) {
           if (step == 1 + trial % 4) {
             if (random.nextBool()) {
@@ -310,9 +317,9 @@ void main() {
           }
           switch (expected) {
             case AppOverlaySchedulerRoute(:final route):
-              await scheduledNav.pop(route.id);
+              await scheduledNav.pop(route.key);
             case PageOverlaySchedulerRoute(:final target, :final route):
-              target.popPageOverlay(route.id);
+              target.popPageOverlay(route.key);
           }
         }
         scheduler.dispose();

@@ -6,18 +6,18 @@ import 'dart:async';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
-const _a = DiKey<String>(name: 'a');
-const _b = DiKey<String>(name: 'b');
-const _gone = DiKey<String>(name: 'gone');
+const _a = TypedIdentityKey<String>.named('a');
+const _b = TypedIdentityKey<String>.named('b');
+const _gone = TypedIdentityKey<String>.named('gone');
 
 /// Publishes [value] under [key].
-Component<String> _value(DiKey<String> key, String value) =>
+Component<String> _value(TypedIdentityKey<String> key, String value) =>
     Component<String>.value(value: value, key: key);
 
 /// Reads [read] and publishes its value with [suffix] under [key].
 Component<String> _reader(
-  DiKey<String> key,
-  DiKey<String> read, {
+  TypedIdentityKey<String> key,
+  TypedIdentityKey<String> read, {
   String suffix = '!',
   FutureOr<void> Function()? before,
   FutureOr<void> Function(String value)? dispose,

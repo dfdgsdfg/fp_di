@@ -266,7 +266,7 @@ abstract interface class Scope {
   Scope child({Module? module});
 
   /// The value of [key], from the nearest active publisher of this scope
-  /// and its ancestors. Without [key], the key is `DiKey<T>()`.
+  /// and its ancestors. Without [key], the key is `TypedIdentityKey<T>()`.
   ///
   /// Throws an [UnavailableKeyException] when the key has no value. Its
   /// `message` states the case: no node publishes the key, a scope that is
@@ -276,7 +276,7 @@ abstract interface class Scope {
   /// failure. The runtime searches for the cause only on this path.
   ///
   /// Throws a [DisposedScopeError] for a disposed scope.
-  T get<T>({DiKey<T>? key});
+  T get<T>({TypedIdentityKey<T>? key});
 
   /// The value of [key] as [get] reads it, or null when the key has no
   /// value.
@@ -284,7 +284,7 @@ abstract interface class Scope {
   /// The result is null also for a key whose node failed, because a later
   /// change can activate that node. Call [get] where a failure must not
   /// read as a key without a value.
-  T? maybeGet<T>({DiKey<T>? key});
+  T? maybeGet<T>({TypedIdentityKey<T>? key});
 
   /// One node for each declared component, in declaration order. Empty
   /// until [initialize] completes. `state.nodeStates` holds the [NodeState]
@@ -307,13 +307,13 @@ abstract interface class Scope {
   ///
   /// Throws a [StateError] before [initialize] completes, and an
   /// [ArgumentError] when no member publishes [key].
-  ComponentNode<T> node<T>({required DiKey<T> key});
+  ComponentNode<T> node<T>({required TypedIdentityKey<T> key});
 
   /// Completes with the value of [key] once it has one.
   ///
   /// It completes at once when [get] returns a value, and otherwise when a
   /// node of this scope or of an ancestor commits [key]. Without [key], the
-  /// key is `DiKey<T>()`, as for [get].
+  /// key is `TypedIdentityKey<T>()`, as for [get].
   ///
   /// It waits while a scope of the chain can still publish [key]: a scope
   /// that declares it and is not initialized yet, such as a parent that a
@@ -331,7 +331,7 @@ abstract interface class Scope {
   /// The call starts no mutation and changes no state. Do not await it
   /// inside an activation: the value arrives in a mutation, so the wait can
   /// last forever.
-  Future<T> getWhenAvailable<T>({DiKey<T>? key});
+  Future<T> getWhenAvailable<T>({TypedIdentityKey<T>? key});
 
   /// The node that publishes [key] for this scope, or null when this scope
   /// and its ancestors have no such node.
@@ -339,7 +339,7 @@ abstract interface class Scope {
   /// The error of [get] states why a key has no value. This read gives the
   /// node: null means that no node publishes [key], and a node gives its
   /// `state`, its `missing` keys, and its `activationException`. Without
-  /// [key], the key is `DiKey<T>()`, as for [get].
+  /// [key], the key is `TypedIdentityKey<T>()`, as for [get].
   ///
   /// When [get] returns a value, the result is the node that published it.
   /// Otherwise the result is the nearest node whose component publishes
@@ -352,7 +352,7 @@ abstract interface class Scope {
   /// read starts no mutation and changes no state.
   ///
   /// Throws a [DisposedScopeError] for a disposed scope.
-  ComponentNode<T>? findNode<T>({DiKey<T>? key});
+  ComponentNode<T>? findNode<T>({TypedIdentityKey<T>? key});
 
   /// A text that lists each node of this scope and its descendants, for
   /// diagnostics.
@@ -710,9 +710,9 @@ final class _RuntimeScopeHandle implements Scope {
 
   @override
   @pragma('vm:prefer-inline')
-  T get<T>({DiKey<T>? key}) {
+  T get<T>({TypedIdentityKey<T>? key}) {
     _checkActive();
-    final actual = key ?? DiKey<T>();
+    final actual = key ?? TypedIdentityKey<T>();
     final publisher = _scope.resolve(actual);
     if (publisher == null) _throwUnavailable(actual);
     return publisher.value as T;
@@ -720,9 +720,9 @@ final class _RuntimeScopeHandle implements Scope {
 
   @override
   @pragma('vm:prefer-inline')
-  T? maybeGet<T>({DiKey<T>? key}) {
+  T? maybeGet<T>({TypedIdentityKey<T>? key}) {
     _checkActive();
-    final publisher = _scope.resolve(key ?? DiKey<T>());
+    final publisher = _scope.resolve(key ?? TypedIdentityKey<T>());
     return publisher?.value as T?;
   }
 
@@ -730,7 +730,7 @@ final class _RuntimeScopeHandle implements Scope {
   List<ComponentNode<Object?>> get nodes => _scope.handles;
 
   @override
-  ComponentNode<T> node<T>({required DiKey<T> key}) {
+  ComponentNode<T> node<T>({required TypedIdentityKey<T> key}) {
     _checkActive();
     if (!_scope.initialized) {
       throw StateError('The scope is not initialized.');
@@ -745,8 +745,8 @@ final class _RuntimeScopeHandle implements Scope {
   }
 
   @override
-  Future<T> getWhenAvailable<T>({DiKey<T>? key}) {
-    final actual = key ?? DiKey<T>();
+  Future<T> getWhenAvailable<T>({TypedIdentityKey<T>? key}) {
+    final actual = key ?? TypedIdentityKey<T>();
     final completer = Completer<T>();
     bool settle() {
       final publisher = _scope.disposing || _scope.disposed
@@ -781,9 +781,9 @@ final class _RuntimeScopeHandle implements Scope {
   }
 
   @override
-  ComponentNode<T>? findNode<T>({DiKey<T>? key}) {
+  ComponentNode<T>? findNode<T>({TypedIdentityKey<T>? key}) {
     _checkActive();
-    final actual = key ?? DiKey<T>();
+    final actual = key ?? TypedIdentityKey<T>();
     final publisher = _scope.resolve(actual);
     if (publisher != null) return _handleOf<T>(publisher.owner);
     final node = coreNearestNode(_scope, actual);
@@ -829,7 +829,7 @@ final class _RuntimeScopeHandle implements Scope {
   Never _throwDisposed() => throw DisposedScopeError();
 
   @pragma('vm:never-inline')
-  Never _throwUnavailable(DiKey<Object?> actual) =>
+  Never _throwUnavailable(TypedIdentityKey<Object?> actual) =>
       throw _runtime.unavailable(_scope, actual);
 
   /// The public view of [node], listed in `nodes`.
@@ -971,8 +971,8 @@ final class _RuntimeScope
   /// The declaration index of the component that publishes a key, and of
   /// the set contribution that has an internal contribution key.
   @override
-  late final Map<DiKeyBase, int> declarationIndexes = () {
-    final result = <DiKeyBase, int>{};
+  late final Map<IdentityKey, int> declarationIndexes = () {
+    final result = <IdentityKey, int>{};
     final components = declared.components;
     for (var i = 0; i < components.length; i++) {
       if (components[i].key case final key?) result.putIfAbsent(key, () => i);
@@ -1041,11 +1041,11 @@ final class _RuntimeScope
   List<ComponentNode<Object?>> handles = const [];
   @override
   final Set<_RuntimeScope> children = <_RuntimeScope>{};
-  final Map<DiKeyBase, _RuntimePublisher> bindings =
-      <DiKeyBase, _RuntimePublisher>{};
+  final Map<IdentityKey, _RuntimePublisher> bindings =
+      <IdentityKey, _RuntimePublisher>{};
 
   /// Epoch-validated lookup cache for parent-chain resolution in child scopes.
-  Map<DiKeyBase, _RuntimePublisher>? _resolveCache;
+  Map<IdentityKey, _RuntimePublisher>? _resolveCache;
   int _resolveCacheVersion = -1;
 
   /// The public view of this state.
@@ -1182,7 +1182,7 @@ final class _RuntimeScope
   /// The nearest available publisher of [key], from this scope to the root.
   /// A publisher that [excludeOwner] owns does not count.
   @pragma('vm:prefer-inline')
-  _RuntimePublisher? resolve(DiKeyBase key, {_RuntimeNode? excludeOwner}) {
+  _RuntimePublisher? resolve(IdentityKey key, {_RuntimeNode? excludeOwner}) {
     if (RuntimeFaults.injects(RuntimeDefect.farthestBinding)) {
       return _resolveFarthest(key, excludeOwner: excludeOwner);
     }
@@ -1208,12 +1208,15 @@ final class _RuntimeScope
 
   @pragma('vm:never-inline')
   _RuntimePublisher? _resolveFarthest(
-    DiKeyBase key, {
+    IdentityKey key, {
     _RuntimeNode? excludeOwner,
   }) => coreResolve(this, key, excludeOwner: excludeOwner, farthest: true);
 
   @pragma('vm:never-inline')
-  _RuntimePublisher? _resolveSlow(DiKeyBase key, {_RuntimeNode? excludeOwner}) {
+  _RuntimePublisher? _resolveSlow(
+    IdentityKey key, {
+    _RuntimeNode? excludeOwner,
+  }) {
     final version = runtime.bindingVersion;
     if (_resolveCacheVersion != version) {
       _resolveCache?.clear();
@@ -1229,7 +1232,8 @@ final class _RuntimeScope
           publisher.available &&
           (excludeOwner == null || !identical(publisher.owner, excludeOwner))) {
         if (excludeOwner == null) {
-          (_resolveCache ??= <DiKeyBase, _RuntimePublisher>{})[key] = publisher;
+          (_resolveCache ??= <IdentityKey, _RuntimePublisher>{})[key] =
+              publisher;
         }
         return publisher;
       }
@@ -1239,5 +1243,5 @@ final class _RuntimeScope
 
   @override
   @pragma('vm:prefer-inline')
-  _RuntimePublisher? bindingOf(DiKeyBase key) => bindings[key];
+  _RuntimePublisher? bindingOf(IdentityKey key) => bindings[key];
 }

@@ -57,7 +57,7 @@ final class CatalogHomeRoute extends AppRoute {
   final CatalogRouterRuntime runtime;
 
   @override
-  String get key => 'home';
+  IdentityKey get key => const ValueIdentityKey<String>('home');
 
   @override
   PatternPath<Object?> get patternPath => catalogHomePattern;
@@ -100,7 +100,10 @@ final class CatalogItemRoute extends AppRoute {
   final bool instantTransition;
 
   @override
-  String get key => 'item-$itemId-${tab ?? 'overview'}';
+  IdentityKey get key =>
+      const ValueIdentityKey<String>('item') /
+      ValueIdentityKey<int>(itemId) /
+      ValueIdentityKey<String>(tab ?? 'overview');
 
   @override
   PatternPath<Object?> get patternPath => catalogItemPattern;
@@ -146,7 +149,9 @@ final class CatalogNotFoundRoute extends AppRoute {
   final CatalogRouterRuntime runtime;
 
   @override
-  String get key => 'not-found:$missingUri';
+  IdentityKey get key =>
+      const ValueIdentityKey<String>('not-found') /
+      ValueIdentityKey<String>(missingUri);
 
   @override
   PatternPath<Object?> get patternPath => catalogNotFoundPattern;
@@ -320,7 +325,7 @@ final class _DeferredHomeRoute extends AppRoute {
   final CatalogRouterRuntime Function() readRuntime;
 
   @override
-  String get key => 'boot-home';
+  IdentityKey get key => const ValueIdentityKey<String>('boot-home');
 
   @override
   PatternPath<Object?> get patternPath => catalogHomePattern;

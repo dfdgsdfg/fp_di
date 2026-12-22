@@ -1,3 +1,4 @@
+import 'package:fp_key/contract.dart';
 // The search for the cause of an unavailable key. The search reads the held
 // state of the nodes and changes nothing.
 import '../model/exception.dart';
@@ -62,7 +63,7 @@ UnavailableKeyException coreUnavailable<
   N extends CoreNode<S, P, N>
 >(
   CoreScope<S, P, N> scope,
-  DiKey<Object?> key, {
+  TypedIdentityKey<Object?> key, {
   required bool dropFailedNodes,
 }) {
   CoreNode<S, P, N>? first;

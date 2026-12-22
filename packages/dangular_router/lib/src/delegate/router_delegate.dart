@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 import '../resolver/contract.dart';
 import '../route/contract.dart';
@@ -58,7 +59,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   final void Function(RouteTransition transition)? onTransition;
 
   late final List<NavigatorObserver> _resolvedObservers;
-  final _pages = <String, Page<dynamic>>{};
+  final _pages = <IdentityKey, Page<dynamic>>{};
   final List<String> _pendingRoutePaths = <String>[];
   void Function()? _unlisten;
   List<AppRoute>? _cachedStack;
@@ -144,13 +145,13 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
       final scopeDecorator = host is RoutePageDecoratorHost
           ? (host as RoutePageDecoratorHost).activePageDecorator
           : null;
-      final activeKeys = <String>{};
+      final activeKeys = <IdentityKey>{};
       pages = List<Page<dynamic>>.generate(stack.length, (index) {
         final key = state.pageIdentityAt(index);
         activeKeys.add(key);
         return _pages.putIfAbsent(key, () {
           final route = stack[index];
-          final built = route.buildPage(ValueKey<String>(key));
+          final built = route.buildPage(key.toLocalKey());
           final scoped = scopeDecorator == null
               ? built
               : scopeDecorator(route, built);
@@ -297,10 +298,23 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
   }
 
   AppRoute? _findRoute(Route<dynamic>? route, List<AppRoute> stack) {
-    final name = route?.settings.name;
+    final settings = route?.settings;
+    if (settings is Page<dynamic>) {
+      final pageKey = settings.key?.toIdentityKey();
+      if (pageKey != null) {
+        final state = _delegate.router.currentState;
+        for (var i = stack.length - 1; i >= 0; i--) {
+          if (state.pageIdentityAt(i) == pageKey) {
+            return stack[i];
+          }
+        }
+      }
+    }
+    final name = settings?.name;
     if (name == null) return null;
     for (var i = stack.length - 1; i >= 0; i--) {
-      if (stack[i].path.toString() == name || stack[i].key == name) {
+      if (stack[i].path.toString() == name ||
+          stack[i].key == ValueIdentityKey<String>(name)) {
         return stack[i];
       }
     }

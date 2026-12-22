@@ -69,7 +69,7 @@ final class ObservedStepRoute extends AppRoute {
   final String stepName;
 
   @override
-  String get key => stepName;
+  IdentityKey get key => ValueIdentityKey<String>(stepName);
 
   @override
   PatternPath<Object?> get patternPath => PatternPath.root / stepName;

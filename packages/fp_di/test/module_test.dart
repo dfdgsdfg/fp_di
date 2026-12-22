@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
-DiKey<int> _k(String name) => DiKey<int>(name: name);
+TypedIdentityKey<int> _k(String name) => TypedIdentityKey<int>.named(name);
 
 /// Reads `deps`, publishes `name`, and reports through [log] when it builds.
 Component<int> _node(String name, List<String> deps, {List<String>? log}) {
@@ -90,8 +90,10 @@ void main() {
 
     test('origins name the module that listed each member, through all, '
         '+, and every edit', () {
-      Component<int> value(String name) =>
-          Component<int>.value(value: 0, key: DiKey<int>(name: name));
+      Component<int> value(String name) => Component<int>.value(
+        value: 0,
+        key: TypedIdentityKey<int>.named(name),
+      );
       final a = value('a');
       final b = value('b');
       final c = value('c');
@@ -207,7 +209,7 @@ void main() {
           key: _k('p'),
           component: Component<String>.value(
             value: 'x',
-            key: const DiKey<String>(name: 'p'),
+            key: const TypedIdentityKey<String>.named('p'),
           ),
         ),
         throwsArgumentError,
@@ -595,8 +597,8 @@ void main() {
     test('a descendant node woken in the closing reconciliation is dormant '
         'after the rollback', () async {
       final log = <String>[];
-      const a = DiKey<int>(name: 'a');
-      const b = DiKey<int>(name: 'b');
+      const a = TypedIdentityKey<int>.named('a');
+      const b = TypedIdentityKey<int>.named('b');
       // x injects b and publishes a; y only watches a and publishes b. The
       // cycle starts x first, which waits, so x first activates in the
       // closing reconciliation, after the leaf has woken on b, and throws.
@@ -783,7 +785,7 @@ void main() {
 
   group('scope dispose', () {
     test('does not retry a failed activation of another scope', () async {
-      const base = DiKey<int>(name: 'base');
+      const base = TypedIdentityKey<int>.named('base');
       var attempts = 0;
       final root = Scope(
         module: Module(components: [Component<int>.value(value: 1, key: base)]),
@@ -794,7 +796,7 @@ void main() {
         module: Module(
           components: [
             Component<int>(
-              key: const DiKey<int>(name: 'reader'),
+              key: const TypedIdentityKey<int>.named('reader'),
               dependency: Dependency.require<int>(key: base).map((value) {
                 attempts++;
                 throw StateError('reader fails');
@@ -815,7 +817,7 @@ void main() {
           components: [
             Component<int>.value(
               value: 2,
-              key: const DiKey<int>(name: 'other'),
+              key: const TypedIdentityKey<int>.named('other'),
             ),
           ],
         ),
@@ -1228,8 +1230,8 @@ void main() {
     const features = DiSetKey<int>(name: 'features');
     const tabs = DiSetKey<int>(name: 'tabs');
     const routes = DiMapKey<int>(name: 'routes');
-    final shell = DiKey<int>(name: 'shell');
-    final audit = DiKey<int>(name: 'audit');
+    final shell = TypedIdentityKey<int>.named('shell');
+    final audit = TypedIdentityKey<int>.named('audit');
 
     Component<int> into(DiSetKey<int> key, int value) => Component<int>.into(
       key: key,
@@ -1360,7 +1362,8 @@ void main() {
     });
 
     test('only where selects a set contribution', () {
-      // `replacing<T>` and `without<T>` accept DiKey<T> only, so DiSetKey
+      // `replacing<T>` and `without<T>` accept TypedIdentityKey<T> only, so
+      // DiSetKey
       // contributions are rejected at compile time.
       expect(
         () => mobile.overriddenBy(Module(components: [into(features, 5)])),
@@ -1768,11 +1771,11 @@ void main() {
     // module. Every case below passes through it.
     ({Module removed, Module rest}) check(
       Module source,
-      Iterable<DiKeyBase> keys, {
-      Iterable<DiKeyBase> ancestorKeys = const <DiKeyBase>[],
+      Iterable<IdentityKey> keys, {
+      Iterable<IdentityKey> ancestorKeys = const <IdentityKey>[],
     }) {
-      final absent = Set<DiKeyBase>.of(keys);
-      final ancestors = Set<DiKeyBase>.of(ancestorKeys);
+      final absent = Set<IdentityKey>.of(keys);
+      final ancestors = Set<IdentityKey>.of(ancestorKeys);
       final components = List<ComponentBase>.of(source.components);
       final origins = List<String?>.of(source.origins);
       final removed = source.requiring(keys: absent, ancestorKeys: ancestors);
@@ -1830,7 +1833,7 @@ void main() {
     });
 
     group('a key that no member requires', () {
-      for (final (name, key) in <(String, DiKeyBase)>[
+      for (final (name, key) in <(String, IdentityKey)>[
         ('a plain key', _k('nobody')),
         ('a set key', features),
         ('a map key', routes),
@@ -1907,7 +1910,7 @@ void main() {
       expect(first, isNot(same(second)));
       expect(first.components, orderedEquals(second.components));
       expect(
-        source.requiring(keys: const <DiKeyBase>[]),
+        source.requiring(keys: const <IdentityKey>[]),
         isNot(same(source)),
         reason: 'an empty edit is still another module',
       );

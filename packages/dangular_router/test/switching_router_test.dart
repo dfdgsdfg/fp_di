@@ -7,11 +7,13 @@ import 'package:fp_path/fp_path.dart';
 enum _Entry { deepLink }
 
 final class _TestRoute extends AppRoute {
-  _TestRoute(this.key, {CanonicalPath<Object?>? path, this.buildWidget})
-    : path = path ?? (PatternPath.root / key).toCanonical();
+  _TestRoute(this.name, {CanonicalPath<Object?>? path, this.buildWidget})
+    : path = path ?? (PatternPath.root / name).toCanonical();
+
+  final String name;
 
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
 
   @override
   final CanonicalPath<Object?> path;
@@ -26,10 +28,10 @@ final class _TestRoute extends AppRoute {
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: key,
+    patternPathName: name,
     child: buildWidget != null
         ? Builder(builder: buildWidget!)
-        : Center(child: Text(key)),
+        : Center(child: Text(name)),
   );
 }
 
@@ -147,7 +149,10 @@ void main() {
         expect(switching.activeScopeId, 'guest');
         expect(switching.scopeGeneration, 0);
         expect(switching.currentState.scopeId, 'guest');
-        expect(switching.currentState.currentRoute.key, 'guest-home');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('guest-home'),
+        );
 
         await switching.addCompletable(
           ResolveRawPathRouterEvent(
@@ -156,7 +161,10 @@ void main() {
             mutationType: RouteStackMutationType.push,
           ),
         );
-        expect(switching.currentState.currentRoute.key, 'guest-login');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('guest-login'),
+        );
 
         // Switch to independent sessionRouter.
         switching.switchRouter(sessionRouter, scopeId: 'session-u1');
@@ -165,15 +173,24 @@ void main() {
         expect(switching.scopeGeneration, 1);
         expect(switching.currentState.scopeId, 'session-u1');
         expect(switching.currentState.scopeGeneration, 1);
-        expect(switching.currentState.currentRoute.key, 'member-home');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('member-home'),
+        );
 
         // Mutations on the detached guestRouter MUST NOT leak through.
         await guestRouter.pushRoute(_TestRoute('stale-guest'));
-        expect(switching.currentState.currentRoute.key, 'member-home');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('member-home'),
+        );
 
         // Scoped parser & custom command on sessionRouter work directly.
         await switching.addCompletable(_SessionOnlyEvent('feed'));
-        expect(switching.currentState.currentRoute.key, 'u1:feed');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('u1:feed'),
+        );
 
         await switching.addCompletable(
           ResolveRawPathRouterEvent(
@@ -182,22 +199,28 @@ void main() {
             mutationType: RouteStackMutationType.push,
           ),
         );
-        expect(switching.currentState.currentRoute.key, 'u1-inbox');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('u1-inbox'),
+        );
 
         // Single RouterHistoryStore tracked transitions across switch.
-        expect(history.current.entries.map((e) => e.currentRoute?.key), [
-          'guest-home',
-          'guest-login',
-          'member-home',
-          'u1:feed',
-          'u1-inbox',
+        expect(history.current.entries.map((e) => e.currentRoute?.key), const [
+          ValueIdentityKey<String>('guest-home'),
+          ValueIdentityKey<String>('guest-login'),
+          ValueIdentityKey<String>('member-home'),
+          ValueIdentityKey<String>('u1:feed'),
+          ValueIdentityKey<String>('u1-inbox'),
         ]);
 
         // Switch back to guestRouter; expired sessionRouter stays isolated.
         switching.switchRouter(guestRouter, scopeId: 'guest');
         expect(switching.scopeGeneration, 2);
         await sessionRouter.pushRoute(_TestRoute('stale-session'));
-        expect(switching.currentState.currentRoute.key, 'stale-guest');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('stale-guest'),
+        );
 
         // Switching to a disposed router throws StateError.
         final deadRouter = _GuestRouter();
@@ -318,7 +341,7 @@ void main() {
         expect(find.text('r1:1'), findsOneWidget);
 
         final gen0Identity = switching.currentState.pageIdentityAt(0);
-        expect(gen0Identity, isNot(startsWith('s')));
+        expect(gen0Identity.hasPrefix(RouterState.scopePrefix(1)), isFalse);
 
         // Switch to router2 with identical route key + path -> fresh Page.
         switching.switchRouter(
@@ -342,12 +365,18 @@ void main() {
 
         // Current gen1 pageIdentity translates and pops detail cleanly.
         final gen1DetailIdentity = switching.currentState.pageIdentityAt(1);
-        expect(gen1DetailIdentity, startsWith('s1#'));
+        expect(
+          gen1DetailIdentity.hasPrefix(RouterState.scopePrefix(1)),
+          isTrue,
+        );
         await switching.addCompletable(
           PopRouterEvent.forPage(gen1DetailIdentity),
         );
         expect(switching.currentState.length, 1);
-        expect(switching.currentState.currentRoute.key, 'feed');
+        expect(
+          switching.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('feed'),
+        );
 
         await tester.pumpWidget(const SizedBox.shrink());
       },

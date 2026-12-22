@@ -4,7 +4,7 @@ import 'dart:async';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
-DiKey<int> _k(String name) => DiKey<int>(name: name);
+TypedIdentityKey<int> _k(String name) => TypedIdentityKey<int>.named(name);
 
 /// A member that publishes `_k(name)`, reads [reads], and logs its release.
 /// The release waits for [gate] or [delay] and throws [fail] if set.
@@ -212,9 +212,9 @@ void main() {
   // the cycle fallback on a committed cycle at the scheduler boundary.
   test('an optional feedback pair releases each node once', () async {
     final released = <String>[];
-    final outside = DiKey<int>(name: 'outside');
-    final k = DiKey<int>(name: 'K');
-    final l = DiKey<int>(name: 'L');
+    final outside = TypedIdentityKey<int>.named('outside');
+    final k = TypedIdentityKey<int>.named('K');
+    final l = TypedIdentityKey<int>.named('L');
     final root = Scope(
       module: Module(components: [Component.value(value: 0, key: outside)]),
     );

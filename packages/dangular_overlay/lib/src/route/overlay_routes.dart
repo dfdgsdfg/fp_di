@@ -7,7 +7,7 @@ import 'contract.dart';
 class DialogOverlayRoute<T> extends OverlayRoute<T> {
   /// Creates a [DialogOverlayRoute].
   DialogOverlayRoute({
-    required this.id,
+    required this.key,
     required this.builder,
     this.priority = 0,
     this.allowedRoutes,
@@ -16,7 +16,7 @@ class DialogOverlayRoute<T> extends OverlayRoute<T> {
     this.barrierColor,
   });
   @override
-  final String id;
+  final IdentityKey key;
   @override
   final WidgetBuilder builder;
   @override
@@ -39,7 +39,7 @@ class DialogOverlayRoute<T> extends OverlayRoute<T> {
 class BottomSheetOverlayRoute<T> extends OverlayRoute<T> {
   /// Creates a [BottomSheetOverlayRoute].
   BottomSheetOverlayRoute({
-    required this.id,
+    required this.key,
     required this.builder,
     this.priority = 0,
     this.allowedRoutes,
@@ -48,7 +48,7 @@ class BottomSheetOverlayRoute<T> extends OverlayRoute<T> {
     this.barrierColor,
   });
   @override
-  final String id;
+  final IdentityKey key;
   @override
   final WidgetBuilder builder;
   @override
@@ -71,13 +71,13 @@ class BottomSheetOverlayRoute<T> extends OverlayRoute<T> {
 class PersistentOverlayRoute extends OverlayRoute<void> {
   /// Creates a [PersistentOverlayRoute].
   PersistentOverlayRoute({
-    required this.id,
+    required this.key,
     required this.builder,
     this.priority = 0,
     this.allowedRoutes,
   });
   @override
-  final String id;
+  final IdentityKey key;
   @override
   final WidgetBuilder builder;
   @override
@@ -94,13 +94,13 @@ class PersistentOverlayRoute extends OverlayRoute<void> {
 class DebugOverlayRoute extends OverlayRoute<void> {
   /// Creates a [DebugOverlayRoute].
   DebugOverlayRoute({
-    required this.id,
+    required this.key,
     required this.builder,
     this.priority = 0,
     this.allowedRoutes,
   });
   @override
-  final String id;
+  final IdentityKey key;
   @override
   final WidgetBuilder builder;
   @override

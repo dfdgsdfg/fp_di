@@ -1,6 +1,7 @@
 // The rules that read one scope or the tree of scopes. Each rule reads the
 // views of `core_graph.dart` and changes nothing.
-import '../model/key.dart';
+import 'package:fp_key/contract.dart';
+
 import '../model/module.dart';
 import '../model/state.dart';
 import 'core_graph.dart';
@@ -84,8 +85,8 @@ String corePathOf<
 
 /// The first key that more than one member of [module] publishes, with the
 /// labels of those members, or null.
-({DiKeyBase key, List<String> labels})? coreDuplicate(Module module) {
-  final publishers = <DiKeyBase, List<String>>{};
+({IdentityKey key, List<String> labels})? coreDuplicate(Module module) {
+  final publishers = <IdentityKey, List<String>>{};
   for (final member in module.components) {
     final key = member.key;
     if (key != null) {
@@ -104,17 +105,17 @@ String corePathOf<
 /// The declarations are fixed, so such a member could never activate. An
 /// ancestor counts whether or not it is initialized, so a child may still
 /// initialize before its parent.
-List<({String label, DiKeyBase key})> coreUnresolvable<
+List<({String label, IdentityKey key})> coreUnresolvable<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
 >(CoreScope<S, P, N> scope, Module module) {
   if (module.requires.isEmpty) return const [];
-  final declared = <DiKeyBase>{};
+  final declared = <IdentityKey>{};
   for (var s = scope.parent; s != null; s = s.parent) {
     declared.addAll(s.declared.publishes);
   }
-  final result = <({String label, DiKeyBase key})>[];
+  final result = <({String label, IdentityKey key})>[];
   for (final member in module.components) {
     for (final key in member.requires) {
       if (declared.contains(key)) continue;
@@ -135,7 +136,7 @@ bool coreCanPublish<
   S extends CoreScope<S, P, N>,
   P extends CorePublisher<N>,
   N extends CoreNode<S, P, N>
->(CoreScope<S, P, N> scope, DiKeyBase key) {
+>(CoreScope<S, P, N> scope, IdentityKey key) {
   for (CoreScope<S, P, N>? s = scope; s != null; s = s.parent) {
     if (coreDisposalRequested(s) || !s.declared.publishes.contains(key)) {
       continue;

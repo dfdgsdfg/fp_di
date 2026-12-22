@@ -11,7 +11,9 @@ Dependency<String> _gated(
   Completer<void> started,
   Future<void> gate,
   List<String> events,
-) => Dependency.require<int>(key: DiKey<int>(name: tag)).map((_) async {
+) => Dependency.require<int>(key: TypedIdentityKey<int>.named(tag)).map((
+  _,
+) async {
   events.add('$tag+');
   if (!started.isCompleted) started.complete();
   await gate;
@@ -21,12 +23,13 @@ Dependency<String> _gated(
 
 Dependency<String> _logged(String tag, List<String> events) =>
     Dependency.require<int>(
-      key: DiKey<int>(name: tag),
+      key: TypedIdentityKey<int>.named(tag),
     ).map((_) => tag, dispose: (_) => events.add('$tag-'));
 
 /// Declares one seed key per tag so that a Dependency reading it can resolve.
 List<ComponentBase> _seeds(Iterable<String> tags) => [
-  for (final tag in tags) Component.value(value: 0, key: DiKey<int>(name: tag)),
+  for (final tag in tags)
+    Component.value(value: 0, key: TypedIdentityKey<int>.named(tag)),
 ];
 
 void main() {
@@ -35,23 +38,39 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 1, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 1,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
             Component.value(
               value: 'b',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
-            Component.value(value: true, key: DiKey<bool>(name: 'enabled')),
+            Component.value(
+              value: true,
+              key: TypedIdentityKey<bool>.named('enabled'),
+            ),
             Component.effect(
               dependency: (
-                Dependency.require<int>(key: const DiKey(name: 'count')),
-                Dependency.require<String>(key: const DiKey(name: 'text')),
+                Dependency.require<int>(
+                  key: const TypedIdentityKey.named('count'),
+                ),
+                Dependency.require<String>(
+                  key: const TypedIdentityKey.named('text'),
+                ),
               ).zip,
             ),
             Component.effect(
               dependency: (
-                Dependency.require<int>(key: const DiKey(name: 'count')),
-                Dependency.require<String>(key: const DiKey(name: 'text')),
-                Dependency.require<bool>(key: const DiKey(name: 'enabled')),
+                Dependency.require<int>(
+                  key: const TypedIdentityKey.named('count'),
+                ),
+                Dependency.require<String>(
+                  key: const TypedIdentityKey.named('text'),
+                ),
+                Dependency.require<bool>(
+                  key: const TypedIdentityKey.named('enabled'),
+                ),
               ).zip,
             ),
           ],
@@ -67,14 +86,14 @@ void main() {
 
     test('supports eight Dependency values', () async {
       Dependency<int> k(int i) =>
-          Dependency.require<int>(key: DiKey<int>(name: 'k$i'));
+          Dependency.require<int>(key: TypedIdentityKey<int>.named('k$i'));
       final di = Scope(
         module: Module(
           components: [
             for (var i = 1; i <= 8; i++)
               Component.value(
                 value: i,
-                key: DiKey<int>(name: 'k$i'),
+                key: TypedIdentityKey<int>.named('k$i'),
               ),
             Component.effect(
               dependency: (k(1), k(2), k(3), k(4), k(5), k(6), k(7), k(8)).zip,
@@ -91,12 +110,12 @@ void main() {
       final di = Scope(
         module: Module(
           components: [
-            Component.value(value: 2, key: DiKey<int>(name: 'a')),
-            Component.value(value: 3, key: DiKey<int>(name: 'b')),
+            Component.value(value: 2, key: TypedIdentityKey<int>.named('a')),
+            Component.value(value: 3, key: TypedIdentityKey<int>.named('b')),
             Component.effect(
               dependency: (
-                Dependency.require<int>(key: DiKey<int>(name: 'a')),
-                Dependency.require<int>(key: DiKey<int>(name: 'b')),
+                Dependency.require<int>(key: TypedIdentityKey<int>.named('a')),
+                Dependency.require<int>(key: TypedIdentityKey<int>.named('b')),
               ).zip.mapN((a, b) => a * b),
             ),
           ],
@@ -112,14 +131,14 @@ void main() {
     test('requires the same keys as requireN', () {
       final zipped = Component.effect(
         dependency: (
-          Dependency.require<String>(key: const DiKey(name: 'text')),
-          Dependency.require<int>(key: const DiKey(name: 'port')),
+          Dependency.require<String>(key: const TypedIdentityKey.named('text')),
+          Dependency.require<int>(key: const TypedIdentityKey.named('port')),
         ).zip,
       );
       final required = Component.effect(
         dependency: Dependency.require2<String, int>(
-          key2: const DiKey(name: 'port'),
-          key1: const DiKey(name: 'text'),
+          key2: const TypedIdentityKey.named('port'),
+          key1: const TypedIdentityKey.named('text'),
         ),
       );
       expect(zipped.requires, required.requires);
@@ -134,7 +153,7 @@ void main() {
           components: [
             Component.value(
               value: 'host',
-              key: DiKey<String>(name: 'text'),
+              key: TypedIdentityKey<String>.named('text'),
             ),
           ],
         ),
@@ -142,7 +161,10 @@ void main() {
       final ints = strings.child(
         module: Module(
           components: [
-            Component.value(value: 80, key: DiKey<int>(name: 'count')),
+            Component.value(
+              value: 80,
+              key: TypedIdentityKey<int>.named('count'),
+            ),
           ],
         ),
       );
@@ -151,8 +173,12 @@ void main() {
           components: [
             Component.effect(
               dependency: (
-                Dependency.require<String>(key: const DiKey(name: 'text')),
-                Dependency.require<int>(key: const DiKey(name: 'count')),
+                Dependency.require<String>(
+                  key: const TypedIdentityKey.named('text'),
+                ),
+                Dependency.require<int>(
+                  key: const TypedIdentityKey.named('count'),
+                ),
               ).zip,
             ),
           ],
@@ -234,7 +260,7 @@ void main() {
       final events = <String>[];
       final gate = Completer<void>();
       Dependency<String> gated(String tag) =>
-          Dependency.require<int>(key: DiKey<int>(name: tag)).map(
+          Dependency.require<int>(key: TypedIdentityKey<int>.named(tag)).map(
             (_) => tag,
             dispose: (_) async {
               events.add('$tag start');

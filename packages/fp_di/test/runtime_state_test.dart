@@ -24,13 +24,13 @@ const _services = DiSetKey<_Service>(name: 'services');
 const _numbers = DiSetKey<int>(name: 'numbers');
 
 /// A contribution to [_numbers] that reads [from].
-Component<int> _contribution(DiKey<int> from) => Component<int>.into(
+Component<int> _contribution(TypedIdentityKey<int> from) => Component<int>.into(
   key: _numbers,
   dependency: Dependency.require<int>(key: from).map((value) => value),
 );
 
 /// A strict reader of [_numbers] that publishes the number of its elements.
-Component<int> _counter(DiKey<int> key) => Component<int>(
+Component<int> _counter(TypedIdentityKey<int> key) => Component<int>(
   key: key,
   dependency: Dependency.requireSet<int>(
     key: _numbers,
@@ -94,7 +94,7 @@ List<T> _runs<T>(Iterable<T> items) {
 
 /// The lookups of [scope] agree with its phase and with the phase of the
 /// node of each key.
-void _expectLookupsAgree(Scope scope, List<DiKey<Object>> keys) {
+void _expectLookupsAgree(Scope scope, List<TypedIdentityKey<Object>> keys) {
   final phase = scope.state.phase;
   if (phase == ScopePhase.disposing || phase == ScopePhase.disposed) {
     final rejects = throwsA(isA<DisposedScopeError>());
@@ -387,7 +387,7 @@ void main() {
           .initialize();
       final reader = child.nodes.single;
       expect(reader.state.phase, NodePhase.waiting);
-      expect(reader.state.missing, [const DiKey<_A>()]);
+      expect(reader.state.missing, [const TypedIdentityKey<_A>()]);
       expect(reader.state.commits, 0);
 
       final recorder = _Recorder(root, root);
@@ -466,7 +466,7 @@ void main() {
             module: Module(
               components: [
                 Component<String>(
-                  key: const DiKey<String>(name: 'tag'),
+                  key: const TypedIdentityKey<String>.named('tag'),
                   dependency: Dependency1<_A, String>(create: (a) => a.tag),
                 ),
               ],
@@ -494,7 +494,7 @@ void main() {
             Component.value(
               value: 1,
               debugLabel: 'number',
-              key: const DiKey<int>(name: 'count'),
+              key: const TypedIdentityKey<int>.named('count'),
             ),
             Component.effect(
               dependency: Dependency1<_Service, void>(create: (_) {}),
@@ -511,7 +511,7 @@ void main() {
       // The key, the debugLabel, and the type with the node number for the
       // effect and the set contribution.
       expect(nodes.map((node) => node.label), [
-        equals('DiKey<_Service>'),
+        equals('TypedIdentityKey<_Service>'),
         equals('number'),
         matches(r'^Component<void>#\d+$'),
         matches(
@@ -522,8 +522,8 @@ void main() {
         expect(scope.describe(), contains(node.label));
       }
       expect(nodes.map((node) => node.key), [
-        const DiKey<_Service>(),
-        const DiKey<int>(name: 'count'),
+        const TypedIdentityKey<_Service>(),
+        const TypedIdentityKey<int>.named('count'),
         null,
         null,
       ]);
@@ -612,8 +612,8 @@ void main() {
 
   group('a release', () {
     test('withdraws the keys in the transition that starts it', () async {
-      const k1 = DiKey<_A>();
-      const k2 = DiKey<_B>();
+      const k1 = TypedIdentityKey<_A>();
+      const k2 = TypedIdentityKey<_B>();
       final gate = Completer<void>();
       final root = Scope(
         module: Module(
@@ -684,7 +684,7 @@ void main() {
       );
       await _settle();
       expect(completed, isFalse);
-      expect(root.describe(), contains('DiKey<_A>: deactivating'));
+      expect(root.describe(), contains('TypedIdentityKey<_A>: deactivating'));
       expect(root.maybeGet<_A>(key: k1), isNull);
       expect(mid.maybeGet<_A>(key: k1), isNull);
       expect(publisher.state.missing, isEmpty);
@@ -792,8 +792,10 @@ void main() {
 
   group('a strict collection read', () {
     test('waits until each contribution resolves or leaves', () async {
-      const count = DiKey<int>(name: 'count');
-      final sources = [for (var i = 0; i < 3; i++) DiKey<int>(name: 'k$i')];
+      const count = TypedIdentityKey<int>.named('count');
+      final sources = [
+        for (var i = 0; i < 3; i++) TypedIdentityKey<int>.named('k$i'),
+      ];
       final root = await Scope().initialize();
       final failures = <DiException>[];
       root.errors.listen(failures.add);
@@ -854,7 +856,10 @@ void main() {
     test('agree with the phase of the scope and of each node', () async {
       final createGate = Completer<void>();
       final disposeGate = Completer<void>();
-      final keys = <DiKey<Object>>[const DiKey<_A>(), const DiKey<_B>()];
+      final keys = <TypedIdentityKey<Object>>[
+        const TypedIdentityKey<_A>(),
+        const TypedIdentityKey<_B>(),
+      ];
       final root = Scope(
         module: Module(
           components: [
@@ -1363,7 +1368,7 @@ void main() {
     });
 
     test('a failure during a report of errors is reported after it', () async {
-      const source = DiKey<int>(name: 'source');
+      const source = TypedIdentityKey<int>.named('source');
       final root = Scope(
         module: Module(components: [Component.value(value: 1, key: source)]),
       );
@@ -1372,7 +1377,7 @@ void main() {
         module: Module(
           components: [
             Component<String>(
-              key: const DiKey<String>(name: 'bad'),
+              key: const TypedIdentityKey<String>.named('bad'),
               dependency: Dependency.require<int>(
                 key: source,
               ).map((_) => throw StateError('activation')),
@@ -1407,8 +1412,10 @@ void main() {
     });
 
     test('the indexes of the state do not keep a disposed scope', () async {
-      const count = DiKey<int>(name: 'count');
-      final plain = [for (var i = 0; i < 20; i++) DiKey<int>(name: 'plain $i')];
+      const count = TypedIdentityKey<int>.named('count');
+      final plain = [
+        for (var i = 0; i < 20; i++) TypedIdentityKey<int>.named('plain $i'),
+      ];
       final root = await Scope().initialize();
       final failures = <DiException>[];
       root.errors.listen(failures.add);
@@ -1426,7 +1433,7 @@ void main() {
               _counter(count),
               Component.value(value: i, key: plain[i]),
               Component<String>(
-                key: DiKey<String>(name: 'text $i'),
+                key: TypedIdentityKey<String>.named('text $i'),
                 dependency: Dependency.require<int>(
                   key: plain[i],
                 ).map((value) => '$value'),
@@ -1490,7 +1497,7 @@ void main() {
     test('initializes a chain of 4000 members with a read at each '
         'transition', () async {
       final keys = [
-        for (var i = 0; i < 4000; i++) DiKey<int>(name: 'member $i'),
+        for (var i = 0; i < 4000; i++) TypedIdentityKey<int>.named('member $i'),
       ];
       // Each member reads the member before it, as the cost fixtures of
       // module_test.dart do.
@@ -1533,7 +1540,8 @@ void main() {
       test('initializes 1000 set contributors and 20 strict readers, '
           '$name', () async {
         const contributors = 1000;
-        DiKey<int> link(int i) => DiKey<int>(name: 'link $i');
+        TypedIdentityKey<int> link(int i) =>
+            TypedIdentityKey<int>.named('link $i');
         // A chain of links fixes the order in which the contributions
         // commit.
         Dependency<int> after(int i) {
@@ -1556,7 +1564,7 @@ void main() {
                 ),
               ],
               for (var i = 0; i < 20; i++)
-                _counter(DiKey<int>(name: 'reader $i')),
+                _counter(TypedIdentityKey<int>.named('reader $i')),
             ],
           ),
         );
@@ -1567,7 +1575,10 @@ void main() {
           'initialize($contributors contributors, 20 readers, $name): '
           '${watch.elapsedMilliseconds} ms',
         );
-        expect(root.get<int>(key: const DiKey<int>(name: 'reader 0')), 1000);
+        expect(
+          root.get<int>(key: const TypedIdentityKey<int>.named('reader 0')),
+          1000,
+        );
         expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
         await root.dispose();
       });

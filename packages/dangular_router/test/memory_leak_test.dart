@@ -15,11 +15,12 @@ final class _TaggedPayload {
 }
 
 final class _TaggedRoute extends AppRoute {
-  _TaggedRoute(this.key, this.payload)
-    : path = (PatternPath.root / key).toCanonical();
+  _TaggedRoute(this.name, this.payload)
+    : path = (PatternPath.root / name).toCanonical();
 
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   final _TaggedPayload payload;
   @override
   final CanonicalPath<Object?> path;
@@ -28,7 +29,7 @@ final class _TaggedRoute extends AppRoute {
 
   @override
   Page<dynamic> buildPage(LocalKey pageKey) =>
-      _TaggedPage(key: pageKey, name: key, payload: payload);
+      _TaggedPage(key: pageKey, name: name, payload: payload);
 }
 
 final class _TaggedPage extends Page<void> {
@@ -713,7 +714,10 @@ void main() {
       await survivor.pushRoute(
         _TaggedRoute('stillAlive', _TaggedPayload('stillAlive')),
       );
-      expect(survivor.currentState.currentRoute.key, 'stillAlive');
+      expect(
+        survivor.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('stillAlive'),
+      );
       survivor.detach();
       await router.dispose();
     });
@@ -955,7 +959,7 @@ Future<void> _disposeAndTrackRemainder(
   final sub = observer.transitions.listen((_) {});
   for (final entry in store.current.entries) {
     for (final route in entry.stack) {
-      if (route is _TaggedRoute && route.key.startsWith('hist_')) {
+      if (route is _TaggedRoute && route.name.startsWith('hist_')) {
         tracker
           ..trackDisposed(route)
           ..trackDisposed(route.payload);

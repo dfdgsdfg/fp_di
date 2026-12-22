@@ -943,7 +943,9 @@ TemporalModel<_TeardownState> _teardownNegNoFallback() => _buildTeardownModel(
 
 typedef _Atom = (int kind, int idx);
 
-final _keys = [for (var i = 0; i < 6; i++) DiKey<int>(name: 'p_k$i')];
+final _keys = [
+  for (var i = 0; i < 6; i++) TypedIdentityKey<int>.named('p_k$i'),
+];
 final _sets = [for (var i = 0; i < 2; i++) DiSetKey<int>(name: 'p_s$i')];
 
 Gen<List<_Atom>> _atomListGen() => Gen.list(
@@ -978,7 +980,7 @@ Dependency<int> _buildDep(List<_Atom> atoms) {
   return d;
 }
 
-List<String> _sortedNames(Iterable<DiKeyBase> keys) =>
+List<String> _sortedNames(Iterable<IdentityKey> keys) =>
     (<String>{for (final k in keys) '$k'}.toList()..sort());
 
 void _assertStringListEq(List<String> actual, List<String> expected) {
@@ -1032,8 +1034,10 @@ enum _ScopePhase {
 
 final class _LiveScopeVM
     with TemporalHostMixin<_ScopePhase, String, String, void, void> {
-  final DiKey<int> _baseKey = DiKey<int>(name: 'live_base');
-  final DiKey<int> _depKey = DiKey<int>(name: 'live_dep');
+  final TypedIdentityKey<int> _baseKey = TypedIdentityKey<int>.named(
+    'live_base',
+  );
+  final TypedIdentityKey<int> _depKey = TypedIdentityKey<int>.named('live_dep');
   Scope? _scope;
   DisposeHold? _hold;
   final List<String> releaseOrder = [];
@@ -1325,8 +1329,8 @@ void main() {
           (sample) async {
             final (atoms, seedVal) = sample;
             final d = _buildDep(atoms);
-            final kOut1 = DiKey<int>(name: 'out1');
-            final kOut2 = DiKey<int>(name: 'out2');
+            final kOut1 = TypedIdentityKey<int>.named('out1');
+            final kOut2 = TypedIdentityKey<int>.named('out2');
             final scope = Scope(
               module: Module(
                 components: [

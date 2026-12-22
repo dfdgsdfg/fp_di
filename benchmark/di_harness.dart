@@ -1042,7 +1042,9 @@ final class FpDiBenchmarkAdapter implements DiBenchmarkAdapter {
     );
     await child.initialize();
     final before = child.get<DiReactLeaf>().v;
-    await child.node<DiReactSrc>(key: const DiKey<DiReactSrc>()).dispose();
+    await child
+        .node<DiReactSrc>(key: const TypedIdentityKey<DiReactSrc>())
+        .dispose();
     final after = child.get<DiReactLeaf>().v;
     await root.dispose();
     return before + after;
@@ -1117,87 +1119,92 @@ final class FpDiBenchmarkAdapter implements DiBenchmarkAdapter {
     final before = child.get<DiSelLeaf>().v;
     // Unchosen branch dependency withdrawal should not disturb active nodes.
     await child
-        .node<DiSelRightDep>(key: const DiKey<DiSelRightDep>())
+        .node<DiSelRightDep>(key: const TypedIdentityKey<DiSelRightDep>())
         .dispose();
     final afterDead = child.get<DiSelLeaf>().v;
     // Discriminant withdrawal switches to the false branch (root right dep).
-    await child.node<DiSelFlag>(key: const DiKey<DiSelFlag>()).dispose();
+    await child
+        .node<DiSelFlag>(key: const TypedIdentityKey<DiSelFlag>())
+        .dispose();
     final afterSwitch = child.get<DiSelLeaf>().v;
     await root.dispose();
     return before + afterDead + afterSwitch;
   }
 
-  BenchmarkCase _buildSelectiveDynamicGate(
-    int ops,
-  ) => BenchmarkCase.withSetup<_CounterState<(Scope, Module)>>(
-    name: 'selectiveDynamicGate',
-    operations: ops,
-    setup: () async {
-      final state = _CounterState<(Scope, Module)>();
-      void onDispose(Object _) => state.disposes++;
-      final root = Scope(
-        module: Module(
-          components: [
-            Component<DiSelFlag>.value(value: const DiSelFlag(false)),
-            Component<DiSelRightDep>.value(value: const DiSelRightDep(20)),
-          ],
-        ),
+  BenchmarkCase _buildSelectiveDynamicGate(int ops) =>
+      BenchmarkCase.withSetup<_CounterState<(Scope, Module)>>(
+        name: 'selectiveDynamicGate',
+        operations: ops,
+        setup: () async {
+          final state = _CounterState<(Scope, Module)>();
+          void onDispose(Object _) => state.disposes++;
+          final root = Scope(
+            module: Module(
+              components: [
+                Component<DiSelFlag>.value(value: const DiSelFlag(false)),
+                Component<DiSelRightDep>.value(value: const DiSelRightDep(20)),
+              ],
+            ),
+          );
+          await root.initialize();
+          final childModule = Module(
+            components: [
+              Component<DiSelFlag>.value(value: const DiSelFlag(true)),
+              Component<DiSelBranchOut>(
+                dependency: Dependency.require<DiSelFlag>()
+                    .map<bool>((f) => f.enabled, dispose: onDispose)
+                    .choose<DiSelBranchOut>(
+                      onTrue: Dependency.require<DiSelLeftDep>()
+                          .map<DiSelBranchOut>(
+                            (d) => DiSelBranchOut(d.v + 5),
+                            dispose: onDispose,
+                          ),
+                      onFalse: Dependency.require<DiSelRightDep>()
+                          .map<DiSelBranchOut>(
+                            (r) => DiSelBranchOut(r.v + 5),
+                            dispose: onDispose,
+                          ),
+                    ),
+              ),
+            ],
+          );
+          state.payload = (root, childModule);
+          return state;
+        },
+        warmup: (state) async {
+          final (root, childModule) = state.payload!;
+          for (var i = 0; i < 4; i++) {
+            final child = root.child(module: childModule);
+            await child.initialize();
+            await child
+                .node<DiSelFlag>(key: const TypedIdentityKey<DiSelFlag>())
+                .dispose();
+            child.get<DiSelBranchOut>();
+            await child.dispose();
+          }
+          state.resetCounters();
+        },
+        body: (state) async {
+          state.resetCounters();
+          final (root, childModule) = state.payload!;
+          var acc = 0;
+          for (var i = 0; i < ops; i++) {
+            final child = root.child(module: childModule);
+            await child.initialize();
+            // Discriminant withdrawal wakes parked node from DiSelLeftDep wait
+            // and switches to root's DiSelFlag(false) -> DiSelRightDep(20) + 5.
+            await child
+                .node<DiSelFlag>(key: const TypedIdentityKey<DiSelFlag>())
+                .dispose();
+            final v = child.get<DiSelBranchOut>().v;
+            await child.dispose();
+            acc = (acc + v) & 0x3fffffff;
+          }
+          state.checksum = acc;
+        },
+        metrics: (state) => state.metrics,
+        teardown: (state) => state.payload?.$1.dispose(),
       );
-      await root.initialize();
-      final childModule = Module(
-        components: [
-          Component<DiSelFlag>.value(value: const DiSelFlag(true)),
-          Component<DiSelBranchOut>(
-            dependency: Dependency.require<DiSelFlag>()
-                .map<bool>((f) => f.enabled, dispose: onDispose)
-                .choose<DiSelBranchOut>(
-                  onTrue: Dependency.require<DiSelLeftDep>()
-                      .map<DiSelBranchOut>(
-                        (d) => DiSelBranchOut(d.v + 5),
-                        dispose: onDispose,
-                      ),
-                  onFalse: Dependency.require<DiSelRightDep>()
-                      .map<DiSelBranchOut>(
-                        (r) => DiSelBranchOut(r.v + 5),
-                        dispose: onDispose,
-                      ),
-                ),
-          ),
-        ],
-      );
-      state.payload = (root, childModule);
-      return state;
-    },
-    warmup: (state) async {
-      final (root, childModule) = state.payload!;
-      for (var i = 0; i < 4; i++) {
-        final child = root.child(module: childModule);
-        await child.initialize();
-        await child.node<DiSelFlag>(key: const DiKey<DiSelFlag>()).dispose();
-        child.get<DiSelBranchOut>();
-        await child.dispose();
-      }
-      state.resetCounters();
-    },
-    body: (state) async {
-      state.resetCounters();
-      final (root, childModule) = state.payload!;
-      var acc = 0;
-      for (var i = 0; i < ops; i++) {
-        final child = root.child(module: childModule);
-        await child.initialize();
-        // Discriminant withdrawal wakes parked node from DiSelLeftDep wait
-        // and switches to root's DiSelFlag(false) -> DiSelRightDep(20) + 5.
-        await child.node<DiSelFlag>(key: const DiKey<DiSelFlag>()).dispose();
-        final v = child.get<DiSelBranchOut>().v;
-        await child.dispose();
-        acc = (acc + v) & 0x3fffffff;
-      }
-      state.checksum = acc;
-    },
-    metrics: (state) => state.metrics,
-    teardown: (state) => state.payload?.$1.dispose(),
-  );
 }
 
 final class _FpLookupState {

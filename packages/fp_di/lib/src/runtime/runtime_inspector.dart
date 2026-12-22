@@ -402,7 +402,7 @@ final class _RuntimeInspector {
   /// [key], which the search of the cause follows.
   static Map<String, Object?> _read(
     _Runtime runtime,
-    DiKeyBase key,
+    IdentityKey key,
     String kind,
     _RuntimeNode node,
   ) {

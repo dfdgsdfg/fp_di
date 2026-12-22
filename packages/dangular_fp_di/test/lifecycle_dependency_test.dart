@@ -86,7 +86,7 @@ void main() {
       final events = <String>[];
       final gate = Completer<void>();
       final machine = _Machine(events, gate: gate);
-      final key = DiKey<_Machine>(name: 'managed');
+      final key = TypedIdentityKey<_Machine>.named('managed');
       final component = stateMachineComponent<_Machine>(
         key: key,
         debugLabel: 'managed machine',

@@ -179,7 +179,7 @@ void main() {
     test('initialize inside, a node read and disposed outside', () async {
       final scope = Scope(module: Module(components: [repoComponent()]));
       await fake.run(() => scope.initialize());
-      final node = scope.node<Repo>(key: DiKey<Repo>());
+      final node = scope.node<Repo>(key: TypedIdentityKey<Repo>());
       expect((await node.whenActive.timeout(_limit)).id, 1);
       await node.dispose().timeout(_limit);
       expect(node.isActive, isFalse);
@@ -191,16 +191,19 @@ void main() {
       final scope = Scope(module: Module(components: [repoComponent()]));
       await fake.run(() async {
         await scope.initialize();
-        await scope.node<Repo>(key: DiKey<Repo>()).dispose();
+        await scope.node<Repo>(key: TypedIdentityKey<Repo>()).dispose();
       });
-      await scope.node<Repo>(key: DiKey<Repo>()).dispose().timeout(_limit);
+      await scope
+          .node<Repo>(key: TypedIdentityKey<Repo>())
+          .dispose()
+          .timeout(_limit);
       await scope.dispose().timeout(_limit);
     });
 
     test('a lazy value created inside, read and released outside', () async {
       var made = 0;
       var released = 0;
-      final key = DiKey<Lazy<Repo>>();
+      final key = TypedIdentityKey<Lazy<Repo>>();
       final scope = Scope(
         module: Module(
           components: [
@@ -230,7 +233,7 @@ void main() {
 
     test('a lazy value forced outside, created in an earlier zone', () async {
       var made = 0;
-      final key = DiKey<Lazy<Repo>>();
+      final key = TypedIdentityKey<Lazy<Repo>>();
       final scope = Scope(
         module: Module(
           components: [
@@ -249,7 +252,7 @@ void main() {
 
     test('a lazy creation outside ends by the cancellation of a dead-zone '
         'activation', () async {
-      final key = DiKey<Lazy<int>>();
+      final key = TypedIdentityKey<Lazy<int>>();
       final scope = Scope(
         module: Module(
           components: [
@@ -294,7 +297,7 @@ void main() {
     });
 
     test('a waiter for activation, requested inside and outside', () async {
-      final key = DiKey<Repo>();
+      final key = TypedIdentityKey<Repo>();
       final root = Scope(
         module: Module(
           components: [
@@ -319,7 +322,7 @@ void main() {
       late ComponentNode<Session> node;
       await fake.run(() async {
         await child.initialize();
-        node = child.node<Session>(key: DiKey<Session>());
+        node = child.node<Session>(key: TypedIdentityKey<Session>());
         expect(node.isActive, isFalse, reason: 'waits for the root');
         // A waiter that the body never awaits.
         unawaited(node.whenActive.then<void>((_) {}, onError: (Object _) {}));
@@ -507,7 +510,7 @@ void main() {
     );
 
     test('a lazy value forced and released in the zone', () async {
-      final key = DiKey<Lazy<Repo>>();
+      final key = TypedIdentityKey<Lazy<Repo>>();
       var made = 0;
       final scope = Scope(
         module: Module(
@@ -542,7 +545,7 @@ void main() {
       final scope = Scope(module: Module(components: [repoComponent()]));
       await scope.initialize();
       await fake.runStrict(() async {
-        final node = scope.node<Repo>(key: DiKey<Repo>());
+        final node = scope.node<Repo>(key: TypedIdentityKey<Repo>());
         expect((await node.whenActive).id, 1);
         await node.dispose();
         await scope.dispose();

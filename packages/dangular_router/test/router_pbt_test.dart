@@ -11,9 +11,10 @@ const _seed = 0x6b003;
 const _guard = Duration(seconds: 2);
 
 class _Route extends AppRoute {
-  _Route(this.key) : path = (PatternPath.root / key).toCanonical();
+  _Route(this.name) : path = (PatternPath.root / name).toCanonical();
+  final String name;
   @override
-  final String key;
+  IdentityKey get key => ValueIdentityKey<String>(name);
   @override
   final CanonicalPath<Object?> path;
   @override

@@ -3,12 +3,12 @@
 import 'package:fp_di/fp_di.dart';
 
 extension type const FeatureFlag(bool enabled) {
-  static const key = DiKey<FeatureFlag>(name: 'FeatureFlag');
+  static const key = TypedIdentityKey<FeatureFlag>.named('FeatureFlag');
 }
 
 extension type const Endpoint(String url) implements String {
-  static const legacyKey = DiKey<Endpoint>(name: 'LegacyEndpoint');
-  static const modernKey = DiKey<Endpoint>(name: 'ModernEndpoint');
+  static const legacyKey = TypedIdentityKey<Endpoint>.named('LegacyEndpoint');
+  static const modernKey = TypedIdentityKey<Endpoint>.named('ModernEndpoint');
 }
 
 final class Backend {
@@ -57,7 +57,7 @@ final optionalTelemetry = Component<Telemetry?>(
 );
 
 final fallbackUrl = Component<Endpoint>(
-  key: const DiKey<Endpoint>(name: 'ActiveEndpoint'),
+  key: const TypedIdentityKey<Endpoint>.named('ActiveEndpoint'),
   dependency: Dependency.maybe<Endpoint>(
     key: Endpoint.modernKey,
   ).orElse(Dependency.require<Endpoint>(key: Endpoint.legacyKey)),

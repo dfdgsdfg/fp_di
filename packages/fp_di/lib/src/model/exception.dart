@@ -1,5 +1,6 @@
+import 'package:fp_key/contract.dart';
+
 import 'change.dart';
-import 'key.dart';
 import 'state.dart';
 
 /// A failure while the program runs, which a caller may catch and handle.
@@ -36,7 +37,7 @@ final class UnavailableKeyException extends DiException {
   }) : super(message ?? 'No active publisher is available for $key.');
 
   /// The key that has no value.
-  final DiKeyBase key;
+  final IdentityKey key;
 
   /// The state of each failed node behind [key], each one time.
   ///
@@ -159,7 +160,7 @@ final class DisposeException extends DiException {
 final class InactiveNodeException extends DiException {
   /// Creates the exception for a node without a value. [missing] lists the
   /// required keys that do not resolve.
-  InactiveNodeException([Iterable<DiKeyBase> missing = const []])
+  InactiveNodeException([Iterable<IdentityKey> missing = const []])
     : missing = List.unmodifiable(missing),
       super(
         missing.isEmpty
@@ -170,7 +171,7 @@ final class InactiveNodeException extends DiException {
       );
 
   /// The required keys that do not resolve.
-  final List<DiKeyBase> missing;
+  final List<IdentityKey> missing;
 }
 
 /// A `Lazy` was read after the component owning it was disposed.

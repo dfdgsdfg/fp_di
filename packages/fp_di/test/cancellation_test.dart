@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:fp_di/fp_di.dart';
 import 'package:test/test.dart';
 
-final _session = DiKey<String>(name: 'session');
+final _session = TypedIdentityKey<String>.named('session');
 
 /// Collects the node changes that a listener of [scope] sees. Each call of the
 /// listener compares `scope.state` with the value that the last call kept.
@@ -293,7 +293,7 @@ void main() {
   test(
     'a canceled automatic activation is not reported as a failure',
     () async {
-      final key = DiKey<int>(name: 'value');
+      final key = TypedIdentityKey<int>.named('value');
       final gate = Completer<void>();
       final root = Scope(
         module: Module(components: [Component.value(value: 1, key: key)]),
@@ -302,7 +302,7 @@ void main() {
         module: Module(
           components: [
             Component<int>(
-              key: DiKey<int>(name: 'consumer'),
+              key: TypedIdentityKey<int>.named('consumer'),
               dependency: Dependency.require<int>(key: key).map((v) async {
                 await gate.future;
                 return v;
@@ -329,8 +329,8 @@ void main() {
   );
 
   group('withdrawal', () {
-    final value = DiKey<int>(name: 'value');
-    final reader = DiKey<int>(name: 'reader');
+    final value = TypedIdentityKey<int>.named('value');
+    final reader = TypedIdentityKey<int>.named('reader');
 
     test('disposing a publisher cancels an in-flight reader, which waits for '
         'the withdrawal and then reads the fallback '
@@ -389,7 +389,7 @@ void main() {
         final root = Scope(
           module: Module(components: [Component.value(value: 1, key: value)]),
         );
-        final doubled = DiKey<int>(name: 'doubled');
+        final doubled = TypedIdentityKey<int>.named('doubled');
         final mid = root.child(
           module: Module(
             components: [
@@ -474,7 +474,7 @@ void main() {
       final ownerTokens = <CancelToken>[];
       final seenAtDispose = <bool>[];
       var attempts = 0;
-      final lazyKey = DiKey<Lazy<int>>();
+      final lazyKey = TypedIdentityKey<Lazy<int>>();
       final scope = await Scope(
         module: Module(
           components: [
@@ -506,7 +506,7 @@ void main() {
 
     test('disposing the owner stops a Lazy creation in flight', () async {
       final gate = Completer<void>();
-      final lazyKey = DiKey<Lazy<String>>();
+      final lazyKey = TypedIdentityKey<Lazy<String>>();
       final log = <String>[];
       final scope = await Scope(
         module: Module(
@@ -601,8 +601,8 @@ void main() {
         'errors, the release failure of the publisher to both dispose '
         'callers, and the reader activates again after the withdrawal '
         '(RecipientsExact, NoReactivateBeforeWithdrawal)', () async {
-      final value = DiKey<int>(name: 'value');
-      final reader = DiKey<int>(name: 'reader');
+      final value = TypedIdentityKey<int>.named('value');
+      final reader = TypedIdentityKey<int>.named('reader');
       final gate = Completer<void>();
       final log = <String>[];
       final pubError = StateError('publisher release failed');
@@ -734,8 +734,8 @@ void main() {
     });
 
     test('Dependency.cancellation exposes a read-only token view', () async {
-      const strKey = DiKey<String>(name: 'ro_str');
-      const intKey = DiKey<int>(name: 'ro_int');
+      const strKey = TypedIdentityKey<String>.named('ro_str');
+      const intKey = TypedIdentityKey<int>.named('ro_int');
       CancelToken? capturedFirst;
       CancelToken? capturedSecond;
       final scope = Scope(
@@ -773,8 +773,8 @@ void main() {
     });
 
     test('Dependency.lazy exposes a read-only token view', () async {
-      const lazyKey = DiKey<Lazy<int>>(name: 'ro_lazy');
-      const failLazyKey = DiKey<Lazy<int>>(name: 'ro_fail_lazy');
+      const lazyKey = TypedIdentityKey<Lazy<int>>.named('ro_lazy');
+      const failLazyKey = TypedIdentityKey<Lazy<int>>.named('ro_fail_lazy');
       final captured = <CancelToken>[];
       var attempts = 0;
 
@@ -835,7 +835,7 @@ void main() {
         module: Module(
           components: [
             Component<String>(
-              key: const DiKey<String>(name: 'out'),
+              key: const TypedIdentityKey<String>.named('out'),
               dependency: Dependency.cancellation().map((token) async {
                 tokenGate.complete(token);
                 final combined =
@@ -876,7 +876,7 @@ void main() {
           module: Module(
             components: [
               Component<int>(
-                key: const DiKey<int>(name: 'first'),
+                key: const TypedIdentityKey<int>.named('first'),
                 dependency: Dependency.cancellation().map((token) async {
                   token.addListener(() => throw StateError('listener boom'));
                   await Future.any([gate1.future, token.whenCancelled]);
@@ -884,7 +884,7 @@ void main() {
                 }),
               ),
               Component<int>(
-                key: const DiKey<int>(name: 'second'),
+                key: const TypedIdentityKey<int>.named('second'),
                 dependency: Dependency.cancellation().map((token) async {
                   token.addListener(() {
                     if (!siblingCancelled.isCompleted) {
@@ -918,8 +918,8 @@ void main() {
 
     test('mapped CancelReason differentiates owner dispose from withdrawal '
         'and failure', () async {
-      final valueKey = DiKey<int>(name: 'v');
-      final readerKey = DiKey<int>(name: 'r');
+      final valueKey = TypedIdentityKey<int>.named('v');
+      final readerKey = TypedIdentityKey<int>.named('r');
       final withdrawalGate = Completer<void>();
       final capturedWithdrawalTokens = <CancelToken>[];
 
@@ -1013,7 +1013,7 @@ void main() {
         module: Module(
           components: [
             Component<int>(
-              key: const DiKey<int>(name: 'plain'),
+              key: const TypedIdentityKey<int>.named('plain'),
               dependency: Dependency<int>(
                 create: () {
                   plainCreated = true;
@@ -1022,7 +1022,7 @@ void main() {
               ),
             ),
             Component<int>(
-              key: const DiKey<int>(name: 'withToken'),
+              key: const TypedIdentityKey<int>.named('withToken'),
               dependency: Dependency.cancellation().map((token) {
                 tokens.add(token);
                 return 2;
@@ -1036,7 +1036,7 @@ void main() {
         module: Module(
           components: [
             Component<int>(
-              key: const DiKey<int>(name: 'childToken'),
+              key: const TypedIdentityKey<int>.named('childToken'),
               dependency: Dependency.cancellation().map((token) {
                 tokens.add(token);
                 return 3;
@@ -1078,8 +1078,8 @@ void main() {
         // 1. Standalone CancelController on active deactivation (ComponentNode)
         // and Scope.dispose().
         final standalone = <_StandaloneController>[];
-        final keyA = DiKey<int>(name: 'a');
-        final keyB = DiKey<int>(name: 'b');
+        final keyA = TypedIdentityKey<int>.named('a');
+        final keyB = TypedIdentityKey<int>.named('b');
         final scope = Scope(
           cancelControllerFactory: ({parent}) {
             final c = _StandaloneController(parent: parent);
@@ -1174,8 +1174,8 @@ void main() {
         // 4. Selective BranchUnsatisfiedSignal parking disposes controller
         // once.
         final parkedControllers = <_TrackingController>[];
-        const flagKey = DiKey<bool>(name: 'flag');
-        const absentKey = DiKey<int>(name: 'absent');
+        const flagKey = TypedIdentityKey<bool>.named('flag');
+        const absentKey = TypedIdentityKey<int>.named('absent');
         final selectiveScope = Scope(
           cancelControllerFactory: ({parent}) {
             final c = _TrackingController(parent: parent);
@@ -1186,7 +1186,7 @@ void main() {
             components: [
               Component.value(value: true, key: flagKey),
               Component<int>(
-                key: const DiKey<int>(name: 'selective'),
+                key: const TypedIdentityKey<int>.named('selective'),
                 dependency:
                     (
                           Dependency.require<bool>(key: flagKey),
@@ -1211,8 +1211,8 @@ void main() {
     test('Dependency.lazy and nested Dependency.lazy propagate parent token '
         'and dispose child controllers on rollback and release', () async {
       final created = <_TrackingController>[];
-      const outerKey = DiKey<Lazy<Lazy<CancelToken>>>(name: 'outer');
-      const failKey = DiKey<Lazy<int>>(name: 'fail');
+      const outerKey = TypedIdentityKey<Lazy<Lazy<CancelToken>>>.named('outer');
+      const failKey = TypedIdentityKey<Lazy<int>>.named('fail');
       var attempts = 0;
 
       final scope = Scope(
@@ -1282,7 +1282,7 @@ void main() {
         'rolls back leases, and blocks commit', () async {
       final external = CancelSource();
       final log = <String>[];
-      final key = DiKey<String>(name: 'guarded');
+      final key = TypedIdentityKey<String>.named('guarded');
 
       final scope = Scope(
         cancelControllerFactory: ({parent}) {
