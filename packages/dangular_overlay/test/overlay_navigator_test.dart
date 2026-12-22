@@ -383,4 +383,69 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'popByPrefix dismisses scoped overlays while honoring pinned, persistent, '
+    'and root identity',
+    () async {
+      final nav = OverlayNavigatorStateMachine();
+      await nav.init();
+      addTearDown(nav.dispose);
+
+      final flowA = _k('flowA');
+      final flowB = _k('flowB');
+      final step1 = DialogOverlayRoute<void>(
+        key: flowA / _k('step1'),
+        builder: (_) => box('step1'),
+      );
+      final step2 = BottomSheetOverlayRoute<void>(
+        key: flowA / _k('nested') / _k('step2'),
+        builder: (_) => box('step2'),
+      );
+      final pinned = DialogOverlayRoute<void>(
+        key: flowA / _k('pinned'),
+        isPinned: true,
+        builder: (_) => box('pinned'),
+      );
+      final persistent = PersistentOverlayRoute(
+        key: flowA / _k('persistent'),
+        builder: (_) => box('persistent'),
+      );
+      final other = DialogOverlayRoute<void>(
+        key: flowB / _k('step1'),
+        builder: (_) => box('other'),
+      );
+
+      for (final r in <OverlayRoute<dynamic>>[
+        step1,
+        step2,
+        pinned,
+        persistent,
+        other,
+      ]) {
+        await nav.push(r);
+      }
+
+      await nav.popByPrefix(flowA);
+      await expectLater(step1.future, completion(isNull));
+      await expectLater(step2.future, completion(isNull));
+      expect(nav.currentState.stack, [pinned, persistent, other]);
+
+      await nav.popByPrefix(flowA, includePinned: true);
+      await expectLater(pinned.future, completion(isNull));
+      expect(nav.currentState.stack, [persistent, other]);
+
+      await nav.popByPrefix(flowA, includePersistent: true);
+      await expectLater(persistent.future, completion(isNull));
+      expect(nav.currentState.stack, [other]);
+
+      await nav.popByPrefix(
+        IdentityKey.root,
+        includePinned: true,
+        includePersistent: true,
+      );
+      await expectLater(other.future, completion(isNull));
+      expect(nav.currentState.stack, isEmpty);
+    },
+  );
 }

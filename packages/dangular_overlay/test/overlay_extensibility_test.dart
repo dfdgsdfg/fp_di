@@ -91,6 +91,25 @@ class FakeOverlayNavigator implements OverlayNavigator {
             currentPatternPath: currentState.currentPatternPath,
           ),
         );
+      case PopOverlayByPrefixEvent(
+        :final prefix,
+        :final includePinned,
+        :final includePersistent,
+      ):
+        bool preserve(OverlayRoute<dynamic> r) =>
+            !r.key.hasPrefix(prefix) ||
+            (r.layer == OverlayLayer.persistent
+                ? !includePersistent
+                : r.isPinned && !includePinned);
+        for (final route in currentState.stack.where((r) => !preserve(r))) {
+          route.onDismiss(null);
+        }
+        _emitter.emit(
+          OverlayNavigatorState(
+            stack: currentState.stack.where(preserve).toList(),
+            currentPatternPath: currentState.currentPatternPath,
+          ),
+        );
       case RouteChangedOverlayEvent(:final patternPath):
         _emitter.emit(
           OverlayNavigatorState(
@@ -111,6 +130,18 @@ class FakeOverlayNavigator implements OverlayNavigator {
   @override
   Future<void> pop(IdentityKey key, [Object? result]) =>
       addCompletable(PopOverlayEvent(key: key, result: result));
+  @override
+  Future<void> popByPrefix(
+    IdentityKey prefix, {
+    bool includePinned = false,
+    bool includePersistent = false,
+  }) => addCompletable(
+    PopOverlayByPrefixEvent(
+      prefix: prefix,
+      includePinned: includePinned,
+      includePersistent: includePersistent,
+    ),
+  );
   @override
   Future<void> popAll({
     bool includePinned = false,

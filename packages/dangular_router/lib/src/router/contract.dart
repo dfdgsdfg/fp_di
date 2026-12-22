@@ -110,9 +110,12 @@ final class RouterState {
   /// Deterministic page [IdentityKey] for the route at [index].
   IdentityKey pageIdentityAt(int index) {
     final route = stack[index];
-    final base =
-        route.key / ValueIdentityKey<int>(index) / route.path.identityKey;
-    return scopePrefix(scopeGeneration) / base;
+    return IdentityKey.fromSegments(<IdentityKey>[
+      scopePrefix(scopeGeneration),
+      route.key,
+      ValueIdentityKey<int>(index),
+      route.path.identityKey,
+    ]);
   }
 
   /// Returns a snapshot preserving [stack] under [scopeId] and

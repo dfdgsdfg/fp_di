@@ -82,11 +82,13 @@ flowchart LR
   - `bool get isDisposed;`
   - `Future<void> push(OverlayRoute<dynamic> route);`
   - `Future<void> pop(IdentityKey key, [Object? result]);`
+  - `Future<void> popByPrefix(IdentityKey prefix, {bool includePinned = false, bool includePersistent = false});`
   - `Future<void> popAll({bool includePinned = false, bool includePersistent = false});`
   - `Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);`
 - `abstract class OverlayNavigatorEvent`: open base event class so external
   applications can declare custom overlay events handled via `extraCommands`.
   Built-in subtypes: `PushOverlayEvent`, `PopOverlayEvent(key:, result:)`,
+  `PopOverlayByPrefixEvent(prefix:, includePinned: false, includePersistent: false)`,
   `PopAllOverlayEvent({includePinned: false, includePersistent: false})`,
   `RouteChangedOverlayEvent(PatternPath<Object?>?)`.
 - `class OverlayNavigatorStateMachine extends CommandStateMachine<OverlayNavigatorState, OverlayNavigatorEvent> implements OverlayNavigator`:
@@ -122,10 +124,11 @@ flowchart LR
 
 - `abstract class PageOverlayEvent`: open base event class with built-in
   subtypes (`PushPageOverlayEvent`, `PopPageOverlayEvent`,
-  `PopAllPageOverlaysEvent`).
+  `PopPageOverlaysByPrefixEvent`, `PopAllPageOverlaysEvent`).
 - `abstract interface class PageOverlayTarget`: `bool get isAlive;`,
   `void pushPageOverlay(PageOverlayRoute<dynamic> route);`,
   `void popPageOverlay(IdentityKey key, [Object? result]);`,
+  `void popPageOverlaysByPrefix(IdentityKey prefix);`,
   `void popAllPageOverlays();`.
 - `class PageOverlayStateMachine extends CommandStateMachine<PageOverlayState, PageOverlayEvent> implements PageOverlayTarget`:
   open `class` (not `base`) accepting optional `extraCommands` and completing
@@ -159,7 +162,7 @@ flowchart LR
 
 - **Lexicographic total order:** `visibleStack` orders filtered routes by `(layer.index, +priority, insertionIndex)` while `paintStack` orders by `(layer.index, -priority, insertionIndex)` so `topVisible` aligns with Flutter paint order.
 - **Single-active priority automaton:** `PriorityOverlayScheduler` maintains `|active| <= 1` and promotes candidates strictly by ascending `priority` with FIFO tie-breaking.
-- **Linear one-shot settlement:** Every pushed or enqueued `OverlayRoute<T>` settles `future` **exactly once** across dismissal, duplicate-key replacement, `popAll`, dead `PageOverlayTarget` skipping, `scheduler.clear()`, and machine `dispose()`. See [Workspace Algebraic Architecture](../../algebra/spec.md#6-cross-subsystem-teardown-order--linear-resource-settlement-fp_di--viewmodel--router--overlay).
+- **Linear one-shot settlement:** Every pushed or enqueued `OverlayRoute<T>` settles `future` **exactly once** across dismissal, duplicate-key replacement, `popByPrefix`, `popAll`, `popPageOverlaysByPrefix`, dead `PageOverlayTarget` skipping, `scheduler.clear()`, and machine `dispose()`. See [Workspace Algebraic Architecture](../../algebra/spec.md#6-cross-subsystem-teardown-order--linear-resource-settlement-fp_di--viewmodel--router--overlay).
 
 ## Runtime Behavior
 

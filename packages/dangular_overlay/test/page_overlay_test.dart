@@ -214,4 +214,39 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('popPageOverlaysByPrefix dismisses matching scoped overlays and honors '
+      'IdentityKey.root', () async {
+    final page = PageOverlayStateMachine();
+    await page.init();
+    addTearDown(() => page.isDisposed ? null : page.dispose());
+
+    final flowA = _k('flowA');
+    final flowB = _k('flowB');
+    final a = PageOverlayRoute<void>(
+      key: flowA / _k('a'),
+      builder: (_) => content('a'),
+    );
+    final b = PageOverlayRoute<void>(
+      key: flowA / _k('sub') / _k('b'),
+      builder: (_) => content('b'),
+    );
+    final c = PageOverlayRoute<void>(
+      key: flowB / _k('c'),
+      builder: (_) => content('c'),
+    );
+
+    page.pushPageOverlay(a);
+    page.pushPageOverlay(b);
+    page.pushPageOverlay(c);
+
+    page.popPageOverlaysByPrefix(flowA);
+    await expectLater(a.future, completion(isNull));
+    await expectLater(b.future, completion(isNull));
+    expect(page.state.value.stack, [c]);
+
+    page.popPageOverlaysByPrefix(IdentityKey.root);
+    await expectLater(c.future, completion(isNull));
+    expect(page.state.value.stack, isEmpty);
+  });
 }

@@ -408,5 +408,71 @@ void main() {
       expect(ownedRouter.isDisposed, isTrue);
       await unownedRouter.dispose();
     });
+
+    test('pageIdentityAt matches monoid concatenation across generation zero, '
+        'positive generations, scoped route keys, and root/non-root paths', () {
+      final rootRoute = _TestRoute('root', path: CanonicalPath.root);
+      final scopedKey =
+          const ValueIdentityKey<String>('flow') /
+          const ValueIdentityKey<String>('step');
+      final scopedRoute = _ScopedRoute(scopedKey);
+
+      final gen0 = RouterState(
+        stack: [rootRoute, scopedRoute],
+        scopeGeneration: 0,
+      );
+      expect(
+        gen0.pageIdentityAt(0),
+        RouterState.scopePrefix(0) /
+            rootRoute.key /
+            const ValueIdentityKey<int>(0) /
+            rootRoute.path.identityKey,
+      );
+      expect(
+        gen0.pageIdentityAt(1),
+        RouterState.scopePrefix(0) /
+            scopedRoute.key /
+            const ValueIdentityKey<int>(1) /
+            scopedRoute.path.identityKey,
+      );
+      expect(
+        gen0.pageIdentityAt(0).hashCode,
+        (RouterState.scopePrefix(0) /
+                rootRoute.key /
+                const ValueIdentityKey<int>(0) /
+                rootRoute.path.identityKey)
+            .hashCode,
+      );
+
+      final gen3 = gen0.withScope(scopeId: 's3', scopeGeneration: 3);
+      for (var i = 0; i < gen3.length; i++) {
+        final route = gen3.stack[i];
+        final expected =
+            RouterState.scopePrefix(3) /
+            route.key /
+            ValueIdentityKey<int>(i) /
+            route.path.identityKey;
+        expect(gen3.pageIdentityAt(i), expected);
+        expect(gen3.pageIdentityAt(i).hashCode, expected.hashCode);
+      }
+    });
   });
+}
+
+final class _ScopedRoute extends AppRoute {
+  _ScopedRoute(this.key)
+    : path = (PatternPath.root / 'flow' / 'step').toCanonical();
+
+  @override
+  final IdentityKey key;
+
+  @override
+  final CanonicalPath<Object?> path;
+
+  @override
+  PatternPath<Object?> get patternPath => path.toPattern();
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) =>
+      RouterModalPage<void>(key: pageKey);
 }

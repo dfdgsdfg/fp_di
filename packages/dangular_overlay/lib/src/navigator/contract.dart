@@ -64,6 +64,14 @@ abstract interface class OverlayNavigator
   /// Dismisses the overlay with [key], completing its future with [result].
   Future<void> pop(IdentityKey key, [Object? result]);
 
+  /// Dismisses all non-preserved overlays whose [OverlayRoute.key] starts with
+  /// [prefix].
+  Future<void> popByPrefix(
+    IdentityKey prefix, {
+    bool includePinned = false,
+    bool includePersistent = false,
+  });
+
   /// Removes non-preserved overlays, optionally keeping pinned or persistent
   /// routes.
   Future<void> popAll({
@@ -100,6 +108,25 @@ final class PopOverlayEvent extends OverlayNavigatorEvent {
 
   /// Result passed to the dismissed route's completion future.
   final Object? result;
+}
+
+/// Event that pops all non-preserved overlay routes matching [prefix].
+final class PopOverlayByPrefixEvent extends OverlayNavigatorEvent {
+  /// Creates a [PopOverlayByPrefixEvent] for [prefix].
+  const PopOverlayByPrefixEvent({
+    required this.prefix,
+    this.includePinned = false,
+    this.includePersistent = false,
+  });
+
+  /// Hierarchical [IdentityKey] prefix matched via [IdentityKey.hasPrefix].
+  final IdentityKey prefix;
+
+  /// Whether pinned overlays matching [prefix] are also removed.
+  final bool includePinned;
+
+  /// Whether persistent overlays matching [prefix] are also removed.
+  final bool includePersistent;
 }
 
 /// Event that pops all non-preserved overlay routes.

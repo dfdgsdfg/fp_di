@@ -32,6 +32,10 @@ abstract interface class PageOverlayTarget {
   /// Dismisses the page overlay matching [key] with an optional [result].
   void popPageOverlay(IdentityKey key, [Object? result]);
 
+  /// Dismisses all page overlays whose [PageOverlayRoute.key] starts with
+  /// [prefix].
+  void popPageOverlaysByPrefix(IdentityKey prefix);
+
   /// Dismisses all overlays currently on this page target.
   void popAllPageOverlays();
 }
@@ -71,6 +75,15 @@ final class PopPageOverlayEvent extends PageOverlayEvent {
 
   /// Optional result passed to the route's completion future.
   final Object? result;
+}
+
+/// Event that dismisses all page overlays matching [prefix].
+final class PopPageOverlaysByPrefixEvent extends PageOverlayEvent {
+  /// Creates a [PopPageOverlaysByPrefixEvent] for [prefix].
+  const PopPageOverlaysByPrefixEvent(this.prefix);
+
+  /// Hierarchical [IdentityKey] prefix matched via [IdentityKey.hasPrefix].
+  final IdentityKey prefix;
 }
 
 /// Event that clears all overlays from the page overlay stack.

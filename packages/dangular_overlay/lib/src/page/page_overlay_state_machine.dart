@@ -14,6 +14,7 @@ class PageOverlayStateMachine
     for (final type in const [
       PushPageOverlayEvent,
       PopPageOverlayEvent,
+      PopPageOverlaysByPrefixEvent,
       PopAllPageOverlaysEvent,
     ]) {
       if (!extraCommands.any((command) => command.eventType == type)) {
@@ -37,6 +38,9 @@ class PageOverlayStateMachine
   void popPageOverlay(IdentityKey key, [Object? result]) =>
       add(PopPageOverlayEvent(key, result));
   @override
+  void popPageOverlaysByPrefix(IdentityKey prefix) =>
+      add(PopPageOverlaysByPrefixEvent(prefix));
+  @override
   void popAllPageOverlays() => add(const PopAllPageOverlaysEvent());
   void _apply(CommandContext<PageOverlayState, PageOverlayEvent> c) {
     final old = c.currentState.stack;
@@ -51,6 +55,9 @@ class PageOverlayStateMachine
           route.dismissDynamic(result);
         }
         next = old.where((r) => r.key != key).toList();
+      case PopPageOverlaysByPrefixEvent(:final prefix):
+        removed.addAll(old.where((r) => r.key.hasPrefix(prefix)));
+        next = old.where((r) => !r.key.hasPrefix(prefix)).toList();
       case PopAllPageOverlaysEvent():
         removed.addAll(old);
         next = [];

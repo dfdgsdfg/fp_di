@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:math';
 
 import 'package:dangular_overlay/dangular_overlay.dart';
@@ -341,4 +342,141 @@ void main() {
       }
     });
   }
+
+  test('popByPrefix and popPageOverlaysByPrefix satisfy prefix, root-identity, '
+      'and settlement invariants (seed=$_seed)', () async {
+    final random = Random(_seed + 999);
+    const prefixes = <IdentityKey>[
+      ValueIdentityKey<String>('flowA'),
+      ValueIdentityKey<String>('flowB'),
+    ];
+    final items = List<IdentityKey>.generate(
+      4,
+      (i) => ValueIdentityKey<String>('item$i'),
+    );
+
+    for (var trial = 0; trial < 120; trial++) {
+      final nav = OverlayNavigatorStateMachine();
+      final page = PageOverlayStateMachine();
+      await nav.init();
+      await page.init();
+
+      final createdNav = <OverlayRoute<dynamic>>[];
+      final completedNav = <OverlayRoute<dynamic>>{};
+      final createdPage = <PageOverlayRoute<dynamic>>[];
+      final completedPage = <PageOverlayRoute<dynamic>>{};
+      var navModel = <OverlayRoute<dynamic>>[];
+      var pageModel = <PageOverlayRoute<dynamic>>[];
+
+      try {
+        for (var step = 0; step < 30; step++) {
+          final group = prefixes[random.nextInt(prefixes.length)];
+          final item = items[random.nextInt(items.length)];
+          final scopedKey = random.nextBool()
+              ? group / item
+              : group / ValueIdentityKey<String>('sub') / item;
+
+          switch (random.nextInt(6)) {
+            case 0:
+            case 1:
+              final isPersistent = random.nextInt(4) == 0;
+              final isPinned = !isPersistent && random.nextBool();
+              final route = isPersistent
+                  ? PersistentOverlayRoute(key: scopedKey, builder: _content)
+                  : DialogOverlayRoute<void>(
+                      key: scopedKey,
+                      isPinned: isPinned,
+                      builder: _content,
+                    );
+              createdNav.add(route);
+              unawaited(route.future.then((_) => completedNav.add(route)));
+              await nav.push(route);
+              navModel = [...navModel.where((r) => r.key != scopedKey), route];
+
+              final pageRoute = PageOverlayRoute<void>(
+                key: scopedKey,
+                builder: _content,
+              );
+              createdPage.add(pageRoute);
+              unawaited(
+                pageRoute.future.then((_) => completedPage.add(pageRoute)),
+              );
+              page.pushPageOverlay(pageRoute);
+              pageModel = [
+                ...pageModel.where((r) => r.key != scopedKey),
+                pageRoute,
+              ];
+            case 2:
+              await nav.pop(scopedKey);
+              navModel = navModel.where((r) => r.key != scopedKey).toList();
+              page.popPageOverlay(scopedKey);
+              pageModel = pageModel.where((r) => r.key != scopedKey).toList();
+            case 3:
+            case 4:
+              final targetPrefix = random.nextInt(5) == 0
+                  ? IdentityKey.root
+                  : group;
+              final includePinned = random.nextBool();
+              final includePersistent = random.nextBool();
+              await nav.popByPrefix(
+                targetPrefix,
+                includePinned: includePinned,
+                includePersistent: includePersistent,
+              );
+              navModel = navModel
+                  .where(
+                    (r) =>
+                        !r.key.hasPrefix(targetPrefix) ||
+                        (r.layer == OverlayLayer.persistent
+                            ? !includePersistent
+                            : r.isPinned && !includePinned),
+                  )
+                  .toList();
+
+              page.popPageOverlaysByPrefix(targetPrefix);
+              pageModel = pageModel
+                  .where((r) => !r.key.hasPrefix(targetPrefix))
+                  .toList();
+            default:
+              final includePinned = random.nextBool();
+              final includePersistent = random.nextBool();
+              await nav.popAll(
+                includePinned: includePinned,
+                includePersistent: includePersistent,
+              );
+              await nav.popByPrefix(
+                IdentityKey.root,
+                includePinned: includePinned,
+                includePersistent: includePersistent,
+              );
+              navModel = navModel
+                  .where(
+                    (r) => r.layer == OverlayLayer.persistent
+                        ? !includePersistent
+                        : r.isPinned && !includePinned,
+                  )
+                  .toList();
+
+              page.popAllPageOverlays();
+              pageModel = <PageOverlayRoute<dynamic>>[];
+          }
+
+          await _flush();
+          expect(nav.currentState.stack, orderedEquals(navModel));
+          expect(page.state.value.stack, orderedEquals(pageModel));
+          for (final route in createdNav.where((r) => !navModel.contains(r))) {
+            expect(completedNav.contains(route), isTrue);
+          }
+          for (final route in createdPage.where(
+            (r) => !pageModel.contains(r),
+          )) {
+            expect(completedPage.contains(route), isTrue);
+          }
+        }
+      } finally {
+        await nav.dispose();
+        await page.dispose();
+      }
+    }
+  });
 }

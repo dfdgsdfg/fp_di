@@ -18,6 +18,7 @@ class OverlayNavigatorStateMachine
     for (final type in const [
       PushOverlayEvent,
       PopOverlayEvent,
+      PopOverlayByPrefixEvent,
       PopAllOverlayEvent,
       RouteChangedOverlayEvent,
     ]) {
@@ -39,6 +40,18 @@ class OverlayNavigatorStateMachine
   @override
   Future<void> pop(IdentityKey key, [Object? result]) =>
       addCompletable(PopOverlayEvent(key: key, result: result));
+  @override
+  Future<void> popByPrefix(
+    IdentityKey prefix, {
+    bool includePinned = false,
+    bool includePersistent = false,
+  }) => addCompletable(
+    PopOverlayByPrefixEvent(
+      prefix: prefix,
+      includePinned: includePinned,
+      includePersistent: includePersistent,
+    ),
+  );
   @override
   Future<void> popAll({
     bool includePinned = false,
@@ -83,11 +96,26 @@ class OverlayNavigatorStateMachine
           route.dismissDynamic(result);
         }
         stack = stack.where((r) => r.key != key).toList();
-      case PopAllOverlayEvent(:final includePinned, :final includePersistent):
+      case PopOverlayByPrefixEvent(
+        :final prefix,
+        :final includePinned,
+        :final includePersistent,
+      ):
         bool preserve(OverlayRoute<dynamic> r) =>
-            r.layer == OverlayLayer.persistent
-            ? !includePersistent
-            : r.isPinned && !includePinned;
+            !r.key.hasPrefix(prefix) ||
+            _preserveByLayer(
+              r,
+              includePinned: includePinned,
+              includePersistent: includePersistent,
+            );
+        removed.addAll(stack.where((r) => !preserve(r)));
+        stack = stack.where(preserve).toList();
+      case PopAllOverlayEvent(:final includePinned, :final includePersistent):
+        bool preserve(OverlayRoute<dynamic> r) => _preserveByLayer(
+          r,
+          includePinned: includePinned,
+          includePersistent: includePersistent,
+        );
         removed.addAll(stack.where((r) => !preserve(r)));
         stack = stack.where(preserve).toList();
       case RouteChangedOverlayEvent(:final patternPath):
@@ -102,6 +130,14 @@ class OverlayNavigatorStateMachine
       route.onDismiss(null);
     }
   }
+
+  static bool _preserveByLayer(
+    OverlayRoute<dynamic> route, {
+    required bool includePinned,
+    required bool includePersistent,
+  }) => route.layer == OverlayLayer.persistent
+      ? !includePersistent
+      : route.isPinned && !includePinned;
 
   @override
   void onDispose() {
