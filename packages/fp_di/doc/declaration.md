@@ -26,7 +26,7 @@ A component description follows two steps:
    | several steps, optional reads, lazy | a chain: `Dependency.require<A>().map(...)`, `.lazy()` |
 
 2. **Make a component.** `Component<T>(dependency: ...)` states the type that
-   it provides, like `Provider<T>`, and publishes `DiKey<T>()`. Pass `key` for
+   it provides, like `Provider<T>`, and publishes `TypedIdentityKey<T>()`. Pass `key` for
    a named key. Diagnostics label it by its key; pass `debugLabel` only to tell
    apart components that the key does not, or an effect.
 
@@ -41,13 +41,13 @@ Component<Database>(                                      // 2. what it publishe
 
 The type argument states what the component publishes, so an implementation
 such as `PgDatabase` is published under the port `Database`. A `key`
-replaces the default `DiKey<T>()`, and Dart checks it against the type
+replaces the default `TypedIdentityKey<T>()`, and Dart checks it against the type
 argument; a key of an unrelated type, which widens the inferred type to
 `Object`, throws an `ArgumentError` where the component is built.
 
 **Always write the type argument.** Without it, Dart infers the type of the
 implementation: `Component(dependency: Dependency(create: PgDatabase.new))`
-publishes `DiKey<PgDatabase>()`. A required read of `Database` then fails at
+publishes `TypedIdentityKey<PgDatabase>()`. A required read of `Database` then fails at
 `initialize` only when no scope declares `Database`; when an ancestor
 publishes `Database`, the child silently reads the ancestor value. A reader of
 `Component<T>(...)` also sees what a component publishes before how it is
@@ -70,7 +70,7 @@ when their publishers change. An effect publishes nothing. A
 component that the scope created in `initialize()`.
 
 The `Dependency` type describes all the reads of one component. It is not one
-key: a `DiKeyBase` is one key that a component reads.
+key: an `IdentityKey` is one key that a component reads.
 
 ## Modules
 
@@ -97,15 +97,15 @@ module and keeps the position of every remaining member:
 ```dart
 final session = await app.child(
   module: sessionModule(id)
-      .replacing(key: DiKey<Api>(), component: fakeApi)     // the one member that publishes Api
-      .without(key: DiKey<DebugTools>()),        // the one member that publishes it
+      .replacing(key: const TypedIdentityKey<Api>(), component: fakeApi)     // the one member that publishes Api
+      .without(key: const TypedIdentityKey<DebugTools>()),        // the one member that publishes it
 ).initialize();                             // completes with the scope
 
-sessionModule(id).requires;   // {DiKey<HttpClient>}: an ancestor must publish it
+sessionModule(id).requires;   // {TypedIdentityKey<HttpClient>}: an ancestor must publish it
 sessionModule(id).reads;      // requires plus the keys read optionally
 ```
 
-`replacing<T>` and `without<T>` take `DiKey<T>` (and `Component<T>` for
+`replacing<T>` and `without<T>` take `TypedIdentityKey<T>` (and `Component<T>` for
 `replacing<T>`), so collection keys fail at compile time. Both throw an
 `ArgumentError` when no member or more than one member publishes the key, and
 `replacing<T>` throws when the new component does not publish it. `where(test)` keeps the members for which
@@ -123,7 +123,7 @@ also removes each member that requires the key of a removed member.
 `requiring` returns the removed members with the same arguments:
 
 ```dart
-final absent = {const DiKey<Camera>()};
+final absent = {const TypedIdentityKey<Camera>()};
 final root = Scope(module: all.withoutRequiring(keys: absent));
 final removed = all.requiring(keys: absent).components;   // a test compares them
 ```
@@ -161,11 +161,11 @@ A member that requires a key that nothing declares could never activate, so
 
 ```dart
 final app = Scope(module: Module(components: [
-  Component(dependency: Dependency(create: PgDatabase.new)),  // forgot <Database>: publishes DiKey<PgDatabase>
-  repository,                                    // requires DiKey<Database>
+  Component(dependency: Dependency(create: PgDatabase.new)),  // forgot <Database>: publishes TypedIdentityKey<PgDatabase>
+  repository,                                    // requires TypedIdentityKey<Database>
 ]));
 await app.initialize();
-// UndeclaredKeyError: repository requires DiKey<Database>, but no member
+// UndeclaredKeyError: repository requires TypedIdentityKey<Database>, but no member
 // of this scope or its ancestors publishes it. ...
 ```
 
@@ -261,7 +261,7 @@ or test mixes three axes, and each axis has its own form:
 | Axis | What varies | Form |
 |---|---|---|
 | Platform (mobile, web) | the implementation of a few boundary adapters | a small module that a Dart `switch` chooses |
-| Flavor (dev, stag, prod) | mostly configuration | a value under `DiKey<Flavor>` that components read; a flavor-only member is a Dart `if` |
+| Flavor (dev, stag, prod) | mostly configuration | a value under `TypedIdentityKey<Flavor>` that components read; a flavor-only member is a Dart `if` |
 | Test | replacement of members | fakes in test code, applied with `overriddenBy` |
 
 ```dart
@@ -281,7 +281,7 @@ module does not refer to a fake.
 
 When the flavor is known only at runtime, for example from a remote config,
 boot in two stages. A boot scope resolves the flavor, and its child declares
-the application module of that flavor. The child reads `DiKey<Flavor>` through
+the application module of that flavor. The child reads `TypedIdentityKey<Flavor>` through
 the boot scope:
 
 ```dart
@@ -294,7 +294,7 @@ final app = await boot
 
 Pass the flavor that the boot scope publishes to `appModule`. A second source
 of the flavor can disagree with the value that components read. Without a boot
-stage, for a compile-time flavor or in a test, build the `DiKey<Flavor>` value
+stage, for a compile-time flavor or in a test, build the `TypedIdentityKey<Flavor>` value
 and the module from one argument, as `appRoot` in the example does.
 
 Every variant is a value, so a test checks each one before anything runs.
@@ -330,7 +330,7 @@ a live member:
 
 ```dart
 // 1. Replace the member in the module. This is the simplest way.
-final di = await Scope(module: appModule.replacing(key: DiKey<Api>(), component: fakeApi)).initialize();
+final di = await Scope(module: appModule.replacing(key: const TypedIdentityKey<Api>(), component: fakeApi)).initialize();
 
 // Replace a set of members at once, for example the fakes of a test package.
 final fakes = Module(components: [fakeApi, fakeClock, fakeStorage]);
@@ -360,8 +360,8 @@ final class TracingScope extends ScopeBase {
   const TracingScope(super.delegate);
 
   @override
-  T get<T>({DiKey<T>? key}) {
-    print('read ${key ?? DiKey<T>()}');
+  T get<T>({TypedIdentityKey<T>? key}) {
+    print('read ${key ?? TypedIdentityKey<T>()}');
     return super.get<T>(key: key);
   }
 }

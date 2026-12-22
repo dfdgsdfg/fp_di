@@ -56,9 +56,11 @@ final class RootIdentityKey extends IdentityKey {
   List<IdentityKey> get segments => const <IdentityKey>[];
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) => other is RootIdentityKey;
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => (RootIdentityKey).hashCode;
 
   @override
@@ -81,11 +83,13 @@ final class ValueIdentityKey<V> extends IdentityKey {
       List<IdentityKey>.unmodifiable(<IdentityKey>[this]);
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is ValueIdentityKey && other.value == value);
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => Object.hash(ValueIdentityKey, value);
 
   @override
@@ -105,11 +109,13 @@ final class ObjectIdentityKey extends IdentityKey {
       List<IdentityKey>.unmodifiable(<IdentityKey>[this]);
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is ObjectIdentityKey && identical(other.value, value));
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => Object.hash(ObjectIdentityKey, identityHashCode(value));
 
   @override
@@ -145,11 +151,13 @@ final class ScopedIdentityKey extends IdentityKey {
   final List<IdentityKey> segments;
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is ScopedIdentityKey && _listEquals(segments, other.segments));
 
   @override
+  @pragma('vm:prefer-inline')
   int get hashCode => Object.hashAll(segments);
 
   @override
@@ -185,14 +193,26 @@ base class TypedIdentityKey<T> extends IdentityKey {
       List<IdentityKey>.unmodifiable(<IdentityKey>[this]);
 
   @override
+  @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other.runtimeType == runtimeType &&
           other is TypedIdentityKey<T> &&
-          other.key == key);
+          (_key == null
+              ? (other._key == null
+                    ? _name == other._name
+                    : other._key is ValueIdentityKey &&
+                          other._key.value == _name)
+              : (other._key == null
+                    ? _key is ValueIdentityKey && _key.value == other._name
+                    : other._key == _key)));
 
   @override
-  int get hashCode => Object.hash(runtimeType, key);
+  @pragma('vm:prefer-inline')
+  int get hashCode => Object.hash(
+    runtimeType,
+    _key != null ? _key.hashCode : Object.hash(ValueIdentityKey, _name),
+  );
 
   @override
   String toString() => switch (key) {

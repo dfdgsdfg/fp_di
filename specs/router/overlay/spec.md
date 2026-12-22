@@ -53,7 +53,7 @@ flowchart LR
 
 - `enum OverlayLayer { persistent, bottomSheet, dialog, debug }` (ascending z-order).
 - `abstract class OverlayRoute<T>`:
-  - `String get id;`
+  - `IdentityKey get key;`
   - `OverlayLayer get layer;`
   - `int get priority => 0;` (smaller promotes/renders higher within a layer)
   - `Set<PatternPath<Object?>>? get allowedRoutes => null;` (`null` = all routes; `{}` = none; exact `PatternPath` match)
@@ -81,18 +81,18 @@ flowchart LR
   - `OverlayNavigatorState get currentState;`
   - `bool get isDisposed;`
   - `Future<void> push(OverlayRoute<dynamic> route);`
-  - `Future<void> pop(String id, [Object? result]);`
+  - `Future<void> pop(IdentityKey key, [Object? result]);`
   - `Future<void> popAll({bool includePinned = false, bool includePersistent = false});`
   - `Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);`
 - `abstract class OverlayNavigatorEvent`: open base event class so external
   applications can declare custom overlay events handled via `extraCommands`.
-  Built-in subtypes: `PushOverlayEvent`, `PopOverlayEvent(id:, result:)`,
+  Built-in subtypes: `PushOverlayEvent`, `PopOverlayEvent(key:, result:)`,
   `PopAllOverlayEvent({includePinned: false, includePersistent: false})`,
   `RouteChangedOverlayEvent(PatternPath<Object?>?)`.
 - `class OverlayNavigatorStateMachine extends CommandStateMachine<OverlayNavigatorState, OverlayNavigatorEvent> implements OverlayNavigator`:
   - Open `class` (not `base`) accepting optional
     `List<Command<OverlayNavigatorState, dynamic>> extraCommands = const []`.
-  - Duplicate `id` push replaces the existing entry and calls
+  - Duplicate `key` push replaces the existing entry and calls
     `previous.onDismiss(null)`.
   - `onDispose()` calls `onDismiss(null)` on all remaining routes so no caller
     hangs on `route.future`.
@@ -125,7 +125,7 @@ flowchart LR
   `PopAllPageOverlaysEvent`).
 - `abstract interface class PageOverlayTarget`: `bool get isAlive;`,
   `void pushPageOverlay(PageOverlayRoute<dynamic> route);`,
-  `void popPageOverlay(String id, [Object? result]);`,
+  `void popPageOverlay(IdentityKey key, [Object? result]);`,
   `void popAllPageOverlays();`.
 - `class PageOverlayStateMachine extends CommandStateMachine<PageOverlayState, PageOverlayEvent> implements PageOverlayTarget`:
   open `class` (not `base`) accepting optional `extraCommands` and completing
@@ -159,7 +159,7 @@ flowchart LR
 
 - **Lexicographic total order:** `visibleStack` orders filtered routes by `(layer.index, +priority, insertionIndex)` while `paintStack` orders by `(layer.index, -priority, insertionIndex)` so `topVisible` aligns with Flutter paint order.
 - **Single-active priority automaton:** `PriorityOverlayScheduler` maintains `|active| <= 1` and promotes candidates strictly by ascending `priority` with FIFO tie-breaking.
-- **Linear one-shot settlement:** Every pushed or enqueued `OverlayRoute<T>` settles `future` **exactly once** across dismissal, duplicate-id replacement, `popAll`, dead `PageOverlayTarget` skipping, `scheduler.clear()`, and machine `dispose()`. See [Workspace Algebraic Architecture](../../algebra/spec.md#6-cross-subsystem-teardown-order--linear-resource-settlement-fp_di--viewmodel--router--overlay).
+- **Linear one-shot settlement:** Every pushed or enqueued `OverlayRoute<T>` settles `future` **exactly once** across dismissal, duplicate-key replacement, `popAll`, dead `PageOverlayTarget` skipping, `scheduler.clear()`, and machine `dispose()`. See [Workspace Algebraic Architecture](../../algebra/spec.md#6-cross-subsystem-teardown-order--linear-resource-settlement-fp_di--viewmodel--router--overlay).
 
 ## Runtime Behavior
 
@@ -189,7 +189,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Target:** `OverlayNavigatorStateMachine`, `OverlayHostView`, `OverlayRouteNavigator`, `OverlayRoute`
 - **Files:** `packages/dangular_overlay/test/overlay_navigator_test.dart`
 - **Fakes / Fixtures:** dialog, bottom sheet, persistent, pinned, and debug route fixtures
-- **Pass:** exact `PatternPath` filtering works; lane z-order holds; duplicate `id` replaces and completes old future with `null`; `OverlayRouteNavigator.of(context).pop(result)` resolves `route.future` with typed result; `PopAllOverlayEvent` preserves persistent and pinned entries by default.
+- **Pass:** exact `PatternPath` filtering works; lane z-order holds; duplicate `key` replaces and completes old future with `null`; `OverlayRouteNavigator.of(context).pop(result)` resolves `route.future` with typed result; `PopAllOverlayEvent` preserves persistent and pinned entries by default.
 - **Evidence:** present
 
 #### <a id="v-t-nv-ovl-002"></a>V-T-NV-OVL-002 — `[test]` `OverlayScheduler` single-active priority ordering and dead-target skipping

@@ -10,7 +10,7 @@ environment:
 
 dependencies:
   dangular_state_machine: ^0.1.0
-  fp_di: ^0.7.0
+  fp_di: ^0.8.0
 
 dev_dependencies:
   test: ^1.25.0

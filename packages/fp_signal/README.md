@@ -41,8 +41,9 @@ void main() {
 ```
 
 `fp_signal` does not import Flutter and depends only on the zero-dependency
-`temporal_prop_core` kernel package. Core barrels (`fp_signal.dart`,
-`contract.dart`, and `tooling.dart`) keep zero `temporal_prop_core` imports,
+[`fp_key`](https://pub.dev/packages/fp_key) and `temporal_prop_core` kernel
+packages. Core barrels (`fp_signal.dart`, `contract.dart`, and `tooling.dart`)
+re-export `package:fp_key/contract.dart` with zero `temporal_prop_core` imports,
 while temporal contracts isolate into `package:fp_signal/temporal.dart` and
 test observers isolate into `package:fp_signal/testing.dart`.
 [`fp_listenable`](https://pub.dev/packages/fp_listenable) adapts `Signal<T>` to
@@ -79,7 +80,8 @@ Flutter `ValueListenable<T>` and `ValueListenableSelector`.
 | `CombiningSignal2`..`CombiningSignal8` / `.zip` + `.mapN` | Fuses 2 to 8 signals with synchronous combine semantics |
 | `SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal` / `.select`, `.branch`, `.choose`, `.when`, `.orElse` | Dynamic selective branching attaching only to the active branch (`SignalChoice`, `bool`, or nullable source) |
 | `BatchSignalNotifiable<T>` | Coordinator interface for custom rank-0 batch sources |
-| `SignalBridge<T>` | Interface for adapters wrapping an external observable source while sharing one `sourceIdentity` |
+| `SignalBridge<T>` | Interface for adapters wrapping an external observable source while sharing one `UniqueIdentityKey` `sourceIdentity` |
+| `SignalIdentityKeyBridge` | `.identityKey` projection returning the opaque nominal `UniqueIdentityKey` shared across `MutableSignal`, `.readOnly`, `SignalBridge` views, and `SignalShapeNode.identityKey` |
 
 ## Automatic lifecycle and memoization
 

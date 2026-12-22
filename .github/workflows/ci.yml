@@ -60,6 +60,12 @@ jobs:
       - name: Package boundaries
         run: dart run agents/scripts/check_boundaries.dart
 
+      - name: fp_key tests
+        run: dart run agents/scripts/test_core.dart packages/fp_key/test
+
+      - name: fp_key_flutter tests
+        run: flutter test packages/fp_key_flutter/test
+
       - name: fp_cancel tests
         run: dart run agents/scripts/test_core.dart packages/fp_cancel/test
 
@@ -103,6 +109,14 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Key examples
+        run: |
+          for example in packages/fp_key/example/*.dart; do
+            echo "::group::$example"
+            dart run --enable-asserts "$example"
+            echo "::endgroup::"
+          done
+
       - name: Cancel examples
         run: |
           for example in packages/fp_cancel/example/*.dart; do
@@ -133,10 +147,20 @@ jobs:
       - name: Vocabulary
         run: dart run agents/scripts/check_vocabulary.dart --prose
 
+      - name: Publication dry run of fp_key
+        working-directory: packages/fp_key
+        run: dart pub publish --dry-run
+
+      # fp_key_flutter has no dry run until fp_key is published on pub.dev.
       - name: Publication dry run of fp_di
         working-directory: packages/fp_di
         run: dart pub publish --dry-run
 
+      - name: Publication dry run of fp_key
+        working-directory: packages/fp_key
+        run: dart pub publish --dry-run
+
+      # fp_key_flutter has no dry run until fp_key is published on pub.dev.
       - name: Publication dry run of fp_di_flutter
         working-directory: packages/fp_di_flutter
         run: flutter pub publish --dry-run
@@ -193,12 +217,27 @@ jobs:
       - name: Copy the packages out of the workspace
         run: |
           mkdir -p "$RUNNER_TEMP/minimum"
-          cp -R packages/fp_di packages/fp_di_flutter packages/fp_cancel packages/fp_path packages/fp_signal packages/fp_listenable "$RUNNER_TEMP/minimum/"
+          cp -R packages/fp_key packages/fp_key_flutter packages/fp_di packages/fp_di_flutter packages/fp_cancel packages/fp_path packages/fp_signal packages/fp_listenable "$RUNNER_TEMP/minimum/"
           cd "$RUNNER_TEMP/minimum"
-          sed -i '/^resolution: workspace/d' fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_cancel/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml
-          printf '\ndependency_overrides:\n  fp_cancel:\n    path: ../fp_cancel\n' >> fp_di/pubspec.yaml
-          printf '\ndependency_overrides:\n  fp_di:\n    path: ../fp_di\n  fp_cancel:\n    path: ../fp_cancel\n' >> fp_di_flutter/pubspec.yaml
-          printf '\ndependency_overrides:\n  fp_signal:\n    path: ../fp_signal\n' >> fp_listenable/pubspec.yaml
+          sed -i '/^resolution: workspace/d' fp_key/pubspec.yaml fp_key_flutter/pubspec.yaml fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_cancel/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_key:\n    path: ../fp_key\n' >> fp_key_flutter/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n' >> fp_di/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_di:\n    path: ../fp_di\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n  fp_key_flutter:\n    path: ../fp_key_flutter\n' >> fp_di_flutter/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_key:\n    path: ../fp_key\n' >> fp_path/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_key:\n    path: ../fp_key\n' >> fp_signal/pubspec.yaml
+          printf '\ndependency_overrides:\n  fp_signal:\n    path: ../fp_signal\n  fp_key:\n    path: ../fp_key\n  fp_key_flutter:\n    path: ../fp_key_flutter\n' >> fp_listenable/pubspec.yaml
+
+      - name: fp_key tests
+        working-directory: ${{ runner.temp }}/minimum/fp_key
+        run: |
+          dart pub get
+          dart test
+
+      - name: fp_key_flutter tests
+        working-directory: ${{ runner.temp }}/minimum/fp_key_flutter
+        run: |
+          flutter pub get
+          flutter test
 
       - name: fp_di tests
         working-directory: ${{ runner.temp }}/minimum/fp_di

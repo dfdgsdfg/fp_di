@@ -18,6 +18,7 @@
 - Replace erased `Object? metadata` on `PathParam` and `QuerySlot` with
   strongly-typed `TaggedPathParam<T, M>`, `TaggedQueryParam<T, M>`, and
   `TaggedOptionalQueryParam<T, M>`.
+- Depend on `fp_key: ^0.1.0`, re-export `package:fp_key/contract.dart`, and expose `RouteablePath.identityKey` projecting `PatternPath` and `CanonicalPath` onto canonical `/` `IdentityKey` monoids.
 - Bundled Dart `package:skills` Agent Skill (`skills/fp-path-routing`).
 
 ## 0.1.0

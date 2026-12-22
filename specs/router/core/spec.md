@@ -169,9 +169,10 @@ flowchart LR
     `nextRouter.state`, and emits `nextRouter.currentState` tagged with
     `scopeId` and `scopeGeneration`.
   - Drops late emissions from any detached router, translates current-generation
-    `PopRouterEvent.forPage('s<gen>#...')` identities to the active router while
-    dropping expired-generation pops, and chains global `onSystemBack` ahead
-    of the active router's `onSystemBack`.
+    `PopRouterEvent.forPage(IdentityKey)` removals prefixed by
+    `RouterState.scopePrefix(generation)` (`hasPrefix`/`stripPrefix`) to the
+    active router while dropping removals from expired generations, and chains
+    global `onSystemBack` ahead of the active router's `onSystemBack`.
   - Releases retained closures and listeners on `dispose()` without owning
     scope lifecycles unless `disposeActiveOnDispose: true` is configured.
   - Declarative mode `SwitchingRouter.fromSignal(Signal<RouteScope>, {bool disposeActiveOnDispose = false})`
@@ -210,9 +211,10 @@ flowchart LR
     failed incoming scopes without disturbing an active previous scope, waits for
     outgoing-generation routes via an optional `RouteExitTracker`, disposes the
     outgoing router (when `disposeRouter` is `true`), and runs `onDispose`.
-  - Translates active-generation `PopRouterEvent.forPage('s<gen>#...')` pops,
-    drops expired-generation pops, and chains global `onSystemBack` ahead of
-    the active router's `onSystemBack`.
+  - Translates active-generation `PopRouterEvent.forPage(IdentityKey)` pops
+    scoped by `RouterState.scopePrefix(generation)` (`stripPrefix`), drops
+    expired-generation pops, and chains global `onSystemBack` ahead of the
+    active router's `onSystemBack`.
 - `AppRouterDelegate` root-back & cold-start hooks:
   - `onRootBack`: tier-4 back callback invoked in `popRoute()` when tiers 1-3
     (`onSystemBack`, `PopScope` / `maybePop`, and `RouterState.canPop`) do not

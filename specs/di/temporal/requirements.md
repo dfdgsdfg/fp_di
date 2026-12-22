@@ -57,7 +57,7 @@ Separating pure contracts in `package:fp_di/temporal.dart` from live observation
 - <a id="r-uc-di-tmp-002"></a>**R-UC-DI-TMP-002** — Declare types-only `DiTemporalSpecs`, composable events, and 5-channel lifting
   - Actor: `fp_di` consumer or test author importing `package:fp_di/temporal.dart`
   - Trigger: declaring `DiTemporalSpec` formulas via `DiTemporalSpecs`, implementing `DiTemporalSpecifiable`, or lifting a DI spec into a 5-channel `TemporalSpec`
-  - Preconditions: caller supplies valid `ScopeState`, `DiKeyBase`, or predicate callbacks
+  - Preconditions: caller supplies valid `ScopeState`, `IdentityKey`, or predicate callbacks
   - Main flow:
     - `package:fp_di/temporal.dart` **MUST** expose the immutable sealed `ScopeTemporalEvent` hierarchy with structural `==` and `hashCode`, `DiTemporalSpec` and `DiTemporalSnapshot` aliases, `DiTemporalSpecifiable`, and the types-only `DiTemporalSpecs` factory namespace (`empty`, `all`, `invariant`, `never`, `transition`, `always`, `leadsTo`, `eventually`, `lifecycle`, `nodeActiveRequiresKey`, `nodesMutuallyExclusive`, `nodeEventuallyActive`, `scopeEventuallyDisposed`).
     - Liveness builders (`lifecycle`, `nodeEventuallyActive`, `scopeEventuallyDisposed`) **MUST** expose standard `withinSteps`, `within`, and `allowDispose` controls matching `TemporalSpec`.

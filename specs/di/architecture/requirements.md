@@ -93,7 +93,7 @@ AR-UI is a retained identifier namespace, not a separate document domain.
   - Actor: descendant widget
   - Trigger: `di`, `maybeDi`, `watchDi`, `watchMaybeDi`, `maybeDiNode`, or `watchMaybeDiNode`
   - Preconditions: an ancestor `ScopeProvider` publishes a scope
-  - Main flow: non-listening calls read without registering a dependency; watching calls register the selected `DiKeyBase` and rebuild for publisher identity or availability changes. A watching read of a node MUST also rebuild when the state, the failure, or the missing keys of that node change.
+  - Main flow: non-listening calls read without registering a dependency; watching calls register the selected `IdentityKey` and rebuild for publisher identity or availability changes. A watching read of a node MUST also rebuild when the state, the failure, or the missing keys of that node change.
   - Alternative flows: missing required lookup reports the adapter's missing-scope or core lookup error; mutable fields inside a value do not notify the watcher. `ScopeProvider.maybeOf` MUST return null when no provider is above, and a listening call that found none MUST rebuild the widget when the widget moves below a provider.
   - Postcondition: rebuild scope matches the selected lookup mode.
 

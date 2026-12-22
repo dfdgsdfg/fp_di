@@ -35,14 +35,15 @@ UniqueIdentityKey signalIdentityKeyOf(Signal<Object?> signal) {
   final backing =
       resolved ??
       (signal is SignalBridge<Object?> ? signal.sourceIdentity : signal);
-  final label = switch (signal) {
+  final labelTarget = backing is Signal<Object?> ? backing : signal;
+  final label = switch (labelTarget) {
     final ConstantSignal<Object?> c =>
       c.debugLabel ?? 'constant<${c.value.runtimeType}>',
     final BatchSignalNotifiable<Object?> b =>
       b.debugLabel ?? '${b.runtimeType}',
     final SignalBridge<Object?> bridge =>
       bridge.debugLabel ?? '${bridge.runtimeType}',
-    _ => '${signal.runtimeType}',
+    _ => '${labelTarget.runtimeType}',
   };
   return identityKeyForSignalBacking(backing, label);
 }

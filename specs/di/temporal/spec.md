@@ -111,9 +111,9 @@ flowchart LR
   - Core mirrors matching `TemporalSpec`: `empty`, `all`, `invariant`, `never`, `transition`, `always`, `leadsTo`, and `eventually` accept `DiTemporalSnapshot` predicates (matching `TemporalSpec`, since DI specs inspect `ScopeState`, `DiException`, and `ScopeTemporalEvent`).
   - DI lifecycle and graph combinators:
     - `static DiTemporalSpec lifecycle({int? disposalWithinSteps, Duration? disposalWithin, bool allowDispose = false, String? debugLabel, int? maxTraceHistory})`
-    - `static DiTemporalSpec nodeActiveRequiresKey(DiKeyBase dependentKey, DiKeyBase publisherKey, {bool includeChildren = false, String? name, String? debugLabel})`
-    - `static DiTemporalSpec nodesMutuallyExclusive(DiKeyBase leftKey, DiKeyBase rightKey, {bool includeChildren = false, String? name, String? debugLabel})`
-    - `static DiTemporalSpec nodeEventuallyActive(DiKeyBase key, {bool includeChildren = false, int? withinSteps, Duration? within, bool allowDispose = false, String? name, String? debugLabel})`
+    - `static DiTemporalSpec nodeActiveRequiresKey(IdentityKey dependentKey, IdentityKey publisherKey, {bool includeChildren = false, String? name, String? debugLabel})`
+    - `static DiTemporalSpec nodesMutuallyExclusive(IdentityKey leftKey, IdentityKey rightKey, {bool includeChildren = false, String? name, String? debugLabel})`
+    - `static DiTemporalSpec nodeEventuallyActive(IdentityKey key, {bool includeChildren = false, int? withinSteps, Duration? within, bool allowDispose = false, String? name, String? debugLabel})`
     - `static DiTemporalSpec scopeEventuallyDisposed({int? withinSteps, Duration? within, bool allowDispose = false, String? name, String? debugLabel})`
   - **Tree Traversal Scope**: `noActivationAfterDisposed` and `commitsMonotonic` traverse the entire `ScopeState` tree (`nodeStates` plus recursive `childStates`), whereas `nodeActiveRequiresKey`, `nodesMutuallyExclusive`, and `nodeEventuallyActive` inspect `state.nodeStates` by default and traverse `childStates` recursively when `includeChildren` is `true`.
   - **Publisher Release Lifetime**: `nodeActiveRequiresKey` treats `NodePhase.active` and `NodePhase.deactivating` as alive for `publisherKey` because a publisher retains its value until dependents finish releasing.

@@ -149,7 +149,8 @@ ScopeBuilder(
 - `create` runs once for each scope above. When the host replaces the scope
   above, the widget calls `create` again, publishes the new scope, and
   disposes the old one. A rebuild with another `create` makes no new scope;
-  give the widget another `key` for that.
+  give the widget another `LocalKey` for that (convert pure-Dart domain
+  `IdentityKey`s safely via `.toLocalKey()` from `fp_key_flutter`).
 - `snapshot.error` holds the failure of `initialize`. The failure rolls the
   scope back to `declared`, so `snapshot.phase` does not show it.
 - The widget builds again after each transition that changes the phase or a

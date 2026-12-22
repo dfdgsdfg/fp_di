@@ -53,3 +53,6 @@ mismatched route arguments at compile time.
   - Duplicate route templates (including across aliases) throw `ArgumentError`.
 - Narrow `AnyCanonicalPath` safely without casts using `parsed.match(pattern)`
   (returns `CanonicalPath<R>?`).
+- Derive structured page/route identities directly with `path.identityKey`
+  (`fp_key` free-monoid `IdentityKey` re-exported via
+  `package:fp_key/contract.dart`).

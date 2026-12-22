@@ -1,3 +1,17 @@
+## 0.8.0
+
+- Breaking (`fp_key` `^0.1.0` integration): replaced `DiKey<T>` and `DiKeyBase`
+  with `TypedIdentityKey<T>` and `IdentityKey` from `package:fp_key`, and moved
+  DI-specific key checks (`needsName`, `isUnreachable`) onto the
+  `DiTypedIdentityKey<T>` extension.
+- Added support for scoped, nominal, and value `IdentityKey` qualifiers on
+  keys (`TypedIdentityKey<T>.named(...)`, `ValueIdentityKey`,
+  `ObjectIdentityKey`, `UniqueIdentityKey`, `/` composition) and aligned
+  `DiCollectionKey` / `DiSetKey` / `DiMapKey` / `DiMapEntryKey` with
+  `TypedIdentityKey`.
+- Updated `README.md`, `doc/`, `example/`, and `skills/` to use
+  `TypedIdentityKey`, `IdentityKey`, and zero-cost `extension type` domain keys.
+
 ## 0.7.1
 
 - Fixed post-disposal memory retention in `LazyHolder`, `_RuntimeDisposeHold`,

@@ -78,7 +78,7 @@ does not need it.
 Two parts of the paper are not adopted. A paper effect carries a witness that
 its inverse restores the state; a `dispose` function does not. A paper key
 carries operations with a commutativity contract, which make effects at
-different keys provably independent; a `DiKey` carries only a value. The
+different keys provably independent; a `TypedIdentityKey` carries only a value. The
 independence and confluence theorems rest on those parts, so `fp_di` does not
 claim them. The
 [paper adoption](../../../specs/di/architecture/spec.md#paper-adoption) table

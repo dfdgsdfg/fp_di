@@ -3,6 +3,12 @@ description: Zero-dependency pure-Dart boundary identity key algebra (IdentityKe
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_key
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+topics:
+  - identity
+  - key
+  - algebra
+  - functional
+  - dart
 resolution: workspace
 
 environment:

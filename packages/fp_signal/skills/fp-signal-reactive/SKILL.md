@@ -16,9 +16,15 @@ in pure Dart.
 
 - **Pure contract boundary**: Import `package:fp_signal/contract.dart` in
   interfaces and domain contracts (`Signal<T>`, `WritableSignal<T>`,
-  `SignalBridge<T>`, `BatchSignalNotifiable<T>`, `SignalChoice`). Custom
-  direct implementations are treated as rank-0 sources; never wrap derived
-  signals in custom `Signal<T>` decorators so topological ranks stay intact.
+  `SignalBridge<T>`, `BatchSignalNotifiable<T>`, `SignalChoice`, and
+  re-exported `package:fp_key/contract.dart` keys `UniqueIdentityKey` and
+  `IdentityKey`). Custom direct implementations are treated as rank-0 sources;
+  never wrap derived signals in custom `Signal<T>` decorators so topological
+  ranks stay intact.
+- **`.identityKey` (`SignalIdentityKeyBridge`)**: Project any `Signal<T>` onto
+  an opaque nominal `UniqueIdentityKey` shared across a `MutableSignal`, its
+  `.readOnly` view, covariant `SignalBridge` views, and
+  `SignalShapeNode.identityKey` without exposing writable handles.
 - **`MutableSignal<T>`**: Rank-0 writable source. Always expose `.readOnly`
   (`ReadOnlySignal<T>`) across module boundaries instead of passing mutable
   references.
@@ -41,7 +47,7 @@ in pure Dart.
   branch edges as dashed `-.->` links in `toMermaid()`.
 - **Custom sources & bridges**: Implement `BatchSignalNotifiable<T>` for custom
   rank-0 batch participants or `SignalBridge<T>` when adapting external sources
-  so covariant views share one `sourceIdentity`.
+  so covariant views share one `UniqueIdentityKey` `sourceIdentity`.
 
 ## Automatic Ref-Counted Lifecycle
 

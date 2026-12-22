@@ -21,7 +21,7 @@ registration is reported by `initialize` before anything is created.
 |---|---|
 | One global `GetIt.instance` | A `Scope` that you create and pass on, or publish with `ScopeProvider` |
 | Registration calls that run one after another | A `Module`: a list of `Component` values, fixed when the scope is created |
-| A type, optionally with an `instanceName` | A key: `DiKey<T>()`, or `DiKey<T>(name: ...)` |
+| A type, optionally with an `instanceName` | A key: `TypedIdentityKey<T>()`, or `TypedIdentityKey<T>.named(...)` |
 | `dependsOn` and `allReady()` | The reads of each `Dependency`; `await scope.initialize()` |
 | `dispose:` on a registration | `dispose:` on a `Dependency`, run in reverse order of the reads |
 | `pushNewScope` / `popScope` | `scope.child(module: ...)`, `initialize()`, and `dispose()` |
@@ -86,7 +86,7 @@ final db = Component<Db>(
 
 final timeout = Component<Duration>.value(
   value: const Duration(seconds: 5),
-  key: const DiKey<Duration>(name: 'timeout'),
+  key: const TypedIdentityKey<Duration>.named('timeout'),
 );
 ```
 
@@ -253,8 +253,8 @@ bootstrap code, `getWhenAvailable` does it in one call.
 | get_it | `fp_di` |
 |---|---|
 | `getIt<T>()`, `getIt.get<T>()` | `scope.get<T>()`, or `context.di<T>()` in a widget |
-| `getIt<T>(instanceName: 'n')` | `scope.get<T>(key: const DiKey<T>(name: 'n'))` |
-| `getIt.isRegistered<T>()` | Rarely needed. `module.publishes.contains(const DiKey<T>())`, or `scope.findNode<T>() != null` after `initialize` |
+| `getIt<T>(instanceName: 'n')` | `scope.get<T>(key: const TypedIdentityKey<T>.named('n'))` |
+| `getIt.isRegistered<T>()` | Rarely needed. `module.publishes.contains(const TypedIdentityKey<T>())`, or `scope.findNode<T>() != null` after `initialize` |
 | `getIt.isReadySync<T>()` | Rarely needed. `scope.findNode<T>()?.state.phase == NodePhase.active` |
 | `await getIt.isReady<T>()`, `await getIt.getAsync<T>()` | `await scope.getWhenAvailable<T>()`: completes once the key has a value, from any scope of the chain, and fails with the cause when an activation fails behind it |
 | A lookup inside a factory | Not a lookup: a read in the `Dependency`, such as `Dependency1<A, T>` or `Dependency.require<A>()` |
@@ -406,7 +406,7 @@ key that the test did not name:
 
 ```dart
 // Everything that does not need the network.
-final offline = appModule.withoutRequiring(keys: {const DiKey<Http>()});
+final offline = appModule.withoutRequiring(keys: {const TypedIdentityKey<Http>()});
 ```
 
 The Declaration topic explains both edits.
@@ -443,9 +443,9 @@ explains the rules for routes and dialogs.
    a component, and move each `getIt<T>()` inside a factory into the reads of
    its `Dependency`.
 2. **Write the type argument of every component.** `Component<Api>` publishes
-   `DiKey<Api>()`. Without it, Dart infers the implementation type, and a
+   `TypedIdentityKey<Api>()`. Without it, Dart infers the implementation type, and a
    reader of the interface does not find the value.
-3. **Name the keys of core types.** A `DiKey` of `int`, `String`, `bool`, or
+3. **Name the keys of core types.** A `TypedIdentityKey` of `int`, `String`, `bool`, or
    another core value type needs a `name`, because a bare `int` says nothing
    about which value it is.
 4. **Compose and check.** Combine the modules with `Module.all` or `+`. Run

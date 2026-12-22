@@ -97,8 +97,8 @@ Three differences follow from the declaration:
   an `AsyncValue`, or awaits `ref.watch(dbProvider.future)`. A reader of
   `Db` in `fp_di` reads a `Db`. The runtime starts the reader after `Db`
   is created.
-- **The key is the type.** `Component<Api>` publishes `DiKey<Api>()`. Two
-  values of one type need names: `DiKey<Duration>(name: 'timeout')`.
+- **The key is the type.** `Component<Api>` publishes `TypedIdentityKey<Api>()`. Two
+  values of one type need names: `TypedIdentityKey<Duration>.named('timeout')`.
 
 ### The time of creation
 
@@ -165,7 +165,7 @@ Choose by the life of each value:
   repository with a cache by id, or a component whose value is a function:
   `Component<User Function(String)>`.
 - **A fixed set of variants.** Use named keys:
-  `DiKey<Api>(name: 'public')` and `DiKey<Api>(name: 'private')`.
+  `TypedIdentityKey<Api>.named('public')` and `TypedIdentityKey<Api>.named('private')`.
 
 ### State that changes
 
@@ -277,7 +277,7 @@ section of the README lists the laws and their conditions.
    component. Each `ref.watch` in its function becomes a read of the
    `Dependency`, and each `ref.onDispose` becomes its `dispose`.
 2. **Write the type argument of every component.** `Component<Api>` publishes
-   `DiKey<Api>()`. Without it, Dart infers the implementation type, and a
+   `TypedIdentityKey<Api>()`. Without it, Dart infers the implementation type, and a
    reader of the interface does not find the value.
 3. **Turn each `FutureProvider` into an async `create`.** Its readers then
    read the value, not an `AsyncValue`.

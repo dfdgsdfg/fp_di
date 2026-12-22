@@ -48,9 +48,12 @@ and controllers.
   Bridging a `ReadOnlySignal` never yields a writable `ValueNotifier`.
 - **UI to Domain**: Call `.asSignal()` on any Flutter `ValueListenable<T>` (such
   as `TextEditingController` or `Animation<double>`).
-- **Identity & deduplication**: Unwrapping back to the original interface returns
-  the underlying object directly, and covariant `.asSignal()` views of the same
-  external `ValueNotifier` share one `sourceIdentity` via `SignalBridge`.
+- **Identity, deduplication & Flutter keys**: Unwrapping back to the original
+  interface returns the underlying object directly, covariant `.asSignal()`
+  views of the same external `ValueNotifier` share one `UniqueIdentityKey`
+  `sourceIdentity` via `SignalBridge`, and `fp_listenable.dart` re-exports
+  `fp_key_flutter` so `.identityKey.toLocalKey()` / `.toIdentityKey()`
+  round-trip losslessly with Flutter widget `LocalKey`s.
 
 ## Inline Selection & Static Tooling
 

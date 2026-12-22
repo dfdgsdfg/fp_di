@@ -56,7 +56,8 @@ flowchart LR
 - `final class ObjectIdentityKey`: reference `identical` key for mutable or arbitrary object handles.
 - `base class UniqueIdentityKey`: non-`const` nominal token key extended by `CancelGroup` and `ExecutionLane` in `dangular_state_machine`.
 - `final class ScopedIdentityKey`: canonical flattened list of two or more atomic `IdentityKey` segments formed by `/`.
-- `base class TypedIdentityKey<T>`: phantom-typed key preserving exact `runtimeType` (`T`), with `const TypedIdentityKey([key])`, `const TypedIdentityKey.named(name)`, and `mapType<R>(fn)`.
+- `base class TypedIdentityKey<T>`: phantom-typed key preserving exact `runtimeType` (`T`), with `const TypedIdentityKey([key])`, `const TypedIdentityKey.named(name)`, `mapType<R>(fn)`, and inline allocation-free equality for `.named(...)` keys.
+- Domain wrappers MAY define `extension type const` handles implementing `IdentityKey` or exposing static `TypedIdentityKey<T>.named(...)` tokens for zero-cost type safety; erased scalar and collection extension types MUST supply a non-root qualifier.
 
 ### 2. Flutter `LocalKey` Bridge (`packages/fp_key_flutter/lib/src/local_key_bridge.dart`)
 
@@ -84,7 +85,7 @@ flowchart LR
   - **Evidence:** present.
 - <a id="v-t-fp-key-002"></a>**V-T-FP-KEY-002** `[test]` Flutter `LocalKey` round-trips and `StatefulWidget` preservation
   - **Covers:** `R-US-FP-KEY-002`, `R-UC-FP-KEY-003`
-  - **Artifact:** `packages/fp_key_flutter/test/fp_key_flutter_test.dart`
+  - **Artifact:** `packages/fp_key_flutter/test/fp_key_flutter_test.dart`, `packages/fp_key_flutter/test/example_test.dart`
   - **Assertion:** Verifies lossless round-trips for `ValueKey`, `ObjectKey`, `UniqueKey`, custom `LocalKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, and `TypedIdentityKey`, plus widget state retention across rebuilds.
   - **Evidence:** present.
 - <a id="v-t-fp-key-003"></a>**V-T-FP-KEY-003** `[test]` Foundational and workspace integration (`fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `dangular_state_machine`)

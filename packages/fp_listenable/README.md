@@ -85,10 +85,13 @@ Bridge invariants:
   its original interface unwraps it without adding extra hops.
 - **`readOnly` encapsulation.** Calling `.asValueListenable()` on a
   non-writable signal never yields a `ValueNotifier` or writable interface.
-- **Diamond deduplication via `SignalBridge`.** Covariant `.asSignal()` views of
-  one external `ValueNotifier` (for example `Signal<int>` and
-  `Signal<Object?>`) share one `sourceIdentity` and attach a single upstream
-  listener.
+- **Diamond deduplication via `SignalBridge` & `fp_key_flutter`.** Covariant
+  `.asSignal()` views of one external `ValueNotifier` (for example `Signal<int>`
+  and `Signal<Object?>`) share one `UniqueIdentityKey` `sourceIdentity` (matching
+  `.identityKey` and `ValueShapeNode.identityKey`) and attach a single upstream
+  listener. `package:fp_listenable/fp_listenable.dart` re-exports
+  `fp_key_flutter`, so any signal or listenable `.identityKey` converts
+  losslessly with Flutter `LocalKey` via `.toLocalKey()` and `.toIdentityKey()`.
 
 ## Selective branching
 

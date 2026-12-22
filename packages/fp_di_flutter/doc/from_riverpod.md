@@ -195,7 +195,7 @@ ProviderScope(
 );
 
 // fp_di_flutter
-const currentItemId = DiKey<String>(name: 'currentItemId');
+const currentItemId = TypedIdentityKey<String>.named('currentItemId');
 
 ScopeBuilder(
   create: (parent) => parent.child(

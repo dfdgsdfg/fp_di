@@ -1,3 +1,17 @@
+## 0.5.0
+
+- **Breaking:** Depend on `fp_key: ^0.1.0`, re-export
+  `package:fp_key/contract.dart` from `fp_signal.dart` and `contract.dart`,
+  and type `SignalBridge.sourceIdentity` directly as `UniqueIdentityKey`
+  instead of `Object`.
+- Add `SignalIdentityKeyBridge` (`Signal.identityKey`) projecting any signal
+  onto an opaque nominal `UniqueIdentityKey` shared across `MutableSignal`,
+  its `.readOnly` view (preserving `debugLabel` regardless of access order),
+  and covariant `SignalBridge` views without pinning disposed signals in GC.
+- Expose `SignalShapeNode.identityKey` (`IdentityKey?`) across
+  `SignalShapeGraph.of`.
+- Support standalone package layouts in `temporal_aot_treeshake_test.dart`.
+
 ## 0.4.1
 
 - Require `temporal_prop_core: ^0.1.2` (and `temporal_prop: ^0.1.4` in dev

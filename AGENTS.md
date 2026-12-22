@@ -78,7 +78,14 @@ code or names already show. Public API doc comments (`///`) follow
 The [project architecture](specs/di/architecture/spec.md) explains the package
 split, shared responsibilities, and paper adoption.
 
-- `packages/fp_di/` owns the Dart-only component algebra, keys, context,
+- `packages/fp_key/` owns the zero-dependency pure-Dart boundary `IdentityKey`
+  algebra (`RootIdentityKey`, `ValueIdentityKey`, `ObjectIdentityKey`,
+  `UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey`) and `/` free
+  monoid (`specs/key/`). It MUST NOT depend on Flutter or sibling packages.
+- `packages/fp_key_flutter/` owns the bidirectional `LocalKey` adapter
+  (`toLocalKey()`, `toIdentityKey()`) over `fp_key` while excluding
+  `GlobalKey`. It MAY depend on `fp_key` and Flutter.
+- `packages/fp_di/` owns the Dart-only component algebra, context,
   transactional activation, cleanup, dependency tracking, and runtime errors.
 - `packages/fp_di_flutter/` owns `BuildContext` lookup, the publication of a
   scope to the widget tree, the scope of one widget subtree (`ScopeBuilder`),
@@ -162,7 +169,10 @@ split, shared responsibilities, and paper adoption.
   `packages/fp_listenable/example/` run in
   `packages/fp_listenable/test/example_test.dart`.
 - Temporal example: `examples/membership_episode_example/`
-- Cancel, Path & Dangular APIs: `packages/fp_cancel/lib/fp_cancel.dart`,
+- Cancel, Key, Path & Dangular APIs: `packages/fp_key/lib/fp_key.dart`,
+  `packages/fp_key/lib/contract.dart`,
+  `packages/fp_key_flutter/lib/fp_key_flutter.dart`,
+  `packages/fp_cancel/lib/fp_cancel.dart`,
   `packages/fp_path/lib/fp_path.dart`,
   `packages/dangular_state_machine/lib/dangular_state_machine.dart`,
   `packages/dangular_state_machine/lib/verification.dart`,
@@ -173,7 +183,11 @@ split, shared responsibilities, and paper adoption.
   `packages/dangular_fp_di/lib/dangular_fp_di.dart`,
   `packages/dangular/lib/dangular.dart`, and
   `packages/dangular/lib/testing.dart`
-- Tests: `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
+- Key examples: `packages/fp_key/example/` (`dart run`), and
+  `packages/fp_key_flutter/example/` (run in
+  `packages/fp_key_flutter/test/example_test.dart`).
+- Tests: `packages/fp_key/test/`, `packages/fp_key_flutter/test/`,
+  `packages/fp_di/test/`, `packages/fp_di_fpdart/test/`,
   `packages/fp_di_flutter/test/`, `packages/fp_di_devtools/test/`,
   `packages/fp_signal/test/`, `packages/fp_listenable/test/`,
   `packages/temporal_prop_core/test/`, `packages/temporal_prop/test/`,
@@ -227,6 +241,8 @@ dart run agents/scripts/test_core.dart packages/temporal_prop/test
 flutter test packages/temporal_prop_flutter/test
 dart run agents/scripts/test_core.dart examples/membership_episode_example/test
 dart run agents/scripts/check_boundaries.dart
+dart run agents/scripts/test_core.dart packages/fp_key/test
+flutter test packages/fp_key_flutter/test
 dart run agents/scripts/test_core.dart packages/fp_cancel/test
 dart run agents/scripts/test_core.dart packages/fp_path/test
 dart run agents/scripts/test_core.dart packages/dangular_state_machine/test
@@ -250,18 +266,19 @@ for lifecycle-boundary verification and evidence.
 
 ## Release
 
-`fp_di` and `fp_di_flutter` are on pub.dev. A push of a tag publishes one
-package through its workflow in `.github/workflows/`, after a reviewer approves
-the `pub.dev` environment.
+Published packages are tagged per package under `.github/workflows/`, where each
+workflow requires reviewer approval for the `pub.dev` environment.
 
 1. Set `version` in the pubspec and move the `## Unreleased` entries of its
    `CHANGELOG.md` under that version. A breaking change needs a new minor
    version while the major version is 0.
 2. Commit, push `main`, and wait for CI to pass.
-3. Push the tag `fp_di/v<version>`. The workflow checks that the tag names the
-   pubspec version, runs the tests and a dry run, and publishes.
-4. Push `fp_di_flutter/v<version>` only after the `fp_di` version that its
-   pubspec requires is on pub.dev.
+3. Push foundational dependency tags first (`fp_key/v<version>`, then
+   `fp_key_flutter/v<version>` once `fp_key` is on pub.dev; similarly
+   `fp_cancel/v<version>` before dependents).
+4. Push `fp_di/v<version>` once required `fp_key` and `fp_cancel` versions are on
+   pub.dev, and push `fp_di_flutter/v<version>` once required `fp_di` and
+   `fp_key_flutter` versions are on pub.dev.
 
 ## Documentation boundaries
 

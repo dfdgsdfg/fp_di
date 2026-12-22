@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/dfdgsdfg/fp_di/actions/workflows/ci.yml/badge.svg)](https://github.com/dfdgsdfg/fp_di/actions/workflows/ci.yml)
 
-Algebraic Dart and Flutter architecture stack covering command state machines, supervised lifecycles, provider-free view models, queued routing, declarative overlays, lifecycle-aware dependency injection, synchronous reactive signals, cooperative cancellation, and temporal verification.
+Algebraic Dart and Flutter architecture stack covering command state machines, supervised lifecycles, provider-free view models, queued routing, declarative overlays, lifecycle-aware dependency injection, synchronous reactive signals, boundary identity keys, cooperative cancellation, and temporal verification.
 
 Start with [`dangular` Umbrella](packages/dangular/README.md), [Dangular Architecture](specs/dangular/architecture/spec.md), [Specifications](specs/spec.md), [Algebraic Architecture](specs/algebra/spec.md), [Formal Verification](specs/verification/formal/spec.md), [`fp_di` Motivation](packages/fp_di/doc/motivation.md), or [Agent Setup](agents/README.md).
 
@@ -14,7 +14,7 @@ Start with [`dangular` Umbrella](packages/dangular/README.md), [Dangular Archite
 |---|---|---|---|---|
 | `dangular_state_machine` | [`packages/dangular_state_machine`](packages/dangular_state_machine) | Dart | Command state machine, `SupervisorPlan`, `StateMachinePlanKeySource`, `StateMachineSupervisor`, and `verification.dart` | [README](packages/dangular_state_machine/README.md) · [Spec](specs/state_machine/core/spec.md) · [Supervisor](specs/state_machine/supervisor/spec.md) |
 | `dangular_view_model` | [`packages/dangular_view_model`](packages/dangular_view_model) | Flutter | `CommandViewModel`, `ViewModelSupervisor`, `ViewModelScope`, `fp_listenable` bindings | [README](packages/dangular_view_model/README.md) · [Spec](specs/state_machine/view_model/spec.md) |
-| `dangular_router` | [`packages/dangular_router`](packages/dangular_router) | Flutter | Queued `RouterStateMachine`, `SwitchingRouter`, `Parse -> Resolve -> Apply`, session proxy | [README](packages/dangular_router/README.md) · [Spec](specs/router/core/spec.md) |
+| `dangular_router` | [`packages/dangular_router`](packages/dangular_router) | Flutter | Queued `RouterStateMachine`, `RouterSupervisor`, `SwitchingRouter`, `Parse -> Resolve -> Apply`, session proxy | [README](packages/dangular_router/README.md) · [Spec](specs/router/core/spec.md) |
 | `dangular_overlay` | [`packages/dangular_overlay`](packages/dangular_overlay) | Flutter | Declarative overlay lanes, priority scheduler, router mediator | [README](packages/dangular_overlay/README.md) · [Spec](specs/router/overlay/spec.md) |
 | `dangular_fp_di` | [`packages/dangular_fp_di`](packages/dangular_fp_di) | Dart | Pure-Dart `fp_di` lifecycle and reactive key bindings | [README](packages/dangular_fp_di/README.md) · [Spec](specs/dangular/fp_di_binding/spec.md) |
 | `dangular` | [`packages/dangular`](packages/dangular) | Flutter | Full-stack umbrella integrating `dangular_*`, `fp_di_flutter`, and `temporal_prop_flutter` | [README](packages/dangular/README.md) · [Spec](specs/dangular/architecture/spec.md) |
@@ -23,6 +23,8 @@ Start with [`dangular` Umbrella](packages/dangular/README.md), [Dangular Archite
 
 | Package | Path | Platform | Responsibility | Docs & Spec |
 |---|---|---|---|---|
+| `fp_key` | [`packages/fp_key`](packages/fp_key) | Dart | Zero-dependency boundary `IdentityKey` ADT (`ValueIdentityKey`, `ObjectIdentityKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey`) and `/` free monoid | [README](packages/fp_key/README.md) · [Spec](specs/key/core/spec.md) |
+| `fp_key_flutter` | [`packages/fp_key_flutter`](packages/fp_key_flutter) | Flutter | Bidirectional `IdentityKey` ↔ `LocalKey` bridge (`toLocalKey`, `toIdentityKey`) excluding `GlobalKey` | [README](packages/fp_key_flutter/README.md) · [Spec](specs/key/core/spec.md) |
 | `fp_di` | [`packages/fp_di`](packages/fp_di) | Dart | Algebraic, lifecycle-aware DI runtime | [README](packages/fp_di/README.md) · [Motivation](packages/fp_di/doc/motivation.md) · [Spec](specs/di/lifecycle/spec.md) |
 | `fp_di_flutter` | [`packages/fp_di_flutter`](packages/fp_di_flutter) | Flutter | Widget-tree scope publication (`ScopeProvider`, `ScopeBuilder`, `ScopeBoundary`) | [README](packages/fp_di_flutter/README.md) · [Spec](specs/di/architecture/spec.md) |
 | `fp_signal` | [`packages/fp_signal`](packages/fp_signal) | Dart | Synchronous time-axis signals, selective algebra, atomic batches, static DAG tooling | [README](packages/fp_signal/README.md) · [Spec](specs/signal/core/spec.md) |

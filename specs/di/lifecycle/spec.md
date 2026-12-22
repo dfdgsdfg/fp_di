@@ -44,8 +44,7 @@ reporting, not reversal of arbitrary user code (paper §6.1, pp. 70–71).
 
 ## Constraints & Solution Strategy
 
-- `DiKey<T>(name: name)` identifies bindings by Dart type and optional
-  name. A key of a core value type MUST have a name ([Key names](#key-names)).
+- `TypedIdentityKey<T>` (`const TypedIdentityKey.named(name)` or any `IdentityKey` qualifier) identifies bindings by Dart runtime type and optional qualifier. A key of a core value type MUST have a non-root qualifier ([Key names](#key-names)).
 - A collection key is not a binding. A collection read reduces to plain reads
   of the contribution keys of the collection, so the rules of bindings below hold
   for collections too. [Collection keys](#collection-keys) states the reduction.
@@ -61,7 +60,7 @@ reporting, not reversal of arbitrary user code (paper §6.1, pp. 70–71).
 - Public lookup sees committed bindings. A component reads only bindings that
   other components committed; it never reads its own staging.
 - Publisher comparison uses binding-record identity, not value equality.
-- A component publishes its key, `key` or `DiKey<A>()`, when its activation succeeds. An effect and a set contribution publish no key.
+- A component publishes its key, `key` or `TypedIdentityKey<A>()`, when its activation succeeds. An effect and a set contribution publish no key.
 
 ## Building Blocks
 
@@ -92,7 +91,7 @@ flowchart LR
 
 | Responsibility | Entry point |
 |---|---|
-| Typed binding identity, collection keys, and entry keys | [DiKey, DiMapEntryKey, DiSetKey, DiMapKey](../../../packages/fp_di/lib/src/model/key.dart) |
+| Typed binding identity, collection keys, and entry keys | [TypedIdentityKey, DiMapEntryKey, DiSetKey, DiMapKey](../../../packages/fp_di/lib/src/model/key.dart) |
 | Component, publication, and live nodes | [Component](../../../packages/fp_di/lib/src/model/component.dart) |
 | Key reads, their shape, and the program of steps | [Dependency](../../../packages/fp_di/lib/src/model/dependency.dart) and [DiChoice](../../../packages/fp_di/lib/src/model/choice.dart) |
 | Scope API, interpreter, staging, graph | [Scope](../../../packages/fp_di/lib/src/runtime/scope.dart), [runtime](../../../packages/fp_di/lib/src/runtime/runtime.dart), [runtime mutation queue](../../../packages/fp_di/lib/src/runtime/runtime_mutation_queue.dart), [runtime change broadcaster](../../../packages/fp_di/lib/src/runtime/runtime_change_broadcaster.dart), [runtime state](../../../packages/fp_di/lib/src/runtime/runtime_state.dart), [runtime activation](../../../packages/fp_di/lib/src/runtime/runtime_activation.dart), [runtime journal](../../../packages/fp_di/lib/src/runtime/runtime_journal.dart), [state values](../../../packages/fp_di/lib/src/model/state.dart), [slow-mutation report](../../../packages/fp_di/lib/src/model/change.dart) |
@@ -114,8 +113,8 @@ is created on activation. The runtime records each release as an internal
 lease; no lease or resource type is public. The activation context is
 internal; no public API receives it.
 
-The type name `Dependency` denotes all the reads of one component. A
-`DiKeyBase` is one key that a component reads. In prose, a dependency of a
+The type name `Dependency` denotes all the reads of one component. An
+`IdentityKey` is one key that a component reads. In prose, a dependency of a
 component is a publisher of a key that the component reads.
 
 ## Shape Algebra
@@ -153,7 +152,7 @@ shape(d.when(b))                       = shape(d.select(b))
 shape(d.orElse(b))                     = shape(d.select(b))
 
 requires(Component(d)) = requires(d)    conditionalRequires(Component(d)) = conditionalRequires(d)    optional(Component(d)) = optional(d)
-publishes(Component<A>(d)) = {DiKey<A>()}    publishes(Component<A>(d, key: k)) = {k}
+publishes(Component<A>(d)) = {TypedIdentityKey<A>()}    publishes(Component<A>(d, key: k)) = {k}
 publishes(Component.effect(d)) = ∅
 requires(Component.effect(d)) = requires(d)    conditionalRequires(Component.effect(d)) = conditionalRequires(d)    optional(Component.effect(d)) = optional(d)
 publishes(m) = publishes(c1) ∪ … ∪ publishes(cn)        for m = Module([c1, …, cn])
@@ -185,7 +184,7 @@ lifetime that is released before the earlier steps.
 value type. `create` is a `mapN` step, with the same `dispose`. They are the
 common form; a chain covers several steps, optional reads, and lazy values.
 `Dependency.require2` to `require8` read `{k1, …, kn}`. Each key defaults to
-`DiKey<T>()`. `mapN` follows the rules of `map`, so it keeps the shape.
+`TypedIdentityKey<T>()`. `mapN` follows the rules of `map`, so it keeps the shape.
 `Dependency.require` stays the one-key form; there is no `require1`. A record of
 several values follows the functional convention of a product type with one
 extension per arity. A record of 2 to 8 `Dependency` values has a `zip` getter
@@ -194,10 +193,11 @@ shape. When each value is
 `Dependency.require<Ti>()`, the shape equals that of `require_n`.
 
 A `Component<A>` publishes its type argument: without `key`, it MUST publish
-`DiKey<A>()`, as a reader's read defaults to `DiKey<T>()` of the required type
-(R-UC-RT-LC-026). The type argument states the port, as `Provider<T>` does, so
+`TypedIdentityKey<A>()`, as a reader's read defaults to `TypedIdentityKey<T>()`
+of the required type (R-UC-RT-LC-026). The type argument states the port, as
+`Provider<T>` does, so
 `Component<Database>(dependency: Dependency(create: PgDatabase.new))`
-publishes `DiKey<Database>()`. A `key` replaces the default, and the
+publishes `TypedIdentityKey<Database>()`. A `key` replaces the default, and the
 constructor MUST throw an `ArgumentError` when its type is not exactly `A`, so
 a key of an unrelated type, which inference widens to `Object`, fails where
 the component is built.
@@ -211,7 +211,7 @@ key, through `Component.into`.
 
 An omitted type argument is a risk. Dart then infers `A` from the
 `Dependency`, so a component built from an implementation type publishes
-`DiKey<PgDatabase>()`, and a reader of `Database` does not find it there.
+`TypedIdentityKey<PgDatabase>()`, and a reader of `Database` does not find it there.
 `initialize` reports the mistake with `UndeclaredKeyError` only when no member
 of the scope and no member declared by an ancestor publishes `Database`. When
 an ancestor publishes `Database`, a required read in the child resolves to the
@@ -979,9 +979,9 @@ declared ──initialize()──▶ initialized ──dispose()──▶ dispos
 A `Module` is an immutable list of components with an optional `debugLabel`.
 `Module.all` and `+` concatenate modules and keep the order. `replacing<T>`,
 `without<T>`, `where`, and `overriddenBy` return a new module and keep the
-position of each remaining member. `replacing<T>` takes `DiKey<T>` and
-`Component<T>`, and `without<T>` takes `DiKey<T>`, so collection keys fail to
-compile. `overriddenBy` only replaces: an override whose key no member publishes
+position of each remaining member. `replacing<T>` takes `TypedIdentityKey<T>` and
+`Component<T>`, and `without<T>` takes `TypedIdentityKey<T>`, so collection
+keys fail to compile. `overriddenBy` only replaces: an override whose key no member publishes
 is rejected, so a fake for a moved or misspelled key fails instead of being
 added. `publishes`, `requires`, and `reads` are the derived shape of
 a module, as [Shape Algebra](#shape-algebra) states. `requires` is what an
@@ -1009,7 +1009,7 @@ repeat until no member joins:
 ```
 
 ```dart
-final absent = {const DiKey<Camera>()};
+final absent = {const TypedIdentityKey<Camera>()};
 final root = Scope(module: all.withoutRequiring(keys: absent));
 // A test compares the removed members with an expected list.
 final removed = all.requiring(keys: absent).components;
@@ -1018,7 +1018,7 @@ final removed = all.requiring(keys: absent).components;
 An absent key is a key of `keys`, or a key that a member of the result
 publishes and `ancestorKeys` does not hold. The term belongs to this search:
 `initialize` names a required key without a declaration an undeclared key.
-`keys` and `ancestorKeys` are each an `Iterable<DiKeyBase>`, as `components`
+`keys` and `ancestorKeys` are each an `Iterable<IdentityKey>`, as `components`
 of `Module` is an `Iterable`. `ancestorKeys` is optional and holds no key by
 default.
 
@@ -1407,26 +1407,27 @@ sequenceDiagram
 ### Key names
 
 Dart erases an extension type to its representation type at run time. The
-type argument of `DiKey<PoolSize>` is therefore `int`, and the key equals
-`DiKey<int>()`. Two extension types over `int` would publish one key, and a
-single one would serve every reader of `int` without an error. No runtime
-check can tell the types apart, so the name carries the identity.
+type argument of `TypedIdentityKey<PoolSize>` is therefore `int`, and the key
+equals `TypedIdentityKey<int>()`. Two extension types over `int` would publish
+one key, and a single one would serve every reader of `int` without an error.
+No runtime check can tell the types apart, so the qualifier carries the identity.
 
 The core value types are `bool`, `int`, `double`, `num`, `String`, `BigInt`,
 `DateTime`, `Duration`, `Uri`, `Symbol`, `RegExp`, and `Object`, each also in its
-nullable form. The `Component` constructor checks its key and every `DiKey`
-in `requires`, `conditionalRequires`, and `optional` (R-UC-RT-LC-025). This includes keys inside unchosen selective branches. A `DiKey` without a name of a
-core value type MUST fail there with an `ArgumentError`, as a key of the wrong
-type does. Collection keys and map entries always have a name, so the check
-skips them. An extension type over another type, such as a `Map` or a class,
-still aliases its representation type; the core set holds the types that
-extension types wrap most often.
+nullable form. The `Component` constructor checks its key and every `TypedIdentityKey`
+in `requires`, `conditionalRequires`, and `optional` (R-UC-RT-LC-025). This
+includes keys inside unchosen selective branches. A `TypedIdentityKey` with
+`IdentityKey.root` of a core value type MUST fail there with an `ArgumentError`,
+as a key of the wrong type does. Collection keys and map entries always have a
+name, so the check skips them. An extension type over another type, such as a
+`Map` or a class, still aliases its representation type; the core set holds the
+types that extension types wrap most often.
 
 An extension type states its named key once, next to its type:
 
 ```dart
 extension type const PoolSize(int value) implements int {
-  static const key = DiKey<PoolSize>(name: 'PoolSize');
+  static const key = TypedIdentityKey<PoolSize>.named('PoolSize');
 }
 ```
 
@@ -1437,19 +1438,18 @@ A collection key collects the values of many contributions into one read value.
 runtime implements it as a reduction to plain keys, so bindings, resolution,
 withdrawal, and scheduling do not change their rules.
 
-**Keys.** `DiSetKey<T>(name: ...)` and `DiMapKey<T>(name: ...)` implement
-`DiKeyBase`. Their `type` is `T`, and their `name` is required.
-Equality MUST compare the kind, `T`, and the name, so a set key, a map key, and
-a `DiKey` of one type and name are three keys. `DiMapKey.entryKey(id)` returns a
-`DiMapEntryKey<T>`, a subtype of `DiKey<T>` that carries its map key and its
-id. The equality of a `DiMapEntryKey` MUST compare the map key, and the
-equality of a plain `DiKey` MUST reject a `DiMapEntryKey`. An entry therefore
-equals no plain `DiKey` and no entry of another map key.
-`DiKey.==` MUST accept only a `DiKey`: a structural match against another
-`DiKeyBase` would make a collection key equal a plain key. `DiMapKey<T>` keeps
-`String` entry ids. A caller that needs typed entry ids wraps a private
-`DiMapKey<T>` with an opaque `extension type` or `enum` without runtime map
-copies.
+**Keys.** `DiSetKey<T>(name: ...)` and `DiMapKey<T>(name: ...)` extend
+`TypedIdentityKey` via `DiCollectionKey<T>`. Their `type` is `T`, and their
+`name` is required. Equality MUST compare the runtime key type, `T`, and the
+`name`, so a set key, a map key, and a `TypedIdentityKey` of one type and name
+are three keys. `DiMapKey.entryKey(id)` returns a `DiMapEntryKey<T>`, a
+`final class` extending `TypedIdentityKey<T>` that carries its map key and its
+id. The equality of a `DiMapEntryKey` MUST compare both the map key and `id`,
+and the equality of a plain `TypedIdentityKey` MUST check exact `runtimeType`,
+rejecting a `DiMapEntryKey`. An entry therefore equals no plain `TypedIdentityKey`
+and no entry of another map key. `DiMapKey<T>` keeps `String` entry ids. A
+caller that needs typed entry ids wraps a private `DiMapKey<T>` with an opaque
+`extension type` or `enum` without runtime map copies.
 
 **Contributions.** `Component<T>.into(key: setKey, dependency: d)` builds a
 component that publishes no key and contributes its value to `setKey`. The runtime gives
@@ -1588,7 +1588,7 @@ member that waits for nothing is at the top.
 
 A label is quoted. The characters `"`, `#`, `&`, `<`, `>`, and the backtick
 become Mermaid character references, and a line break becomes `<br/>`, so a
-key such as `DiKey<int>` appears with its type argument.
+key such as `TypedIdentityKey<int>` appears with its type argument.
 
 With `ancestorModules`, each scope is one `subgraph` with the label of its module,
 or `scope <n>` without a label, where the root is scope 0. The subgraph of the
@@ -1672,7 +1672,7 @@ forever.
 | `ComponentNode.missing` | The required keys of the node that do not resolve now, in declaration order. Empty in the states `active` and `disposed`. |
 | `ComponentNode.state` | The `NodeState` of the node, as [State of the runtime](#state-of-the-runtime) defines it. Its `phase` is a `NodePhase`: the state that `describe` states for the node, or `disposed` for a disposed node. |
 | `ComponentNode.activationException` | The `ActivationException` of the last activation while the state is `activationFailed`, and null in every other state. Its cause is the error that the activation threw, with the stack trace of that error. For a thrown error that is neither a `DiError` nor a `DiException`, the result is the object that `Scope.errors` reported. For a thrown `DiError` or `DiException`, the result is another object with the same cause. |
-| `Scope.findNode(key:)` | The node that publishes the key for the scope, or null. When `get` returns a value, the result is the node that published it. Otherwise the result is the nearest node whose component publishes the key, from the scope to the root. A scope without nodes and a member that was disposed alone do not count. Without `key`, the key is `DiKey<T>()`. It throws `DisposedScopeError` for a disposed scope. |
+| `Scope.findNode(key:)` | The node that publishes the key for the scope, or null. When `get` returns a value, the result is the node that published it. Otherwise the result is the nearest node whose component publishes the key, from the scope to the root. A scope without nodes and a member that was disposed alone do not count. Without `key`, the key is `TypedIdentityKey<T>()`. It throws `DisposedScopeError` for a disposed scope. |
 | `Scope.isDisposed` | True from a `dispose` call that the runtime accepts for the scope or an ancestor, before the disposal runs. It does not become false again, and the read does not throw. |
 | `Scope.describe()` | A text with one entry for each node of the scope and its descendants, in creation order, indented by scope depth. A scope that is not initialized marks its title `(not initialized)` and lists each declared component that has no node with the state `declared`. While `initialize` runs, the nodes exist, so each entry states the state of its node. A scope whose disposal waits for holds marks its title with the number and the labels of its open holds, such as `(disposal waits for 2 holds: route /chat, hold)`. |
 | `Scope.state`, `Scope.addListener` | The immutable state of the scope, and a function that the runtime calls at each transition. See [State of the runtime](#state-of-the-runtime). |
@@ -1750,7 +1750,7 @@ the first node:
 | Phase `waiting` | The search continues at the nodes of each key in `missing`, in the order of `missing`. | The node waits for the keys in `missing`. |
 | Another phase | The search does not continue behind the node. | The phase of the node. |
 
-The node of a `DiKey` in `missing` is the nearest node whose component
+The node of a `TypedIdentityKey` in `missing` is the nearest node whose component
 publishes the key, from the scope of the waiting node to the root. The waiting
 node itself does not count. The nodes of a collection key in `missing` are the
 contributing nodes of that collection for the waiting node whose contribution
@@ -2565,10 +2565,10 @@ conforms.
 ### <a id="v-t-rt-lc-021"></a>V-T-RT-LC-021 — `[test]` Collection key identity
 
 - **Layer:** Unit
-- **Target:** `DiKey.==`, `DiMapEntryKey.==`, `DiSetKey.==`, `DiMapKey.==`, `DiMapKey.entryKey`
+- **Target:** `TypedIdentityKey.==`, `DiMapEntryKey.==`, `DiSetKey.==`, `DiMapKey.==`, `DiMapKey.entryKey`
 - **Files:** `packages/fp_di/test/collection_test.dart`
-- **Fixtures:** two map keys of one type with an entry `'default'` each; `DiKey<T>(name: 'default')`; a set key and a map key named like a `DiKey` of their value type.
-- **Pass:** no two of these keys are equal in either direction and their hash codes do not force equality; both entries and the `DiKey` publish in one scope without `DuplicateKeyError`; each map read sees only its own entry; `overriddenBy` of one entry leaves the other map unchanged.
+- **Fixtures:** two map keys of one type with an entry `'default'` each; `TypedIdentityKey<T>.named('default')`; a set key and a map key named like a `TypedIdentityKey` of their value type.
+- **Pass:** no two of these keys are equal in either direction and their hash codes do not force equality; both entries and the `TypedIdentityKey` publish in one scope without `DuplicateKeyError`; each map read sees only its own entry; `overriddenBy` of one entry leaves the other map unchanged.
 - **Evidence:** present
 
 ### <a id="v-t-rt-lc-019"></a>V-T-RT-LC-019 — `[test]` Collection shape of a module
@@ -2613,7 +2613,7 @@ conforms.
 - **Target:** the default key and `Component.effect` of [Shape Algebra](#shape-algebra)
 - **Files:** [`component_constructor_test.dart`](../../../packages/fp_di/test/component_constructor_test.dart)
 - **Fixtures:** a port `Database` with an implementation, components with and without a key, an effect with a logged `create` and `dispose`, a parent member and a child effect of one value type, and components of `void`, `dynamic`, and `Null`.
-- **Pass:** a component without a key publishes `DiKey<Database>()`, and its reader activates; an explicit key is published; the effect publishes nothing, logs its `create` at activation and its `dispose` at teardown, and does not shadow the parent value; module edits by key cannot select the effect; the `void`, `dynamic`, and `Null` components throw an `ArgumentError` that names `Component.effect`.
+- **Pass:** a component without a key publishes `TypedIdentityKey<Database>()`, and its reader activates; an explicit key is published; the effect publishes nothing, logs its `create` at activation and its `dispose` at teardown, and does not shadow the parent value; module edits by key cannot select the effect; the `void`, `dynamic`, and `Null` components throw an `ArgumentError` that names `Component.effect`.
 - **Evidence:** present
 
 ### <a id="v-t-rt-lc-030"></a>V-T-RT-LC-030 — `[test]` Calls from a zone other than the zone of an earlier call
@@ -2693,7 +2693,7 @@ conforms.
 - **Layer:** Unit, property-based
 - **Target:** the derived shapes of `Dependency`, `Component`, and `Module`, `Module.+`, `Module.all`, `requiring`, `withoutRequiring`, and the values and releases of `map`, `zip`, and chains of components, in [Laws](#shape-algebra)
 - **Files:** [`laws_test.dart`](../../../packages/fp_di/test/laws_test.dart)
-- **Fixtures:** `kiri_check` generators over six named `DiKey<int>` keys and one set key: a `Dependency<int>` built from a chosen required and optional set by folding two-record `zip` steps, components with and without a key and effects, modules of up to six members with optional labels, sets of absent and ancestor keys, chains of one to eight steps with random dispose flags and a failing index, and affine functions for `map`. Value laws run each `Dependency` in a scope with value components that publish its keys.
+- **Fixtures:** `kiri_check` generators over six named `TypedIdentityKey<int>` keys and one set key: a `Dependency<int>` built from a chosen required and optional set by folding two-record `zip` steps, components with and without a key and effects, modules of up to six members with optional labels, sets of absent and ancestor keys, chains of one to eight steps with random dispose flags and a failing index, and affine functions for `map`. Value laws run each `Dependency` in a scope with value components that publish its keys.
 - **Pass:** each law holds for 200 generated cases of each pure law and 50 of each value law, and the file completes within the default timeout. The name of each test states its law. A failing case is shrunk and printed by `kiri_check`.
 - **Evidence:** present
 
@@ -2765,8 +2765,8 @@ conforms.
 - **Layer:** Unit
 - **Target:** `DiChoice`, `select`, `branch`, `choose`, `when`, `orElse`, `Dependency.lazy()`, `zipPar`, core-value-type check, and `DiShapeGraph` in [Selective composition](#selective-composition) and [Shape export](#shape-export)
 - **Files:** [`selective_test.dart`](../../../packages/fp_di/test/selective_test.dart), [`shape_graph_test.dart`](../../../packages/fp_di/test/shape_graph_test.dart)
-- **Fixtures:** Discriminant dependencies returning `DiLeft`/`DiRight`, `bool`, and nullable values; `DiLeft`/`DiRight` value-equality pairs; gated side-effecting branches with counted `create`, `dispose`, and asynchronous `fn(value)` canceled in flight; a failing chosen branch; an unchosen branch that throws if evaluated and references an unnamed `DiKey<int>`; `Dependency.lazy()` over partial `conditionalCollectionKeys` (one contributor active, one dormant); `zipPar` wrappers; a module with multi-mode key reads exported with `DiShapeGraph.of`.
-- **Pass:** `DiLeft` and `DiRight` implement structural `==` and `hashCode` (`DiLeft(x) != DiRight(x)`); only the discriminant and chosen branch execute `create` and register `dispose`; checkpoint halts canceled branch before invoking `fn`; asynchronous `fn(value)` canceled in flight registers its `dispose` lease immediately upon settlement before any later checkpoint throws, leaking zero leases; `select` skips `dispose` on `DiRight`; failed chosen branch rolls back in reverse order; unchosen `DiKey<int>` fails `Component` construction with `ArgumentError`; `Lazy.force()` rejects missing snapshotted branch keys and incomplete conditional collection snapshots with `UnavailableKeyException` on strict `requireSet`/`requireMap` while returning partial snapshots on `maybeSet`/`maybeMap` and tracking captured publishers; `DiShapeGraph` deduplicates per-`(from, to, key)` edges by precedence (`require > conditionalRequire > optional` and `collection > conditionalCollection > optionalCollection`), draws conditional edges as `-.->`, and emits `conditionalRequires` and `conditionalCollections` in JSON.
+- **Fixtures:** Discriminant dependencies returning `DiLeft`/`DiRight`, `bool`, and nullable values; `DiLeft`/`DiRight` value-equality pairs; gated side-effecting branches with counted `create`, `dispose`, and asynchronous `fn(value)` canceled in flight; a failing chosen branch; an unchosen branch that throws if evaluated and references an unnamed `TypedIdentityKey<int>`; `Dependency.lazy()` over partial `conditionalCollectionKeys` (one contributor active, one dormant); `zipPar` wrappers; a module with multi-mode key reads exported with `DiShapeGraph.of`.
+- **Pass:** `DiLeft` and `DiRight` implement structural `==` and `hashCode` (`DiLeft(x) != DiRight(x)`); only the discriminant and chosen branch execute `create` and register `dispose`; checkpoint halts canceled branch before invoking `fn`; asynchronous `fn(value)` canceled in flight registers its `dispose` lease immediately upon settlement before any later checkpoint throws, leaking zero leases; `select` skips `dispose` on `DiRight`; failed chosen branch rolls back in reverse order; unchosen `TypedIdentityKey<int>` fails `Component` construction with `ArgumentError`; `Lazy.force()` rejects missing snapshotted branch keys and incomplete conditional collection snapshots with `UnavailableKeyException` on strict `requireSet`/`requireMap` while returning partial snapshots on `maybeSet`/`maybeMap` and tracking captured publishers; `DiShapeGraph` deduplicates per-`(from, to, key)` edges by precedence (`require > conditionalRequire > optional` and `collection > conditionalCollection > optionalCollection`), draws conditional edges as `-.->`, and emits `conditionalRequires` and `conditionalCollections` in JSON.
 - **Evidence:** present (`zipPar` wrapper remains open under [G-RT-LC-008](gap.md#g-rt-lc-008)).
 
 ### <a id="v-t-rt-lc-045"></a>V-T-RT-LC-045 — `[test]` Under/Over conditional gating, dormancy, and withdrawal

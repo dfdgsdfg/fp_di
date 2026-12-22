@@ -197,7 +197,7 @@ first, and leaves the other members in the runtime. `dispose()` of the scope the
 skips the members that are already disposed.
 
 ```dart
-final database = app.node(key: DiKey<Database>());
+final database = app.node(key: const TypedIdentityKey<Database>());
 await database.dispose();   // its dependents go dormant
 ```
 

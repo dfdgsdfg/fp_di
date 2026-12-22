@@ -1,3 +1,15 @@
+## 0.5.0
+
+- **Breaking:** Require `fp_signal: ^0.5.0`, `fp_key: ^0.1.0`, and
+  `fp_key_flutter: ^0.1.0` (`SignalBridge.sourceIdentity` is now typed as
+  `UniqueIdentityKey`).
+- Re-export `package:fp_key_flutter/fp_key_flutter.dart` and
+  `SignalIdentityKeyBridge` from `package:fp_listenable/fp_listenable.dart`
+  so signal and listenable `.identityKey` values convert losslessly with
+  Flutter `LocalKey` via `.toLocalKey()` and `.toIdentityKey()`.
+- Align plain external `ValueNotifier` covariant `.asSignal()` adapters and
+  `ValueShapeNode.identityKey` onto shared opaque `UniqueIdentityKey` tokens.
+
 ## 0.4.1
 
 - Require `fp_signal: ^0.4.1` (and `temporal_prop: ^0.1.4` in dev

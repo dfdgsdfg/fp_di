@@ -65,8 +65,8 @@ releases it last. The list order does not matter.
 [Motivation](https://github.com/dfdgsdfg/fp_di#motivation) compares fp_di with other containers and explains the
 paper that the design adapts.
 
-The core package depends only on `fp_cancel` and `temporal_prop_core` (both
-zero-dependency pure Dart; `package:fp_di/fp_di.dart` and
+The core package depends only on `fp_cancel`, `fp_key`, and `temporal_prop_core`
+(all zero-dependency pure Dart; `package:fp_di/fp_di.dart` and
 `package:fp_di/contract.dart` import zero temporal symbols) and does not import
 Flutter.
 [`fp_di_flutter`](https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_di_flutter) publishes a scope to the widget tree.
@@ -124,8 +124,8 @@ A step without `dispose` is a pair whose `dispose` does nothing.
 
 ## Modules are values
 
-A `Component<T>` publishes the value of its `Dependency` under `DiKey<T>()`,
-or under a named key. Its shape adds that key to the reads of its
+A `Component<T>` publishes the value of its `Dependency` under
+`TypedIdentityKey<T>()`, or under a named key. Its shape adds that key to the reads of its
 `Dependency`. `Component.effect` publishes no key, and `Component.value` wraps
 an existing value.
 
@@ -158,7 +158,7 @@ final underTest = all.overriddenBy(
 
 // A web build has no camera. Remove each member that requires it, directly
 // or through the key of another removed member.
-final absent = {const DiKey<Camera>()};
+final absent = {const TypedIdentityKey<Camera>()};
 final web = all.withoutRequiring(keys: absent);
 final removed = all.requiring(keys: absent);   // a test compares the list
 ```
@@ -217,7 +217,7 @@ at each transition, so a debugger or a UI compares two values.
 ```dart
 final node = app.findNode<UserRepository>();
 node?.state.phase;   // NodePhase.waiting while no member publishes Database
-node?.missing;       // [DiKey<Database>]: the required keys that do not resolve
+node?.missing;       // [TypedIdentityKey<Database>]: the required keys that do not resolve
 await node?.whenActive;   // completes when the node activates
 
 print(app.describe());   // one line for each node, with its state
@@ -284,7 +284,7 @@ Each value of the API has a shape, and each combinator computes the shape of
 its result from the shapes of its parts. The rules below restate the
 [lifecycle spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/di/lifecycle/spec.md#shape-algebra), whose
 rules the tests of the package check. The two rules for `+` follow from the
-rules for a module. Read `A` as `DiKey<A>()`. The shapes are the coeffect
+rules for a module. Read `A` as `TypedIdentityKey<A>()`. The shapes are the coeffect
 algebra of the paper: the spatial half. When a `Dependency` composes, its
 pairs compose in sequence and its reads join.
 

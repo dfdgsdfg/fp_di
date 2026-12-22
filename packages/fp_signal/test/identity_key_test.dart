@@ -32,11 +32,24 @@ void main() {
       expect(viewA1.identityKey, isNot(equals(viewB1.identityKey)));
     });
 
+    test(
+      'preserves debugLabel regardless of readOnly vs mutable call order',
+      () {
+        final counter = MutableSignal<int>(1, debugLabel: 'counter');
+        final readOnlyKey = counter.readOnly.identityKey;
+        final mutableKey = counter.identityKey;
+
+        expect(readOnlyKey, same(mutableKey));
+        expect(readOnlyKey.debugLabel, 'counter');
+      },
+    );
+
     test('supports const ConstantSignal instances stably', () {
-      final constantA = Signals.constant<int>(1, debugLabel: 'one');
-      final constantB = Signals.constant<int>(2, debugLabel: 'two');
+      const constantA = ConstantSignal<int>(1, debugLabel: 'one');
+      const constantB = ConstantSignal<int>(2, debugLabel: 'two');
 
       expect(constantA.identityKey, same(constantA.identityKey));
+      expect(constantA.identityKey.debugLabel, 'one');
       expect(constantA.identityKey, isNot(equals(constantB.identityKey)));
     });
 

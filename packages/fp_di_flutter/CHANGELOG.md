@@ -1,3 +1,12 @@
+## 0.8.0
+
+- Breaking: requires `fp_di` `^0.8.0` and adopts `fp_key_flutter` `^0.1.0`.
+- Updated lookup and watch APIs (`di`, `maybeDi`, `watchDi`, `watchMaybeDi`,
+  `watchMaybeDiNode`, `debugWatchedKeys`) to take and expose
+  `TypedIdentityKey<T>` directly instead of `DiKey<T>`.
+- Updated `example/watch.dart` and `doc/from_riverpod.md` for
+  `TypedIdentityKey`.
+
 ## 0.7.1
 
 - Requires `fp_di` `^0.7.1` (post-disposal hold/lazy retention fixes and lookup

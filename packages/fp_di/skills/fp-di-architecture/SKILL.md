@@ -1,10 +1,10 @@
 ---
 name: fp-di-architecture
 description: >-
-  Declare and compose Dependency pairs, Components, DiKey/collection bindings,
-  and immutable Modules with fp_di. Use when structuring dependency graphs,
-  overriding fakes in tests, stripping platform-specific bindings, or exporting
-  static DiShapeGraph diagrams.
+  Declare and compose Dependency pairs, Components, TypedIdentityKey/collection
+  bindings, and immutable Modules with fp_di. Use when structuring dependency
+  graphs, overriding fakes in tests, stripping platform-specific bindings, or
+  exporting static DiShapeGraph diagrams.
 ---
 
 # `fp_di` Architecture & Module Composition
@@ -31,10 +31,10 @@ Use this model when declaring dependencies and editing `Module` values.
 
 ## Components, Keys, and Collections
 
-- `Component<T>` publishes a `Dependency<T>` under `DiKey<T>()` (or a named key).
+- `Component<T>` publishes a `Dependency<T>` under `TypedIdentityKey<T>()` (or a named key).
 - `Component.value(value: ...)` wraps an existing instance; `Component.effect(...)`
   attaches lifecycle side effects without publishing a lookup key.
-- Contribute to multi-bindings with `DiSetKey<T>` or `DiMapKey<K, V>`. Collection
+- Contribute to multi-bindings with `DiSetKey<T>` or `DiMapKey<T>`. Collection
   reads expand to plain reads of member keys so every key keeps one binding per
   scope.
 - Prefer zero-cost opaque `extension type` wrappers for typed `DiMapKey` IDs
@@ -49,7 +49,7 @@ as plain values before constructing any `Scope`:
   by ancestor scopes), and `module.reads` (including optional reads).
 - **Testing overrides**: Prefer `appModule.overriddenBy(testFakes)` over blind
   replacement so misspelled or absent target keys fail immediately.
-- **Platform/variant pruning**: Use `module.withoutRequiring(keys: {const DiKey<Camera>()})`
+- **Platform/variant pruning**: Use `module.withoutRequiring(keys: {const TypedIdentityKey<Camera>()})`
   to strip branches transitively, and assert `module.requiring(keys: ...)` in tests.
 - **Targeted edits**: `replacing`, `without`, and `where`.
 - **Static tooling**: Import `package:fp_di/tooling.dart` to render `DiShapeGraph`

@@ -71,7 +71,7 @@ flowchart LR
 | Verification tooling | Checks and evidence about contracts; no production runtime dependencies | [Test specification](../../verification/test/spec.md), [formal specification](../../verification/formal/spec.md) |
 | `fp_di_devtools` | The DevTools extension app, an experimental and unpublished Flutter web app; a local build puts it in `packages/fp_di/extension/devtools/`, and a release of `fp_di` does not ship it | [DevTools extension](../devtools/spec.md) |
 
-Source dependency direction is `host -> fp_di_flutter -> fp_di -> fp_cancel` (plus `fp_di -> temporal_prop_core` for `temporal.dart` pure contracts and `testing.dart` observers); a host
+Source dependency direction is `host -> fp_di_flutter -> fp_di -> fp_cancel` (with `fp_di -> fp_key`, `fp_di -> temporal_prop_core`, and `fp_di_flutter -> fp_key_flutter`); a host
 without `fp_di_flutter` imports `fp_di` directly.
 `fp_di_devtools` reads a running app only through the inspector protocol of
 the VM service. It does not depend on `fp_di`, and no package depends on it. Adapter imports MUST use `package:fp_di/fp_di.dart`,
@@ -164,15 +164,15 @@ one of these three names. A new public type MUST follow the rule of its row.
 
 | Rule | Names |
 |---|---|
-| A general word that stands alone takes the prefix `Di` | `DiKey`, `DiChoice`, `DiError`, `DiException`, `DiFailure` |
+| A general word that stands alone takes the prefix `Di` | `DiChoice`, `DiError`, `DiException`, `DiFailure` (dependency keys use `fp_key` `IdentityKey` and `TypedIdentityKey`) |
 | A name that adds a word to a `Di` name keeps the prefix | `DiCollectionKey`, `DiSetKey`, `DiMapKey`, `DiMapEntryKey`, `DiListenerException`, `DiLeft`, `DiRight` |
 | A tooling shape-graph type takes the domain prefix | `DiShapeGraph`, `DiShapeEdge`, `DiShapeEdgeKind` |
 | A name that starts with a word of the library has no prefix | `Scope`, `ScopeProvider`, `ScopeState`, `ScopePhase`, `NodeState`, `NodePhase`, `Component`, `ComponentNode`, `Dependency`, `Module`, `Lazy`, `SlowMutation`, `SlowMutationListener`, `CancelToken` |
 | A concrete error, exception, or failure names its condition and has no prefix | `DuplicateKeyError`, `ReentrantMutationError`, `OutsideActivationError`, `ActivationException`, `ScopeFailure` |
 | An extension names the type that it extends and the library that it adds | `DiBuildContext`, `ScopeFpdart`, `DependencyFpdart` |
-| A supertype without a type argument adds the suffix `Base` to the name of its main type | `ComponentBase`, `DiKeyBase` |
+| A supertype without a type argument adds the suffix `Base` to the name of its main type | `ComponentBase` (`IdentityKey` serves as the key supertype) |
 
-`ComponentBase` is the supertype of every `Component<A>`, and `DiKeyBase` is
+`ComponentBase` is the supertype of every `Component<A>`, and `IdentityKey` is
 the supertype of every key. Each is the element type of a collection that
 holds values of different type arguments. go_router names the supertype of
 its routes [`RouteBase`](https://pub.dev/documentation/go_router/latest/go_router/RouteBase-class.html)
@@ -247,22 +247,23 @@ of a map, as `map[id]` does.
 | Form | Members | Reason |
 |---|---|---|
 | Algebraic chain | `Dependency.map`, `mapN`, `lazy`, `zip`, `select`, `branch`, `choose`, `when`, `orElse` | Each step builds a new value of the algebra |
-| Named argument | Every constructor and configuration argument: `dependency`, `key`, and `debugLabel` of `Component`, `value` of `Component.value`, `components` and `debugLabel` of `Module`, `modules` and `debugLabel` of `Module.all`, `collapsed` of `DiShapeGraph.toMermaid`, `key` and `component` of `replacing` and `without`, `module` of `Scope` and `child`, `name` of `DiKey`, `DiSetKey`, and `DiMapKey`, `key` of `Component.into` and of the collection reads `requireSet`, `maybeSet`, `requireMap`, and `maybeMap`, `key1` to `key8` of `Dependency.require2` to `require8` and of `Dependency1` to `Dependency8`, `onLeft` and `onRight` of `branch`, `onTrue` and `onFalse` of `choose` | Dart and Flutter name configuration arguments; the explicit type argument of a constructor constrains each key |
+| Named argument | Every constructor and configuration argument: `dependency`, `key`, and `debugLabel` of `Component`, `value` of `Component.value`, `components` and `debugLabel` of `Module`, `modules` and `debugLabel` of `Module.all`, `collapsed` of `DiShapeGraph.toMermaid`, `key` and `component` of `replacing` and `without`, `module` of `Scope` and `child`, `name` of `DiSetKey` and `DiMapKey` (and `TypedIdentityKey.named`), `key` of `Component.into` and of the collection reads `requireSet`, `maybeSet`, `requireMap`, and `maybeMap`, `key1` to `key8` of `Dependency.require2` to `require8` and of `Dependency1` to `Dependency8`, `onLeft` and `onRight` of `branch`, `onTrue` and `onFalse` of `choose` | Dart and Flutter name configuration arguments; the explicit type argument of a constructor constrains each key |
 
 Dart infers one type argument from all the arguments of a call. A call that
 takes a value and a key can therefore widen the type to a common supertype,
 such as `Object`, and a mismatch compiles. The `Component` constructors check
 at run time that the key type equals the type argument, so the mismatch fails
 where the component is built. `Module.replacing<T>` and `Module.without<T>`
-take `DiKey<T>` (and `Component<T>` for `replacing<T>`), so collection keys
-fail to compile. `Module.replacing<T>` keeps its runtime `component.key != key`
-check because Dart generics stay covariant until declaration-site variance
-arrives. A list of components MUST use the non-generic element type
-`ComponentBase`: a generic element type such as `Component<Object?>` becomes
-the inference context of each component in the list and fixes its type argument
-to `Object?`. `ComponentBase` and `DiKeyBase` also remain the non-generic
-supertypes for heterogeneous collections and future invariant key and component
-types. Provider's `SingleChildWidget` does the same for `MultiProvider`.
+take `TypedIdentityKey<T>` (and `Component<T>` for `replacing<T>`), so
+collection keys fail to compile. `Module.replacing<T>` keeps its runtime
+`component.key != key` check because Dart generics stay covariant until
+declaration-site variance arrives. A list of components MUST use the non-generic
+element type `ComponentBase`: a generic element type such as `Component<Object?>`
+becomes the inference context of each component in the list and fixes its type
+argument to `Object?`. `ComponentBase` and `IdentityKey` also remain the
+non-generic supertypes for heterogeneous collections and future invariant key
+and component types. Provider's `SingleChildWidget` does the same for
+`MultiProvider`.
 
 ## Flutter Integration
 
@@ -372,7 +373,7 @@ The comparison reads, for each watched key, the `state` of the node that
 `findNode` returns, and compares that `NodeState` with the one that it kept.
 It notifies the watchers of a value when the `id`, the `commits`, or the phase
 `active` of that `NodeState` differs, and the watchers of a node when the
-`NodeState` differs. A watched key is a `DiKey`: a collection key has no lookup from
+`NodeState` differs. A watched key is a `TypedIdentityKey`: a collection key has no lookup from
 a scope, so it has no watcher. The provider makes no comparison once the
 disposal mutation of the published scope starts (`disposing`, `disposed`), so
 the disposal of the scope rebuilds no watcher. While a hold keeps the disposal

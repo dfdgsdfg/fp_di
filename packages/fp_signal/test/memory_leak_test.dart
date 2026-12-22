@@ -239,6 +239,21 @@ _createAndDisposeMutableSignalHandle(DisposalLeakTracker tracker) {
   return (src, src.readOnly);
 }
 
+UniqueIdentityKey _createAndDisposeSignalForIdentityKey(
+  DisposalLeakTracker tracker,
+) {
+  final payload = _TaggedPayload('identityKeyPinnedCheck');
+  final src = MutableSignal<_TaggedPayload>(payload, debugLabel: 'idKeySrc');
+  final key = src.readOnly.identityKey;
+  expect(key, same(src.identityKey));
+  tracker.trackCreated(src, label: 'idKeySrc');
+  tracker.trackCreated(payload, label: payload.tag);
+  src.dispose();
+  tracker.trackDisposed(payload);
+  tracker.trackDisposed(src);
+  return key;
+}
+
 // Probe 3 & 4 helpers.
 void _setupMultiParentPartialDetach(
   DisposalLeakTracker tracker,
@@ -754,13 +769,14 @@ void main() {
       expect(retentionReport.maxObservedGrowth, 0);
     });
 
-    test('Probe 2: holding disposed observer or MutableSignal handles '
-        'releases observed graphs, equals, and callbacks', () async {
+    test('Probe 2: holding disposed observer, MutableSignal, or identityKey '
+        'handles releases observed graphs, equals, and callbacks', () async {
       final tracker = DisposalLeakTracker();
       final heldObs = _createAndDisposeObserverHandle(tracker);
       final (heldMutable, heldReadOnly) = _createAndDisposeMutableSignalHandle(
         tracker,
       );
+      final heldIdentityKey = _createAndDisposeSignalForIdentityKey(tracker);
 
       final report = await tracker.collectLeaks(
         autoConnectVmService: false,
@@ -771,6 +787,7 @@ void main() {
       expect(heldObs.isDisposed, isTrue);
       expect(heldMutable.isDisposed, isTrue);
       expect(heldReadOnly.value.tag, 'initialCommitted');
+      expect(heldIdentityKey.debugLabel, 'idKeySrc');
     });
 
     test(

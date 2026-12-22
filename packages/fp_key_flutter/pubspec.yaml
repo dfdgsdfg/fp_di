@@ -3,6 +3,12 @@ description: Flutter LocalKey bidirectional bridge over pure-Dart fp_key Identit
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_key_flutter
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+topics:
+  - identity
+  - key
+  - flutter
+  - local-key
+  - functional
 resolution: workspace
 
 environment:

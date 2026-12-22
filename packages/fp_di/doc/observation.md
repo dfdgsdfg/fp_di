@@ -49,14 +49,14 @@ final app = Scope(module: Module(components: [database]));
 final feature = app.child(module: Module(components: [repository]));
 print(feature.describe());
 // scope (not initialized)
-//   - repository: declared; publishes DiKey<UserRepository>
+//   - repository: declared; publishes TypedIdentityKey<UserRepository>
 
 await feature.initialize();          // the app is not initialized yet
-final node = feature.node(key: DiKey<UserRepository>());
-print(node.missing);               // [DiKey<Database>] while it waits
+final node = feature.node(key: const TypedIdentityKey<UserRepository>());
+print(node.missing);               // [TypedIdentityKey<Database>] while it waits
 print(feature.describe());
 // scope
-//   - repository: waiting; publishes DiKey<UserRepository>; missing DiKey<Database>
+//   - repository: waiting; publishes TypedIdentityKey<UserRepository>; missing TypedIdentityKey<Database>
 
 final ready = node.whenActive;     // pending until the database arrives
 await app.initialize();
@@ -159,7 +159,7 @@ for a key that a scope declares and has not created. `scope.module` returns
 the module that the scope was created with, in every phase:
 
 ```dart
-if (feature.module.publishes.contains(const DiKey<UserRepository>())) {
+if (feature.module.publishes.contains(const TypedIdentityKey<UserRepository>())) {
   // The scope declares the key, with or without a node.
 }
 ```
@@ -259,15 +259,15 @@ Mermaid `flowchart`, which a Markdown host such as GitHub draws:
 ```mermaid
 flowchart BT
   subgraph s0["boot"]
-    s0m0["DiKey#lt;Config#gt;"]
+    s0m0["TypedIdentityKey#lt;Config#gt;"]
   end
   subgraph s1["prod.web"]
-    m0["DiKey#lt;Http#gt;"]
-    m1["DiKey#lt;Db#gt;"]
-    m2["DiKey#lt;Repo#gt;"]
-    m3["DiKey#lt;Feed#gt;"]
+    m0["TypedIdentityKey#lt;Http#gt;"]
+    m1["TypedIdentityKey#lt;Db#gt;"]
+    m2["TypedIdentityKey#lt;Repo#gt;"]
+    m3["TypedIdentityKey#lt;Feed#gt;"]
     m4["Component#lt;Startup#gt; into DiSetKey#lt;Startup#gt;(startup)"]
-    m5["DiKey#lt;List#lt;Startup#gt;#gt;"]
+    m5["TypedIdentityKey#lt;List#lt;Startup#gt;#gt;"]
   end
   m2 --> m0
   m2 --> m1

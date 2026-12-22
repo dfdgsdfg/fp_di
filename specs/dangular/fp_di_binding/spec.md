@@ -66,12 +66,12 @@ flowchart LR
       When `autoInit` is true and `!machine.isInitialized`, awaits
       `machine.init()`, catching any error to call `await machine.dispose()`
       before rethrowing so `fp_di` transactional rollback leaves no leaks.
-  - `Component<SM> stateMachineComponent<SM extends StateMachine<dynamic, dynamic>>({required Dependency<SM> dependency, DiKey<SM>? key, bool autoInit = true, String? debugLabel})`:
+  - `Component<SM> stateMachineComponent<SM extends StateMachine<dynamic, dynamic>>({required Dependency<SM> dependency, TypedIdentityKey<SM>? key, bool autoInit = true, String? debugLabel})`:
     convenience constructor creating an `fp_di.Component<SM>` with
     `dependency.withStateMachineLifecycle(autoInit: autoInit)`.
 - Reactive `Scope` key adapter (`lib/src/scope_state_source.dart`):
   - `final class ScopeKeyStateSource<T> implements StateSource<T?>`:
-    - Constructor takes `Scope scope`, `{DiKey<T>? key}`.
+    - Constructor takes `Scope scope`, `{TypedIdentityKey<T>? key}`.
     - Backed by `StateEmitter<T?>(initialState: scope.isDisposed ? null : scope.maybeGet<T>(key: key))`.
     - Registers a listener via `scope.addListener(_onTransition)` while
       `!scope.isDisposed`.
@@ -87,7 +87,7 @@ flowchart LR
 - `Component<VM> viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>(...)` (`lib/src/scope/di_view_model_scope.dart`):
   - Typed convenience helper wrapping `stateMachineComponent<VM>` for `dangular_view_model`'s `ViewModel`.
 - `DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>` (`lib/src/scope/di_view_model_scope.dart`):
-  - Default constructor `DiViewModelScope({DiKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
+  - Default constructor `DiViewModelScope({TypedIdentityKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
     - Observes `context.watchMaybeDiNode<VM>(key: key)` from the closest
       `ScopeProvider`.
     - When `node?.state.phase == NodePhase.active`, wraps `child` in
@@ -96,7 +96,7 @@ flowchart LR
       renders `errorBuilder(context, node!.activationException!.cause)`.
     - Otherwise renders `placeholderBuilder?.call(context) ?? const SizedBox.shrink()`.
     - Never disposes `VM`; `fp_di` retains sole ownership.
-  - Child-scope constructor `DiViewModelScope.childScope({required Module Function(BuildContext context) moduleBuilder, DiKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
+  - Child-scope constructor `DiViewModelScope.childScope({required Module Function(BuildContext context) moduleBuilder, TypedIdentityKey<VM>? key, WidgetBuilder? placeholderBuilder, Widget Function(BuildContext, Object error)? errorBuilder, required Widget child})`:
     - In `initState` / `didChangeDependencies` (once), obtains parent `Scope`
       from `ScopeProvider.of(context)`, creates `childScope = parent.child(module: moduleBuilder(context))`,
       and kicks off `childScope.initialize()`.

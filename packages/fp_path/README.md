@@ -34,7 +34,9 @@ final parsed = parser
 // parsed.params == (42, 2)
 ```
 
-The core package has zero dependencies and does not import Flutter.
+The core package depends only on `fp_key` (zero-dependency pure Dart, re-exporting
+`package:fp_key/contract.dart`), exposes `RouteablePath.identityKey` for
+structural page/route identities, and does not import Flutter.
 
 ## Why fp_path
 
@@ -181,7 +183,7 @@ dart run example/basic.dart
 
 `fp_path` ships a Dart `package:skills`-compliant Agent Skill under `skills/`:
 
-- [`fp-path-routing`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_path/skills/fp-path-routing/SKILL.md) — sealed `PatternPath`/`CanonicalPath` schemas, `const` slots, codecs, `.imap`, and alias-normalized parsing
+- [`fp-path-routing`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_path/skills/fp-path-routing/SKILL.md) — sealed `PatternPath`/`CanonicalPath` schemas, `const` slots, codecs, `.imap`, `identityKey` projection, and alias-normalized parsing
 
 Install bundled skills into your workspace with:
 

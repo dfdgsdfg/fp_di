@@ -11,7 +11,7 @@ When your application uses `fpdart` (`Option`, `Either`, `TaskEither`,
 
 | `fp_di` | `fpdart` equivalent | Relationship |
 |---|---|---|
-| `package:fp_di/contract.dart` | Pure domain contracts | Exposes `Scope`, `ComponentNode<A>`, `DisposeHold`, `Lazy<A>`, `DiKey<T>`, `ScopeState`, `NodeState`, and `package:fp_cancel/contract.dart` without runtime implementations |
+| `package:fp_di/contract.dart` | Pure domain contracts | Exposes `Scope`, `ComponentNode<A>`, `DisposeHold`, `Lazy<A>`, `TypedIdentityKey<T>`, `ScopeState`, `NodeState`, `package:fp_key/contract.dart`, and `package:fp_cancel/contract.dart` without runtime implementations |
 | `Scope.maybeGet<T>` | `Option<T>` | Returns `None()` when no active publisher resolves; `Some(value)` otherwise |
 | `Scope.get<T>` / `initialize` / `dispose` | `Either<DiException, T>` / `TaskEither<DiException, T>` | Catch `UnavailableKeyException`, `ActivationException`, or `DisposeException` at the boundary into `Left` |
 | `Scope` + `initialize` + `dispose` | `ReaderTaskEither<Scope, L, R>` bracket | `useScopeTask` initializes a `Scope`, runs a reader effect against it, and disposes it on `Right`, `Left`, or throw |
@@ -31,13 +31,13 @@ import 'package:fpdart/fpdart.dart';
 
 extension FpDartScope on Scope {
   /// Reads [key] as an [Option], returning [None] when absent.
-  Option<T> getOption<T>({DiKey<T>? key}) =>
+  Option<T> getOption<T>({TypedIdentityKey<T>? key}) =>
       Option.fromNullable(maybeGet<T>(key: key));
 
   /// Reads [key] into [Either], capturing [UnavailableKeyException] or
   /// [DisposedScopeError] via [onError].
   Either<L, T> getEither<L, T>({
-    DiKey<T>? key,
+    TypedIdentityKey<T>? key,
     required L Function(Object error, StackTrace stack) onError,
   }) => Either.tryCatch(() => get<T>(key: key), onError);
 
@@ -103,7 +103,9 @@ extension DiChoiceToEither<L, R> on DiChoice<L, R> {
   };
 }
 
-Component<Endpoint> endpointComponent(DiKey<Either<ConfigError, String>> flagKey) =>
+Component<Endpoint> endpointComponent(
+  TypedIdentityKey<Either<ConfigError, String>> flagKey,
+) =>
     Component<Endpoint>(
       dependency: Dependency.require<Either<ConfigError, String>>(key: flagKey)
           .map((either) => either.toDiChoice())

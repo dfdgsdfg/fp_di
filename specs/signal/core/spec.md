@@ -38,7 +38,7 @@ Derived classes and `MutableSignal<T>` use Dart `base class` modifiers so downst
 ## Context & Boundaries
 
 Package placement within `fp_di_workspace`:
-- `packages/fp_signal/` **MUST** depend only on the Dart SDK and **MUST NOT** depend on Flutter (`package:flutter/*`), `fp_di`, `fp_di_flutter`, or `fp_listenable`.
+- `packages/fp_signal/` **MUST** depend only on the Dart SDK, `fp_key`, and `temporal_prop_core` (strictly behind `temporal.dart` and `testing.dart`) and **MUST NOT** depend on Flutter (`package:flutter/*`), `fp_key_flutter`, `fp_di`, `fp_di_flutter`, or `fp_listenable`.
 - `fp_signal` **MUST NOT** inspect, reference, or branch on `ValueListenable` or any Flutter type; interoperability relies purely on structural signature alignment (`value`, `addListener`, `removeListener`) and library-controlled inheritance (`base class`).
 - `packages/fp_di/` **MAY** remain independent of `fp_signal`; pure-Dart domain hosts and `packages/fp_listenable/` compose over public `package:fp_signal/fp_signal.dart` and `package:fp_signal/tooling.dart` APIs.
 
@@ -75,7 +75,7 @@ flowchart LR
 
 ## Provided Types and API
 
-All runtime API exports from `package:fp_signal/fp_signal.dart`. Pure contract interfaces (`Signal`, `WritableSignal`, `SignalBridge`, `BatchSignalNotifiable`, `SignalChoice`, `SignalLeft`, `SignalRight`, `SignalListener`, `SignalEquals`) export from `package:fp_signal/contract.dart`. Static shape inspection exports from `package:fp_signal/tooling.dart`.
+All runtime API exports from `package:fp_signal/fp_signal.dart`. Pure contract interfaces (`Signal`, `WritableSignal`, `SignalBridge`, `BatchSignalNotifiable`, `SignalIdentityKeyBridge`, `SignalChoice`, `SignalLeft`, `SignalRight`, `SignalListener`, `SignalEquals`, and `package:fp_key/contract.dart` symbols) export from `package:fp_signal/contract.dart` and re-export from `package:fp_signal/fp_signal.dart`. Static shape inspection exports from `package:fp_signal/tooling.dart`.
 
 ### 1. Synchronous Time-Axis Protocol, Write Contract, and Constant Unit (`package:fp_signal/contract.dart`, `package:fp_signal/fp_signal.dart`)
 
@@ -134,19 +134,25 @@ abstract final class Signals {
 /// Optional contract for a bridge adapter that wraps an external observable
 /// source.
 abstract interface class SignalBridge<T> implements Signal<T> {
-  /// Opaque identity that all covariant adapters of one source share.
-  Object get sourceIdentity;
+  /// Opaque nominal [UniqueIdentityKey] that all covariant adapters of one source share.
+  UniqueIdentityKey get sourceIdentity;
 
   /// Optional label used by [SignalShapeGraph] diagnostics.
   String? get debugLabel;
+}
+
+/// Projects any [Signal] onto an opaque nominal [UniqueIdentityKey].
+extension SignalIdentityKeyBridge<T> on Signal<T> {
+  /// Opaque nominal [UniqueIdentityKey] identifying the backing node of this signal.
+  UniqueIdentityKey get identityKey;
 }
 ```
 
 `SignalBridge<T>` lets a platform adapter wrap one external source in several covariant views, such as `Signal<int>` and `Signal<Object?>`.
 The scheduler and `SignalShapeGraph` **MUST** treat all `SignalBridge` views with the same `sourceIdentity` as one rank-0 source.
 A diamond over two such views therefore attaches one upstream listener and notifies once for each change.
-The `sourceIdentity` is an `Expando` key, so it **MUST NOT** be a `String`, a `num`, a `bool`, `null`, or a record.
-It **SHOULD** be an opaque object that gives no access to a writable source.
+Using `UniqueIdentityKey` from `fp_key` guarantees an opaque nominal `Expando`-safe token by type without giving access to a writable source.
+`SignalIdentityKeyBridge.identityKey` **MUST** return the identical `UniqueIdentityKey` for a `MutableSignal` and its `readOnly` view, and for covariant `SignalBridge` views sharing one `sourceIdentity`.
 
 ```dart
 /// Disjoint sum value used by Selective Applicative signal combinators.
@@ -480,11 +486,13 @@ final class SignalShapeNode {
   final String label;
   final int rank;
   final List<SignalShapeNode> inputs;
+  final IdentityKey? identityKey;
 
   const SignalShapeNode({
     required this.label,
     required this.rank,
     required this.inputs,
+    this.identityKey,
   });
 }
 

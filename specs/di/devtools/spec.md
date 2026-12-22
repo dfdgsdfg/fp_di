@@ -115,7 +115,7 @@ so a node query names the root and the node.
 Each answer is a JSON object with `format: "fp_di.devtools"` and
 `version: 1`. An error answer has `error` with a message that names the
 argument, and the handler returns it instead of throwing. A key is its
-`toString()`, such as `DiKey<Api>(timeout)`. A phase is the name of its
+`toString()`, such as `TypedIdentityKey<Api>(timeout)`. A phase is the name of its
 `NodePhase` or `ScopePhase` value.
 
 A query reads `Scope.state`, `NodeState`, and the internal tables of the

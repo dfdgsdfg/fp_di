@@ -118,7 +118,7 @@ A method chains only for an algebraic step, such as `map`, `mapN`, or
 a named argument.
 
 Dart infers a type argument from all the arguments of a call, so
-`Component(dependency: <a Foo>, key: DiKey<Bar>())` would infer
+`Component(dependency: <a Foo>, key: const TypedIdentityKey<Bar>())` would infer
 `Component<Object>`. The constructor rejects it, because the key type must
 equal the type argument. A list of components uses the element type
 `ComponentBase`, which has no type argument. A generic element type such as
@@ -140,7 +140,7 @@ Component<Repository>(
 );
 
 extension type const PoolSize(int value) implements int {
-  static const key = DiKey<PoolSize>(name: 'PoolSize');
+  static const key = TypedIdentityKey<PoolSize>.named('PoolSize');
 }
 
 Component<Pool>(
@@ -154,7 +154,7 @@ Component<Pool>(
 
 Without `dispose`, `create` is a plain step. With `dispose`, the component
 owns the value and disposes it before the values it reads. Each key defaults to
-`DiKey<T>()` of its type. A `DependencyN` is a `Dependency`, so it has the
+`TypedIdentityKey<T>()` of its type. A `DependencyN` is a `Dependency`, so it has the
 same shape as the matching `requireN` and chains like any `Dependency`.
 
 For more than one step, an optional read, or a lazy value, chain a
@@ -201,7 +201,7 @@ The type states the lifetime:
 |---|---|---|
 | `A` | constructed during activation | `Component<A>(dependency: Dependency<A>(...))` or a `DependencyN` |
 | `A Function()` | a new value per call, owned by the caller | `Component<A Function()>(dependency: Dependency1<B, A Function()>(create: (b) => () => A(b)))` |
-| `A Function(P)` | a new value per call from an argument | the same, with the parameter in the type: `DiKey<A Function(P)>()` |
+| `A Function(P)` | a new value per call from an argument | the same, with the parameter in the type: `TypedIdentityKey<A Function(P)>()` |
 | `Lazy<A>` | created on first `force()`, disposed with the owner only if created | `d.lazy()` for any `Dependency` `d`, held by the service that you publish: `d.lazy().map(Service.new)` |
 
 **Factories.** A factory is a component whose value is a function, and the
@@ -257,8 +257,8 @@ defers every step of that `Dependency` to the first `force()`.
 
 **Keep `Lazy` inside the component.** Whether a value is lazy is a choice of
 its producer. A key that publishes `Lazy<Repo>` makes that choice part of the
-key. A switch between eager and lazy then changes `DiKey<Repo>` to
-`DiKey<Lazy<Repo>>`, and every reader must change its read and await
+key. A switch between eager and lazy then changes `TypedIdentityKey<Repo>` to
+`TypedIdentityKey<Lazy<Repo>>`, and every reader must change its read and await
 `force()`. A reader that still reads the old key fails at `initialize` with
 `UndeclaredKeyError`, not at compile time. Publish the service that uses the
 value instead, and call `force()` inside it:

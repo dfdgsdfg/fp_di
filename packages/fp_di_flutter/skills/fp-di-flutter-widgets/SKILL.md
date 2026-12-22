@@ -25,8 +25,12 @@ Flutter UI.
     `true` (not merely `phase == initialized`, because ancestor holds can delay).
   - Surface `snapshot.error` when `initialize` fails (the scope rolls back to
     `declared`).
-  - Give `ScopeBuilder` a new `Key` when a rebuild must spin up a fresh scope;
-    rebuilding with a different `create` closure alone does not recreate it.
+  - Give `ScopeBuilder` a new `LocalKey` when a rebuild must spin up a fresh
+    scope (e.g. `domainKey.toLocalKey()` from `fp_key_flutter`, never `GlobalKey`
+    for pure identity); rebuilding with a different `create` closure alone
+    does not recreate it.
+- **Keys**: Lookups take optional `TypedIdentityKey<T>` / `IdentityKey` keys
+  from `fp_key` (`context.di<T>(key: ...)`).
 - **`ScopeBoundary`**: Holds disposal of a caller-owned scope while mounted and
   owns no scope.
 
