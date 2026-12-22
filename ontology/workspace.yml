@@ -147,7 +147,8 @@ nodes:
   fp_path:
     kind: component
     definition: >-
-      Zero-dependency pure-Dart sealed RouteablePath ADT, typed path/query codecs, and URI alias parser.
+      Pure-Dart sealed RouteablePath ADT, typed path/query codecs, IdentityKey projections, and URI alias
+      parser built on fp_key.
     domain: architecture
     bindings:
       - type: package
@@ -158,6 +159,34 @@ nodes:
       - pubspec.yaml
       - packages/fp_path/pubspec.yaml
       - specs/path/core/spec.md
+  fp_key:
+    kind: component
+    definition: >-
+      Zero-dependency pure-Dart sealed IdentityKey ADT with free-monoid scoping and explicit equality species.
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/fp_key
+      - type: spec
+        path: specs/key/core/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/fp_key/pubspec.yaml
+      - specs/key/core/spec.md
+  fp_key_flutter:
+    kind: component
+    definition: >-
+      Flutter LocalKey bidirectional adapter over fp_key IdentityKey contracts excluding GlobalKey.
+    domain: architecture
+    bindings:
+      - type: package
+        path: packages/fp_key_flutter
+      - type: spec
+        path: specs/key/core/spec.md
+    evidence:
+      - pubspec.yaml
+      - packages/fp_key_flutter/pubspec.yaml
+      - specs/key/core/spec.md
   dangular_state_machine:
     kind: component
     definition: >-
@@ -269,6 +298,20 @@ nodes:
     evidence:
       - packages/fp_di_flutter/pubspec.yaml
 relations:
+  - from: fp_di_core
+    type: depends_on
+    to: fp_key
+    description: DiKeyBase keys project canonically onto fp_key IdentityKey and TypedIdentityKey.
+    evidence:
+      - packages/fp_di/pubspec.yaml
+      - packages/fp_di/lib/src/model/key.dart
+  - from: fp_di_flutter
+    type: depends_on
+    to: fp_key_flutter
+    description: The Flutter DI adapter bridges DiKeyBase keys onto Flutter LocalKey via fp_key_flutter.
+    evidence:
+      - packages/fp_di_flutter/pubspec.yaml
+      - packages/fp_di_flutter/lib/src/di_extensions.dart
   - from: fp_di_flutter
     type: depends_on
     to: fp_di_core
@@ -297,12 +340,33 @@ relations:
       - packages/fp_di/pubspec.yaml
       - agents/scripts/test_core.dart
   - from: fp_signal
+    type: depends_on
+    to: fp_key
+    description: Signal and SignalShapeNode project backing identities onto fp_key UniqueIdentityKey.
+    evidence:
+      - packages/fp_signal/pubspec.yaml
+      - packages/fp_signal/lib/src/model/signal_identity.dart
+  - from: fp_signal
     type: runs_on
     to: dart_sdk
     description: The signal package runs on the Dart VM without Flutter.
     evidence:
       - packages/fp_signal/pubspec.yaml
       - specs/signal/core/spec.md
+  - from: fp_listenable
+    type: depends_on
+    to: fp_key
+    description: Bridge identity caches allocate opaque UniqueIdentityKey tokens from fp_key.
+    evidence:
+      - packages/fp_listenable/pubspec.yaml
+      - packages/fp_listenable/lib/src/bridge.dart
+  - from: fp_listenable
+    type: depends_on
+    to: fp_key_flutter
+    description: Re-exports Flutter LocalKey bridging for UniqueIdentityKey signal identities.
+    evidence:
+      - packages/fp_listenable/pubspec.yaml
+      - packages/fp_listenable/lib/fp_listenable.dart
   - from: fp_listenable
     type: depends_on
     to: fp_signal
@@ -357,6 +421,13 @@ relations:
     evidence:
       - packages/fp_cancel/pubspec.yaml
       - specs/cancel/core/spec.md
+  - from: fp_path
+    type: depends_on
+    to: fp_key
+    description: RouteablePath projects PatternPath and CanonicalPath values onto fp_key IdentityKey hierarchies.
+    evidence:
+      - packages/fp_path/pubspec.yaml
+      - packages/fp_path/lib/src/routeable_path.dart
   - from: fp_path
     type: runs_on
     to: dart_sdk
@@ -450,6 +521,24 @@ relations:
     description: dangular_overlay requires the Flutter SDK.
     evidence:
       - packages/dangular_overlay/pubspec.yaml
+  - from: fp_key
+    type: depends_on
+    to: dart_sdk
+    description: fp_key requires only the Dart SDK.
+    evidence:
+      - packages/fp_key/pubspec.yaml
+  - from: fp_key_flutter
+    type: depends_on
+    to: fp_key
+    description: fp_key_flutter adapts fp_key IdentityKey contracts onto Flutter LocalKey.
+    evidence:
+      - packages/fp_key_flutter/pubspec.yaml
+  - from: fp_key_flutter
+    type: depends_on
+    to: flutter_sdk
+    description: fp_key_flutter requires the Flutter SDK.
+    evidence:
+      - packages/fp_key_flutter/pubspec.yaml
   - from: dangular_fp_di
     type: depends_on
     to: dangular_state_machine

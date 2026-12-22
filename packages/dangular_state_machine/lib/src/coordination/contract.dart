@@ -1,3 +1,5 @@
+import 'package:fp_key/contract.dart';
+
 import '../cancel/contract.dart';
 
 /// Non-const identity token grouping commands onto a shared execution lane.
@@ -5,12 +7,9 @@ import '../cancel/contract.dart';
 /// Using a non-const constructor guarantees each [ExecutionLane] instance keeps
 /// unique object identity even when matching [debugLabel] strings appear across
 /// separate modules.
-final class ExecutionLane {
+final class ExecutionLane extends UniqueIdentityKey {
   /// Creates an execution lane with an optional [debugLabel].
-  ExecutionLane([this.debugLabel]);
-
-  /// Optional label shown in diagnostics and string representations.
-  final String? debugLabel;
+  ExecutionLane([super.debugLabel]);
 
   @override
   String toString() => debugLabel == null

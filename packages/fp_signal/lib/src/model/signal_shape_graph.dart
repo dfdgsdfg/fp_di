@@ -1,7 +1,10 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:fp_key/contract.dart';
+
 import 'signal.dart';
+import 'signal_identity.dart';
 
 /// Static inspection metadata returned by a registered runtime probe.
 /// Not part of the public API.
@@ -30,6 +33,7 @@ final class SignalShapeNode {
     required this.label,
     required this.rank,
     required this.inputs,
+    this.identityKey,
   }) : _isSelective = false;
 
   const SignalShapeNode._internal({
@@ -37,6 +41,7 @@ final class SignalShapeNode {
     required this.rank,
     required this.inputs,
     required bool isSelective,
+    this.identityKey,
   }) : _isSelective = isSelective;
 
   /// Display label for this node.
@@ -47,6 +52,9 @@ final class SignalShapeNode {
 
   /// Direct upstream input descriptors in declaration order.
   final List<SignalShapeNode> inputs;
+
+  /// Optional opaque boundary [IdentityKey] identifying this node.
+  final IdentityKey? identityKey;
 
   final bool _isSelective;
 }
@@ -135,6 +143,7 @@ final class SignalShapeGraph {
         rank: frame.rank,
         inputs: List<SignalShapeNode>.unmodifiable(frame.children),
         isSelective: frame.isSelective,
+        identityKey: identityKeyForSignalBacking(frame.backing, frame.label),
       );
       visited[frame.backing] = graphNode;
       ordered.add(graphNode);

@@ -466,3 +466,11 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Bind `RouterSupervisor` and `SupervisedRouteScope` (`packages/dangular_router/lib/src/router/router_supervisor.dart`) and add `supervisor`, `supervised`, `disposer`, `factory`, and `platform` identifiers under `queued_router` in [dangular.yml](dangular.yml).
 - Consequences: Public API vocabulary and concept bindings reflect the complete `dangular_router` supervisor surface.
 - References: [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [router core log](../specs/router/core/log.md).
+
+
+## [2026-12-22] decision | Add pure-Dart fp_key kernel and fp_key_flutter LocalKey bridge to ontology
+
+- Context: Added zero-dependency `packages/fp_key/` (`IdentityKey` ADT) and `packages/fp_key_flutter/` (`LocalKey` bridge) and integrated them across `dangular_*` packages (`CancelGroup`, `ExecutionLane`, `AppRoute`, `OverlayRoute`, `DiKeyIdentityBridge`, and umbrella exports).
+- Decision: Add the `key` domain in [domains.yml](domains.yml), register `identity_key` concept and identifiers (`unique`, `strip`, etc.) in [key.yml](key.yml), register `fp_key` and `fp_key_flutter` component nodes in [workspace.yml](workspace.yml), and add the new public library barrels in `check_vocabulary.dart`.
+- Consequences: Public boundary key identifiers and Flutter `LocalKey` adapters resolve cleanly across `check_vocabulary.dart` and `check_boundaries.dart`.
+- References: [key.yml](key.yml), [workspace.yml](workspace.yml), [key spec](../specs/key/core/spec.md).

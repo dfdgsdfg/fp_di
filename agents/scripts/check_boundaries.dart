@@ -6,10 +6,11 @@
 // 1. Pure Dart packages (`fp_cancel`, `fp_path`, `dangular_state_machine`,
 //    `dangular_fp_di`) have no Flutter, `dart:ui`, or
 //    `provider` dependencies or imports.
-// 2. Zero-dependency base packages (`fp_cancel`, `fp_path`) declare no runtime
-//    `dependencies:` in pubspec.yaml; `dangular_state_machine` depends only on
-//    `fp_cancel`, `fp_signal`, and `temporal_prop`, and its runtime barrels do
-//    not export `verification.dart` exploration drivers.
+// 2. Zero-dependency base packages (`fp_cancel`, `fp_key`) declare no runtime
+//    `dependencies:` in pubspec.yaml; `fp_path` depends only on `fp_key`;
+//    `dangular_state_machine` depends only on `fp_cancel`, `fp_key`,
+//    `fp_signal`, and `temporal_prop`, and its runtime barrels do not export
+//    `verification.dart` exploration drivers.
 // 3. Core five suite packages MUST NOT depend on or import `fp_di`,
 //    `fp_di_flutter`, `temporal_prop_flutter`, or (except
 //    `dangular_state_machine`) `temporal_prop`.
@@ -31,6 +32,8 @@ import 'dart:io';
 
 const _workspacePackages = <String>[
   'fp_cancel',
+  'fp_key',
+  'fp_key_flutter',
   'fp_path',
   'dangular_state_machine',
   'dangular_view_model',
@@ -52,6 +55,8 @@ const _siblingPublicPackages = <String>[
 
 const _coreSuitePackages = <String>{
   'fp_cancel',
+  'fp_key',
+  'fp_key_flutter',
   'fp_path',
   'dangular_state_machine',
   'dangular_view_model',
@@ -61,12 +66,13 @@ const _coreSuitePackages = <String>{
 
 const _pureDartPackages = <String>{
   'fp_cancel',
+  'fp_key',
   'fp_path',
   'dangular_state_machine',
   'dangular_fp_di',
 };
 
-const _zeroDepPackages = <String>{'fp_cancel', 'fp_path'};
+const _zeroDepPackages = <String>{'fp_cancel', 'fp_key'};
 
 const _fpDiBindingPackages = <String>{'dangular_fp_di'};
 
@@ -147,9 +153,30 @@ void main() {
       }
     }
 
+    if (pkg == 'fp_key_flutter') {
+      final unexpected = runtimeDeps.difference({'flutter', 'fp_key'});
+      if (unexpected.isNotEmpty || !runtimeDeps.contains('fp_key')) {
+        errors.add(
+          'packages/$pkg/pubspec.yaml: expected runtime dependencies '
+          'flutter and fp_key only, found ${runtimeDeps.join(', ')}',
+        );
+      }
+    }
+
+    if (pkg == 'fp_path') {
+      final unexpected = runtimeDeps.difference({'fp_key'});
+      if (unexpected.isNotEmpty || !runtimeDeps.contains('fp_key')) {
+        errors.add(
+          'packages/$pkg/pubspec.yaml: expected runtime dependency '
+          'fp_key only, found ${runtimeDeps.join(', ')}',
+        );
+      }
+    }
+
     if (pkg == 'dangular_state_machine') {
       const allowed = {
         'fp_cancel',
+        'fp_key',
         'fp_signal',
         'temporal_prop_core',
         'temporal_prop',
@@ -157,13 +184,14 @@ void main() {
       final unexpected = runtimeDeps.difference(allowed);
       final missing = {
         'fp_cancel',
+        'fp_key',
         'fp_signal',
         'temporal_prop_core',
       }.difference(runtimeDeps);
       if (unexpected.isNotEmpty || missing.isNotEmpty) {
         errors.add(
           'packages/$pkg/pubspec.yaml: expected runtime dependencies '
-          'fp_cancel, fp_signal, temporal_prop_core '
+          'fp_cancel, fp_key, fp_signal, temporal_prop_core '
           '(+ optional temporal_prop), found ${runtimeDeps.join(', ')}',
         );
       }
@@ -172,8 +200,9 @@ void main() {
     if (pkg == 'dangular_view_model') {
       final unexpected = runtimeDeps.difference({
         'dangular_state_machine',
-        'fp_listenable',
         'flutter',
+        'fp_key_flutter',
+        'fp_listenable',
         'temporal_prop_core',
       });
       if (unexpected.isNotEmpty) {
@@ -477,6 +506,7 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
     final deps = _parseRuntimeDependencies(diPubspec.readAsStringSync());
     final unexpected = deps.difference(const {
       'fp_cancel',
+      'fp_key',
       'temporal_prop_core',
     });
     if (unexpected.isNotEmpty) {
@@ -553,7 +583,7 @@ void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
   final signalPubspec = File('${root.path}/packages/fp_signal/pubspec.yaml');
   if (signalPubspec.existsSync()) {
     final deps = _parseRuntimeDependencies(signalPubspec.readAsStringSync());
-    final unexpected = deps.difference(const {'temporal_prop_core'});
+    final unexpected = deps.difference(const {'fp_key', 'temporal_prop_core'});
     if (unexpected.isNotEmpty) {
       errors.add(
         'packages/fp_signal/pubspec.yaml: unexpected runtime dependencies '
@@ -569,7 +599,12 @@ void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
     final deps = _parseRuntimeDependencies(
       listenablePubspec.readAsStringSync(),
     );
-    final unexpected = deps.difference(const {'flutter', 'fp_signal'});
+    final unexpected = deps.difference(const {
+      'flutter',
+      'fp_key',
+      'fp_key_flutter',
+      'fp_signal',
+    });
     if (unexpected.isNotEmpty) {
       errors.add(
         'packages/fp_listenable/pubspec.yaml: unexpected runtime dependencies '
@@ -688,6 +723,9 @@ int _checkContractDag(Directory root, List<String> errors) {
         if (uri.startsWith('package:flutter/')) continue;
         if (uri == 'package:fp_cancel/fp_cancel.dart' ||
             uri == 'package:fp_cancel/contract.dart' ||
+            uri == 'package:fp_key/fp_key.dart' ||
+            uri == 'package:fp_key/contract.dart' ||
+            uri == 'package:fp_key_flutter/fp_key_flutter.dart' ||
             uri == 'package:fp_path/fp_path.dart' ||
             uri == 'package:fp_di/fp_di.dart' ||
             uri == 'package:fp_di/contract.dart' ||

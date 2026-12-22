@@ -18,7 +18,7 @@ fail silently at runtime when required path or query parameters are omitted.
 Code-generated route builders avoid raw strings only by introducing heavy
 `build_runner` dependencies.
 
-Applications need a zero-dependency pure-Dart algebraic path library that
+Applications need a pure-Dart algebraic path library that
 separates route templates from concrete bound paths at compile time, validates
 required slots eagerly, parses typed path and query values cleanly, and
 supports legacy URL aliases without polluting fallback policies.
@@ -85,4 +85,4 @@ supports legacy URL aliases without polluting fallback policies.
 - <a id="v-t-fp-pth-001"></a>**V-T-FP-PTH-001** `[test]` Given `const` plain and `Tagged*` slots with built-in and `MappedPathCodec`/`.imap` codecs, patterns built with `/`, `.literal`, `.param`, `.query`, `.optionalQuery`, and `.imap` across arities 0..9+, when compared against canonical paths, formatted with `toString()`, and bound via `toCanonical`, then `PatternPath == CanonicalPath` is false, `params` returns exact typed payloads, optional `null` slots omit cleanly, `match` narrows safely, encode errors throw `StateError`, and aliases propagate downstream combinators. Covers: R-US-FP-PTH-001, R-US-FP-PTH-002, R-UC-FP-PTH-001, R-UC-FP-PTH-002.
 - <a id="v-t-fp-pth-002"></a>**V-T-FP-PTH-002** `[test]` Given `PatternPath.parseUri` and a `PatternPathParser` with primary patterns, typed path/query codecs, `.imap` projections, and legacy aliases, when matching valid URIs, alias URIs, invalid codec or projection values, and unknown paths, then valid and alias URIs resolve to reified `CanonicalPath<P>` instances bound to the primary pattern while invalid or unknown URIs return null without throwing. Covers: R-US-FP-PTH-002, R-UC-FP-PTH-003.
 - <a id="v-t-fp-pth-003"></a>**V-T-FP-PTH-003** `[test]` Given percent-encoded path/query values and test-only literal canonical paths, when round-tripped through `toUri()` and parsed back, then encoded values survive losslessly and `hasNamedParams` distinguishes bound paths from literal-only paths. Covers: R-US-FP-PTH-001, R-UC-FP-PTH-002, R-UC-FP-PTH-003.
-- <a id="v-l-fp-pth-001"></a>**V-L-FP-PTH-001** `[lint]` Given `packages/fp_path`, when boundary checks and `dart analyze` run, then `fp_path` declares zero runtime dependencies, imports no Flutter library, and passes analysis cleanly. Covers: R-US-FP-PTH-001.
+- <a id="v-l-fp-pth-001"></a>**V-L-FP-PTH-001** `[lint]` Given `packages/fp_path`, when boundary checks and `dart analyze` run, then `fp_path` depends only on pure-Dart `fp_key`, imports no Flutter library, and passes analysis cleanly. Covers: R-US-FP-PTH-001.

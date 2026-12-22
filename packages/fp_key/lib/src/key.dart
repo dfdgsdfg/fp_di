@@ -1,0 +1,195 @@
+/// Pure-Dart boundary identity keys with explicit equality semantics and
+/// free-monoid hierarchical scoping.
+sealed class IdentityKey {
+  /// Base constructor for [IdentityKey] variants.
+  const IdentityKey();
+
+  /// Identity element (`root / k == k` and `k / root == k`).
+  static const IdentityKey root = RootIdentityKey._();
+
+  /// Canonical flat list of non-root atomic segments represented by this key.
+  List<IdentityKey> get segments;
+
+  /// Concatenates [this] and [child] under hierarchical `/` scoping.
+  ///
+  /// [IdentityKey.root] acts as the two-sided identity, and nested compositions
+  /// flatten canonically into [ScopedIdentityKey] so `(a / b) / c == a / (b / c)`.
+  IdentityKey operator /(IdentityKey child) {
+    if (this is RootIdentityKey) return child;
+    if (child is RootIdentityKey) return this;
+    final combined = <IdentityKey>[...segments, ...child.segments];
+    if (combined.isEmpty) return root;
+    if (combined.length == 1) return combined.first;
+    return ScopedIdentityKey._(List<IdentityKey>.unmodifiable(combined));
+  }
+
+  /// Whether [segments] starts with all segments of [prefix].
+  bool hasPrefix(IdentityKey prefix) {
+    final prefixSegments = prefix.segments;
+    final selfSegments = segments;
+    if (prefixSegments.length > selfSegments.length) return false;
+    for (var i = 0; i < prefixSegments.length; i++) {
+      if (selfSegments[i] != prefixSegments[i]) return false;
+    }
+    return true;
+  }
+
+  /// Removes leading [prefix] from [segments], returning `null` if absent.
+  ///
+  /// Returns [IdentityKey.root] when [prefix] matches all segments, the single
+  /// remaining segment when length becomes 1, or a flattened
+  /// [ScopedIdentityKey] otherwise.
+  IdentityKey? stripPrefix(IdentityKey prefix) {
+    if (!hasPrefix(prefix)) return null;
+    final rest = segments.sublist(prefix.segments.length);
+    if (rest.isEmpty) return root;
+    if (rest.length == 1) return rest.first;
+    return ScopedIdentityKey._(List<IdentityKey>.unmodifiable(rest));
+  }
+}
+
+/// Canonical identity element of the `/` scoping monoid on [IdentityKey].
+final class RootIdentityKey extends IdentityKey {
+  const RootIdentityKey._();
+
+  @override
+  List<IdentityKey> get segments => const <IdentityKey>[];
+
+  @override
+  bool operator ==(Object other) => other is RootIdentityKey;
+
+  @override
+  int get hashCode => (RootIdentityKey).hashCode;
+
+  @override
+  String toString() => 'IdentityKey.root';
+}
+
+/// Value-equality [IdentityKey] comparing wrapped [value]s with `==`.
+final class ValueIdentityKey<V> extends IdentityKey {
+  /// Creates a value-based [IdentityKey] wrapping [value].
+  const ValueIdentityKey(this.value);
+
+  /// Underlying value compared by `==`.
+  final V value;
+
+  /// Invokes [fn] with this key's reified type parameter [V] and [value].
+  R mapValue<R>(R Function<T>(T value) fn) => fn<V>(value);
+
+  @override
+  List<IdentityKey> get segments =>
+      List<IdentityKey>.unmodifiable(<IdentityKey>[this]);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ValueIdentityKey && other.value == value);
+
+  @override
+  int get hashCode => Object.hash(ValueIdentityKey, value);
+
+  @override
+  String toString() => 'ValueIdentityKey($value)';
+}
+
+/// Reference-identity [IdentityKey] comparing wrapped [value] via `identical`.
+final class ObjectIdentityKey extends IdentityKey {
+  /// Creates an identity key comparing [value] by object reference.
+  const ObjectIdentityKey(this.value);
+
+  /// Object instance compared with `identical`.
+  final Object? value;
+
+  @override
+  List<IdentityKey> get segments =>
+      List<IdentityKey>.unmodifiable(<IdentityKey>[this]);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ObjectIdentityKey && identical(other.value, value));
+
+  @override
+  int get hashCode => Object.hash(ObjectIdentityKey, identityHashCode(value));
+
+  @override
+  String toString() => 'ObjectIdentityKey(#${identityHashCode(value)})';
+}
+
+/// Nominal identity token guaranteed unique per allocated instance.
+///
+/// Uses a non-`const` constructor so distinct allocations never canonicalize
+/// together even when sharing an identical [debugLabel].
+base class UniqueIdentityKey extends IdentityKey {
+  /// Creates a fresh nominal [UniqueIdentityKey] with optional [debugLabel].
+  UniqueIdentityKey([this.debugLabel]);
+
+  /// Optional label shown in diagnostics and string representations.
+  final String? debugLabel;
+
+  @override
+  List<IdentityKey> get segments =>
+      List<IdentityKey>.unmodifiable(<IdentityKey>[this]);
+
+  @override
+  String toString() => debugLabel == null
+      ? 'UniqueIdentityKey#${identityHashCode(this)}'
+      : 'UniqueIdentityKey($debugLabel)';
+}
+
+/// Canonical flattened sequence of two or more [IdentityKey] segments.
+final class ScopedIdentityKey extends IdentityKey {
+  const ScopedIdentityKey._(this.segments);
+
+  @override
+  final List<IdentityKey> segments;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ScopedIdentityKey && _listEquals(segments, other.segments));
+
+  @override
+  int get hashCode => Object.hashAll(segments);
+
+  @override
+  String toString() => segments.join(' / ');
+}
+
+/// Phantom-typed [IdentityKey] tagging [key] with exact Dart type [T].
+final class TypedIdentityKey<T> extends IdentityKey {
+  /// Creates a phantom-typed [IdentityKey] wrapping [key] for type [T].
+  const TypedIdentityKey(this.key);
+
+  /// Underlying boundary key scoped under [T].
+  final IdentityKey key;
+
+  /// Reified Dart type [T] carried by this key.
+  Type get valueType => T;
+
+  @override
+  List<IdentityKey> get segments =>
+      List<IdentityKey>.unmodifiable(<IdentityKey>[this]);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other.runtimeType == runtimeType &&
+          other is TypedIdentityKey<T> &&
+          other.key == key);
+
+  @override
+  int get hashCode => Object.hash(runtimeType, key);
+
+  @override
+  String toString() => 'TypedIdentityKey<$T>($key)';
+}
+
+bool _listEquals(List<IdentityKey> a, List<IdentityKey> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}

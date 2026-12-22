@@ -34,6 +34,9 @@ final class ValueShapeGraph {
         label: '${root.runtimeType}',
         rank: 0,
         inputs: const <ValueShapeNode>[],
+        identityKey: _sourceIdentityCache[root] ??= UniqueIdentityKey(
+          '${root.runtimeType}',
+        ),
       );
       final leaves = LinkedHashSet<ValueListenable<Object?>>.identity()
         ..add(root);

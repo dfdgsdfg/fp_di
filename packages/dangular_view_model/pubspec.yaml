@@ -13,6 +13,7 @@ dependencies:
   dangular_state_machine: ^0.1.0
   flutter:
     sdk: flutter
+  fp_key_flutter: ^0.1.0
   fp_listenable: ^0.4.0
   temporal_prop_core: ^0.1.0
 

@@ -1,0 +1,20 @@
+name: fp_key_flutter
+description: Flutter LocalKey bidirectional bridge over pure-Dart fp_key IdentityKey contracts (excluding GlobalKey).
+version: 0.1.0
+repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_key_flutter
+issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+  flutter: '>=3.38.1'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  fp_key: ^0.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0

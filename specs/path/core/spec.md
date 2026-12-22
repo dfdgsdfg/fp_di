@@ -11,7 +11,7 @@ tags: [path, url, adt, fp_path]
 
 ## Overview
 
-`fp_path` is a zero-dependency pure-Dart algebraic path library that models
+`fp_path` is a pure-Dart algebraic path library built on `fp_key` that models
 URL schemas and concrete bound URLs as a sealed `RouteablePath` ADT
 (`PatternPath` and `CanonicalPath`). Typed slot codecs (`PathCodec<T>`) decode
 and encode path and query parameters without `build_runner`, while
@@ -29,7 +29,7 @@ Navigator state or app redirect policy.
 
 ```mermaid
 flowchart LR
-  subgraph fppath[fp_path - Pure Dart, 0 Runtime Deps]
+  subgraph fppath[fp_path - Pure Dart, fp_key Only]
     codec[PathCodec and Built-in Codecs]
     slots[PathParam, QueryParam, OptionalQueryParam]
     adt[RouteablePath: PatternPath & CanonicalPath]
@@ -204,7 +204,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** special characters round-trip losslessly through `toUri()` and parsing; bound paths report `hasNamedParams == true` while literal-only fixtures report `false`.
 - **Evidence:** present
 
-#### <a id="v-l-fp-pth-001"></a>V-L-FP-PTH-001 — `[lint]` Pure-Dart zero-dependency boundary
+#### <a id="v-l-fp-pth-001"></a>V-L-FP-PTH-001 — `[lint]` Pure-Dart `fp_key`-only boundary
 
 - **Layer:** static-analysis
 - **Target:** `packages/fp_path/`

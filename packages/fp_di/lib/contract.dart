@@ -6,6 +6,7 @@
 library;
 
 export 'package:fp_cancel/contract.dart';
+export 'package:fp_key/contract.dart';
 
 export 'src/model/change.dart';
 export 'src/model/choice.dart';

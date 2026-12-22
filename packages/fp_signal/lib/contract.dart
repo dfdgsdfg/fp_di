@@ -6,4 +6,7 @@
 /// [SignalChoice] without importing runtime combinators or `SignalBatch`.
 library;
 
+export 'package:fp_key/contract.dart';
+
 export 'src/model/signal.dart' hide ConstantSignal, Signals;
+export 'src/model/signal_identity.dart' show SignalIdentityKeyBridge;

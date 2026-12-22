@@ -13,12 +13,16 @@ final class _DiContributionKey implements DiKeyBase {
   _DiContributionKey(this.set);
 
   final DiSetKey<Object?> set;
+  final UniqueIdentityKey _contributionKey = UniqueIdentityKey('contribution');
 
   @override
   Type get type => set.type;
 
   @override
   String? get name => null;
+
+  @override
+  IdentityKey get identityKey => set.identityKey / _contributionKey;
 
   @override
   String toString() => 'contribution to $set';

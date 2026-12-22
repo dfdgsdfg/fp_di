@@ -16,6 +16,8 @@
 /// that page or route.
 library;
 
+export 'package:fp_key_flutter/fp_key_flutter.dart';
+
 export 'src/di_extensions.dart';
 export 'src/scope_builder.dart';
 export 'src/scope_provider.dart';

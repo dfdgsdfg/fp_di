@@ -47,9 +47,8 @@ _asSignalCache = Expando<Map<Type, _ValueListenableSignalAdapter<Object?>>>(
 );
 
 /// Opaque identity that all [asSignal] views of one [ValueListenable] share.
-final Expando<Object> _sourceIdentityCache = Expando<Object>(
-  'fp_listenable.sourceIdentity',
-);
+final Expando<UniqueIdentityKey> _sourceIdentityCache =
+    Expando<UniqueIdentityKey>('fp_listenable.sourceIdentity');
 
 @pragma('vm:never-inline')
 ValueListenable<T> _cachedAsValueListenable<T>(Signal<T> signal) {
@@ -169,13 +168,15 @@ final class _SignalAsValueListenable<T> implements ValueListenable<T> {
 /// writable source through it.
 final class _ValueListenableSignalAdapter<T> implements SignalBridge<T> {
   _ValueListenableSignalAdapter(this._source)
-    : _sourceIdentity = _sourceIdentityCache[_source] ??= Object();
+    : _sourceIdentity = _sourceIdentityCache[_source] ??= UniqueIdentityKey(
+        '${_source.runtimeType}',
+      );
 
   final ValueListenable<T> _source;
-  final Object _sourceIdentity;
+  final UniqueIdentityKey _sourceIdentity;
 
   @override
-  Object get sourceIdentity => _sourceIdentity;
+  UniqueIdentityKey get sourceIdentity => _sourceIdentity;
 
   @override
   String? get debugLabel => '${_source.runtimeType}';

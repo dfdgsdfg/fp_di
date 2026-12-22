@@ -3,6 +3,7 @@
 library;
 
 export 'package:dangular_state_machine/dangular_state_machine.dart';
+export 'package:fp_key_flutter/fp_key_flutter.dart';
 export 'package:fp_listenable/fp_listenable.dart';
 
 export 'contract.dart';

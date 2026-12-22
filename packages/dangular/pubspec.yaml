@@ -20,6 +20,8 @@ dependencies:
   fp_di: ^0.7.0
   fp_di_flutter: ^0.7.0
   fp_cancel: ^0.2.0
+  fp_key: ^0.1.0
+  fp_key_flutter: ^0.1.0
   fp_listenable: ^0.4.0
   fp_path: ^0.1.0
   fp_signal: ^0.4.0

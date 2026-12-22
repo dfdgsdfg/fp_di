@@ -1,0 +1,24 @@
+---
+type: log
+title: "Boundary Identity Key Kernel — Decision Log"
+description: "Accepted architectural decisions for fp_key and fp_key_flutter."
+tags: [key, identity, flutter, log]
+---
+
+# Boundary Identity Key Kernel — Decision Log
+
+Append accepted decisions only. Newest at the bottom.
+
+## [2026-12-22] decision | Separate IdentityKey equality species in pure Dart and restrict Flutter bridging to LocalKey
+
+- Context: Boundary reconciliation across `fp_di`, `dangular_state_machine`, `dangular_router`, `dangular_overlay`, and Flutter widgets relied on ad-hoc keys with conflicting equality rules (`const` structural `DiKey` vs non-`const` nominal `CancelGroup`/`ExecutionLane` vs raw `String` route/overlay IDs).
+- Decision: Introduce zero-dependency `packages/fp_key/` (`IdentityKey` ADT separating `RootIdentityKey`, `ValueIdentityKey<V>`, `ObjectIdentityKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, and `TypedIdentityKey<T>`), add Flutter `LocalKey` extensions in `packages/fp_key_flutter/` explicitly excluding `GlobalKey`, bridge `DiKey<T>` in `dangular_fp_di`, and base `CancelGroup` and `ExecutionLane` on `UniqueIdentityKey`.
+- Consequences: `fp_di` keeps its zero-dep pub.dev boundary intact, nominal vs structural identity bugs remain structurally impossible, and all `IdentityKey`s project cleanly onto Flutter `LocalKey`s without symbol collisions.
+- References: [spec.md](spec.md), [workspace algebraic architecture](../../algebra/spec.md).
+
+## [2026-12-22] decision | Adopt fp_key and fp_key_flutter directly inside fp_di, fp_path, fp_signal, and their Flutter adapters
+
+- Context: Having `IdentityKey` bridged only via `dangular_fp_di` left `fp_di`, `fp_path`, and `fp_signal`/`fp_listenable` unable to expose uniform boundary keys without importing `dangular_*`, even though `fp_di` and `fp_signal` already depend on pure-Dart kernel packages (`fp_cancel`, `temporal_prop_core`).
+- Decision: Depend on `fp_key` directly in `fp_di`, `fp_path`, and `fp_signal`, and on `fp_key_flutter` in `fp_di_flutter` and `fp_listenable`; remove the redundant `DiKeyIdentityBridge` in `dangular_fp_di`; and implement native `identityKey` getters on `DiKeyBase`, `RouteablePath`, `Signal`, and `SignalShapeNode`.
+- Consequences: Every foundational pure-Dart and Flutter boundary exposes a single uniform `IdentityKey` / `LocalKey` contract without duplicate bridges; `fp_path` trades zero-dependency status for one pure-Dart `fp_key` dependency, and `fp_key`/`fp_key_flutter` become release prerequisites on `pub.dev` ahead of `fp_di`, `fp_signal`, and their Flutter adapters.
+- References: [spec.md](spec.md), [path spec](../../path/core/spec.md).

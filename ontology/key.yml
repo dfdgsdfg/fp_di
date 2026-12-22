@@ -1,0 +1,45 @@
+version: 1
+description: >-
+  Domain concepts for pure-Dart boundary identity keys (fp_key) and bidirectional Flutter LocalKey
+  bridges (fp_key_flutter).
+nodes:
+  identity_key:
+    kind: concept
+    term: Identity key
+    identifiers: [identity, key, root, value, object, unique, scoped, typed, segments, prefix, strip, local, bridge]
+    definition: >-
+      A pure-Dart sealed IdentityKey ADT separating structural ValueIdentityKey, reference
+      ObjectIdentityKey, nominal UniqueIdentityKey, canonical ScopedIdentityKey, and phantom-typed
+      TypedIdentityKey variants, projected to Flutter LocalKey without GlobalKey.
+    domain: key
+    bindings:
+      - type: spec
+        path: specs/key/core/spec.md
+      - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: IdentityKey
+      - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: RootIdentityKey
+      - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: ValueIdentityKey
+      - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: ObjectIdentityKey
+      - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: UniqueIdentityKey
+      - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: ScopedIdentityKey
+      - type: file
+        path: packages/fp_key/lib/src/key.dart
+        symbol: TypedIdentityKey
+      - type: file
+        path: packages/fp_key_flutter/lib/src/local_key_bridge.dart
+        symbol: IdentityKeyLocalKeyBridge
+    evidence:
+      - specs/key/core/spec.md
+      - packages/fp_key/lib/src/key.dart
+      - packages/fp_key_flutter/lib/src/local_key_bridge.dart

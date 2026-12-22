@@ -143,3 +143,18 @@ import Verification
 #print axioms Verification.Di.LazyHolder.teardown_reaches_released_in_at_most_four_steps
 #print axioms Verification.Di.LazyHolder.negative_no_settle_wait_violates_dependent_first
 #print axioms Verification.Di.LazyHolder.negative_force_after_request_violates_no_creation
+
+-- Tier 3: Boundary Identity Key Monoid & Flutter LocalKey Bridge
+#print axioms Verification.Key.IdentityKey.root_append
+#print axioms Verification.Key.IdentityKey.append_root
+#print axioms Verification.Key.IdentityKey.append_assoc
+#print axioms Verification.Key.IdentityKey.append_cancel_left
+#print axioms Verification.Key.IdentityKey.append_cancel_right
+#print axioms Verification.Key.IdentityKey.hasPrefix_append
+#print axioms Verification.Key.IdentityKey.stripPrefix_append
+#print axioms Verification.Key.IdentityKey.stripPrefix_some_iff
+#print axioms Verification.Key.IdentityKey.species_disjoint_val_obj
+#print axioms Verification.Key.IdentityKey.species_disjoint_val_uniq
+#print axioms Verification.Key.IdentityKey.species_disjoint_obj_uniq
+#print axioms Verification.Key.IdentityKey.typed_injective
+#print axioms Verification.Key.IdentityKey.localKey_roundtrip

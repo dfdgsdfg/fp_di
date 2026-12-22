@@ -40,6 +40,9 @@ abstract class AppRoute {
   /// Logical key identifying this route in the navigator page cache.
   String get key;
 
+  /// Generalized boundary [IdentityKey] derived from [key].
+  IdentityKey get identityKey => ValueIdentityKey<String>(key);
+
   /// Builds the Flutter [Page] corresponding to this route for [pageKey].
   Page<dynamic> buildPage(LocalKey pageKey);
 }

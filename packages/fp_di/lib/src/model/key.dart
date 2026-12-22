@@ -1,3 +1,5 @@
+import 'package:fp_key/contract.dart';
+
 /// The supertype of every key: the runtime identity of a dependency binding.
 ///
 /// This type has no type argument, so a set of keys of different types, such
@@ -13,6 +15,10 @@ abstract interface class DiKeyBase {
   /// An optional name that tells apart several bindings of the same type,
   /// like get_it's `instanceName`.
   String? get name;
+
+  /// Pure-Dart boundary [IdentityKey] preserving this key's kind, type, and
+  /// identity semantics.
+  IdentityKey get identityKey;
 }
 
 /// A type-safe dependency key.
@@ -48,6 +54,11 @@ final class DiKey<T> implements DiKeyBase {
   @override
   @pragma('vm:prefer-inline')
   Type get type => T;
+
+  @override
+  TypedIdentityKey<T> get identityKey => TypedIdentityKey<T>(
+    name == null ? IdentityKey.root : ValueIdentityKey<String>(name!),
+  );
 
   /// Equal to another plain [DiKey] of the same type and name. A
   /// [DiMapEntryKey] and a key of another kind are never equal, even with the
@@ -119,6 +130,13 @@ final class DiMapEntryKey<T> extends DiKey<T> {
   /// The id of the entry in its [mapKey].
   String get id => name!;
 
+  @override
+  TypedIdentityKey<T> get identityKey => TypedIdentityKey<T>(
+    const ValueIdentityKey<String>('mapEntry') /
+        ValueIdentityKey<String>(mapKey.name) /
+        ValueIdentityKey<String>(id),
+  );
+
   /// Equal to another [DiMapEntryKey] of the same type, id, and map key. A
   /// plain [DiKey] is never equal, even with the same type and name.
   @override
@@ -173,6 +191,11 @@ final class DiSetKey<T> extends DiCollectionKey<T> {
   const DiSetKey({required super.name});
 
   @override
+  TypedIdentityKey<T> get identityKey => TypedIdentityKey<T>(
+    const ValueIdentityKey<String>('set') / ValueIdentityKey<String>(name),
+  );
+
+  @override
   @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -203,6 +226,11 @@ final class DiSetKey<T> extends DiCollectionKey<T> {
 final class DiMapKey<T> extends DiCollectionKey<T> {
   /// Creates the map key of the entries of type [T] with the [name].
   const DiMapKey({required super.name});
+
+  @override
+  TypedIdentityKey<T> get identityKey => TypedIdentityKey<T>(
+    const ValueIdentityKey<String>('map') / ValueIdentityKey<String>(name),
+  );
 
   /// The key of the entry [id] of this map.
   DiMapEntryKey<T> entryKey(String id) => DiMapEntryKey<T>._(this, id);

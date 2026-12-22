@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:fp_di/fp_di.dart';
+import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 import 'scope_provider.dart';
 
@@ -77,4 +78,10 @@ extension DiBuildContext on BuildContext {
     final actual = key ?? DiKey<T>();
     return ScopeProvider.of(this, nodeKey: actual).findNode<T>(key: actual);
   }
+}
+
+/// Bridges [DiKeyBase] bindings onto Flutter [LocalKey]s via `fp_key_flutter`.
+extension DiKeyLocalKeyBridge on DiKeyBase {
+  /// Converts this DI key into a Flutter [LocalKey].
+  LocalKey toLocalKey() => identityKey.toLocalKey();
 }

@@ -10,6 +10,7 @@ domains:
     Domain concepts of temporal logic monitoring, algebraic TemporalSpec composition, explicit-state model
     checking, stateful property-based testing, and Flutter temporal adapters.
   path: Domain concepts of typed path algebra, route codecs, and URI parsing for fp_path.
+  key: Domain concepts of boundary identity keys and Flutter LocalKey adapters for fp_key and fp_key_flutter.
   state_machine: >-
     Domain concepts of contract-first state machines, commands, concurrency policies, view models, and
     provider-free Flutter bindings.

@@ -15,6 +15,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  fp_key: ^0.1.0
   temporal_prop_core: ^0.1.2
 
 dev_dependencies:

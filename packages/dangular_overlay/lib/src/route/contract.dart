@@ -23,6 +23,9 @@ abstract class OverlayRoute<T> {
   /// Unique identifier used for replacement and dismissal.
   String get id;
 
+  /// Generalized boundary [IdentityKey] derived from [id].
+  IdentityKey get identityKey => ValueIdentityKey<String>(id);
+
   /// Paint lane in which this overlay is rendered.
   OverlayLayer get layer;
 

@@ -13,6 +13,9 @@ typedef AnyCanonicalPath = CanonicalPath<Object?>;
 sealed class RouteablePath<P> {
   /// Creates a [RouteablePath].
   const RouteablePath();
+
+  /// Pure-Dart hierarchical boundary [IdentityKey] for this routeable path.
+  IdentityKey get identityKey;
 }
 
 /// Segment in a [PatternPath].
@@ -930,6 +933,18 @@ final class PatternPath<P> extends RouteablePath<P> {
   /// Declared query parameter slots of this pattern.
   final List<QuerySlot<Object?>> querySlots;
 
+  @override
+  IdentityKey get identityKey {
+    var key = IdentityKey.root;
+    for (final segment in segments) {
+      key = key / ValueIdentityKey<PathSegment>(segment);
+    }
+    for (final slot in querySlots) {
+      key = key / ValueIdentityKey<QuerySlot<Object?>>(slot);
+    }
+    return key;
+  }
+
   final List<_SlotEntry<Object?>> _slots;
   final _PayloadCodec<P> _codec;
 
@@ -1468,6 +1483,23 @@ final class CanonicalPath<P> extends RouteablePath<P> {
 
   /// Strongly-typed bound payload for this canonical path.
   final P params;
+
+  @override
+  IdentityKey get identityKey {
+    var key = IdentityKey.root;
+    for (final segment in segments) {
+      key = key / ValueIdentityKey<String>(segment);
+    }
+    if (query.isNotEmpty) {
+      final sortedKeys = query.keys.toList()..sort();
+      for (final queryKey in sortedKeys) {
+        key =
+            key /
+            ValueIdentityKey<(String, String)>((queryKey, query[queryKey]!));
+      }
+    }
+    return key;
+  }
 
   /// Whether this path carries named parameter bindings.
   bool get hasNamedParams => boundPattern != null || _rawPath.isNotEmpty;

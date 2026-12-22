@@ -2,6 +2,7 @@
 /// Flutter [ValueListenable]s over [Signal].
 library;
 
+export 'package:fp_key_flutter/fp_key_flutter.dart';
 export 'package:fp_signal/fp_signal.dart'
     show
         BatchSignalNotifiable,
@@ -12,6 +13,7 @@ export 'package:fp_signal/fp_signal.dart'
         SignalBridge,
         SignalChoice,
         SignalEquals,
+        SignalIdentityKeyBridge,
         SignalLeft,
         SignalListener,
         SignalRight,

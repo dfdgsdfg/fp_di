@@ -4,12 +4,9 @@ import 'package:fp_signal/fp_signal.dart';
 export 'package:fp_cancel/fp_cancel.dart';
 
 /// Unique identity grouping related commands for cross-command cancellation.
-final class CancelGroup {
+final class CancelGroup extends UniqueIdentityKey {
   /// Creates a unique cancellation group with an optional [debugLabel].
-  CancelGroup([this.debugLabel]);
-
-  /// Optional label shown in diagnostics and string representations.
-  final String? debugLabel;
+  CancelGroup([super.debugLabel]);
 
   @override
   String toString() =>
@@ -187,6 +184,9 @@ final class _SignalCancelToken extends CancelTokenBase {
   }
 }
 
+final Expando<UniqueIdentityKey> _cancelTokenIdentityCache =
+    Expando<UniqueIdentityKey>('dangular_state_machine.cancelTokenIdentity');
+
 final class _CancelTokenSignal<T> implements SignalBridge<T> {
   _CancelTokenSignal(this._token, this._select, {this.debugLabel});
 
@@ -199,7 +199,8 @@ final class _CancelTokenSignal<T> implements SignalBridge<T> {
   final String? debugLabel;
 
   @override
-  Object get sourceIdentity => _token;
+  UniqueIdentityKey get sourceIdentity =>
+      _cancelTokenIdentityCache[_token] ??= UniqueIdentityKey('CancelToken');
 
   @override
   T get value => _select(_token);

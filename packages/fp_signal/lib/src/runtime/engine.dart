@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import '../model/signal.dart';
+import '../model/signal_identity.dart';
 import '../model/signal_shape_graph.dart';
 
 part 'batch_scope.dart';
@@ -21,6 +22,7 @@ void _ensureShapeProbeRegistered() {
   if (_shapeProbeRegistered) return;
   _shapeProbeRegistered = true;
   registerSignalShapeProbe(_probeRuntimeSignal);
+  registerSignalBackingResolver(_backingIdentity);
 }
 
 ({

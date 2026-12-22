@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:fp_cancel/fp_cancel.dart';
+import 'package:fp_key/contract.dart';
 
 import '../core/core_activation.dart';
 import '../core/core_cause.dart';

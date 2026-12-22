@@ -14,6 +14,8 @@ export 'package:dangular_view_model/dangular_view_model.dart';
 export 'package:fp_cancel/fp_cancel.dart';
 export 'package:fp_di/fp_di.dart';
 export 'package:fp_di_flutter/fp_di_flutter.dart';
+export 'package:fp_key/fp_key.dart';
+export 'package:fp_key_flutter/fp_key_flutter.dart';
 export 'package:fp_path/fp_path.dart';
 
 export 'contract.dart';
