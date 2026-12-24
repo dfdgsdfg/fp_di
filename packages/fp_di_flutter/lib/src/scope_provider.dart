@@ -129,6 +129,22 @@ class ScopeProvider extends StatefulWidget {
     required TypedIdentityKey<Object?>? nodeKey,
     required bool listenToScope,
   }) {
+    if (key is DiCollectionKey<Object?>) {
+      throw ArgumentError.value(
+        key,
+        'key',
+        'cannot watch a collection key. Collection keys have no single '
+            'Scope lookup.',
+      );
+    }
+    if (nodeKey is DiCollectionKey<Object?>) {
+      throw ArgumentError.value(
+        nodeKey,
+        'nodeKey',
+        'cannot watch a collection key node. Collection keys have no single '
+            'publisher node.',
+      );
+    }
     if (key != null || nodeKey != null) {
       _ScopeProviderState? state;
       for (final (watched, aspect) in <(TypedIdentityKey<Object?>, Object)>[

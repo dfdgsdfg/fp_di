@@ -1,5 +1,27 @@
 import 'package:fp_key/contract.dart';
 
+/// DI namespace predicates on [IdentityKey].
+///
+/// {@category Keys}
+extension DiIdentityKey on IdentityKey {
+  /// Whether this key lives under [prefix] in the DI namespace hierarchy.
+  ///
+  /// Reflexive (`k.isUnder(k)` is `true`). For [DiMapEntryKey], matches when
+  /// `entry.mapKey == prefix` or `entry.mapKey.key.hasPrefix(prefix)`. For any
+  /// other [TypedIdentityKey] (including [DiSetKey] and [DiMapKey]), checks
+  /// `key.hasPrefix(prefix)`. For untyped [IdentityKey]s, delegates to
+  /// [hasPrefix].
+  bool isUnder(IdentityKey prefix) {
+    if (this == prefix) return true;
+    return switch (this) {
+      final DiMapEntryKey<Object?> entry =>
+        entry.mapKey == prefix || entry.mapKey.key.hasPrefix(prefix),
+      final TypedIdentityKey<Object?> typed => typed.key.hasPrefix(prefix),
+      final other => other.hasPrefix(prefix),
+    };
+  }
+}
+
 /// DI-specific validation checks on [TypedIdentityKey].
 ///
 /// {@category Keys}
@@ -64,6 +86,19 @@ final class DiMapEntryKey<T> extends TypedIdentityKey<T> {
   /// The id of the entry in its [mapKey].
   final String id;
 
+  /// Transforms [mapKey] with [qualifier] while keeping the entry [id], so
+  /// `mapKey.entryKey(id).scoped(q) == mapKey.scoped(q).entryKey(id)`.
+  @override
+  DiMapEntryKey<T> scoped(IdentityKey qualifier) => qualifier is RootIdentityKey
+      ? this
+      : mapKey.scoped(qualifier).entryKey(id);
+
+  /// Transforms [mapKey] with [prefix] while keeping the entry [id], so
+  /// `mapKey.entryKey(id).under(p) == mapKey.under(p).entryKey(id)`.
+  @override
+  DiMapEntryKey<T> under(IdentityKey prefix) =>
+      prefix is RootIdentityKey ? this : mapKey.under(prefix).entryKey(id);
+
   @override
   String toString() => '$mapKey[$id]';
 }
@@ -78,14 +113,38 @@ final class DiMapEntryKey<T> extends TypedIdentityKey<T> {
 ///
 /// {@category Keys}
 sealed class DiCollectionKey<T> extends TypedIdentityKey<DiCollectionKey<T>> {
-  const DiCollectionKey({required this.name}) : super.named(name);
+  /// Creates a collection key of elements of type [T] named [name].
+  const DiCollectionKey({required String name}) : super.named(name);
 
-  /// The name that tells apart two collections of one element type.
-  final String name;
+  /// Creates a collection key of elements of type [T] qualified by [key].
+  const DiCollectionKey.key({required IdentityKey key}) : super(key);
+
+  /// The string name when this collection key uses a single
+  /// `ValueIdentityKey` holding a `String`, or `null` otherwise.
+  String? get name => switch (key) {
+    final ValueIdentityKey<Object?> v when v.value is String =>
+      v.value as String,
+    _ => null,
+  };
+
+  String get _displayKey => switch (key) {
+    final ValueIdentityKey<Object?> v when v.value is String =>
+      v.value as String,
+    final other => '$other',
+  };
 
   /// The element type.
   @pragma('vm:prefer-inline')
   Type get type => T;
+
+  @override
+  DiCollectionKey<T> withKey(IdentityKey inner);
+
+  @override
+  DiCollectionKey<T> scoped(IdentityKey qualifier);
+
+  @override
+  DiCollectionKey<T> under(IdentityKey prefix);
 }
 
 /// A collection of anonymous contributions, read as a `Set<T>`.
@@ -100,8 +159,23 @@ final class DiSetKey<T> extends DiCollectionKey<T> {
   /// Creates the set key of the elements of type [T] with the [name].
   const DiSetKey({required super.name});
 
+  /// Creates the set key of the elements of type [T] qualified by [key].
+  const DiSetKey.key({required super.key}) : super.key();
+
   @override
-  String toString() => 'DiSetKey<$T>($name)';
+  DiSetKey<T> withKey(IdentityKey inner) => DiSetKey<T>.key(key: inner);
+
+  @override
+  DiSetKey<T> scoped(IdentityKey qualifier) => qualifier is RootIdentityKey
+      ? this
+      : DiSetKey<T>.key(key: key / qualifier);
+
+  @override
+  DiSetKey<T> under(IdentityKey prefix) =>
+      prefix is RootIdentityKey ? this : DiSetKey<T>.key(key: prefix / key);
+
+  @override
+  String toString() => 'DiSetKey<$T>($_displayKey)';
 }
 
 /// A collection of entries with a `String` id, read as a `Map<String, T>`.
@@ -122,11 +196,26 @@ final class DiMapKey<T> extends DiCollectionKey<T> {
   /// Creates the map key of the entries of type [T] with the [name].
   const DiMapKey({required super.name});
 
+  /// Creates the map key of the entries of type [T] qualified by [key].
+  const DiMapKey.key({required super.key}) : super.key();
+
   /// The key of the entry [id] of this map.
   DiMapEntryKey<T> entryKey(String id) => DiMapEntryKey<T>._(this, id);
 
   @override
-  String toString() => 'DiMapKey<$T>($name)';
+  DiMapKey<T> withKey(IdentityKey inner) => DiMapKey<T>.key(key: inner);
+
+  @override
+  DiMapKey<T> scoped(IdentityKey qualifier) => qualifier is RootIdentityKey
+      ? this
+      : DiMapKey<T>.key(key: key / qualifier);
+
+  @override
+  DiMapKey<T> under(IdentityKey prefix) =>
+      prefix is RootIdentityKey ? this : DiMapKey<T>.key(key: prefix / key);
+
+  @override
+  String toString() => 'DiMapKey<$T>($_displayKey)';
 }
 
 Type _typeOf<X>() => X;

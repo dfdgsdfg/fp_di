@@ -166,9 +166,14 @@ FutureOr<A> _run<A>(DependencyStep<A> step, DiContext context) {
           ? step.acquireWith(context.acquire)
           : step.create();
     case ReadAllStep<A>():
-      return step.build(context.require);
+      return step.build(step.keys, context.require);
     case ReadAllMapStep<A>():
-      return step.runWith(context.require, context.checkpoint, context.acquire);
+      return step.runWith(
+        step.keys,
+        context.require,
+        context.checkpoint,
+        context.acquire,
+      );
     case final MaybeStep<Object?> n:
       return n.readWith(context.maybeGet) as A;
     case final ReadSetStep<Object?> n:

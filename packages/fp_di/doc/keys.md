@@ -62,7 +62,19 @@ final endpointKey = (payments / primary).typed<HttpClient>();
 // Equivalent:
 // const TypedIdentityKey<HttpClient>().scoped(payments).scoped(primary)
 // const TypedIdentityKey<HttpClient>.named('primary').under(payments)
+
+final appModule = baseModule +
+    httpClientModule.under(payments, localOnly: true) +
+    httpClientModule.under(analytics, localOnly: true);
 ```
+
+- `Dependency`, `Component`, and `Module` lift `.under(prefix, where:)` and
+  `.scoped(qualifier, where:)` across plain, optional, selective, and
+  collection keys.
+- Pass `localOnly: true` on `Module.under` or `Module.scoped` so each feature
+  instance prefixes its own bindings while keeping shared ancestor reads.
+- `Module.wherePrefix(prefix)` and `Module.withoutPrefix(prefix)` filter a
+  module by namespace using `IdentityKey.isUnder(prefix)`.
 
 **Name a key of a core value type.** Dart erases an extension type to its
 representation type at run time, so `TypedIdentityKey<PoolSize>()` of an
@@ -129,10 +141,13 @@ final startObserver = Component<ScopeObserver>(
   replaces one entry in a test. An id selects the nearest active entry, as that
   `require` does, and keeps the position of its first declaration. Two entries
   of one id in one scope throw `DuplicateKeyError`.
-- **Identity.** The kind, the element type, and the name identify a
-  collection key. An entry key is a `DiMapEntryKey`, a `TypedIdentityKey` that
-  carries its map key and its id (`mapKey / ValueIdentityKey<String>(id)`), so
-  it equals no plain `TypedIdentityKey` and no entry of another map.
+- **Identity.** The kind, the element type, and the qualifier identify a
+  collection key. Use `DiSetKey.key(key: ...)` or `DiMapKey.key(key: ...)` for
+  any `IdentityKey` qualifier, or `under` and `scoped` to transform collection
+  and `DiMapEntryKey` keys cleanly. An entry key is a `DiMapEntryKey`, a
+  `TypedIdentityKey` that carries its map key and its id
+  (`mapKey / ValueIdentityKey<String>(id)`), so it equals no plain
+  `TypedIdentityKey` and no entry of another map.
 - **Shape.** A collection key is in `reads` and never in `requires`.
   `Module.contributes` counts the set contributions per key; compare it across
   the variants, because the runtime does not detect a contribution to a wrong

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
+import 'package:fp_di_flutter/src/watched_keys.dart';
 
 void main() {
   group('fp_di_flutter direct IdentityKey/LocalKey interop', () {
@@ -13,6 +14,8 @@ void main() {
         const setKey = DiSetKey<int>(name: 'tags');
         const mapKey = DiMapKey<String>(name: 'routes');
         final entryKey = mapKey.entryKey('home');
+        const feature = ValueIdentityKey<String>('feature');
+        const env = ValueIdentityKey<String>('prod');
 
         for (final diKey in <IdentityKey>[
           plainKey,
@@ -20,6 +23,10 @@ void main() {
           setKey,
           mapKey,
           entryKey,
+          plainKey.under(feature).scoped(env),
+          setKey.under(feature).scoped(env),
+          mapKey.under(feature).scoped(env),
+          entryKey.under(feature).scoped(env),
         ]) {
           final localKey = diKey.toLocalKey();
           expect(localKey, isNot(isA<GlobalKey>()));
@@ -98,6 +105,69 @@ void main() {
         expect(childCreates, 1);
         expect(find.text('tick:2'), findsOneWidget);
         expect(find.text('count:1'), findsOneWidget);
+
+        await root.dispose();
+      },
+    );
+
+    testWidgets(
+      'rejects DiCollectionKey across ScopeProvider and BuildContext helpers '
+      'without mutating watched keys',
+      (tester) async {
+        const setKey = DiSetKey<int>(name: 'tags');
+        const mapKey = DiMapKey<String>(name: 'routes');
+
+        final root = Scope(
+          module: Module(
+            components: [
+              Component<int>.into(
+                key: setKey,
+                dependency: Dependency(create: () => 1),
+              ),
+              Component<String>.value(value: '/', key: mapKey.entryKey('home')),
+            ],
+          ),
+        );
+        await root.initialize();
+
+        late BuildContext captured;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: ScopeProvider.fixed(
+              scope: root,
+              child: Builder(
+                builder: (context) {
+                  captured = context;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          () => ScopeProvider.of(captured, key: setKey),
+          throwsArgumentError,
+        );
+        expect(
+          () => ScopeProvider.maybeOf(captured, nodeKey: mapKey),
+          throwsArgumentError,
+        );
+        expect(() => captured.di(key: setKey), throwsArgumentError);
+        expect(() => captured.maybeDi(key: setKey), throwsArgumentError);
+        expect(() => captured.watchDi(key: setKey), throwsArgumentError);
+        expect(() => captured.watchMaybeDi(key: mapKey), throwsArgumentError);
+        expect(() => captured.maybeDiNode(key: setKey), throwsArgumentError);
+        expect(
+          () => captured.watchMaybeDiNode(key: mapKey),
+          throwsArgumentError,
+        );
+        expect(
+          (tester.state(find.byType(ScopeProvider)) as WatchedKeys)
+              .debugWatchedKeys,
+          isEmpty,
+        );
 
         await root.dispose();
       },

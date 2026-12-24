@@ -1,16 +1,23 @@
 ## 0.8.0
 
-- Breaking (`fp_key` `^0.1.0` integration): replaced `DiKey<T>` and `DiKeyBase`
+- Breaking (`fp_key` `^0.1.1` integration): replaced `DiKey<T>` and `DiKeyBase`
   with `TypedIdentityKey<T>` and `IdentityKey` from `package:fp_key`, and moved
   DI-specific key checks (`needsName`, `isUnreachable`) onto the
   `DiTypedIdentityKey<T>` extension.
 - Added support for scoped, nominal, and value `IdentityKey` qualifiers on
   keys (`TypedIdentityKey<T>.named(...)`, `ValueIdentityKey`,
-  `ObjectIdentityKey`, `UniqueIdentityKey`, `/` composition) and aligned
+  `ObjectIdentityKey`, `UniqueIdentityKey`, `/`, `.typed<T>()`,
+  `.scoped(...)`, `.under(...)`) and aligned
   `DiCollectionKey` / `DiSetKey` / `DiMapKey` / `DiMapEntryKey` with
   `TypedIdentityKey`.
 - Updated `README.md`, `doc/`, `example/`, and `skills/` to use
   `TypedIdentityKey`, `IdentityKey`, and zero-cost `extension type` domain keys.
+- Added `DiSetKey.key(key:)` / `DiMapKey.key(key:)` (with `String? get name`),
+  closed `.under(...)` / `.scoped(...)` actions across `DiCollectionKey`,
+  `DiMapEntryKey`, `Dependency`, `Component`, and `Module` (with `localOnly`
+  and `where` filters), `DiIdentityKey.isUnder`, `Module.wherePrefix` /
+  `withoutPrefix`, and fail-fast `ArgumentError` guards rejecting collection
+  keys in plain-key read/override/lookup APIs.
 
 ## 0.7.1
 

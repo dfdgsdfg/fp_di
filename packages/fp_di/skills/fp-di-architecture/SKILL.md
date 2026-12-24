@@ -51,7 +51,9 @@ as plain values before constructing any `Scope`:
   replacement so misspelled or absent target keys fail immediately.
 - **Platform/variant pruning**: Use `module.withoutRequiring(keys: {const TypedIdentityKey<Camera>()})`
   to strip branches transitively, and assert `module.requiring(keys: ...)` in tests.
-- **Targeted edits**: `replacing`, `without`, and `where`.
+- **Targeted edits**: `replacing`, `without`, `where`, `wherePrefix`,
+  `withoutPrefix`, and `under` / `scoped` (use `localOnly: true` to isolate
+  multi-instance feature modules while sharing external ancestor keys).
 - **Static tooling**: Import `package:fp_di/tooling.dart` to render `DiShapeGraph`
   JSON or Mermaid diagrams (including `conditionalRequire` and
   `conditionalCollection` edges) without starting a `Scope`.

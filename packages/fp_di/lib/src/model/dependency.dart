@@ -134,8 +134,11 @@ final class Dependency<A> {
     final k1 = key1 ?? TypedIdentityKey<A>();
     final k2 = key2 ?? TypedIdentityKey<B>();
     return Dependency<(A, B)>._(
-      ReadAllStep<(A, B)>(<TypedIdentityKey<Object?>>[k1, k2], (require) {
-        return (require<A>(key: k1), require<B>(key: k2));
+      ReadAllStep<(A, B)>(<TypedIdentityKey<Object?>>[k1, k2], (keys, require) {
+        return (
+          require<A>(key: keys[0] as TypedIdentityKey<A>),
+          require<B>(key: keys[1] as TypedIdentityKey<B>),
+        );
       }),
     );
   }
@@ -155,9 +158,14 @@ final class Dependency<A> {
     final k3 = key3 ?? TypedIdentityKey<C>();
     return Dependency<(A, B, C)>._(
       ReadAllStep<(A, B, C)>(<TypedIdentityKey<Object?>>[k1, k2, k3], (
+        keys,
         require,
       ) {
-        return (require<A>(key: k1), require<B>(key: k2), require<C>(key: k3));
+        return (
+          require<A>(key: keys[0] as TypedIdentityKey<A>),
+          require<B>(key: keys[1] as TypedIdentityKey<B>),
+          require<C>(key: keys[2] as TypedIdentityKey<C>),
+        );
       }),
     );
   }
@@ -179,13 +187,14 @@ final class Dependency<A> {
     final k4 = key4 ?? TypedIdentityKey<D>();
     return Dependency<(A, B, C, D)>._(
       ReadAllStep<(A, B, C, D)>(<TypedIdentityKey<Object?>>[k1, k2, k3, k4], (
+        keys,
         require,
       ) {
         return (
-          require<A>(key: k1),
-          require<B>(key: k2),
-          require<C>(key: k3),
-          require<D>(key: k4),
+          require<A>(key: keys[0] as TypedIdentityKey<A>),
+          require<B>(key: keys[1] as TypedIdentityKey<B>),
+          require<C>(key: keys[2] as TypedIdentityKey<C>),
+          require<D>(key: keys[3] as TypedIdentityKey<D>),
         );
       }),
     );
@@ -211,13 +220,13 @@ final class Dependency<A> {
     return Dependency<(A, B, C, D, E)>._(
       ReadAllStep<(A, B, C, D, E)>(
         <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5],
-        (require) {
+        (keys, require) {
           return (
-            require<A>(key: k1),
-            require<B>(key: k2),
-            require<C>(key: k3),
-            require<D>(key: k4),
-            require<E>(key: k5),
+            require<A>(key: keys[0] as TypedIdentityKey<A>),
+            require<B>(key: keys[1] as TypedIdentityKey<B>),
+            require<C>(key: keys[2] as TypedIdentityKey<C>),
+            require<D>(key: keys[3] as TypedIdentityKey<D>),
+            require<E>(key: keys[4] as TypedIdentityKey<E>),
           );
         },
       ),
@@ -246,14 +255,14 @@ final class Dependency<A> {
     return Dependency<(A, B, C, D, E, F)>._(
       ReadAllStep<(A, B, C, D, E, F)>(
         <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5, k6],
-        (require) {
+        (keys, require) {
           return (
-            require<A>(key: k1),
-            require<B>(key: k2),
-            require<C>(key: k3),
-            require<D>(key: k4),
-            require<E>(key: k5),
-            require<F>(key: k6),
+            require<A>(key: keys[0] as TypedIdentityKey<A>),
+            require<B>(key: keys[1] as TypedIdentityKey<B>),
+            require<C>(key: keys[2] as TypedIdentityKey<C>),
+            require<D>(key: keys[3] as TypedIdentityKey<D>),
+            require<E>(key: keys[4] as TypedIdentityKey<E>),
+            require<F>(key: keys[5] as TypedIdentityKey<F>),
           );
         },
       ),
@@ -284,15 +293,15 @@ final class Dependency<A> {
     return Dependency<(A, B, C, D, E, F, G)>._(
       ReadAllStep<(A, B, C, D, E, F, G)>(
         <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5, k6, k7],
-        (require) {
+        (keys, require) {
           return (
-            require<A>(key: k1),
-            require<B>(key: k2),
-            require<C>(key: k3),
-            require<D>(key: k4),
-            require<E>(key: k5),
-            require<F>(key: k6),
-            require<G>(key: k7),
+            require<A>(key: keys[0] as TypedIdentityKey<A>),
+            require<B>(key: keys[1] as TypedIdentityKey<B>),
+            require<C>(key: keys[2] as TypedIdentityKey<C>),
+            require<D>(key: keys[3] as TypedIdentityKey<D>),
+            require<E>(key: keys[4] as TypedIdentityKey<E>),
+            require<F>(key: keys[5] as TypedIdentityKey<F>),
+            require<G>(key: keys[6] as TypedIdentityKey<G>),
           );
         },
       ),
@@ -325,16 +334,16 @@ final class Dependency<A> {
     return Dependency<(A, B, C, D, E, F, G, H)>._(
       ReadAllStep<(A, B, C, D, E, F, G, H)>(
         <TypedIdentityKey<Object?>>[k1, k2, k3, k4, k5, k6, k7, k8],
-        (require) {
+        (keys, require) {
           return (
-            require<A>(key: k1),
-            require<B>(key: k2),
-            require<C>(key: k3),
-            require<D>(key: k4),
-            require<E>(key: k5),
-            require<F>(key: k6),
-            require<G>(key: k7),
-            require<H>(key: k8),
+            require<A>(key: keys[0] as TypedIdentityKey<A>),
+            require<B>(key: keys[1] as TypedIdentityKey<B>),
+            require<C>(key: keys[2] as TypedIdentityKey<C>),
+            require<D>(key: keys[3] as TypedIdentityKey<D>),
+            require<E>(key: keys[4] as TypedIdentityKey<E>),
+            require<F>(key: keys[5] as TypedIdentityKey<F>),
+            require<G>(key: keys[6] as TypedIdentityKey<G>),
+            require<H>(key: keys[7] as TypedIdentityKey<H>),
           );
         },
       ),
@@ -362,6 +371,28 @@ final class Dependency<A> {
   /// disposed with the owner, only if it was created, and before the earlier
   /// creations of the same component. The shape is unchanged.
   Dependency<Lazy<A>> lazy() => Dependency<Lazy<A>>._(LazyStep<A>(_step));
+
+  /// Transforms read keys matching [where] (all keys when omitted) by
+  /// prepending [prefix] under `/`.
+  Dependency<A> under(
+    IdentityKey prefix, {
+    bool Function(IdentityKey key)? where,
+  }) {
+    if (prefix is RootIdentityKey) return this;
+    final next = _step._remapKeys(_KeyRemapper.under(prefix, where));
+    return identical(next, _step) ? this : Dependency<A>._(next);
+  }
+
+  /// Transforms read keys matching [where] (all keys when omitted) by
+  /// appending [qualifier] under `/`.
+  Dependency<A> scoped(
+    IdentityKey qualifier, {
+    bool Function(IdentityKey key)? where,
+  }) {
+    if (qualifier is RootIdentityKey) return this;
+    final next = _step._remapKeys(_KeyRemapper.scoped(qualifier, where));
+    return identical(next, _step) ? this : Dependency<A>._(next);
+  }
 
   @override
   String toString() => 'Dependency<$A>';
@@ -416,6 +447,43 @@ Set<T> _intersection<T>(Set<T> a, Set<T> b) {
 DependencyStep<A> dependencyStepOf<A>(Dependency<A> dependency) =>
     dependency._step;
 
+/// Rejects collection keys in plain-key dependency reads.
+void _rejectCollectionKey(TypedIdentityKey<Object?> key, String argument) {
+  if (key is DiCollectionKey<Object?>) {
+    throw ArgumentError.value(
+      key,
+      argument,
+      'cannot read a collection key as a plain key. Use '
+      'Dependency.requireSet/maybeSet for a DiSetKey or '
+      'Dependency.requireMap/maybeMap for a DiMapKey.',
+    );
+  }
+}
+
+/// Key transformation applied across a [DependencyStep] tree.
+final class _KeyRemapper {
+  const _KeyRemapper.under(this._segment, this._where) : _isUnder = true;
+  const _KeyRemapper.scoped(this._segment, this._where) : _isUnder = false;
+
+  final IdentityKey _segment;
+  final bool Function(IdentityKey key)? _where;
+  final bool _isUnder;
+
+  bool _matches(IdentityKey key) => _where == null || _where(key);
+
+  TypedIdentityKey<T> typed<T>(TypedIdentityKey<T> key) => _matches(key)
+      ? (_isUnder ? key.under(_segment) : key.scoped(_segment))
+      : key;
+
+  DiSetKey<T> setKey<T>(DiSetKey<T> key) => _matches(key)
+      ? (_isUnder ? key.under(_segment) : key.scoped(_segment))
+      : key;
+
+  DiMapKey<T> mapKey<T>(DiMapKey<T> key) => _matches(key)
+      ? (_isUnder ? key.under(_segment) : key.scoped(_segment))
+      : key;
+}
+
 /// A step of the program of a [Dependency]. Not part of the public API.
 ///
 /// A step that has children erases their value types to `Object?`. A step
@@ -423,6 +491,9 @@ DependencyStep<A> dependencyStepOf<A>(Dependency<A> dependency) =>
 /// their types, so the interpreter never builds a closure.
 sealed class DependencyStep<A> {
   late final _Shape _shape = _deriveShape(this);
+
+  /// Remaps key reads using [remap], preserving untouched subtrees.
+  DependencyStep<A> _remapKeys(_KeyRemapper remap);
 
   /// Keys that must resolve before the step runs.
   Set<IdentityKey> get requires => _shape.requires;
@@ -495,27 +566,43 @@ final class CreateStep<A> extends DependencyStep<A> {
     })
     acquire,
   ) => acquire<A>(create, dispose: dispose);
+
+  @override
+  DependencyStep<A> _remapKeys(_KeyRemapper remap) => this;
 }
 
 /// Reads the [CancelToken] of the activation. Not public API.
 final class CancellationStep extends DependencyStep<CancelToken> {
   /// Creates a cancellation read step.
   CancellationStep();
+
+  @override
+  DependencyStep<CancelToken> _remapKeys(_KeyRemapper remap) => this;
 }
 
 /// Reads one key, and the activation waits while it is unbound. Not public API.
 final class ReadStep<A> extends DependencyStep<A> {
   /// Creates a required read step.
-  ReadStep(this.key);
+  ReadStep(this.key) {
+    _rejectCollectionKey(key, 'key');
+  }
 
   /// Required key.
   final TypedIdentityKey<A> key;
+
+  @override
+  DependencyStep<A> _remapKeys(_KeyRemapper remap) {
+    final next = remap.typed<A>(key);
+    return identical(next, key) ? this : ReadStep<A>(next);
+  }
 }
 
 /// Reads one key if it is bound. Not public API.
 final class MaybeStep<A> extends DependencyStep<A?> {
   /// Creates an optional read step.
-  MaybeStep(this.key);
+  MaybeStep(this.key) {
+    _rejectCollectionKey(key, 'key');
+  }
 
   /// Optional key.
   final TypedIdentityKey<A> key;
@@ -523,6 +610,12 @@ final class MaybeStep<A> extends DependencyStep<A?> {
   /// Dispatches [maybeGet] preserving the generic parameter [A].
   A? readWith(T? Function<T>({TypedIdentityKey<T>? key}) maybeGet) =>
       maybeGet<A>(key: key);
+
+  @override
+  DependencyStep<A?> _remapKeys(_KeyRemapper remap) {
+    final next = remap.typed<A>(key);
+    return identical(next, key) ? this : MaybeStep<A>(next);
+  }
 }
 
 /// Reads every contribution to a set key. Not public API.
@@ -540,6 +633,12 @@ final class ReadSetStep<A> extends DependencyStep<Set<A>> {
   Set<A> readWith(
     Set<T> Function<T>(DiSetKey<T> key, {required bool strict}) readSet,
   ) => readSet<A>(key, strict: strict);
+
+  @override
+  DependencyStep<Set<A>> _remapKeys(_KeyRemapper remap) {
+    final next = remap.setKey<A>(key);
+    return identical(next, key) ? this : ReadSetStep<A>(next, strict: strict);
+  }
 }
 
 /// Reads every entry of a map key. Not public API.
@@ -557,32 +656,65 @@ final class ReadMapStep<A> extends DependencyStep<Map<String, A>> {
   Map<String, A> readWith(
     Map<String, T> Function<T>(DiMapKey<T> key, {required bool strict}) readMap,
   ) => readMap<A>(key, strict: strict);
+
+  @override
+  DependencyStep<Map<String, A>> _remapKeys(_KeyRemapper remap) {
+    final next = remap.mapKey<A>(key);
+    return identical(next, key) ? this : ReadMapStep<A>(next, strict: strict);
+  }
 }
 
 /// Reads [keys] in order and builds one value without allocating an
 /// intermediate list. Not public API.
 final class ReadAllStep<A> extends DependencyStep<A> {
   /// Creates a multi-key read step.
-  ReadAllStep(this.keys, this.build);
+  ReadAllStep(this.keys, this.build) {
+    for (final key in keys) {
+      _rejectCollectionKey(key, 'key');
+    }
+  }
 
   /// Ordered required keys.
   final List<TypedIdentityKey<Object?>> keys;
 
-  /// Builder reading each required key in order.
-  final A Function(T Function<T>({TypedIdentityKey<T>? key}) require) build;
+  /// Builder reading each required key from [keys] in order.
+  final A Function(
+    List<TypedIdentityKey<Object?>> keys,
+    T Function<T>({TypedIdentityKey<T>? key}) require,
+  )
+  build;
+
+  @override
+  DependencyStep<A> _remapKeys(_KeyRemapper remap) {
+    var changed = false;
+    final nextKeys = <TypedIdentityKey<Object?>>[
+      for (final key in keys)
+        () {
+          final next = remap.typed<Object?>(key);
+          if (!identical(next, key)) changed = true;
+          return next;
+        }(),
+    ];
+    return changed ? ReadAllStep<A>(nextKeys, build) : this;
+  }
 }
 
 /// Fused multi-key read + creation/acquisition step, eliding intermediate
 /// list and record allocations. Not public API.
 final class ReadAllMapStep<R> extends DependencyStep<R> {
   /// Creates a fused multi-key read-and-build step.
-  ReadAllMapStep(this.keys, this.runWith);
+  ReadAllMapStep(this.keys, this.runWith) {
+    for (final key in keys) {
+      _rejectCollectionKey(key, 'key');
+    }
+  }
 
   /// Ordered required keys.
   final List<TypedIdentityKey<Object?>> keys;
 
-  /// Executes the reads, cancellation checkpoint, and creation/acquisition.
+  /// Executes the reads over [keys], cancellation checkpoint, and acquisition.
   final FutureOr<R> Function(
+    List<TypedIdentityKey<Object?>> keys,
     T Function<T>({TypedIdentityKey<T>? key}) require,
     void Function() checkpoint,
     FutureOr<T> Function<T>(
@@ -592,6 +724,20 @@ final class ReadAllMapStep<R> extends DependencyStep<R> {
     acquire,
   )
   runWith;
+
+  @override
+  DependencyStep<R> _remapKeys(_KeyRemapper remap) {
+    var changed = false;
+    final nextKeys = <TypedIdentityKey<Object?>>[
+      for (final key in keys)
+        () {
+          final next = remap.typed<Object?>(key);
+          if (!identical(next, key)) changed = true;
+          return next;
+        }(),
+    ];
+    return changed ? ReadAllMapStep<R>(nextKeys, runWith) : this;
+  }
 }
 
 /// Creates the next value from [source], with an optional release. Not public
@@ -625,6 +771,13 @@ final class MapStep<X, A> extends DependencyStep<A> {
     acquire,
     Object? value,
   ) => acquire<A>(() => create(value as X), dispose: dispose);
+
+  MapStep<X, A> _withSource(DependencyStep<Object?> next) =>
+      MapStep<X, A>(next as DependencyStep<X>, create, dispose);
+
+  @override
+  DependencyStep<A> _remapKeys(_KeyRemapper remap) =>
+      _remapLinearChain<A>(this, remap);
 }
 
 /// Runs [left], then [right], and pairs their values. Not public API.
@@ -637,6 +790,15 @@ final class ZipStep<A, B> extends DependencyStep<(A, B)> {
 
   /// Right step.
   final DependencyStep<B> right;
+
+  @override
+  DependencyStep<(A, B)> _remapKeys(_KeyRemapper remap) {
+    final nextLeft = left._remapKeys(remap);
+    final nextRight = right._remapKeys(remap);
+    return identical(nextLeft, left) && identical(nextRight, right)
+        ? this
+        : ZipStep<A, B>(nextLeft, nextRight);
+  }
 }
 
 /// Fused 2-way zip + mapN step, eliding the intermediate record tuple. Not
@@ -678,6 +840,15 @@ final class ZipMap2Step<A, B, R> extends DependencyStep<R> {
     () => create(leftValue as A, rightValue as B),
     dispose: dispose,
   );
+
+  @override
+  DependencyStep<R> _remapKeys(_KeyRemapper remap) {
+    final nextLeft = left._remapKeys(remap);
+    final nextRight = right._remapKeys(remap);
+    return identical(nextLeft, left) && identical(nextRight, right)
+        ? this
+        : ZipMap2Step<A, B, R>(nextLeft, nextRight, create, dispose);
+  }
 }
 
 /// Flat N-way zip step (when [isFused] is false) or fused N-way zip + mapN
@@ -713,6 +884,22 @@ final class ZipAllStep<R> extends DependencyStep<R> {
     acquire,
     List<Object?> values,
   ) => acquire<R>(() => build(values), dispose: dispose);
+
+  @override
+  DependencyStep<R> _remapKeys(_KeyRemapper remap) {
+    var changed = false;
+    final nextSteps = <DependencyStep<Object?>>[
+      for (final step in steps)
+        () {
+          final next = step._remapKeys(remap);
+          if (!identical(next, step)) changed = true;
+          return next;
+        }(),
+    ];
+    return changed
+        ? ZipAllStep<R>(nextSteps, build, dispose: dispose, isFused: isFused)
+        : this;
+  }
 }
 
 /// Reads the keys of [source] at activation and runs [source] on the first
@@ -728,6 +915,44 @@ final class LazyStep<A> extends DependencyStep<Lazy<A>> {
   FutureOr<Lazy<A>> startWith(
     FutureOr<Lazy<T>> Function<T>(DependencyStep<T> source) start,
   ) => start<A>(source);
+
+  LazyStep<A> _withSource(DependencyStep<Object?> next) =>
+      LazyStep<A>(next as DependencyStep<A>);
+
+  @override
+  DependencyStep<Lazy<A>> _remapKeys(_KeyRemapper remap) =>
+      _remapLinearChain<Lazy<A>>(this, remap);
+}
+
+/// Unwinds linear `MapStep`/`LazyStep` chains iteratively before remapping
+/// the base step so deep chains do not overflow the stack.
+DependencyStep<A> _remapLinearChain<A>(
+  DependencyStep<A> root,
+  _KeyRemapper remap,
+) {
+  final chain = <DependencyStep<Object?>>[];
+  DependencyStep<Object?> current = root;
+  while (true) {
+    if (current is MapStep<Object?, Object?>) {
+      chain.add(current);
+      current = current.source;
+    } else if (current is LazyStep<Object?>) {
+      chain.add(current);
+      current = current.source;
+    } else {
+      break;
+    }
+  }
+  var next = current._remapKeys(remap);
+  if (identical(next, current)) return root;
+  for (var i = chain.length - 1; i >= 0; i--) {
+    next = switch (chain[i]) {
+      final MapStep<Object?, Object?> m => m._withSource(next),
+      final LazyStep<Object?> l => l._withSource(next),
+      _ => next,
+    };
+  }
+  return next as DependencyStep<A>;
 }
 
 /// Conditionally transforms a [DiLeft] value with [onLeft], short-circuiting
@@ -781,6 +1006,16 @@ final class SelectStep<A, B> extends DependencyStep<B> {
     () => (fn as FutureOr<B> Function(A))(value as A),
     dispose: dispose,
   );
+
+  @override
+  DependencyStep<B> _remapKeys(_KeyRemapper remap) {
+    final nextSource = source._remapKeys(remap);
+    final typedLeft = onLeft as DependencyStep<FutureOr<B> Function(A value)>;
+    final nextLeft = typedLeft._remapKeys(remap);
+    return identical(nextSource, source) && identical(nextLeft, onLeft)
+        ? this
+        : SelectStep<A, B>(nextSource, nextLeft, dispose);
+  }
 }
 
 /// Conditionally evaluates [onLeft] or [onRight] according to [source]. Not
@@ -864,6 +1099,20 @@ final class BranchStep<A, B, C> extends DependencyStep<C> {
     () => (fn as FutureOr<C> Function(B))(value as B),
     dispose: dispose,
   );
+
+  @override
+  DependencyStep<C> _remapKeys(_KeyRemapper remap) {
+    final nextSource = source._remapKeys(remap);
+    final typedLeft = onLeft as DependencyStep<FutureOr<C> Function(A value)>;
+    final typedRight = onRight as DependencyStep<FutureOr<C> Function(B value)>;
+    final nextLeft = typedLeft._remapKeys(remap);
+    final nextRight = typedRight._remapKeys(remap);
+    return identical(nextSource, source) &&
+            identical(nextLeft, onLeft) &&
+            identical(nextRight, onRight)
+        ? this
+        : BranchStep<A, B, C>(nextSource, nextLeft, nextRight, dispose);
+  }
 }
 
 /// The reads interpreter: the shape of [step], from its own data and the
@@ -1642,176 +1891,127 @@ Dependency<R> _readMapN2<A, B, R>(
   List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B) create,
   FutureOr<void> Function(R value)? dispose,
-) {
-  final k1 = keys[0] as TypedIdentityKey<A>;
-  final k2 = keys[1] as TypedIdentityKey<B>;
-  return Dependency<R>._(
-    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
-      final a = require<A>(key: k1);
-      final b = require<B>(key: k2);
-      checkpoint();
-      return dispose == null
-          ? create(a, b)
-          : acquire<R>(() => create(a, b), dispose: dispose);
-    }),
-  );
-}
+) => Dependency<R>._(
+  ReadAllMapStep<R>(keys, (resolved, require, checkpoint, acquire) {
+    final a = require<A>(key: resolved[0] as TypedIdentityKey<A>);
+    final b = require<B>(key: resolved[1] as TypedIdentityKey<B>);
+    checkpoint();
+    return dispose == null
+        ? create(a, b)
+        : acquire<R>(() => create(a, b), dispose: dispose);
+  }),
+);
 
 Dependency<R> _readMapN3<A, B, C, R>(
   List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C) create,
   FutureOr<void> Function(R value)? dispose,
-) {
-  final k1 = keys[0] as TypedIdentityKey<A>;
-  final k2 = keys[1] as TypedIdentityKey<B>;
-  final k3 = keys[2] as TypedIdentityKey<C>;
-  return Dependency<R>._(
-    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
-      final a = require<A>(key: k1);
-      final b = require<B>(key: k2);
-      final c = require<C>(key: k3);
-      checkpoint();
-      return dispose == null
-          ? create(a, b, c)
-          : acquire<R>(() => create(a, b, c), dispose: dispose);
-    }),
-  );
-}
+) => Dependency<R>._(
+  ReadAllMapStep<R>(keys, (resolved, require, checkpoint, acquire) {
+    final a = require<A>(key: resolved[0] as TypedIdentityKey<A>);
+    final b = require<B>(key: resolved[1] as TypedIdentityKey<B>);
+    final c = require<C>(key: resolved[2] as TypedIdentityKey<C>);
+    checkpoint();
+    return dispose == null
+        ? create(a, b, c)
+        : acquire<R>(() => create(a, b, c), dispose: dispose);
+  }),
+);
 
 Dependency<R> _readMapN4<A, B, C, D, R>(
   List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D) create,
   FutureOr<void> Function(R value)? dispose,
-) {
-  final k1 = keys[0] as TypedIdentityKey<A>;
-  final k2 = keys[1] as TypedIdentityKey<B>;
-  final k3 = keys[2] as TypedIdentityKey<C>;
-  final k4 = keys[3] as TypedIdentityKey<D>;
-  return Dependency<R>._(
-    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
-      final a = require<A>(key: k1);
-      final b = require<B>(key: k2);
-      final c = require<C>(key: k3);
-      final d = require<D>(key: k4);
-      checkpoint();
-      return dispose == null
-          ? create(a, b, c, d)
-          : acquire<R>(() => create(a, b, c, d), dispose: dispose);
-    }),
-  );
-}
+) => Dependency<R>._(
+  ReadAllMapStep<R>(keys, (resolved, require, checkpoint, acquire) {
+    final a = require<A>(key: resolved[0] as TypedIdentityKey<A>);
+    final b = require<B>(key: resolved[1] as TypedIdentityKey<B>);
+    final c = require<C>(key: resolved[2] as TypedIdentityKey<C>);
+    final d = require<D>(key: resolved[3] as TypedIdentityKey<D>);
+    checkpoint();
+    return dispose == null
+        ? create(a, b, c, d)
+        : acquire<R>(() => create(a, b, c, d), dispose: dispose);
+  }),
+);
 
 Dependency<R> _readMapN5<A, B, C, D, E, R>(
   List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E) create,
   FutureOr<void> Function(R value)? dispose,
-) {
-  final k1 = keys[0] as TypedIdentityKey<A>;
-  final k2 = keys[1] as TypedIdentityKey<B>;
-  final k3 = keys[2] as TypedIdentityKey<C>;
-  final k4 = keys[3] as TypedIdentityKey<D>;
-  final k5 = keys[4] as TypedIdentityKey<E>;
-  return Dependency<R>._(
-    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
-      final a = require<A>(key: k1);
-      final b = require<B>(key: k2);
-      final c = require<C>(key: k3);
-      final d = require<D>(key: k4);
-      final e = require<E>(key: k5);
-      checkpoint();
-      return dispose == null
-          ? create(a, b, c, d, e)
-          : acquire<R>(() => create(a, b, c, d, e), dispose: dispose);
-    }),
-  );
-}
+) => Dependency<R>._(
+  ReadAllMapStep<R>(keys, (resolved, require, checkpoint, acquire) {
+    final a = require<A>(key: resolved[0] as TypedIdentityKey<A>);
+    final b = require<B>(key: resolved[1] as TypedIdentityKey<B>);
+    final c = require<C>(key: resolved[2] as TypedIdentityKey<C>);
+    final d = require<D>(key: resolved[3] as TypedIdentityKey<D>);
+    final e = require<E>(key: resolved[4] as TypedIdentityKey<E>);
+    checkpoint();
+    return dispose == null
+        ? create(a, b, c, d, e)
+        : acquire<R>(() => create(a, b, c, d, e), dispose: dispose);
+  }),
+);
 
 Dependency<R> _readMapN6<A, B, C, D, E, F, R>(
   List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E, F) create,
   FutureOr<void> Function(R value)? dispose,
-) {
-  final k1 = keys[0] as TypedIdentityKey<A>;
-  final k2 = keys[1] as TypedIdentityKey<B>;
-  final k3 = keys[2] as TypedIdentityKey<C>;
-  final k4 = keys[3] as TypedIdentityKey<D>;
-  final k5 = keys[4] as TypedIdentityKey<E>;
-  final k6 = keys[5] as TypedIdentityKey<F>;
-  return Dependency<R>._(
-    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
-      final a = require<A>(key: k1);
-      final b = require<B>(key: k2);
-      final c = require<C>(key: k3);
-      final d = require<D>(key: k4);
-      final e = require<E>(key: k5);
-      final f = require<F>(key: k6);
-      checkpoint();
-      return dispose == null
-          ? create(a, b, c, d, e, f)
-          : acquire<R>(() => create(a, b, c, d, e, f), dispose: dispose);
-    }),
-  );
-}
+) => Dependency<R>._(
+  ReadAllMapStep<R>(keys, (resolved, require, checkpoint, acquire) {
+    final a = require<A>(key: resolved[0] as TypedIdentityKey<A>);
+    final b = require<B>(key: resolved[1] as TypedIdentityKey<B>);
+    final c = require<C>(key: resolved[2] as TypedIdentityKey<C>);
+    final d = require<D>(key: resolved[3] as TypedIdentityKey<D>);
+    final e = require<E>(key: resolved[4] as TypedIdentityKey<E>);
+    final f = require<F>(key: resolved[5] as TypedIdentityKey<F>);
+    checkpoint();
+    return dispose == null
+        ? create(a, b, c, d, e, f)
+        : acquire<R>(() => create(a, b, c, d, e, f), dispose: dispose);
+  }),
+);
 
 Dependency<R> _readMapN7<A, B, C, D, E, F, G, R>(
   List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E, F, G) create,
   FutureOr<void> Function(R value)? dispose,
-) {
-  final k1 = keys[0] as TypedIdentityKey<A>;
-  final k2 = keys[1] as TypedIdentityKey<B>;
-  final k3 = keys[2] as TypedIdentityKey<C>;
-  final k4 = keys[3] as TypedIdentityKey<D>;
-  final k5 = keys[4] as TypedIdentityKey<E>;
-  final k6 = keys[5] as TypedIdentityKey<F>;
-  final k7 = keys[6] as TypedIdentityKey<G>;
-  return Dependency<R>._(
-    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
-      final a = require<A>(key: k1);
-      final b = require<B>(key: k2);
-      final c = require<C>(key: k3);
-      final d = require<D>(key: k4);
-      final e = require<E>(key: k5);
-      final f = require<F>(key: k6);
-      final g = require<G>(key: k7);
-      checkpoint();
-      return dispose == null
-          ? create(a, b, c, d, e, f, g)
-          : acquire<R>(() => create(a, b, c, d, e, f, g), dispose: dispose);
-    }),
-  );
-}
+) => Dependency<R>._(
+  ReadAllMapStep<R>(keys, (resolved, require, checkpoint, acquire) {
+    final a = require<A>(key: resolved[0] as TypedIdentityKey<A>);
+    final b = require<B>(key: resolved[1] as TypedIdentityKey<B>);
+    final c = require<C>(key: resolved[2] as TypedIdentityKey<C>);
+    final d = require<D>(key: resolved[3] as TypedIdentityKey<D>);
+    final e = require<E>(key: resolved[4] as TypedIdentityKey<E>);
+    final f = require<F>(key: resolved[5] as TypedIdentityKey<F>);
+    final g = require<G>(key: resolved[6] as TypedIdentityKey<G>);
+    checkpoint();
+    return dispose == null
+        ? create(a, b, c, d, e, f, g)
+        : acquire<R>(() => create(a, b, c, d, e, f, g), dispose: dispose);
+  }),
+);
 
 Dependency<R> _readMapN8<A, B, C, D, E, F, G, H, R>(
   List<TypedIdentityKey<Object?>> keys,
   FutureOr<R> Function(A, B, C, D, E, F, G, H) create,
   FutureOr<void> Function(R value)? dispose,
-) {
-  final k1 = keys[0] as TypedIdentityKey<A>;
-  final k2 = keys[1] as TypedIdentityKey<B>;
-  final k3 = keys[2] as TypedIdentityKey<C>;
-  final k4 = keys[3] as TypedIdentityKey<D>;
-  final k5 = keys[4] as TypedIdentityKey<E>;
-  final k6 = keys[5] as TypedIdentityKey<F>;
-  final k7 = keys[6] as TypedIdentityKey<G>;
-  final k8 = keys[7] as TypedIdentityKey<H>;
-  return Dependency<R>._(
-    ReadAllMapStep<R>(keys, (require, checkpoint, acquire) {
-      final a = require<A>(key: k1);
-      final b = require<B>(key: k2);
-      final c = require<C>(key: k3);
-      final d = require<D>(key: k4);
-      final e = require<E>(key: k5);
-      final f = require<F>(key: k6);
-      final g = require<G>(key: k7);
-      final h = require<H>(key: k8);
-      checkpoint();
-      return dispose == null
-          ? create(a, b, c, d, e, f, g, h)
-          : acquire<R>(() => create(a, b, c, d, e, f, g, h), dispose: dispose);
-    }),
-  );
-}
+) => Dependency<R>._(
+  ReadAllMapStep<R>(keys, (resolved, require, checkpoint, acquire) {
+    final a = require<A>(key: resolved[0] as TypedIdentityKey<A>);
+    final b = require<B>(key: resolved[1] as TypedIdentityKey<B>);
+    final c = require<C>(key: resolved[2] as TypedIdentityKey<C>);
+    final d = require<D>(key: resolved[3] as TypedIdentityKey<D>);
+    final e = require<E>(key: resolved[4] as TypedIdentityKey<E>);
+    final f = require<F>(key: resolved[5] as TypedIdentityKey<F>);
+    final g = require<G>(key: resolved[6] as TypedIdentityKey<G>);
+    final h = require<H>(key: resolved[7] as TypedIdentityKey<H>);
+    checkpoint();
+    return dispose == null
+        ? create(a, b, c, d, e, f, g, h)
+        : acquire<R>(() => create(a, b, c, d, e, f, g, h), dispose: dispose);
+  }),
+);
 
 /// A [Dependency] that reads one key and builds its value from
 /// it, like Provider's `ProxyProvider`.

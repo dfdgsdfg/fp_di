@@ -53,6 +53,20 @@ sealed class ComponentBase {
 
   /// The label that the constructor set, if any.
   String? get debugLabel;
+
+  /// Transforms keys matching [where] (all keys when omitted) by prepending
+  /// [prefix] under `/`.
+  ComponentBase under(
+    IdentityKey prefix, {
+    bool Function(IdentityKey key)? where,
+  });
+
+  /// Transforms keys matching [where] (all keys when omitted) by appending
+  /// [qualifier] under `/`.
+  ComponentBase scoped(
+    IdentityKey qualifier, {
+    bool Function(IdentityKey key)? where,
+  });
 }
 
 /// A component is a [Dependency] plus the key it publishes.
@@ -278,11 +292,79 @@ final class Component<A> extends ComponentBase {
           : 'Component<$A>');
 
   @override
+  Component<A> under(
+    IdentityKey prefix, {
+    bool Function(IdentityKey key)? where,
+  }) => _remap(prefix, isUnder: true, wherePublished: where, whereRead: where);
+
+  @override
+  Component<A> scoped(
+    IdentityKey qualifier, {
+    bool Function(IdentityKey key)? where,
+  }) => _remap(
+    qualifier,
+    isUnder: false,
+    wherePublished: where,
+    whereRead: where,
+  );
+
+  Component<A> _remap(
+    IdentityKey segment, {
+    required bool isUnder,
+    required bool Function(IdentityKey key)? wherePublished,
+    required bool Function(IdentityKey key)? whereRead,
+  }) {
+    if (segment is RootIdentityKey) return this;
+    final nextKey =
+        key != null && (wherePublished == null || wherePublished(key!))
+        ? (isUnder ? key!.under(segment) : key!.scoped(segment))
+        : key;
+    final nextContributesTo =
+        contributesTo != null &&
+            (wherePublished == null || wherePublished(contributesTo!))
+        ? (isUnder
+              ? contributesTo!.under(segment)
+              : contributesTo!.scoped(segment))
+        : contributesTo;
+    final nextDep = isUnder
+        ? _dependency.under(segment, where: whereRead)
+        : _dependency.scoped(segment, where: whereRead);
+    if (identical(nextKey, key) &&
+        identical(nextContributesTo, contributesTo) &&
+        identical(nextDep, _dependency)) {
+      return this;
+    }
+    return Component<A>._(
+      nextDep,
+      nextKey,
+      debugLabel,
+      contributesTo: nextContributesTo,
+    );
+  }
+
+  @override
   String toString() => 'Component($label)';
 }
 
 /// The [Dependency] wrapped by [component]. Not part of the public API.
 Dependency<A> dependencyOf<A>(Component<A> component) => component._dependency;
+
+/// Remaps [component] keys with independent publication and read filters.
+/// Not part of the public API.
+ComponentBase remapComponent(
+  ComponentBase component, {
+  required IdentityKey segment,
+  required bool isUnder,
+  required bool Function(IdentityKey key)? wherePublished,
+  required bool Function(IdentityKey key)? whereRead,
+}) => switch (component) {
+  final Component<Object?> typed => typed._remap(
+    segment,
+    isUnder: isUnder,
+    wherePublished: wherePublished,
+    whereRead: whereRead,
+  ),
+};
 
 /// Rejects a [TypedIdentityKey] without a qualifier of a core value type
 /// (R-UC-RT-LC-025).

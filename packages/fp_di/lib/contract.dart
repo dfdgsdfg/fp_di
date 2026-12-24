@@ -10,7 +10,7 @@ export 'package:fp_key/contract.dart';
 
 export 'src/model/change.dart';
 export 'src/model/choice.dart';
-export 'src/model/component.dart' hide dependencyOf;
+export 'src/model/component.dart' hide dependencyOf, remapComponent;
 export 'src/model/dependency.dart'
     hide
         dependencyStepOf,

@@ -722,8 +722,13 @@ final class _RuntimeScopeHandle implements Scope {
   @pragma('vm:prefer-inline')
   T? maybeGet<T>({TypedIdentityKey<T>? key}) {
     _checkActive();
-    final publisher = _scope.resolve(key ?? TypedIdentityKey<T>());
-    return publisher?.value as T?;
+    final actual = key ?? TypedIdentityKey<T>();
+    final publisher = _scope.resolve(actual);
+    if (publisher != null) return publisher.value as T?;
+    if (actual is DiCollectionKey<Object?>) {
+      _throwCollectionKey(actual, 'Scope.maybeGet');
+    }
+    return null;
   }
 
   @override
@@ -732,6 +737,7 @@ final class _RuntimeScopeHandle implements Scope {
   @override
   ComponentNode<T> node<T>({required TypedIdentityKey<T> key}) {
     _checkActive();
+    if (key is DiCollectionKey<Object?>) _throwCollectionKey(key, 'Scope.node');
     if (!_scope.initialized) {
       throw StateError('The scope is not initialized.');
     }
@@ -747,6 +753,9 @@ final class _RuntimeScopeHandle implements Scope {
   @override
   Future<T> getWhenAvailable<T>({TypedIdentityKey<T>? key}) {
     final actual = key ?? TypedIdentityKey<T>();
+    if (actual is DiCollectionKey<Object?>) {
+      _throwCollectionKey(actual, 'Scope.getWhenAvailable');
+    }
     final completer = Completer<T>();
     bool settle() {
       final publisher = _scope.disposing || _scope.disposed
@@ -786,6 +795,9 @@ final class _RuntimeScopeHandle implements Scope {
     final actual = key ?? TypedIdentityKey<T>();
     final publisher = _scope.resolve(actual);
     if (publisher != null) return _handleOf<T>(publisher.owner);
+    if (actual is DiCollectionKey<Object?>) {
+      _throwCollectionKey(actual, 'Scope.findNode');
+    }
     final node = coreNearestNode(_scope, actual);
     return node == null ? null : _handleOf<T>(node);
   }
@@ -829,8 +841,21 @@ final class _RuntimeScopeHandle implements Scope {
   Never _throwDisposed() => throw DisposedScopeError();
 
   @pragma('vm:never-inline')
-  Never _throwUnavailable(TypedIdentityKey<Object?> actual) =>
-      throw _runtime.unavailable(_scope, actual);
+  Never _throwUnavailable(TypedIdentityKey<Object?> actual) {
+    if (actual is DiCollectionKey<Object?>) {
+      _throwCollectionKey(actual, 'Scope.get');
+    }
+    throw _runtime.unavailable(_scope, actual);
+  }
+
+  @pragma('vm:never-inline')
+  Never _throwCollectionKey(TypedIdentityKey<Object?> key, String method) =>
+      throw ArgumentError.value(
+        key,
+        'key',
+        'cannot pass a collection key to $method. Read it via '
+            'Dependency.requireSet/maybeSet or Dependency.requireMap/maybeMap.',
+      );
 
   /// The public view of [node], listed in `nodes`.
   ComponentNode<A> _handleOf<A>(_RuntimeNode node) => createComponentNode<A>(

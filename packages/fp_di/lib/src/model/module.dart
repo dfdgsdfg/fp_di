@@ -153,21 +153,29 @@ final class Module {
   /// A module in which [component] takes the place of the one member that
   /// publishes [key].
   ///
-  /// Both [key] and [component] share the type argument [T], so collection keys
-  /// are rejected at compile time and explicit `replacing<T>` calls check that
-  /// [component] has the same type as [key]. Because Dart generics are
-  /// covariant, an unannotated call with mismatched types widens [T] to a
-  /// common supertype at compile time and fails at run time.
+  /// Both [key] and [component] share the type argument [T], and explicit
+  /// `replacing<T>` calls check that [component] has the same type as [key].
+  /// Because Dart generics are covariant, an unannotated call with mismatched
+  /// types widens [T] to a common supertype at compile time and fails at run
+  /// time.
   ///
   /// The replacement keeps the position of that member.
-  /// Throws an [ArgumentError] when no member or more than one member
-  /// publishes [key], or when [component] does not publish [key] (such as a
-  /// name mismatch, a `Component.effect`, a `Component.into`, or a widened
-  /// type mismatch).
+  /// Throws an [ArgumentError] when [key] is a [DiCollectionKey], when no
+  /// member or more than one member publishes [key], or when [component] does
+  /// not publish [key] (such as a name mismatch, a `Component.effect`, a
+  /// `Component.into`, or a widened type mismatch).
   Module replacing<T>({
     required TypedIdentityKey<T> key,
     required Component<T> component,
   }) {
+    if (key is DiCollectionKey<Object?>) {
+      throw ArgumentError.value(
+        key,
+        'key',
+        'cannot replace a collection key directly. Use where() or replace a '
+            'DiMapKey entry key.',
+      );
+    }
     if (component.key != key) {
       throw ArgumentError.value(
         component,
@@ -244,11 +252,17 @@ final class Module {
 
   /// A module without the one member that publishes [key].
   ///
-  /// Only a [TypedIdentityKey] can be removed by key, so collection keys are
-  /// rejected at
-  /// compile time. Throws an [ArgumentError] when no member or more than one
-  /// member publishes [key].
+  /// Throws an [ArgumentError] when [key] is a [DiCollectionKey], or when no
+  /// member or more than one member publishes [key].
   Module without<T>({required TypedIdentityKey<T> key}) {
+    if (key is DiCollectionKey<Object?>) {
+      throw ArgumentError.value(
+        key,
+        'key',
+        'cannot remove a collection key directly. Use where() or remove a '
+            'DiMapKey entry key.',
+      );
+    }
     final index = _indexOf(key);
     var position = 0;
     return where((_) => position++ != index);
@@ -392,6 +406,132 @@ final class Module {
     }
     return matches.single;
   }
+
+  /// Returns a module whose members' keys matching [where] (all keys when
+  /// omitted) have [prefix] prepended under `/`.
+  ///
+  /// When [localOnly] is `true`, remaps each member's published or contributed
+  /// key together with reads of keys provided by other members of this module,
+  /// preserving reads of external or ancestor keys (including a component's
+  /// read of an ancestor binding for its own published key).
+  ///
+  /// The free-monoid, bimodule, and `+` homomorphism laws hold unconditionally
+  /// for `localOnly: false` with `where == null`. Apply `localOnly: true` once
+  /// on a composed module with a prefix disjoint from external reads. Because
+  /// [where] tests each key independently, use `where: (k) => !k.isUnder(map)`
+  /// to exclude a `DiMapKey` together with all of its `DiMapEntryKey`s.
+  /// Keeps declaration order, member `origins`, and `debugLabel`.
+  Module under(
+    IdentityKey prefix, {
+    bool localOnly = false,
+    bool Function(IdentityKey key)? where,
+  }) => _remap(prefix, isUnder: true, localOnly: localOnly, where: where);
+
+  /// Returns a module whose members' keys matching [where] (all keys when
+  /// omitted) have [qualifier] appended under `/`.
+  ///
+  /// When [localOnly] is `true`, remaps each member's published or contributed
+  /// key together with reads of keys provided by other members of this module,
+  /// preserving reads of external or ancestor keys (including a component's
+  /// read of an ancestor binding for its own published key).
+  ///
+  /// The free-monoid, bimodule, and `+` homomorphism laws hold unconditionally
+  /// for `localOnly: false` with `where == null`. Apply `localOnly: true` once
+  /// on a composed module with a qualifier disjoint from external reads.
+  /// Because [where] tests each key independently, use
+  /// `where: (k) => !k.isUnder(map)` to exclude a `DiMapKey` together with all
+  /// of its `DiMapEntryKey`s.
+  /// Keeps declaration order, member `origins`, and `debugLabel`.
+  Module scoped(
+    IdentityKey qualifier, {
+    bool localOnly = false,
+    bool Function(IdentityKey key)? where,
+  }) => _remap(qualifier, isUnder: false, localOnly: localOnly, where: where);
+
+  Module _remap(
+    IdentityKey segment, {
+    required bool isUnder,
+    required bool localOnly,
+    required bool Function(IdentityKey key)? where,
+  }) {
+    if (segment is RootIdentityKey || components.isEmpty) return this;
+    final Map<DiMapKey<Object?>, int>? mapEntryCounts;
+    if (localOnly) {
+      final counts = <DiMapKey<Object?>, int>{};
+      for (final key in publishes) {
+        if (key is DiMapEntryKey<Object?>) {
+          counts[key.mapKey] = (counts[key.mapKey] ?? 0) + 1;
+        }
+      }
+      mapEntryCounts = counts;
+    } else {
+      mapEntryCounts = null;
+    }
+
+    var changed = false;
+    final nextComponents = <ComponentBase>[
+      for (final member in components)
+        () {
+          final bool Function(IdentityKey key)? readFilter;
+          if (!localOnly) {
+            readFilter = where;
+          } else {
+            bool isOtherMemberRead(IdentityKey readKey) => switch (readKey) {
+              final DiSetKey<Object?> set =>
+                (contributes[set] ?? 0) > (member.contributesTo == set ? 1 : 0),
+              final DiMapKey<Object?> map =>
+                (mapEntryCounts![map] ?? 0) >
+                    (member.key is DiMapEntryKey<Object?> &&
+                            (member.key! as DiMapEntryKey<Object?>).mapKey ==
+                                map
+                        ? 1
+                        : 0),
+              _ => publishedByOtherMember(this, member, readKey),
+            };
+            readFilter = where == null
+                ? isOtherMemberRead
+                : (k) => isOtherMemberRead(k) && where(k);
+          }
+          final next = remapComponent(
+            member,
+            segment: segment,
+            isUnder: isUnder,
+            wherePublished: where,
+            whereRead: readFilter,
+          );
+          if (!identical(next, member)) changed = true;
+          return next;
+        }(),
+    ];
+    if (!changed) return this;
+    return Module._(
+      components: nextComponents,
+      origins: origins,
+      debugLabel: debugLabel,
+    );
+  }
+
+  /// A module of the members whose published key or set contribution lives
+  /// under [prefix] (`DiIdentityKey.isUnder`).
+  ///
+  /// Members with neither a published key nor a set contribution, such as
+  /// `Component.effect`, are not matched.
+  Module wherePrefix(IdentityKey prefix) => where(
+    (member) =>
+        (member.key?.isUnder(prefix) ?? false) ||
+        (member.contributesTo?.isUnder(prefix) ?? false),
+  );
+
+  /// A module without the members that [wherePrefix] matches for [prefix].
+  ///
+  /// `Component.effect` members have no key, so they stay in the result unless
+  /// paired with [withoutRequiring], which removes effects that require removed
+  /// keys while leaving effects with only optional, collection, or no reads.
+  Module withoutPrefix(IdentityKey prefix) => where(
+    (member) =>
+        !(member.key?.isUnder(prefix) ?? false) &&
+        !(member.contributesTo?.isUnder(prefix) ?? false),
+  );
 
   /// The concatenation of this module and [other]. The result is unnamed.
   Module operator +(Module other) => Module.all(modules: <Module>[this, other]);

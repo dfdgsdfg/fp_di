@@ -304,10 +304,17 @@ final class DiShapeGraph {
       'publishes': keys(module.publishes),
       'requires': keys(module.requires),
       'reads': keys(module.reads),
-      'contributes': <String, int>{
-        for (final MapEntry(:key, :value) in module.contributes.entries)
-          '$key': value,
-      },
+      'contributes': () {
+        final contributes = <String, int>{};
+        for (final MapEntry(:key, :value) in module.contributes.entries) {
+          var label = '$key';
+          if (contributes.containsKey(label)) {
+            label = '$label#${identityHashCode(key)}';
+          }
+          contributes[label] = value;
+        }
+        return contributes;
+      }(),
       'ancestors': <String, Object?>{
         'labels': [for (final ancestor in ancestorModules) ancestor.debugLabel],
         'publishes': keys({for (final a in ancestorModules) ...a.publishes}),
