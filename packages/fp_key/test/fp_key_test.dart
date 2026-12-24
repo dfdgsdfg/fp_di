@@ -361,5 +361,45 @@ void main() {
         expect(fromNamespace == (payments / primary).typed<Object?>(), isFalse);
       },
     );
+
+    test(
+      'TypedIdentityKey subclass overriding scoped and under preserves carrier '
+      'closure and faithfulness',
+      () {
+        const tenant = ValueIdentityKey('acme');
+        const region = ValueIdentityKey('eu');
+        const sub = _SubTypedKey<int>.named('port');
+        const plain = TypedIdentityKey<int>.named('port');
+
+        expect(sub == plain, isFalse);
+        final scopedSub = sub.scoped(tenant);
+        final underSub = sub.under(region);
+        final scopedPlain = plain.scoped(tenant);
+        final underPlain = plain.under(region);
+
+        expect(scopedSub, isA<_SubTypedKey<int>>());
+        expect(underSub, isA<_SubTypedKey<int>>());
+        expect(scopedSub, isNot(equals(scopedPlain)));
+        expect(underSub, isNot(equals(underPlain)));
+        expect(
+          sub.under(region).scoped(tenant),
+          sub.scoped(tenant).under(region),
+        );
+      },
+    );
   });
+}
+
+final class _SubTypedKey<T> extends TypedIdentityKey<T> {
+  const _SubTypedKey([super.key]);
+
+  const _SubTypedKey.named(super.name) : super.named();
+
+  @override
+  _SubTypedKey<T> scoped(IdentityKey qualifier) =>
+      qualifier is RootIdentityKey ? this : _SubTypedKey<T>(key / qualifier);
+
+  @override
+  _SubTypedKey<T> under(IdentityKey prefix) =>
+      prefix is RootIdentityKey ? this : _SubTypedKey<T>(prefix / key);
 }

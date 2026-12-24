@@ -44,6 +44,11 @@ sealed class IdentityKey {
 
   /// Whether [segments] starts with all segments of [prefix].
   bool hasPrefix(IdentityKey prefix) {
+    if (prefix is RootIdentityKey) return true;
+    if (this is RootIdentityKey) return false;
+    if (prefix is! ScopedIdentityKey && this is! ScopedIdentityKey) {
+      return this == prefix;
+    }
     final prefixSegments = prefix.segments;
     final selfSegments = segments;
     if (prefixSegments.length > selfSegments.length) return false;
@@ -59,11 +64,25 @@ sealed class IdentityKey {
   /// remaining segment when length becomes 1, or a flattened
   /// [ScopedIdentityKey] otherwise.
   IdentityKey? stripPrefix(IdentityKey prefix) {
-    if (!hasPrefix(prefix)) return null;
-    final rest = segments.sublist(prefix.segments.length);
-    if (rest.isEmpty) return root;
-    if (rest.length == 1) return rest.first;
-    return ScopedIdentityKey._(List<IdentityKey>.unmodifiable(rest));
+    if (prefix is RootIdentityKey) return this;
+    if (this is RootIdentityKey) return null;
+    if (prefix is! ScopedIdentityKey && this is! ScopedIdentityKey) {
+      return this == prefix ? root : null;
+    }
+    final prefixSegments = prefix.segments;
+    final selfSegments = segments;
+    if (prefixSegments.length > selfSegments.length) return null;
+    for (var i = 0; i < prefixSegments.length; i++) {
+      if (selfSegments[i] != prefixSegments[i]) return null;
+    }
+    final restLength = selfSegments.length - prefixSegments.length;
+    if (restLength == 0) return root;
+    if (restLength == 1) return selfSegments[prefixSegments.length];
+    return ScopedIdentityKey._(
+      List<IdentityKey>.unmodifiable(
+        selfSegments.sublist(prefixSegments.length),
+      ),
+    );
   }
 
   /// Tags this [IdentityKey] with phantom Dart type [T] as a
@@ -112,7 +131,7 @@ final class ValueIdentityKey<V> extends IdentityKey {
   @pragma('vm:prefer-inline')
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is ValueIdentityKey && other.value == value);
+      (other is ValueIdentityKey && value == other.value);
 
   @override
   @pragma('vm:prefer-inline')
@@ -218,7 +237,9 @@ base class TypedIdentityKey<T> extends IdentityKey {
   /// phantom type [T] (right monoid action).
   ///
   /// Satisfies `k.scoped(IdentityKey.root) == k` and
-  /// `k.scoped(a).scoped(b) == k.scoped(a / b)`.
+  /// `k.scoped(a).scoped(b) == k.scoped(a / b)`. Subclasses that keep a
+  /// distinct [runtimeType] MUST override [scoped] and [under] so monoid
+  /// actions preserve subclass identity and return type.
   TypedIdentityKey<T> scoped(IdentityKey qualifier) =>
       qualifier is RootIdentityKey
       ? this
@@ -228,7 +249,9 @@ base class TypedIdentityKey<T> extends IdentityKey {
   /// phantom type [T] (left monoid action).
   ///
   /// Satisfies `k.under(IdentityKey.root) == k` and
-  /// `k.under(a).under(b) == k.under(b / a)`.
+  /// `k.under(a).under(b) == k.under(b / a)`. Subclasses that keep a
+  /// distinct [runtimeType] MUST override [scoped] and [under] so monoid
+  /// actions preserve subclass identity and return type.
   TypedIdentityKey<T> under(IdentityKey prefix) =>
       prefix is RootIdentityKey ? this : TypedIdentityKey<T>(prefix / key);
 
