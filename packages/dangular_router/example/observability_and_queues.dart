@@ -95,117 +95,59 @@ final class ObservedStepRoute extends NavigationRoute {
   );
 }
 
-/// Bundles [RouterStateMachine], [RouterHistoryStore],
-/// [RouterNavigatorObserver], and [NavigationRouterDelegate] transition telemetry.
-final class ObservabilityRuntime {
-  ObservabilityRuntime._({
-    required this.router,
-    required this.historyStore,
-    required this.navigatorObserver,
-    required this.delegate,
-    required this.transitions,
-    required this.navigatorRecords,
-    required this.executedSteps,
-  }) {
-    _subscription = navigatorObserver.transitions.listen(navigatorRecords.add);
-  }
+/// Creates a [RouterStateMachine] starting at `home` and recording async step
+/// executions into [executedSteps].
+RouterStateMachine createObservabilityRouter({
+  required List<String> executedSteps,
+}) => RouterStateMachine(
+  initialRoutes: [ObservedStepRoute('home')],
+  extraCommands: [_AsyncLoadStepCommand(executedSteps)],
+);
 
-  /// Event-queued router executing async commands under FIFO policies.
-  final RouterStateMachine router;
-
-  /// Bounded ring buffer retaining recent stack snapshots.
-  final RouterHistoryStore historyStore;
-
-  /// Navigator observer streaming typed [NavigatorTransitionRecord]s.
-  final RouterNavigatorObserver navigatorObserver;
-
-  /// Delegate emitting [RouteTransition] events and decorating pages.
-  final NavigationRouterDelegate delegate;
-
-  /// Recorded [RouteTransition] callbacks from
-  /// [NavigationRouterDelegate.onTransition].
-  final List<RouteTransition> transitions;
-
-  /// Recorded [NavigatorTransitionRecord]s from [RouterNavigatorObserver].
-  final List<NavigatorTransitionRecord> navigatorRecords;
-
-  /// Step names that passed queue policy admission and executed.
-  final List<String> executedSteps;
-
-  late final StreamSubscription<NavigatorTransitionRecord> _subscription;
-
-  /// Creates and initializes an [ObservabilityRuntime].
-  static Future<ObservabilityRuntime> create({int maxHistory = 4}) async {
-    final executedSteps = <String>[];
-    final transitions = <RouteTransition>[];
-    final navigatorRecords = <NavigatorTransitionRecord>[];
-
-    final router = RouterStateMachine(
-      initialRoutes: [ObservedStepRoute('home')],
-      extraCommands: [_AsyncLoadStepCommand(executedSteps)],
-    );
-    await router.init();
-
-    final historyStore = RouterHistoryStore(router, maxEntries: maxHistory);
-    final navigatorObserver = RouterNavigatorObserver();
-
-    final delegate = NavigationRouterDelegate(
-      router: router,
-      observers: [navigatorObserver],
-      onTransition: transitions.add,
-      pageDecorator: (_, page) {
-        if (page is RouterMaterialPage<dynamic>) {
-          return page.withChild(
-            KeyedSubtree(
-              key: const ValueKey<String>('observed-page-wrapper'),
-              child: page.child,
-            ),
-          );
-        }
-        return page;
-      },
-    );
-
-    return ObservabilityRuntime._(
-      router: router,
-      historyStore: historyStore,
-      navigatorObserver: navigatorObserver,
-      delegate: delegate,
-      transitions: transitions,
-      navigatorRecords: navigatorRecords,
-      executedSteps: executedSteps,
+/// Decorates Material pages with a keyed subtree wrapper for observability.
+Page<dynamic> decorateObservedPage(NavigationRoute route, Page<dynamic> page) {
+  if (page is RouterMaterialPage<dynamic>) {
+    return page.withChild(
+      KeyedSubtree(
+        key: const ValueKey<String>('observed-page-wrapper'),
+        child: page.child,
+      ),
     );
   }
-
-  /// Releases subscriptions, observers, history store, delegate, and router.
-  Future<void> dispose() async {
-    await _subscription.cancel();
-    navigatorObserver.dispose();
-    historyStore.dispose();
-    delegate.dispose();
-    await router.dispose();
-  }
+  return page;
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final runtime = await ObservabilityRuntime.create();
-  runApp(ObservabilityApp(runtime: runtime));
+  final executedSteps = <String>[];
+  final router = createObservabilityRouter(executedSteps: executedSteps);
+  await router.init();
+
+  final historyStore = RouterHistoryStore(router, maxEntries: 4);
+  final navigatorObserver = RouterNavigatorObserver();
+  final delegate = NavigationRouterDelegate(
+    router: router,
+    observers: [navigatorObserver],
+    pageDecorator: decorateObservedPage,
+  );
+  // Keep references alive for app lifetime.
+  historyStore.current;
+  runApp(ObservabilityApp(routerDelegate: delegate));
 }
 
-/// Flutter app rendering the observed router and live history length.
+/// Flutter app rendering the observed router delegate.
 final class ObservabilityApp extends StatelessWidget {
   /// Creates an [ObservabilityApp].
-  const ObservabilityApp({super.key, required this.runtime});
+  const ObservabilityApp({super.key, required this.routerDelegate});
 
-  /// Owning runtime.
-  final ObservabilityRuntime runtime;
+  /// Delegate emitting transition telemetry and decorating pages.
+  final NavigationRouterDelegate routerDelegate;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
-      routerDelegate: runtime.delegate,
+      routerDelegate: routerDelegate,
     );
   }
 }

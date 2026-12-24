@@ -1,6 +1,7 @@
 // Supervisor-switched independent routers via SwitchingRouter:
-// separate GuestRouter & MemberRouter instances behind one NavigationRouterDelegate
-// and RouterHistoryStore, with pending deep-link replay across login.
+// separate GuestRouter & MemberRouter instances behind one
+// NavigationRouterDelegate and RouterHistoryStore, with pending deep-link
+// replay across login.
 import 'dart:async';
 
 import 'package:dangular_router/dangular_router.dart';
@@ -167,26 +168,19 @@ final class MemberRouter extends RouterStateMachine {
 }
 
 /// Coordinates switching between [guestRouter] and disposable [MemberRouter]
-/// instances through one stable [SwitchingRouter].
-final class ScopeSupervisorRuntime {
-  ScopeSupervisorRuntime._({
+/// instances through [switchingRouter] and replays pre-login deep links.
+final class AuthScopeCoordinator {
+  /// Creates an [AuthScopeCoordinator].
+  AuthScopeCoordinator({
     required this.guestRouter,
     required this.switchingRouter,
-    required this.historyStore,
-    required this.delegate,
   });
 
   /// Reusable guest-scope router.
   final GuestRouter guestRouter;
 
-  /// Stable router proxy exposed to [delegate] and [historyStore].
+  /// Stable router proxy switched across auth transitions.
   final SwitchingRouter switchingRouter;
-
-  /// Single history store recording across scope switches.
-  final RouterHistoryStore historyStore;
-
-  /// Stable Flutter delegate mounted once at app startup.
-  final NavigationRouterDelegate delegate;
 
   MemberRouter? _memberRouter;
   Uri? _pendingMemberUri;
@@ -196,27 +190,6 @@ final class ScopeSupervisorRuntime {
 
   /// Queued pre-login URI replayed automatically after [signIn].
   Uri? get pendingMemberUri => _pendingMemberUri;
-
-  /// Creates and initializes a [ScopeSupervisorRuntime] starting on
-  /// [GuestRouter].
-  static Future<ScopeSupervisorRuntime> create() async {
-    final guestRouter = GuestRouter();
-    await guestRouter.init();
-
-    final switchingRouter = SwitchingRouter(
-      initialRouter: guestRouter,
-      initialScopeId: 'guest',
-    );
-    final historyStore = RouterHistoryStore(switchingRouter, maxEntries: 12);
-    final delegate = NavigationRouterDelegate(router: switchingRouter);
-
-    return ScopeSupervisorRuntime._(
-      guestRouter: guestRouter,
-      switchingRouter: switchingRouter,
-      historyStore: historyStore,
-      delegate: delegate,
-    );
-  }
 
   /// Handles an inbound URI, deferring member-only deep links until [signIn].
   Future<void> handleDeepLink(Uri uri) async {
@@ -289,36 +262,42 @@ final class ScopeSupervisorRuntime {
     switchingRouter.switchRouter(guestRouter, scopeId: 'guest');
     await member.dispose();
   }
-
-  /// Releases all routers, history store, and delegate.
-  Future<void> dispose() async {
-    await signOut();
-    historyStore.dispose();
-    delegate.dispose();
-    await switchingRouter.dispose();
-    await guestRouter.dispose();
-  }
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final runtime = await ScopeSupervisorRuntime.create();
-  runApp(SwitchingScopesApp(runtime: runtime));
+  final guestRouter = GuestRouter();
+  await guestRouter.init();
+
+  final switchingRouter = SwitchingRouter(
+    initialRouter: guestRouter,
+    initialScopeId: 'guest',
+  );
+  final historyStore = RouterHistoryStore(switchingRouter, maxEntries: 12);
+  final delegate = NavigationRouterDelegate(router: switchingRouter);
+  final coordinator = AuthScopeCoordinator(
+    guestRouter: guestRouter,
+    switchingRouter: switchingRouter,
+  );
+  // Keep coordinator and history references wired for auth actions.
+  historyStore.current;
+  coordinator.pendingMemberUri;
+  runApp(SwitchingScopesApp(routerDelegate: delegate));
 }
 
 /// Root Flutter widget backed by a single [SwitchingRouter] delegate.
 final class SwitchingScopesApp extends StatelessWidget {
   /// Creates a [SwitchingScopesApp].
-  const SwitchingScopesApp({super.key, required this.runtime});
+  const SwitchingScopesApp({super.key, required this.routerDelegate});
 
-  /// Owning supervisor runtime.
-  final ScopeSupervisorRuntime runtime;
+  /// Delegate observing [SwitchingRouter].
+  final NavigationRouterDelegate routerDelegate;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
-      routerDelegate: runtime.delegate,
+      routerDelegate: routerDelegate,
     );
   }
 }

@@ -54,11 +54,6 @@ extension type const CatalogRouteKey._(IdentityKey _raw)
   /// Home route key.
   static const home = CatalogRouteKey._(ValueIdentityKey<String>('home'));
 
-  /// Initial boot route key.
-  static const bootHome = CatalogRouteKey._(
-    ValueIdentityKey<String>('boot-home'),
-  );
-
   /// Scoped item route key for [itemId] and optional [tab].
   factory CatalogRouteKey.item(int itemId, [String tab = 'overview']) =>
       CatalogRouteKey._(
@@ -74,13 +69,26 @@ extension type const CatalogRouteKey._(IdentityKey _raw)
   );
 }
 
+NavigationRouter _routerOf(BuildContext context) =>
+    (Router.of(context).routerDelegate as NavigationRouterDelegate).router;
+
+Future<void> _openUri(
+  BuildContext context,
+  String rawUri, {
+  CatalogEntryType entryType = CatalogEntryType.deepLink,
+  RouteStackMutationType mutationType = RouteStackMutationType.push,
+}) => _routerOf(context).addCompletable(
+  ResolveRawPathRouterEvent(
+    Uri.parse(rawUri),
+    entryType: entryType,
+    mutationType: mutationType,
+  ),
+);
+
 /// Home page route rendered with a standard Material transition.
 final class CatalogHomeRoute extends NavigationRoute {
   /// Creates a [CatalogHomeRoute].
-  CatalogHomeRoute(this.runtime);
-
-  /// Owning runtime handling link taps and URL dispatches.
-  final CatalogRouterRuntime runtime;
+  const CatalogHomeRoute();
 
   @override
   CatalogRouteKey get key => CatalogRouteKey.home;
@@ -97,7 +105,7 @@ final class CatalogHomeRoute extends NavigationRoute {
     path: path,
     patternPath: patternPath,
     patternPathName: 'catalog.home',
-    child: _CatalogHomeView(runtime: runtime),
+    child: const _CatalogHomeView(),
   );
 }
 
@@ -105,11 +113,10 @@ final class CatalogHomeRoute extends NavigationRoute {
 /// transitions depending on [instantTransition].
 final class CatalogItemRoute extends NavigationRoute {
   /// Creates a [CatalogItemRoute] for [itemId] and optional [tab].
-  CatalogItemRoute({
+  const CatalogItemRoute({
     required this.itemId,
     required this.tab,
     required this.path,
-    required this.runtime,
     this.instantTransition = false,
   });
 
@@ -118,9 +125,6 @@ final class CatalogItemRoute extends NavigationRoute {
 
   /// Optional parsed `tab` query parameter.
   final String? tab;
-
-  /// Owning runtime.
-  final CatalogRouterRuntime runtime;
 
   /// Whether to render without a route transition via [NoTransitionRouterPage].
   final bool instantTransition;
@@ -136,11 +140,7 @@ final class CatalogItemRoute extends NavigationRoute {
 
   @override
   Page<dynamic> buildPage(LocalKey pageKey) {
-    final screen = _CatalogItemView(
-      itemId: itemId,
-      tab: tab ?? 'overview',
-      runtime: runtime,
-    );
+    final screen = _CatalogItemView(itemId: itemId, tab: tab ?? 'overview');
     if (instantTransition) {
       return NoTransitionRouterPage<void>(
         key: pageKey,
@@ -163,13 +163,10 @@ final class CatalogItemRoute extends NavigationRoute {
 /// Fallback route displayed when redirect resolution kicks in.
 final class CatalogNotFoundRoute extends NavigationRoute {
   /// Creates a [CatalogNotFoundRoute] for [missingUri].
-  CatalogNotFoundRoute(this.missingUri, this.runtime);
+  const CatalogNotFoundRoute(this.missingUri);
 
   /// Original unmatched URI string.
   final String missingUri;
-
-  /// Owning runtime.
-  final CatalogRouterRuntime runtime;
 
   @override
   CatalogRouteKey get key => CatalogRouteKey.notFound(missingUri);
@@ -186,34 +183,14 @@ final class CatalogNotFoundRoute extends NavigationRoute {
     path: path,
     patternPath: patternPath,
     patternPathName: 'catalog.notFound',
-    child: Scaffold(
-      appBar: AppBar(title: const Text('Not Found')),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Missing: $missingUri'),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: () => unawaited(
-                runtime.router.setStack([CatalogHomeRoute(runtime)]),
-              ),
-              child: const Text('Back Home'),
-            ),
-          ],
-        ),
-      ),
-    ),
+    child: _CatalogNotFoundView(missingUri: missingUri),
   );
 }
 
 /// Pure synchronous resolver separating Parse from Redirect / Reject policy.
 final class CatalogRouteResolver implements RouteResolver<CatalogEntryType> {
   /// Creates a [CatalogRouteResolver].
-  CatalogRouteResolver(this.runtime);
-
-  /// Owning runtime used to build fallback routes.
-  final CatalogRouterRuntime runtime;
+  const CatalogRouteResolver();
 
   @override
   RouteResolveResult resolve(
@@ -227,7 +204,7 @@ final class CatalogRouteResolver implements RouteResolver<CatalogEntryType> {
     final failure = parseResult as RouteParseFailure;
     return switch (entryType) {
       CatalogEntryType.deepLink => RouteResolveRedirect([
-        CatalogNotFoundRoute(failure.uri.toString(), runtime),
+        CatalogNotFoundRoute(failure.uri.toString()),
       ], mutationType),
       CatalogEntryType.internal || CatalogEntryType.notification =>
         RouteResolveRejected('Rejected ${failure.reason}: ${failure.uri}'),
@@ -235,162 +212,73 @@ final class CatalogRouteResolver implements RouteResolver<CatalogEntryType> {
   }
 }
 
-/// Holds [RouterStateMachine], [PatternRouteParser], and [NavigationRouterDelegate]
-/// with Web URL synchronization enabled.
-final class CatalogRouterRuntime {
-  CatalogRouterRuntime._({
-    required this.router,
-    required this.delegate,
-    required this.matchedAliases,
-  });
-
-  /// Event-queued router managing the navigation stack.
-  final RouterStateMachine router;
-
-  /// Delegate synchronizing [router] and exposing Web `currentConfiguration`.
-  final NavigationRouterDelegate delegate;
-
-  /// Aliased URI paths recorded by [PatternRouteParser.onAliasMatched].
-  final List<String> matchedAliases;
-
-  /// Creates and initializes a [CatalogRouterRuntime].
-  static Future<CatalogRouterRuntime> create() async {
-    final aliases = <String>[];
-    late final CatalogRouterRuntime runtime;
-
-    final parser = PatternRouteParser([
-      RouteDefinition<()>(
-        pattern: catalogHomePattern,
-        name: 'catalog.home',
-        builder: (_) => [CatalogHomeRoute(runtime)],
-      ),
-      RouteDefinition<(int, String)>(
-        pattern: catalogItemPattern,
-        name: 'catalog.item',
-        builder: (CanonicalPath<(int, String)> matched) {
-          final (id, tab) = matched.params;
-          return [
-            CatalogItemRoute(
-              itemId: id,
-              tab: tab,
-              path: matched,
-              runtime: runtime,
-              instantTransition: tab == 'instant',
-            ),
-          ];
-        },
-      ),
-    ], onAliasMatched: (uri, _) => aliases.add(uri.path));
-
-    final lateResolver = _LazyResolver(() => CatalogRouteResolver(runtime));
-    final home = _DeferredHomeRoute(() => runtime);
-    final router = RouterStateMachine(
-      initialRoutes: [home],
-      parser: parser,
-      resolver: lateResolver,
-    );
-    final delegate = NavigationRouterDelegate(
-      router: router,
-      entryType: CatalogEntryType.deepLink,
-      enableWebUrlSync: true,
-    );
-    runtime = CatalogRouterRuntime._(
-      router: router,
-      delegate: delegate,
-      matchedAliases: aliases,
-    );
-    await router.init();
-    await router.setStack([CatalogHomeRoute(runtime)]);
-    return runtime;
-  }
-
-  /// Resolves [rawUri] via `Parse -> Resolve -> Apply` under [entryType].
-  Future<void> openUri(
-    String rawUri, {
-    CatalogEntryType entryType = CatalogEntryType.deepLink,
-    RouteStackMutationType mutationType = RouteStackMutationType.push,
-  }) => router.addCompletable(
-    ResolveRawPathRouterEvent(
-      Uri.parse(rawUri),
-      entryType: entryType,
-      mutationType: mutationType,
+/// Creates a [RouterStateMachine] configured with catalog definitions,
+/// legacy aliases, and synchronous redirect policy.
+RouterStateMachine createCatalogRouter({
+  void Function(Uri uri, PatternPath<Object?> pattern)? onAliasMatched,
+}) {
+  final parser = PatternRouteParser([
+    RouteDefinition<()>(
+      pattern: catalogHomePattern,
+      name: 'catalog.home',
+      builder: (_) => const [CatalogHomeRoute()],
     ),
-  );
+    RouteDefinition<(int, String)>(
+      pattern: catalogItemPattern,
+      name: 'catalog.item',
+      builder: (CanonicalPath<(int, String)> matched) {
+        final (id, tab) = matched.params;
+        return [
+          CatalogItemRoute(
+            itemId: id,
+            tab: tab,
+            path: matched,
+            instantTransition: tab == 'instant',
+          ),
+        ];
+      },
+    ),
+  ], onAliasMatched: onAliasMatched);
 
-  /// Disposes router and delegate resources.
-  Future<void> dispose() async {
-    delegate.dispose();
-    await router.dispose();
-  }
-}
-
-final class _LazyResolver implements RouteResolver<CatalogEntryType> {
-  _LazyResolver(this.build);
-  final RouteResolver<CatalogEntryType> Function() build;
-  late final RouteResolver<CatalogEntryType> _inner = build();
-
-  @override
-  RouteResolveResult resolve(
-    RouteParseResult parseResult, {
-    required CatalogEntryType entryType,
-    required RouteStackMutationType mutationType,
-  }) => _inner.resolve(
-    parseResult,
-    entryType: entryType,
-    mutationType: mutationType,
-  );
-}
-
-final class _DeferredHomeRoute extends NavigationRoute {
-  _DeferredHomeRoute(this.readRuntime);
-  final CatalogRouterRuntime Function() readRuntime;
-
-  @override
-  CatalogRouteKey get key => CatalogRouteKey.bootHome;
-
-  @override
-  PatternPath<Object?> get patternPath => catalogHomePattern;
-
-  @override
-  CanonicalPath<Object?> get path => catalogHomePattern.toCanonical();
-
-  @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
-    key: pageKey,
-    path: path,
-    patternPath: patternPath,
-    patternPathName: 'catalog.home',
-    child: _CatalogHomeView(runtime: readRuntime()),
+  return RouterStateMachine(
+    initialRoutes: const [CatalogHomeRoute()],
+    parser: parser,
+    resolver: const CatalogRouteResolver(),
   );
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final runtime = await CatalogRouterRuntime.create();
-  runApp(CatalogRouterApp(runtime: runtime));
+  final router = createCatalogRouter();
+  await router.init();
+  final delegate = NavigationRouterDelegate(
+    router: router,
+    entryType: CatalogEntryType.deepLink,
+    enableWebUrlSync: true,
+  );
+  runApp(CatalogRouterApp(routerDelegate: delegate));
 }
 
 /// Root Flutter widget configured with `MaterialApp.router` and Web URL sync.
 final class CatalogRouterApp extends StatelessWidget {
   /// Creates a [CatalogRouterApp].
-  const CatalogRouterApp({super.key, required this.runtime});
+  const CatalogRouterApp({super.key, required this.routerDelegate});
 
-  /// Runtime supplying `routerDelegate`.
-  final CatalogRouterRuntime runtime;
+  /// Delegate driving `MaterialApp.router` and Web `currentConfiguration`.
+  final NavigationRouterDelegate routerDelegate;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
       routeInformationParser: const PassThroughRouteInformationParser(),
-      routerDelegate: runtime.delegate,
+      routerDelegate: routerDelegate,
     );
   }
 }
 
 final class _CatalogHomeView extends StatelessWidget {
-  const _CatalogHomeView({required this.runtime});
-  final CatalogRouterRuntime runtime;
+  const _CatalogHomeView();
 
   @override
   Widget build(BuildContext context) {
@@ -403,16 +291,17 @@ final class _CatalogHomeView extends StatelessWidget {
             const Text('Home'),
             const SizedBox(height: 12),
             ElevatedButton(
-              onPressed: () => unawaited(runtime.openUri('/item/42?tab=specs')),
+              onPressed: () =>
+                  unawaited(_openUri(context, '/item/42?tab=specs')),
               child: const Text('Open Item 42'),
             ),
             ElevatedButton(
               onPressed: () =>
-                  unawaited(runtime.openUri('/legacy/7?tab=instant')),
+                  unawaited(_openUri(context, '/legacy/7?tab=instant')),
               child: const Text('Open Legacy Alias'),
             ),
             ElevatedButton(
-              onPressed: () => unawaited(runtime.openUri('/unknown')),
+              onPressed: () => unawaited(_openUri(context, '/unknown')),
               child: const Text('Open Unknown Deep Link'),
             ),
           ],
@@ -423,15 +312,10 @@ final class _CatalogHomeView extends StatelessWidget {
 }
 
 final class _CatalogItemView extends StatelessWidget {
-  const _CatalogItemView({
-    required this.itemId,
-    required this.tab,
-    required this.runtime,
-  });
+  const _CatalogItemView({required this.itemId, required this.tab});
 
   final int itemId;
   final String tab;
-  final CatalogRouterRuntime runtime;
 
   @override
   Widget build(BuildContext context) {
@@ -444,8 +328,36 @@ final class _CatalogItemView extends StatelessWidget {
             Text('Item $itemId ($tab)'),
             const SizedBox(height: 12),
             ElevatedButton(
-              onPressed: () => unawaited(runtime.router.pop()),
+              onPressed: () => unawaited(_routerOf(context).pop()),
               child: const Text('Pop'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class _CatalogNotFoundView extends StatelessWidget {
+  const _CatalogNotFoundView({required this.missingUri});
+
+  final String missingUri;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Not Found')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Missing: $missingUri'),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: () => unawaited(
+                _routerOf(context).setStack(const [CatalogHomeRoute()]),
+              ),
+              child: const Text('Back Home'),
             ),
           ],
         ),
