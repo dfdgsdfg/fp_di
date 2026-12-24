@@ -142,6 +142,29 @@ IdentityKey _genKey(Random random, _Pool pool, {int depth = 0}) {
   return IdentityKey.fromSegments(segments);
 }
 
+IdentityKey _rebuildEquivalent(IdentityKey key, Random random) => switch (key) {
+  RootIdentityKey() => IdentityKey.root,
+  final ValueIdentityKey<Object?> v =>
+    random.nextBool()
+        ? ValueIdentityKey<Object?>(v.value)
+        : v.mapValue<IdentityKey>(<V>(V raw) => ValueIdentityKey<V>(raw)),
+  final ObjectIdentityKey o => ObjectIdentityKey(o.value),
+  final UniqueIdentityKey u => u,
+  final ScopedIdentityKey s => IdentityKey.fromSegments(<IdentityKey>[
+    IdentityKey.root,
+    for (final seg in s.segments) _rebuildEquivalent(seg, random),
+  ]),
+  final TypedIdentityKey<Object?> typed => typed.mapType<IdentityKey>(<T>() {
+    final inner = typed.key;
+    if (inner is ValueIdentityKey<Object?> &&
+        inner.value is String &&
+        random.nextBool()) {
+      return TypedIdentityKey<T>.named(inner.value! as String);
+    }
+    return TypedIdentityKey<T>(_rebuildEquivalent(inner, random));
+  }),
+};
+
 void main() {
   group('fp_key_flutter LocalKey bridge properties (seed=$_seed)', () {
     test(
@@ -155,27 +178,43 @@ void main() {
         );
 
         for (var i = 0; i < _trials; i++) {
-          final a = generated[random.nextInt(generated.length)];
-          final b = i.isEven ? a : generated[random.nextInt(generated.length)];
-          final la = a.toLocalKey();
-          final lb = b.toLocalKey();
+          final base = generated[random.nextInt(generated.length)];
+          final eq = _rebuildEquivalent(base, random);
+          final eqInfo = 'trial=$i base=$base eq=$eq';
 
-          expect(la == lb, a == b);
-          if (a == b) {
-            expect(la.hashCode, lb.hashCode);
+          expect(base, eq, reason: eqInfo);
+          expect(base.toLocalKey(), eq.toLocalKey(), reason: eqInfo);
+          expect(
+            base.toLocalKey().hashCode,
+            eq.toLocalKey().hashCode,
+            reason: eqInfo,
+          );
+
+          final b = generated[random.nextInt(generated.length)];
+          final la = base.toLocalKey();
+          final lb = b.toLocalKey();
+          final pairInfo = 'trial=$i a=$base b=$b';
+
+          expect(la == lb, base == b, reason: pairInfo);
+          if (base == b) {
+            expect(la.hashCode, lb.hashCode, reason: pairInfo);
           }
 
           // Parity between ValueIdentityKey<int> and ValueIdentityKey<Object?>.
           final n = random.nextInt(10) - 5;
           final covA = ValueIdentityKey<int>(n).toLocalKey();
           final covB = ValueIdentityKey<Object?>(n).toLocalKey();
-          expect(covA, covB);
-          expect(covA.hashCode, covB.hashCode);
+          expect(covA, covB, reason: 'trial=$i n=$n');
+          expect(covA.hashCode, covB.hashCode, reason: 'trial=$i n=$n');
 
           // Nested carrier inside ValueIdentityKey<LocalKey> never collides.
           final wrappedMeta = ValueIdentityKey<LocalKey>(covA);
-          expect(wrappedMeta.toLocalKey() == covA, isFalse);
-          expect(wrappedMeta.toLocalKey().tryToIdentityKey(), wrappedMeta);
+          expect(wrappedMeta.toLocalKey() == covA, isFalse, reason: 'trial=$i');
+          expect(
+            wrappedMeta.toLocalKey().tryToIdentityKey(),
+            wrappedMeta,
+            reason: 'trial=$i',
+          );
         }
       },
     );
@@ -188,10 +227,11 @@ void main() {
         final key = _genKey(random, pool);
         final localKey = key.toLocalKey();
         final unwrapped = localKey.tryToIdentityKey();
+        final info = 'trial=$i key=$key';
 
-        expect(localKey, isNot(isA<GlobalKey>()));
-        expect(unwrapped, key);
-        expect(unwrapped.hashCode, key.hashCode);
+        expect(localKey, isNot(isA<GlobalKey>()), reason: info);
+        expect(unwrapped, key, reason: info);
+        expect(unwrapped.hashCode, key.hashCode, reason: info);
       }
     });
 
@@ -203,6 +243,7 @@ void main() {
         final a = _genKey(random, pool);
         final b = _genKey(random, pool);
         final c = _genKey(random, pool);
+        final info = 'trial=$i a=$a b=$b c=$c';
 
         final leftLocal = ((a / b) / c).toLocalKey();
         final rightLocal = (a / (b / c)).toLocalKey();
@@ -213,10 +254,10 @@ void main() {
           c,
         ]).toLocalKey();
 
-        expect(leftLocal, rightLocal);
-        expect(leftLocal, linearLocal);
-        expect(leftLocal.hashCode, rightLocal.hashCode);
-        expect(leftLocal.hashCode, linearLocal.hashCode);
+        expect(leftLocal, rightLocal, reason: info);
+        expect(leftLocal, linearLocal, reason: info);
+        expect(leftLocal.hashCode, rightLocal.hashCode, reason: info);
+        expect(leftLocal.hashCode, linearLocal.hashCode, reason: info);
 
         final name = _strings[random.nextInt(_strings.length)];
         final namedLocal = TypedIdentityKey<int>.named(name).toLocalKey();
@@ -224,8 +265,8 @@ void main() {
           ValueIdentityKey<String>(name),
         ).toLocalKey();
 
-        expect(namedLocal, explicitLocal);
-        expect(namedLocal.hashCode, explicitLocal.hashCode);
+        expect(namedLocal, explicitLocal, reason: info);
+        expect(namedLocal.hashCode, explicitLocal.hashCode, reason: info);
       }
     });
 
@@ -238,10 +279,11 @@ void main() {
         for (var i = 0; i < _trials; i++) {
           final LocalKey ext = pool.genExternalLocalKey(random);
           final domainLocal = _genKey(random, pool).toLocalKey();
+          final info = 'trial=$i ext=$ext domainLocal=$domainLocal';
 
-          expect(ext.tryToIdentityKey(), isNull);
-          expect(domainLocal == ext, isFalse);
-          expect(ext == domainLocal, isFalse);
+          expect(ext.tryToIdentityKey(), isNull, reason: info);
+          expect(domainLocal == ext, isFalse, reason: info);
+          expect(ext == domainLocal, isFalse, reason: info);
         }
       },
     );
