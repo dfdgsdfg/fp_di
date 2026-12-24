@@ -6,6 +6,9 @@
   `TypedIdentityKey<T>` directly instead of `DiKey<T>`.
 - Updated `example/watch.dart` and `doc/from_riverpod.md` for
   `TypedIdentityKey`.
+- Added fail-fast `ArgumentError` guards rejecting `DiCollectionKey` in
+  `ScopeProvider.of`/`maybeOf` and `BuildContext` lookup/watch helpers without
+  mutating `debugWatchedKeys`.
 
 ## 0.7.1
 
