@@ -24,7 +24,7 @@ Start with [`dangular` Umbrella](packages/dangular/README.md), [Dangular Archite
 | Package | Path | Platform | Responsibility | Docs & Spec |
 |---|---|---|---|---|
 | `fp_key` | [`packages/fp_key`](packages/fp_key) | Dart | Zero-dependency boundary `IdentityKey` ADT (`ValueIdentityKey`, `ObjectIdentityKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey`) and `/` free monoid | [README](packages/fp_key/README.md) · [Spec](specs/key/core/spec.md) |
-| `fp_key_flutter` | [`packages/fp_key_flutter`](packages/fp_key_flutter) | Flutter | Bidirectional `IdentityKey` ↔ `LocalKey` bridge (`toLocalKey`, `toIdentityKey`) excluding `GlobalKey` | [README](packages/fp_key_flutter/README.md) · [Spec](specs/key/core/spec.md) |
+| `fp_key_flutter` | [`packages/fp_key_flutter`](packages/fp_key_flutter) | Flutter | `IdentityKey` → `LocalKey` projection and unwrapping (`toLocalKey`, `tryToIdentityKey`) excluding `GlobalKey` | [README](packages/fp_key_flutter/README.md) · [Spec](specs/key/core/spec.md) |
 | `fp_di` | [`packages/fp_di`](packages/fp_di) | Dart | Algebraic, lifecycle-aware DI runtime | [README](packages/fp_di/README.md) · [Motivation](packages/fp_di/doc/motivation.md) · [Spec](specs/di/lifecycle/spec.md) |
 | `fp_di_flutter` | [`packages/fp_di_flutter`](packages/fp_di_flutter) | Flutter | Widget-tree scope publication (`ScopeProvider`, `ScopeBuilder`, `ScopeBoundary`) | [README](packages/fp_di_flutter/README.md) · [Spec](specs/di/architecture/spec.md) |
 | `fp_signal` | [`packages/fp_signal`](packages/fp_signal) | Dart | Synchronous time-axis signals, selective algebra, atomic batches, static DAG tooling | [README](packages/fp_signal/README.md) · [Spec](specs/signal/core/spec.md) |

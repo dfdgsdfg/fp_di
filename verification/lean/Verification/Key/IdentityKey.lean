@@ -170,38 +170,31 @@ theorem typed_append_eq_under {V O U T : Type} (t : T)
     (a b : IdentityKey V O U T) :
     typed t (append a b) = underTyped (typed t b) a := rfl
 
-/-! ## Flutter LocalKey Bidirectional Bridge -/
+/-! ## Flutter LocalKey Projection & Unwrapping (`toLocalKey`, `tryToIdentityKey`) -/
 
-/-- Flutter `LocalKey` carrier model (explicitly excluding `GlobalKey`). -/
-inductive LocalKey (V O U T : Type) : Type where
-  | valueKey : V → LocalKey V O U T
-  | objectKey : O → LocalKey V O U T
-  | uniqueTokenKey : U → LocalKey V O U T
-  | identityValueKey : IdentityKey V O U T → LocalKey V O U T
+/-- Flutter `LocalKey` carrier model (explicitly excluding `GlobalKey`):
+    external Flutter `LocalKey`s (`ext`) plus private `_IdentityLocalKey` (`wrapped`). -/
+inductive LocalKey (V O U T L : Type) : Type where
+  | ext : L → LocalKey V O U T L
+  | wrapped : IdentityKey V O U T → LocalKey V O U T L
 
-/-- Projects an `IdentityKey` onto a Flutter `LocalKey`. -/
-def toLocalKey {V O U T : Type} : IdentityKey V O U T → LocalKey V O U T
-  | [.val v] => .valueKey v
-  | [.obj o] => .objectKey o
-  | [.uniq u] => .uniqueTokenKey u
-  | k => .identityValueKey k
+/-- Projects an `IdentityKey` onto a private Flutter `LocalKey` carrier. -/
+def toLocalKey {V O U T L : Type} (k : IdentityKey V O U T) : LocalKey V O U T L :=
+  .wrapped k
 
-/-- Inverts `toLocalKey` back into an `IdentityKey`. -/
-def toIdentityKey {V O U T : Type} : LocalKey V O U T → IdentityKey V O U T
-  | .valueKey v => ofVal v
-  | .objectKey o => ofObj o
-  | .uniqueTokenKey u => ofUniq u
-  | .identityValueKey k => k
+/-- Unwraps a `LocalKey` created by `toLocalKey`, returning `none` for external `LocalKey`s. -/
+def tryToIdentityKey {V O U T L : Type} : LocalKey V O U T L → Option (IdentityKey V O U T)
+  | .ext _ => none
+  | .wrapped k => some k
 
-theorem localKey_roundtrip {V O U T : Type} (k : IdentityKey V O U T) :
-    toIdentityKey (toLocalKey k) = k := by
-  cases k with
-  | nil => rfl
-  | cons x xs =>
-      cases xs with
-      | nil =>
-          cases x <;> rfl
-      | cons head tail =>
-          simp [toLocalKey, toIdentityKey]
+theorem localKey_roundtrip {V O U T L : Type} (k : IdentityKey V O U T) :
+    tryToIdentityKey (toLocalKey k : LocalKey V O U T L) = some k := rfl
+
+theorem external_localKey_none {V O U T L : Type} (l : L) :
+    tryToIdentityKey (.ext l : LocalKey V O U T L) = none := rfl
+
+theorem toLocalKey_injective {V O U T L : Type} {a b : IdentityKey V O U T}
+    (h : (toLocalKey a : LocalKey V O U T L) = toLocalKey b) : a = b := by
+  injection h
 
 end Verification.Key.IdentityKey

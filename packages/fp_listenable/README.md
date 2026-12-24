@@ -90,8 +90,8 @@ Bridge invariants:
   and `Signal<Object?>`) share one `UniqueIdentityKey` `sourceIdentity` (matching
   `.identityKey` and `ValueShapeNode.identityKey`) and attach a single upstream
   listener. `package:fp_listenable/fp_listenable.dart` re-exports
-  `fp_key_flutter`, so any signal or listenable `.identityKey` converts
-  losslessly with Flutter `LocalKey` via `.toLocalKey()` and `.toIdentityKey()`.
+  `fp_key_flutter`, so any signal or listenable `.identityKey` projects cleanly
+  to Flutter `LocalKey` via `.toLocalKey()` and unwraps via `.tryToIdentityKey()`.
 
 ## Selective branching
 

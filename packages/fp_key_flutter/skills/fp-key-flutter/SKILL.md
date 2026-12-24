@@ -1,8 +1,8 @@
 ---
 name: fp-key-flutter
 description: >-
-  Bridge pure-Dart fp_key IdentityKey contracts to and from Flutter LocalKey
-  using toLocalKey() and toIdentityKey() without GlobalKey. Use when keying
+  Bridge pure-Dart fp_key IdentityKey contracts onto Flutter LocalKey using
+  toLocalKey() and tryToIdentityKey() without GlobalKey. Use when keying
   widgets, Navigator Pages, ScopeBuilder, Signal bridges, or overlay routes.
 ---
 
@@ -11,23 +11,19 @@ description: >-
 Convert cleanly between pure-Dart `IdentityKey` contracts and Flutter
 `LocalKey` slots while preserving widget `Element` / `State` lifetimes.
 
-## Lossless Bidirectional Projection
+## Congruent Projection & Safe Unwrapping
 
 - **Domain to Flutter (`toLocalKey()`)**:
-  - `ValueIdentityKey<V>` -> `ValueKey<V>` (via `.mapValue<LocalKey>`, keeping
-    the runtime generic `<V>` intact).
-  - `ObjectIdentityKey` -> unwraps an inner `LocalKey`, otherwise wraps in
-    `ObjectKey`.
-  - `UniqueIdentityKey` -> `ObjectKey(token)`.
-  - `RootIdentityKey` / `ScopedIdentityKey` / `TypedIdentityKey` ->
-    `ValueKey<IdentityKey>`.
-- **Flutter to Domain (`toIdentityKey()`)**:
-  - Defined ONLY on `LocalKey` and `ValueKey<T>`, NEVER on `GlobalKey`.
-  - Unwraps `ObjectKey(UniqueIdentityKey)` back to the identical
-    `UniqueIdentityKey` and `ValueKey<IdentityKey>` back to its exact
-    `IdentityKey`.
-  - Call `ValueKey<T>.toIdentityKey()` with static `<T>` preserved when
-    capturing typed values.
+  - Wraps any `IdentityKey` (`Root`, `Value`, `Object`, `Unique`, `Scoped`,
+    `Typed`) in a private `LocalKey` carrier delegating `==` and `hashCode`
+    directly to `IdentityKey`, preserving universal congruence
+    (`a == b <=> a.toLocalKey() == b.toLocalKey()`).
+- **Flutter to Domain (`tryToIdentityKey()`)**:
+  - Defined ONLY on `LocalKey`, NEVER on `GlobalKey`.
+  - Unwraps `fp_key_flutter`-created `LocalKey` carriers back to their exact
+    original `IdentityKey` (`k.toLocalKey().tryToIdentityKey() == k`), and
+    returns `null` for external Flutter `LocalKey`s (`ValueKey`, `ObjectKey`,
+    `UniqueKey`).
 
 ## Widget & Navigation Usage
 

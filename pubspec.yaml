@@ -23,7 +23,7 @@ workspace:
   - packages/dangular
 
 dev_dependencies:
-  analyzer: ^12.1.0
+  analyzer: '>=12.1.0 <15.0.0'
   dangular_fp_di: ^0.1.0
   dangular_state_machine: ^0.1.0
   fp_di: ^0.8.0

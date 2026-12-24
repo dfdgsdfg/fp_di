@@ -4,6 +4,7 @@ import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 import 'router_state_machine_test.dart' show TestRoute;
 
@@ -110,7 +111,7 @@ void main() {
       expect(identical(pages.first, rootPage), isTrue);
       expect(
         pages.last.key,
-        ValueKey<IdentityKey>(router.currentState.pageIdentityAt(1)),
+        router.currentState.pageIdentityAt(1).toLocalKey(),
       );
       final detailPage = pages.last;
       await tester.tap(find.text('detail:0'));

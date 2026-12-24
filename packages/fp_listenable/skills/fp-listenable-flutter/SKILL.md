@@ -52,8 +52,8 @@ and controllers.
   interface returns the underlying object directly, covariant `.asSignal()`
   views of the same external `ValueNotifier` share one `UniqueIdentityKey`
   `sourceIdentity` via `SignalBridge`, and `fp_listenable.dart` re-exports
-  `fp_key_flutter` so `.identityKey.toLocalKey()` / `.toIdentityKey()`
-  round-trip losslessly with Flutter widget `LocalKey`s.
+  `fp_key_flutter` so `.identityKey.toLocalKey()` and `.tryToIdentityKey()`
+  project and unwrap cleanly with Flutter widget `LocalKey`s.
 
 ## Inline Selection & Static Tooling
 

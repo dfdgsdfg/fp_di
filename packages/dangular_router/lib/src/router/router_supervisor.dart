@@ -438,7 +438,10 @@ final class RouterSupervisor<K>
     final key = settings.key;
     if (key == null) return false;
     return generation > 0 &&
-        key.toIdentityKey().hasPrefix(RouterState.scopePrefix(generation));
+        (key.tryToIdentityKey()?.hasPrefix(
+              RouterState.scopePrefix(generation),
+            ) ??
+            false);
   }
 
   RouterEvent? _rewriteEvent(RouterEvent event) {

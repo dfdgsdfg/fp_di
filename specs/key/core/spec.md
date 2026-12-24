@@ -62,12 +62,10 @@ flowchart LR
 ### 2. Flutter `LocalKey` Bridge (`packages/fp_key_flutter/lib/src/local_key_bridge.dart`)
 
 - `IdentityKeyLocalKeyBridge.toLocalKey()`:
-  - `ValueIdentityKey<V>` → `ValueKey<V>` via `mapValue`
-  - `ObjectIdentityKey` → unwrapped `LocalKey` when wrapping a `LocalKey`, else `ObjectKey`
-  - `UniqueIdentityKey` → `ObjectKey`
-  - `RootIdentityKey` / `ScopedIdentityKey` / `TypedIdentityKey` → `ValueKey<IdentityKey>`
-- `ValueKeyIdentityBridge<T>.toIdentityKey()` and `LocalKeyIdentityBridge.toIdentityKey()`:
-  - Inverts `toLocalKey()` without loss and leaves `GlobalKey` outside the type signature.
+  - Wraps any `IdentityKey` (`RootIdentityKey`, `ValueIdentityKey`, `ObjectIdentityKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey`) in a private `LocalKey` carrier whose `==` and `hashCode` delegate directly to `IdentityKey`.
+- `LocalKeyIdentityBridge.tryToIdentityKey()`:
+  - Unwraps the private carrier back to its exact `IdentityKey`, and returns `null` for external Flutter `LocalKey` instances (`ValueKey<T>`, `ObjectKey`, `UniqueKey`, custom `LocalKey`).
+  - Preserves unwrap identity (`k.toLocalKey().tryToIdentityKey() == k`) and exact equivalence (`a == b <=> a.toLocalKey() == b.toLocalKey()`) across all `ValueIdentityKey<V>` type arguments, while leaving `GlobalKey` outside the contract.
 
 ### 3. Direct Unification Across Foundational & Workspace Packages
 
@@ -86,7 +84,7 @@ flowchart LR
 - <a id="v-t-fp-key-002"></a>**V-T-FP-KEY-002** `[test]` Flutter `LocalKey` round-trips and `StatefulWidget` preservation
   - **Covers:** `R-US-FP-KEY-002`, `R-UC-FP-KEY-003`
   - **Artifact:** `packages/fp_key_flutter/test/fp_key_flutter_test.dart`, `packages/fp_key_flutter/test/fp_key_flutter_pbt_test.dart`, `packages/fp_key_flutter/test/example_test.dart`
-  - **Assertion:** Verifies lossless round-trips for `ValueKey`, `ObjectKey`, `UniqueKey`, custom `LocalKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, and `TypedIdentityKey`, plus widget state retention across rebuilds.
+  - **Assertion:** Verifies universal equivalence under `toLocalKey()`, lossless `tryToIdentityKey()` unwrapping across all six `IdentityKey` species, `null` results for external Flutter `LocalKey`s, and widget state retention across rebuilds.
   - **Evidence:** present.
 - <a id="v-t-fp-key-003"></a>**V-T-FP-KEY-003** `[test]` Foundational and workspace integration (`fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `dangular_state_machine`)
   - **Covers:** `R-US-FP-KEY-001`, `R-UC-FP-KEY-001`, `R-UC-FP-KEY-002`, `R-UC-FP-KEY-003`

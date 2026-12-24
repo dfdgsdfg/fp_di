@@ -2,6 +2,11 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.2.0
+
+- **Breaking:** Replaced `ValueKey<V>` / `ObjectKey` direct projection with a private `_IdentityLocalKey` wrapper (`IdentityKey.toLocalKey()`) delegating `==` and `hashCode` directly to `IdentityKey`, guaranteeing universal congruence (`a == b <=> a.toLocalKey() == b.toLocalKey()`) across covariant `ValueIdentityKey<V>` types.
+- **Breaking:** Replaced `ValueKeyIdentityBridge<T>` and non-null `LocalKeyIdentityBridge.toIdentityKey()` with nullable `LocalKey.tryToIdentityKey()`, unwrapping only keys created by `toLocalKey()` and returning `null` for external Flutter `LocalKey`s instead of lifting them into domain `IdentityKey`s.
+
 ## 0.1.1
 
 - Updated `fp_key` dependency constraint to `^0.1.1`, re-exporting `IdentityKey.fromSegments`, `IdentityKey.typed<T>()`, `TypedIdentityKey.scoped`, and `TypedIdentityKey.under`.

@@ -23,8 +23,20 @@ final class _Token extends UniqueIdentityKey {
   _Token([super.debugLabel]);
 }
 
-final class _DomainPool {
-  _DomainPool()
+final class _CustomLocalKey extends LocalKey {
+  const _CustomLocalKey(this.code);
+  final int code;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CustomLocalKey && other.code == code;
+
+  @override
+  int get hashCode => code.hashCode;
+}
+
+final class _Pool {
+  _Pool()
     : boxes = List<_Box>.generate(4, _Box.new),
       uniqueKeys = List<UniqueKey>.generate(4, (_) => UniqueKey()),
       tokens = <UniqueIdentityKey>[
@@ -36,37 +48,57 @@ final class _DomainPool {
   final List<_Box> boxes;
   final List<UniqueKey> uniqueKeys;
   final List<UniqueIdentityKey> tokens;
+
+  LocalKey genExternalLocalKey(Random random) {
+    final s = _strings[random.nextInt(_strings.length)];
+    final n = random.nextInt(4);
+    return switch (random.nextInt(7)) {
+      0 => ValueKey<int>(n),
+      1 => ValueKey<Object?>(n),
+      2 => ValueKey<String>(s),
+      3 => ValueKey<String?>(random.nextBool() ? null : s),
+      4 => ObjectKey(boxes[random.nextInt(boxes.length)]),
+      5 => uniqueKeys[random.nextInt(uniqueKeys.length)],
+      _ => _CustomLocalKey(n),
+    };
+  }
 }
 
-IdentityKey _genAtomicDomainKey(
-  Random random,
-  _DomainPool pool, {
-  int depth = 0,
-}) {
+IdentityKey _genAtomic(Random random, _Pool pool, {int depth = 0}) {
   switch (random.nextInt(5)) {
     case 0:
       return IdentityKey.root;
     case 1:
-      // Keep ValueIdentityKey payloads disjoint from IdentityKey so
-      // ValueKey<IdentityKey> unwrapping semantics do not apply here.
-      return switch (random.nextInt(5)) {
-        0 => ValueIdentityKey<int>(random.nextInt(6) - 2),
-        1 => ValueIdentityKey<String>(
+      return switch (random.nextInt(9)) {
+        0 => ValueIdentityKey<int>(random.nextInt(5) - 1),
+        1 => ValueIdentityKey<Object?>(random.nextInt(5) - 1),
+        2 => ValueIdentityKey<String>(
           _strings[random.nextInt(_strings.length)],
         ),
-        2 => ValueIdentityKey<bool>(random.nextBool()),
-        3 => ValueIdentityKey<String?>(
+        3 => ValueIdentityKey<bool>(random.nextBool()),
+        4 => ValueIdentityKey<String?>(
           random.nextBool() ? null : _strings[random.nextInt(_strings.length)],
         ),
-        _ => ValueIdentityKey<_Box>(_Box(random.nextInt(pool.boxes.length))),
+        5 => ValueIdentityKey<_Box>(_Box(random.nextInt(pool.boxes.length))),
+        6 => ValueIdentityKey<LocalKey>(pool.genExternalLocalKey(random)),
+        7 => ValueIdentityKey<IdentityKey>(
+          depth >= 2
+              ? IdentityKey.root
+              : _genKey(random, pool, depth: depth + 1),
+        ),
+        _ => ValueIdentityKey<LocalKey>(
+          (depth >= 2
+                  ? IdentityKey.root
+                  : _genKey(random, pool, depth: depth + 1))
+              .toLocalKey(),
+        ),
       };
     case 2:
-      return switch (random.nextInt(3)) {
+      return switch (random.nextInt(4)) {
         0 => ObjectIdentityKey(pool.boxes[random.nextInt(pool.boxes.length)]),
         1 => const ObjectIdentityKey(null),
-        _ => ObjectIdentityKey(
-          pool.uniqueKeys[random.nextInt(pool.uniqueKeys.length)],
-        ),
+        2 => ObjectIdentityKey(pool.genExternalLocalKey(random)),
+        _ => ObjectIdentityKey(pool.tokens[random.nextInt(pool.tokens.length)]),
       };
     case 3:
       if (random.nextInt(4) == 0) {
@@ -79,7 +111,7 @@ IdentityKey _genAtomicDomainKey(
       final name = _strings[random.nextInt(_strings.length)];
       final inner = depth >= 2
           ? ValueIdentityKey<String>(name)
-          : _genDomainKey(random, pool, depth: depth + 1);
+          : _genKey(random, pool, depth: depth + 1);
       final useNamed = random.nextBool();
       return switch (random.nextInt(3)) {
         0 =>
@@ -98,42 +130,79 @@ IdentityKey _genAtomicDomainKey(
   }
 }
 
-IdentityKey _genDomainKey(Random random, _DomainPool pool, {int depth = 0}) {
+IdentityKey _genKey(Random random, _Pool pool, {int depth = 0}) {
   if (depth >= 3 || random.nextInt(3) != 0) {
-    return _genAtomicDomainKey(random, pool, depth: depth);
+    return _genAtomic(random, pool, depth: depth);
   }
   final count = random.nextInt(4);
   final segments = List<IdentityKey>.generate(
     count,
-    (_) => _genAtomicDomainKey(random, pool, depth: depth + 1),
+    (_) => _genAtomic(random, pool, depth: depth + 1),
   );
   return IdentityKey.fromSegments(segments);
 }
 
 void main() {
   group('fp_key_flutter LocalKey bridge properties (seed=$_seed)', () {
-    test('IdentityKey -> LocalKey -> IdentityKey is lossless', () {
-      final random = Random(_seed);
-      final pool = _DomainPool();
+    test(
+      'universal congruence holds: a == b <=> a.toLocalKey() == b.toLocalKey()',
+      () {
+        final random = Random(_seed);
+        final pool = _Pool();
+        final generated = List<IdentityKey>.generate(
+          32,
+          (_) => _genKey(random, pool),
+        );
+
+        for (var i = 0; i < _trials; i++) {
+          final a = generated[random.nextInt(generated.length)];
+          final b = i.isEven ? a : generated[random.nextInt(generated.length)];
+          final la = a.toLocalKey();
+          final lb = b.toLocalKey();
+
+          expect(la == lb, a == b);
+          if (a == b) {
+            expect(la.hashCode, lb.hashCode);
+          }
+
+          // Parity between ValueIdentityKey<int> and ValueIdentityKey<Object?>.
+          final n = random.nextInt(10) - 5;
+          final covA = ValueIdentityKey<int>(n).toLocalKey();
+          final covB = ValueIdentityKey<Object?>(n).toLocalKey();
+          expect(covA, covB);
+          expect(covA.hashCode, covB.hashCode);
+
+          // Nested carrier inside ValueIdentityKey<LocalKey> never collides.
+          final wrappedMeta = ValueIdentityKey<LocalKey>(covA);
+          expect(wrappedMeta.toLocalKey() == covA, isFalse);
+          expect(wrappedMeta.toLocalKey().tryToIdentityKey(), wrappedMeta);
+        }
+      },
+    );
+
+    test('IdentityKey -> LocalKey -> tryToIdentityKey is lossless', () {
+      final random = Random(_seed + 1);
+      final pool = _Pool();
 
       for (var i = 0; i < _trials; i++) {
-        final key = _genDomainKey(random, pool);
+        final key = _genKey(random, pool);
         final localKey = key.toLocalKey();
-        final roundTripped = localKey.toIdentityKey();
+        final unwrapped = localKey.tryToIdentityKey();
 
-        expect(roundTripped, key);
-        expect(roundTripped.hashCode, key.hashCode);
+        expect(localKey, isNot(isA<GlobalKey>()));
+        expect(unwrapped, key);
+        expect(unwrapped.hashCode, key.hashCode);
       }
     });
 
     test('toLocalKey preserves structural equivalence of IdentityKeys', () {
-      final random = Random(_seed + 1);
-      final pool = _DomainPool();
+      final random = Random(_seed + 2);
+      final pool = _Pool();
 
       for (var i = 0; i < _trials; i++) {
-        final a = _genDomainKey(random, pool);
-        final b = _genDomainKey(random, pool);
-        final c = _genDomainKey(random, pool);
+        final a = _genKey(random, pool);
+        final b = _genKey(random, pool);
+        final c = _genKey(random, pool);
 
         final leftLocal = ((a / b) / c).toLocalKey();
         final rightLocal = (a / (b / c)).toLocalKey();
@@ -160,48 +229,21 @@ void main() {
       }
     });
 
-    test('LocalKey -> IdentityKey -> LocalKey is lossless', () {
-      final random = Random(_seed + 2);
-      final pool = _DomainPool();
+    test(
+      'external Flutter LocalKey instances stay isolated from domain keys',
+      () {
+        final random = Random(_seed + 3);
+        final pool = _Pool();
 
-      for (var i = 0; i < _trials; i++) {
-        switch (random.nextInt(6)) {
-          case 0:
-            final lk = ValueKey<int>(random.nextInt(20) - 10);
-            expect(lk.toIdentityKey().toLocalKey(), lk);
-          case 1:
-            final lk = ValueKey<String>(
-              _strings[random.nextInt(_strings.length)],
-            );
-            expect(lk.toIdentityKey().toLocalKey(), lk);
-          case 2:
-            final lk = ValueKey<String?>(
-              random.nextBool()
-                  ? null
-                  : _strings[random.nextInt(_strings.length)],
-            );
-            expect(lk.toIdentityKey().toLocalKey(), lk);
-          case 3:
-            final lk = random.nextBool()
-                ? ObjectKey(pool.boxes[random.nextInt(pool.boxes.length)])
-                : const ObjectKey(null);
-            expect(lk.toIdentityKey().toLocalKey(), lk);
-          case 4:
-            final lk = pool.uniqueKeys[random.nextInt(pool.uniqueKeys.length)];
-            expect(lk.toIdentityKey().toLocalKey(), same(lk));
-          default:
-            final name = _strings[random.nextInt(_strings.length)];
-            final inner = switch (random.nextInt(3)) {
-              0 => IdentityKey.root,
-              1 =>
-                ValueIdentityKey<String>(name) /
-                    ValueIdentityKey<int>(random.nextInt(5)),
-              _ => TypedIdentityKey<int>.named(name),
-            };
-            final lk = ValueKey<IdentityKey>(inner);
-            expect(lk.toIdentityKey().toLocalKey(), lk);
+        for (var i = 0; i < _trials; i++) {
+          final LocalKey ext = pool.genExternalLocalKey(random);
+          final domainLocal = _genKey(random, pool).toLocalKey();
+
+          expect(ext.tryToIdentityKey(), isNull);
+          expect(domainLocal == ext, isFalse);
+          expect(ext == domainLocal, isFalse);
         }
-      }
-    });
+      },
+    );
   });
 }

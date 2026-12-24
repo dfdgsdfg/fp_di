@@ -1,11 +1,11 @@
 # fp_key_flutter - Flutter LocalKey bridge for fp_key
 
-**Bidirectional `IdentityKey` ↔ `LocalKey` projection. Excludes `GlobalKey` by type.**
+**Congruent `IdentityKey` -> `LocalKey` projection and safe unwrapping. Excludes `GlobalKey` by type.**
 
-`fp_key_flutter` connects pure-Dart [`fp_key`](https://pub.dev/packages/fp_key)
+`fp_key_flutter` projects pure-Dart [`fp_key`](https://pub.dev/packages/fp_key)
 boundary keys (`IdentityKey`, `ValueIdentityKey`, `ObjectIdentityKey`,
-`UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey`) directly to
-Flutter `LocalKey` slots on widgets, `Page`s, and `Navigator` entries while
+`UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey`) onto Flutter
+`LocalKey` slots on widgets, `Page`s, and `Navigator` entries while
 re-exporting `package:fp_key/fp_key.dart`.
 
 ```dart
@@ -28,19 +28,18 @@ Widget buildTab(TabItemKey tabKey) => ListTile(
 
 ## Mapping & guarantees
 
-| `IdentityKey` | Flutter `LocalKey` | Round-trip via `.toIdentityKey()` |
+| Input | Operation | Output / Guarantee |
 |---|---|---|
-| `ValueIdentityKey<V>` | `ValueKey<V>` (preserves `<V>`) | `ValueIdentityKey<V>` |
-| `ObjectIdentityKey(LocalKey k)` | Unwrapped `k` directly | `ObjectIdentityKey(k)` (for `UniqueKey`) / custom `LocalKey` |
-| `ObjectIdentityKey(obj)` | `ObjectKey(obj)` | `ObjectIdentityKey(obj)` |
-| `UniqueIdentityKey` | `ObjectKey(token)` | `UniqueIdentityKey` (identical instance) |
-| `RootIdentityKey` / `ScopedIdentityKey` / `TypedIdentityKey` | `ValueKey<IdentityKey>` | Exact original `IdentityKey` |
+| Any `IdentityKey` (`Root`, `Value`, `Object`, `Unique`, `Scoped`, `Typed`) | `.toLocalKey()` | Private `LocalKey` carrier satisfying `a == b <=> a.toLocalKey() == b.toLocalKey()` |
+| `LocalKey` created by `.toLocalKey()` | `.tryToIdentityKey()` | Exact original `IdentityKey` (`k.toLocalKey().tryToIdentityKey() == k`) |
+| External Flutter `LocalKey` (`ValueKey<T>`, `ObjectKey`, `UniqueKey`, custom `LocalKey`) | `.tryToIdentityKey()` | `null` (external Flutter keys are never fabricated into domain keys) |
 
-- **`GlobalKey` excluded by type.** Only `LocalKey` exposes `.toIdentityKey()`.
-  `GlobalKey` owns mutable framework `Element` and `State` handles rather than
-  pure boundary identity.
-- **Generic `ValueKey<T>` parity.** Calling `.toIdentityKey()` on a statically
-  typed `ValueKey<T>` returns `ValueIdentityKey<T>` preserving `T`.
+- **`GlobalKey` excluded by type.** Only `LocalKey` exposes
+  `.tryToIdentityKey()`. `GlobalKey` owns mutable framework `Element` and `State`
+  handles rather than pure boundary identity.
+- **Universal congruence.** Covariant `ValueIdentityKey<int>(1)` and
+  `ValueIdentityKey<Object?>(1)` always project to equal `LocalKey`s, preventing
+  accidental widget `State` resets.
 
 ## Examples
 
@@ -65,7 +64,7 @@ flutter test packages/fp_key_flutter/test
 `fp_key_flutter` ships a Dart `package:skills`-compliant Agent Skill under
 `skills/`:
 
-- [`fp-key-flutter`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_key_flutter/skills/fp-key-flutter/SKILL.md) — `toLocalKey()` / `toIdentityKey()` round-trips, `LocalKey`-only boundary, and widget state preservation
+- [`fp-key-flutter`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_key_flutter/skills/fp-key-flutter/SKILL.md) — `toLocalKey()` / `tryToIdentityKey()`, `LocalKey`-only boundary, and widget state preservation
 
 ```sh
 dart run skills@ get

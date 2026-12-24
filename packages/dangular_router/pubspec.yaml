@@ -14,7 +14,7 @@ dependencies:
   flutter:
     sdk: flutter
   fp_key: ^0.1.1
-  fp_key_flutter: ^0.1.0
+  fp_key_flutter: ^0.2.0
   fp_path: ^0.2.0
 
 dev_dependencies:

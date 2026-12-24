@@ -17,7 +17,7 @@ dependencies:
   flutter:
     sdk: flutter
   fp_di: ^0.8.0
-  fp_key_flutter: ^0.1.0
+  fp_key_flutter: ^0.2.0
 
 dev_dependencies:
   flutter_test:

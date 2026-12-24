@@ -23,7 +23,7 @@ void main() {
         ]) {
           final localKey = diKey.toLocalKey();
           expect(localKey, isNot(isA<GlobalKey>()));
-          expect(localKey.toIdentityKey(), diKey);
+          expect(localKey.tryToIdentityKey(), diKey);
         }
 
         expect(

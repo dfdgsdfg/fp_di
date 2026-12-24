@@ -43,3 +43,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Add `factory IdentityKey.fromSegments(Iterable<IdentityKey> segments)` on `IdentityKey` (`fp_key 0.1.1`) to flatten nested `ScopedIdentityKey`s and skip `RootIdentityKey` in a single O(n) allocation pass.
 - Consequences: Consumers such as `fp_path` assemble arbitrarily nested scoped keys in O(n) while keeping canonical monoid equivalence with `/`.
 - References: [spec.md](spec.md), [path spec](../../path/core/spec.md).
+
+## [2026-12-22] decision | Use private _IdentityLocalKey carrier with toLocalKey() and nullable tryToIdentityKey() in fp_key_flutter 0.2.0
+
+- Context: Direct `ValueIdentityKey<V>` -> `ValueKey<V>` projection violated equivalence because `ValueIdentityKey<int>(1) == ValueIdentityKey<Object?>(1)` while `ValueKey<int>(1) != ValueKey<Object?>(1)`, calling `toIdentityKey()` on an upcast `LocalKey` erased `T`, and synthesizing `ValueIdentityKey<LocalKey>` from external Flutter keys leaked Flutter types into the pure-Dart key domain.
+- Decision: Replace `ValueKey<V>` / `ObjectKey` direct projection and remove `ValueKeyIdentityBridge<T>` in `fp_key_flutter 0.2.0`, using a private `_IdentityLocalKey` wrapper for `toLocalKey()` and returning `IdentityKey?` from `LocalKey.tryToIdentityKey()` (`null` for external Flutter `LocalKey`s).
+- Consequences: `a == b <=> a.toLocalKey() == b.toLocalKey()` and `k.toLocalKey().tryToIdentityKey() == k` hold for all `IdentityKey` variants, external Flutter keys never enter the domain key algebra, and `ValueIdentityKey<int>(1).toLocalKey()` no longer equals raw `ValueKey<int>(1)`.
+- References: [spec.md](spec.md), [requirements.md](requirements.md).

@@ -47,102 +47,151 @@ class _CounterBoxState extends State<_CounterBox> {
 }
 
 void main() {
-  test('ValueKey, ObjectKey, UniqueKey, and IdentityKey round-trips', () {
-    const valKey = ValueKey<int>(42);
-    expect(valKey.toIdentityKey(), const ValueIdentityKey<int>(42));
-    expect(valKey.toIdentityKey().toLocalKey(), valKey);
-
+  test('all IdentityKey species unwrap cleanly via tryToIdentityKey()', () {
     final box = _Box(1);
-    final objKey = ObjectKey(box);
-    expect(objKey.toIdentityKey(), ObjectIdentityKey(box));
-    expect(objKey.toIdentityKey().toLocalKey(), objKey);
-
-    final uniqueKey = UniqueKey();
-    final uniqueId = (uniqueKey as LocalKey).toIdentityKey();
-    expect(uniqueId, ObjectIdentityKey(uniqueKey));
-    expect(uniqueId.toLocalKey(), same(uniqueKey));
-
     final token = _Token('auth');
-    final tokenLocal = token.toLocalKey();
-    expect(tokenLocal, isA<ObjectKey>());
-    expect(tokenLocal.toIdentityKey(), same(token));
+    final uniqueId = UniqueIdentityKey('u');
+    final flutterUnique = UniqueKey();
+    const flutterValue = ValueKey<int>(7);
 
-    final scoped =
-        const ValueIdentityKey('scope') /
-        token /
-        const TypedIdentityKey<int>(ValueIdentityKey('port'));
-    final scopedLocal = scoped.toLocalKey();
-    expect(scopedLocal.toIdentityKey(), scoped);
-    expect(IdentityKey.root.toLocalKey().toIdentityKey(), IdentityKey.root);
+    final keys = <IdentityKey>[
+      IdentityKey.root,
+      const ValueIdentityKey<int>(42),
+      const ValueIdentityKey<Object?>(42),
+      const ValueIdentityKey<String?>(null),
+      const ValueIdentityKey<IdentityKey>(IdentityKey.root),
+      ValueIdentityKey<IdentityKey>(token),
+      ValueIdentityKey<LocalKey>(flutterValue),
+      ValueIdentityKey<LocalKey>(flutterUnique),
+      ObjectIdentityKey(box),
+      const ObjectIdentityKey(null),
+      ObjectIdentityKey(flutterUnique),
+      ObjectIdentityKey(flutterValue),
+      ObjectIdentityKey(token),
+      uniqueId,
+      token,
+      const ValueIdentityKey<String>('scope') /
+          token /
+          const TypedIdentityKey<int>.named('port'),
+      const TypedIdentityKey<int>(),
+      const TypedIdentityKey<int>.named('port'),
+    ];
 
-    const custom = _CustomLocalKey(7);
-    expect(
-      custom.toIdentityKey(),
-      const ValueIdentityKey<_CustomLocalKey>(custom),
-    );
-    expect(
-      custom.toIdentityKey().toLocalKey().toIdentityKey(),
-      custom.toIdentityKey(),
-    );
-  });
-
-  test(
-    'ValueKey<T>.toIdentityKey preserves generic type vs LocalKey upcast',
-    () {
-      const typedLocal = ValueKey<int>(42);
-      final preserved = typedLocal.toIdentityKey();
-      final erased = (typedLocal as LocalKey).toIdentityKey();
-
-      expect(preserved, isA<ValueIdentityKey<int>>());
-      expect(erased, isA<ValueIdentityKey<Object?>>());
-      expect(preserved, erased);
-      expect((preserved as ValueIdentityKey<int>).mapValue(<T>(T v) => T), int);
-    },
-  );
-
-  test('ValueKey<IdentityKey> unwraps IdentityKey directly', () {
-    final scoped =
-        const ValueIdentityKey<String>('scope') /
-        const ValueIdentityKey<String>('child');
-    const typed = TypedIdentityKey<int>.named('port');
-
-    for (final expected in <IdentityKey>[IdentityKey.root, scoped, typed]) {
-      final wrapped = ValueKey<IdentityKey>(expected);
-      expect(wrapped.toIdentityKey(), expected);
-      expect((wrapped as LocalKey).toIdentityKey(), expected);
+    for (final key in keys) {
+      final localKey = key.toLocalKey();
+      expect(localKey, isNot(isA<GlobalKey>()));
+      final unwrapped = localKey.tryToIdentityKey();
+      expect(unwrapped, key);
+      expect(unwrapped.hashCode, key.hashCode);
     }
   });
 
-  test('ObjectIdentityKey and ObjectKey handle null, LocalKey, and '
-      'UniqueIdentityKey', () {
-    const nullObjId = ObjectIdentityKey(null);
-    expect(nullObjId.toLocalKey(), const ObjectKey(null));
-    expect(nullObjId.toLocalKey().toIdentityKey(), nullObjId);
+  test(
+    'toLocalKey preserves congruence across covariant ValueIdentityKey<V>',
+    () {
+      const intKey = ValueIdentityKey<int>(1);
+      const objKey = ValueIdentityKey<Object?>(1);
+      expect(intKey, objKey);
+      expect(intKey.toLocalKey(), objKey.toLocalKey());
+      expect(intKey.toLocalKey().hashCode, objKey.toLocalKey().hashCode);
 
-    const customLocal = _CustomLocalKey(99);
-    expect(
-      const ObjectIdentityKey(customLocal).toLocalKey(),
-      same(customLocal),
-    );
+      const nullStrKey = ValueIdentityKey<String?>(null);
+      const nullObjKey = ValueIdentityKey<Object?>(null);
+      expect(nullStrKey, nullObjKey);
+      expect(nullStrKey.toLocalKey(), nullObjKey.toLocalKey());
+      expect(
+        nullStrKey.toLocalKey().hashCode,
+        nullObjKey.toLocalKey().hashCode,
+      );
 
-    final token = _Token('session');
-    expect(ObjectKey(token).toIdentityKey(), same(token));
-  });
+      const namedPort = TypedIdentityKey<int>.named('port');
+      const explicitPort = TypedIdentityKey<int>(
+        ValueIdentityKey<String>('port'),
+      );
+      expect(namedPort.toLocalKey(), explicitPort.toLocalKey());
+      expect(
+        namedPort.toLocalKey().hashCode,
+        explicitPort.toLocalKey().hashCode,
+      );
+    },
+  );
 
-  test('TypedIdentityKey.named round-trips through LocalKey', () {
-    const named = TypedIdentityKey<int>.named('port');
-    const explicit = TypedIdentityKey<int>(ValueIdentityKey<String>('port'));
-    final roundTripped = named.toLocalKey().toIdentityKey();
+  test(
+    'external Flutter LocalKey instances return null from tryToIdentityKey()',
+    () {
+      const valueInt = ValueKey<int>(42);
+      const valueObj = ValueKey<Object?>(42);
+      const valueId = ValueKey<IdentityKey>(IdentityKey.root);
+      final objBox = ObjectKey(_Box(1));
+      const objNull = ObjectKey(null);
+      final objToken = ObjectKey(_Token('tok'));
+      final uniqueKey = UniqueKey();
+      const custom = _CustomLocalKey(7);
 
-    expect(roundTripped, named);
-    expect(roundTripped, explicit);
-    expect(roundTripped.hashCode, named.hashCode);
-    expect(roundTripped.hashCode, explicit.hashCode);
+      final externals = <LocalKey>[
+        valueInt,
+        valueObj,
+        valueId,
+        objBox,
+        objNull,
+        objToken,
+        uniqueKey,
+        custom,
+      ];
+
+      for (final lk in externals) {
+        expect(lk.tryToIdentityKey(), isNull);
+      }
+
+      expect(const ValueIdentityKey<int>(42).toLocalKey() == valueInt, isFalse);
+      expect(
+        const ValueIdentityKey<LocalKey>(valueInt).toLocalKey() == valueInt,
+        isFalse,
+      );
+      expect(
+        const ValueIdentityKey<LocalKey>(
+          valueInt,
+        ).toLocalKey().tryToIdentityKey(),
+        const ValueIdentityKey<LocalKey>(valueInt),
+      );
+    },
+  );
+
+  test('private carrier wrapped inside ValueIdentityKey<LocalKey> does not '
+      'collide with original IdentityKey', () {
+    const original = ValueIdentityKey<int>(42);
+    final wrappedLocal = original.toLocalKey();
+    final metaKey = ValueIdentityKey<LocalKey>(wrappedLocal);
+
+    expect(metaKey == (original as IdentityKey), isFalse);
+    expect(metaKey.toLocalKey() == wrappedLocal, isFalse);
+    expect(metaKey.toLocalKey().tryToIdentityKey(), metaKey);
+    expect(wrappedLocal.tryToIdentityKey(), original);
   });
 
   testWidgets(
-    'IdentityKey.toLocalKey preserves and resets StatefulWidget state',
+    'IdentityKey.toLocalKey preserves State across covariant V and resets on '
+    'distinct identities',
     (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: _CounterBox(key: const ValueIdentityKey<int>(1).toLocalKey()),
+        ),
+      );
+      await tester.tap(find.text('0'));
+      await tester.pump();
+      expect(find.text('1'), findsOneWidget);
+
+      // Equal IdentityKey with wider static V preserves State.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: _CounterBox(
+            key: const ValueIdentityKey<Object?>(1).toLocalKey(),
+          ),
+        ),
+      );
+      expect(find.text('1'), findsOneWidget);
+
       final tokenA = _Token('a');
       final tokenB = _Token('b');
       const typedKey = TypedIdentityKey<int>(ValueIdentityKey('item'));

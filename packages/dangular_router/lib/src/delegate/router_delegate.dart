@@ -300,7 +300,7 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
   AppRoute? _findRoute(Route<dynamic>? route, List<AppRoute> stack) {
     final settings = route?.settings;
     if (settings is Page<dynamic>) {
-      final pageKey = settings.key?.toIdentityKey();
+      final pageKey = settings.key?.tryToIdentityKey();
       if (pageKey != null) {
         final state = _delegate.router.currentState;
         for (var i = stack.length - 1; i >= 0; i--) {

@@ -83,7 +83,7 @@ split, shared responsibilities, and paper adoption.
   `UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey`) and `/` free
   monoid (`specs/key/`). It MUST NOT depend on Flutter or sibling packages.
 - `packages/fp_key_flutter/` owns the bidirectional `LocalKey` adapter
-  (`toLocalKey()`, `toIdentityKey()`) over `fp_key` while excluding
+  (`toLocalKey()`, `tryToIdentityKey()`) over `fp_key` while excluding
   `GlobalKey`. It MAY depend on `fp_key` and Flutter.
 - `packages/fp_di/` owns the Dart-only component algebra, context,
   transactional activation, cleanup, dependency tracking, and runtime errors.

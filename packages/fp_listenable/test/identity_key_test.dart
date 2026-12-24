@@ -35,7 +35,7 @@ void main() {
       expect(graph.root.identityKey, same(mapped.identityKey));
       expect(graph.nodes.first.identityKey, same(counter.identityKey));
 
-      final roundTripped = counter.identityKey.toLocalKey().toIdentityKey();
+      final roundTripped = counter.identityKey.toLocalKey().tryToIdentityKey();
       expect(roundTripped, same(counter.identityKey));
 
       counter.dispose();
