@@ -1,6 +1,6 @@
 // Selective Applicative branching over BatchValueNotifier and Flutter
 // TextEditingController, keeping inactive branches unsubscribed.
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 
 /// Controls two mutually exclusive form inputs selected by [useCustomInput].
@@ -53,23 +53,22 @@ final class SelectiveBranchApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        body: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ValueListenableBuilder<String>(
-              valueListenable: controller.activeSummary,
-              builder: (BuildContext context, String text, Widget? _) {
-                return Text(text);
-              },
-            ),
-            TextButton(
-              onPressed: () => controller.switchToCustom('Express'),
-              child: const Text('Use Custom'),
-            ),
-          ],
-        ),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ValueListenableBuilder<String>(
+            valueListenable: controller.activeSummary,
+            builder: (BuildContext context, String text, Widget? _) {
+              return Text(text);
+            },
+          ),
+          GestureDetector(
+            onTap: () => controller.switchToCustom('Express'),
+            child: const Text('Use Custom'),
+          ),
+        ],
       ),
     );
   }

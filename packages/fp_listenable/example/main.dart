@@ -4,7 +4,7 @@
 // (`subtotal` and `discount`) plus `quantity` into a single fused total
 // expression that evaluates and rebuilds once per batched update.
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 
 /// Application controller owning writable [BatchValueNotifier] sources while
@@ -65,28 +65,27 @@ final class CartApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              ValueListenableBuilder<String>(
-                valueListenable: controller.totalSummary,
-                builder: (BuildContext context, String text, Widget? child) {
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[?child, Text(text)],
-                  );
-                },
-                child: const Text('Cart Summary'),
-              ),
-              TextButton(
-                onPressed: controller.applyBulkUpgrade,
-                child: const Text('Upgrade Cart'),
-              ),
-            ],
-          ),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ValueListenableBuilder<String>(
+              valueListenable: controller.totalSummary,
+              builder: (BuildContext context, String text, Widget? child) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[?child, Text(text)],
+                );
+              },
+              child: const Text('Cart Summary'),
+            ),
+            GestureDetector(
+              onTap: controller.applyBulkUpgrade,
+              child: const Text('Upgrade Cart'),
+            ),
+          ],
         ),
       ),
     );

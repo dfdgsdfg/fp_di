@@ -12,7 +12,12 @@ import 'package:temporal_prop/temporal_prop.dart';
 enum _Phase { idle, pending, settled, failed }
 
 typedef _DeepInit = (int, bool, int?);
-typedef _SelectorState = ({int selected, int unrelated, bool useAlt});
+typedef _SelectorState = ({
+  int selected,
+  int altSelected,
+  int unrelated,
+  bool useAlt,
+});
 
 final class _TrackedValueNotifier<T> extends ValueNotifier<T> {
   _TrackedValueNotifier(super.value);
@@ -406,123 +411,201 @@ void main() {
 
     testWidgets('randomized widget-tree temporal property test with '
         'ValueListenableSelector', (WidgetTester tester) async {
-      final masterRng = Random(20261214);
-      for (var trial = 0; trial < 15; trial++) {
-        final state = BatchValueNotifier<_SelectorState>((
-          selected: 0,
-          unrelated: 0,
-          useAlt: false,
-        ));
-        final primary = BatchValueNotifier<int>(0);
-        final alt = BatchValueNotifier<int>(10);
-        final phase = BatchValueNotifier<_Phase>(_Phase.idle);
-        final selectedOrAlt = state
-            .map((s) => s.useAlt)
-            .choose(onTrue: alt, onFalse: primary);
-        var rebuilds = 0;
+      final previousOnError = FlutterError.onError;
+      final flutterErrors = <FlutterErrorDetails>[];
+      FlutterError.onError = flutterErrors.add;
+      try {
+        // Avoid runTemporalGenerator inside FakeAsync testWidgets: async
+        // PbtActions enter awaitBoundedPbtAction ->
+        // Future.delayed(Duration.zero), which deadlocks without tester.pump().
+        final rng = Random(20261214);
+        const runs = 15;
+        const maxSteps = 20;
+        final actionCounts = <String, int>{
+          'mountOrSwapSelector': 0,
+          'unmountWidget': 0,
+          'batchWriteSelected': 0,
+          'writeUnrelatedNoise': 0,
+          'toggleBranch': 0,
+          'startPending': 0,
+          'settlePending': 0,
+        };
+        final multiStateTraces = <String, int>{
+          'stateA': 0,
+          'stateB': 0,
+          'branch': 0,
+          'phase': 0,
+        };
 
         final violations = await TemporalTestZone.capture(() async {
-          final stateObs = ListenableTemporalObserver.attach<_SelectorState>(
-            state.readOnly,
-            spec: SignalTemporalSpecs.invariant<int>(
-              'selectedNonNegative',
-              holds: (v) => v >= 0,
-            ).projectState<_SelectorState>((s) => s.selected),
-            name: 'WidgetState_$trial',
-          );
-          final branchObs = ListenableTemporalObserver.attach<int>(
-            selectedOrAlt,
-            spec: SignalTemporalSpecs.invariant<int>(
-              'branchNonNegative',
-              holds: (v) => v >= 0,
-            ),
-            name: 'WidgetBranch_$trial',
-          );
-          final phaseObs = ListenableTemporalObserver.attach<_Phase>(
-            phase.readOnly,
-            spec: SignalTemporalSpecs.leadsTo<_Phase>(
-              'widgetPendingResolves',
-              trigger: (p) => p == _Phase.pending,
-              target: (p) => p == _Phase.settled,
-              withinSteps: 3,
-              allowDispose: false,
-            ),
-            name: 'WidgetPhase_$trial',
-          );
-
-          await tester.pumpWidget(
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: ValueListenableSelector<_SelectorState, int>(
-                valueListenable: state.readOnly,
-                selector: (s) => s.selected,
-                builder: (_, value, _) {
-                  rebuilds++;
-                  return Text('$value');
-                },
-              ),
-            ),
-          );
-          expect(rebuilds, 1);
-
-          for (var step = 0; step < 12; step++) {
-            final op = masterRng.nextInt(4);
-            if (op == 0) {
-              final nextVal = masterRng.nextInt(20);
-              ListenableBatch.run(() {
-                state.value = (
-                  selected: nextVal,
-                  unrelated: state.value.unrelated,
-                  useAlt: state.value.useAlt,
+          for (var run = 0; run < runs; run++) {
+            final vm = _createWidgetSelectorHarness(tester);
+            try {
+              for (var step = 0; step < maxSteps; step++) {
+                final candidates = <(String, int)>[
+                  ('mountOrSwapSelector', 3),
+                  if (vm.mounted) ('unmountWidget', 2),
+                  ('batchWriteSelected', 4),
+                  ('writeUnrelatedNoise', 3),
+                  ('toggleBranch', 2),
+                  if (vm.phase.value != _Phase.pending) ('startPending', 2),
+                  if (vm.phase.value == _Phase.pending) ('settlePending', 3),
+                ];
+                final totalWeight = candidates.fold<int>(
+                  0,
+                  (sum, e) => sum + e.$2,
                 );
-                primary.value = nextVal;
-                alt.value = nextVal + 10;
-              });
-              await tester.pump();
-              expect(find.text('${state.value.selected}'), findsOneWidget);
-            } else if (op == 1) {
-              final beforeRebuilds = rebuilds;
-              state.value = (
-                selected: state.value.selected,
-                unrelated: state.value.unrelated + 1,
-                useAlt: state.value.useAlt,
-              );
-              await tester.pump();
-              expect(rebuilds, beforeRebuilds);
-            } else if (op == 2) {
-              state.value = (
-                selected: state.value.selected,
-                unrelated: state.value.unrelated,
-                useAlt: !state.value.useAlt,
-              );
-              await tester.pump();
-            } else {
-              phase.value = _Phase.pending;
-              phase.value = _Phase.settled;
+                var pick = rng.nextInt(totalWeight);
+                late String chosen;
+                for (final (name, weight) in candidates) {
+                  pick -= weight;
+                  if (pick < 0) {
+                    chosen = name;
+                    break;
+                  }
+                }
+                actionCounts[chosen] = actionCounts[chosen]! + 1;
+
+                switch (chosen) {
+                  case 'mountOrSwapSelector':
+                    if (vm.mounted) {
+                      vm.useSourceB = !vm.useSourceB;
+                      if (!vm.useSourceB) {
+                        vm.useAltSelector = !vm.useAltSelector;
+                        vm.useParityEquals = !vm.useParityEquals;
+                      }
+                    }
+                    await vm.pumpSelectorWidget();
+                    expect(
+                      find.text('${vm.expectedDisplayed()}'),
+                      findsOneWidget,
+                    );
+                  case 'unmountWidget':
+                    await vm.unmountWidget();
+                    final beforeRebuilds = vm.rebuilds;
+                    final s = vm.activeState.value;
+                    vm.activeState.value = (
+                      selected: s.selected + 1,
+                      altSelected: s.altSelected + 1,
+                      unrelated: s.unrelated,
+                      useAlt: s.useAlt,
+                    );
+                    await vm.tester.pump();
+                    expect(vm.rebuilds, beforeRebuilds);
+                  case 'batchWriteSelected':
+                    final nextVal = rng.nextInt(21);
+                    final prevRendered = vm.renderedValue;
+                    final beforeRebuilds = vm.rebuilds;
+                    final active = vm.activeState.value;
+                    ListenableBatch.run(() {
+                      vm.activeState.value = (
+                        selected: nextVal,
+                        altSelected: nextVal + 10,
+                        unrelated: active.unrelated,
+                        useAlt: active.useAlt,
+                      );
+                      vm.primary.value = nextVal;
+                      vm.alt.value = nextVal + 10;
+                    });
+                    await vm.tester.pump();
+                    if (vm.mounted) {
+                      final nextDisplayed = vm.expectedDisplayed();
+                      final same =
+                          prevRendered != null &&
+                          (vm.useParityEquals
+                              ? prevRendered.isEven == nextDisplayed.isEven
+                              : prevRendered == nextDisplayed);
+                      if (same) {
+                        expect(vm.rebuilds, beforeRebuilds);
+                      } else {
+                        expect(vm.rebuilds, beforeRebuilds + 1);
+                        expect(find.text('$nextDisplayed'), findsOneWidget);
+                      }
+                    }
+                  case 'writeUnrelatedNoise':
+                    final before = vm.rebuilds;
+                    final s = vm.activeState.value;
+                    vm.activeState.value = (
+                      selected: s.selected,
+                      altSelected: s.altSelected,
+                      unrelated: s.unrelated + 1,
+                      useAlt: s.useAlt,
+                    );
+                    await vm.tester.pump();
+                    expect(vm.rebuilds, before);
+                  case 'toggleBranch':
+                    final s = vm.stateA.value;
+                    vm.stateA.value = (
+                      selected: s.selected,
+                      altSelected: s.altSelected,
+                      unrelated: s.unrelated,
+                      useAlt: !s.useAlt,
+                    );
+                    await vm.tester.pump();
+                  case 'startPending':
+                    vm.phase.value = _Phase.pending;
+                  case 'settlePending':
+                    vm.phase.value = _Phase.settled;
+                }
+              }
+            } finally {
+              if (vm.phase.value == _Phase.pending) {
+                vm.phase.value = _Phase.settled;
+              }
+              await vm.unmountWidget();
+
+              if (vm.stateObsA.monitor.trace.length > 1) {
+                multiStateTraces['stateA'] = multiStateTraces['stateA']! + 1;
+              }
+              if (vm.stateObsB.monitor.trace.length > 1) {
+                multiStateTraces['stateB'] = multiStateTraces['stateB']! + 1;
+              }
+              if (vm.branchObs.monitor.trace.length > 1) {
+                multiStateTraces['branch'] = multiStateTraces['branch']! + 1;
+              }
+              if (vm.phaseObs.monitor.trace.length > 1) {
+                multiStateTraces['phase'] = multiStateTraces['phase']! + 1;
+              }
+
+              vm.stateObsA.checkQuiescence();
+              vm.stateObsB.checkQuiescence();
+              vm.branchObs.checkQuiescence();
+              vm.phaseObs.checkQuiescence();
+
+              vm.stateObsA.recordDispose();
+              vm.stateObsB.recordDispose();
+              vm.branchObs.recordDispose();
+              vm.phaseObs.recordDispose();
+              vm.stateObsA.dispose();
+              vm.stateObsB.dispose();
+              vm.branchObs.dispose();
+              vm.phaseObs.dispose();
+
+              expect(vm.stateA.hasListeners, isFalse);
+              expect(vm.stateB.hasListeners, isFalse);
+              expect(vm.primary.hasListeners, isFalse);
+              expect(vm.alt.hasListeners, isFalse);
+              expect(vm.phase.hasListeners, isFalse);
+
+              vm.stateA.dispose();
+              vm.stateB.dispose();
+              vm.primary.dispose();
+              vm.alt.dispose();
+              vm.phase.dispose();
             }
           }
-
-          stateObs.checkQuiescence();
-          branchObs.checkQuiescence();
-          phaseObs.checkQuiescence();
-          stateObs.recordDispose();
-          branchObs.recordDispose();
-          phaseObs.recordDispose();
-          stateObs.dispose();
-          branchObs.dispose();
-          phaseObs.dispose();
         });
 
         expect(violations, isEmpty);
-        await tester.pumpWidget(const SizedBox.shrink());
-        expect(state.hasListeners, isFalse);
-        expect(primary.hasListeners, isFalse);
-        expect(alt.hasListeners, isFalse);
-        expect(phase.hasListeners, isFalse);
-        state.dispose();
-        primary.dispose();
-        alt.dispose();
-        phase.dispose();
+        expect(flutterErrors, isEmpty);
+        for (final entry in actionCounts.entries) {
+          expect(entry.value, greaterThan(0), reason: entry.key);
+        }
+        for (final entry in multiStateTraces.entries) {
+          expect(entry.value, greaterThan(0), reason: 'trace ${entry.key}');
+        }
+      } finally {
+        FlutterError.onError = previousOnError;
       }
     });
 
@@ -556,4 +639,146 @@ void main() {
       }
     });
   });
+}
+
+final class _WidgetSelectorHarness {
+  _WidgetSelectorHarness({
+    required this.tester,
+    required this.stateA,
+    required this.stateB,
+    required this.primary,
+    required this.alt,
+    required this.selectedOrAlt,
+    required this.phase,
+    required this.stateObsA,
+    required this.stateObsB,
+    required this.branchObs,
+    required this.phaseObs,
+  });
+
+  final WidgetTester tester;
+  final BatchValueNotifier<_SelectorState> stateA;
+  final BatchValueNotifier<_SelectorState> stateB;
+  final BatchValueNotifier<int> primary;
+  final BatchValueNotifier<int> alt;
+  final ValueListenable<int> selectedOrAlt;
+  final BatchValueNotifier<_Phase> phase;
+  final ListenableTemporalObserver<_SelectorState> stateObsA;
+  final ListenableTemporalObserver<_SelectorState> stateObsB;
+  final ListenableTemporalObserver<int> branchObs;
+  final ListenableTemporalObserver<_Phase> phaseObs;
+
+  bool mounted = false;
+  bool useSourceB = false;
+  bool useAltSelector = false;
+  bool useParityEquals = false;
+  int rebuilds = 0;
+  int? renderedValue;
+
+  BatchValueNotifier<_SelectorState> get activeState =>
+      useSourceB ? stateB : stateA;
+
+  int expectedDisplayed() {
+    final s = activeState.value;
+    return useAltSelector ? s.altSelected : s.selected;
+  }
+
+  static int _selectPrimary(_SelectorState s) => s.selected;
+  static int _selectAlt(_SelectorState s) => s.altSelected;
+  static bool _parityEquals(int a, int b) => a.isEven == b.isEven;
+
+  Future<void> pumpSelectorWidget() async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ValueListenableSelector<_SelectorState, int>(
+          valueListenable: activeState.readOnly,
+          selector: useAltSelector ? _selectAlt : _selectPrimary,
+          equals: useParityEquals ? _parityEquals : null,
+          builder: (_, int value, _) {
+            rebuilds++;
+            renderedValue = value;
+            return Text('$value');
+          },
+        ),
+      ),
+    );
+    mounted = true;
+  }
+
+  Future<void> unmountWidget() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    mounted = false;
+    renderedValue = null;
+  }
+}
+
+_WidgetSelectorHarness _createWidgetSelectorHarness(WidgetTester tester) {
+  final stateA = BatchValueNotifier<_SelectorState>((
+    selected: 0,
+    altSelected: 10,
+    unrelated: 0,
+    useAlt: false,
+  ));
+  final stateB = BatchValueNotifier<_SelectorState>((
+    selected: 2,
+    altSelected: 12,
+    unrelated: 0,
+    useAlt: false,
+  ));
+  final primary = BatchValueNotifier<int>(0);
+  final alt = BatchValueNotifier<int>(10);
+  final phase = BatchValueNotifier<_Phase>(_Phase.idle);
+  final selectedOrAlt = stateA
+      .map((s) => s.useAlt)
+      .choose(onTrue: alt, onFalse: primary);
+
+  final stateObsA = ListenableTemporalObserver.attach<_SelectorState>(
+    stateA.readOnly,
+    spec: SignalTemporalSpecs.invariant<int>(
+      'selectedANonNegative',
+      holds: (v) => v >= 0,
+    ).projectState<_SelectorState>((s) => s.selected),
+    name: 'WidgetStateA',
+  );
+  final stateObsB = ListenableTemporalObserver.attach<_SelectorState>(
+    stateB.readOnly,
+    spec: SignalTemporalSpecs.invariant<int>(
+      'selectedBNonNegative',
+      holds: (v) => v >= 0,
+    ).projectState<_SelectorState>((s) => s.selected),
+    name: 'WidgetStateB',
+  );
+  final branchObs = ListenableTemporalObserver.attach<int>(
+    selectedOrAlt,
+    spec: SignalTemporalSpecs.invariant<int>(
+      'branchNonNegative',
+      holds: (v) => v >= 0,
+    ),
+    name: 'WidgetBranch',
+  );
+  final phaseObs = ListenableTemporalObserver.attach<_Phase>(
+    phase.readOnly,
+    spec: SignalTemporalSpecs.leadsTo<_Phase>(
+      'widgetPendingResolves',
+      trigger: (p) => p == _Phase.pending,
+      target: (p) => p == _Phase.settled,
+      allowDispose: false,
+    ),
+    name: 'WidgetPhase',
+  );
+
+  return _WidgetSelectorHarness(
+    tester: tester,
+    stateA: stateA,
+    stateB: stateB,
+    primary: primary,
+    alt: alt,
+    selectedOrAlt: selectedOrAlt,
+    phase: phase,
+    stateObsA: stateObsA,
+    stateObsB: stateObsB,
+    branchObs: branchObs,
+    phaseObs: phaseObs,
+  );
 }

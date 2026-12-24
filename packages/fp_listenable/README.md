@@ -12,7 +12,6 @@ get `BatchValueNotifier`, `.readOnly` encapsulation, `.map` / `.distinct` /
 
 ```dart
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 
 final price = BatchValueNotifier<int>(100);

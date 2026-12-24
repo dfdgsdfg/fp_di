@@ -1,5 +1,6 @@
 import 'package:fp_signal/fp_signal.dart';
 import 'package:fp_signal/tooling.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -96,6 +97,80 @@ void main() {
         expect(unlabeled.identityKey.debugLabel, 'MutableSignal<int>');
       },
     );
+
+    test('property: identityKey and debugLabel are invariant under arbitrary '
+        'access and ShapeGraph order permutations', () {
+      forAll(
+        Gen.combine3(
+          Gen.string(minLength: 1, maxLength: 8).nullable(),
+          Gen.string(minLength: 1, maxLength: 8).nullable(),
+          Gen.integer(min: 0, max: 119),
+        ),
+        ((String? srcLabel, String? derivedLabel, int permSeed) input) {
+          final (srcLabel, derivedLabel, permSeed) = input;
+          final a = MutableSignal<int>(1, debugLabel: srcLabel);
+          final b = MutableSignal<int>(1, debugLabel: srcLabel);
+          final derived = a.map((v) => v + 1, debugLabel: derivedLabel);
+          final sharedKey = UniqueIdentityKey('bridgePerm');
+          final bridgeInt = _Bridge<int>(1, sharedKey);
+          final bridgeNum = _Bridge<num>(1, sharedKey);
+
+          final expectedSrcLabel = srcLabel ?? 'MutableSignal<int>';
+          final expectedDerivedLabel = derivedLabel ?? 'map<int, int>';
+
+          late UniqueIdentityKey kMut;
+          late UniqueIdentityKey kRo;
+          late UniqueIdentityKey kDer;
+          late UniqueIdentityKey kGraphRo;
+          late UniqueIdentityKey kGraphDer;
+          late UniqueIdentityKey kGraphDerSrc;
+
+          final probes = <void Function()>[
+            () => kMut = a.identityKey,
+            () => kRo = a.readOnly.identityKey,
+            () => kDer = derived.identityKey,
+            () {
+              final g = SignalShapeGraph.of(a.readOnly);
+              expect(g.root.label, srcLabel ?? 'MutableSignal<int>.readOnly');
+              kGraphRo = g.root.identityKey!;
+            },
+            () {
+              final g = SignalShapeGraph.of(derived);
+              kGraphDerSrc = g.nodes.first.identityKey!;
+              kGraphDer = g.root.identityKey!;
+            },
+          ];
+
+          final order = List<int>.generate(probes.length, (i) => i);
+          var state = permSeed + 1;
+          for (var i = order.length - 1; i > 0; i--) {
+            state = (state * 1103515245 + 12345) & 0x7fffffff;
+            final j = state % (i + 1);
+            final tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
+          }
+          for (final idx in order) {
+            probes[idx]();
+          }
+
+          expect(kRo, same(kMut));
+          expect(kGraphRo, same(kMut));
+          expect(kGraphDerSrc, same(kMut));
+          expect(kGraphDer, same(kDer));
+          expect(kMut.debugLabel, expectedSrcLabel);
+          expect(kDer.debugLabel, expectedDerivedLabel);
+          expect(a.identityKey, isNot(equals(b.identityKey)));
+          expect(bridgeInt.identityKey, same(sharedKey));
+          expect(bridgeNum.identityKey, same(sharedKey));
+
+          a.dispose();
+          b.dispose();
+        },
+        runs: 120,
+        seed: 20261224,
+      );
+    });
   });
 }
 

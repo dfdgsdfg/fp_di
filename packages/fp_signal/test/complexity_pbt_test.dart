@@ -293,5 +293,264 @@ void main() {
         );
       },
     );
+
+    test('selective DAGs perform zero inactive-branch evals and <= 1 eval/node '
+        'per batch', () {
+      final selectiveGen = Gen.combine5(
+        Gen.boolean(),
+        _signalDagGen(maxRoots: 3, maxDerived: 6),
+        _signalDagGen(maxRoots: 3, maxDerived: 6),
+        Gen.boolean(),
+        Gen.list(
+          Gen.combine3(
+            Gen.boolean(),
+            Gen.boolean(),
+            Gen.integer(min: -15, max: 15),
+          ),
+          minLength: 2,
+          maxLength: 8,
+        ),
+      );
+
+      forAll(
+        selectiveGen,
+        (
+          (
+            bool initCond,
+            _SignalDagSpec trueSpec,
+            _SignalDagSpec falseSpec,
+            bool initNullIsPresent,
+            List<(bool toggleCond, bool inactiveOnly, int delta)> steps,
+          )
+          input,
+        ) {
+          final (initCond, trueSpec, falseSpec, initNullPresent, steps) = input;
+          final cond = MutableSignal<bool>(initCond);
+          final nullable = MutableSignal<int?>(initNullPresent ? 42 : null);
+
+          final trueRoots = [
+            for (final v in trueSpec.initialRoots) MutableSignal<int>(v),
+          ];
+          final falseRoots = [
+            for (final v in falseSpec.initialRoots) MutableSignal<int>(v),
+          ];
+          final trueSignals = <Signal<int>>[...trueRoots];
+          final falseSignals = <Signal<int>>[...falseRoots];
+          final trueEvals = List<int>.filled(trueSpec.derived.length, 0);
+          final falseEvals = List<int>.filled(falseSpec.derived.length, 0);
+
+          void buildSubDag(
+            _SignalDagSpec spec,
+            List<Signal<int>> sigs,
+            List<int> evals,
+          ) {
+            for (var i = 0; i < spec.derived.length; i++) {
+              final d = spec.derived[i];
+              if (d.isBinary) {
+                sigs.add(
+                  CombiningSignal2<int, int, int>(
+                    source1: sigs[d.left],
+                    source2: sigs[d.right],
+                    combiner: (a, b) {
+                      evals[i]++;
+                      return (a + b) & 0x3fffffff;
+                    },
+                  ),
+                );
+              } else {
+                sigs.add(
+                  sigs[d.left].map<int>((x) {
+                    evals[i]++;
+                    return (x + d.offset) & 0x3fffffff;
+                  }),
+                );
+              }
+            }
+          }
+
+          buildSubDag(trueSpec, trueSignals, trueEvals);
+          buildSubDag(falseSpec, falseSignals, falseEvals);
+
+          final onFalse = nullable.orElse(falseSignals.last);
+          final sink = cond.choose(onTrue: trueSignals.last, onFalse: onFalse);
+          var notifications = 0;
+          void onSink() => notifications++;
+          sink.addListener(onSink);
+
+          try {
+            final trueVals = List<int>.of(trueSpec.initialRoots);
+            final falseVals = List<int>.of(falseSpec.initialRoots);
+            bool oracleCond = initCond;
+            int? oracleNull = initNullPresent ? 42 : null;
+
+            int evalWholeOracle() {
+              if (oracleCond) {
+                return _evalOracle(trueSpec, trueVals);
+              }
+              return oracleNull ?? _evalOracle(falseSpec, falseVals);
+            }
+
+            expect(sink.value, evalWholeOracle());
+            for (final (toggleCond, inactiveOnly, delta) in steps) {
+              trueEvals.fillRange(0, trueEvals.length, 0);
+              falseEvals.fillRange(0, falseEvals.length, 0);
+              notifications = 0;
+
+              if (inactiveOnly) {
+                SignalBatch.run(() {
+                  if (oracleCond) {
+                    oracleNull = oracleNull == null ? null : delta;
+                    nullable.value = oracleNull;
+                    falseVals[0] += delta;
+                    falseRoots[0].value = falseVals[0];
+                  } else {
+                    trueVals[0] += delta;
+                    trueRoots[0].value = trueVals[0];
+                    if (oracleNull != null) {
+                      falseVals[0] += delta;
+                      falseRoots[0].value = falseVals[0];
+                    }
+                  }
+                });
+                for (final c in trueEvals) {
+                  expect(c, 0);
+                }
+                for (final c in falseEvals) {
+                  expect(c, 0);
+                }
+                expect(notifications, 0);
+              } else {
+                final nextCond = toggleCond ? !oracleCond : oracleCond;
+                SignalBatch.run(() {
+                  oracleCond = nextCond;
+                  cond.value = nextCond;
+                  if (nextCond) {
+                    trueVals[0] += delta;
+                    trueRoots[0].value = trueVals[0];
+                  } else {
+                    oracleNull = toggleCond ? null : oracleNull;
+                    nullable.value = oracleNull;
+                    falseVals[0] += delta;
+                    falseRoots[0].value = falseVals[0];
+                  }
+                });
+                for (final c in trueEvals) {
+                  expect(c, lessThanOrEqualTo(1));
+                }
+                for (final c in falseEvals) {
+                  expect(c, lessThanOrEqualTo(1));
+                }
+                expect(notifications, lessThanOrEqualTo(1));
+              }
+              expect(sink.value, evalWholeOracle());
+            }
+          } finally {
+            sink.removeListener(onSink);
+            cond.dispose();
+            nullable.dispose();
+            for (final r in trueRoots) {
+              r.dispose();
+            }
+            for (final r in falseRoots) {
+              r.dispose();
+            }
+          }
+        },
+        runs: 120,
+        seed: 0x51004,
+      );
+    });
+
+    test(
+      'distinct early-cutoff prevents downstream evaluations on equal outputs',
+      () {
+        bool sameParity(int a, int b) => a.isEven == b.isEven;
+        final cutoffGen = Gen.combine3(
+          Gen.integer(min: 0, max: 20),
+          _signalDagGen(maxRoots: 1, maxDerived: 8),
+          Gen.list(
+            Gen.combine2(Gen.boolean(), Gen.integer(min: 1, max: 9)),
+            minLength: 2,
+            maxLength: 8,
+          ),
+        );
+
+        forAll(
+          cutoffGen,
+          (
+            (int initVal, _SignalDagSpec dagSpec, List<(bool, int)> steps)
+            input,
+          ) {
+            final (initVal, dagSpec, steps) = input;
+            final raw = MutableSignal<int>(initVal);
+            final distinctGate = raw.distinct(equals: sameParity);
+            final signals = <Signal<int>>[distinctGate];
+            final evalCounts = List<int>.filled(dagSpec.derived.length, 0);
+
+            for (var i = 0; i < dagSpec.derived.length; i++) {
+              final d = dagSpec.derived[i];
+              if (d.isBinary) {
+                signals.add(
+                  CombiningSignal2<int, int, int>(
+                    source1: signals[d.left % signals.length],
+                    source2: signals[d.right % signals.length],
+                    combiner: (a, b) {
+                      evalCounts[i]++;
+                      return (a + b) & 0x3fffffff;
+                    },
+                  ),
+                );
+              } else {
+                signals.add(
+                  signals[d.left % signals.length].map<int>((x) {
+                    evalCounts[i]++;
+                    return (x + d.offset) & 0x3fffffff;
+                  }),
+                );
+              }
+            }
+
+            final sink = signals.last;
+            var notifications = 0;
+            void onSink() => notifications++;
+            sink.addListener(onSink);
+
+            try {
+              var oracleGateVal = initVal;
+              for (final (flipParity, magnitude) in steps) {
+                evalCounts.fillRange(0, evalCounts.length, 0);
+                notifications = 0;
+                final prevEven = raw.value.isEven;
+                final stepDelta = flipParity
+                    ? (magnitude.isOdd ? magnitude : magnitude + 1)
+                    : (magnitude.isEven ? magnitude : magnitude + 1);
+                final nextRaw = raw.value + stepDelta;
+                raw.value = nextRaw;
+
+                final parityChanged = prevEven != nextRaw.isEven;
+                if (!parityChanged) {
+                  for (final c in evalCounts) {
+                    expect(c, 0);
+                  }
+                  expect(notifications, 0);
+                } else {
+                  oracleGateVal = nextRaw;
+                  for (final c in evalCounts) {
+                    expect(c, lessThanOrEqualTo(1));
+                  }
+                  expect(notifications, lessThanOrEqualTo(1));
+                }
+                expect(distinctGate.value, oracleGateVal);
+              }
+            } finally {
+              sink.removeListener(onSink);
+              raw.dispose();
+            }
+          },
+          runs: 120,
+          seed: 0x51005,
+        );
+      },
+    );
   });
 }

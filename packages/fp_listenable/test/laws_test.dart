@@ -43,6 +43,7 @@ void main() {
           expect(source.hasListeners, isFalse);
           source.dispose();
         },
+        seed: 20261224,
       );
     });
 
@@ -79,9 +80,14 @@ void main() {
 
           chained.removeListener(onChained);
           composed.removeListener(onComposed);
+          for (final w in writes.reversed) {
+            source.value = w;
+            expect(chained.value, composed.value);
+          }
           expect(source.hasListeners, isFalse);
           source.dispose();
         },
+        seed: 20261225,
       );
     });
 
@@ -133,14 +139,26 @@ void main() {
             }
             expect(left.value, right.value);
           }
+          ListenableBatch.run(() {
+            a.value = a0 + 3;
+            b.value = b0 + 5;
+            c.value = c0 + 7;
+          });
+          expect(left.value, right.value);
           expect(leftLog, rightLog);
 
           left.removeListener(onLeft);
           right.removeListener(onRight);
+          ListenableBatch.run(() {
+            a.value = a0 - 1;
+            c.value = c0 - 2;
+          });
+          expect(left.value, right.value);
           a.dispose();
           b.dispose();
           c.dispose();
         },
+        seed: 20261226,
       );
     });
 
@@ -188,6 +206,7 @@ void main() {
           expect(a.hasListeners, isFalse);
           a.dispose();
         },
+        seed: 20261227,
       );
     });
 
@@ -222,9 +241,14 @@ void main() {
 
           single.removeListener(onS);
           doubleDistinct.removeListener(onD);
+          for (final w in writes.reversed) {
+            source.value = w;
+            expect(doubleDistinct.value, single.value);
+          }
           expect(source.hasListeners, isFalse);
           source.dispose();
         },
+        seed: 20261228,
       );
     });
 
@@ -300,9 +324,12 @@ void main() {
           );
 
           final all = <ValueListenable<List<int>>>[z2, z3, z4, z5, z6, z7, z8];
-          void noop() {}
-          for (final item in all) {
-            item.addListener(noop);
+          final notifyCounts = List<int>.filled(all.length, 0);
+          final listeners = <VoidCallback>[
+            for (var i = 0; i < all.length; i++) () => notifyCounts[i]++,
+          ];
+          for (var i = 0; i < all.length; i++) {
+            all[i].addListener(listeners[i]);
           }
 
           for (final idx in indices) {
@@ -315,14 +342,38 @@ void main() {
             }
           }
 
-          for (final item in all) {
-            item.removeListener(noop);
+          notifyCounts.fillRange(0, notifyCounts.length, 0);
+          ListenableBatch.run(() {
+            for (var k = 0; k < n.length; k++) {
+              n[k].value = n[k].value + 1;
+            }
+          });
+          for (var arity = 2; arity <= 8; arity++) {
+            expect(notifyCounts[arity - 2], 1);
+            expect(all[arity - 2].value, [
+              for (var k = 0; k < arity; k++) n[k].value,
+            ]);
+          }
+
+          for (var i = 0; i < all.length; i++) {
+            all[i].removeListener(listeners[i]);
+          }
+          ListenableBatch.run(() {
+            for (var k = 0; k < n.length; k++) {
+              n[k].value = n[k].value + 2;
+            }
+          });
+          for (var arity = 2; arity <= 8; arity++) {
+            expect(all[arity - 2].value, [
+              for (var k = 0; k < arity; k++) n[k].value,
+            ]);
           }
           for (final item in n) {
             expect(item.hasListeners, isFalse);
             item.dispose();
           }
         },
+        seed: 20261229,
       );
     });
   });
@@ -369,35 +420,71 @@ void main() {
           expect(selector.hasListeners, isFalse);
           selector.dispose();
         },
+        seed: 20261230,
       );
     });
 
-    test('constant SignalRight skips onLeft handler', () {
-      final leftHandlerSource = BatchValueNotifier<int>(10);
-      final rightSelector = ValueListenables.constant<SignalChoice<int, int>>(
-        const SignalRight<int, int>(7),
+    test('constant SignalRight/SignalLeft short-circuits & matches map', () {
+      forAll(
+        Gen.combine3(
+          Gen.integer(min: -20, max: 20),
+          Gen.integer(min: -20, max: 20),
+          Gen.list(Gen.integer(min: -20, max: 20)),
+        ),
+        ((int fixedVal, int initH, List<int> writes) input) {
+          final (fixedVal, initH, writes) = input;
+          final leftHandlerSource = BatchValueNotifier<int>(initH);
+          final rightSelector =
+              ValueListenables.constant<SignalChoice<int, int>>(
+                SignalRight<int, int>(fixedVal),
+              );
+          var handlerCalls = 0;
+          final onLeftFn = leftHandlerSource.map((int d) {
+            handlerCalls++;
+            return (int x) => x + d;
+          });
+          final rightShort = rightSelector.select(onLeftFn);
+
+          final notifications = <int>[];
+          void onNotify() => notifications.add(rightShort.value);
+          rightShort.addListener(onNotify);
+          expect(rightShort.value, fixedVal);
+          expect(leftHandlerSource.hasListeners, isFalse);
+          expect(handlerCalls, 0);
+
+          for (final w in writes) {
+            leftHandlerSource.value = w;
+            expect(rightShort.value, fixedVal);
+          }
+          expect(notifications, isEmpty);
+          expect(handlerCalls, 0);
+          rightShort.removeListener(onNotify);
+
+          final leftApplied = ValueListenables.constant<SignalChoice<int, int>>(
+            SignalLeft<int, int>(fixedVal),
+          ).select(onLeftFn);
+          final directMap = onLeftFn.map(
+            (int Function(int) fn) => fn(fixedVal),
+          );
+          final logL = <int>[];
+          final logM = <int>[];
+          void onL() => logL.add(leftApplied.value);
+          void onM() => logM.add(directMap.value);
+          leftApplied.addListener(onL);
+          directMap.addListener(onM);
+          expect(leftApplied.value, directMap.value);
+          for (final w in writes) {
+            leftHandlerSource.value = w;
+            expect(leftApplied.value, directMap.value);
+          }
+          expect(logL, logM);
+          leftApplied.removeListener(onL);
+          directMap.removeListener(onM);
+          expect(leftHandlerSource.hasListeners, isFalse);
+          leftHandlerSource.dispose();
+        },
+        seed: 20261231,
       );
-      var handlerCalls = 0;
-      final onLeftFn = leftHandlerSource.map((int d) {
-        handlerCalls++;
-        return (int x) => x + d;
-      });
-      final rightShort = rightSelector.select(onLeftFn);
-
-      final notifications = <int>[];
-      void onNotify() => notifications.add(rightShort.value);
-      rightShort.addListener(onNotify);
-      expect(rightShort.value, 7);
-      expect(leftHandlerSource.hasListeners, isFalse);
-      expect(handlerCalls, 0);
-
-      leftHandlerSource.value = 99;
-      expect(rightShort.value, 7);
-      expect(notifications, isEmpty);
-      expect(handlerCalls, 0);
-
-      rightShort.removeListener(onNotify);
-      leftHandlerSource.dispose();
     });
 
     test('distributivity/naturality & extensional Applicative parity', () {
@@ -456,6 +543,16 @@ void main() {
           applicative.removeListener(noop);
           chosen.removeListener(noop);
           orElseSig.removeListener(noop);
+          for (final (nc, nl, nr) in steps.reversed) {
+            ListenableBatch.run(() {
+              cond.value = nc;
+              left.value = nl;
+              right.value = nr;
+            });
+            expect(lhs.value, rhs.value);
+            expect(chosen.value, applicative.value);
+            expect(orElseSig.value, chosen.value);
+          }
           expect(cond.hasListeners, isFalse);
           expect(left.hasListeners, isFalse);
           expect(right.hasListeners, isFalse);
@@ -463,6 +560,160 @@ void main() {
           left.dispose();
           right.dispose();
         },
+        seed: 20261232,
+      );
+    });
+
+    test('selective associativity holds across random write histories', () {
+      // Mokhov et al. (ICFP 2019 §2.1):
+      // x <*? (y <*? z) === (f <$> x) <*? (g <$> y) <*? (h <$> z)
+      SignalChoice<int, SignalChoice<(int, int), int>> f(
+        SignalChoice<int, int> c,
+      ) => switch (c) {
+        SignalLeft<int, int>(:final value) =>
+          SignalLeft<int, SignalChoice<(int, int), int>>(value),
+        SignalRight<int, int>(:final value) =>
+          SignalRight<int, SignalChoice<(int, int), int>>(
+            SignalRight<(int, int), int>(value),
+          ),
+      };
+
+      SignalChoice<(int, int), int> Function(int) g(
+        SignalChoice<int, int Function(int)> cy,
+      ) => switch (cy) {
+        SignalLeft<int, int Function(int)>(:final value) =>
+          (int a) => SignalLeft<(int, int), int>((value, a)),
+        SignalRight<int, int Function(int)>(:final value) =>
+          (int a) => SignalRight<(int, int), int>(value(a)),
+      };
+
+      int Function((int, int)) h(int Function(int) Function(int) fn) =>
+          ((int, int) pair) => fn(pair.$1)(pair.$2);
+
+      forAll(
+        Gen.combine4(
+          Gen.boolean(),
+          Gen.boolean(),
+          Gen.integer(min: -15, max: 15),
+          Gen.list(
+            Gen.combine5(
+              Gen.boolean(),
+              Gen.boolean(),
+              Gen.integer(min: -15, max: 15),
+              Gen.integer(min: -15, max: 15),
+              Gen.integer(min: -5, max: 5),
+            ),
+          ),
+        ),
+        ((bool, bool, int, List<(bool, bool, int, int, int)>) input) {
+          final (xIsLeft0, yIsLeft0, initVal, steps) = input;
+          final xIsLeft = BatchValueNotifier<bool>(xIsLeft0);
+          final xPayload = BatchValueNotifier<int>(initVal);
+          final yIsLeft = BatchValueNotifier<bool>(yIsLeft0);
+          final yPayload = BatchValueNotifier<int>(initVal + 2);
+          final zFactor = BatchValueNotifier<int>(3);
+
+          final x = (xIsLeft, xPayload).zip.mapN(
+            (bool l, int v) =>
+                l ? SignalLeft<int, int>(v) : SignalRight<int, int>(v * 10),
+          );
+
+          var yRhsEvals = 0;
+          var yLhsEvals = 0;
+          var zRhsEvals = 0;
+          var zLhsEvals = 0;
+
+          final yRhs = (yIsLeft, yPayload).zip.mapN((bool l, int v) {
+            yRhsEvals++;
+            return l
+                ? SignalLeft<int, int Function(int)>(v)
+                : SignalRight<int, int Function(int)>((int a) => a + v);
+          });
+          final yLhs = (yIsLeft, yPayload).zip.mapN((bool l, int v) {
+            yLhsEvals++;
+            return l
+                ? SignalLeft<int, int Function(int)>(v)
+                : SignalRight<int, int Function(int)>((int a) => a + v);
+          });
+
+          final zRhs = zFactor.map<int Function(int) Function(int)>((int k) {
+            zRhsEvals++;
+            return (int c) =>
+                (int a) => (c * k) + a;
+          });
+          final zLhs = zFactor.map<int Function(int) Function(int)>((int k) {
+            zLhsEvals++;
+            return (int c) =>
+                (int a) => (c * k) + a;
+          });
+
+          final rhs = x.select(yRhs.select(zRhs));
+          final lhs = x.map(f).select(yLhs.map(g)).select(zLhs.map(h));
+
+          final logR = <int>[];
+          final logL = <int>[];
+          void onR() => logR.add(rhs.value);
+          void onL() => logL.add(lhs.value);
+          rhs.addListener(onR);
+          lhs.addListener(onL);
+
+          expect(lhs.value, rhs.value);
+          var prevXLeft = xIsLeft0;
+          var prevYLeft = yIsLeft0;
+          for (final (nxLeft, nyLeft, nxVal, nyVal, nz) in steps) {
+            final yBeforeR = yRhsEvals;
+            final yBeforeL = yLhsEvals;
+            final zBeforeR = zRhsEvals;
+            final zBeforeL = zLhsEvals;
+
+            ListenableBatch.run(() {
+              xIsLeft.value = nxLeft;
+              xPayload.value = nxVal;
+              yIsLeft.value = nyLeft;
+              yPayload.value = nyVal;
+              zFactor.value = nz;
+            });
+
+            expect(lhs.value, rhs.value);
+            if (!prevXLeft && !nxLeft) {
+              expect(yRhsEvals, yBeforeR);
+              expect(yLhsEvals, yBeforeL);
+            }
+            if ((!prevXLeft && !nxLeft) || (!prevYLeft && !nyLeft)) {
+              expect(zRhsEvals, zBeforeR);
+              expect(zLhsEvals, zBeforeL);
+            }
+            prevXLeft = nxLeft;
+            prevYLeft = nyLeft;
+          }
+          expect(logL, logR);
+
+          rhs.removeListener(onR);
+          lhs.removeListener(onL);
+          for (final (nxLeft, nyLeft, nxVal, nyVal, nz) in steps.reversed) {
+            ListenableBatch.run(() {
+              xIsLeft.value = nxLeft;
+              xPayload.value = nxVal;
+              yIsLeft.value = nyLeft;
+              yPayload.value = nyVal;
+              zFactor.value = nz;
+            });
+            expect(lhs.value, rhs.value);
+          }
+
+          expect(xIsLeft.hasListeners, isFalse);
+          expect(xPayload.hasListeners, isFalse);
+          expect(yIsLeft.hasListeners, isFalse);
+          expect(yPayload.hasListeners, isFalse);
+          expect(zFactor.hasListeners, isFalse);
+
+          xIsLeft.dispose();
+          xPayload.dispose();
+          yIsLeft.dispose();
+          yPayload.dispose();
+          zFactor.dispose();
+        },
+        seed: 20261234,
       );
     });
   });

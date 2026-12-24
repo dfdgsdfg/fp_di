@@ -3,7 +3,7 @@
 // Each row observes the full catalog notifier via a custom `equals` selector so
 // updating item 0 rebuilds only item 0 while preserving static `child` widgets.
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 
 /// Immutable item state displayed by one list row.
@@ -61,37 +61,35 @@ final class SelectorListApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        body: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            for (final id in const <int>[0, 1])
-              ValueListenableSelector<List<CatalogItem>, CatalogItem>(
-                valueListenable: store.items,
-                selector: (List<CatalogItem> list) =>
-                    list.firstWhere((CatalogItem item) => item.id == id),
-                equals: (CatalogItem a, CatalogItem b) =>
-                    a.count == b.count && a.title == b.title,
-                builder:
-                    (BuildContext context, CatalogItem item, Widget? child) {
-                      rowBuilds[id] = (rowBuilds[id] ?? 0) + 1;
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          ?child,
-                          Text('${item.title}:${item.count}'),
-                          TextButton(
-                            onPressed: () => store.incrementItem(id),
-                            child: Text('Inc $id'),
-                          ),
-                        ],
-                      );
-                    },
-                child: const SizedBox(width: 4),
-              ),
-          ],
-        ),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (final id in const <int>[0, 1])
+            ValueListenableSelector<List<CatalogItem>, CatalogItem>(
+              valueListenable: store.items,
+              selector: (List<CatalogItem> list) =>
+                  list.firstWhere((CatalogItem item) => item.id == id),
+              equals: (CatalogItem a, CatalogItem b) =>
+                  a.count == b.count && a.title == b.title,
+              builder: (BuildContext context, CatalogItem item, Widget? child) {
+                rowBuilds[id] = (rowBuilds[id] ?? 0) + 1;
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    ?child,
+                    Text('${item.title}:${item.count}'),
+                    GestureDetector(
+                      onTap: () => store.incrementItem(id),
+                      child: Text('Inc $id'),
+                    ),
+                  ],
+                );
+              },
+              child: const SizedBox(width: 4),
+            ),
+        ],
       ),
     );
   }

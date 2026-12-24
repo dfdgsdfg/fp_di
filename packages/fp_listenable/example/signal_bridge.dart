@@ -1,7 +1,7 @@
 // Bidirectional bridge between a pure-Dart fp_signal domain store and Flutter
 // widgets / TextEditingController via .asValueListenable() and .asSignal().
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 import 'package:fp_signal/fp_signal.dart';
 
@@ -57,28 +57,27 @@ class _SignalBridgeAppState extends State<SignalBridgeApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        body: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ValueListenableBuilder<String>(
-              valueListenable: _banner,
-              builder: (BuildContext context, String value, Widget? _) {
-                return Text(value);
-              },
-            ),
-            TextButton(
-              onPressed: () {
-                SignalBatch.run(() {
-                  widget.store.increment();
-                  widget.labelController.text = 'Updated';
-                });
-              },
-              child: const Text('Update Both'),
-            ),
-          ],
-        ),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ValueListenableBuilder<String>(
+            valueListenable: _banner,
+            builder: (BuildContext context, String value, Widget? _) {
+              return Text(value);
+            },
+          ),
+          GestureDetector(
+            onTap: () {
+              SignalBatch.run(() {
+                widget.store.increment();
+                widget.labelController.text = 'Updated';
+              });
+            },
+            child: const Text('Update Both'),
+          ),
+        ],
       ),
     );
   }

@@ -11,6 +11,9 @@
 - Expose `SignalShapeNode.identityKey` (`UniqueIdentityKey?`) across
   `SignalShapeGraph.of`.
 - Support standalone package layouts in `temporal_aot_treeshake_test.dart`.
+- Expand property-based test coverage: Mokhov §2.1 nested Selective
+  associativity, Selective stateful model PBT (`V-T-RT-SG-009`), Selective
+  and `distinct` complexity PBTs, and `identityKey` order-permutation PBTs.
 
 ## 0.4.1
 

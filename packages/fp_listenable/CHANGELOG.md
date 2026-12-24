@@ -13,6 +13,11 @@
 - Align plain external `ValueNotifier` covariant `.asSignal()` adapters and
   `ValueShapeNode.identityKey` (`UniqueIdentityKey?`) onto shared opaque
   `UniqueIdentityKey` tokens.
+- Expand property-based test coverage: Mokhov §2.1 nested Selective
+  associativity, Selective stateful model PBT (`V-T-RT-VL-010`), mixed
+  notifier complexity PBTs (`test/complexity_pbt_test.dart`), `identityKey`
+  order-permutation PBTs, and `ValueListenableSelector` swap/unmount
+  temporal PBT.
 
 ## 0.4.1
 

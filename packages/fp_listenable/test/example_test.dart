@@ -1,6 +1,6 @@
 // Widget tests executing every example under `packages/fp_listenable/example/`
 // to guarantee the documented Flutter flows work end-to-end.
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/tooling.dart';
 

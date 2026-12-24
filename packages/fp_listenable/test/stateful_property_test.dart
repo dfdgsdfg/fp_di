@@ -1200,4 +1200,688 @@ void main() {
       });
     }
   });
+
+  group('V-T-RT-VL-010 selective stateful model-based property tests', () {
+    test(
+      'active-branch-only subscriptions, plain ValueNotifier covariant bridge, '
+      'mid-flush pull, batched attach, and throw rollback',
+      () async {
+        final selectiveCov = _SelectiveCoverage();
+        final selectiveTriggers = <String, int>{
+          for (final p in _listenableSelectiveSpec.properties) p.name: 0,
+        };
+        final report = await temporalPropertyTest<_SelectiveVm>(
+          create: (_, _) {
+            final vm = _SelectiveVm(selectiveCov);
+            vm.monitor.onCreate(initialState: vm.observe());
+            return vm;
+          },
+          actions: _selectiveActions(),
+          dispose: (vm) {
+            vm.monitor.onDispose();
+            vm.dispose();
+          },
+          runs: 30,
+          maxSteps: 30,
+          seed: seed,
+          drainBeforeCheck: false,
+          checkQuiescence: true,
+        );
+        for (final entry in report.coverage.entries) {
+          selectiveTriggers[entry.key] =
+              (selectiveTriggers[entry.key] ?? 0) + entry.value.triggers;
+        }
+        expect(selectiveCov.missing(), isEmpty);
+        final vacuous = [
+          for (final e in selectiveTriggers.entries)
+            if (e.value == 0) e.key,
+        ];
+        expect(vacuous, isEmpty);
+      },
+    );
+  });
+}
+
+final class _SelectiveCoverage {
+  int switches = 0;
+  int inactiveWrites = 0;
+  int sharedPreserved = 0;
+  int bridgeDedups = 0;
+  int otherBranchMidFlushPulls = 0;
+  int batchedAttachCommits = 0;
+  int batchedAttachReverts = 0;
+  int asyncBatchRejections = 0;
+  int switchRollbacks = 0;
+  int shapeChecks = 0;
+
+  List<String> missing() => <String>[
+    if (switches == 0) 'switches',
+    if (inactiveWrites == 0) 'inactiveWrites',
+    if (sharedPreserved == 0) 'sharedPreserved',
+    if (bridgeDedups == 0) 'bridgeDedups',
+    if (otherBranchMidFlushPulls == 0) 'otherBranchMidFlushPulls',
+    if (batchedAttachCommits == 0) 'batchedAttachCommits',
+    if (batchedAttachReverts == 0) 'batchedAttachReverts',
+    if (asyncBatchRejections == 0) 'asyncBatchRejections',
+    if (switchRollbacks == 0) 'switchRollbacks',
+    if (shapeChecks == 0) 'shapeChecks',
+  ];
+}
+
+final class _TrackedSharedNotifier<T> extends BatchValueNotifier<T> {
+  _TrackedSharedNotifier(super.initialValue) : super(debugLabel: 'sharedSrc');
+
+  int dropsToZeroAfterAttach = 0;
+  bool _wasEverListened = false;
+
+  @override
+  void addListener(VoidCallback listener) {
+    _wasEverListened = true;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (_wasEverListened && !hasListeners) {
+      dropsToZeroAfterAttach++;
+    }
+  }
+}
+
+final class _SelectiveObs {
+  const _SelectiveObs({
+    required this.valuesMatch,
+    required this.subscriptionsClean,
+    required this.bridgeClean,
+    required this.noGlitch,
+    required this.schedulerIdle,
+  });
+
+  final bool valuesMatch;
+  final bool subscriptionsClean;
+  final bool bridgeClean;
+  final bool noGlitch;
+  final bool schedulerIdle;
+}
+
+final TemporalSpec<_SelectiveObs, void, String, void, void>
+_listenableSelectiveSpec =
+    TemporalSpec<_SelectiveObs, void, String, void, void>.all([
+      TemporalSpec.invariant(
+        'ListenableSelectiveValuesMatch',
+        holds: (s) => s.state!.valuesMatch,
+      ),
+      TemporalSpec.invariant(
+        'ListenableSelectiveActiveBranchOnly',
+        holds: (s) => s.state!.subscriptionsClean,
+      ),
+      TemporalSpec.invariant(
+        'ListenableSelectivePlainBridgeDedup',
+        holds: (s) => s.state!.bridgeClean,
+      ),
+      TemporalSpec.invariant(
+        'ListenableSelectiveAtMostOncePerWave',
+        when: (s) =>
+            s.event == 'SetCond' ||
+            s.event == 'SetChoice' ||
+            s.event == 'BatchSwitch' ||
+            s.event == 'SelectiveMidFlushPull',
+        holds: (s) => s.state!.noGlitch,
+      ),
+      TemporalSpec.invariant(
+        'ListenableSelectiveIdle',
+        holds: (s) => s.state!.schedulerIdle,
+      ),
+    ], debugLabel: 'FpListenableSelectiveStateful');
+
+final class _SelectiveVm {
+  _SelectiveVm(this.cov) {
+    bridgeInt = bridgeExt.asSignal().asValueListenable();
+    bridgeObj = (bridgeExt as ValueListenable<Object?>)
+        .asSignal()
+        .asValueListenable();
+
+    onTrue = (sharedSrc, bridgeInt).zip.mapN((int s, int b) {
+      trueEvals++;
+      return s * 10 + b;
+    }, debugLabel: 'onTrue');
+    fallbackBranch = (sharedSrc, bridgeObj).zip.mapN((int s, Object? b) {
+      fallbackEvals++;
+      if (armThrow) {
+        throw StateError('selective branch throw');
+      }
+      return s * 100 + (b! as int);
+    }, debugLabel: 'fallbackBranch');
+    onFalse = nullableSrc.orElse(fallbackBranch, debugLabel: 'orElseFalse');
+    nestedNode = cond.choose(
+      onTrue: onTrue,
+      onFalse: onFalse,
+      debugLabel: 'nestedChoose',
+    );
+    whenNode = cond.when(onTrue, debugLabel: 'whenNode');
+    choiceBranchNode = choice.branch<int>(
+      onLeft: leftSrc.map(
+        (int x) =>
+            (int k) => x + k,
+      ),
+      onRight: rightSrc.map(
+        (int x) =>
+            (int k) => x * k,
+      ),
+    );
+    selectNode = choice
+        .map<SignalChoice<int, int>>((SignalChoice<int, int> c) {
+          return switch (c) {
+            SignalLeft<int, int>(:final value) => SignalLeft<int, int>(value),
+            SignalRight<int, int>(:final value) => SignalRight<int, int>(value),
+          };
+        })
+        .select(
+          selectHandlerSrc.map(
+            (int bias) =>
+                (int k) => bias + k,
+          ),
+        );
+    monitor = _listenableSelectiveSpec.createMonitor(
+      name: 'FpListenableSelective',
+    );
+  }
+
+  final _SelectiveCoverage cov;
+  late final TemporalMonitor<_SelectiveObs, void, String, void, void> monitor;
+
+  final BatchValueNotifier<bool> cond = BatchValueNotifier<bool>(
+    true,
+    debugLabel: 'cond',
+  );
+  final _TrackedSharedNotifier<int> sharedSrc = _TrackedSharedNotifier<int>(1);
+  final BatchValueNotifier<int?> nullableSrc = BatchValueNotifier<int?>(
+    2,
+    debugLabel: 'nullableSrc',
+  );
+  final _CountingExternalNotifier bridgeExt = _CountingExternalNotifier(3);
+  late final ValueListenable<int> bridgeInt;
+  late final ValueListenable<Object?> bridgeObj;
+
+  bool armThrow = false;
+  int trueEvals = 0;
+  int fallbackEvals = 0;
+  late final SignalValueListenable<int> onTrue;
+  late final SignalValueListenable<int> fallbackBranch;
+  late final SignalValueListenable<int> onFalse;
+  late final SignalValueListenable<int> nestedNode;
+  late final SignalValueListenable<int?> whenNode;
+
+  final BatchValueNotifier<SignalChoice<int, int>> choice =
+      BatchValueNotifier<SignalChoice<int, int>>(const SignalLeft<int, int>(3));
+  final BatchValueNotifier<int> leftSrc = BatchValueNotifier<int>(4);
+  final BatchValueNotifier<int> rightSrc = BatchValueNotifier<int>(5);
+  final BatchValueNotifier<int> selectHandlerSrc = BatchValueNotifier<int>(6);
+  late final SignalValueListenable<int> choiceBranchNode;
+  late final SignalValueListenable<int> selectNode;
+
+  bool nestedAttached = false;
+  bool whenAttached = false;
+  bool choiceAttached = false;
+  bool otherBranchAttached = false;
+  int nestedNotifications = 0;
+  int choiceNotifications = 0;
+  bool lastWaveOk = true;
+
+  void _onNestedNotify() => nestedNotifications++;
+  void _onWhenNotify() {}
+  void _onChoiceNotify() => choiceNotifications++;
+  void _onOtherBranchNotify() {}
+
+  int expectedFallback() => sharedSrc.value * 100 + bridgeExt.value;
+  int expectedOnFalse() => nullableSrc.value ?? expectedFallback();
+  int expectedNested() =>
+      cond.value ? sharedSrc.value * 10 + bridgeExt.value : expectedOnFalse();
+  int? expectedWhen() =>
+      cond.value ? sharedSrc.value * 10 + bridgeExt.value : null;
+  int expectedChoiceBranch() => switch (choice.value) {
+    SignalLeft<int, int>(:final value) => leftSrc.value + value,
+    SignalRight<int, int>(:final value) => rightSrc.value * value,
+  };
+  int expectedSelect() => switch (choice.value) {
+    SignalLeft<int, int>(:final value) => selectHandlerSrc.value + value,
+    SignalRight<int, int>(:final value) => value,
+  };
+
+  bool get _needsOnTrue =>
+      (nestedAttached && cond.value) || (whenAttached && cond.value);
+  bool get _needsNullable => nestedAttached && !cond.value;
+  bool get _needsFallback =>
+      (nestedAttached && !cond.value && nullableSrc.value == null) ||
+      otherBranchAttached;
+
+  bool checkSubscriptionsClean() {
+    final expectCond = nestedAttached || whenAttached;
+    final expectShared = _needsOnTrue || _needsFallback;
+    final expectNullable = _needsNullable;
+    final isLeft = choice.value is SignalLeft<int, int>;
+    final expectChoice = choiceAttached;
+    final expectLeft = choiceAttached && isLeft;
+    final expectRight = choiceAttached && !isLeft;
+    final expectSelectHandler = choiceAttached && isLeft;
+
+    return cond.hasListeners == expectCond &&
+        sharedSrc.hasListeners == expectShared &&
+        nullableSrc.hasListeners == expectNullable &&
+        choice.hasListeners == expectChoice &&
+        leftSrc.hasListeners == expectLeft &&
+        rightSrc.hasListeners == expectRight &&
+        selectHandlerSrc.hasListeners == expectSelectHandler;
+  }
+
+  bool checkBridgeClean() {
+    final expectedCount = (_needsOnTrue || _needsFallback) ? 1 : 0;
+    return bridgeExt.listenerCount == expectedCount;
+  }
+
+  bool checkValuesMatch() =>
+      nestedNode.value == expectedNested() &&
+      whenNode.value == expectedWhen() &&
+      choiceBranchNode.value == expectedChoiceBranch() &&
+      selectNode.value == expectedSelect();
+
+  _SelectiveObs observe() => _SelectiveObs(
+    valuesMatch: checkValuesMatch(),
+    subscriptionsClean: checkSubscriptionsClean(),
+    bridgeClean: checkBridgeClean(),
+    noGlitch: lastWaveOk,
+    schedulerIdle: !ListenableBatch.isBatching,
+  );
+
+  void attachPrimary({bool? withWhen}) {
+    if (!nestedAttached) {
+      nestedNode.addListener(_onNestedNotify);
+      nestedAttached = true;
+    }
+    if ((withWhen ?? false) && !whenAttached) {
+      whenNode.addListener(_onWhenNotify);
+      whenAttached = true;
+    }
+  }
+
+  void detachPrimary() {
+    if (nestedAttached) {
+      nestedNode.removeListener(_onNestedNotify);
+      nestedAttached = false;
+    }
+    if (whenAttached) {
+      whenNode.removeListener(_onWhenNotify);
+      whenAttached = false;
+    }
+  }
+
+  void dispose() {
+    detachPrimary();
+    if (choiceAttached) {
+      choiceBranchNode.removeListener(_onChoiceNotify);
+      selectNode.removeListener(_onChoiceNotify);
+      choiceAttached = false;
+    }
+    if (otherBranchAttached) {
+      fallbackBranch.removeListener(_onOtherBranchNotify);
+      otherBranchAttached = false;
+    }
+    cond.dispose();
+    sharedSrc.dispose();
+    nullableSrc.dispose();
+    bridgeExt.dispose();
+    choice.dispose();
+    leftSrc.dispose();
+    rightSrc.dispose();
+    selectHandlerSrc.dispose();
+  }
+}
+
+void _recordSelectiveStep(
+  _SelectiveVm vm,
+  String event,
+  PbtContext ctx,
+  void Function() body,
+) {
+  ctx.classify(event);
+  try {
+    vm.lastWaveOk = true;
+    body();
+    vm.monitor.onStateChange(vm.observe(), event: event);
+  } catch (err) {
+    final zone = TemporalTestZone.current;
+    if (zone == null) rethrow;
+    zone.reportViolation(
+      TemporalViolation.fromSnapshots(
+        monitorName: 'FpListenableSelective',
+        propertyName: event,
+        propertyKind: 'Invariant',
+        formulaDescription: event,
+        reason: '$err',
+        stepIndex: 0,
+        trace: const [],
+      ),
+    );
+  }
+}
+
+List<PbtAction<_SelectiveVm>> _selectiveActions() {
+  final intGen = Gen.integer(min: 1, max: 12);
+  final nullableGen = Gen.integer(min: 1, max: 12).nullable();
+  return <PbtAction<_SelectiveVm>>[
+    PbtAction.withInput<_SelectiveVm, (bool, int?)>(
+      name: 'SetCond',
+      weight: 3,
+      input: Gen.combine2(Gen.boolean(), nullableGen),
+      run: (vm, input, ctx) => _recordSelectiveStep(vm, 'SetCond', ctx, () {
+        final (nextCond, nextNull) = input;
+        vm.cov.switches++;
+        final wasDirectFallbackToTrue =
+            vm.nestedAttached &&
+            !vm.whenAttached &&
+            vm.cond.value != nextCond &&
+            (vm.cond.value == false &&
+                    vm.nullableSrc.value == null &&
+                    nextCond ||
+                vm.cond.value == true && !nextCond && nextNull == null);
+        final dropsBefore = vm.sharedSrc.dropsToZeroAfterAttach;
+        final n0 = vm.nestedNotifications;
+
+        ListenableBatch.run(() {
+          vm.cond.value = nextCond;
+          vm.nullableSrc.value = nextNull;
+        });
+
+        final deltaN = vm.nestedNotifications - n0;
+        vm.lastWaveOk = deltaN <= 1;
+        expect(deltaN, lessThanOrEqualTo(1));
+        if (wasDirectFallbackToTrue) {
+          vm.cov.sharedPreserved++;
+          expect(vm.sharedSrc.dropsToZeroAfterAttach, dropsBefore);
+        }
+        if (vm.nestedAttached && vm.checkBridgeClean()) {
+          vm.cov.bridgeDedups++;
+        }
+      }),
+    ),
+    PbtAction.withInput<_SelectiveVm, int>(
+      name: 'WriteInactiveBranch',
+      weight: 2,
+      input: intGen,
+      run: (vm, val, ctx) =>
+          _recordSelectiveStep(vm, 'WriteInactiveBranch', ctx, () {
+            if (vm.nestedAttached && vm.cond.value && !vm.otherBranchAttached) {
+              vm.cov.inactiveWrites++;
+              final beforeEvals = vm.fallbackEvals;
+              final beforeNotifies = vm.nestedNotifications;
+              vm.nullableSrc.value = vm.nullableSrc.value == null ? val : null;
+              expect(vm.fallbackEvals, beforeEvals);
+              expect(vm.nestedNotifications, beforeNotifies);
+            } else if (vm.nestedAttached &&
+                !vm.cond.value &&
+                !vm.whenAttached &&
+                vm.nullableSrc.value != null &&
+                !vm.otherBranchAttached) {
+              vm.cov.inactiveWrites++;
+              final beforeTrue = vm.trueEvals;
+              final beforeFall = vm.fallbackEvals;
+              final beforeNotifies = vm.nestedNotifications;
+              vm.sharedSrc.value = val;
+              vm.bridgeExt.value = val + 1;
+              expect(vm.trueEvals, beforeTrue);
+              expect(vm.fallbackEvals, beforeFall);
+              expect(vm.nestedNotifications, beforeNotifies);
+            } else {
+              vm.cov.inactiveWrites++;
+              final isLeft = vm.choice.value is SignalLeft<int, int>;
+              final target = isLeft ? vm.rightSrc : vm.leftSrc;
+              final beforeNotifies = vm.choiceNotifications;
+              target.value = val;
+              expect(vm.choiceNotifications, beforeNotifies);
+            }
+          }),
+    ),
+    PbtAction.withInput<_SelectiveVm, (bool, int)>(
+      name: 'SetChoice',
+      weight: 2,
+      input: Gen.combine2(Gen.boolean(), intGen),
+      run: (vm, input, ctx) => _recordSelectiveStep(vm, 'SetChoice', ctx, () {
+        final (isLeft, v) = input;
+        final before = vm.choiceNotifications;
+        vm.choice.value = isLeft
+            ? SignalLeft<int, int>(v)
+            : SignalRight<int, int>(v);
+        final delta = vm.choiceNotifications - before;
+        vm.lastWaveOk = delta <= 2;
+        expect(delta, lessThanOrEqualTo(2));
+      }),
+    ),
+    PbtAction.withInput<
+      _SelectiveVm,
+      (bool, int, int?, int, bool, int, int, int)
+    >(
+      name: 'BatchSwitch',
+      weight: 3,
+      input: Gen.combine8(
+        Gen.boolean(),
+        intGen,
+        nullableGen,
+        intGen,
+        Gen.boolean(),
+        intGen,
+        intGen,
+        intGen,
+      ),
+      run: (vm, input, ctx) => _recordSelectiveStep(vm, 'BatchSwitch', ctx, () {
+        final (nc, nShared, nNull, nBridge, nl, nLeft, nRight, nBias) = input;
+        vm.cov.switches++;
+        final n0 = vm.nestedNotifications;
+        final c0 = vm.choiceNotifications;
+        ListenableBatch.run(() {
+          vm.cond.value = nc;
+          vm.sharedSrc.value = nShared;
+          vm.nullableSrc.value = nNull;
+          vm.bridgeExt.value = nBridge;
+          vm.choice.value = nl
+              ? SignalLeft<int, int>(nLeft)
+              : SignalRight<int, int>(nRight);
+          vm.leftSrc.value = nLeft;
+          vm.rightSrc.value = nRight;
+          vm.selectHandlerSrc.value = nBias;
+        });
+        final dn = vm.nestedNotifications - n0;
+        final dc = vm.choiceNotifications - c0;
+        vm.lastWaveOk = dn <= 1 && dc <= 2;
+        expect(dn, lessThanOrEqualTo(1));
+        expect(dc, lessThanOrEqualTo(2));
+        if (vm.nestedAttached && vm.checkBridgeClean()) {
+          vm.cov.bridgeDedups++;
+        }
+      }),
+    ),
+    PbtAction.withInput<_SelectiveVm, bool>(
+      name: 'ToggleNestedAttach',
+      weight: 2,
+      input: Gen.boolean(),
+      run: (vm, attachWhen, ctx) =>
+          _recordSelectiveStep(vm, 'ToggleNestedAttach', ctx, () {
+            if (vm.nestedAttached) {
+              vm.detachPrimary();
+            } else {
+              vm.attachPrimary(withWhen: attachWhen);
+            }
+          }),
+    ),
+    PbtAction<_SelectiveVm>.guided(
+      name: 'ToggleChoiceAttach',
+      run: (vm, ctx) => _recordSelectiveStep(vm, 'ToggleChoiceAttach', ctx, () {
+        if (vm.choiceAttached) {
+          vm.choiceBranchNode.removeListener(vm._onChoiceNotify);
+          vm.selectNode.removeListener(vm._onChoiceNotify);
+          vm.choiceAttached = false;
+        } else {
+          vm.choiceBranchNode.addListener(vm._onChoiceNotify);
+          vm.selectNode.addListener(vm._onChoiceNotify);
+          vm.choiceAttached = true;
+        }
+      }),
+    ),
+    PbtAction<_SelectiveVm>.guided(
+      name: 'ToggleOtherBranchListener',
+      run: (vm, ctx) =>
+          _recordSelectiveStep(vm, 'ToggleOtherBranchListener', ctx, () {
+            if (vm.otherBranchAttached) {
+              vm.fallbackBranch.removeListener(vm._onOtherBranchNotify);
+              vm.otherBranchAttached = false;
+            } else {
+              vm.fallbackBranch.addListener(vm._onOtherBranchNotify);
+              vm.otherBranchAttached = true;
+            }
+          }),
+    ),
+    PbtAction.withInput<_SelectiveVm, int>(
+      name: 'SelectiveMidFlushPull',
+      weight: 2,
+      input: intGen,
+      run: (vm, nextShared, ctx) =>
+          _recordSelectiveStep(vm, 'SelectiveMidFlushPull', ctx, () {
+            vm.cov.otherBranchMidFlushPulls++;
+            vm.attachPrimary();
+            vm.cond.value = true;
+            vm.nullableSrc.value = 1;
+            final hadOther = vm.otherBranchAttached;
+            if (!hadOther) {
+              vm.fallbackBranch.addListener(vm._onOtherBranchNotify);
+              vm.otherBranchAttached = true;
+            }
+
+            int? pulledValue;
+            int? fallbackDeltaDuringPull;
+            late VoidCallback midHook;
+            midHook = () {
+              final fBefore = vm.fallbackEvals;
+              pulledValue = vm.nestedNode.value;
+              fallbackDeltaDuringPull = vm.fallbackEvals - fBefore;
+            };
+            vm.sharedSrc.addListener(midHook);
+            final nextVal = vm.sharedSrc.value + nextShared;
+            final trueBefore = vm.trueEvals;
+            final fallbackBefore = vm.fallbackEvals;
+            final n0 = vm.nestedNotifications;
+            vm.sharedSrc.value = nextVal;
+            vm.sharedSrc.removeListener(midHook);
+
+            expect(pulledValue, vm.expectedNested());
+            expect(fallbackDeltaDuringPull, 0);
+            expect(vm.trueEvals, trueBefore + 1);
+            expect(vm.fallbackEvals, fallbackBefore + 1);
+            expect(vm.nestedNotifications - n0, lessThanOrEqualTo(1));
+            if (!hadOther) {
+              vm.fallbackBranch.removeListener(vm._onOtherBranchNotify);
+              vm.otherBranchAttached = false;
+            }
+          }),
+    ),
+    PbtAction.withInput<_SelectiveVm, (bool, int)>(
+      name: 'BatchedAttachToggle',
+      weight: 2,
+      input: Gen.combine2(Gen.boolean(), intGen),
+      run: (vm, input, ctx) =>
+          _recordSelectiveStep(vm, 'BatchedAttachToggle', ctx, () {
+            final (revert, nextShared) = input;
+            vm.detachPrimary();
+            final prevCond = vm.cond.value;
+            final prevShared = vm.sharedSrc.value;
+            final prevNull = vm.nullableSrc.value;
+
+            ListenableBatch.run(() {
+              vm.cond.value = !prevCond;
+              vm.sharedSrc.value = prevShared + nextShared;
+              vm.nullableSrc.value = null;
+              vm.attachPrimary();
+              if (revert) {
+                vm.cond.value = prevCond;
+                vm.sharedSrc.value = prevShared;
+                vm.nullableSrc.value = prevNull;
+              }
+            });
+            if (revert) {
+              vm.cov.batchedAttachReverts++;
+            } else {
+              vm.cov.batchedAttachCommits++;
+            }
+            expect(vm.nestedNode.value, vm.expectedNested());
+            expect(vm.checkSubscriptionsClean(), isTrue);
+          }),
+    ),
+    PbtAction.withInput<_SelectiveVm, int>(
+      name: 'RejectAsyncBatch',
+      input: intGen,
+      run: (vm, delta, ctx) =>
+          _recordSelectiveStep(vm, 'RejectAsyncBatch', ctx, () {
+            vm.cov.asyncBatchRejections++;
+            final prevShared = vm.sharedSrc.value;
+            final prevCond = vm.cond.value;
+            expect(
+              () => ListenableBatch.run(() async {
+                vm.cond.value = !prevCond;
+                vm.sharedSrc.value = prevShared + delta;
+              }),
+              throwsArgumentError,
+            );
+            expect(ListenableBatch.isBatching, isFalse);
+            expect(vm.sharedSrc.value, prevShared);
+            expect(vm.cond.value, prevCond);
+            expect(vm.nestedNode.value, vm.expectedNested());
+          }),
+    ),
+    PbtAction<_SelectiveVm>.guided(
+      name: 'SwitchThrowRollback',
+      run: (vm, ctx) =>
+          _recordSelectiveStep(vm, 'SwitchThrowRollback', ctx, () {
+            vm.cov.switchRollbacks++;
+            final hadOther = vm.otherBranchAttached;
+            if (hadOther) {
+              vm.fallbackBranch.removeListener(vm._onOtherBranchNotify);
+              vm.otherBranchAttached = false;
+            }
+            vm.cond.value = true;
+            vm.nullableSrc.value = null;
+            vm.attachPrimary();
+            vm.sharedSrc.value = vm.sharedSrc.value + 1;
+            final savedValue = vm.nestedNode.value;
+            vm.armThrow = true;
+            expect(() => vm.cond.value = false, throwsStateError);
+            expect(vm.nestedNode.value, savedValue);
+            expect(vm.sharedSrc.hasListeners, isTrue);
+            expect(vm.nullableSrc.hasListeners, isFalse);
+            vm.armThrow = false;
+            vm.cond.value = true;
+            if (hadOther) {
+              vm.fallbackBranch.addListener(vm._onOtherBranchNotify);
+              vm.otherBranchAttached = true;
+            }
+            expect(vm.nestedNode.value, vm.expectedNested());
+          }),
+    ),
+    PbtAction<_SelectiveVm>.guided(
+      name: 'InspectSelectiveShape',
+      run: (vm, ctx) =>
+          _recordSelectiveStep(vm, 'InspectSelectiveShape', ctx, () {
+            vm.cov.shapeChecks++;
+            final t0 = vm.trueEvals;
+            final f0 = vm.fallbackEvals;
+            final b0 = vm.bridgeExt.listenerCount;
+            final shape = ValueShapeGraph.of(vm.nestedNode);
+            expect(vm.trueEvals, t0);
+            expect(vm.fallbackEvals, f0);
+            expect(vm.bridgeExt.listenerCount, b0);
+            expect(shape.root.identityKey, same(vm.nestedNode.identityKey));
+            expect(shape.hasDiamond, isTrue);
+            expect(shape.toMermaid(), contains('-.->'));
+            expect(shape.toJsonObject()['format'], ValueShapeGraph.format);
+          }),
+    ),
+  ];
 }
