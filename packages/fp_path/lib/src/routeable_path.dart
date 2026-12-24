@@ -1545,7 +1545,10 @@ final class CanonicalPath<P> extends RouteablePath<P> {
   /// [query] entries (returning [IdentityKey.root] at root `'/'`).
   ///
   /// Deliberately omits [boundPattern] so structurally equal URLs share the
-  /// same boundary identity across navigation and cache lookups.
+  /// same boundary identity across navigation and cache lookups. Query entries
+  /// are canonically sorted alphabetically, so adding query parameters via
+  /// [withQuery] does not preserve `/` prefix monotonicity when `query` is
+  /// non-empty.
   @override
   late final IdentityKey identityKey = IdentityKey.fromSegments([
     for (final segment in segments) ValueIdentityKey<String>(segment),
