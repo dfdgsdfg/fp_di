@@ -2,9 +2,10 @@ import 'package:fp_key/contract.dart';
 
 import 'signal.dart';
 
-/// Resolves the backing scheduler identity object for a [Signal]. Not public
-/// API.
-typedef SignalBackingResolver = Object Function(Signal<Object?> signal);
+/// Resolves the backing scheduler identity object and label for a [Signal]. Not
+/// public API.
+typedef SignalBackingResolver =
+    ({Object backing, String label})? Function(Signal<Object?> signal);
 
 SignalBackingResolver? _backingResolver;
 
@@ -32,18 +33,20 @@ UniqueIdentityKey identityKeyForSignalBacking(
 /// API.
 UniqueIdentityKey signalIdentityKeyOf(Signal<Object?> signal) {
   final resolved = _backingResolver?.call(signal);
-  final backing =
-      resolved ??
-      (signal is SignalBridge<Object?> ? signal.sourceIdentity : signal);
-  final labelTarget = backing is Signal<Object?> ? backing : signal;
-  final label = switch (labelTarget) {
+  if (resolved != null) {
+    return identityKeyForSignalBacking(resolved.backing, resolved.label);
+  }
+  final backing = signal is SignalBridge<Object?>
+      ? signal.sourceIdentity
+      : signal;
+  final label = switch (signal) {
     final ConstantSignal<Object?> c =>
       c.debugLabel ?? 'constant<${c.value.runtimeType}>',
     final BatchSignalNotifiable<Object?> b =>
       b.debugLabel ?? '${b.runtimeType}',
     final SignalBridge<Object?> bridge =>
       bridge.debugLabel ?? '${bridge.runtimeType}',
-    _ => '${labelTarget.runtimeType}',
+    _ => '${signal.runtimeType}',
   };
   return identityKeyForSignalBacking(backing, label);
 }

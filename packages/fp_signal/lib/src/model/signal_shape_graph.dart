@@ -53,8 +53,8 @@ final class SignalShapeNode {
   /// Direct upstream input descriptors in declaration order.
   final List<SignalShapeNode> inputs;
 
-  /// Optional opaque boundary [IdentityKey] identifying this node.
-  final IdentityKey? identityKey;
+  /// Optional opaque nominal [UniqueIdentityKey] identifying this node.
+  final UniqueIdentityKey? identityKey;
 
   final bool _isSelective;
 }
@@ -116,6 +116,7 @@ final class SignalShapeGraph {
       rawInputsByBacking[info.backing] = info.inputs;
       frames.add(
         _ShapeFrame(
+          current,
           info.backing,
           info.label,
           info.rank,
@@ -143,7 +144,7 @@ final class SignalShapeGraph {
         rank: frame.rank,
         inputs: List<SignalShapeNode>.unmodifiable(frame.children),
         isSelective: frame.isSelective,
-        identityKey: identityKeyForSignalBacking(frame.backing, frame.label),
+        identityKey: signalIdentityKeyOf(frame.node),
       );
       visited[frame.backing] = graphNode;
       ordered.add(graphNode);
@@ -325,6 +326,7 @@ final class SignalShapeGraph {
 
 final class _ShapeFrame {
   _ShapeFrame(
+    this.node,
     this.backing,
     this.label,
     this.rank,
@@ -332,6 +334,7 @@ final class _ShapeFrame {
     this.isSelective,
   );
 
+  final Signal<Object?> node;
   final Object backing;
   final String label;
   final int rank;

@@ -137,6 +137,43 @@ extension ValueListenableSignalBridge<T> on ValueListenable<T> {
   }
 }
 
+/// Projects any Flutter [ValueListenable] onto an opaque nominal
+/// [UniqueIdentityKey] without allocating a [SignalBridge] adapter.
+extension ValueListenableIdentityKeyBridge<T> on ValueListenable<T> {
+  /// Opaque nominal [UniqueIdentityKey] identifying the backing source or
+  /// derived node of this listenable without exposing writable handles.
+  ///
+  /// Delegates to [SignalIdentityKeyBridge.identityKey] when already a
+  /// [Signal] or wrapping one via
+  /// [SignalValueListenableBridge.asValueListenable]; otherwise returns the
+  /// shared cached [UniqueIdentityKey] aligned with
+  /// [ValueListenableSignalBridge.asSignal] and `ValueShapeGraph.of` without
+  /// allocating an adapter.
+  @pragma('vm:prefer-inline')
+  UniqueIdentityKey get identityKey {
+    if (this is Signal<Object?>) {
+      return SignalIdentityKeyBridge(this as Signal<Object?>).identityKey;
+    }
+    if (this is _SignalAsValueListenable<Object?>) {
+      return SignalIdentityKeyBridge(
+        (this as _SignalAsValueListenable<Object?>)._signal,
+      ).identityKey;
+    }
+    return _sourceIdentityCache[this] ??= UniqueIdentityKey('$runtimeType');
+  }
+}
+
+/// Disambiguating identity-key projection on [SignalValueListenable] when
+/// both `fp_signal` and `fp_listenable` are imported in one library.
+extension SignalValueListenableIdentityKeyBridge<T>
+    on SignalValueListenable<T> {
+  /// Opaque nominal [UniqueIdentityKey] identifying the backing source or
+  /// derived node of this listenable without exposing writable handles.
+  @pragma('vm:prefer-inline')
+  UniqueIdentityKey get identityKey =>
+      SignalIdentityKeyBridge(this).identityKey;
+}
+
 /// Non-writable [ValueListenable] wrapper over a pure-Dart [Signal].
 ///
 /// Intentionally does not implement [Signal], [MutableSignal],

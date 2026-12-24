@@ -486,7 +486,7 @@ final class SignalShapeNode {
   final String label;
   final int rank;
   final List<SignalShapeNode> inputs;
-  final IdentityKey? identityKey;
+  final UniqueIdentityKey? identityKey;
 
   const SignalShapeNode({
     required this.label,

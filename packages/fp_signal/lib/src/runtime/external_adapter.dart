@@ -23,7 +23,7 @@ int _versionOf(Signal<Object?> node) => switch (node) {
   final ReadOnlySignal<Object?> readOnly => readOnly._source.version,
   ConstantSignal<Object?>() => 0,
   final BatchSignalNotifiable<Object?> notifiable => notifiable.version,
-  _ => _ExternalSignalAdapter.of(node).version,
+  _ => _ExternalSignalAdapter.versionOf(node),
 };
 
 bool _hasExternalInputIn(List<Signal<Object?>> inputs) {
@@ -69,7 +69,7 @@ void _attachSourceParent(
     case BatchSignalNotifiable<Object?>():
       parent.addListener(child._onParentChanged);
     default:
-      _ExternalSignalAdapter.of(parent).attach(child);
+      _ExternalSignalAdapter.of(parent).attach(child, parent);
   }
 }
 
@@ -86,7 +86,7 @@ void _detachSourceParent(
     case BatchSignalNotifiable<Object?>():
       parent.removeListener(child._onParentChanged);
     default:
-      _ExternalSignalAdapter.of(parent).detach(child);
+      _ExternalSignalAdapter.detachParent(child, parent);
   }
 }
 
@@ -96,10 +96,14 @@ bool _sameSnapshot(Object? previous, Object? current) =>
 /// Process-wide adapter unifying plain external [Signal] instances as shared
 /// rank-0 nodes so diamonds and batches deduplicate without leaking.
 final class _ExternalSignalAdapter {
-  _ExternalSignalAdapter._(this._source);
+  _ExternalSignalAdapter._();
 
   static final Expando<_ExternalSignalAdapter> _adapters =
       Expando<_ExternalSignalAdapter>('fp_signal.external');
+
+  @pragma('vm:prefer-inline')
+  static int versionOf(Signal<Object?> source) =>
+      _adapters[_backingIdentity(source)]?._version ?? 0;
 
   /// Returns the shared adapter of the backing identity of [source], so the
   /// covariant [SignalBridge] views of one external source share one node.
@@ -108,28 +112,36 @@ final class _ExternalSignalAdapter {
     final identity = _backingIdentity(source);
     var adapter = _adapters[identity];
     if (adapter == null) {
-      adapter = _ExternalSignalAdapter._(source);
+      adapter = _ExternalSignalAdapter._();
       _adapters[identity] = adapter;
     }
     return adapter;
   }
 
-  final Signal<Object?> _source;
+  static void detachParent(
+    _DerivedSignal<Object?> dependent,
+    Signal<Object?> parent,
+  ) {
+    _adapters[_backingIdentity(parent)]?.detach(dependent);
+  }
+
+  Signal<Object?>? _attachedSource;
   final Set<_DerivedSignal<Object?>> _dependents =
       LinkedHashSet<_DerivedSignal<Object?>>.identity();
   int _version = 0;
 
-  int get version => _version;
-
-  void attach(_DerivedSignal<Object?> dependent) {
+  void attach(_DerivedSignal<Object?> dependent, Signal<Object?> source) {
     final wasEmpty = _dependents.isEmpty;
     _dependents.add(dependent);
     if (wasEmpty) {
+      _attachedSource = source;
       try {
-        _source.addListener(_onSourceChanged);
+        source.addListener(_onSourceChanged);
       } catch (_) {
-        // Leave no dependent behind, so a retry subscribes the source again.
+        // Leave no dependent or source reference behind, so a retry
+        // subscribes the source again without pinning it.
         _dependents.remove(dependent);
+        _attachedSource = null;
         rethrow;
       }
     }
@@ -138,7 +150,9 @@ final class _ExternalSignalAdapter {
   void detach(_DerivedSignal<Object?> dependent) {
     final removed = _dependents.remove(dependent);
     if (removed && _dependents.isEmpty) {
-      _source.removeListener(_onSourceChanged);
+      final source = _attachedSource;
+      _attachedSource = null;
+      source?.removeListener(_onSourceChanged);
     }
   }
 

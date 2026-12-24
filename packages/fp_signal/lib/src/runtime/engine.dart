@@ -22,8 +22,23 @@ void _ensureShapeProbeRegistered() {
   if (_shapeProbeRegistered) return;
   _shapeProbeRegistered = true;
   registerSignalShapeProbe(_probeRuntimeSignal);
-  registerSignalBackingResolver(_backingIdentity);
+  registerSignalBackingResolver(_resolveRuntimeIdentity);
 }
+
+({Object backing, String label})? _resolveRuntimeIdentity(
+  Signal<Object?> node,
+) => switch (node) {
+  final ReadOnlySignal<Object?> r => (
+    backing: r._source,
+    label: r._source.debugLabel ?? '${r._source.runtimeType}',
+  ),
+  final MutableSignal<Object?> m => (
+    backing: m,
+    label: m.debugLabel ?? '${m.runtimeType}',
+  ),
+  final _DerivedSignal<Object?> d => (backing: d, label: d._effectiveLabel),
+  _ => null,
+};
 
 ({
   Object backing,

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 import 'package:fp_listenable/testing.dart';
+import 'package:fp_listenable/tooling.dart';
 import 'package:fp_signal/fp_signal.dart' show SignalAlgebra;
 import 'package:temporal_prop/temporal_prop.dart';
 
@@ -222,6 +223,29 @@ _createAndDisposeHeldHandles(DisposalLeakTracker tracker) {
   tracker.trackDisposed(child);
 
   return (batchObs, plainObs, heldBvn, heldBvn.readOnly);
+}
+
+(UniqueIdentityKey, UniqueIdentityKey?, LocalKey)
+_attachAndDisposePlainNotifierRetainingIdentityKeys(
+  DisposalLeakTracker tracker,
+) {
+  final payload = _TaggedPayload('plainNotifierKeyPinnedPayload');
+  final notifier = ValueNotifier<_TaggedPayload>(payload);
+  final derived = notifier.map((p) => p.tag.length);
+  void cb() {}
+  derived.addListener(cb);
+  derived.removeListener(cb);
+
+  final directKey = notifier.identityKey;
+  final graphKey = ValueShapeGraph.of(notifier).root.identityKey;
+  final localKey = directKey.toLocalKey();
+  notifier.dispose();
+
+  tracker.trackCreated(notifier, label: 'plainNotifierKeyPinned');
+  tracker.trackCreated(payload, label: payload.tag);
+  tracker.trackDisposed(notifier);
+  tracker.trackDisposed(payload);
+  return (directKey, graphKey, localKey);
 }
 
 // Probe 3 helpers.
@@ -589,6 +613,8 @@ void main() {
         final tracker = DisposalLeakTracker();
         final (heldBatchObs, heldPlainObs, heldBvn, heldReadOnly) =
             _createAndDisposeHeldHandles(tracker);
+        final (heldNotifierKey, heldGraphKey, heldLocalKey) =
+            _attachAndDisposePlainNotifierRetainingIdentityKeys(tracker);
 
         final report = await tracker.collectLeaks(
           autoConnectVmService: false,
@@ -600,6 +626,8 @@ void main() {
         expect(heldPlainObs.isDisposed, isTrue);
         expect(heldBvn.isDisposed, isTrue);
         expect(heldReadOnly.value.tag, 'frozenCommitted');
+        expect(heldGraphKey, same(heldNotifierKey));
+        expect(heldLocalKey.tryToIdentityKey(), same(heldNotifierKey));
       },
     );
 

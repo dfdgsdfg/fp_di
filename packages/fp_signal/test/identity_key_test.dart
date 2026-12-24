@@ -63,15 +63,39 @@ void main() {
       final mapped = sum.map((value) => value * 2, debugLabel: 'mapped');
 
       expect(mapped.identityKey, same(mapped.identityKey));
+      expect(mapped.identityKey.debugLabel, 'mapped');
       final graph = SignalShapeGraph.of(mapped);
-      final nodeIds = graph.nodes.map((n) => n.identityKey).toList();
+      final UniqueIdentityKey? rootKey = graph.root.identityKey;
+      expect(rootKey?.debugLabel, 'mapped');
+      final List<UniqueIdentityKey?> nodeIds = graph.nodes
+          .map((n) => n.identityKey)
+          .toList();
       expect(nodeIds, everyElement(isA<UniqueIdentityKey>()));
-      expect(graph.root.identityKey, same(mapped.identityKey));
+      expect(rootKey, same(mapped.identityKey));
       expect(
         nodeIds,
         containsAll([left.identityKey, right.identityKey, sum.identityKey]),
       );
     });
+
+    test(
+      'keeps derived and readOnly labels confluent regardless of call order',
+      () {
+        final unlabeled = MutableSignal<int>(1);
+        final derived = unlabeled.map((v) => v + 1, debugLabel: 'derivedLabel');
+        final derivedGraphFirst = SignalShapeGraph.of(derived);
+        expect(derived.identityKey, same(derivedGraphFirst.root.identityKey));
+        expect(derived.identityKey.debugLabel, 'derivedLabel');
+
+        final readOnlyGraphFirst = SignalShapeGraph.of(unlabeled.readOnly);
+        expect(readOnlyGraphFirst.root.label, 'MutableSignal<int>.readOnly');
+        expect(
+          readOnlyGraphFirst.root.identityKey,
+          same(unlabeled.identityKey),
+        );
+        expect(unlabeled.identityKey.debugLabel, 'MutableSignal<int>');
+      },
+    );
   });
 }
 

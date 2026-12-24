@@ -88,7 +88,8 @@ Bridge invariants:
 - **Diamond deduplication via `SignalBridge` & `fp_key_flutter`.** Covariant
   `.asSignal()` views of one external `ValueNotifier` (for example `Signal<int>`
   and `Signal<Object?>`) share one `UniqueIdentityKey` `sourceIdentity` (matching
-  `.identityKey` and `ValueShapeNode.identityKey`) and attach a single upstream
+  `notifier.identityKey` via `ValueListenableIdentityKeyBridge` without adapter
+  allocation and `ValueShapeNode.identityKey`) and attach a single upstream
   listener. `package:fp_listenable/fp_listenable.dart` re-exports
   `fp_key_flutter`, so any signal or listenable `.identityKey` projects cleanly
   to Flutter `LocalKey` via `.toLocalKey()` and unwraps via `.tryToIdentityKey()`.

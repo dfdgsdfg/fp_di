@@ -49,11 +49,12 @@ and controllers.
 - **UI to Domain**: Call `.asSignal()` on any Flutter `ValueListenable<T>` (such
   as `TextEditingController` or `Animation<double>`).
 - **Identity, deduplication & Flutter keys**: Unwrapping back to the original
-  interface returns the underlying object directly, covariant `.asSignal()`
+  interface returns the underlying object directly. Covariant `.asSignal()`
   views of the same external `ValueNotifier` share one `UniqueIdentityKey`
-  `sourceIdentity` via `SignalBridge`, and `fp_listenable.dart` re-exports
-  `fp_key_flutter` so `.identityKey.toLocalKey()` and `.tryToIdentityKey()`
-  project and unwrap cleanly with Flutter widget `LocalKey`s.
+  `sourceIdentity` via `SignalBridge`, matching direct `.identityKey`
+  (`ValueListenableIdentityKeyBridge`) without adapter allocation.
+  `fp_listenable.dart` re-exports `fp_key_flutter` so `.identityKey.toLocalKey()`
+  and `.tryToIdentityKey()` project and unwrap cleanly with Flutter widget `LocalKey`s.
 
 ## Inline Selection & Static Tooling
 

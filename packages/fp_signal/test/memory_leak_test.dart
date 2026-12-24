@@ -254,6 +254,26 @@ UniqueIdentityKey _createAndDisposeSignalForIdentityKey(
   return key;
 }
 
+UniqueIdentityKey _attachAndDetachBridgeRetainingIdentityKey(
+  DisposalLeakTracker tracker,
+) {
+  final payload = _TaggedPayload('bridgeKeyPinnedCheck');
+  final inner = _MutableExternalSignal<_TaggedPayload>(payload);
+  final key = UniqueIdentityKey('pinnedBridge');
+  final bridge = _TestSignalBridge<_TaggedPayload>(inner, key);
+  final derived = bridge.map((p) => p.tag.length);
+  void cb() {}
+  derived.addListener(cb);
+  derived.removeListener(cb);
+  tracker.trackCreated(bridge, label: 'pinnedBridge');
+  tracker.trackCreated(inner, label: 'pinnedInner');
+  tracker.trackCreated(payload, label: payload.tag);
+  tracker.trackDisposed(bridge);
+  tracker.trackDisposed(inner);
+  tracker.trackDisposed(payload);
+  return bridge.identityKey;
+}
+
 // Probe 3 & 4 helpers.
 void _setupMultiParentPartialDetach(
   DisposalLeakTracker tracker,
@@ -777,6 +797,7 @@ void main() {
         tracker,
       );
       final heldIdentityKey = _createAndDisposeSignalForIdentityKey(tracker);
+      final heldBridgeKey = _attachAndDetachBridgeRetainingIdentityKey(tracker);
 
       final report = await tracker.collectLeaks(
         autoConnectVmService: false,
@@ -788,6 +809,7 @@ void main() {
       expect(heldMutable.isDisposed, isTrue);
       expect(heldReadOnly.value.tag, 'initialCommitted');
       expect(heldIdentityKey.debugLabel, 'idKeySrc');
+      expect(heldBridgeKey.debugLabel, 'pinnedBridge');
     });
 
     test(
