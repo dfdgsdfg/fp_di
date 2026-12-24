@@ -34,20 +34,49 @@ const _positiveIdCodec = MappedPathCodec<int, _PositiveId>(
 );
 
 // Keep the reified slot type while selecting heterogeneous generated schemas.
-void _typed(Random random, void Function<T>(PathCodec<T>, T) use) {
-  switch (random.nextInt(6)) {
+void _typed(
+  Random random,
+  void Function<T>(PathCodec<T> primary, PathCodec<T> twin, T value) use,
+) {
+  switch (random.nextInt(7)) {
     case 0:
-      use(PathCodecs.integer, random.nextInt(200001) - 100000);
+      use(
+        PathCodecs.integer,
+        PathCodecs.integer,
+        random.nextInt(200001) - 100000,
+      );
     case 1:
-      use(PathCodecs.string, _strings[random.nextInt(_strings.length)]);
+      use(
+        PathCodecs.string,
+        PathCodecs.string,
+        _strings[random.nextInt(_strings.length)],
+      );
     case 2:
-      use(PathCodecs.boolean, random.nextBool());
+      use(PathCodecs.boolean, PathCodecs.boolean, random.nextBool());
     case 3:
-      use(_enumCodec, _Mode.values[random.nextInt(_Mode.values.length)]);
+      use(
+        PathCodecs.enumByName(_Mode.values),
+        PathCodecs.enumByName(_Mode.values),
+        _Mode.values[random.nextInt(_Mode.values.length)],
+      );
     case 4:
-      use(PathCodecs.doubleValue, (random.nextInt(20001) - 10000) / 4.0);
+      use(
+        PathCodecs.doubleValue,
+        PathCodecs.doubleValue,
+        (random.nextInt(20001) - 10000) / 4.0,
+      );
     case 5:
-      use(_positiveIdCodec, _PositiveId(1 + random.nextInt(100000)));
+      use(
+        _positiveIdCodec,
+        _positiveIdCodec,
+        _PositiveId(1 + random.nextInt(100000)),
+      );
+    case 6:
+      use(
+        PathCodecs.nonEmptyString,
+        PathCodecs.nonEmptyString,
+        _strings[random.nextInt(_strings.length)],
+      );
   }
 }
 
@@ -95,7 +124,9 @@ void _extendRandomSchema<P>(
   Random random,
   PatternPath<P> primary,
   PatternPath<P> twin,
-  PatternPath<P> alias,
+  PatternPath<P> alias1,
+  PatternPath<P> alias2,
+  PatternPath<P> nestedAlias,
   P params,
   int remainingSegments,
   int remainingQueries,
@@ -103,7 +134,9 @@ void _extendRandomSchema<P>(
   void Function<Q>(
     PatternPath<Q> primary,
     PatternPath<Q> twin,
-    PatternPath<Q> alias,
+    PatternPath<Q> alias1,
+    PatternPath<Q> alias2,
+    PatternPath<Q> nestedAlias,
     Q params,
   )
   onBuilt,
@@ -115,7 +148,9 @@ void _extendRandomSchema<P>(
         random,
         primary.literal(lit),
         twin.literal(lit),
-        alias.literal(lit),
+        alias1.literal(lit),
+        alias2.literal(lit),
+        nestedAlias.literal(lit),
         params,
         remainingSegments - 1,
         remainingQueries,
@@ -123,13 +158,16 @@ void _extendRandomSchema<P>(
         onBuilt,
       );
     } else {
-      _typed(random, <T>(codec, value) {
+      _typed(random, <T>(codec, twinCodec, value) {
         final slot = PathParam<T>(name: 'p$index', codec: codec);
+        final twinSlot = PathParam<T>(name: 'p$index', codec: twinCodec);
         _extendRandomSchema<(P, T)>(
           random,
           primary.param(slot),
-          twin.param(slot),
-          alias.param(slot),
+          twin.param(twinSlot),
+          alias1.param(slot),
+          alias2.param(slot),
+          nestedAlias.param(slot),
           (params, value),
           remainingSegments - 1,
           remainingQueries,
@@ -141,16 +179,19 @@ void _extendRandomSchema<P>(
     return;
   }
   if (remainingQueries > 0) {
-    _typed(random, <T>(codec, value) {
+    _typed(random, <T>(codec, twinCodec, value) {
       final required = random.nextBool();
       final name = 'q$index';
       if (required) {
         final slot = QueryParam<T>(name: name, codec: codec);
+        final twinSlot = QueryParam<T>(name: name, codec: twinCodec);
         _extendRandomSchema<(P, T)>(
           random,
           primary.query(slot),
-          twin.query(slot),
-          alias.query(slot),
+          twin.query(twinSlot),
+          alias1.query(slot),
+          alias2.query(slot),
+          nestedAlias.query(slot),
           (params, value),
           0,
           remainingQueries - 1,
@@ -159,12 +200,15 @@ void _extendRandomSchema<P>(
         );
       } else {
         final slot = OptionalQueryParam<T>(name: name, codec: codec);
+        final twinSlot = OptionalQueryParam<T>(name: name, codec: twinCodec);
         final present = random.nextBool();
         _extendRandomSchema<(P, T?)>(
           random,
           primary.optionalQuery(slot),
-          twin.optionalQuery(slot),
-          alias.optionalQuery(slot),
+          twin.optionalQuery(twinSlot),
+          alias1.optionalQuery(slot),
+          alias2.optionalQuery(slot),
+          nestedAlias.optionalQuery(slot),
           (params, present ? value : null),
           0,
           remainingQueries - 1,
@@ -175,7 +219,7 @@ void _extendRandomSchema<P>(
     });
     return;
   }
-  onBuilt<P>(primary, twin, alias, params);
+  onBuilt<P>(primary, twin, alias1, alias2, nestedAlias, params);
 }
 
 void _startRandomSchema(
@@ -185,21 +229,28 @@ void _startRandomSchema(
   void Function<Q>(
     PatternPath<Q> primary,
     PatternPath<Q> twin,
-    PatternPath<Q> alias,
+    PatternPath<Q> alias1,
+    PatternPath<Q> alias2,
+    PatternPath<Q> nestedAlias,
     Q params,
   )
   onBuilt,
 ) {
-  final rootAlias = PatternPath.root.literal('legacy');
+  final rootAlias1 = PatternPath.root.literal('legacy');
+  final rootAlias2 = PatternPath.root.literal('v1');
+  final rootNested = PatternPath.root.literal('old').literal('v0');
   // Start with a typed slot when available to exercise PatternPath0 -> 1 too.
   if (totalSegments > 0 && random.nextInt(3) != 0) {
-    _typed(random, <T>(codec, value) {
+    _typed(random, <T>(codec, twinCodec, value) {
       final slot = PathParam<T>(name: 'p0', codec: codec);
+      final twinSlot = PathParam<T>(name: 'p0', codec: twinCodec);
       _extendRandomSchema<T>(
         random,
         PatternPath.root.param(slot),
-        PatternPath.root.param(slot),
-        rootAlias.param(slot),
+        PatternPath.root.param(twinSlot),
+        rootAlias1.param(slot),
+        rootAlias2.param(slot),
+        rootNested.param(slot),
         value,
         totalSegments - 1,
         totalQueries,
@@ -213,7 +264,9 @@ void _startRandomSchema(
     random,
     PatternPath.root,
     PatternPath.root,
-    rootAlias,
+    rootAlias1,
+    rootAlias2,
+    rootNested,
     (),
     totalSegments,
     totalQueries,
@@ -227,15 +280,26 @@ void main() {
     final seed = _seed + trial;
     test('V-T-VR-DQL-001 path laws seed=$seed trial=$trial', () {
       final random = Random(seed);
-      final segmentCount = 1 + random.nextInt(4);
+      final segmentCount = random.nextInt(5);
       final queryCount = random.nextInt(4);
       _startRandomSchema(random, segmentCount, queryCount, <Q>(
         basePrimary,
         baseTwin,
-        alias,
+        alias1,
+        alias2,
+        nestedAlias,
         expectedParams,
       ) {
-        final primary = basePrimary.withAliases([alias]);
+        final primary = basePrimary
+            .withAliases([
+              alias1.withAliases([nestedAlias]),
+            ])
+            .withAliases([alias2]);
+        final twin = baseTwin
+            .withAliases([
+              alias1.withAliases([nestedAlias]),
+            ])
+            .withAliases([alias2]);
         final parser = PatternPathParser([primary]);
         final bound = primary.toCanonical(expectedParams);
         final parsed = parser.toCanonicalPath(Uri.parse(bound.toString()))!;
@@ -244,18 +308,32 @@ void main() {
         expect(parsed.match(primary)?.params, expectedParams);
         expect(primary.parseUri(bound.toUri()), bound);
 
-        final aliased = parser.toCanonicalPath(
-          alias.toCanonical(expectedParams).toUri(),
-        )!;
-        expect(aliased, isA<CanonicalPath<Q>>());
-        expect(aliased.boundPattern, same(primary));
-        expect(aliased.toString(), bound.toString());
-        expect(aliased.match(primary)?.params, expectedParams);
+        expect(primary.pathTemplate.contains('?'), isFalse);
+        expect(primary.pathTemplate, twin.pathTemplate);
+        if (segmentCount == 0) {
+          expect(primary.pathTemplate, '/');
+        }
+        expect(primary.identityKey, isNot(equals(bound.identityKey)));
+        expect(primary.identityKey, twin.identityKey);
+        expect(primary.identityKey.hashCode, twin.identityKey.hashCode);
+        expect(bound.identityKey, parsed.identityKey);
+        expect(identical(bound.identityKey, bound.identityKey), isTrue);
+        expect(parser.isRegistered(twin), isTrue);
+
+        for (final aliasPath in <PatternPath<Q>>[alias1, alias2, nestedAlias]) {
+          final aliased = parser.toCanonicalPath(
+            aliasPath.toCanonical(expectedParams).toUri(),
+          )!;
+          expect(aliased, isA<CanonicalPath<Q>>());
+          expect(aliased.boundPattern, same(primary));
+          expect(aliased.toString(), bound.toString());
+          expect(aliased.match(primary)?.params, expectedParams);
+        }
 
         _equalityLaw(
           primary,
-          baseTwin.withAliases([alias]),
-          baseTwin.withAliases([alias]),
+          twin,
+          baseTwin.withAliases([alias1, nestedAlias, alias2]),
         );
         _equalityLaw(bound, parsed, primary.toCanonical(expectedParams));
 
@@ -320,10 +398,14 @@ void main() {
           final (i, s, d, b, raw) = input;
           _checkIdentityLaw(PathCodecs.integer, i, raw);
           _checkIdentityLaw(PathCodecs.string, s, raw);
+          if (s.isNotEmpty) {
+            _checkIdentityLaw(PathCodecs.nonEmptyString, s, raw);
+          }
           _checkIdentityLaw(PathCodecs.doubleValue, d, raw);
           _checkIdentityLaw(PathCodecs.boolean, b, raw);
         },
         runs: 200,
+        seed: _seed + 1001,
       );
     });
 
@@ -388,6 +470,7 @@ void main() {
             expect(partialChained.decode('$n'), partialComposed.decode('$n'));
           },
           runs: 200,
+          seed: _seed + 1002,
         );
       },
     );
@@ -405,6 +488,19 @@ void main() {
           final (i, s, d, b, mode) = input;
           expect(PathCodecs.integer.decode(PathCodecs.integer.encode(i)), i);
           expect(PathCodecs.string.decode(PathCodecs.string.encode(s)), s);
+          if (s.isNotEmpty) {
+            expect(
+              PathCodecs.nonEmptyString.decode(
+                PathCodecs.nonEmptyString.encode(s),
+              ),
+              s,
+            );
+          }
+          expect(PathCodecs.nonEmptyString.decode(''), isNull);
+          expect(
+            () => PathCodecs.nonEmptyString.encode(''),
+            throwsArgumentError,
+          );
           expect(
             PathCodecs.doubleValue.decode(PathCodecs.doubleValue.encode(d)),
             d,
@@ -426,6 +522,7 @@ void main() {
           expect(_enumCodec.decode('unknown_mode'), isNull);
         },
         runs: 200,
+        seed: _seed + 1003,
       );
     });
 
@@ -505,7 +602,260 @@ void main() {
           expect(parsedAlias?.match(primary)?.params, args);
         },
         runs: 200,
+        seed: _seed + 1004,
       );
     });
+
+    test(
+      'RouteablePath.identityKey preserves namespace separation, query-order '
+      'invariance, and segment prefix laws',
+      () {
+        final segmentGen = Gen.slug(minLength: 1, maxLength: 10);
+        final queryValueGen = Gen.string(
+          minLength: 0,
+          maxLength: 10,
+        ).where(_isWellFormedUriText);
+        final specGen = Gen.combine4(
+          Gen.list<String>(segmentGen, minLength: 0, maxLength: 4),
+          segmentGen,
+          Gen.list<String>(queryValueGen, minLength: 0, maxLength: 4),
+          Gen.integer(min: 0, max: 10000),
+        );
+
+        forAll(
+          specGen,
+          (spec) {
+            final (segments, extraSeg, queryValues, shuffleSeed) = spec;
+            final random = Random(shuffleSeed);
+
+            var canonicalBase = CanonicalPath.root;
+            for (final seg in segments) {
+              canonicalBase = canonicalBase / seg;
+            }
+            final canonicalExtended = canonicalBase / extraSeg;
+            expect(
+              canonicalExtended.identityKey.hasPrefix(
+                canonicalBase.identityKey,
+              ),
+              isTrue,
+            );
+            expect(
+              canonicalExtended.identityKey.stripPrefix(
+                canonicalBase.identityKey,
+              ),
+              ValueIdentityKey<String>(extraSeg),
+            );
+            expect(CanonicalPath.root.identityKey, IdentityKey.root);
+
+            final entries = <(String, String)>[
+              for (var i = 0; i < queryValues.length; i++)
+                ('k$i', queryValues[i]),
+            ];
+            final shuffled = List<(String, String)>.of(entries)
+              ..shuffle(random);
+
+            var cForward = canonicalBase;
+            for (final (k, v) in entries) {
+              cForward = cForward.withQuery(k, v);
+            }
+            var cShuffled = canonicalBase;
+            for (final (k, v) in shuffled) {
+              cShuffled = cShuffled.withQuery(k, v);
+            }
+
+            expect(cForward.identityKey, cShuffled.identityKey);
+            expect(
+              cForward.identityKey.hashCode,
+              cShuffled.identityKey.hashCode,
+            );
+
+            var pBase = PatternPath.root;
+            for (final seg in segments) {
+              pBase = pBase.literal(seg);
+            }
+            final templateBefore = pBase.pathTemplate;
+            expect(templateBefore.contains('?'), isFalse);
+
+            final slots = <QueryParam<String>>[
+              for (var i = 0; i < entries.length; i++)
+                QueryParam<String>(name: 'k$i', codec: PathCodecs.string),
+            ];
+            dynamic pForward = pBase;
+            for (final slot in slots) {
+              pForward = (pForward as PatternPath<Object?>).query(slot);
+            }
+            dynamic pReversed = pBase;
+            for (final slot in slots.reversed) {
+              pReversed = (pReversed as PatternPath<Object?>).query(slot);
+            }
+            final patA = pForward as PatternPath<Object?>;
+            final patB = pReversed as PatternPath<Object?>;
+
+            expect(patA.identityKey, patB.identityKey);
+            expect(patA.identityKey.hashCode, patB.identityKey.hashCode);
+            expect(
+              patA.identityKey.hasPrefix(
+                const TypedIdentityKey<PatternPath<Object?>>(),
+              ),
+              isTrue,
+            );
+            expect(patA.identityKey, isNot(equals(cForward.identityKey)));
+            expect(patA.pathTemplate, templateBefore);
+            expect(patA.pathTemplate.contains('?'), isFalse);
+          },
+          runs: 180,
+          seed: _seed + 1005,
+        );
+      },
+    );
+
+    test(
+      'empty string is rejected in ParamSegment but round-trips in QueryParam '
+      'and OptionalQueryParam',
+      () {
+        final specGen = Gen.combine3(
+          Gen.list<String>(
+            Gen.slug(minLength: 1, maxLength: 8),
+            minLength: 0,
+            maxLength: 3,
+          ),
+          Gen.boolean(),
+          Gen.slug(minLength: 1, maxLength: 8),
+        );
+
+        forAll(
+          specGen,
+          (spec) {
+            final (segments, omitOptional, fallbackText) = spec;
+            var prefix = PatternPath.root;
+            for (final seg in segments) {
+              prefix = prefix.literal(seg);
+            }
+
+            final strParamPattern = prefix.param(
+              const PathParam<String>(name: 'x', codec: PathCodecs.string),
+            );
+            final nonEmptyParamPattern = prefix.param(
+              const PathParam<String>(
+                name: 'x',
+                codec: PathCodecs.nonEmptyString,
+              ),
+            );
+            expect(() => strParamPattern.toCanonical(''), throwsStateError);
+            expect(
+              () => nonEmptyParamPattern.toCanonical(''),
+              throwsStateError,
+            );
+            expect(
+              strParamPattern.parseUri(
+                strParamPattern.toCanonical(fallbackText).toUri(),
+              ),
+              isNotNull,
+            );
+
+            final reqQuery = prefix.query(
+              const QueryParam<String>(name: 'q', codec: PathCodecs.string),
+            );
+            final optQuery = prefix.optionalQuery(
+              const OptionalQueryParam<String>(
+                name: 'o',
+                codec: PathCodecs.string,
+              ),
+            );
+            final reqBound = reqQuery.toCanonical('');
+            expect(reqQuery.parseUri(reqBound.toUri()), reqBound);
+            expect(
+              reqQuery.parseUri(reqBound.toUri())?.match(reqQuery)?.params,
+              '',
+            );
+
+            final String? optArg = omitOptional ? null : '';
+            final optBound = optQuery.toCanonical(optArg);
+            expect(optQuery.parseUri(optBound.toUri()), optBound);
+            expect(
+              optQuery.parseUri(optBound.toUri())?.match(optQuery)?.params,
+              optArg,
+            );
+
+            // OptionalQueryParam rejects invalid present query values.
+            final optInt = prefix.optionalQuery(
+              const OptionalQueryParam<int>(
+                name: 'n',
+                codec: PathCodecs.integer,
+              ),
+            );
+            final malformedUri = prefix
+                .toCanonical(())
+                .toUri()
+                .replace(queryParameters: const {'n': 'not_an_int'});
+            expect(optInt.parseUri(malformedUri), isNull);
+          },
+          runs: 150,
+          seed: _seed + 1006,
+        );
+      },
+    );
+
+    test(
+      'PathCodecs.enumByName preserves structural equality across independent '
+      'calls',
+      () {
+        final specGen = Gen.combine3(
+          Gen.list<String>(
+            Gen.slug(minLength: 1, maxLength: 8),
+            minLength: 0,
+            maxLength: 3,
+          ),
+          Gen.constantFrom(_Mode.values),
+          _anyOf<_Mode?>([
+            Gen.constant<_Mode?>(null),
+            Gen.constantFrom(_Mode.values),
+          ]),
+        );
+
+        PatternPath<(_Mode, _Mode?)> buildWithFreshEnum(List<String> segments) {
+          var prefix = PatternPath.root;
+          for (final seg in segments) {
+            prefix = prefix.literal(seg);
+          }
+          return prefix
+              .param(
+                PathParam<_Mode>(
+                  name: 'mode',
+                  codec: PathCodecs.enumByName(_Mode.values),
+                ),
+              )
+              .optionalQuery(
+                OptionalQueryParam<_Mode>(
+                  name: 'alt',
+                  codec: PathCodecs.enumByName(_Mode.values),
+                ),
+              );
+        }
+
+        forAll(
+          specGen,
+          (spec) {
+            final (segments, mode, altMode) = spec;
+            final p1 = buildWithFreshEnum(segments);
+            final p2 = buildWithFreshEnum(segments);
+
+            expect(p1, p2);
+            expect(p1.hashCode, p2.hashCode);
+            expect(p1.identityKey, p2.identityKey);
+            expect(PatternPathParser([p1]).isRegistered(p2), isTrue);
+
+            final bound = p1.toCanonical((mode, altMode));
+            expect(bound.match(p2)?.params, (mode, altMode));
+            expect(
+              PatternPathParser([p2]).toCanonicalPath(bound.toUri()),
+              bound,
+            );
+          },
+          runs: 150,
+          seed: _seed + 1007,
+        );
+      },
+    );
   });
 }
