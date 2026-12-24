@@ -138,9 +138,6 @@ sealed class DiCollectionKey<T> extends TypedIdentityKey<DiCollectionKey<T>> {
   Type get type => T;
 
   @override
-  DiCollectionKey<T> withKey(IdentityKey inner);
-
-  @override
   DiCollectionKey<T> scoped(IdentityKey qualifier);
 
   @override
@@ -161,9 +158,6 @@ final class DiSetKey<T> extends DiCollectionKey<T> {
 
   /// Creates the set key of the elements of type [T] qualified by [key].
   const DiSetKey.key({required super.key}) : super.key();
-
-  @override
-  DiSetKey<T> withKey(IdentityKey inner) => DiSetKey<T>.key(key: inner);
 
   @override
   DiSetKey<T> scoped(IdentityKey qualifier) => qualifier is RootIdentityKey
@@ -201,9 +195,6 @@ final class DiMapKey<T> extends DiCollectionKey<T> {
 
   /// The key of the entry [id] of this map.
   DiMapEntryKey<T> entryKey(String id) => DiMapEntryKey<T>._(this, id);
-
-  @override
-  DiMapKey<T> withKey(IdentityKey inner) => DiMapKey<T>.key(key: inner);
 
   @override
   DiMapKey<T> scoped(IdentityKey qualifier) => qualifier is RootIdentityKey
