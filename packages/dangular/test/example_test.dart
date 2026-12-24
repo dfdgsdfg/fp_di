@@ -58,11 +58,12 @@ void main() {
   testWidgets('main.dart integrates DI, VM, router, and overlay cleanly', (
     WidgetTester tester,
   ) async {
-    final runtime = await workspace_example.WorkspaceRuntime.create();
-    addTearDown(runtime.dispose);
+    final scope = workspace_example.createWorkspaceScope();
+    await scope.initialize();
+    addTearDown(scope.dispose);
 
     await tester.pumpWidget(
-      workspace_example.DangularWorkspaceApp(runtime: runtime),
+      workspace_example.DangularWorkspaceApp(scope: scope),
     );
     await tester.pumpAndSettle();
 
@@ -206,27 +207,27 @@ void main() {
   testWidgets(
     'session_scope.dart swaps child session scope and disposes session VM',
     (WidgetTester tester) async {
-      final runtime = await session_example.SessionRuntime.create();
-      addTearDown(runtime.dispose);
+      final scope = session_example.createSessionAppScope();
+      await scope.initialize();
+      addTearDown(scope.dispose);
 
-      await tester.pumpWidget(
-        session_example.SessionScopeApp(runtime: runtime),
-      );
+      final controller = scope.get<FpDiSessionRouterController>();
+      await tester.pumpWidget(session_example.SessionScopeApp(scope: scope));
       expect(find.text('Signed out'), findsOneWidget);
 
       await tester.tap(find.text('Sign In'));
       await tester.pumpAndSettle();
       expect(find.text('Signed in: Alice'), findsOneWidget);
-      expect(runtime.controller.hasActiveSession, isTrue);
+      expect(controller.hasActiveSession, isTrue);
 
-      final sessionVm = runtime.controller.activeSessionScope!
+      final sessionVm = controller.activeSessionScope!
           .get<session_example.SessionProfileViewModel>();
       expect(sessionVm.didDispose, isFalse);
 
       await tester.tap(find.text('Sign Out'));
       await tester.pumpAndSettle();
       expect(find.text('Signed out'), findsOneWidget);
-      expect(runtime.controller.hasActiveSession, isFalse);
+      expect(controller.hasActiveSession, isFalse);
       expect(sessionVm.didDispose, isTrue);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -237,20 +238,25 @@ void main() {
       'ScopeBoundary, DiViewModelScope, and deep-link replay', (
     WidgetTester tester,
   ) async {
-    final runtime = await supervisor_example.SupervisorSessionRuntime.create();
-    addTearDown(runtime.dispose);
+    final scope = supervisor_example.createSupervisorSessionScope();
+    await scope.initialize();
+    addTearDown(scope.dispose);
+
+    final coordinator = scope
+        .get<supervisor_example.SessionDeepLinkCoordinator>();
+    final switchingRouter = scope.get<SwitchingRouter>();
 
     await tester.pumpWidget(
-      supervisor_example.SupervisorSessionApp(runtime: runtime),
+      supervisor_example.SupervisorSessionApp(scope: scope),
     );
     await tester.pumpAndSettle();
     expect(find.text('Welcome Guest'), findsOneWidget);
 
     // Deferred pre-login deep link replays automatically upon signIn.
-    await runtime.openOrDeferUri(Uri.parse('/inbox'));
-    expect(runtime.pendingUri?.path, '/inbox');
+    await coordinator.openOrDeferUri(Uri.parse('/inbox'));
+    expect(coordinator.pendingUri?.path, '/inbox');
 
-    final session = await runtime.signIn('Alice');
+    final session = await coordinator.signIn('Alice');
     await tester.pumpAndSettle();
     expect(find.text('Inbox: Alice'), findsOneWidget);
 
@@ -259,7 +265,7 @@ void main() {
     expect(sessionRouter.isDisposed, isFalse);
 
     // Pop inbox to reveal dashboard wrapped in ScopeBoundary.
-    await runtime.switchingRouter.pop();
+    await switchingRouter.pop();
     await tester.pumpAndSettle();
     expect(find.text('Session: Alice'), findsOneWidget);
     expect(find.text('Dashboard: Alice'), findsOneWidget);
@@ -268,14 +274,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Alert: Security Check'), findsOneWidget);
 
-    final signingOut = runtime.signOut();
+    final signingOut = coordinator.signOut();
     await tester.pumpAndSettle();
     await signingOut;
     expect(find.text('Welcome Guest'), findsOneWidget);
     expect(sessionRouter.isDisposed, isTrue);
     expect(session.isDisposed, isTrue);
 
-    await runtime.signIn('Bob');
+    await coordinator.signIn('Bob');
     await tester.pumpAndSettle();
     expect(find.text('Dashboard: Bob'), findsOneWidget);
 

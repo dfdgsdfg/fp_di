@@ -1,5 +1,5 @@
-// Full-stack Flutter session scope example using FpDiSessionRouterController,
-// ScopeProvider.listenable, and DiViewModelScope.
+// Full-stack Flutter session scope example using fp_di Scope composition,
+// FpDiSessionRouterController, ScopeProvider.listenable, and DiViewModelScope.
 import 'dart:async';
 
 import 'package:dangular/dangular.dart';
@@ -15,7 +15,7 @@ final class SessionUser {
 }
 
 /// Session-scoped view model created when a session initializes and disposed
-/// when `signOut()` tears down the session scope.
+/// when `signOut` tears down the session scope.
 final class SessionProfileViewModel
     extends CommandViewModel<String, Never, String> {
   /// Creates a [SessionProfileViewModel] for [user].
@@ -53,113 +53,96 @@ final class _PlaceholderRoute extends NavigationRoute {
       const MaterialPage<void>(child: SizedBox.shrink());
 }
 
-/// Manages root `Scope`, `ValueNotifier<Scope>`, and
-/// [FpDiSessionRouterController] for session login/logout flows.
-final class SessionRuntime {
-  SessionRuntime._({
-    required this.appScope,
-    required this.scopeListenable,
-    required this.router,
-    required this.controller,
-  });
+/// Declares the child session [Module] binding [SessionUser] and
+/// [SessionProfileViewModel].
+Module createUserSessionModule(String name) => Module(
+  components: <Component<dynamic>>[
+    Component<SessionUser>(
+      dependency: Dependency<SessionUser>(create: () => SessionUser(name)),
+    ),
+    viewModelComponent<SessionProfileViewModel>(
+      dependency: Dependency.require<SessionUser>().map(
+        (SessionUser user) => SessionProfileViewModel(user: user),
+      ),
+    ),
+  ],
+);
 
-  /// Root application scope published when signed out.
-  final Scope appScope;
-
-  /// Reactive scope holder observed by `ScopeProvider.listenable`.
-  final ValueNotifier<Scope> scopeListenable;
-
-  /// Root router wrapped per active session.
-  final RouterStateMachine router;
-
-  /// Coordinates transactional child-scope opening and closing.
-  final FpDiSessionRouterController controller;
-
-  /// Creates and initializes a [SessionRuntime].
-  static Future<SessionRuntime> create() async {
-    final appScope = Scope();
-    await appScope.initialize();
-    final scopeListenable = ValueNotifier<Scope>(appScope);
-    final router = RouterStateMachine(
-      initialRoutes: const <NavigationRoute>[_PlaceholderRoute()],
-    );
-    await router.init();
-    final controller = FpDiSessionRouterController(
-      appScope: appScope,
-      scopeListenable: scopeListenable,
-      rootRouter: router,
-    );
-    return SessionRuntime._(
-      appScope: appScope,
-      scopeListenable: scopeListenable,
-      router: router,
-      controller: controller,
-    );
-  }
-
-  /// Opens a child session scope containing [SessionUser] and
-  /// [SessionProfileViewModel].
-  Future<Scope> openUserSession(String name) => controller.openSession(
-    Module(
+/// Creates an uninitialized root [Scope] owning the active-scope listenable,
+/// root [RouterStateMachine], and [FpDiSessionRouterController].
+Scope createSessionAppScope() {
+  late final Scope appScope;
+  appScope = Scope(
+    module: Module(
       components: <Component<dynamic>>[
-        Component<SessionUser>(
-          dependency: Dependency<SessionUser>(create: () => SessionUser(name)),
-        ),
-        viewModelComponent<SessionProfileViewModel>(
-          dependency: Dependency.require<SessionUser>().map(
-            (SessionUser user) => SessionProfileViewModel(user: user),
+        Component<ValueNotifier<Scope>>(
+          dependency: Dependency<ValueNotifier<Scope>>(
+            create: () => ValueNotifier<Scope>(appScope),
+            dispose: (ValueNotifier<Scope> notifier) => notifier.dispose(),
           ),
+        ),
+        stateMachineComponent<RouterStateMachine>(
+          dependency: Dependency<RouterStateMachine>(
+            create: () => RouterStateMachine(
+              initialRoutes: const <NavigationRoute>[_PlaceholderRoute()],
+            ),
+          ),
+        ),
+        Component<FpDiSessionRouterController>(
+          dependency:
+              (
+                Dependency.require<ValueNotifier<Scope>>(),
+                Dependency.require<RouterStateMachine>(),
+              ).zip.mapN(
+                (
+                  ValueNotifier<Scope> scopeListenable,
+                  RouterStateMachine router,
+                ) => FpDiSessionRouterController(
+                  appScope: appScope,
+                  scopeListenable: scopeListenable,
+                  rootRouter: router,
+                ),
+              ),
         ),
       ],
     ),
   );
-
-  /// Closes the active session scope and reverts [scopeListenable] to
-  /// [appScope].
-  Future<void> signOut() => controller.closeSession();
-
-  /// Releases controller, router, root scope, and listenable resources.
-  Future<void> dispose() async {
-    await controller.closeSession();
-    await router.dispose();
-    await appScope.dispose();
-    scopeListenable.dispose();
-  }
+  return appScope;
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final runtime = await SessionRuntime.create();
-  runApp(SessionScopeApp(runtime: runtime));
+  final scope = createSessionAppScope();
+  await scope.initialize();
+  runApp(SessionScopeApp(scope: scope));
 }
 
 /// Flutter app demonstrating transactional session scope switching.
 final class SessionScopeApp extends StatelessWidget {
   /// Creates a [SessionScopeApp].
-  const SessionScopeApp({super.key, required this.runtime});
+  const SessionScopeApp({super.key, required this.scope});
 
-  /// Active [SessionRuntime] controlling session child scopes.
-  final SessionRuntime runtime;
+  /// Initialized root [Scope] supplying `ValueNotifier<Scope>`.
+  final Scope scope;
 
   @override
   Widget build(BuildContext context) {
     return ScopeProvider.listenable(
-      scope: runtime.scopeListenable,
-      child: MaterialApp(home: _SessionGateView(runtime: runtime)),
+      scope: scope.get<ValueNotifier<Scope>>(),
+      child: const MaterialApp(home: _SessionGateView()),
     );
   }
 }
 
 final class _SessionGateView extends StatelessWidget {
-  const _SessionGateView({required this.runtime});
-
-  final SessionRuntime runtime;
+  const _SessionGateView();
 
   @override
   Widget build(BuildContext context) {
     // Subscribes only to active Scope reference swaps.
     ScopeProvider.of(context, listenToScope: true);
-    if (!runtime.controller.hasActiveSession) {
+    final controller = context.di<FpDiSessionRouterController>();
+    if (!controller.hasActiveSession) {
       return Scaffold(
         appBar: AppBar(title: const Text('Session Scope')),
         body: Center(
@@ -169,7 +152,9 @@ final class _SessionGateView extends StatelessWidget {
               const Text('Signed out'),
               const SizedBox(height: 12),
               ElevatedButton(
-                onPressed: () => unawaited(runtime.openUserSession('Alice')),
+                onPressed: () => unawaited(
+                  controller.openSession(createUserSessionModule('Alice')),
+                ),
                 child: const Text('Sign In'),
               ),
             ],
@@ -177,20 +162,19 @@ final class _SessionGateView extends StatelessWidget {
         ),
       );
     }
-    return DiViewModelScope<SessionProfileViewModel>(
-      child: _SignedInProfileView(runtime: runtime),
+    return const DiViewModelScope<SessionProfileViewModel>(
+      child: _SignedInProfileView(),
     );
   }
 }
 
 final class _SignedInProfileView extends StatelessWidget {
-  const _SignedInProfileView({required this.runtime});
-
-  final SessionRuntime runtime;
+  const _SignedInProfileView();
 
   @override
   Widget build(BuildContext context) {
     final vm = context.vmOf<SessionProfileViewModel>();
+    final controller = context.di<FpDiSessionRouterController>();
     return Scaffold(
       appBar: AppBar(title: const Text('Active Session')),
       body: Center(
@@ -204,7 +188,7 @@ final class _SignedInProfileView extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             ElevatedButton(
-              onPressed: () => unawaited(runtime.signOut()),
+              onPressed: () => unawaited(controller.closeSession()),
               child: const Text('Sign Out'),
             ),
           ],

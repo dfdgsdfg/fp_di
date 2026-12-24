@@ -1,5 +1,5 @@
-// Full-stack supervisor-switched session router example using fp_di,
-// FpDiSessionRouterController, SwitchingRouter, ScopeBoundary,
+// Full-stack supervisor-switched session router example using fp_di Scope
+// composition, FpDiSessionRouterController, SwitchingRouter, ScopeBoundary,
 // stateMachineComponent, and DiViewModelScope.
 import 'dart:async';
 
@@ -83,14 +83,13 @@ final class SupervisorSessionRouter extends RouterStateMachine {
   /// cancellation [parentCancelToken].
   SupervisorSessionRouter({
     required this.user,
-    required SupervisorSessionRuntime runtime,
     required super.parentCancelToken,
   }) : super(
          initialRoutes: [
            _SimpleSupervisorRoute(
              keyName: 'member-home',
              routePath: (PatternPath.root / 'dashboard').toCanonical(),
-             childBuilder: (_) => _MemberDashboardScreen(runtime: runtime),
+             childBuilder: (_) => const _MemberDashboardScreen(),
            ),
          ],
          parser: PatternRouteParser([
@@ -153,94 +152,54 @@ final class _SimpleSupervisorRoute extends NavigationRoute {
   );
 }
 
-/// Full-stack supervisor managing root [Scope], reusable `guestRouter`,
-/// [SwitchingRouter], [FpDiSessionRouterController], and pre-login deep-link
-/// replay.
-final class SupervisorSessionRuntime {
-  SupervisorSessionRuntime._({
-    required this.appScope,
-    required this.scopeListenable,
-    required this.guestRouter,
-    required this.switchingRouter,
+/// Declares the authenticated member session [Module] binding
+/// [SupervisorUser], [MemberDashboardViewModel], and
+/// [SupervisorSessionRouter].
+Module createMemberSessionModule(String name) => Module(
+  components: [
+    Component<SupervisorUser>(
+      dependency: Dependency(create: () => SupervisorUser(name)),
+    ),
+    viewModelComponent<MemberDashboardViewModel>(
+      dependency: Dependency.require<SupervisorUser>().map(
+        (SupervisorUser user) => MemberDashboardViewModel(user: user),
+      ),
+    ),
+    stateMachineComponent<SupervisorSessionRouter>(
+      dependency:
+          (
+            Dependency.require<SupervisorUser>(),
+            Dependency.cancellation(),
+          ).zip.mapN(
+            (SupervisorUser user, CancelToken cancelToken) =>
+                SupervisorSessionRouter(
+                  user: user,
+                  parentCancelToken: cancelToken,
+                ),
+          ),
+    ),
+  ],
+);
+
+/// Coordinates auth transitions via [controller] and replays any deferred
+/// pre-login deep link through [switchingRouter].
+final class SessionDeepLinkCoordinator {
+  /// Creates a [SessionDeepLinkCoordinator].
+  SessionDeepLinkCoordinator({
     required this.controller,
-    required this.delegate,
+    required this.switchingRouter,
   });
 
-  /// Root application DI scope.
-  final Scope appScope;
-
-  /// Reactive scope notifier powering `ScopeProvider.listenable`.
-  final ValueNotifier<Scope> scopeListenable;
-
-  /// Unauthenticated router restored synchronously on sign-out.
-  final RouterStateMachine guestRouter;
-
-  /// Stable [SwitchingRouter] hosting guest and session routers in sequence.
-  final SwitchingRouter switchingRouter;
-
-  /// Lifecycle coordinator bridging `fp_di` [Scope] and [SwitchingRouter].
+  /// Lifecycle coordinator managing the child session [Scope].
   final FpDiSessionRouterController controller;
 
-  /// Single Flutter [NavigationRouterDelegate] observed by `MaterialApp.router`.
-  final NavigationRouterDelegate delegate;
+  /// Stable [SwitchingRouter] targeted once a session activates.
+  final SwitchingRouter switchingRouter;
 
   Uri? _pendingUri;
 
   /// Queued pre-login URI replayed after the next [signIn].
   Uri? get pendingUri => _pendingUri;
-
-  /// Creates and initializes a [SupervisorSessionRuntime].
-  static Future<SupervisorSessionRuntime> create() async {
-    final appScope = Scope();
-    await appScope.initialize();
-    final scopeListenable = ValueNotifier<Scope>(appScope);
-    late final SupervisorSessionRuntime runtime;
-
-    final guestRouter = RouterStateMachine(
-      initialRoutes: [
-        _SimpleSupervisorRoute(
-          keyName: 'guest-home',
-          routePath: (PatternPath.root / 'welcome').toCanonical(),
-          childBuilder: (_) => _GuestWelcomeScreen(runtime: runtime),
-        ),
-      ],
-    );
-    await guestRouter.init();
-
-    final switchingRouter = SwitchingRouter(
-      initialRouter: guestRouter,
-      initialScopeId: 'guest',
-    );
-    final controller = FpDiSessionRouterController(
-      appScope: appScope,
-      scopeListenable: scopeListenable,
-      rootRouter: switchingRouter,
-      sessionRouterResolver: (Scope s) => s.get<SupervisorSessionRouter>(),
-      sessionPageDecoratorBuilder: (Scope sessionScope) => (route, page) {
-        if (page is RouterMaterialPage<dynamic>) {
-          return page.withChild(
-            ScopeBoundary(
-              scope: sessionScope,
-              builder: (_, _, child) => child!,
-              child: page.child,
-            ),
-          );
-        }
-        return page;
-      },
-    );
-    final delegate = NavigationRouterDelegate(router: switchingRouter);
-
-    runtime = SupervisorSessionRuntime._(
-      appScope: appScope,
-      scopeListenable: scopeListenable,
-      guestRouter: guestRouter,
-      switchingRouter: switchingRouter,
-      controller: controller,
-      delegate: delegate,
-    );
-    return runtime;
-  }
 
   /// Stores [uri] until a session activates, or resolves immediately if signed
   /// in.
@@ -258,37 +217,11 @@ final class SupervisorSessionRuntime {
     );
   }
 
-  /// Opens an authenticated child [Scope] containing [SupervisorUser],
-  /// [MemberDashboardViewModel], and [SupervisorSessionRouter], switching
-  /// [switchingRouter] and replaying any pending URI.
+  /// Opens an authenticated child [Scope] for [name] and replays any buffered
+  /// [pendingUri].
   Future<Scope> signIn(String name) async {
     final session = await controller.openSession(
-      Module(
-        components: [
-          Component<SupervisorUser>(
-            dependency: Dependency(create: () => SupervisorUser(name)),
-          ),
-          viewModelComponent<MemberDashboardViewModel>(
-            dependency: Dependency.require<SupervisorUser>().map(
-              (SupervisorUser user) => MemberDashboardViewModel(user: user),
-            ),
-          ),
-          stateMachineComponent<SupervisorSessionRouter>(
-            dependency:
-                (
-                  Dependency.require<SupervisorUser>(),
-                  Dependency.cancellation(),
-                ).zip.mapN(
-                  (SupervisorUser user, CancelToken cancelToken) =>
-                      SupervisorSessionRouter(
-                        user: user,
-                        runtime: this,
-                        parentCancelToken: cancelToken,
-                      ),
-                ),
-          ),
-        ],
-      ),
+      createMemberSessionModule(name),
     );
     final pending = _pendingUri;
     _pendingUri = null;
@@ -304,57 +237,143 @@ final class SupervisorSessionRuntime {
     return session;
   }
 
-  /// Switches back to [guestRouter] and disposes the session scope and router.
+  /// Switches back to the guest router and disposes the active session scope.
   Future<void> signOut() => controller.closeSession();
+}
 
-  /// Releases delegate, controller, routers, and root scope resources.
-  Future<void> dispose() async {
-    await controller.closeSession();
-    delegate.dispose();
-    await switchingRouter.dispose();
-    await guestRouter.dispose();
-    await appScope.dispose();
-    scopeListenable.dispose();
-  }
+/// Creates an uninitialized root [Scope] owning the guest router,
+/// [SwitchingRouter], [FpDiSessionRouterController],
+/// [SessionDeepLinkCoordinator], and [NavigationRouterDelegate].
+Scope createSupervisorSessionScope() {
+  late final Scope appScope;
+  appScope = Scope(
+    module: Module(
+      components: [
+        Component<ValueNotifier<Scope>>(
+          dependency: Dependency<ValueNotifier<Scope>>(
+            create: () => ValueNotifier<Scope>(appScope),
+            dispose: (ValueNotifier<Scope> notifier) => notifier.dispose(),
+          ),
+        ),
+        stateMachineComponent<RouterStateMachine>(
+          dependency: Dependency<RouterStateMachine>(
+            create: () => RouterStateMachine(
+              initialRoutes: [
+                _SimpleSupervisorRoute(
+                  keyName: 'guest-home',
+                  routePath: (PatternPath.root / 'welcome').toCanonical(),
+                  childBuilder: (_) => const _GuestWelcomeScreen(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Component<SwitchingRouter>(
+          dependency: Dependency.require<RouterStateMachine>().map(
+            (RouterStateMachine guestRouter) => SwitchingRouter(
+              initialRouter: guestRouter,
+              initialScopeId: 'guest',
+            ),
+            dispose: (SwitchingRouter router) => router.dispose(),
+          ),
+        ),
+        Component<FpDiSessionRouterController>(
+          dependency:
+              (
+                Dependency.require<ValueNotifier<Scope>>(),
+                Dependency.require<SwitchingRouter>(),
+              ).zip.mapN(
+                (
+                  ValueNotifier<Scope> scopeListenable,
+                  SwitchingRouter switchingRouter,
+                ) => FpDiSessionRouterController(
+                  appScope: appScope,
+                  scopeListenable: scopeListenable,
+                  rootRouter: switchingRouter,
+                  sessionRouterResolver: (Scope s) =>
+                      s.get<SupervisorSessionRouter>(),
+                  sessionPageDecoratorBuilder: (Scope sessionScope) =>
+                      (route, page) {
+                        if (page is RouterMaterialPage<dynamic>) {
+                          return page.withChild(
+                            ScopeBoundary(
+                              scope: sessionScope,
+                              builder: (_, _, child) => child!,
+                              child: page.child,
+                            ),
+                          );
+                        }
+                        return page;
+                      },
+                ),
+              ),
+        ),
+        Component<SessionDeepLinkCoordinator>(
+          dependency:
+              (
+                Dependency.require<FpDiSessionRouterController>(),
+                Dependency.require<SwitchingRouter>(),
+              ).zip.mapN(
+                (
+                  FpDiSessionRouterController controller,
+                  SwitchingRouter switchingRouter,
+                ) => SessionDeepLinkCoordinator(
+                  controller: controller,
+                  switchingRouter: switchingRouter,
+                ),
+              ),
+        ),
+        Component<NavigationRouterDelegate>(
+          dependency: Dependency.require<SwitchingRouter>().map(
+            (SwitchingRouter switchingRouter) =>
+                NavigationRouterDelegate(router: switchingRouter),
+            dispose: (NavigationRouterDelegate delegate) => delegate.dispose(),
+          ),
+        ),
+      ],
+    ),
+  );
+  return appScope;
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final runtime = await SupervisorSessionRuntime.create();
-  runApp(SupervisorSessionApp(runtime: runtime));
+  final scope = createSupervisorSessionScope();
+  await scope.initialize();
+  runApp(SupervisorSessionApp(scope: scope));
 }
 
 /// Root Flutter widget demonstrating supervisor-managed session routers.
 final class SupervisorSessionApp extends StatelessWidget {
   /// Creates a [SupervisorSessionApp].
-  const SupervisorSessionApp({super.key, required this.runtime});
+  const SupervisorSessionApp({super.key, required this.scope});
 
-  /// Owning supervisor runtime.
-  final SupervisorSessionRuntime runtime;
+  /// Initialized root [Scope] driving session and navigation bindings.
+  final Scope scope;
 
   @override
   Widget build(BuildContext context) {
     return ScopeProvider.listenable(
-      scope: runtime.scopeListenable,
+      scope: scope.get<ValueNotifier<Scope>>(),
       child: MaterialApp.router(
         debugShowCheckedModeBanner: false,
-        routerDelegate: runtime.delegate,
+        routerDelegate: scope.get<NavigationRouterDelegate>(),
       ),
     );
   }
 }
 
 final class _GuestWelcomeScreen extends StatelessWidget {
-  const _GuestWelcomeScreen({required this.runtime});
-  final SupervisorSessionRuntime runtime;
+  const _GuestWelcomeScreen();
 
   @override
   Widget build(BuildContext context) {
+    final coordinator = context.di<SessionDeepLinkCoordinator>();
     return Scaffold(
       appBar: AppBar(title: const Text('Welcome Guest')),
       body: Center(
         child: ElevatedButton(
-          onPressed: () => unawaited(runtime.signIn('Alice')),
+          onPressed: () => unawaited(coordinator.signIn('Alice')),
           child: const Text('Sign In as Alice'),
         ),
       ),
@@ -363,12 +382,13 @@ final class _GuestWelcomeScreen extends StatelessWidget {
 }
 
 final class _MemberDashboardScreen extends StatelessWidget {
-  const _MemberDashboardScreen({required this.runtime});
-  final SupervisorSessionRuntime runtime;
+  const _MemberDashboardScreen();
 
   @override
   Widget build(BuildContext context) {
     final user = context.di<SupervisorUser>();
+    final switchingRouter = context.di<SwitchingRouter>();
+    final coordinator = context.di<SessionDeepLinkCoordinator>();
     return DiViewModelScope<MemberDashboardViewModel>(
       child: Builder(
         builder: (BuildContext innerContext) {
@@ -386,14 +406,14 @@ final class _MemberDashboardScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: () => unawaited(
-                      runtime.switchingRouter.addCompletable(
+                      switchingRouter.addCompletable(
                         OpenMemberAlertEvent('Security Check'),
                       ),
                     ),
                     child: const Text('Open Member Alert'),
                   ),
                   ElevatedButton(
-                    onPressed: () => unawaited(runtime.signOut()),
+                    onPressed: () => unawaited(coordinator.signOut()),
                     child: const Text('Sign Out'),
                   ),
                 ],

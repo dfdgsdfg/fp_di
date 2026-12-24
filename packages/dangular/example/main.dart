@@ -1,6 +1,6 @@
 // Full-stack Flutter example imported from `package:dangular/dangular.dart`:
-// fp_di + DiViewModelScope + CommandViewModel + dangular_router +
-// dangular_overlay.
+// fp_di Scope composition root + DiViewModelScope + CommandViewModel +
+// dangular_router + dangular_overlay.
 import 'dart:async';
 
 import 'package:dangular/dangular.dart';
@@ -106,10 +106,7 @@ extension type const WorkspaceOverlayKey._(IdentityKey _raw)
 /// Home route hosting the DI-resolved [WorkspaceViewModel].
 final class HomeRoute extends NavigationRoute {
   /// Creates a [HomeRoute].
-  HomeRoute({required this.runtimeOf});
-
-  /// Lazy accessor returning the initialized [WorkspaceRuntime].
-  final WorkspaceRuntime Function() runtimeOf;
+  const HomeRoute();
 
   @override
   WorkspaceRouteKey get key => WorkspaceRouteKey.home;
@@ -121,19 +118,14 @@ final class HomeRoute extends NavigationRoute {
   CanonicalPath<()> get path => patternPath.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
-    key: pageKey,
-    child: _HomeRouteView(runtime: runtimeOf()),
-  );
+  Page<dynamic> buildPage(LocalKey pageKey) =>
+      MaterialPage<void>(key: pageKey, child: const _HomeRouteView());
 }
 
 /// Detail route pushed above [HomeRoute].
 final class DetailRoute extends NavigationRoute {
   /// Creates a [DetailRoute].
-  DetailRoute({required this.runtime});
-
-  /// Owning full-stack workspace runtime.
-  final WorkspaceRuntime runtime;
+  const DetailRoute();
 
   @override
   WorkspaceRouteKey get key => WorkspaceRouteKey.detail;
@@ -145,142 +137,123 @@ final class DetailRoute extends NavigationRoute {
   CanonicalPath<()> get path => patternPath.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
-    key: pageKey,
-    child: _DetailRouteView(runtime: runtime),
-  );
+  Page<dynamic> buildPage(LocalKey pageKey) =>
+      MaterialPage<void>(key: pageKey, child: const _DetailRouteView());
 }
 
-/// Coordinates DI [Scope], [RouterStateMachine], and
-/// [OverlayNavigatorStateMachine] for the full-stack example.
-final class WorkspaceRuntime {
-  WorkspaceRuntime._({
-    required this.appScope,
-    required this.router,
-    required this.overlayNavigator,
-    required this.mediator,
-    required this.delegate,
-  });
-
-  /// Application dependency scope owning [WorkspaceViewModel].
-  final Scope appScope;
-
-  /// Queued route stack state machine.
-  final RouterStateMachine router;
-
-  /// Priority-scheduled overlay stack state machine.
-  final OverlayNavigatorStateMachine overlayNavigator;
-
-  /// Mediator synchronizing router back/route changes with overlays.
-  final RouterOverlayMediator mediator;
-
-  /// Flutter [RouterDelegate] driving [Router].
-  final NavigationRouterDelegate delegate;
-
-  /// Initializes all workspace subsystems transactionaly.
-  static Future<WorkspaceRuntime> create() async {
-    late WorkspaceRuntime runtime;
-    final scope = Scope(
-      module: Module(
-        components: <Component<dynamic>>[
-          Component<WorkspaceConfig>(
-            dependency: Dependency<WorkspaceConfig>(
-              create: () => const WorkspaceConfig(),
-            ),
-          ),
-          viewModelComponent<WorkspaceViewModel>(
-            dependency: Dependency.require<WorkspaceConfig>().map(
-              (WorkspaceConfig config) => WorkspaceViewModel(config: config),
-            ),
-          ),
-        ],
+/// Creates an uninitialized root [Scope] composing `WorkspaceConfig`,
+/// [WorkspaceViewModel], [OverlayNavigatorStateMachine], [RouterStateMachine],
+/// [RouterOverlayMediator], and [NavigationRouterDelegate].
+Scope createWorkspaceScope() => Scope(
+  module: Module(
+    components: <Component<dynamic>>[
+      Component<WorkspaceConfig>(
+        dependency: Dependency<WorkspaceConfig>(
+          create: () => const WorkspaceConfig(),
+        ),
       ),
-    );
-    await scope.initialize();
+      viewModelComponent<WorkspaceViewModel>(
+        dependency: Dependency.require<WorkspaceConfig>().map(
+          (WorkspaceConfig config) => WorkspaceViewModel(config: config),
+        ),
+      ),
+      stateMachineComponent<OverlayNavigatorStateMachine>(
+        dependency: Dependency<OverlayNavigatorStateMachine>(
+          create: OverlayNavigatorStateMachine.new,
+        ),
+      ),
+      stateMachineComponent<RouterStateMachine>(
+        dependency: Dependency<RouterStateMachine>(
+          create: () => RouterStateMachine(
+            initialRoutes: const <NavigationRoute>[HomeRoute()],
+          ),
+        ),
+      ),
+      Component<RouterOverlayMediator>(
+        dependency:
+            (
+              Dependency.require<RouterStateMachine>(),
+              Dependency.require<OverlayNavigatorStateMachine>(),
+            ).zip.mapN(
+              (
+                RouterStateMachine router,
+                OverlayNavigatorStateMachine overlayNavigator,
+              ) => RouterOverlayMediator(
+                router: router,
+                overlayNavigator: overlayNavigator,
+              )..initialize(),
+              dispose: (RouterOverlayMediator mediator) => mediator.dispose(),
+            ),
+      ),
+      Component<NavigationRouterDelegate>(
+        dependency:
+            (
+              Dependency.require<RouterStateMachine>(),
+              Dependency.require<RouterOverlayMediator>(),
+            ).zip.mapN(
+              (RouterStateMachine router, RouterOverlayMediator _) =>
+                  NavigationRouterDelegate(router: router),
+              dispose: (NavigationRouterDelegate delegate) =>
+                  delegate.dispose(),
+            ),
+      ),
+    ],
+  ),
+);
 
-    final overlayNavigator = OverlayNavigatorStateMachine();
-    await overlayNavigator.init();
-
-    final router = RouterStateMachine(
-      initialRoutes: <NavigationRoute>[HomeRoute(runtimeOf: () => runtime)],
-    );
-    await router.init();
-
-    final mediator = RouterOverlayMediator(
-      router: router,
-      overlayNavigator: overlayNavigator,
-    )..initialize();
-    final delegate = NavigationRouterDelegate(router: router);
-
-    runtime = WorkspaceRuntime._(
-      appScope: scope,
-      router: router,
-      overlayNavigator: overlayNavigator,
-      mediator: mediator,
-      delegate: delegate,
-    );
-    return runtime;
-  }
-
-  /// Pushes a confirmation overlay dialog above the workspace router.
-  Future<void> showHelpOverlay() => overlayNavigator.push(
-    DialogOverlayRoute<void>(
-      key: WorkspaceOverlayKey.help,
-      builder: (BuildContext dialogContext) => Center(
-        child: Material(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                const Text('Workspace Overlay Dialog'),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: () =>
-                      OverlayRouteNavigator.of<void>(dialogContext).pop(),
-                  child: const Text('Dismiss Overlay'),
-                ),
-              ],
+/// Pushes a confirmation overlay dialog above the workspace router.
+Future<void> showWorkspaceHelpOverlay(OverlayNavigator overlayNavigator) =>
+    overlayNavigator.push(
+      DialogOverlayRoute<void>(
+        key: WorkspaceOverlayKey.help,
+        builder: (BuildContext dialogContext) => Center(
+          child: Material(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Text('Workspace Overlay Dialog'),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: () =>
+                        OverlayRouteNavigator.of<void>(dialogContext).pop(),
+                    child: const Text('Dismiss Overlay'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
-
-  /// Disposes router, overlay, mediator, and DI scope in reverse order.
-  Future<void> dispose() async {
-    mediator.dispose();
-    delegate.dispose();
-    await overlayNavigator.dispose();
-    await router.dispose();
-    await appScope.dispose();
-  }
-}
+    );
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final runtime = await WorkspaceRuntime.create();
-  runApp(DangularWorkspaceApp(runtime: runtime));
+  final scope = createWorkspaceScope();
+  await scope.initialize();
+  runApp(DangularWorkspaceApp(scope: scope));
 }
 
 /// Root Flutter widget composing `ScopeProvider`, `OverlayHostView`, and
-/// `NavigationRouterDelegate` from `package:dangular/dangular.dart`.
+/// `NavigationRouterDelegate` from an initialized [Scope].
 final class DangularWorkspaceApp extends StatelessWidget {
   /// Creates a [DangularWorkspaceApp].
-  const DangularWorkspaceApp({super.key, required this.runtime});
+  const DangularWorkspaceApp({super.key, required this.scope});
 
-  /// Initialized [WorkspaceRuntime] driving this application.
-  final WorkspaceRuntime runtime;
+  /// Initialized root [Scope] owning all workspace subsystems.
+  final Scope scope;
 
   @override
   Widget build(BuildContext context) {
     return ScopeProvider.fixed(
-      scope: runtime.appScope,
+      scope: scope,
       child: MaterialApp(
         home: OverlayHostView(
-          overlayNavigator: runtime.overlayNavigator,
-          child: Router<String>(routerDelegate: runtime.delegate),
+          overlayNavigator: scope.get<OverlayNavigatorStateMachine>(),
+          child: Router<String>(
+            routerDelegate: scope.get<NavigationRouterDelegate>(),
+          ),
         ),
       ),
     );
@@ -288,26 +261,22 @@ final class DangularWorkspaceApp extends StatelessWidget {
 }
 
 final class _HomeRouteView extends StatelessWidget {
-  const _HomeRouteView({required this.runtime});
-
-  final WorkspaceRuntime runtime;
+  const _HomeRouteView();
 
   @override
   Widget build(BuildContext context) {
-    return DiViewModelScope<WorkspaceViewModel>(
-      child: _HomeBody(runtime: runtime),
-    );
+    return const DiViewModelScope<WorkspaceViewModel>(child: _HomeBody());
   }
 }
 
 final class _HomeBody extends StatelessWidget {
-  const _HomeBody({required this.runtime});
-
-  final WorkspaceRuntime runtime;
+  const _HomeBody();
 
   @override
   Widget build(BuildContext context) {
     final vm = context.vmOf<WorkspaceViewModel>();
+    final router = context.di<RouterStateMachine>();
+    final overlayNavigator = context.di<OverlayNavigatorStateMachine>();
     return Scaffold(
       appBar: AppBar(title: const Text('dangular Full-Stack Home')),
       body: Center(
@@ -328,13 +297,13 @@ final class _HomeBody extends StatelessWidget {
                   child: const Text('Increment'),
                 ),
                 ElevatedButton(
-                  onPressed: () => unawaited(runtime.showHelpOverlay()),
+                  onPressed: () =>
+                      unawaited(showWorkspaceHelpOverlay(overlayNavigator)),
                   child: const Text('Open Overlay'),
                 ),
                 ElevatedButton(
-                  onPressed: () => unawaited(
-                    runtime.router.pushRoute(DetailRoute(runtime: runtime)),
-                  ),
+                  onPressed: () =>
+                      unawaited(router.pushRoute(const DetailRoute())),
                   child: const Text('Open Detail'),
                 ),
                 TextButton(
@@ -351,17 +320,16 @@ final class _HomeBody extends StatelessWidget {
 }
 
 final class _DetailRouteView extends StatelessWidget {
-  const _DetailRouteView({required this.runtime});
-
-  final WorkspaceRuntime runtime;
+  const _DetailRouteView();
 
   @override
   Widget build(BuildContext context) {
+    final router = context.di<RouterStateMachine>();
     return Scaffold(
       appBar: AppBar(title: const Text('Workspace Detail')),
       body: Center(
         child: ElevatedButton(
-          onPressed: () => unawaited(runtime.router.pop()),
+          onPressed: () => unawaited(router.pop()),
           child: const Text('Back Home'),
         ),
       ),
