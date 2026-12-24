@@ -23,14 +23,14 @@ sealed class RouteParseResult {
 /// Successful parse result containing the canonical [path] and built [routes].
 final class RouteParseSuccess extends RouteParseResult {
   /// Creates a [RouteParseSuccess] with an unmodifiable [routes] list.
-  RouteParseSuccess(this.path, List<AppRoute> routes)
+  RouteParseSuccess(this.path, List<NavigationRoute> routes)
     : routes = List.unmodifiable(routes);
 
   /// Canonicalized path matched from the inbound URI.
   final CanonicalPath<Object?> path;
 
   /// Route stack produced by the matched [RouteDefinition].
-  final List<AppRoute> routes;
+  final List<NavigationRoute> routes;
 }
 
 /// Failed parse result capturing the input [uri] and failure [reason].

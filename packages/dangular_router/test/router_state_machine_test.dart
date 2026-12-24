@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
 
-class TestRoute extends AppRoute {
+class TestRoute extends NavigationRoute {
   TestRoute(this.name, {CanonicalPath<Object?>? path, this.child})
     : path = path ?? (PatternPath.root / name).toCanonical();
   final String name;
@@ -79,7 +79,7 @@ final class ObservedRouter extends RouterStateMachine {
 
 class CustomRouterEvent extends RouterEvent {
   CustomRouterEvent(this.route, {this.gate});
-  final AppRoute route;
+  final NavigationRoute route;
   final Completer<void>? gate;
 }
 

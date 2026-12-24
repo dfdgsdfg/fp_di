@@ -6,7 +6,7 @@ import 'package:fp_path/fp_path.dart';
 
 enum _Entry { deepLink }
 
-final class _TestRoute extends AppRoute {
+final class _TestRoute extends NavigationRoute {
   _TestRoute(this.name, {CanonicalPath<Object?>? path, this.buildWidget})
     : path = path ?? (PatternPath.root / name).toCanonical();
 
@@ -283,7 +283,7 @@ void main() {
     );
 
     testWidgets(
-      'AppRouterDelegate applies activePageDecorator, isolates pages across '
+      'NavigationRouterDelegate applies activePageDecorator, isolates pages across '
       'generations, and filters expired PopRouterEvent.forPage',
       (tester) async {
         final mounts = <String>[];
@@ -323,7 +323,7 @@ void main() {
           initialScopeId: 's1',
           initialPageDecorator: makeDecorator('s1'),
         );
-        final delegate = AppRouterDelegate(router: switching);
+        final delegate = NavigationRouterDelegate(router: switching);
         addTearDown(delegate.dispose);
         addTearDown(switching.dispose);
 
@@ -455,11 +455,18 @@ void main() {
         expect(gen3.pageIdentityAt(i), expected);
         expect(gen3.pageIdentityAt(i).hashCode, expected.hashCode);
       }
+
+      expect(
+        RouterState.scopePrefix(1),
+        isNot(
+          equals(const TypedIdentityKey<RouterState>(ValueIdentityKey<int>(1))),
+        ),
+      );
     });
   });
 }
 
-final class _ScopedRoute extends AppRoute {
+final class _ScopedRoute extends NavigationRoute {
   _ScopedRoute(this.key)
     : path = (PatternPath.root / 'flow' / 'step').toCanonical();
 

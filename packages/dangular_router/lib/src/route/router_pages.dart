@@ -48,9 +48,9 @@ class RouterMaterialPage<T> extends MaterialPage<T> implements RouterPageable {
 }
 
 /// Zero-transition [Page] for instant tab or launch screen switches.
-class NoTransitionAppPage<T> extends Page<T> implements RouterPageable {
-  /// Creates a [NoTransitionAppPage].
-  NoTransitionAppPage({
+class NoTransitionRouterPage<T> extends Page<T> implements RouterPageable {
+  /// Creates a [NoTransitionRouterPage].
+  NoTransitionRouterPage({
     required this.child,
     this.path,
     this.patternPath,
@@ -76,25 +76,26 @@ class NoTransitionAppPage<T> extends Page<T> implements RouterPageable {
       _patternPathName ?? (patternPath ?? path?.toPattern())?.toString();
 
   /// Returns a copy of this page replacing [child].
-  NoTransitionAppPage<T> withChild(Widget child) => NoTransitionAppPage<T>(
-    child: child,
-    path: path,
-    patternPath: patternPath,
-    patternPathName: _patternPathName,
-    key: key,
-    name: name,
-  );
+  NoTransitionRouterPage<T> withChild(Widget child) =>
+      NoTransitionRouterPage<T>(
+        child: child,
+        path: path,
+        patternPath: patternPath,
+        patternPathName: _patternPathName,
+        key: key,
+        name: name,
+      );
 
   @override
   Route<T> createRoute(BuildContext context) =>
-      _NoTransitionAppPageRoute<T>(this);
+      _NoTransitionRouterPageRoute<T>(this);
 }
 
-final class _NoTransitionAppPageRoute<T> extends PageRoute<T> {
-  _NoTransitionAppPageRoute(NoTransitionAppPage<T> page)
+final class _NoTransitionRouterPageRoute<T> extends PageRoute<T> {
+  _NoTransitionRouterPageRoute(NoTransitionRouterPage<T> page)
     : super(settings: page);
 
-  NoTransitionAppPage<T> get _page => settings as NoTransitionAppPage<T>;
+  NoTransitionRouterPage<T> get _page => settings as NoTransitionRouterPage<T>;
 
   @override
   Duration get transitionDuration => Duration.zero;

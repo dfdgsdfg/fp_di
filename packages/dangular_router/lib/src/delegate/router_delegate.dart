@@ -10,10 +10,11 @@ import '../router/contract.dart';
 import '../router/switching_router.dart';
 import 'route_transition.dart';
 
-/// Flutter [RouterDelegate] synchronizing an [AppRouter] with [Navigator].
-class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
-  /// Creates an [AppRouterDelegate] attached to [router].
-  AppRouterDelegate({
+/// Flutter [RouterDelegate] synchronizing a [NavigationRouter] with [Navigator].
+class NavigationRouterDelegate extends RouterDelegate<String>
+    with ChangeNotifier {
+  /// Creates a [NavigationRouterDelegate] attached to [router].
+  NavigationRouterDelegate({
     required this.router,
     this.entryType,
     this.enableWebUrlSync = false,
@@ -37,7 +38,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   }
 
   /// Router contract whose route stack drives the [Navigator].
-  final AppRouter router;
+  final NavigationRouter router;
 
   /// Optional entry-point metadata forwarded to raw path resolution events.
   final Object? entryType;
@@ -52,7 +53,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   final List<NavigatorObserver> observers;
 
   /// Optional wrapper decorating newly constructed [Page] objects.
-  final Page<dynamic> Function(AppRoute route, Page<dynamic> page)?
+  final Page<dynamic> Function(NavigationRoute route, Page<dynamic> page)?
   pageDecorator;
 
   /// Optional callback notified on Navigator push, pop, remove, and replace.
@@ -62,7 +63,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
   final _pages = <IdentityKey, Page<dynamic>>{};
   final List<String> _pendingRoutePaths = <String>[];
   void Function()? _unlisten;
-  List<AppRoute>? _cachedStack;
+  List<NavigationRoute>? _cachedStack;
   int _cachedScopeGeneration = -1;
   List<Page<dynamic>>? _cachedPages;
   bool _navigatorCanHandleSystemBack = false;
@@ -108,7 +109,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
 
   /// Decorates [page] produced for [route] before passing it to [Navigator].
   @protected
-  Page<dynamic> decoratePage(AppRoute route, Page<dynamic> page) =>
+  Page<dynamic> decoratePage(NavigationRoute route, Page<dynamic> page) =>
       pageDecorator?.call(route, page) ?? page;
 
   void _stateChanged() {
@@ -276,7 +277,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
 final class _TransitionNavigatorObserver extends NavigatorObserver {
   _TransitionNavigatorObserver(this._delegate);
 
-  final AppRouterDelegate _delegate;
+  final NavigationRouterDelegate _delegate;
 
   void _emit(
     RouteStackMutationType type,
@@ -297,7 +298,10 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
     );
   }
 
-  AppRoute? _findRoute(Route<dynamic>? route, List<AppRoute> stack) {
+  NavigationRoute? _findRoute(
+    Route<dynamic>? route,
+    List<NavigationRoute> stack,
+  ) {
     final settings = route?.settings;
     if (settings is Page<dynamic>) {
       final pageKey = settings.key?.tryToIdentityKey();

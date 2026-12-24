@@ -112,9 +112,9 @@ hierarchies.
 
 | Declaration Role | Dart Construct | Naming Rule | Canonical Examples |
 | --- | --- | --- | --- |
-| Core entity / role contract (`implements`) | `abstract interface class` | Noun (no `-able`) | `StateMachine`, `ViewModel`, `StateSource`, `SeededStateSource`, `EventSink`, `CommandContext`, `CancelToken`, `StateMachineObserver`, `CommandObserver`, `AppRouter`, `OverlayNavigator`, `ShadowStateAccess`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter` |
+| Core entity / role contract (`implements`) | `abstract interface class` | Noun (no `-able`) | `StateMachine`, `ViewModel`, `StateSource`, `SeededStateSource`, `EventSink`, `CommandContext`, `CancelToken`, `StateMachineObserver`, `CommandObserver`, `NavigationRouter`, `OverlayNavigator`, `ShadowStateAccess`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter` |
 | Cross-cutting capability / ISP facet (`implements`) | `abstract interface class` | `-able` adjective (or `-able`-qualified event marker) | `StateReadable`, `TransitionReadable`, `NotificationReadable`, `LifecycleManageable`, `ObserverManageable`, `PeriodicEventControllable`, `SystemBackHandleable`, `BatchSignalNotifiable`, `SignalValueListenable`, `BatchValueNotifiable`, `CompletableEvent`, `DelegatableEvent` |
-| Template Method base (`extends`) | `abstract class` | Mechanism prefix + noun | `CommandStateMachine`, `CommandViewModel`, `Command`, `ViewCommand`, `AppRoute`, `OverlayRoute` |
+| Template Method base (`extends`) | `abstract class` | Mechanism prefix + noun | `CommandStateMachine`, `CommandViewModel`, `Command`, `ViewCommand`, `NavigationRoute`, `OverlayRoute` |
 
 ## Runtime Behavior
 
@@ -133,7 +133,7 @@ sequenceDiagram
   Host->>SM: construct with pure fields + parentCancelToken + observers
   SM->>Tmp: onCreate() via StateMachineObserver
   Host->>SM: init() explicitly in resource create or widget mount
-  Host->>Rtr: create RouterStateMachine + AppRouterDelegate
+  Host->>Rtr: create RouterStateMachine + NavigationRouterDelegate
   Host->>Ovl: create OverlayNavigator + RouterOverlayMediator.initialize()
   Ovl->>Rtr: install generic onSystemBack hook via SystemBackHandleable
   Host->>DI: end session -> cancel parentCancelToken

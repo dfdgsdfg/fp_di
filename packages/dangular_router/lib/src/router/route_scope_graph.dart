@@ -11,7 +11,7 @@ final class RouteScope {
   const RouteScope({required this.router, this.id, this.pageDecorator});
 
   /// Delegate router active while this scope is selected.
-  final AppRouter router;
+  final NavigationRouter router;
 
   /// Optional scope identifier mirrored into [RouterState.scopeId].
   final String? id;

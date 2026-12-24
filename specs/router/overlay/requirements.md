@@ -83,7 +83,7 @@ bridging for route changes and system back.
 - <a id="r-uc-nv-ovl-003"></a>**R-UC-NV-OVL-003** — Bridge router path updates and system-back precedence via `RouterOverlayMediator`
   - Actor: `RouterOverlayMediator`
   - Trigger: mediator `initialize()`, router stack change, system back (`popRoute()`), or mediator `dispose()`
-  - Preconditions: router implementing `AppRouter` + `SystemBackHandleable` and `OverlayNavigatorStateMachine`
+  - Preconditions: router implementing `NavigationRouter` + `SystemBackHandleable` and `OverlayNavigatorStateMachine`
   - Main flow: `initialize()` **MUST** subscribe to router state changes, sync the current `PatternPath` to the overlay navigator, and install `handleSystemBack` on `SystemBackHandleable.onSystemBack`. `handleSystemBack()` **MUST** inspect the topmost visible overlay: if it is a dialog or bottom sheet, dismiss it (when dismissible) and return `true`; if it is a persistent overlay, debug overlay, or absent, return `false` so back falls through to the router. `dispose()` **MUST** clear `onSystemBack`, detach listeners, and clear the scheduler.
   - Alternative flows: A non-dismissible modal (`isDismissible == false`) **MUST** still return `true` from `handleSystemBack()` so back cannot escape behind a blocking modal.
   - Postcondition: Persistent chrome never blocks system back, blocking modals cannot be bypassed, and router stays free of overlay imports.

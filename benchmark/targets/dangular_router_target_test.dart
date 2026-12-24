@@ -11,7 +11,7 @@ import '../router_harness.dart';
 
 enum _BenchEntry { internal, deepLink }
 
-final class _BenchRoute extends AppRoute {
+final class _BenchRoute extends NavigationRoute {
   _BenchRoute(this.name, {CanonicalPath<Object?>? path})
     : path = path ?? (PatternPath.root / name).toCanonical();
 
@@ -248,7 +248,7 @@ final class DangularRouterBenchmarkAdapter implements RouterBenchmarkAdapter {
     final a = _BenchRoute('a');
     final b = _BenchRoute('b');
     late RouterStateMachine router;
-    late AppRouterDelegate delegate;
+    late NavigationRouterDelegate delegate;
     var ticks = 0;
 
     return BenchmarkCase.withSetup(
@@ -258,7 +258,7 @@ final class DangularRouterBenchmarkAdapter implements RouterBenchmarkAdapter {
         ticks = 0;
         router = RouterStateMachine(initialRoutes: [root]);
         await router.init();
-        delegate = AppRouterDelegate(router: router);
+        delegate = NavigationRouterDelegate(router: router);
         await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
       },
       warmup: (_) async {

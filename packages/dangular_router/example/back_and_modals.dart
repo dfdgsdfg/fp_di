@@ -1,5 +1,5 @@
 // Three-tier Android/system back (onSystemBack -> PopScope -> router pop),
-// declarative RouterModalRoute dialogs, and StrayModalRouteDetector checks.
+// declarative ModalNavigationRoute dialogs, and StrayModalRouteDetector checks.
 import 'dart:async';
 
 import 'package:dangular_router/dangular_router.dart';
@@ -26,7 +26,7 @@ extension type const ModalsRouteKey._(IdentityKey _raw) implements IdentityKey {
 }
 
 /// Home route launching editor, declarative modal, PopupMenu, and stray tests.
-final class ModalsHomeRoute extends AppRoute {
+final class ModalsHomeRoute extends NavigationRoute {
   /// Creates a [ModalsHomeRoute].
   ModalsHomeRoute(this.runtime);
 
@@ -53,7 +53,7 @@ final class ModalsHomeRoute extends AppRoute {
 }
 
 /// Editor route guarded by [PopScope] when unsaved edits exist.
-final class ProtectedEditorRoute extends AppRoute {
+final class ProtectedEditorRoute extends NavigationRoute {
   /// Creates a [ProtectedEditorRoute].
   ProtectedEditorRoute(this.runtime);
 
@@ -80,9 +80,9 @@ final class ProtectedEditorRoute extends AppRoute {
   );
 }
 
-/// Declarative modal route extending [RouterModalRoute] so
+/// Declarative modal route extending [ModalNavigationRoute] so
 /// [StrayModalRouteDetector] recognizes it as router-owned.
-final class ConfirmModalRoute extends RouterModalRoute<void> {
+final class ConfirmModalRoute extends ModalNavigationRoute<void> {
   /// Creates a [ConfirmModalRoute].
   ConfirmModalRoute(this.runtime);
 
@@ -122,7 +122,7 @@ final class ConfirmModalRoute extends RouterModalRoute<void> {
       );
 }
 
-/// Holds [RouterStateMachine], [AppRouterDelegate], and
+/// Holds [RouterStateMachine], [NavigationRouterDelegate], and
 /// [StrayModalRouteDetector] for the 3-tier back & modal example.
 final class BackAndModalsRuntime {
   BackAndModalsRuntime._({
@@ -141,7 +141,7 @@ final class BackAndModalsRuntime {
   final StrayModalRouteDetector detector;
 
   /// Delegate coordinating 3-tier system back and Navigator pages.
-  final AppRouterDelegate delegate;
+  final NavigationRouterDelegate delegate;
 
   /// Simulated Tier-1 in-app banner state cleared by `onSystemBack`.
   final ValueNotifier<bool> bannerVisible;
@@ -173,7 +173,10 @@ final class BackAndModalsRuntime {
       }
       return false;
     };
-    final delegate = AppRouterDelegate(router: router, observers: [detector]);
+    final delegate = NavigationRouterDelegate(
+      router: router,
+      observers: [detector],
+    );
     runtime = BackAndModalsRuntime._(
       router: router,
       detector: detector,
@@ -196,7 +199,7 @@ final class BackAndModalsRuntime {
   }
 }
 
-final class _DeferredModalsHome extends AppRoute {
+final class _DeferredModalsHome extends NavigationRoute {
   _DeferredModalsHome(this.readRuntime);
   final BackAndModalsRuntime Function() readRuntime;
 

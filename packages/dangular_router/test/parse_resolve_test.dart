@@ -189,7 +189,7 @@ void main() {
       );
       await router.init();
       addTearDown(router.dispose);
-      final delegate = AppRouterDelegate(
+      final delegate = NavigationRouterDelegate(
         router: router,
         entryType: _Entry.deepLink,
         enableWebUrlSync: true,
@@ -204,7 +204,7 @@ void main() {
       expect(delegate.currentConfiguration, '/manual');
       await delegate.setNewRoutePath('/item/3');
       expect(delegate.currentConfiguration, '/item/3');
-      final another = AppRouterDelegate(
+      final another = NavigationRouterDelegate(
         router: router,
         entryType: _Entry.deepLink,
       );

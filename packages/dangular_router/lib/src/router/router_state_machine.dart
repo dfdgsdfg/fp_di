@@ -13,10 +13,10 @@ import 'contract.dart';
 /// Initialize the machine before dispatch. Extra commands can replace defaults
 /// or handle app-defined subtypes of the public router events.
 class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
-    implements AppRouter, SystemBackHandleable {
+    implements NavigationRouter, SystemBackHandleable {
   /// Creates a [RouterStateMachine] starting with [initialRoutes].
   RouterStateMachine({
-    required List<AppRoute> initialRoutes,
+    required List<NavigationRoute> initialRoutes,
     this.parser,
     this.resolver,
     List<Command<RouterState, dynamic>> extraCommands = const [],
@@ -57,7 +57,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
 
   @override
   Future<void> pushRoute(
-    AppRoute route, {
+    NavigationRoute route, {
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(
@@ -68,17 +68,17 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
       addCompletable(PopRouterEvent(policy: policy));
   @override
   Future<void> popUntil(
-    bool Function(AppRoute route) predicate, {
+    bool Function(NavigationRoute route) predicate, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(PopUntilRouterEvent(predicate, policy: policy));
   @override
   Future<void> replaceTop(
-    AppRoute route, {
+    NavigationRoute route, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(ReplaceTopRouterEvent(route, policy: policy));
   @override
   Future<void> setStack(
-    List<AppRoute> routes, {
+    List<NavigationRoute> routes, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(SetStackRouterEvent(routes, policy: policy));
 
@@ -270,7 +270,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
       case ReplaceTopRouterEvent():
         context.emit(
           RouterState(
-            stack: List<AppRoute>.generate(
+            stack: List<NavigationRoute>.generate(
               stack.length,
               (i) => i == stack.length - 1 ? event.route : stack[i],
               growable: false,
@@ -309,7 +309,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
 
   void _applyResolved(
     CommandContext<RouterState, RouterEvent> context,
-    List<AppRoute> routes,
+    List<NavigationRoute> routes,
     RouteStackMutationType mutation,
   ) {
     final stack = context.currentState.stack;

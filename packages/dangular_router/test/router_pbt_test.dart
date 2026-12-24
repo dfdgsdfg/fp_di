@@ -10,7 +10,7 @@ import 'package:fp_path/fp_path.dart';
 const _seed = 0x6b003;
 const _guard = Duration(seconds: 2);
 
-class _Route extends AppRoute {
+class _Route extends NavigationRoute {
   _Route(this.name) : path = (PatternPath.root / name).toCanonical();
   final String name;
   @override
@@ -26,7 +26,7 @@ class _Route extends AppRoute {
 
 class _Custom extends RouterEvent with CompletableEventMixin {
   _Custom(this.route, [this.gate]);
-  final AppRoute route;
+  final NavigationRoute route;
   final Completer<void>? gate;
 }
 
@@ -58,7 +58,7 @@ void main() {
       await router.init();
       final proxy = SessionRouterProxy(router);
       final futures = <Future<void>>[];
-      var model = <AppRoute>[routes.first];
+      var model = <NavigationRoute>[routes.first];
       final detachStep = 8 + random.nextInt(10);
       final disposeStep = 22 + random.nextInt(12);
       final gate = Completer<void>();
@@ -85,11 +85,11 @@ void main() {
             await Future.wait(futures).timeout(_guard);
             gate.complete();
           }
-          final AppRouter target = random.nextBool() ? router : proxy;
+          final NavigationRouter target = random.nextBool() ? router : proxy;
           final inactive =
               router.isDisposed ||
               (identical(target, proxy) && proxy.isDetached);
-          final before = List<AppRoute>.of(router.currentState.stack);
+          final before = List<NavigationRoute>.of(router.currentState.stack);
           final beforeChanges = changes;
           final route = routes[random.nextInt(routes.length)];
           // Cycle operations, but shuffle their inputs and the dispatch target.
@@ -118,7 +118,7 @@ void main() {
               done = target.replaceTop(route);
               if (!inactive) model[model.length - 1] = route;
             case 5:
-              final next = List<AppRoute>.generate(
+              final next = List<NavigationRoute>.generate(
                 1 + random.nextInt(4),
                 (_) => routes[random.nextInt(routes.length)],
               );

@@ -62,7 +62,7 @@ flowchart LR
     - Wraps `ViewModelScope<VM>.value(viewModel: viewModel, ...)`.
     - Inside `assert(...)`, reuses a pre-attached monitor or attaches `TemporalViewModelObserver`, wraps `child` in `TemporalWidgetScope`, and on unmount detaches only observers attached by this scope without disposing `viewModel` or pre-existing caller monitors.
 - `TemporalRouterVisibilityObserver` (`lib/src/temporal/temporal_router_visibility_observer.dart`):
-  - Constructor takes `AppRouter router`, `TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic> widgetObserver`, and `bool Function(AppRoute route) matchesRoute` (plus `.forPattern(PatternPath<Object?> patternPath, ...)`).
+  - Constructor takes `NavigationRouter router`, `TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic> widgetObserver`, and `bool Function(NavigationRoute route) matchesRoute` (plus `.forPattern(PatternPath<Object?> patternPath, ...)`).
   - Subscribes to `router.state` inside `assert(...)`, emitting `onRouteCovered()` / `onRouteRevealed()` only on top <-> covered transitions and detaching cleanly on `dispose()`.
 - Contract-only `package:dangular/temporal.dart` exports `fp_di/temporal.dart`, `fp_listenable/temporal.dart`, and `dangular_view_model/temporal.dart`; production `package:dangular/dangular.dart` exports zero `temporal_prop*` or `testing.dart` symbols.
 

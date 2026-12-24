@@ -36,7 +36,7 @@ extension type const _SessionRouteKey._(IdentityKey _raw)
   static const root = _SessionRouteKey._(ValueIdentityKey<String>('root'));
 }
 
-final class _PlaceholderRoute extends AppRoute {
+final class _PlaceholderRoute extends NavigationRoute {
   const _PlaceholderRoute();
 
   @override
@@ -81,7 +81,7 @@ final class SessionRuntime {
     await appScope.initialize();
     final scopeListenable = ValueNotifier<Scope>(appScope);
     final router = RouterStateMachine(
-      initialRoutes: const <AppRoute>[_PlaceholderRoute()],
+      initialRoutes: const <NavigationRoute>[_PlaceholderRoute()],
     );
     await router.init();
     final controller = FpDiSessionRouterController(

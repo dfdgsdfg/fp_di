@@ -8,7 +8,7 @@ import 'package:fp_path/fp_path.dart';
 
 enum _Entry { deepLink }
 
-final class _MaterialRoute extends AppRoute {
+final class _MaterialRoute extends NavigationRoute {
   _MaterialRoute(
     this.name, {
     CanonicalPath<Object?>? path,
@@ -37,7 +37,7 @@ final class _MaterialRoute extends AppRoute {
   Page<dynamic> buildPage(LocalKey pageKey) {
     final body = _child ?? Scaffold(body: Text(name));
     if (noTransition) {
-      return NoTransitionAppPage<void>(
+      return NoTransitionRouterPage<void>(
         key: pageKey,
         path: path,
         patternPath: patternPath,
@@ -55,7 +55,7 @@ final class _MaterialRoute extends AppRoute {
   }
 }
 
-final class _DialogModalRoute extends RouterModalRoute<void> {
+final class _DialogModalRoute extends ModalNavigationRoute<void> {
   _DialogModalRoute(this.name, this.content)
     : path = (PatternPath.root / name).toCanonical();
 
@@ -123,7 +123,7 @@ final class _WrappedGatedPush extends RouterEvent
 
 final class _InnerPush {
   _InnerPush(this.route, {this.gate});
-  final AppRoute route;
+  final NavigationRoute route;
   final Completer<void>? gate;
 }
 
@@ -145,13 +145,13 @@ final class _InnerPushCommand extends Command<RouterState, _InnerPush> {
   }
 }
 
-final class _CustomDelegate extends AppRouterDelegate {
+final class _CustomDelegate extends NavigationRouterDelegate {
   _CustomDelegate({required super.router, super.pageDecorator});
 
   int decorateCount = 0;
 
   @override
-  Page<dynamic> decoratePage(AppRoute route, Page<dynamic> page) {
+  Page<dynamic> decoratePage(NavigationRoute route, Page<dynamic> page) {
     decorateCount++;
     return super.decoratePage(route, page);
   }
@@ -183,7 +183,7 @@ void main() {
         overlayCalls++;
         return consumeWithOverlay;
       };
-      final delegate = AppRouterDelegate(router: router);
+      final delegate = NavigationRouterDelegate(router: router);
       addTearDown(delegate.dispose);
       addTearDown(router.dispose);
 
@@ -228,8 +228,8 @@ void main() {
   );
 
   testWidgets(
-    'V-T-NV-RTR-006 decoratePage, RouterMaterialPage, NoTransitionAppPage, '
-    'and RouterModalRoute work end-to-end',
+    'V-T-NV-RTR-006 decoratePage, RouterMaterialPage, NoTransitionRouterPage, '
+    'and ModalNavigationRoute work end-to-end',
     (tester) async {
       final transitions = <RouteTransition>[];
       final detector = StrayModalRouteDetector(
@@ -252,14 +252,14 @@ void main() {
             RouterMaterialPage<dynamic>(:final child) => page.withChild(
               wrap(child),
             ),
-            NoTransitionAppPage<dynamic>(:final child) => page.withChild(
+            NoTransitionRouterPage<dynamic>(:final child) => page.withChild(
               wrap(child),
             ),
             _ => page,
           };
         },
       );
-      final observedDelegate = AppRouterDelegate(
+      final observedDelegate = NavigationRouterDelegate(
         router: router,
         observers: [detector],
         onTransition: transitions.add,
@@ -338,7 +338,10 @@ void main() {
         ],
       );
       await router.init();
-      final delegate = AppRouterDelegate(router: router, observers: [detector]);
+      final delegate = NavigationRouterDelegate(
+        router: router,
+        observers: [detector],
+      );
       addTearDown(delegate.dispose);
       addTearDown(router.dispose);
 
@@ -391,7 +394,7 @@ void main() {
     );
     await router.init();
     addTearDown(router.dispose);
-    final delegate = AppRouterDelegate(
+    final delegate = NavigationRouterDelegate(
       router: router,
       entryType: _Entry.deepLink,
       enableWebUrlSync: true,
@@ -527,7 +530,7 @@ void main() {
       expect(store.current.length, 1);
       expect(store.current.latest?.source, RouterHistorySource.initial);
 
-      final delegate = AppRouterDelegate(
+      final delegate = NavigationRouterDelegate(
         router: router,
         observers: [navObserver],
       );

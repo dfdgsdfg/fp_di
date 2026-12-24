@@ -21,7 +21,7 @@ class FpDiSessionRouterController implements SessionRouterController {
     required this.appScope,
     required this.scopeListenable,
     required this.rootRouter,
-    AppRouter? guestRouter,
+    NavigationRouter? guestRouter,
     this.guestScopeId = 'guest',
     this.guestPageDecorator,
     this.sessionRouterResolver,
@@ -38,10 +38,10 @@ class FpDiSessionRouterController implements SessionRouterController {
 
   /// Root router wrapped by each session's [SessionRouterProxy] or switched
   /// between guest and session routers when it is a [SwitchingRouter].
-  final AppRouter rootRouter;
+  final NavigationRouter rootRouter;
 
   /// Guest/unauthenticated router restored on [closeSession] when switching.
-  final AppRouter? guestRouter;
+  final NavigationRouter? guestRouter;
 
   /// Scope identifier applied when switching back to [guestRouter].
   final String? guestScopeId;
@@ -49,9 +49,9 @@ class FpDiSessionRouterController implements SessionRouterController {
   /// Optional page decorator restored alongside [guestRouter] on close.
   final RoutePageDecorator? guestPageDecorator;
 
-  /// Optional resolver extracting the session-owned [AppRouter] from an
+  /// Optional resolver extracting the session-owned [NavigationRouter] from an
   /// initialized session [Scope].
-  final AppRouter Function(Scope sessionScope)? sessionRouterResolver;
+  final NavigationRouter Function(Scope sessionScope)? sessionRouterResolver;
 
   /// Optional builder creating a session-owned [RoutePageDecorator] from an
   /// initialized session [Scope] (for example wrapping routes in
@@ -87,7 +87,7 @@ class FpDiSessionRouterController implements SessionRouterController {
     final switchingHost = rootRouter is SwitchingRouter && resolver != null
         ? rootRouter as SwitchingRouter
         : null;
-    final AppRouter targetRouter;
+    final NavigationRouter targetRouter;
     try {
       targetRouter = switchingHost != null ? resolver!(scope) : rootRouter;
       final decorator = switchingHost != null

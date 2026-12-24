@@ -78,7 +78,7 @@ void main() {
       await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
 
-      // RouterModalRoute dialog renders cleanly and avoids stray detection.
+      // ModalNavigationRoute dialog renders cleanly and avoids stray detection.
       await tester.tap(find.text('Open Router Modal'));
       await tester.pumpAndSettle();
       expect(find.text('Router-Owned Confirm Dialog'), findsOneWidget);

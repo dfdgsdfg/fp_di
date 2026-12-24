@@ -31,11 +31,11 @@ sealed class RouteResolveResult {
 /// Resolution allowing navigation to proceed with [routes] and [mutationType].
 final class RouteResolveProceed extends RouteResolveResult {
   /// Creates a [RouteResolveProceed].
-  RouteResolveProceed(List<AppRoute> routes, this.mutationType)
+  RouteResolveProceed(List<NavigationRoute> routes, this.mutationType)
     : routes = List.unmodifiable(routes);
 
   /// Target routes to apply to the stack.
-  final List<AppRoute> routes;
+  final List<NavigationRoute> routes;
 
   /// Stack mutation to apply with [routes].
   final RouteStackMutationType mutationType;
@@ -44,11 +44,11 @@ final class RouteResolveProceed extends RouteResolveResult {
 /// Resolution redirecting navigation to [routes] with [mutationType].
 final class RouteResolveRedirect extends RouteResolveResult {
   /// Creates a [RouteResolveRedirect].
-  RouteResolveRedirect(List<AppRoute> routes, this.mutationType)
+  RouteResolveRedirect(List<NavigationRoute> routes, this.mutationType)
     : routes = List.unmodifiable(routes);
 
   /// Redirected target routes to apply to the stack.
-  final List<AppRoute> routes;
+  final List<NavigationRoute> routes;
 
   /// Stack mutation to apply with [routes].
   final RouteStackMutationType mutationType;

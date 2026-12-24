@@ -4,7 +4,7 @@ import 'package:dangular/dangular.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-final class _Route extends AppRoute {
+final class _Route extends NavigationRoute {
   _Route(this.name);
   final String name;
   @override
@@ -293,7 +293,7 @@ void main() {
         await guestRouter.dispose();
       });
 
-      final delegate = AppRouterDelegate(router: switchingRouter);
+      final delegate = NavigationRouterDelegate(router: switchingRouter);
       addTearDown(delegate.dispose);
       await tester.pumpWidget(
         ScopeProvider.listenable(
@@ -378,7 +378,7 @@ final class _UserBanner {
   final String name;
 }
 
-final class _ScopedDiRoute extends AppRoute {
+final class _ScopedDiRoute extends NavigationRoute {
   _ScopedDiRoute(this.name);
 
   final String name;

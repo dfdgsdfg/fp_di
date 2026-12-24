@@ -2,28 +2,28 @@ import '../resolver/contract.dart';
 import '../route/contract.dart';
 
 /// Immutable record describing a Navigator transition observed by
-/// [AppRouterDelegate].
+/// [NavigationRouterDelegate].
 final class RouteTransition {
   /// Creates a [RouteTransition].
   RouteTransition({
     required this.type,
     required this.arriving,
     this.departing,
-    required List<AppRoute> stack,
+    required List<NavigationRoute> stack,
     this.reason,
-  }) : stack = List<AppRoute>.unmodifiable(stack);
+  }) : stack = List<NavigationRoute>.unmodifiable(stack);
 
   /// Mutation kind corresponding to the Navigator callback.
   final RouteStackMutationType type;
 
   /// Top route remaining or arriving after the transition.
-  final AppRoute arriving;
+  final NavigationRoute arriving;
 
   /// Departing route replaced or popped, when identified.
-  final AppRoute? departing;
+  final NavigationRoute? departing;
 
   /// Unmodifiable stack snapshot at the time of the transition.
-  final List<AppRoute> stack;
+  final List<NavigationRoute> stack;
 
   /// Diagnostic description of the Navigator callback.
   final String? reason;

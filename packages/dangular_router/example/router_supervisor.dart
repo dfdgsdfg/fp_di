@@ -28,7 +28,7 @@ extension type const PhaseRouteKey._(IdentityKey _raw) implements IdentityKey {
 }
 
 /// Simple route rendering a centered label and key.
-final class PhaseLabelRoute extends AppRoute {
+final class PhaseLabelRoute extends NavigationRoute {
   /// Creates a [PhaseLabelRoute].
   PhaseLabelRoute({
     required String key,
@@ -79,7 +79,7 @@ final class _SimpleResolver implements RouteResolver<String> {
 }
 
 /// Coordinates a multi-phase [RouterSupervisor] driven by a
-/// [StateMachinePlanKeySource] behind one stable [AppRouterDelegate].
+/// [StateMachinePlanKeySource] behind one stable [NavigationRouterDelegate].
 final class RouterSupervisorExampleRuntime {
   RouterSupervisorExampleRuntime._({
     required this.plan,
@@ -137,7 +137,7 @@ final class RouterSupervisorExampleRuntime {
       ),
     );
 
-    final delegate = AppRouterDelegate(
+    final delegate = NavigationRouterDelegate(
       router: supervisor,
       observers: [exitTracker],
       bufferPlatformRoutePaths: true,
@@ -208,11 +208,11 @@ final class RouterSupervisorExampleRuntime {
   /// Exit tracker coordinating outgoing scope cleanup.
   final RouteExitTracker exitTracker;
 
-  /// Supervisor managing the active phase's [AppRouter].
+  /// Supervisor managing the active phase's [NavigationRouter].
   final RouterSupervisor<AppPhase> supervisor;
 
   /// Delegate wired to `MaterialApp.router`.
-  final AppRouterDelegate delegate;
+  final NavigationRouterDelegate delegate;
 
   /// Recorded outgoing scope teardowns (`"<phase>:<exitTimedOut>"`).
   final List<String> disposedScopes = <String>[];

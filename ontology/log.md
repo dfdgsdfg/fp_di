@@ -481,3 +481,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add `template` to `pattern_path.identifiers` in [path.yml](path.yml) (`from` and `non`/`empty`/`string` already exist in vocabulary).
 - Consequences: `check_vocabulary.dart --prose` passes with zero unknown API words across updated `fp_key` and `fp_path` surfaces.
 - References: [path.yml](path.yml), [path spec](../specs/path/core/spec.md).
+
+## [2026-12-24] decision | Rename AppRoute family and RouterModalRoute to NavigationRoute, ModalNavigationRoute, NavigationRouter, NavigationRouterDelegate, and NoTransitionRouterPage in ontology
+
+- Context: `dangular_router` renamed `AppRoute`, `RouterModalRoute`, `AppRouter`, `AppRouterDelegate`, and `NoTransitionAppPage` to `NavigationRoute`, `ModalNavigationRoute`, `NavigationRouter`, `NavigationRouterDelegate`, and `NoTransitionRouterPage`.
+- Decision: Add `navigation` to `queued_router.identifiers` and update `queued_router` definition and symbol bindings (`NavigationRoute`, `NavigationRouter`, `NavigationRouterDelegate`) in [dangular.yml](dangular.yml).
+- Consequences: Ontology bindings and vocabulary checks match the renamed `dangular_router` public contract surface.
+- References: [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [router core log](../specs/router/core/log.md).

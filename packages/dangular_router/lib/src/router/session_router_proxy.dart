@@ -4,11 +4,11 @@ import '../route/contract.dart';
 import 'contract.dart';
 
 /// A session handle whose dispatch authority ends synchronously at detach.
-final class SessionRouterProxy implements AppRouter {
+final class SessionRouterProxy implements NavigationRouter {
   /// Creates a [SessionRouterProxy] wrapping [_router].
-  SessionRouterProxy(AppRouter router) : _router = router;
+  SessionRouterProxy(NavigationRouter router) : _router = router;
 
-  AppRouter? _router;
+  NavigationRouter? _router;
   RouterState? _frozenState;
   SeededStateEmitter<RouterState>? _stateMirror;
   void Function()? _unlistenRouter;
@@ -90,7 +90,7 @@ final class SessionRouterProxy implements AppRouter {
 
   @override
   Future<void> pushRoute(
-    AppRoute route, {
+    NavigationRoute route, {
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(
@@ -101,17 +101,17 @@ final class SessionRouterProxy implements AppRouter {
       addCompletable(PopRouterEvent(policy: policy));
   @override
   Future<void> popUntil(
-    bool Function(AppRoute route) predicate, {
+    bool Function(NavigationRoute route) predicate, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(PopUntilRouterEvent(predicate, policy: policy));
   @override
   Future<void> replaceTop(
-    AppRoute route, {
+    NavigationRoute route, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(ReplaceTopRouterEvent(route, policy: policy));
   @override
   Future<void> setStack(
-    List<AppRoute> routes, {
+    List<NavigationRoute> routes, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(SetStackRouterEvent(routes, policy: policy));
 }

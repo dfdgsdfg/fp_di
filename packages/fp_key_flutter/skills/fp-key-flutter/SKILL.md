@@ -30,7 +30,7 @@ Convert cleanly between pure-Dart `IdentityKey` contracts and Flutter
 - Wrap `IdentityKey` or `TypedIdentityKey<T>` in zero-cost `extension type`s
   (e.g. `extension type const TabItemKey._(IdentityKey _raw) implements IdentityKey`)
   and pass `.toLocalKey()` into widget `key:` parameters, `Page.key`
-  (`AppRoute.buildPage(pageKey)`), or `ScopeBuilder(key: ...)`.
+  (`NavigationRoute.buildPage(pageKey)`), or `ScopeBuilder(key: ...)`.
 - `fp_key_flutter` re-exports `package:fp_key/fp_key.dart`, and `fp_di_flutter`,
   `fp_listenable`, `dangular_router`, and `dangular_overlay` build on it
   directly so `.identityKey.toLocalKey()` works uniformly across signals, DI,

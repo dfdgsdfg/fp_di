@@ -16,20 +16,20 @@ final class RouteDefinition<P> {
   /// Human-readable name identifying this route definition.
   final String name;
 
-  /// Builds the stack of [AppRoute]s produced for a matched canonical [path].
-  final List<AppRoute> Function(CanonicalPath<P> path) builder;
+  /// Builds the stack of [NavigationRoute]s produced for a matched canonical [path].
+  final List<NavigationRoute> Function(CanonicalPath<P> path) builder;
 
   /// Builds routes via [builder] when [path] matches [pattern], or `null`.
-  List<AppRoute>? buildIfMatched(CanonicalPath<Object?> path) {
+  List<NavigationRoute>? buildIfMatched(CanonicalPath<Object?> path) {
     final matched = path.match(pattern);
     return matched == null ? null : builder(matched);
   }
 }
 
 /// Base abstraction for a typed navigation entry in a router stack.
-abstract class AppRoute {
-  /// Creates an [AppRoute].
-  const AppRoute();
+abstract class NavigationRoute {
+  /// Creates a [NavigationRoute].
+  const NavigationRoute();
 
   /// Pattern path matched by this route, used for route-level filtering.
   PatternPath<Object?> get patternPath;

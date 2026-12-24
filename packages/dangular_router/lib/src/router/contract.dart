@@ -14,7 +14,7 @@ abstract interface class SystemBackHandleable {
 }
 
 /// Public router interface for reading route state and dispatching navigation.
-abstract interface class AppRouter implements EventSink<RouterEvent> {
+abstract interface class NavigationRouter implements EventSink<RouterEvent> {
   /// Reactive stream of [RouterState] snapshots.
   StateSource<RouterState> get state;
 
@@ -29,7 +29,7 @@ abstract interface class AppRouter implements EventSink<RouterEvent> {
 
   /// Pushes [route] onto the stack according to [policy].
   Future<void> pushRoute(
-    AppRoute route, {
+    NavigationRoute route, {
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   });
@@ -39,28 +39,32 @@ abstract interface class AppRouter implements EventSink<RouterEvent> {
 
   /// Pops routes from the top until [predicate] returns `true` or root remains.
   Future<void> popUntil(
-    bool Function(AppRoute route) predicate, {
+    bool Function(NavigationRoute route) predicate, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   });
 
   /// Replaces the top route in the stack with [route].
   Future<void> replaceTop(
-    AppRoute route, {
+    NavigationRoute route, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   });
 
   /// Replaces the entire navigation stack with [routes].
   Future<void> setStack(
-    List<AppRoute> routes, {
+    List<NavigationRoute> routes, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   });
+}
+
+final class _RouterScopeGeneration {
+  const _RouterScopeGeneration._();
 }
 
 /// Immutable snapshot of the active navigation stack.
 final class RouterState {
   /// Creates a [RouterState] with a non-empty, unmodifiable [stack].
   RouterState({
-    required List<AppRoute> stack,
+    required List<NavigationRoute> stack,
     this.scopeId,
     this.scopeGeneration = 0,
   }) : stack = List.unmodifiable(stack) {
@@ -77,7 +81,7 @@ final class RouterState {
   }
 
   /// Active routes ordered from root (`first`) to top (`last`).
-  final List<AppRoute> stack;
+  final List<NavigationRoute> stack;
 
   /// Optional identifier of the active route scope that owns this snapshot.
   final String? scopeId;
@@ -86,7 +90,7 @@ final class RouterState {
   final int scopeGeneration;
 
   /// Topmost route on [stack].
-  AppRoute get currentRoute => stack.last;
+  NavigationRoute get currentRoute => stack.last;
 
   /// Canonical path of [currentRoute].
   CanonicalPath<Object?> get currentPath => currentRoute.path;
@@ -105,7 +109,9 @@ final class RouterState {
   /// Returns [IdentityKey.root] when [generation] is `0`.
   static IdentityKey scopePrefix(int generation) => generation == 0
       ? IdentityKey.root
-      : TypedIdentityKey<RouterState>(ValueIdentityKey<int>(generation));
+      : TypedIdentityKey<_RouterScopeGeneration>(
+          ValueIdentityKey<int>(generation),
+        );
 
   /// Deterministic page [IdentityKey] for the route at [index].
   IdentityKey pageIdentityAt(int index) {
@@ -147,7 +153,7 @@ enum RouterQueuePolicy {
   droppable,
 }
 
-/// Base class for navigation events processed by an [AppRouter].
+/// Base class for navigation events processed by a [NavigationRouter].
 abstract class RouterEvent {
   /// Creates a [RouterEvent] with the given queue [policy].
   const RouterEvent({this.policy = RouterQueuePolicy.sequential});
@@ -166,7 +172,7 @@ class PushRouterEvent extends RouterEvent {
   });
 
   /// Route to push onto the stack.
-  final AppRoute route;
+  final NavigationRoute route;
 
   /// Whether to push even if [route.path] matches the current top path.
   final bool allowDuplicate;
@@ -190,7 +196,7 @@ class PopUntilRouterEvent extends RouterEvent {
   const PopUntilRouterEvent(this.predicate, {super.policy});
 
   /// Stopping condition tested against routes from top down.
-  final bool Function(AppRoute route) predicate;
+  final bool Function(NavigationRoute route) predicate;
 }
 
 /// Event that replaces the topmost route with [route].
@@ -199,17 +205,17 @@ class ReplaceTopRouterEvent extends RouterEvent {
   const ReplaceTopRouterEvent(this.route, {super.policy});
 
   /// Replacement route placed at the top of the stack.
-  final AppRoute route;
+  final NavigationRoute route;
 }
 
 /// Event that replaces the entire route stack with [routes].
 class SetStackRouterEvent extends RouterEvent {
   /// Creates a [SetStackRouterEvent] with an unmodifiable [routes] list.
-  SetStackRouterEvent(List<AppRoute> routes, {super.policy})
+  SetStackRouterEvent(List<NavigationRoute> routes, {super.policy})
     : routes = List.unmodifiable(routes);
 
   /// Complete replacement stack ordered from root to top.
-  final List<AppRoute> routes;
+  final List<NavigationRoute> routes;
 }
 
 /// Event that parses and resolves an inbound [uri] before mutating the stack.

@@ -1,13 +1,13 @@
 import 'package:dangular_router/contract.dart';
 import 'package:fp_di/contract.dart';
 
-/// Coordinates a session child [Scope] with an [AppRouter] session handle.
+/// Coordinates a session child [Scope] with a [NavigationRouter] session handle.
 abstract interface class SessionRouterController {
   /// Currently active session [Scope], or `null` when closed.
   Scope? get activeSessionScope;
 
   /// Router handle bound to the active session, or `null` when closed.
-  AppRouter? get activeSessionRouter;
+  NavigationRouter? get activeSessionRouter;
 
   /// Whether a session is currently active.
   bool get hasActiveSession;

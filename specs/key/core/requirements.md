@@ -12,14 +12,14 @@ id_prefix: "FP-KEY"
 
 ## Problem Statement
 
-Subsystems across `fp_di` and `dangular_*` rely on boundary keys to decide preservation, replacement, or teardown without inspecting opaque payload internals. Separate layers previously duplicated nominal tokens (`CancelGroup`, `ExecutionLane`), structural value keys (`AppRoute.key`, `OverlayRoute.id`), and phantom-typed slots (`DiKey<T>`), without a shared pure-Dart algebra or Flutter `LocalKey` interop.
+Subsystems across `fp_di` and `dangular_*` rely on boundary keys to decide preservation, replacement, or teardown without inspecting opaque payload internals. Separate layers previously duplicated nominal tokens (`CancelGroup`, `ExecutionLane`), structural value keys (`NavigationRoute.key`, `OverlayRoute.id`), and phantom-typed slots (`DiKey<T>`), without a shared pure-Dart algebra or Flutter `LocalKey` interop.
 
 ## Scope
 
 - Zero-dependency pure-Dart `IdentityKey` ADT (`RootIdentityKey`, `ValueIdentityKey<V>`, `ObjectIdentityKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey<T>`) in `packages/fp_key/`.
 - Free-monoid `/` hierarchical scoping operator with two-sided identity `IdentityKey.root`, `hasPrefix`, and `stripPrefix`.
 - Flutter `LocalKey` adapter (`toLocalKey()`, `tryToIdentityKey()`) in `packages/fp_key_flutter/`, excluding `GlobalKey` by type.
-- Direct adoption across `fp_di` (`TypedIdentityKey<T>` and collection keys), `fp_di_flutter`, `fp_path` (`RouteablePath.identityKey`), `fp_signal` / `fp_listenable` (`UniqueIdentityKey`), `dangular_state_machine` (`CancelGroup`, `ExecutionLane`), `dangular_router` (`AppRoute.key`), `dangular_overlay` (`OverlayRoute.key`), and zero-cost `extension type` domain keys.
+- Direct adoption across `fp_di` (`TypedIdentityKey<T>` and collection keys), `fp_di_flutter`, `fp_path` (`RouteablePath.identityKey`), `fp_signal` / `fp_listenable` (`UniqueIdentityKey`), `dangular_state_machine` (`CancelGroup`, `ExecutionLane`), `dangular_router` (`NavigationRoute.key`), `dangular_overlay` (`OverlayRoute.key`), and zero-cost `extension type` domain keys.
 
 ## Out of Scope
 

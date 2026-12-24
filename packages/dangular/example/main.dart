@@ -104,7 +104,7 @@ extension type const WorkspaceOverlayKey._(IdentityKey _raw)
 }
 
 /// Home route hosting the DI-resolved [WorkspaceViewModel].
-final class HomeRoute extends AppRoute {
+final class HomeRoute extends NavigationRoute {
   /// Creates a [HomeRoute].
   HomeRoute({required this.runtimeOf});
 
@@ -128,7 +128,7 @@ final class HomeRoute extends AppRoute {
 }
 
 /// Detail route pushed above [HomeRoute].
-final class DetailRoute extends AppRoute {
+final class DetailRoute extends NavigationRoute {
   /// Creates a [DetailRoute].
   DetailRoute({required this.runtime});
 
@@ -175,7 +175,7 @@ final class WorkspaceRuntime {
   final RouterOverlayMediator mediator;
 
   /// Flutter [RouterDelegate] driving [Router].
-  final AppRouterDelegate delegate;
+  final NavigationRouterDelegate delegate;
 
   /// Initializes all workspace subsystems transactionaly.
   static Future<WorkspaceRuntime> create() async {
@@ -202,7 +202,7 @@ final class WorkspaceRuntime {
     await overlayNavigator.init();
 
     final router = RouterStateMachine(
-      initialRoutes: <AppRoute>[HomeRoute(runtimeOf: () => runtime)],
+      initialRoutes: <NavigationRoute>[HomeRoute(runtimeOf: () => runtime)],
     );
     await router.init();
 
@@ -210,7 +210,7 @@ final class WorkspaceRuntime {
       router: router,
       overlayNavigator: overlayNavigator,
     )..initialize();
-    final delegate = AppRouterDelegate(router: router);
+    final delegate = NavigationRouterDelegate(router: router);
 
     runtime = WorkspaceRuntime._(
       appScope: scope,
@@ -265,7 +265,7 @@ Future<void> main() async {
 }
 
 /// Root Flutter widget composing `ScopeProvider`, `OverlayHostView`, and
-/// `AppRouterDelegate` from `package:dangular/dangular.dart`.
+/// `NavigationRouterDelegate` from `package:dangular/dangular.dart`.
 final class DangularWorkspaceApp extends StatelessWidget {
   /// Creates a [DangularWorkspaceApp].
   const DangularWorkspaceApp({super.key, required this.runtime});

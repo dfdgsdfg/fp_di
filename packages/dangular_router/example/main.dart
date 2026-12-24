@@ -75,7 +75,7 @@ extension type const CatalogRouteKey._(IdentityKey _raw)
 }
 
 /// Home page route rendered with a standard Material transition.
-final class CatalogHomeRoute extends AppRoute {
+final class CatalogHomeRoute extends NavigationRoute {
   /// Creates a [CatalogHomeRoute].
   CatalogHomeRoute(this.runtime);
 
@@ -103,7 +103,7 @@ final class CatalogHomeRoute extends AppRoute {
 
 /// Item detail route rendered either with instant transitions or Material
 /// transitions depending on [instantTransition].
-final class CatalogItemRoute extends AppRoute {
+final class CatalogItemRoute extends NavigationRoute {
   /// Creates a [CatalogItemRoute] for [itemId] and optional [tab].
   CatalogItemRoute({
     required this.itemId,
@@ -122,7 +122,7 @@ final class CatalogItemRoute extends AppRoute {
   /// Owning runtime.
   final CatalogRouterRuntime runtime;
 
-  /// Whether to render without a route transition via [NoTransitionAppPage].
+  /// Whether to render without a route transition via [NoTransitionRouterPage].
   final bool instantTransition;
 
   @override
@@ -142,7 +142,7 @@ final class CatalogItemRoute extends AppRoute {
       runtime: runtime,
     );
     if (instantTransition) {
-      return NoTransitionAppPage<void>(
+      return NoTransitionRouterPage<void>(
         key: pageKey,
         path: path,
         patternPath: patternPath,
@@ -161,7 +161,7 @@ final class CatalogItemRoute extends AppRoute {
 }
 
 /// Fallback route displayed when redirect resolution kicks in.
-final class CatalogNotFoundRoute extends AppRoute {
+final class CatalogNotFoundRoute extends NavigationRoute {
   /// Creates a [CatalogNotFoundRoute] for [missingUri].
   CatalogNotFoundRoute(this.missingUri, this.runtime);
 
@@ -235,7 +235,7 @@ final class CatalogRouteResolver implements RouteResolver<CatalogEntryType> {
   }
 }
 
-/// Holds [RouterStateMachine], [PatternRouteParser], and [AppRouterDelegate]
+/// Holds [RouterStateMachine], [PatternRouteParser], and [NavigationRouterDelegate]
 /// with Web URL synchronization enabled.
 final class CatalogRouterRuntime {
   CatalogRouterRuntime._({
@@ -248,7 +248,7 @@ final class CatalogRouterRuntime {
   final RouterStateMachine router;
 
   /// Delegate synchronizing [router] and exposing Web `currentConfiguration`.
-  final AppRouterDelegate delegate;
+  final NavigationRouterDelegate delegate;
 
   /// Aliased URI paths recorded by [PatternRouteParser.onAliasMatched].
   final List<String> matchedAliases;
@@ -289,7 +289,7 @@ final class CatalogRouterRuntime {
       parser: parser,
       resolver: lateResolver,
     );
-    final delegate = AppRouterDelegate(
+    final delegate = NavigationRouterDelegate(
       router: router,
       entryType: CatalogEntryType.deepLink,
       enableWebUrlSync: true,
@@ -341,7 +341,7 @@ final class _LazyResolver implements RouteResolver<CatalogEntryType> {
   );
 }
 
-final class _DeferredHomeRoute extends AppRoute {
+final class _DeferredHomeRoute extends NavigationRoute {
   _DeferredHomeRoute(this.readRuntime);
   final CatalogRouterRuntime Function() readRuntime;
 

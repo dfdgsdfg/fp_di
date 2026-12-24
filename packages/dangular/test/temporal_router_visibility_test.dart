@@ -3,7 +3,7 @@ import 'package:dangular/testing.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class TestRoute extends AppRoute {
+class TestRoute extends NavigationRoute {
   const TestRoute(this.name);
   final String name;
   @override

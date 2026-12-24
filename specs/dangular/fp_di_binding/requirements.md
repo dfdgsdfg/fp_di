@@ -100,7 +100,7 @@ preserve core suite isolation.
 - <a id="r-uc-bd-fpdi-005"></a>**R-UC-BD-FPDI-005** — Swap and tear down session `Scope` and `SessionRouterProxy` in safe order
   - Actor: application session controller
   - Trigger: starting a session scope (`openSession`) or ending it (`closeSession`)
-  - Preconditions: root app `Scope`, `ValueNotifier<Scope>` feeding `ScopeProvider.listenable`, and root `AppRouter`
+  - Preconditions: root app `Scope`, `ValueNotifier<Scope>` feeding `ScopeProvider.listenable`, and root `NavigationRouter`
   - Main flow: `openSession` **MUST** initialize the child session `Scope` before updating `scopeListenable.value` to the session scope. `closeSession` **MUST** detach the active `SessionRouterProxy` synchronously, switch `scopeListenable.value` back to the app scope BEFORE calling `sessionScope.dispose()`, and then await `sessionScope.dispose()`.
   - Alternative flows: Calling `closeSession` when no session is active or concurrently **MUST** be idempotent and safe.
   - Postcondition: Flutter widgets never observe a disposing session scope and stale session code cannot mutate the router after logout.

@@ -1,5 +1,5 @@
 // Supervisor-switched independent routers via SwitchingRouter:
-// separate GuestRouter & MemberRouter instances behind one AppRouterDelegate
+// separate GuestRouter & MemberRouter instances behind one NavigationRouterDelegate
 // and RouterHistoryStore, with pending deep-link replay across login.
 import 'dart:async';
 
@@ -48,7 +48,7 @@ extension type const ScopedRouteKey._(IdentityKey _raw) implements IdentityKey {
 }
 
 /// Generic page route displaying [label].
-final class ScopedLabelRoute extends AppRoute {
+final class ScopedLabelRoute extends NavigationRoute {
   /// Creates a [ScopedLabelRoute].
   ScopedLabelRoute({
     required this.id,
@@ -186,7 +186,7 @@ final class ScopeSupervisorRuntime {
   final RouterHistoryStore historyStore;
 
   /// Stable Flutter delegate mounted once at app startup.
-  final AppRouterDelegate delegate;
+  final NavigationRouterDelegate delegate;
 
   MemberRouter? _memberRouter;
   Uri? _pendingMemberUri;
@@ -208,7 +208,7 @@ final class ScopeSupervisorRuntime {
       initialScopeId: 'guest',
     );
     final historyStore = RouterHistoryStore(switchingRouter, maxEntries: 12);
-    final delegate = AppRouterDelegate(router: switchingRouter);
+    final delegate = NavigationRouterDelegate(router: switchingRouter);
 
     return ScopeSupervisorRuntime._(
       guestRouter: guestRouter,

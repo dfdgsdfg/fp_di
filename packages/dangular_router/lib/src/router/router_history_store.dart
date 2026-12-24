@@ -11,7 +11,7 @@ enum RouterHistorySource {
   /// Initial stack captured when [RouterHistoryStore] started observing.
   initial,
 
-  /// Updated stack emitted by the observed [AppRouter].
+  /// Updated stack emitted by the observed [NavigationRouter].
   router,
 }
 
@@ -22,8 +22,8 @@ final class RouterHistoryEntry {
     required this.sequence,
     required this.occurredAt,
     required this.source,
-    required List<AppRoute> stack,
-  }) : stack = List<AppRoute>.unmodifiable(stack);
+    required List<NavigationRoute> stack,
+  }) : stack = List<NavigationRoute>.unmodifiable(stack);
 
   /// Zero-based monotonic sequence number within this store.
   final int sequence;
@@ -35,10 +35,10 @@ final class RouterHistoryEntry {
   final RouterHistorySource source;
 
   /// Route stack ordered from root to top.
-  final List<AppRoute> stack;
+  final List<NavigationRoute> stack;
 
   /// Topmost route in [stack], or `null` if empty.
-  AppRoute? get currentRoute => stack.isEmpty ? null : stack.last;
+  NavigationRoute? get currentRoute => stack.isEmpty ? null : stack.last;
 
   /// Canonical path of [currentRoute].
   CanonicalPath<Object?>? get currentPath => currentRoute?.path;
@@ -84,10 +84,10 @@ final class RouterHistorySnapshot {
       );
 }
 
-/// Bounded ring-buffer store recording stack transitions of an [AppRouter].
+/// Bounded ring-buffer store recording stack transitions of a [NavigationRouter].
 final class RouterHistoryStore {
   /// Creates a [RouterHistoryStore] observing [router] up to [maxEntries].
-  RouterHistoryStore(AppRouter router, {int maxEntries = 100})
+  RouterHistoryStore(NavigationRouter router, {int maxEntries = 100})
     : assert(maxEntries > 0, 'maxEntries must be positive'),
       _router = router,
       _maxEntries = maxEntries,
@@ -102,9 +102,9 @@ final class RouterHistoryStore {
   final Queue<RouterHistoryEntry> _entries = Queue<RouterHistoryEntry>();
   final SeededStateEmitter<RouterHistorySnapshot> _emitter;
 
-  AppRouter? _router;
+  NavigationRouter? _router;
   VoidCallback? _unlisten;
-  List<AppRoute>? _lastStack;
+  List<NavigationRoute>? _lastStack;
   int _sequence = 0;
   bool _disposed = false;
 
@@ -124,7 +124,10 @@ final class RouterHistoryStore {
     _record(nextStack, RouterHistorySource.router);
   }
 
-  static bool _sameStack(List<AppRoute>? previous, List<AppRoute> next) {
+  static bool _sameStack(
+    List<NavigationRoute>? previous,
+    List<NavigationRoute> next,
+  ) {
     if (previous == null) return false;
     if (identical(previous, next)) return true;
     if (previous.length != next.length) return false;
@@ -138,7 +141,7 @@ final class RouterHistoryStore {
     return true;
   }
 
-  void _record(List<AppRoute> stack, RouterHistorySource source) {
+  void _record(List<NavigationRoute> stack, RouterHistorySource source) {
     _lastStack = stack;
     _entries.addLast(
       RouterHistoryEntry(

@@ -14,7 +14,7 @@ final class _TaggedPayload {
   final List<int> bytes;
 }
 
-final class _TaggedRoute extends AppRoute {
+final class _TaggedRoute extends NavigationRoute {
   _TaggedRoute(this.name, this.payload)
     : path = (PatternPath.root / name).toCanonical();
 
@@ -53,7 +53,7 @@ final class _TaggedPage extends Page<void> {
 final class _GatedCustomEvent extends RouterEvent with CompletableEventMixin {
   _GatedCustomEvent(this.route, {this.gate, this.fail = false});
 
-  final AppRoute route;
+  final NavigationRoute route;
   final Completer<void>? gate;
   final bool fail;
 }
@@ -145,7 +145,7 @@ final class _RouterChurnHarness {
     final unlisten = proxy.state.listen((_) {
       if (proxyPayload.bytes.isEmpty) throw StateError('unreachable');
     });
-    final delegate = AppRouterDelegate(router: proxy);
+    final delegate = NavigationRouterDelegate(router: proxy);
     await proxy.pushRoute(pushed);
     await proxy.pop();
     proxy.detach();
@@ -231,7 +231,7 @@ Future<void> _setupProxyAndDelegateChurn(
     final routePayload = _TaggedPayload('proxyRoute_$i');
     final route = _TaggedRoute('p_$i', routePayload);
     final proxy = SessionRouterProxy(rootRouter);
-    final delegate = AppRouterDelegate(router: proxy);
+    final delegate = NavigationRouterDelegate(router: proxy);
     final unlisten = proxy.state.listen((_) {
       if (subPayload.bytes.isEmpty) throw StateError('unreachable');
     });
@@ -469,7 +469,12 @@ Future<SessionRouterProxy> _setupNonLifoProxies(
 }
 
 Future<
-  (RouterStateMachine, SessionRouterProxy, AppRouterDelegate, RouteExitTracker)
+  (
+    RouterStateMachine,
+    SessionRouterProxy,
+    NavigationRouterDelegate,
+    RouteExitTracker,
+  )
 >
 _setupLateDispatchAfterDisposal(DisposalLeakTracker tracker) async {
   final router = RouterStateMachine(
@@ -477,7 +482,7 @@ _setupLateDispatchAfterDisposal(DisposalLeakTracker tracker) async {
   );
   await router.init();
   final proxy = SessionRouterProxy(router);
-  final delegate = AppRouterDelegate(router: router);
+  final delegate = NavigationRouterDelegate(router: router);
   final exitTracker = RouteExitTracker();
 
   proxy.detach();
@@ -593,25 +598,28 @@ void main() {
       parent.dispose();
     });
 
-    test('Probe 1b: long-lived RouterStateMachine + '
-        'SessionRouterProxy/AppRouterDelegate churn retains nothing', () async {
-      final rootRouter = RouterStateMachine(
-        initialRoutes: [_TaggedRoute('root', _TaggedPayload('stayRoot'))],
-      );
-      await rootRouter.init();
-      final tracker = DisposalLeakTracker();
+    test(
+      'Probe 1b: long-lived RouterStateMachine + '
+      'SessionRouterProxy/NavigationRouterDelegate churn retains nothing',
+      () async {
+        final rootRouter = RouterStateMachine(
+          initialRoutes: [_TaggedRoute('root', _TaggedPayload('stayRoot'))],
+        );
+        await rootRouter.init();
+        final tracker = DisposalLeakTracker();
 
-      await _setupProxyAndDelegateChurn(tracker, rootRouter);
+        await _setupProxyAndDelegateChurn(tracker, rootRouter);
 
-      final report = await tracker.collectLeaks(
-        autoConnectVmService: false,
-        gcCycles: 3,
-      );
-      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
-      expect(report.finalizedCount, report.createdCount);
+        final report = await tracker.collectLeaks(
+          autoConnectVmService: false,
+          gcCycles: 3,
+        );
+        expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+        expect(report.finalizedCount, report.createdCount);
 
-      await rootRouter.dispose();
-    });
+        await rootRouter.dispose();
+      },
+    );
 
     test('Probe 2: held disposed router, detached proxy, and disposed '
         'RouteExitTracker retain no payloads', () async {
@@ -653,14 +661,14 @@ void main() {
     });
 
     testWidgets(
-      'Probe 3b & 7a: mounted AppRouterDelegate stack churn releases evicted '
+      'Probe 3b & 7a: mounted NavigationRouterDelegate stack churn releases evicted '
       'routes and cached pages',
       (tester) async {
         final router = RouterStateMachine(
           initialRoutes: [_TaggedRoute('root', _TaggedPayload('stayRoot3b'))],
         );
         await router.init();
-        final delegate = AppRouterDelegate(router: router);
+        final delegate = NavigationRouterDelegate(router: router);
         addTearDown(delegate.dispose);
         addTearDown(router.dispose);
         await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -750,7 +758,7 @@ void main() {
           initialRoutes: [_TaggedRoute('root', _TaggedPayload('stayRoot7b'))],
         );
         await router.init();
-        final delegate = AppRouterDelegate(
+        final delegate = NavigationRouterDelegate(
           router: router,
           observers: [exitTracker],
         );

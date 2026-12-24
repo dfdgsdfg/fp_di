@@ -65,7 +65,7 @@ void main() {
       extraCommands: [_HoldCommand(gate)],
     );
     await router.init();
-    final delegate = AppRouterDelegate(router: router);
+    final delegate = NavigationRouterDelegate(router: router);
     addTearDown(delegate.dispose);
     addTearDown(router.dispose);
     await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -95,7 +95,7 @@ void main() {
       );
       final router = RouterStateMachine(initialRoutes: [root]);
       await router.init();
-      final delegate = AppRouterDelegate(router: router);
+      final delegate = NavigationRouterDelegate(router: router);
       addTearDown(router.dispose);
       addTearDown(delegate.dispose);
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -154,7 +154,7 @@ void main() {
         initialRoutes: [TestRoute('root'), TestRoute('a'), TestRoute('b')],
       );
       await router.init();
-      final delegate = AppRouterDelegate(router: router);
+      final delegate = NavigationRouterDelegate(router: router);
       addTearDown(delegate.dispose);
       addTearDown(router.dispose);
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -183,7 +183,7 @@ void main() {
         initialRoutes: [TestRoute('root'), TestRoute('a')],
       );
       await router.init();
-      final delegate = AppRouterDelegate(router: router);
+      final delegate = NavigationRouterDelegate(router: router);
       addTearDown(delegate.dispose);
       addTearDown(router.dispose);
       final gate = Completer<bool>();
@@ -229,7 +229,7 @@ void main() {
       ],
     );
     await router.init();
-    final delegate = AppRouterDelegate(router: router);
+    final delegate = NavigationRouterDelegate(router: router);
     addTearDown(delegate.dispose);
     addTearDown(router.dispose);
     await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -239,36 +239,37 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('AppRouterDelegate operates directly against AppRouter proxy', (
-    tester,
-  ) async {
-    final rootRouter = RouterStateMachine(initialRoutes: [TestRoute('root')]);
-    await rootRouter.init();
-    addTearDown(rootRouter.dispose);
-    final proxy = SessionRouterProxy(rootRouter);
-    final delegate = AppRouterDelegate(router: proxy);
-    addTearDown(delegate.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
-    expect(find.text('root'), findsOneWidget);
-    await proxy.pushRoute(TestRoute('child'));
-    await tester.pumpAndSettle();
-    expect(find.text('child'), findsOneWidget);
-    expect(await delegate.popRoute(), isTrue);
-    await tester.pumpAndSettle();
-    expect(find.text('root'), findsOneWidget);
-    proxy.detach();
-    expect(await delegate.popRoute(), isFalse);
-    await tester.pumpWidget(const SizedBox());
-  });
+  testWidgets(
+    'NavigationRouterDelegate operates directly against NavigationRouter proxy',
+    (tester) async {
+      final rootRouter = RouterStateMachine(initialRoutes: [TestRoute('root')]);
+      await rootRouter.init();
+      addTearDown(rootRouter.dispose);
+      final proxy = SessionRouterProxy(rootRouter);
+      final delegate = NavigationRouterDelegate(router: proxy);
+      addTearDown(delegate.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+      expect(find.text('root'), findsOneWidget);
+      await proxy.pushRoute(TestRoute('child'));
+      await tester.pumpAndSettle();
+      expect(find.text('child'), findsOneWidget);
+      expect(await delegate.popRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('root'), findsOneWidget);
+      proxy.detach();
+      expect(await delegate.popRoute(), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
-    'AppRouterDelegate guards disposed navigation and reuses cached pages '
+    'NavigationRouterDelegate guards disposed navigation and reuses cached pages '
     'list on no-op parent rebuilds',
     (tester) async {
       final router = RouterStateMachine(initialRoutes: [TestRoute('root')]);
       await router.init();
       addTearDown(router.dispose);
-      final delegate = AppRouterDelegate(router: router);
+      final delegate = NavigationRouterDelegate(router: router);
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
       final firstPages = tester.widget<Navigator>(find.byType(Navigator)).pages;
 

@@ -6,7 +6,7 @@ import 'package:fp_path/fp_path.dart';
 
 IdentityKey _k(String value) => ValueIdentityKey<String>(value);
 
-class TestAppRoute extends AppRoute {
+class TestAppRoute extends NavigationRoute {
   TestAppRoute(this.name, {CanonicalPath<Object?>? path})
     : path = path ?? (PatternPath.root / name).toCanonical();
   final String name;
@@ -102,7 +102,7 @@ void main() {
       await nav.init();
       addTearDown(router.dispose);
       addTearDown(nav.dispose);
-      final delegate = AppRouterDelegate(router: router);
+      final delegate = NavigationRouterDelegate(router: router);
       addTearDown(delegate.dispose);
       final mediator = RouterOverlayMediator(
         router: router,
@@ -145,7 +145,7 @@ void main() {
       await nav.init();
       addTearDown(router.dispose);
       addTearDown(nav.dispose);
-      final delegate = AppRouterDelegate(router: router);
+      final delegate = NavigationRouterDelegate(router: router);
       addTearDown(delegate.dispose);
       final mediator = RouterOverlayMediator(
         router: router,

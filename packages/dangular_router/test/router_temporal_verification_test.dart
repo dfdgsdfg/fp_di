@@ -9,7 +9,7 @@ import 'package:temporal_prop/temporal_prop.dart';
 
 enum _TestEntry { internal, deepLink, notification }
 
-final class _ModelRoute extends AppRoute {
+final class _ModelRoute extends NavigationRoute {
   _ModelRoute(this.name, {CanonicalPath<Object?>? path})
     : path = path ?? (PatternPath.root / name).toCanonical();
 
@@ -268,7 +268,7 @@ final class _RouterTelemetry {
 
 final class _AsyncGatedPush extends RouterEvent with CompletableEventMixin {
   _AsyncGatedPush(this.route, {super.policy});
-  final AppRoute route;
+  final NavigationRoute route;
 }
 
 final class _AsyncGatedCommand extends Command<RouterState, _AsyncGatedPush> {
@@ -691,7 +691,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       name: 'setStack_valid',
       run: (h, ctx) async {
         await h.ensureInit();
-        final next = List<AppRoute>.generate(
+        final next = List<NavigationRoute>.generate(
           1 + ctx.rng.nextInt(3),
           (_) => h.routes[ctx.rng.nextInt(h.routes.length)],
         );
@@ -706,7 +706,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
           h.allowNextError = true;
         }
         await h.dispatchAndRecord(
-          h.router.setStack(const <AppRoute>[]),
+          h.router.setStack(const <NavigationRoute>[]),
           'setStack_empty_rejected',
         );
         h.allowNextError = false;

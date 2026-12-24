@@ -8,7 +8,7 @@ enum _Phase { guest, onboarding, session, suspended }
 
 enum _NetworkAxis { online, maintenance }
 
-final class _ScopeRoute extends AppRoute {
+final class _ScopeRoute extends NavigationRoute {
   _ScopeRoute(this.name);
 
   final String name;
@@ -283,7 +283,7 @@ void main() {
     );
 
     testWidgets(
-      'AppRouterDelegate follows controller -> SwitchingRouter.fromSignal',
+      'NavigationRouterDelegate follows controller -> SwitchingRouter.fromSignal',
       (tester) async {
         final rGuest = RouterStateMachine(
           initialRoutes: [_ScopeRoute('guest-view')],
@@ -332,7 +332,7 @@ void main() {
         );
 
         final router = SwitchingRouter.fromSignal(scopeSignal);
-        final delegate = AppRouterDelegate(router: router);
+        final delegate = NavigationRouterDelegate(router: router);
         addTearDown(delegate.dispose);
         addTearDown(router.dispose);
 

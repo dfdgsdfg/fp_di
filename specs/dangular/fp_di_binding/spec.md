@@ -107,9 +107,9 @@ flowchart LR
     - On `dispose()`, calls `unawaited(childScope.dispose())`.
 - `FpDiSessionRouterController` (`lib/src/session/fp_di_session_router_controller.dart`) implements `SessionRouterController`:
   - Coordinates `Scope appScope`, `ValueNotifier<Scope> scopeListenable`, and
-    `AppRouter rootRouter`, plus optional `AppRouter? guestRouter`,
+    `NavigationRouter rootRouter`, plus optional `NavigationRouter? guestRouter`,
     `String? guestScopeId`, `RoutePageDecorator? guestPageDecorator`,
-    `AppRouter Function(Scope sessionScope)? sessionRouterResolver`, and
+    `NavigationRouter Function(Scope sessionScope)? sessionRouterResolver`, and
     `RoutePageDecorator Function(Scope sessionScope)? sessionPageDecoratorBuilder`.
   - Exposes `Scope? get activeSessionScope` and
     `SessionRouterProxy? get activeSessionRouter`.

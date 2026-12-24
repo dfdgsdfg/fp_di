@@ -68,7 +68,7 @@ extension type const StepRouteKey._(IdentityKey _raw) implements IdentityKey {
 }
 
 /// Simple route tagged with [stepName] for transition and history inspection.
-final class ObservedStepRoute extends AppRoute {
+final class ObservedStepRoute extends NavigationRoute {
   /// Creates an [ObservedStepRoute].
   ObservedStepRoute(this.stepName);
 
@@ -96,7 +96,7 @@ final class ObservedStepRoute extends AppRoute {
 }
 
 /// Bundles [RouterStateMachine], [RouterHistoryStore],
-/// [RouterNavigatorObserver], and [AppRouterDelegate] transition telemetry.
+/// [RouterNavigatorObserver], and [NavigationRouterDelegate] transition telemetry.
 final class ObservabilityRuntime {
   ObservabilityRuntime._({
     required this.router,
@@ -120,10 +120,10 @@ final class ObservabilityRuntime {
   final RouterNavigatorObserver navigatorObserver;
 
   /// Delegate emitting [RouteTransition] events and decorating pages.
-  final AppRouterDelegate delegate;
+  final NavigationRouterDelegate delegate;
 
   /// Recorded [RouteTransition] callbacks from
-  /// [AppRouterDelegate.onTransition].
+  /// [NavigationRouterDelegate.onTransition].
   final List<RouteTransition> transitions;
 
   /// Recorded [NavigatorTransitionRecord]s from [RouterNavigatorObserver].
@@ -149,7 +149,7 @@ final class ObservabilityRuntime {
     final historyStore = RouterHistoryStore(router, maxEntries: maxHistory);
     final navigatorObserver = RouterNavigatorObserver();
 
-    final delegate = AppRouterDelegate(
+    final delegate = NavigationRouterDelegate(
       router: router,
       observers: [navigatorObserver],
       onTransition: transitions.add,

@@ -19,7 +19,7 @@ typedef SupervisedRouteScopeDisposer =
 typedef SupervisedRouterFactory<K> =
     FutureOr<SupervisedRouteScope> Function(K key, CancelToken cancelToken);
 
-/// A phase-owned [AppRouter] paired with scope metadata and cleanup hooks
+/// A phase-owned [NavigationRouter] paired with scope metadata and cleanup hooks
 /// managed by [RouterSupervisor].
 final class SupervisedRouteScope {
   /// Creates a [SupervisedRouteScope].
@@ -32,7 +32,7 @@ final class SupervisedRouteScope {
   });
 
   /// Active router for this phase.
-  final AppRouter router;
+  final NavigationRouter router;
 
   /// Optional identifier stamped onto emitted [RouterState.scopeId].
   ///
@@ -50,15 +50,15 @@ final class SupervisedRouteScope {
   final SupervisedRouteScopeDisposer? onDispose;
 }
 
-/// Supervises phase-scoped [AppRouter] instances across [SupervisorPlan]
-/// transitions while keeping one stable [AppRouter] facade for
-/// `AppRouterDelegate`.
+/// Supervises phase-scoped [NavigationRouter] instances across [SupervisorPlan]
+/// transitions while keeping one stable [NavigationRouter] facade for
+/// `NavigationRouterDelegate`.
 ///
 /// Mirrors [StateMachineSupervisor] and `ViewModelSupervisor` for navigation:
 /// - Validates phase jumps against [plan] (`transitionTo` / `tryTransitionTo`).
 /// - Serializes phase switches through an async operation queue (`_opChain`).
 /// - Stamps `scopeId` and monotonically increasing `scopeGeneration` onto
-///   emitted [RouterState] snapshots so `AppRouterDelegate` isolates Navigator
+///   emitted [RouterState] snapshots so `NavigationRouterDelegate` isolates Navigator
 ///   page identities across phases.
 /// - Drops stale [PopRouterEvent.forPage] events emitted by exiting pages from
 ///   prior generations, and strips the active generation prefix before
@@ -69,7 +69,7 @@ final class SupervisedRouteScope {
 ///   before tearing down the previous router and running `onDispose`.
 final class RouterSupervisor<K>
     implements
-        AppRouter,
+        NavigationRouter,
         LifecycleManageable,
         SystemBackHandleable,
         RoutePageDecoratorHost {
@@ -78,7 +78,7 @@ final class RouterSupervisor<K>
   RouterSupervisor({
     required SupervisorPlan<K> plan,
     required SupervisedRouterFactory<K> factory,
-    required List<AppRoute> initialRoutes,
+    required List<NavigationRoute> initialRoutes,
     RouteExitTracker? exitTracker,
     Duration exitTimeout = const Duration(milliseconds: 1500),
     CancelToken? parentCancelToken,
@@ -91,7 +91,7 @@ final class RouterSupervisor<K>
        _rootCancel = CancelSource(parent: parentCancelToken),
        _emitter = SeededStateEmitter<RouterState>(
          initialState: RouterState(
-           stack: List<AppRoute>.unmodifiable(initialRoutes),
+           stack: List<NavigationRoute>.unmodifiable(initialRoutes),
          ),
        );
 
@@ -101,7 +101,7 @@ final class RouterSupervisor<K>
     required SupervisorPlan<K> plan,
     required Signal<K> keySignal,
     required SupervisedRouterFactory<K> factory,
-    required List<AppRoute> initialRoutes,
+    required List<NavigationRoute> initialRoutes,
     RouteExitTracker? exitTracker,
     Duration exitTimeout = const Duration(milliseconds: 1500),
     CancelToken? parentCancelToken,
@@ -114,7 +114,7 @@ final class RouterSupervisor<K>
        _rootCancel = CancelSource(parent: parentCancelToken),
        _emitter = SeededStateEmitter<RouterState>(
          initialState: RouterState(
-           stack: List<AppRoute>.unmodifiable(initialRoutes),
+           stack: List<NavigationRoute>.unmodifiable(initialRoutes),
          ),
        );
 
@@ -146,7 +146,7 @@ final class RouterSupervisor<K>
   K get currentKey => _currentKey;
 
   /// Active inner router, or `null` before [init] or after [dispose].
-  AppRouter? get currentRouter => _active?.scope.router;
+  NavigationRouter? get currentRouter => _active?.scope.router;
 
   /// Active [SupervisedRouteScope], or `null` before [init] or after [dispose].
   SupervisedRouteScope? get currentScope => _active?.scope;
@@ -376,7 +376,7 @@ final class RouterSupervisor<K>
       _isDisposed ||
       _isDisposing;
 
-  Future<void> _disposeScopeRouter(AppRouter router) async {
+  Future<void> _disposeScopeRouter(NavigationRouter router) async {
     if (router is LifecycleManageable) {
       await (router as LifecycleManageable).dispose();
     }
@@ -518,7 +518,7 @@ final class RouterSupervisor<K>
 
   @override
   Future<void> pushRoute(
-    AppRoute route, {
+    NavigationRoute route, {
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) {
@@ -544,7 +544,7 @@ final class RouterSupervisor<K>
 
   @override
   Future<void> popUntil(
-    bool Function(AppRoute route) predicate, {
+    bool Function(NavigationRoute route) predicate, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) {
     final router = _active?.scope.router;
@@ -556,7 +556,7 @@ final class RouterSupervisor<K>
 
   @override
   Future<void> replaceTop(
-    AppRoute route, {
+    NavigationRoute route, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) {
     final router = _active?.scope.router;
@@ -568,7 +568,7 @@ final class RouterSupervisor<K>
 
   @override
   Future<void> setStack(
-    List<AppRoute> stack, {
+    List<NavigationRoute> stack, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) {
     final router = _active?.scope.router;

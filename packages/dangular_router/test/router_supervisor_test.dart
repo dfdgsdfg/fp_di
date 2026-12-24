@@ -9,7 +9,7 @@ import 'package:temporal_prop/temporal_prop.dart';
 
 enum _Phase { splash, guest, member }
 
-final class _TestRoute extends AppRoute {
+final class _TestRoute extends NavigationRoute {
   _TestRoute(this.name, {CanonicalPath<Object?>? path, this.buildWidget})
     : path = path ?? (PatternPath.root / name).toCanonical();
 
@@ -292,7 +292,7 @@ void main() {
           ),
         );
         await supA.init();
-        final delegateA = AppRouterDelegate(
+        final delegateA = NavigationRouterDelegate(
           router: supA,
           observers: [trackerA],
         );
@@ -341,7 +341,7 @@ void main() {
           ),
         );
         await supB.init();
-        final delegateB = AppRouterDelegate(
+        final delegateB = NavigationRouterDelegate(
           router: supB,
           observers: [trackerB],
         );
@@ -531,7 +531,7 @@ void main() {
     );
 
     testWidgets(
-      'AppRouterDelegate applies activePageDecorator, isolates pages across '
+      'NavigationRouterDelegate applies activePageDecorator, isolates pages across '
       'generations, and filters stale PopRouterEvent.forPage under '
       'RouterSupervisor',
       (tester) async {
@@ -573,7 +573,7 @@ void main() {
         );
         await supervisor.init();
 
-        final delegate = AppRouterDelegate(router: supervisor);
+        final delegate = NavigationRouterDelegate(router: supervisor);
 
         try {
           await tester.pumpWidget(
@@ -635,7 +635,7 @@ void main() {
     );
 
     testWidgets(
-      'AppRouterDelegate supports 4-tier onRootBack fallback precedence',
+      'NavigationRouterDelegate supports 4-tier onRootBack fallback precedence',
       (tester) async {
         final events = <String>[];
         final allowPopScope = ValueNotifier<bool>(false);
@@ -657,7 +657,7 @@ void main() {
         );
         await supervisor.init();
 
-        final delegate = AppRouterDelegate(
+        final delegate = NavigationRouterDelegate(
           router: supervisor,
           onRootBack: () async {
             events.add('rootBack:$rootBackResult');
@@ -728,43 +728,46 @@ void main() {
       },
     );
 
-    test('AppRouterDelegate buffers platform paths before onNewRoutePath is '
-        'installed and flushes FIFO on install', () async {
-      final router = RouterStateMachine(initialRoutes: [_TestRoute('boot')]);
-      await router.init();
+    test(
+      'NavigationRouterDelegate buffers platform paths before onNewRoutePath is '
+      'installed and flushes FIFO on install',
+      () async {
+        final router = RouterStateMachine(initialRoutes: [_TestRoute('boot')]);
+        await router.init();
 
-      final delegate = AppRouterDelegate(
-        router: router,
-        bufferPlatformRoutePaths: true,
-      );
-      addTearDown(() async {
-        delegate.dispose();
-        await router.dispose();
-      });
+        final delegate = NavigationRouterDelegate(
+          router: router,
+          bufferPlatformRoutePaths: true,
+        );
+        addTearDown(() async {
+          delegate.dispose();
+          await router.dispose();
+        });
 
-      await delegate.setNewRoutePath('/invite/123');
-      await delegate.setNewRoutePath('/promo?code=abc');
-      expect(delegate.pendingRouteInformationPaths, [
-        '/invite/123',
-        '/promo?code=abc',
-      ]);
-      expect(
-        router.currentState.currentRoute.key,
-        const ValueIdentityKey<String>('boot'),
-      );
+        await delegate.setNewRoutePath('/invite/123');
+        await delegate.setNewRoutePath('/promo?code=abc');
+        expect(delegate.pendingRouteInformationPaths, [
+          '/invite/123',
+          '/promo?code=abc',
+        ]);
+        expect(
+          router.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('boot'),
+        );
 
-      final replayed = <String>[];
-      delegate.onNewRoutePath = (path) async {
-        replayed.add(path);
-      };
-      expect(delegate.pendingRouteInformationPaths, isEmpty);
-      expect(replayed, ['/invite/123', '/promo?code=abc']);
+        final replayed = <String>[];
+        delegate.onNewRoutePath = (path) async {
+          replayed.add(path);
+        };
+        expect(delegate.pendingRouteInformationPaths, isEmpty);
+        expect(replayed, ['/invite/123', '/promo?code=abc']);
 
-      // Subsequent paths dispatch immediately without buffering.
-      await delegate.setNewRoutePath('/profile');
-      expect(replayed, ['/invite/123', '/promo?code=abc', '/profile']);
-      expect(delegate.pendingRouteInformationPaths, isEmpty);
-    });
+        // Subsequent paths dispatch immediately without buffering.
+        await delegate.setNewRoutePath('/profile');
+        expect(replayed, ['/invite/123', '/promo?code=abc', '/profile']);
+        expect(delegate.pendingRouteInformationPaths, isEmpty);
+      },
+    );
 
     test('V-T-NV-RTR-009 TemporalGenerator verifies RouterSupervisor lifecycle '
         'invariants across plan transitions, reboots, and disposals', () async {

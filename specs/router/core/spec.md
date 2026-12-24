@@ -1,7 +1,7 @@
 ---
 type: spec
 title: "Router — Spec"
-description: "Design of dangular_router: queued RouterStateMachine, AppRouterDelegate with page cache, Parse -> Resolve -> Apply, session proxy, exit tracker, and stray modal detector."
+description: "Design of dangular_router: queued RouterStateMachine, NavigationRouterDelegate with page cache, Parse -> Resolve -> Apply, session proxy, exit tracker, and stray modal detector."
 tags: [router, navigation, flutter]
 ---
 
@@ -14,7 +14,7 @@ tags: [router, navigation, flutter]
 `dangular_router` is a Flutter navigation library built directly on `fp_path`
 and `dangular_state_machine` (zero dependency on `dangular_overlay` or
 `dangular_view_model`). It models the route stack as a queued state machine
-(`RouterStateMachine`) paired with a dumb `AppRouterDelegate` (`RouterDelegate`
+(`RouterStateMachine`) paired with a dumb `NavigationRouterDelegate` (`RouterDelegate`
 with deterministic `Page` caching), a single-object `RouteDefinition` registry
 driving `Parse -> Resolve -> Apply`, a generic `SystemBackHandleable` slot,
 `SessionRouterProxy`, `RouteExitTracker`, and `StrayModalRouteDetector`.
@@ -29,10 +29,10 @@ C4 component view within a **Flutter application isolate**.
 ```mermaid
 flowchart LR
   subgraph rtr[dangular_router - Flutter, Free of dangular_overlay]
-    defs[RouteDefinition & AppRoute]
+    defs[RouteDefinition & NavigationRoute]
     pipeline[RouteParser -> RouteResolver -> Apply]
     sm[RouterStateMachine - Queued scheduleEvent]
-    delegate[AppRouterDelegate - Page Cache & Navigator]
+    delegate[NavigationRouterDelegate - Page Cache & Navigator]
     safety[SessionRouterProxy, RouteExitTracker, StrayModalRouteDetector]
     defs --> pipeline
     pipeline --> sm
@@ -48,15 +48,15 @@ flowchart LR
 
 ## Building Blocks
 
-### 1. Unified `RouteDefinition<P>` & `AppRoute` (`lib/src/route/`)
+### 1. Unified `RouteDefinition<P>` & `NavigationRoute` (`lib/src/route/`)
 
 - Simplifies route declaration into one value (`RouteDefinition<P>`) instead of
   separate Spec + Factory + path-list boilerplate:
   - `final PatternPath<P> pattern;`
   - `final String name;`
-  - `final List<AppRoute> Function(CanonicalPath<P> path) builder;`
-  - `List<AppRoute>? buildIfMatched(CanonicalPath<Object?> path)`
-- `abstract class AppRoute`:
+  - `final List<NavigationRoute> Function(CanonicalPath<P> path) builder;`
+  - `List<NavigationRoute>? buildIfMatched(CanonicalPath<Object?> path)`
+- `abstract class NavigationRoute`:
   - `PatternPath<Object?> get patternPath;`
   - `CanonicalPath<Object?> get path;`
   - `String get key;` (deterministic identity key for `Page` cache & remount)
@@ -64,15 +64,15 @@ flowchart LR
 - `abstract interface class RouterPageable`: exposes read-only page metadata
   (`path`, `patternPath`, `patternPathName`) for observers.
 - `class RouterMaterialPage<T> extends MaterialPage<T> implements RouterPageable`
-  and `class NoTransitionAppPage<T> extends Page<T> implements RouterPageable`:
+  and `class NoTransitionRouterPage<T> extends Page<T> implements RouterPageable`:
   provide `withChild(Widget child)` copy helpers for `decoratePage` hooks.
 - `class RouterModalPage<T> extends Page<T>` (supports optional `builder`,
   `barrierDismissible`, and `barrierColor` via `RawDialogRoute`, or custom
-  `createRoute`) and `abstract class RouterModalRoute<T> extends AppRoute`.
+  `createRoute`) and `abstract class ModalNavigationRoute<T> extends NavigationRoute`.
 
 ### 2. Queued `RouterStateMachine` (`lib/src/router/`)
 
-- `final class RouterState`: immutable `{List<AppRoute> stack, String? scopeId, int scopeGeneration}` with getters
+- `final class RouterState`: immutable `{List<NavigationRoute> stack, String? scopeId, int scopeGeneration}` with getters
   `currentRoute`, `currentPath`, `currentPatternPath`, `canPop`, `length`, and helpers `pageIdentityAt(int)` and `withScope(...)`.
 - `abstract class RouterEvent`: open base event class (`PushRouterEvent` with
   optional `allowDuplicate`, `PopRouterEvent`, `PopUntilRouterEvent`,
@@ -81,7 +81,7 @@ flowchart LR
   handled by `extraCommands`.
 - `enum RouterQueuePolicy { sequential, restartable, droppable }` per event
   (default `sequential`).
-- `class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent> implements AppRouter, SystemBackHandleable`:
+- `class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent> implements NavigationRouter, SystemBackHandleable`:
   - Overrides `scheduleEvent` with a single FIFO command queue supporting
     `sequential`, `restartable` (dropping queued same-type pending work), and
     `droppable` (dropping incoming event if same type is active or queued),
@@ -99,20 +99,20 @@ flowchart LR
   - `RouteParseResult parseResult(Uri uri);`
 
 - `sealed class RouteParseResult`:
-  - `RouteParseSuccess(CanonicalPath<Object?> path, List<AppRoute> routes)`
+  - `RouteParseSuccess(CanonicalPath<Object?> path, List<NavigationRoute> routes)`
   - `RouteParseFailure(Uri uri, RouteParseFailureReason reason)`
 - `enum RouteStackMutationType { none, push, pop, popUntil, setStack, replaceTop }`
 - `sealed class RouteResolveResult`:
-  - `RouteResolveProceed(List<AppRoute> routes, RouteStackMutationType mutationType)`
-  - `RouteResolveRedirect(List<AppRoute> routes, RouteStackMutationType mutationType)`
+  - `RouteResolveProceed(List<NavigationRoute> routes, RouteStackMutationType mutationType)`
+  - `RouteResolveRedirect(List<NavigationRoute> routes, RouteStackMutationType mutationType)`
   - `RouteResolveRejected(String reason)`
 - `abstract interface class RouteResolver<Entry>`:
   - Synchronous `RouteResolveResult resolve(RouteParseResult parseResult, {required Entry entryType, required RouteStackMutationType mutationType});`
 
-### 4. `AppRouterDelegate` & Opt-In Web Sync (`lib/src/delegate/`)
+### 4. `NavigationRouterDelegate` & Opt-In Web Sync (`lib/src/delegate/`)
 
 - Implements `RouterDelegate<String>` with `ChangeNotifier`, listening to
-  `AppRouter.state` and deferring `notifyListeners()` via microtask if
+  `NavigationRouter.state` and deferring `notifyListeners()` via microtask if
   triggered mid-build.
 - Page cache: `cacheKey = '${route.key}#$index#${route.path}'`; runs
   `decoratePage(route, page)` (or `pageDecorator`) on page creation and evicts
@@ -131,10 +131,10 @@ flowchart LR
 
 ### 5. Session Safety & Stray Modal Detection (`lib/src/router/`, `lib/src/delegate/`)
 
-- `final class SessionRouterProxy implements AppRouter`: wraps an underlying
-  `AppRouter` during a session lifetime. On `detach()`, it detaches its lazy
+- `final class SessionRouterProxy implements NavigationRouter`: wraps an underlying
+  `NavigationRouter` during a session lifetime. On `detach()`, it detaches its lazy
   state-mirror listener synchronously, freezes `state`, releases the underlying
-  `AppRouter`, and ignores subsequent dispatches.
+  `NavigationRouter`, and ignores subsequent dispatches.
 - `final class RouteExitTracker extends NavigatorObserver`: tracks active
   `Route` entries and exposes `Future<bool> waitForExit(bool Function(Route<dynamic>) matcher, {Duration timeout = const Duration(milliseconds: 1500)})`
   plus `dispose()`. `waitForExit` resolves `true` immediately when no matching
@@ -154,16 +154,16 @@ flowchart LR
 
 ### 6. Supervisor-Switched `SwitchingRouter` & `RoutePageDecoratorHost` (`lib/src/router/`)
 
-- `typedef RoutePageDecorator = Page<dynamic> Function(AppRoute route, Page<dynamic> page);`
+- `typedef RoutePageDecorator = Page<dynamic> Function(NavigationRoute route, Page<dynamic> page);`
 - `abstract interface class RoutePageDecoratorHost`: capability interface checked by
-  `AppRouterDelegate` to apply `activePageDecorator` before `decoratePage`.
-- `final class SwitchingRouter implements AppRouter, SystemBackHandleable, RoutePageDecoratorHost`:
-  - Wraps an active `AppRouter` behind a single stable `state` stream,
+  `NavigationRouterDelegate` to apply `activePageDecorator` before `decoratePage`.
+- `final class SwitchingRouter implements NavigationRouter, SystemBackHandleable, RoutePageDecoratorHost`:
+  - Wraps an active `NavigationRouter` behind a single stable `state` stream,
     `currentState`, `Navigator`, `RouterHistoryStore`, and `SystemBackHandleable`
     endpoint so application scopes (for example `GuestRouter` and
     `fp_di`-managed `SessionRouter`) run as independent `RouterStateMachine`
     instances with their own parsers, resolvers, and custom commands.
-  - `switchRouter(AppRouter nextRouter, {String? scopeId, RoutePageDecorator? pageDecorator})`
+  - `switchRouter(NavigationRouter nextRouter, {String? scopeId, RoutePageDecorator? pageDecorator})`
     detaches the outgoing listener, increments `scopeGeneration`, swaps
     `activeRouter` / `activeScopeId` / `activePageDecorator`, attaches to
     `nextRouter.state`, and emits `nextRouter.currentState` tagged with
@@ -181,7 +181,7 @@ flowchart LR
     `scopeGeneration`, detaches the signal listener on `dispose()`, and rejects
     imperative `switchRouter` calls with a `StateError`.
 - `final class RouteScope`: immutable equality-comparable product
-  `{AppRouter router, String? id, RoutePageDecorator? pageDecorator}`.
+  `{NavigationRouter router, String? id, RoutePageDecorator? pageDecorator}`.
 - `typedef RouteScopeGraph<K> = SupervisorPlan<K>`: statically validated
   directed transition graph (`initial`, `Map<K, Set<K>> transitions`) from
   `dangular_state_machine` rejecting missing `initial` (`ArgumentError`) and
@@ -195,11 +195,11 @@ flowchart LR
 
 ### 7. Phase-Supervised Navigation (`RouterSupervisor` & `SupervisedRouteScope`)
 
-- `final class SupervisedRouteScope`: packages an `AppRouter`, optional `scopeId`,
+- `final class SupervisedRouteScope`: packages a `NavigationRouter`, optional `scopeId`,
   optional `pageDecorator`, `disposeRouter` ownership flag (`true` by default),
   and an optional `SupervisedRouteScopeDisposer? onDispose` callback invoked with
   `{required bool exitTimedOut}`.
-- `final class RouterSupervisor<K> implements AppRouter, LifecycleManageable, SystemBackHandleable, RoutePageDecoratorHost`:
+- `final class RouterSupervisor<K> implements NavigationRouter, LifecycleManageable, SystemBackHandleable, RoutePageDecoratorHost`:
   - Mirrors `StateMachineSupervisor` and `ViewModelSupervisor` for phase-scoped
     navigation, accepting either imperative transitions (`RouterSupervisor(...)`)
     or a reactive `Signal<K>` (`RouterSupervisor.fromSignal(...)`).
@@ -215,7 +215,7 @@ flowchart LR
     scoped by `RouterState.scopePrefix(generation)` (`stripPrefix`), drops
     expired-generation pops, and chains global `onSystemBack` ahead of the
     active router's `onSystemBack`.
-- `AppRouterDelegate` root-back & cold-start hooks:
+- `NavigationRouterDelegate` root-back & cold-start hooks:
   - `onRootBack`: tier-4 back callback invoked in `popRoute()` when tiers 1-3
     (`onSystemBack`, `PopScope` / `maybePop`, and `RouterState.canPop`) do not
     consume the back press.
@@ -228,7 +228,7 @@ flowchart LR
 
 - **Non-empty stack quotient:** Every valid `RouterState` satisfies `stack.length >= 1`; `PopRouterEvent` clamps at length 1 and `PushRouterEvent` deduplicates consecutive equal `CanonicalPath` tops unless `allowDuplicate` is `true`.
 - **Sum-type pipeline (`Parse -> Resolve -> Apply`):** `RouteParser` and `RouteResolver` form pure total transitions into closed `RouteParseResult` and `RouteResolveResult` sums before `RouterStateMachine` mutates stack state.
-- **Monotone authority revocation (`SessionRouterProxy`):** Transitions monotonically from `Active -> Detached`; once detached, future mutations settle as no-ops without mutating the underlying `AppRouter`.
+- **Monotone authority revocation (`SessionRouterProxy`):** Transitions monotonically from `Active -> Detached`; once detached, future mutations settle as no-ops without mutating the underlying `NavigationRouter`.
 - **Queue policy distinction (`RouterQueuePolicy.restartable`):** Unlike `EventPolicy.restartable` (which cancels active runs), `RouterQueuePolicy.restartable` drops only pending queued events of the same `runtimeType` while letting an active `_active` step finish.
 - **Route scope graph join-semilattice (`RouteScopeGraph.union`):** For graphs sharing `initial`, `union` satisfies idempotence (`g.union(g) == g`), commutativity (`g1.union(g2) == g2.union(g1)`), and associativity; `product` preserves axis transition legality and reachability from `(g1.initial, g2.initial)`.
 - **Declarative switching (`SwitchingRouter.fromSignal`):** Satisfies identity under `ConstantSignal`, idempotent scope deduplication, `switchLatest` stale-router isolation, glitch-free single `scopeGeneration` increment per `SignalBatch.run`, and associative nesting.
@@ -242,7 +242,7 @@ sequenceDiagram
   participant Caller
   participant Proxy as SessionRouterProxy
   participant SM as RouterStateMachine (Queue)
-  participant Del as AppRouterDelegate
+  participant Del as NavigationRouterDelegate
   participant Back as SystemBackHandleable
 
   Caller->>Proxy: pushRoute(route)
@@ -283,16 +283,16 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-nv-rtr-002"></a>V-T-NV-RTR-002 — `[test]` `Parse -> Resolve -> Apply` and one-shot `setInitialRoutePath`
 
 - **Layer:** widget (`flutter test`)
-- **Target:** `RouteParser`, `RouteResolver`, `AppRouterDelegate.setInitialRoutePath`
+- **Target:** `RouteParser`, `RouteResolver`, `NavigationRouterDelegate.setInitialRoutePath`
 - **Files:** `packages/dangular_router/test/parse_resolve_test.dart`
 - **Fakes / Fixtures:** primary + alias `RouteDefinition` set and entry-type resolver
 - **Pass:** valid, alias, and failure URLs resolve cleanly per entry type; repeated non-root `setInitialRoutePath` replays are ignored; opt-in Web `currentConfiguration` reflects top `CanonicalPath`.
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-003"></a>V-T-NV-RTR-003 — `[test]` `AppRouterDelegate` page cache and system-back chain
+#### <a id="v-t-nv-rtr-003"></a>V-T-NV-RTR-003 — `[test]` `NavigationRouterDelegate` page cache and system-back chain
 
 - **Layer:** widget (`flutter test`)
-- **Target:** `AppRouterDelegate`, `SystemBackHandleable`
+- **Target:** `NavigationRouterDelegate`, `SystemBackHandleable`
 - **Files:** `packages/dangular_router/test/router_delegate_test.dart`
 - **Fakes / Fixtures:** stateful test pages inside `MaterialApp.router`
 - **Pass:** surviving pages preserve `State` across pushes/pops; replacing with a different `key` remounts; `popRoute()` invokes `onSystemBack` before stack pop before returning `false`.
@@ -319,7 +319,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-nv-rtr-006"></a>V-T-NV-RTR-006 — `[test]` `PopScope`, `decoratePage`, popup allowlist, observability, and `DelegatableEvent` parity
 
 - **Layer:** unit / widget (`flutter test`)
-- **Target:** `AppRouterDelegate`, `RouterMaterialPage`, `NoTransitionAppPage`, `RouterModalRoute`, `StrayModalRouteDetector`, `RouterNavigatorObserver`, `RouterHistoryStore`, `PatternRouteParser`, `RouterStateMachine`
+- **Target:** `NavigationRouterDelegate`, `RouterMaterialPage`, `NoTransitionRouterPage`, `ModalNavigationRoute`, `StrayModalRouteDetector`, `RouterNavigatorObserver`, `RouterHistoryStore`, `PatternRouteParser`, `RouterStateMachine`
 - **Files:** `packages/dangular_router/test/router_parity_features_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`
 - **Fakes / Fixtures:** `MaterialApp.router` with `PopScope`, `DropdownButton`, `PopupMenuButton`, `DelegatableEvent` wrappers, and `_TaggedRoute` leak fixtures
 - **Pass:** `PopScope` intercepts back after `onSystemBack`, `decoratePage` wraps pages once per identity, Material internal popups avoid false positives, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
@@ -328,7 +328,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-nv-rtr-007"></a>V-T-NV-RTR-007 — `[test]` `SwitchingRouter` supervisor switching, page isolation, and GC isolation
 
 - **Layer:** unit / widget / temporal / formal (`flutter test`)
-- **Target:** `SwitchingRouter`, `RoutePageDecoratorHost`, `AppRouterDelegate`, `RouterState`
+- **Target:** `SwitchingRouter`, `RoutePageDecoratorHost`, `NavigationRouterDelegate`, `RouterState`
 - **Files:** `packages/dangular_router/test/switching_router_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
 - **Fakes / Fixtures:** independent guest vs. session `RouterStateMachine` pairs, custom scoped commands, `MaterialApp.router` with `RoutePageDecorator`, async cancellable commands, and `_TaggedRoute` leak fixtures
 - **Pass:** switching routers isolates parsers, resolvers, commands, `RoutePageDecorator`, `scopeGeneration` page caches, and `onSystemBack` chains; detached routers emit zero events; outgoing routers release cleanly (`notGced == 0`); temporal properties and BFS `ModelChecker` pass.
@@ -343,10 +343,10 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** invalid graphs throw on construction; `union` laws, `restrict`, and `product` hold; `fromSignal` preserves identity, scope deduplication, glitch-free `SignalBatch` switching, nested composition, `ModelChecker` invariants, and zero `notGced` leaks (`Probe 7f`).
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-009"></a>V-T-NV-RTR-009 — `[test]` `RouterSupervisor`, `AppRouterDelegate.onRootBack`, and pre-install buffering
+#### <a id="v-t-nv-rtr-009"></a>V-T-NV-RTR-009 — `[test]` `RouterSupervisor`, `NavigationRouterDelegate.onRootBack`, and pre-install buffering
 
 - **Layer:** unit / widget / temporal / leak (`flutter test`)
-- **Target:** `RouterSupervisor`, `SupervisedRouteScope`, `AppRouterDelegate` (`onRootBack`, `bufferPlatformRoutePaths`, `onNewRoutePath`)
+- **Target:** `RouterSupervisor`, `SupervisedRouteScope`, `NavigationRouterDelegate` (`onRootBack`, `bufferPlatformRoutePaths`, `onNewRoutePath`)
 - **Files:** `packages/dangular_router/test/router_supervisor_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/example_test.dart`
 - **Fakes / Fixtures:** multi-phase `_Phase` plan fixtures, `StateMachinePlanKeySource`, async cancellable factories, `RouteExitTracker`, `PopScope` routes, and `_TaggedRoute` leak fixtures
 - **Pass:** pre-`init()` state and plan validation work; failed incoming scopes roll back while preserving the active scope; `RouteExitTracker` waits or reports `exitTimedOut`; superseded factories cancel; 4-tier `onRootBack` and FIFO `bufferPlatformRoutePaths` replay pass; `TemporalGenerator` and `Probe 7g` pass with zero `notGced` leaks.

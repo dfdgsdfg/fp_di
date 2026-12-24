@@ -21,7 +21,7 @@ class RouterOverlayMediator implements OverlayMediator {
   });
 
   /// Router whose route stack and system-back callbacks are observed.
-  final AppRouter router;
+  final NavigationRouter router;
 
   /// App-level overlay navigator updated on route changes and back presses.
   final OverlayNavigator overlayNavigator;

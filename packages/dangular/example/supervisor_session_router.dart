@@ -123,7 +123,7 @@ extension type const _SupervisorRouteKey._(IdentityKey _raw)
       _SupervisorRouteKey._(ValueIdentityKey<String>(name));
 }
 
-final class _SimpleSupervisorRoute extends AppRoute {
+final class _SimpleSupervisorRoute extends NavigationRoute {
   _SimpleSupervisorRoute({
     required this.keyName,
     required this.routePath,
@@ -181,8 +181,8 @@ final class SupervisorSessionRuntime {
   /// Lifecycle coordinator bridging `fp_di` [Scope] and [SwitchingRouter].
   final FpDiSessionRouterController controller;
 
-  /// Single Flutter [AppRouterDelegate] observed by `MaterialApp.router`.
-  final AppRouterDelegate delegate;
+  /// Single Flutter [NavigationRouterDelegate] observed by `MaterialApp.router`.
+  final NavigationRouterDelegate delegate;
 
   Uri? _pendingUri;
 
@@ -229,7 +229,7 @@ final class SupervisorSessionRuntime {
         return page;
       },
     );
-    final delegate = AppRouterDelegate(router: switchingRouter);
+    final delegate = NavigationRouterDelegate(router: switchingRouter);
 
     runtime = SupervisorSessionRuntime._(
       appScope: appScope,

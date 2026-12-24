@@ -155,9 +155,10 @@ nodes:
   queued_router:
     kind: concept
     term: Queued router
-    identifiers: [router, routes, route, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back, pageable, switching, guest, supervisor, supervised, disposer, factory, platform]
+    identifiers: [router, routes, route, navigation, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back, pageable, switching, guest, supervisor, supervised, disposer, factory, platform]
     definition: >-
-      An event-queued Flutter navigation state machine (`RouterStateMachine`, `SwitchingRouter`, `AppRouterDelegate`) running
+      An event-queued Flutter navigation state machine (`RouterStateMachine`, `SwitchingRouter`, `NavigationRouterDelegate`,
+      `NavigationRoute`, `NavigationRouter`) running
       `Parse -> Resolve -> Apply` via `PatternRouteParser`, `SessionRouterProxy`, `RouteExitTracker`,
       `StrayModalRouteDetector`, `RouterHistoryStore`, and `RouterNavigatorObserver`.
     domain: router
@@ -165,11 +166,17 @@ nodes:
       - type: spec
         path: specs/router/core/spec.md
       - type: file
+        path: packages/dangular_router/lib/src/route/contract.dart
+        symbol: NavigationRoute
+      - type: file
+        path: packages/dangular_router/lib/src/router/contract.dart
+        symbol: NavigationRouter
+      - type: file
         path: packages/dangular_router/lib/src/router/router_state_machine.dart
         symbol: RouterStateMachine
       - type: file
         path: packages/dangular_router/lib/src/delegate/router_delegate.dart
-        symbol: AppRouterDelegate
+        symbol: NavigationRouterDelegate
       - type: file
         path: packages/dangular_router/lib/src/parser/pattern_route_parser.dart
         symbol: PatternRouteParser

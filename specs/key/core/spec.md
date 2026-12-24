@@ -32,7 +32,7 @@ flowchart LR
   di["fp_di / fp_di_flutter: TypedIdentityKey & DiCollectionKey"]
   pth["fp_path: RouteablePath.identityKey"]
   sig["fp_signal / fp_listenable: UniqueIdentityKey SignalBridge & SignalShapeNode"]
-  dsm["dangular_state_machine / router / overlay: CancelGroup, ExecutionLane, AppRoute.key, OverlayRoute.key"]
+  dsm["dangular_state_machine / router / overlay: CancelGroup, ExecutionLane, NavigationRoute.key, OverlayRoute.key"]
   flt["Flutter LocalKey (ValueKey, ObjectKey, UniqueKey)"]
 
   fpkf --> fpk
@@ -72,7 +72,7 @@ flowchart LR
 - `fp_di` & `fp_di_flutter`: Dropped `DiKeyBase`, `DiKey<T>`, and `DiKeyLocalKeyBridge`. `IdentityKey` and `TypedIdentityKey<T>` are the native dependency keys; `DiSetKey<T>`, `DiMapKey<T>`, and `DiMapEntryKey<T>` subclass `TypedIdentityKey`, and internal set contributions extend `UniqueIdentityKey`.
 - `fp_path`: `RouteablePath.identityKey` projects `PatternPath` segments/query slots and `CanonicalPath` segments/sorted query entries onto hierarchical `IdentityKey` monoids; `fp_path.dart` re-exports `fp_key/contract.dart`.
 - `fp_signal` & `fp_listenable`: `SignalBridge.sourceIdentity` directly returns `UniqueIdentityKey`; `SignalIdentityKeyBridge.identityKey` and `SignalShapeNode.identityKey` expose opaque `UniqueIdentityKey` tokens across `MutableSignal`, `ReadOnlySignal`, and bridged `ValueListenable`s.
-- `dangular_state_machine`, `dangular_router`, & `dangular_overlay`: `CancelGroup` and `ExecutionLane` extend `UniqueIdentityKey`; `AppRoute.key`, `RouterState.pageIdentityAt`, `PopRouterEvent.forPage`, `OverlayRoute.key`, `OverlayNavigator.pop`, `PopOverlayEvent`, `PageOverlayTarget.popPageOverlay`, and `PopPageOverlayEvent` directly use `IdentityKey` (`hasPrefix`/`stripPrefix`/`toLocalKey`), dropping all legacy `String` key translations and `'s$gen#'` string prefixing.
+- `dangular_state_machine`, `dangular_router`, & `dangular_overlay`: `CancelGroup` and `ExecutionLane` extend `UniqueIdentityKey`; `NavigationRoute.key`, `RouterState.pageIdentityAt`, `PopRouterEvent.forPage`, `OverlayRoute.key`, `OverlayNavigator.pop`, `PopOverlayEvent`, `PageOverlayTarget.popPageOverlay`, and `PopPageOverlayEvent` directly use `IdentityKey` (`hasPrefix`/`stripPrefix`/`toLocalKey`), dropping all legacy `String` key translations and `'s$gen#'` string prefixing.
 
 ## Verification
 

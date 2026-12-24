@@ -11,7 +11,7 @@ const _seed = 0x6b004;
 const _guard = Duration(seconds: 2);
 Widget _content(BuildContext context) => const SizedBox();
 
-class _Route extends AppRoute {
+class _Route extends NavigationRoute {
   _Route(this.name) : path = (PatternPath.root / name).toCanonical();
   final String name;
   @override

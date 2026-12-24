@@ -9,23 +9,23 @@ import 'route_scope_graph.dart';
 
 /// Signature for per-route [Page] wrappers owned by the active route scope.
 typedef RoutePageDecorator =
-    Page<dynamic> Function(AppRoute route, Page<dynamic> page);
+    Page<dynamic> Function(NavigationRoute route, Page<dynamic> page);
 
 /// Capability interface implemented by routers providing an active
-/// [RoutePageDecorator] to [AppRouterDelegate].
+/// [RoutePageDecorator] to [NavigationRouterDelegate].
 abstract interface class RoutePageDecoratorHost {
   /// Optional [Page] decorator applied to pages built for the current scope.
   RoutePageDecorator? get activePageDecorator;
 }
 
-/// Stable [AppRouter] proxy delegating navigation to an active scoped
-/// [AppRouter] while isolating page identities and system-back handling across
+/// Stable [NavigationRouter] proxy delegating navigation to an active scoped
+/// [NavigationRouter] while isolating page identities and system-back handling across
 /// scope transitions.
 final class SwitchingRouter
-    implements AppRouter, SystemBackHandleable, RoutePageDecoratorHost {
+    implements NavigationRouter, SystemBackHandleable, RoutePageDecoratorHost {
   /// Creates a [SwitchingRouter] initially delegating to [initialRouter].
   SwitchingRouter({
-    required AppRouter initialRouter,
+    required NavigationRouter initialRouter,
     String? initialScopeId,
     RoutePageDecorator? initialPageDecorator,
     bool disposeActiveOnDispose = false,
@@ -59,7 +59,7 @@ final class SwitchingRouter
   }
 
   SwitchingRouter._({
-    required AppRouter initialRouter,
+    required NavigationRouter initialRouter,
     required String? initialScopeId,
     required RoutePageDecorator? initialPageDecorator,
     required bool disposeActiveOnDispose,
@@ -83,10 +83,10 @@ final class SwitchingRouter
     _scopeSignal?.addListener(_onScopeSignalChanged);
   }
 
-  static AppRouter _requireLiveRouter(AppRouter router) {
+  static NavigationRouter _requireLiveRouter(NavigationRouter router) {
     if (router.isDisposed || router.isDisposing) {
       throw StateError(
-        'Cannot attach a disposed AppRouter to SwitchingRouter.',
+        'Cannot attach a disposed NavigationRouter to SwitchingRouter.',
       );
     }
     return router;
@@ -97,7 +97,7 @@ final class SwitchingRouter
 
   Signal<RouteScope>? _scopeSignal;
   RouteScope? _lastScope;
-  AppRouter? _activeRouter;
+  NavigationRouter? _activeRouter;
   String? _activeScopeId;
   RoutePageDecorator? _activePageDecorator;
   int _generation = 0;
@@ -108,7 +108,7 @@ final class SwitchingRouter
   Future<void>? _disposeFuture;
 
   /// Currently attached delegate router, or `null` once disposed.
-  AppRouter? get activeRouter => _activeRouter;
+  NavigationRouter? get activeRouter => _activeRouter;
 
   /// Optional identifier of the active scope attached to this router.
   String? get activeScopeId => _activeScopeId;
@@ -155,7 +155,7 @@ final class SwitchingRouter
   /// [scopeGeneration], installing [scopeId] and [pageDecorator], and emitting
   /// [nextRouter]'s current stack under the new generation.
   void switchRouter(
-    AppRouter nextRouter, {
+    NavigationRouter nextRouter, {
     String? scopeId,
     RoutePageDecorator? pageDecorator,
   }) {
@@ -182,7 +182,7 @@ final class SwitchingRouter
   }
 
   void _applySwitch(
-    AppRouter nextRouter, {
+    NavigationRouter nextRouter, {
     required String? scopeId,
     required RoutePageDecorator? pageDecorator,
   }) {
@@ -202,7 +202,7 @@ final class SwitchingRouter
     _emitter.emit(_wrapState(nextRouter.currentState));
   }
 
-  void _onActiveState(AppRouter source, RouterState next) {
+  void _onActiveState(NavigationRouter source, RouterState next) {
     if (_disposed || _disposing || !identical(_activeRouter, source)) {
       return;
     }
@@ -264,7 +264,7 @@ final class SwitchingRouter
 
   @override
   Future<void> pushRoute(
-    AppRoute route, {
+    NavigationRoute route, {
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(
@@ -277,19 +277,19 @@ final class SwitchingRouter
 
   @override
   Future<void> popUntil(
-    bool Function(AppRoute route) predicate, {
+    bool Function(NavigationRoute route) predicate, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(PopUntilRouterEvent(predicate, policy: policy));
 
   @override
   Future<void> replaceTop(
-    AppRoute route, {
+    NavigationRoute route, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(ReplaceTopRouterEvent(route, policy: policy));
 
   @override
   Future<void> setStack(
-    List<AppRoute> routes, {
+    List<NavigationRoute> routes, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(SetStackRouterEvent(routes, policy: policy));
 

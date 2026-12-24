@@ -39,7 +39,7 @@ flowchart LR
     med -->|push / routeChanged / systemBack| nav
     med -->|register / push / popAll| page
   end
-  rtr[dangular_router - AppRouter & SystemBackHandleable]
+  rtr[dangular_router - NavigationRouter & SystemBackHandleable]
   path[fp_path - PatternPath]
   sm[dangular_state_machine]
   med -->|generic SystemBackHandleable & state| rtr
@@ -138,7 +138,7 @@ flowchart LR
 
 ### 5. `OverlayMediator` & `RouterOverlayMediator` (`lib/src/mediator/`)
 
-- Constructor takes `AppRouter router`, `OverlayNavigator overlayNavigator`,
+- Constructor takes `NavigationRouter router`, `OverlayNavigator overlayNavigator`,
   and optional `OverlayScheduler? scheduler`.
 - `initialize()`:
   - Subscribes to `router.state`, immediately syncing `currentPatternPath` via

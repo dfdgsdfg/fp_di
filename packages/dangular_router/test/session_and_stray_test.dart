@@ -101,7 +101,10 @@ void main() {
       final tracker = RouteExitTracker();
       final router = RouterStateMachine(initialRoutes: [TestRoute('root')]);
       await router.init();
-      final delegate = AppRouterDelegate(router: router, observers: [tracker]);
+      final delegate = NavigationRouterDelegate(
+        router: router,
+        observers: [tracker],
+      );
       addTearDown(delegate.dispose);
       addTearDown(router.dispose);
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -158,7 +161,10 @@ void main() {
         ],
       );
       await router.init();
-      final delegate = AppRouterDelegate(router: router, observers: [detector]);
+      final delegate = NavigationRouterDelegate(
+        router: router,
+        observers: [detector],
+      );
       addTearDown(delegate.dispose);
       addTearDown(router.dispose);
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -219,7 +225,10 @@ void main() {
       final tracker = RouteExitTracker();
       final router = RouterStateMachine(initialRoutes: [TestRoute('root')]);
       await router.init();
-      final delegate = AppRouterDelegate(router: router, observers: [tracker]);
+      final delegate = NavigationRouterDelegate(
+        router: router,
+        observers: [tracker],
+      );
       addTearDown(delegate.dispose);
       addTearDown(router.dispose);
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));

@@ -2,14 +2,14 @@ import 'package:dangular_router/contract.dart';
 import 'package:fp_path/fp_path.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
-/// Forwards [AppRouter] route visibility transitions to a widget observer.
+/// Forwards [NavigationRouter] route visibility transitions to a widget observer.
 class TemporalRouterVisibilityObserver {
   /// Subscribes to [router] and reports visibility changes for [matchesRoute].
   TemporalRouterVisibilityObserver({
-    required AppRouter router,
+    required NavigationRouter router,
     required TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic>
     widgetObserver,
-    required bool Function(AppRoute route) matchesRoute,
+    required bool Function(NavigationRoute route) matchesRoute,
   }) {
     assert(() {
       bool? top;
@@ -40,7 +40,7 @@ class TemporalRouterVisibilityObserver {
   /// Subscribes to [router] and matches routes whose pattern equals
   /// [patternPath].
   factory TemporalRouterVisibilityObserver.forPattern({
-    required AppRouter router,
+    required NavigationRouter router,
     required TemporalWidgetObserver<dynamic, dynamic, dynamic, dynamic, dynamic>
     widgetObserver,
     required PatternPath<Object?> patternPath,

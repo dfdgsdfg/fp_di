@@ -40,7 +40,7 @@ semantics and core suite isolation.
   `flutter`):
   - `TemporalViewModelObserver<S, N, E, ExtE, ExtN>` in `package:dangular/testing.dart`: attaches an external `TemporalSpec` to any `ViewModel` (`FakeViewModel` or `CommandViewModel`), mapping `TransitionStatus`, forwarding `ExternalChannelObserver` callbacks, and isolating `TemporalViolation`.
   - `TemporalViewModelScope` in `package:dangular/testing.dart`: combines `ViewModelScope` (owned and `.value`), optional `spec:` fallback resolving `StateMachineTemporalSpecifiable.temporalSpec` (or reusing a pre-attached `TemporalRegistry` monitor), and `TemporalWidgetScope` inside `assert(...)`.
-  - `TemporalRouterVisibilityObserver` in `package:dangular/testing.dart`: bridges `dangular_router.AppRouter` stack transitions into `TemporalWidgetObserver.onRouteCovered()` and `onRouteRevealed()` inside `assert(...)`.
+  - `TemporalRouterVisibilityObserver` in `package:dangular/testing.dart`: bridges `dangular_router.NavigationRouter` stack transitions into `TemporalWidgetObserver.onRouteCovered()` and `onRouteRevealed()` inside `assert(...)`.
   - Separation between zero-temporal production `package:dangular/dangular.dart`, contract-only `package:dangular/temporal.dart`, and test/verification `package:dangular/testing.dart`.
 
 ## Out of Scope
@@ -84,8 +84,8 @@ semantics and core suite isolation.
 
 - <a id="r-uc-bd-tmp-004"></a>**R-UC-BD-TMP-004** — Bridge `dangular_router` stack visibility into `TemporalWidgetObserver`
   - Actor: `TemporalRouterVisibilityObserver`
-  - Trigger: `AppRouter` stack pushes, pops, replaces, or sets routes
-  - Preconditions: `AppRouter` and target `TemporalWidgetObserver` attached to a route host
+  - Trigger: `NavigationRouter` stack pushes, pops, replaces, or sets routes
+  - Preconditions: `NavigationRouter` and target `TemporalWidgetObserver` attached to a route host
   - Main flow: When another route pushes above the tracked route, `TemporalRouterVisibilityObserver` **MUST** invoke `observer.onRouteCovered()` inside `assert(...)`. When the tracked route returns to the top of the router stack, it **MUST** invoke `observer.onRouteRevealed()`. Disposing the bridge **MUST** detach its listener from `router.state`.
   - Alternative flows: Duplicate consecutive covered or top transitions **MUST NOT** emit redundant lifecycle steps.
   - Postcondition: Temporal formulas asserting route-aware invariants (such as pausing work while covered) receive accurate `RouteLifecyclePhase` transitions from `dangular_router`.

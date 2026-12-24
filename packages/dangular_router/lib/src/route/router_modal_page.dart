@@ -45,10 +45,10 @@ class RouterModalPage<T> extends Page<T> {
   }
 }
 
-/// Declarative [AppRoute] that builds a [RouterModalPage].
-abstract class RouterModalRoute<T> extends AppRoute {
-  /// Creates a [RouterModalRoute].
-  const RouterModalRoute();
+/// Declarative [NavigationRoute] that builds a [RouterModalPage].
+abstract class ModalNavigationRoute<T> extends NavigationRoute {
+  /// Creates a [ModalNavigationRoute].
+  const ModalNavigationRoute();
 
   /// Builder for the modal dialog content.
   WidgetBuilder get builder;
