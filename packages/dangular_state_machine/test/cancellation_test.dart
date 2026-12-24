@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/testing.dart';
+import 'package:fp_signal/tooling.dart';
 import 'package:test/test.dart';
 
 final class _Binding extends Command<int, bool> {
@@ -322,10 +323,19 @@ void main() {
         // Derived SignalBridge projections reflect token transitions.
         final boolSig = trigger.asSignal(debugLabel: 'boolCancel');
         final reasonSig = trigger.asReasonSignal(debugLabel: 'reasonCancel');
+        expect(boolSig.identityKey, isNot(equals(reasonSig.identityKey)));
+        expect(trigger.asSignal().identityKey, same(boolSig.identityKey));
+        expect(
+          trigger.asReasonSignal().identityKey,
+          same(reasonSig.identityKey),
+        );
         final derived = (
           boolSig,
           reasonSig,
         ).zip.mapN((cancelled, reason) => (cancelled, reason));
+        final shape = SignalShapeGraph.of(derived);
+        expect(shape.nodeCount, 3);
+        expect(shape.hasDiamond, isFalse);
         final updates = <(bool, CancelReason?)>[];
         void listener() => updates.add(derived.value);
         derived.addListener(listener);
@@ -495,6 +505,11 @@ void main() {
       () async {
         final first = CancelGroup('shared');
         final second = CancelGroup('shared');
+        final anonA = CancelGroup();
+        final anonB = CancelGroup();
+        expect(anonA.toString(), startsWith('CancelGroup#'));
+        expect(anonB.toString(), startsWith('CancelGroup#'));
+        expect(anonA.toString(), isNot(equals(anonB.toString())));
         expect(identical(first, second), isFalse);
         expect(first == second, isFalse);
 

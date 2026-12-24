@@ -9,8 +9,9 @@ final class CancelGroup extends UniqueIdentityKey {
   CancelGroup([super.debugLabel]);
 
   @override
-  String toString() =>
-      debugLabel == null ? 'CancelGroup()' : 'CancelGroup($debugLabel)';
+  String toString() => debugLabel == null
+      ? 'CancelGroup#${identityHashCode(this)}'
+      : 'CancelGroup($debugLabel)';
 }
 
 /// Cancellation when a `restartable` command supersedes an active run.
@@ -109,7 +110,13 @@ extension CancelTokenSignalBridge on CancelToken {
           ? const ConstantSignal<bool>(true)
           : ConstantSignal<bool>(true, debugLabel: debugLabel);
     }
-    return _CancelTokenSignal<bool>(this, _readBool, debugLabel: debugLabel);
+    return _CancelTokenSignal<bool>(
+      this,
+      _readBool,
+      _cancelTokenBoolIdentityCache,
+      'CancelToken.isCancelled',
+      debugLabel: debugLabel,
+    );
   }
 
   /// Exposes the winning [CancelReason] as a reactive `Signal<CancelReason?>`.
@@ -126,6 +133,8 @@ extension CancelTokenSignalBridge on CancelToken {
     return _CancelTokenSignal<CancelReason?>(
       this,
       _readReason,
+      _cancelTokenReasonIdentityCache,
+      'CancelToken.reason',
       debugLabel: debugLabel,
     );
   }
@@ -184,14 +193,29 @@ final class _SignalCancelToken extends CancelTokenBase {
   }
 }
 
-final Expando<UniqueIdentityKey> _cancelTokenIdentityCache =
-    Expando<UniqueIdentityKey>('dangular_state_machine.cancelTokenIdentity');
+final Expando<UniqueIdentityKey> _cancelTokenBoolIdentityCache =
+    Expando<UniqueIdentityKey>(
+      'dangular_state_machine.cancelTokenBoolIdentity',
+    );
+
+final Expando<UniqueIdentityKey> _cancelTokenReasonIdentityCache =
+    Expando<UniqueIdentityKey>(
+      'dangular_state_machine.cancelTokenReasonIdentity',
+    );
 
 final class _CancelTokenSignal<T> implements SignalBridge<T> {
-  _CancelTokenSignal(this._token, this._select, {this.debugLabel});
+  _CancelTokenSignal(
+    this._token,
+    this._select,
+    this._identityCache,
+    this._defaultIdentityLabel, {
+    this.debugLabel,
+  });
 
   final CancelToken _token;
   final T Function(CancelToken token) _select;
+  final Expando<UniqueIdentityKey> _identityCache;
+  final String _defaultIdentityLabel;
   final _listeners = <SignalListener>[];
   CancelListener? _detach;
 
@@ -200,7 +224,7 @@ final class _CancelTokenSignal<T> implements SignalBridge<T> {
 
   @override
   UniqueIdentityKey get sourceIdentity =>
-      _cancelTokenIdentityCache[_token] ??= UniqueIdentityKey('CancelToken');
+      _identityCache[_token] ??= UniqueIdentityKey(_defaultIdentityLabel);
 
   @override
   T get value => _select(_token);
