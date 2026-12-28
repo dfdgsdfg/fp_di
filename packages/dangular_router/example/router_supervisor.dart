@@ -52,11 +52,10 @@ final class PhaseLabelRoute extends NavigationRoute {
   PatternPath<Object?> get patternPath => path.toPattern();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: _name,
     child: Scaffold(body: Center(child: Text(label))),
   );
 }
@@ -110,7 +109,7 @@ RouterSupervisor<AppPhase> createPhaseRouterSupervisor({
     router: _buildPhaseRouter(phase),
     scopeId: 'phase:${phase.name}',
     pageDecorator: (_, page) {
-      if (phase == AppPhase.member && page is RouterMaterialPage<dynamic>) {
+      if (phase == AppPhase.member && page is NoTransitionRouterPage<dynamic>) {
         return page.withChild(
           Banner(
             message: 'MEMBER',

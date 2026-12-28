@@ -17,7 +17,7 @@ and `dangular_state_machine` (zero dependency on `dangular_overlay` or
 (`RouterStateMachine`) paired with a dumb `NavigationRouterDelegate` (`RouterDelegate`
 with deterministic `Page` caching), a single-object `RouteDefinition` registry
 driving `Parse -> Resolve -> Apply`, a generic `SystemBackHandleable` slot,
-`SessionRouterProxy`, `RouteExitTracker`, and `StrayModalRouteDetector`.
+and `RouteExitTracker`.
 
 This design fulfills [the router requirements](requirements.md) and records
 durable choices in [the decision log](log.md).
@@ -33,7 +33,7 @@ flowchart LR
     pipeline[RouteParser -> RouteResolver -> Apply]
     sm[RouterStateMachine - Queued scheduleEvent]
     delegate[NavigationRouterDelegate - Page Cache & Navigator]
-    safety[SessionRouterProxy, RouteExitTracker, StrayModalRouteDetector]
+    safety[RouteExitTracker, RouterNavigatorObserver, RouterHistoryStore]
     defs --> pipeline
     pipeline --> sm
     sm --> delegate
@@ -62,10 +62,10 @@ flowchart LR
   - `String get key;` (deterministic identity key for `Page` cache & remount)
   - `Page<dynamic> buildPage(LocalKey pageKey);`
 - `abstract interface class RouterPageable`: exposes read-only page metadata
-  (`path`, `patternPath`, `patternPathName`) for observers.
-- `class RouterMaterialPage<T> extends MaterialPage<T> implements RouterPageable`
-  and `class NoTransitionRouterPage<T> extends Page<T> implements RouterPageable`:
-  provide `withChild(Widget child)` copy helpers for `decoratePage` hooks.
+  (`path`, `patternPath`) for observers.
+- `class NoTransitionRouterPage<T> extends Page<T> implements RouterPageable`:
+  provides a Material-free instant transition page with a `withChild(Widget child)`
+  copy helper for `decoratePage` hooks.
 - `class RouterModalPage<T> extends Page<T>` (supports optional `builder`,
   `barrierDismissible`, and `barrierColor` via `RawDialogRoute`, or custom
   `createRoute`) and `abstract class ModalNavigationRoute<T> extends NavigationRoute`.
@@ -129,22 +129,12 @@ flowchart LR
 - Opt-in Web adapter: `PassThroughRouteInformationParser` (`RouteInformationParser<String>`)
   and `enableWebUrlSync` flag exposing `currentConfiguration` as `currentPath.toString()`.
 
-### 5. Session Safety & Stray Modal Detection (`lib/src/router/`, `lib/src/delegate/`)
+### 5. Exit Tracking & Observability (`lib/src/router/`, `lib/src/delegate/`)
 
-- `final class SessionRouterProxy implements NavigationRouter`: wraps an underlying
-  `NavigationRouter` during a session lifetime. On `detach()`, it detaches its lazy
-  state-mirror listener synchronously, freezes `state`, releases the underlying
-  `NavigationRouter`, and ignores subsequent dispatches.
 - `final class RouteExitTracker extends NavigatorObserver`: tracks active
   `Route` entries and exposes `Future<bool> waitForExit(bool Function(Route<dynamic>) matcher, {Duration timeout = const Duration(milliseconds: 1500)})`
   plus `dispose()`. `waitForExit` resolves `true` immediately when no matching
   routes remain mounted or `false` on `timeout` or `dispose()`.
-- `enum PopupRouteKind { routerModalPage, materialInternal, stray }`,
-  `classifyPopupRoute`, and `defaultMaterialInternalPopupPrefixes` classify
-  `PopupRoute` pushes on the `Navigator`.
-- `final class StrayModalRouteDetector extends NavigatorObserver`: inspects
-  `didPush`; when `classifyPopupRoute` returns `PopupRouteKind.stray`, invokes
-  `onStrayModalDetected(route)` (and asserts in debug mode by default).
 - `class RouterNavigatorObserver extends NavigatorObserver`: exposes
   `pageableOf`, `latest`, a lazy broadcast `transitions` stream of
   `NavigatorTransitionRecord`, and idempotent `dispose()`.
@@ -235,7 +225,7 @@ flowchart LR
 
 - **Non-empty stack quotient:** Every valid `RouterState` satisfies `stack.length >= 1`; `PopRouterEvent` clamps at length 1 and `PushRouterEvent` deduplicates consecutive equal `CanonicalPath` tops unless `allowDuplicate` is `true`.
 - **Sum-type pipeline (`Parse -> Resolve -> Apply`):** `RouteParser` and `RouteResolver` form pure total transitions into closed `RouteParseResult` and `RouteResolveResult` sums before `RouterStateMachine` mutates stack state.
-- **Monotone authority revocation (`SessionRouterProxy`):** Transitions monotonically from `Active -> Detached`; once detached, future mutations settle as no-ops without mutating the underlying `NavigationRouter`.
+- **Monotone authority revocation (`RouterProxy` / `dangular`'s `SessionRouterProxy`):** Transitions monotonically from `Active -> Disposed/Detached`; once closed, future mutations settle as no-ops without mutating the underlying `NavigationRouter`.
 - **Queue policy distinction (`RouterQueuePolicy.restartable`):** Unlike `EventPolicy.restartable` (which cancels active runs), `RouterQueuePolicy.restartable` drops only pending queued events of the same `runtimeType` while letting an active `_active` step finish.
 - **Route scope graph join-semilattice (`RouteScopeGraph.union`):** For graphs sharing `initial`, `union` satisfies idempotence (`g.union(g) == g`), commutativity (`g1.union(g2) == g2.union(g1)`), and associativity; `product` preserves axis transition legality and reachability from `(g1.initial, g2.initial)`.
 - **Declarative switching (`RouterProxy.fromSignal`):** Satisfies identity under `ConstantSignal`, idempotent scope deduplication, `switchLatest` stale-router isolation, glitch-free single `scopeGeneration` increment per `SignalBatch.run`, and associative nesting.
@@ -305,13 +295,13 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** surviving pages preserve `State` across pushes/pops; replacing with a different `key` remounts; `popRoute()` invokes `onSystemBack` before stack pop before returning `false`.
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-004"></a>V-T-NV-RTR-004 — `[test]` `SessionRouterProxy`, `RouteExitTracker`, and `StrayModalRouteDetector`
+#### <a id="v-t-nv-rtr-004"></a>V-T-NV-RTR-004 — `[test]` `RouteExitTracker` unmount tracking & timeouts
 
 - **Layer:** widget (`flutter test`)
-- **Target:** `SessionRouterProxy`, `RouteExitTracker`, `StrayModalRouteDetector`
-- **Files:** `packages/dangular_router/test/session_and_stray_test.dart`
-- **Fakes / Fixtures:** `MaterialApp.router`, raw `showDialog`, and `RouterModalPage`
-- **Pass:** `detach()` blocks further mutations synchronously; `waitForExit` completes on unmount and returns `false` on timeout; raw `showDialog` triggers `onStrayModalDetected` while `RouterModalPage` does not.
+- **Target:** `RouteExitTracker` (`SessionRouterProxy` verified under [V-T-BD-FPDI-005](../../dangular/fp_di_binding/spec.md#v-t-bd-fpdi-005))
+- **Files:** `packages/dangular_router/test/route_exit_tracker_test.dart`
+- **Fakes / Fixtures:** `MaterialApp.router` and plain `OverlayRoute` fixtures
+- **Pass:** `waitForExit` completes on unmount, returns `false` on timeout (with or without frames), and `dispose()` cancels active timers and settles pending/future waits with `false`.
 - **Evidence:** present
 
 #### <a id="v-t-nv-rtr-005"></a>V-T-NV-RTR-005 — `[test]` Open `RouterEvent` and `RouterStateMachine` extensibility
@@ -323,13 +313,13 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** an external top-level `RouterEvent` subclass dispatches through the router FIFO queue to an `extraCommands` handler and settles `addCompletable`; plain `class` subclassing of `RouterStateMachine` compiles without `base` or `final`.
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-006"></a>V-T-NV-RTR-006 — `[test]` `PopScope`, `decoratePage`, popup allowlist, observability, and `DelegatableEvent` parity
+#### <a id="v-t-nv-rtr-006"></a>V-T-NV-RTR-006 — `[test]` `PopScope`, `decoratePage`, observability, and `DelegatableEvent` parity
 
 - **Layer:** unit / widget (`flutter test`)
-- **Target:** `NavigationRouterDelegate`, `RouterMaterialPage`, `NoTransitionRouterPage`, `ModalNavigationRoute`, `StrayModalRouteDetector`, `RouterNavigatorObserver`, `RouterHistoryStore`, `PatternRouteParser`, `RouterStateMachine`
+- **Target:** `NavigationRouterDelegate`, `NoTransitionRouterPage`, `ModalNavigationRoute`, `RouterNavigatorObserver`, `RouterHistoryStore`, `PatternRouteParser`, `RouterStateMachine`
 - **Files:** `packages/dangular_router/test/router_parity_features_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`
-- **Fakes / Fixtures:** `MaterialApp.router` with `PopScope`, `DropdownButton`, `PopupMenuButton`, `DelegatableEvent` wrappers, and `_TaggedRoute` leak fixtures
-- **Pass:** `PopScope` intercepts back after `onSystemBack`, `decoratePage` wraps pages once per identity, Material internal popups avoid false positives, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
+- **Fakes / Fixtures:** `MaterialApp.router` with `PopScope`, `DelegatableEvent` wrappers, and `_TaggedRoute` leak fixtures
+- **Pass:** `PopScope` intercepts back after `onSystemBack`, `decoratePage` wraps pages once per identity, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
 - **Evidence:** present
 
 #### <a id="v-t-nv-rtr-007"></a>V-T-NV-RTR-007 — `[test]` `RouterProxy` supervisor switching, page isolation, and GC isolation

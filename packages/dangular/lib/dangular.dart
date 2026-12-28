@@ -21,3 +21,4 @@ export 'package:fp_path/fp_path.dart';
 export 'contract.dart';
 export 'src/scope/di_view_model_scope.dart';
 export 'src/session/fp_di_session_router_controller.dart';
+export 'src/session/session_router_proxy.dart';

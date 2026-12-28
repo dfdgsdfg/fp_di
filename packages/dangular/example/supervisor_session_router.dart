@@ -143,11 +143,10 @@ final class _SimpleSupervisorRoute extends NavigationRoute {
   PatternPath<Object?> get patternPath => routePath.toPattern();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: routePath,
     patternPath: patternPath,
-    patternPathName: keyName,
     child: Builder(builder: childBuilder),
   );
 }
@@ -294,7 +293,7 @@ Scope createSupervisorSessionScope() {
                       s.get<SupervisorSessionRouter>(),
                   sessionPageDecoratorBuilder: (Scope sessionScope) =>
                       (route, page) {
-                        if (page is RouterMaterialPage<dynamic>) {
+                        if (page is NoTransitionRouterPage<dynamic>) {
                           return page.withChild(
                             ScopeBoundary(
                               scope: sessionScope,

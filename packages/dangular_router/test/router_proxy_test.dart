@@ -24,11 +24,10 @@ final class _TestRoute extends NavigationRoute {
   PatternPath<Object?> get patternPath => path.toPattern();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: name,
     child: buildWidget != null
         ? Builder(builder: buildWidget!)
         : Center(child: Text(name)),
@@ -300,7 +299,7 @@ void main() {
         );
 
         RoutePageDecorator makeDecorator(String badge) => (route, page) {
-          if (page is RouterMaterialPage<dynamic>) {
+          if (page is NoTransitionRouterPage<dynamic>) {
             return page.withChild(
               KeyedSubtree(
                 key: ValueKey<String>('dec-$badge-${route.key}'),

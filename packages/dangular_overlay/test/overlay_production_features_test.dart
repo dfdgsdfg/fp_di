@@ -185,10 +185,7 @@ void main() {
         'and persistent by default, deduplicates incoming keys, and notifies '
         'observers', () async {
       final observer = _RecordingObserver();
-      final nav = OverlayNavigatorStateMachine(
-        debugModeOverride: false,
-        observers: [observer],
-      );
+      final nav = OverlayNavigatorStateMachine(observers: [observer]);
       await nav.init();
       addTearDown(nav.dispose);
 
@@ -217,15 +214,10 @@ void main() {
         key: _k('session'),
         builder: (_) => const SizedBox.shrink(),
       );
-      final blockedDebug = DebugOverlayRoute(
-        key: _k('dbg'),
-        builder: (_) => const SizedBox.shrink(),
-      );
 
-      await nav.setStack([dupFirst, dupSecond, blockedDebug]);
+      await nav.setStack([dupFirst, dupSecond]);
       await expectLater(transient.future, completes);
       await expectLater(dupFirst.future, completes);
-      await expectLater(blockedDebug.future, completes);
       expect(nav.currentState.stack, [persistent, pinned, dupSecond]);
 
       // Retaining the exact same instance in setStack does not dismiss it.

@@ -502,7 +502,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 - **Layer:** formal (`temporal_prop`)
 - **Target:** `Router` model suite
-- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_router/lib/src/router/router_state_machine.dart`](../../../packages/dangular_router/lib/src/router/router_state_machine.dart), [`packages/dangular_router/lib/src/router/session_router_proxy.dart`](../../../packages/dangular_router/lib/src/router/session_router_proxy.dart)
+- **Files:** `verification/test/tla_port_small_models_test.dart`, [`packages/dangular_router/lib/src/router/router_state_machine.dart`](../../../packages/dangular_router/lib/src/router/router_state_machine.dart), [`packages/dangular/lib/src/session/session_router_proxy.dart`](../../../packages/dangular/lib/src/session/session_router_proxy.dart)
 - **Fixtures:** `RouterConforming`, `RouterProgress`, `RouterNegEmptyPop`, `RouterNegDetachedMutates`
 - **Pass:** `dart run agents/scripts/test_core.dart verification/test/tla_port_small_models_test.dart` passes all four `Router*` scenarios.
 - **Evidence:** present

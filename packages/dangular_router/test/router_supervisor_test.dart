@@ -27,11 +27,10 @@ final class _TestRoute extends NavigationRoute {
   PatternPath<Object?> get patternPath => path.toPattern();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: name,
     child: buildWidget != null
         ? Builder(builder: buildWidget!)
         : Center(child: Text(name)),
@@ -539,7 +538,7 @@ void main() {
         final sharedPath = (PatternPath.root / 'feed').toCanonical();
 
         RoutePageDecorator makeDecorator(String badge) => (route, page) {
-          if (page is RouterMaterialPage<dynamic>) {
+          if (page is NoTransitionRouterPage<dynamic>) {
             return page.withChild(
               KeyedSubtree(
                 key: ValueKey<String>('dec-$badge-${route.key}'),
@@ -1219,41 +1218,32 @@ void main() {
       await expectLater(sup.resync(), throwsStateError);
     });
 
-    test(
-      'RouterSupervisor, RouterProxy, and SessionRouterProxy settle '
-      'inner CompletableEvent wrapped inside DelegatableEvent when dropped',
-      () async {
-        final base = RouterStateMachine(initialRoutes: [_TestRoute('home')]);
-        await base.init();
+    test('RouterSupervisor and RouterProxy settle inner CompletableEvent '
+        'wrapped inside DelegatableEvent when dropped', () async {
+      final base = RouterStateMachine(initialRoutes: [_TestRoute('home')]);
+      await base.init();
 
-        final proxy = SessionRouterProxy(base);
-        proxy.detach();
-        final proxyInner = _CompletableInnerPush(_TestRoute('p1'));
-        proxy.add(_DelegatedRouterEvent(proxyInner));
-        expect(proxyInner.completer.isCompleted, isTrue);
+      final switching = RouterProxy(initialRouter: base);
+      await switching.dispose();
+      final switchInner = _CompletableInnerPush(_TestRoute('s1'));
+      switching.add(_DelegatedRouterEvent(switchInner));
+      expect(switchInner.completer.isCompleted, isTrue);
 
-        final switching = RouterProxy(initialRouter: base);
-        await switching.dispose();
-        final switchInner = _CompletableInnerPush(_TestRoute('s1'));
-        switching.add(_DelegatedRouterEvent(switchInner));
-        expect(switchInner.completer.isCompleted, isTrue);
+      final sup = RouterSupervisor<_Phase>(
+        plan: _phasePlan(),
+        initialRoutes: [_TestRoute('pre')],
+        factory: (phase, _) => SupervisedRouteScope(
+          router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+        ),
+      );
+      await sup.init();
+      await sup.dispose();
+      final supInner = _CompletableInnerPush(_TestRoute('sup1'));
+      sup.add(_DelegatedRouterEvent(supInner));
+      expect(supInner.completer.isCompleted, isTrue);
 
-        final sup = RouterSupervisor<_Phase>(
-          plan: _phasePlan(),
-          initialRoutes: [_TestRoute('pre')],
-          factory: (phase, _) => SupervisedRouteScope(
-            router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
-          ),
-        );
-        await sup.init();
-        await sup.dispose();
-        final supInner = _CompletableInnerPush(_TestRoute('sup1'));
-        sup.add(_DelegatedRouterEvent(supInner));
-        expect(supInner.completer.isCompleted, isTrue);
-
-        await base.dispose();
-      },
-    );
+      await base.dispose();
+    });
   });
 }
 

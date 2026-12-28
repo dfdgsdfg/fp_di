@@ -8,7 +8,6 @@ import '../navigator/contract.dart';
 import '../navigator/overlay_navigator_proxy.dart';
 import '../page/contract.dart';
 import '../route/contract.dart';
-import '../route/overlay_routes.dart';
 import '../scheduler/contract.dart';
 import 'contract.dart';
 
@@ -308,24 +307,13 @@ class RouterOverlayMediator implements OverlayMediator {
   Future<bool> handleSystemBack() async {
     if (_disposed || overlayNavigator.isDisposed) return false;
     final route = overlayNavigator.state.value.topVisible;
-    switch (route) {
-      case DialogOverlayRoute<dynamic>():
-        if (route.barrierDismissible) {
-          overlayNavigator.add(
-            PopOverlayEvent(key: route.key, result: route.userDismissResult),
-          );
-        }
-        return true;
-      case BottomSheetOverlayRoute<dynamic>():
-        if (route.isDismissible) {
-          overlayNavigator.add(
-            PopOverlayEvent(key: route.key, result: route.userDismissResult),
-          );
-        }
-        return true;
-      default:
-        return false;
+    if (route == null || !route.hasBarrier) return false;
+    if (route.isUserDismissible) {
+      overlayNavigator.add(
+        PopOverlayEvent(key: route.key, result: route.userDismissResult),
+      );
     }
+    return true;
   }
 
   @override

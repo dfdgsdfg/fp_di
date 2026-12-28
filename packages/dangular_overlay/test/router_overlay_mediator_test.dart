@@ -1,6 +1,6 @@
 import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:dangular_router/dangular_router.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
 
@@ -154,21 +154,17 @@ void main() {
       addTearDown(mediator.dispose);
       expect(await mediator.handleSystemBack(), isFalse);
       expect(await delegate.popRoute(), isFalse);
-      for (final debug in [false, true]) {
-        await router.pushRoute(TestAppRoute('next'));
-        nav.add(
-          PushOverlayEvent(
-            debug
-                ? DebugOverlayRoute(key: _k('chrome'), builder: content)
-                : PersistentOverlayRoute(key: _k('chrome'), builder: content),
-          ),
-        );
-        expect(await mediator.handleSystemBack(), isFalse);
-        expect(await delegate.popRoute(), isTrue);
-        expect(router.currentState.length, 1);
-        expect(nav.state.value.stack.single.key, _k('chrome'));
-        nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('chrome')));
-      }
+      await router.pushRoute(TestAppRoute('next'));
+      nav.add(
+        PushOverlayEvent(
+          PersistentOverlayRoute(key: _k('chrome'), builder: content),
+        ),
+      );
+      expect(await mediator.handleSystemBack(), isFalse);
+      expect(await delegate.popRoute(), isTrue);
+      expect(router.currentState.length, 1);
+      expect(nav.state.value.stack.single.key, _k('chrome'));
+      nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('chrome')));
       nav.add(
         PushOverlayEvent(
           DialogOverlayRoute<void>(
@@ -183,7 +179,8 @@ void main() {
   );
 
   testWidgets(
-    'V-T-NV-OVL-003 top debug falls through over a dialog; highest lane wins',
+    'V-T-NV-OVL-003 highest modal lane wins and custom barrier OverlayRoute '
+    'handles system back through OverlayRoute contract',
     (tester) async {
       final router = RouterStateMachine(initialRoutes: [TestAppRoute('root')]);
       final nav = OverlayNavigatorStateMachine();
@@ -201,6 +198,12 @@ void main() {
         priority: 999,
         builder: content,
       );
+      final custom = _CustomModalOverlayRoute(
+        key: _k('custom-top'),
+        priority: -1,
+        builder: content,
+        userDismissResult: 'custom-back',
+      );
       nav.add(PushOverlayEvent(dialog));
       nav.add(
         PushOverlayEvent(
@@ -211,14 +214,42 @@ void main() {
           ),
         ),
       );
-      nav.add(
-        PushOverlayEvent(DebugOverlayRoute(key: _k('debug'), builder: content)),
-      );
-      expect(await mediator.handleSystemBack(), isFalse);
-      nav.add(const PopOverlayEvent(key: ValueIdentityKey<String>('debug')));
+      nav.add(PushOverlayEvent(custom));
+      expect(await mediator.handleSystemBack(), isTrue);
+      expect(await custom.future, 'custom-back');
       expect(await mediator.handleSystemBack(), isTrue);
       await expectLater(dialog.future, completion(isNull));
       expect(nav.state.value.topVisible?.key, _k('sheet'));
     },
   );
+}
+
+final class _CustomModalOverlayRoute extends OverlayRoute<String> {
+  _CustomModalOverlayRoute({
+    required this.key,
+    required this.builder,
+    this.priority = 0,
+    this.userDismissResult,
+  });
+
+  @override
+  final IdentityKey key;
+
+  @override
+  final WidgetBuilder builder;
+
+  @override
+  final int priority;
+
+  @override
+  final String? userDismissResult;
+
+  @override
+  OverlayLayer get layer => OverlayLayer.dialog;
+
+  @override
+  bool get hasBarrier => true;
+
+  @override
+  bool get isUserDismissible => true;
 }

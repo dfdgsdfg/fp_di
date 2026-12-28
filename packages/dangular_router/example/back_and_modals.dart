@@ -1,5 +1,5 @@
-// Three-tier Android/system back (onSystemBack -> PopScope -> router pop),
-// declarative ModalNavigationRoute dialogs, and StrayModalRouteDetector checks.
+// Three-tier Android/system back (onSystemBack -> PopScope -> router pop) and
+// declarative ModalNavigationRoute dialogs.
 import 'dart:async';
 
 import 'package:dangular_router/dangular_router.dart';
@@ -47,11 +47,9 @@ final class ModalsHomeRoute extends NavigationRoute {
   CanonicalPath<Object?> get path => (PatternPath.root / 'home').toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
     key: pageKey,
-    path: path,
-    patternPath: patternPath,
-    patternPathName: 'modals.home',
+    name: path.toString(),
     child: _ModalsHomeView(
       bannerVisible: bannerVisible,
       blockedAttempts: blockedAttempts,
@@ -78,17 +76,14 @@ final class ProtectedEditorRoute extends NavigationRoute {
       (PatternPath.root / 'editor').toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
     key: pageKey,
-    path: path,
-    patternPath: patternPath,
-    patternPathName: 'modals.editor',
+    name: path.toString(),
     child: _ProtectedEditorView(blockedAttempts: blockedAttempts),
   );
 }
 
-/// Declarative modal route extending [ModalNavigationRoute] so
-/// [StrayModalRouteDetector] recognizes it as router-owned.
+/// Declarative modal route extending [ModalNavigationRoute].
 final class ConfirmModalRoute extends ModalNavigationRoute<void> {
   /// Creates a [ConfirmModalRoute].
   const ConfirmModalRoute();
@@ -154,16 +149,12 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final bannerVisible = ValueNotifier<bool>(false);
   final blockedAttempts = ValueNotifier<int>(0);
-  final detector = StrayModalRouteDetector(onStrayModalDetected: (_) {});
   final router = createBackAndModalsRouter(
     bannerVisible: bannerVisible,
     blockedAttempts: blockedAttempts,
   );
   await router.init();
-  final delegate = NavigationRouterDelegate(
-    router: router,
-    observers: [detector],
-  );
+  final delegate = NavigationRouterDelegate(router: router);
   runApp(BackAndModalsApp(routerDelegate: delegate));
 }
 

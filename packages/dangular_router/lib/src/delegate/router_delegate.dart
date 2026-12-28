@@ -8,8 +8,8 @@ import 'package:fp_key_flutter/fp_key_flutter.dart';
 import '../resolver/contract.dart';
 import '../route/contract.dart';
 import '../router/contract.dart';
-import '../router/router_supervisor.dart';
 import '../router/router_proxy.dart';
+import '../router/router_supervisor.dart';
 import 'route_transition.dart';
 
 /// Flutter [RouterDelegate] synchronizing a [NavigationRouter] with [Navigator].

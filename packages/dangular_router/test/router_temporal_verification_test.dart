@@ -495,9 +495,9 @@ final class _RouterVerificationHarness
         }
       },
     );
-    proxy = SessionRouterProxy(router);
+    proxy = RouterProxy(initialRouter: router);
     _unlistenProxy = proxy.state.listen((_) {
-      if (proxy.isDetached) {
+      if (proxy.isDisposed) {
         proxyChangesAfterDetach++;
       }
     });
@@ -512,7 +512,7 @@ final class _RouterVerificationHarness
   final CancelSource parentSource;
   final List<_ModelRoute> routes;
   late final _ObservedRouter router;
-  late final SessionRouterProxy proxy;
+  late final RouterProxy proxy;
   late final void Function() _unlistenProxy;
 
   final List<Future<void>> _trackedFutures = <Future<void>>[];
@@ -537,7 +537,7 @@ final class _RouterVerificationHarness
     bool checkSyncPush = false,
     bool checkSyncPop = false,
   }) async {
-    final blockedByDetachedProxy = isProxy && proxy.isDetached;
+    final blockedByDetachedProxy = isProxy && proxy.isDisposed;
     final idleBefore =
         !blockedByDetachedProxy &&
         !router.isDisposed &&
@@ -610,7 +610,7 @@ final class _RouterVerificationHarness
       length: stack.length,
       isDisposed: router.isDisposed,
       isCancelled: router.cancelToken.isCancelled,
-      proxyDetached: proxy.isDetached,
+      proxyDetached: proxy.isDisposed,
       proxyChangesAfterDetach: proxyChangesAfterDetach,
       inFlightAsyncCount: inFlightAsyncCount,
       pendingCompletersUnsettled: _pendingUnsettledCount,
@@ -660,7 +660,7 @@ final class _RouterVerificationHarness
     if (_tornDown) return;
     _tornDown = true;
     _unlistenProxy();
-    proxy.detach();
+    await proxy.dispose();
     await router.dispose();
     if (_trackedFutures.isNotEmpty) {
       await Future.wait(_trackedFutures);
@@ -795,7 +795,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
         );
         final wrapped = _DelegatedRouterEvent(inner);
         final blocked =
-            h.proxy.isDetached ||
+            h.proxy.isDisposed ||
             h.router.isDisposed ||
             h.router.cancelToken.isCancelled;
         if (blocked) {
@@ -1021,9 +1021,9 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
     ),
     PbtAction.guided(
       name: 'detach_proxy',
-      guard: (h) => !h.proxy.isDetached,
-      run: (h, _) {
-        h.proxy.detach();
+      guard: (h) => !h.proxy.isDisposed,
+      run: (h, _) async {
+        await h.proxy.dispose();
         h._record('detach_proxy');
       },
     ),

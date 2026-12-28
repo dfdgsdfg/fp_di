@@ -51,23 +51,26 @@ flowchart LR
 
 ### 1. Declarative `OverlayRoute<T>` Hierarchy (`lib/src/route/`)
 
-- `enum OverlayLayer { persistent, bottomSheet, dialog, debug }` (ascending z-order).
+- `enum OverlayLayer { persistent, bottomSheet, dialog }` (ascending z-order).
 - `abstract class OverlayRoute<T>`:
   - `IdentityKey get key;`
   - `OverlayLayer get layer;`
   - `int get priority => 0;` (smaller promotes/renders higher within a layer)
   - `Set<PatternPath<Object?>>? get allowedRoutes => null;` (`null` = all routes; `{}` = none; exact `PatternPath` match)
   - `bool get isPinned => false;`
+  - `bool get hasBarrier => false;` (when `true`, default host paints a `ModalBarrier` and `RouterOverlayMediator.handleSystemBack` consumes system back)
+  - `bool get isUserDismissible => false;` (when `true` with `hasBarrier`, user barrier tap or system back dismisses with `userDismissResult`)
+  - `Color? get barrierColor => null;`
+  - `AlignmentGeometry get defaultAlignment => Alignment.center;`
   - `T? get userDismissResult => null;` (delivered on barrier tap, system back, and `routeViewBuilder` `onUserDismiss`; programmatic dismissals deliver `null`)
   - `WidgetBuilder get builder;`
   - Lazy internal `Completer<T?>` exposed as `Future<T?> get future;`
   - `void onDismiss(T? result)` — completes the internal completer once (safe
     against double completion).
 - Concrete / base variants:
-  - `DialogOverlayRoute<T>` (`layer: OverlayLayer.dialog`, `barrierDismissible`, `barrierColor`)
-  - `BottomSheetOverlayRoute<T>` (`layer: OverlayLayer.bottomSheet`, `isDismissible`, `barrierColor`)
-  - `PersistentOverlayRoute` (`layer: OverlayLayer.persistent`, `isPinned: true`, no scrim)
-  - `DebugOverlayRoute` (`layer: OverlayLayer.debug`, `isPinned: true`, no scrim; ignored when assertions are disabled)
+  - `DialogOverlayRoute<T>` (`layer: OverlayLayer.dialog`, `hasBarrier: true`, `barrierDismissible`, `barrierColor`, `defaultAlignment: Alignment.center`)
+  - `BottomSheetOverlayRoute<T>` (`layer: OverlayLayer.bottomSheet`, `hasBarrier: true`, `isDismissible`, `barrierColor`, `defaultAlignment: Alignment.bottomCenter`)
+  - `PersistentOverlayRoute` (`layer: OverlayLayer.persistent`, `isPinned: true`, `hasBarrier: false`)
 
 ### 2. App-Global Navigator & Host Renderer (`lib/src/navigator/`)
 
@@ -205,10 +208,11 @@ flowchart LR
   - Does not intercept system back for `PageOverlayTarget` entries; back falls
     through to `PopScope` and router pop, which clears page overlays on route
     change.
-  - Checks `overlayNavigator.state.value.topVisible`:
-    - `DialogOverlayRoute`: if `barrierDismissible`, pops with `route.userDismissResult`; returns `true`.
-    - `BottomSheetOverlayRoute`: if `isDismissible`, pops with `route.userDismissResult`; returns `true`.
-    - `PersistentOverlayRoute`, `DebugOverlayRoute`, or `null`: returns `false`.
+  - Checks `overlayNavigator.state.value.topVisible` strictly via the
+    `OverlayRoute` contract (no concrete UI-subtype switching):
+    - `route != null && route.hasBarrier`: if `route.isUserDismissible`, pops
+      with `route.userDismissResult`; returns `true`.
+    - Otherwise (`null` or `!route.hasBarrier`): returns `false`.
 - `snapshot` & `snapshots`: returns an immutable `OverlayMediatorSnapshot` (with
   value equality) and reactive `StateSource<OverlayMediatorSnapshot>` summarizing
   initialization/disposal flags, active `PatternPath`, stack/visible counts,

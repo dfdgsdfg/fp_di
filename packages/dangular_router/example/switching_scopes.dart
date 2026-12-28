@@ -76,11 +76,10 @@ final class ScopedLabelRoute extends NavigationRoute {
   PatternPath<Object?> get patternPath => routePath.toPattern();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: routePath,
     patternPath: patternPath,
-    patternPathName: id,
     child: Scaffold(
       appBar: AppBar(title: Text(id)),
       body: Center(child: Text(label)),
@@ -228,7 +227,7 @@ final class AuthScopeCoordinator {
       member,
       scopeId: 'member:$userName',
       pageDecorator: (route, page) {
-        if (page is RouterMaterialPage<dynamic>) {
+        if (page is NoTransitionRouterPage<dynamic>) {
           return page.withChild(
             Banner(
               message: userName.toUpperCase(),

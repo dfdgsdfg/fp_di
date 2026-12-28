@@ -48,10 +48,9 @@ final class PortalHomeRoute extends NavigationRoute {
   CanonicalPath<()> get path => patternPath.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
     key: pageKey,
-    path: path,
-    patternPath: patternPath,
+    name: path.toString(),
     child: Scaffold(
       appBar: AppBar(title: const Text('Portal Page')),
       body: ClipRect(

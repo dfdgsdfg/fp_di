@@ -2,7 +2,6 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:fp_path/fp_path.dart';
 
 import '../route/contract.dart';
-import '../route/overlay_routes.dart';
 import 'contract.dart';
 
 /// Call [init] before dispatching events. Dispose after all hosts unmount.
@@ -11,11 +10,9 @@ class OverlayNavigatorStateMachine
     implements OverlayNavigator {
   /// Creates an [OverlayNavigatorStateMachine].
   OverlayNavigatorStateMachine({
-    bool? debugModeOverride,
     List<OverlayNavigatorObserver> observers = const [],
     List<Command<OverlayNavigatorState, dynamic>> extraCommands = const [],
-  }) : debugMode = _debugEnabled(debugModeOverride),
-       _navigatorObservers = List.unmodifiable(observers),
+  }) : _navigatorObservers = List.unmodifiable(observers),
        super(initialState: OverlayNavigatorState()) {
     for (final type in const [
       PushOverlayEvent,
@@ -31,9 +28,6 @@ class OverlayNavigatorStateMachine
     }
     extraCommands.forEach(onDelegated);
   }
-
-  /// Whether debug-only overlay routes are accepted when pushed.
-  final bool debugMode;
 
   final List<OverlayNavigatorObserver> _navigatorObservers;
 
@@ -128,16 +122,6 @@ class OverlayNavigatorStateMachine
   Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath) =>
       addCompletable(RouteChangedOverlayEvent(patternPath));
 
-  // Overrides are confined to assertion-enabled builds, including tests.
-  static bool _debugEnabled(bool? override) {
-    var enabled = false;
-    assert(() {
-      enabled = override ?? true;
-      return true;
-    }());
-    return enabled;
-  }
-
   OverlayNavigatorEvent _unwrapEvent(OverlayNavigatorEvent raw) {
     Object? cursor = raw;
     for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
@@ -161,10 +145,6 @@ class OverlayNavigatorStateMachine
     switch (event) {
       case PushOverlayEvent(:final route):
         if (route.isDismissed) {
-          return;
-        }
-        if (route is DebugOverlayRoute && !debugMode) {
-          route.onDismiss(null);
           return;
         }
         final existing = stack.where((r) => r.key == route.key).toList();
@@ -219,15 +199,11 @@ class OverlayNavigatorStateMachine
         :final preservePinned,
         :final preservePersistent,
       ):
-        // Filter debug routes and keep the last incoming route per key.
+        // Keep the last live incoming route per key.
         final acceptedByKey = <IdentityKey, OverlayRoute<dynamic>>{};
         final acceptedOrder = <IdentityKey>[];
         for (final candidate in routes) {
           if (candidate.isDismissed) {
-            continue;
-          }
-          if (candidate is DebugOverlayRoute && !debugMode) {
-            removed.add(candidate);
             continue;
           }
           final priorIncoming = acceptedByKey[candidate.key];

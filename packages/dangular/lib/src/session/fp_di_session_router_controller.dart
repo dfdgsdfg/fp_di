@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:fp_di/fp_di.dart';
 
 import 'contract.dart';
+import 'session_router_proxy.dart';
 
 /// Coordinates a session child [Scope] with a [SessionRouterProxy] and
 /// optional [RouterProxy] transitions across guest and session routers.

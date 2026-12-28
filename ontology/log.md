@@ -502,3 +502,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Update `queued_router` and `overlay_orchestration` definitions and symbol bindings in [dangular.yml](dangular.yml) to bind `RouterProxy` and `OverlayNavigatorProxy`.
 - Consequences: Ontology bindings and vocabulary checks stay aligned with the unified `RouterProxy` / `OverlayNavigatorProxy` public contracts.
 - References: [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [overlay spec](../specs/router/overlay/spec.md).
+
+## [2026-12-28] decision | Remove stray-modal/Material router couplings, relocate SessionRouterProxy to dangular, and register overlay alignment vocabulary
+
+- Context: `dangular_router` removed `StrayModalRouteDetector`, `PopupRouteKind`, `RouterMaterialPage`, and `patternPathName`, relocated `SessionRouterProxy` to `dangular`, and `dangular_overlay` added `OverlayRoute.defaultAlignment` alongside `hasBarrier` and `isUserDismissible`.
+- Decision: Remove `StrayModalRouteDetector` and `PopupRouteKind` bindings (and `stray`, `detector` identifiers) from `queued_router`, move `SessionRouterProxy` binding to `dangular_bindings`, and add `alignment` to `overlay_orchestration.identifiers` in [dangular.yml](dangular.yml).
+- Consequences: Ontology bindings and vocabulary checks accurately reflect the Material-free `dangular_router`, `dangular`-owned `SessionRouterProxy`, and generalized `OverlayRoute` contracts.
+- References: [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [overlay spec](../specs/router/overlay/spec.md).

@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 import '../route/contract.dart';
-import '../route/overlay_routes.dart';
 import 'contract.dart';
 import 'overlay_navigator_proxy.dart';
 
@@ -177,9 +176,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
   final List<OverlayRoute<dynamic>> _exitingRoutes = <OverlayRoute<dynamic>>[];
   (OverlayNavigator?, int) _lastScopeSignature = (null, 0);
 
-  static bool _isModalLayer(OverlayRoute<dynamic> route) =>
-      route.layer == OverlayLayer.dialog ||
-      route.layer == OverlayLayer.bottomSheet;
+  static bool _isModalRoute(OverlayRoute<dynamic> route) => route.hasBarrier;
 
   (OverlayNavigator?, int) _currentScopeSignature() {
     var current = widget.overlayNavigator;
@@ -226,7 +223,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
       return;
     }
 
-    final filter = widget.retainExitFilter ?? _isModalLayer;
+    final filter = widget.retainExitFilter ?? _isModalRoute;
     for (final previous in _lastVisible) {
       final stillVisible = nextVisible.any((r) => identical(r, previous));
       if (!stillVisible &&
@@ -350,37 +347,26 @@ class _OverlayHostViewState extends State<OverlayHostView>
       );
     }
 
-    final bool dismissible;
-    final Color? color;
-    final Alignment alignment;
-    switch (route) {
-      case DialogOverlayRoute<dynamic>():
-        dismissible = route.barrierDismissible;
-        color = route.barrierColor;
-        alignment = Alignment.center;
-      case BottomSheetOverlayRoute<dynamic>():
-        dismissible = route.isDismissible;
-        color = route.barrierColor;
-        alignment = Alignment.bottomCenter;
-      default:
-        // A Stack does not hit-test its uncovered area. Avoid an opaque box.
-        return Positioned.fill(
-          key: widgetKey,
-          child: Stack(children: [content]),
-        );
+    if (!route.hasBarrier) {
+      // A Stack does not hit-test its uncovered area. Avoid an opaque box.
+      return Positioned.fill(
+        key: widgetKey,
+        child: Stack(children: [content]),
+      );
     }
+    final dismissible = !isExiting && route.isUserDismissible;
     return Positioned.fill(
       key: widgetKey,
       child: Stack(
         children: [
           Positioned.fill(
             child: ModalBarrier(
-              color: color ?? const Color(0x80000000),
+              color: route.barrierColor ?? const Color(0x80000000),
               dismissible: dismissible,
               onDismiss: dismissible ? onUserDismiss : null,
             ),
           ),
-          Align(alignment: alignment, child: content),
+          Align(alignment: route.defaultAlignment, child: content),
         ],
       ),
     );

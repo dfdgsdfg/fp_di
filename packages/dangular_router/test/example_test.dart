@@ -67,24 +67,16 @@ void main() {
   );
 
   testWidgets(
-    'example/back_and_modals.dart enforces 3-tier back and modal detection',
+    'example/back_and_modals.dart enforces 3-tier back and modal routing',
     (WidgetTester tester) async {
       final bannerVisible = ValueNotifier<bool>(false);
       final blockedAttempts = ValueNotifier<int>(0);
-      final strayDetections = <Route<dynamic>>[];
-      final detector = StrayModalRouteDetector(
-        assertInDebug: false,
-        onStrayModalDetected: strayDetections.add,
-      );
       final router = back_example.createBackAndModalsRouter(
         bannerVisible: bannerVisible,
         blockedAttempts: blockedAttempts,
       );
       await router.init();
-      final delegate = NavigationRouterDelegate(
-        router: router,
-        observers: [detector],
-      );
+      final delegate = NavigationRouterDelegate(router: router);
       addTearDown(() async {
         delegate.dispose();
         await router.dispose();
@@ -105,19 +97,17 @@ void main() {
       await tester.pump();
       expect(find.text('Banner: OFF'), findsOneWidget);
 
-      // Material PopupMenuButton is automatically exempted from stray checks.
+      // Material PopupMenuButton opens and dismisses cleanly.
       await tester.tap(find.byType(PopupMenuButton<String>));
       await tester.pumpAndSettle();
       expect(find.text('Menu Option'), findsOneWidget);
-      expect(strayDetections, isEmpty);
       await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
 
-      // ModalNavigationRoute dialog renders cleanly and avoids stray detection.
+      // ModalNavigationRoute dialog renders and closes cleanly.
       await tester.tap(find.text('Open Router Modal'));
       await tester.pumpAndSettle();
       expect(find.text('Router-Owned Confirm Dialog'), findsOneWidget);
-      expect(strayDetections, isEmpty);
       await tester.tap(find.text('Close Modal'));
       await tester.pumpAndSettle();
 
@@ -135,11 +125,6 @@ void main() {
       expect(await delegate.popRoute(), isTrue);
       await tester.pumpAndSettle();
       expect(find.text('Back & Modals'), findsOneWidget);
-
-      // Triggering raw showDialog flags StrayModalRouteDetector.
-      await tester.tap(find.text('Trigger Stray Dialog'));
-      await tester.pumpAndSettle();
-      expect(strayDetections, hasLength(1));
 
       await tester.pumpWidget(const SizedBox.shrink());
     },

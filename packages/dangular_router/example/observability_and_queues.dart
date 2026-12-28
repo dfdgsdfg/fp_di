@@ -86,11 +86,10 @@ final class ObservedStepRoute extends NavigationRoute {
       (PatternPath.root / stepName).toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: 'step.$stepName',
     child: Center(child: Text('Step: $stepName')),
   );
 }
@@ -104,9 +103,9 @@ RouterStateMachine createObservabilityRouter({
   extraCommands: [_AsyncLoadStepCommand(executedSteps)],
 );
 
-/// Decorates Material pages with a keyed subtree wrapper for observability.
+/// Decorates router pages with a keyed subtree wrapper for observability.
 Page<dynamic> decorateObservedPage(NavigationRoute route, Page<dynamic> page) {
-  if (page is RouterMaterialPage<dynamic>) {
+  if (page is NoTransitionRouterPage<dynamic>) {
     return page.withChild(
       KeyedSubtree(
         key: const ValueKey<String>('observed-page-wrapper'),

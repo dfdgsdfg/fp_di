@@ -41,15 +41,13 @@ final class _MaterialRoute extends NavigationRoute {
         key: pageKey,
         path: path,
         patternPath: patternPath,
-        patternPathName: patternName,
         child: body,
       );
     }
-    return RouterMaterialPage<void>(
+    return NoTransitionRouterPage<void>(
       key: pageKey,
       path: path,
       patternPath: patternPath,
-      patternPathName: patternName,
       child: body,
     );
   }
@@ -227,149 +225,67 @@ void main() {
     },
   );
 
-  testWidgets(
-    'V-T-NV-RTR-006 decoratePage, RouterMaterialPage, NoTransitionRouterPage, '
-    'and ModalNavigationRoute work end-to-end',
-    (tester) async {
-      final transitions = <RouteTransition>[];
-      final detector = StrayModalRouteDetector(
-        onStrayModalDetected: (_) => fail('unexpected stray popup'),
-      );
-      final router = RouterStateMachine(
-        initialRoutes: [_MaterialRoute('root', patternName: 'screen.root')],
-      );
-      await router.init();
+  testWidgets('V-T-NV-RTR-006 decoratePage, NoTransitionRouterPage, '
+      'and ModalNavigationRoute work end-to-end', (tester) async {
+    final transitions = <RouteTransition>[];
+    final router = RouterStateMachine(
+      initialRoutes: [_MaterialRoute('root', patternName: 'screen.root')],
+    );
+    await router.init();
 
-      final delegate = _CustomDelegate(
-        router: router,
-        pageDecorator: (route, page) {
-          Widget wrap(Widget child) => Banner(
-            message: 'BND',
-            location: BannerLocation.topStart,
-            child: child,
-          );
-          return switch (page) {
-            RouterMaterialPage<dynamic>(:final child) => page.withChild(
-              wrap(child),
-            ),
-            NoTransitionRouterPage<dynamic>(:final child) => page.withChild(
-              wrap(child),
-            ),
-            _ => page,
-          };
-        },
-      );
-      final observedDelegate = NavigationRouterDelegate(
-        router: router,
-        observers: [detector],
-        onTransition: transitions.add,
-      );
-      addTearDown(delegate.dispose);
-      addTearDown(observedDelegate.dispose);
-      addTearDown(router.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp.router(
-          debugShowCheckedModeBanner: false,
-          routerDelegate: delegate,
-        ),
-      );
-      expect(find.byType(Banner), findsOneWidget);
-      expect(delegate.decorateCount, 1);
-      await tester.pumpWidget(
-        MaterialApp.router(
-          debugShowCheckedModeBanner: false,
-          routerDelegate: delegate,
-        ),
-      );
-      expect(delegate.decorateCount, 1);
-
-      await router.pushRoute(_MaterialRoute('instant', noTransition: true));
-      await tester.pump();
-      expect(find.text('instant'), findsOneWidget);
-
-      await tester.pumpWidget(
-        MaterialApp.router(routerDelegate: observedDelegate),
-      );
-      await router.pushRoute(_DialogModalRoute('confirm', 'Router Owned'));
-      await tester.pumpAndSettle();
-      expect(find.text('Router Owned'), findsOneWidget);
-      expect(
-        transitions.any((t) => t.type == RouteStackMutationType.push),
-        true,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  testWidgets(
-    'V-T-NV-RTR-006 StrayModalRouteDetector exempts Material internal popups '
-    'and flags stray dialogs',
-    (tester) async {
-      final stray = <Route<dynamic>>[];
-      final detector = StrayModalRouteDetector(
-        onStrayModalDetected: stray.add,
-        assertInDebug: false,
-      );
-      final router = RouterStateMachine(
-        initialRoutes: [
-          _MaterialRoute(
-            'home',
-            child: Scaffold(
-              body: Column(
-                children: [
-                  DropdownButton<String>(
-                    value: 'a',
-                    items: const [
-                      DropdownMenuItem(value: 'a', child: Text('Option A')),
-                      DropdownMenuItem(value: 'b', child: Text('Option B')),
-                    ],
-                    onChanged: (_) {},
-                  ),
-                  PopupMenuButton<String>(
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'x', child: Text('Menu X')),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+    final delegate = _CustomDelegate(
+      router: router,
+      pageDecorator: (route, page) {
+        Widget wrap(Widget child) => Banner(
+          message: 'BND',
+          location: BannerLocation.topStart,
+          child: child,
+        );
+        return switch (page) {
+          NoTransitionRouterPage<dynamic>(:final child) => page.withChild(
+            wrap(child),
           ),
-        ],
-      );
-      await router.init();
-      final delegate = NavigationRouterDelegate(
-        router: router,
-        observers: [detector],
-      );
-      addTearDown(delegate.dispose);
-      addTearDown(router.dispose);
+          _ => page,
+        };
+      },
+    );
+    final observedDelegate = NavigationRouterDelegate(
+      router: router,
+      onTransition: transitions.add,
+    );
+    addTearDown(delegate.dispose);
+    addTearDown(observedDelegate.dispose);
+    addTearDown(router.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
-      await tester.tap(find.text('Option A'));
-      await tester.pumpAndSettle();
-      expect(stray, isEmpty);
-      await tester.tap(find.text('Option B').last);
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        routerDelegate: delegate,
+      ),
+    );
+    expect(find.byType(Banner), findsOneWidget);
+    expect(delegate.decorateCount, 1);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        routerDelegate: delegate,
+      ),
+    );
+    expect(delegate.decorateCount, 1);
 
-      await tester.tap(find.byType(PopupMenuButton<String>));
-      await tester.pumpAndSettle();
-      expect(stray, isEmpty);
-      await tester.tap(find.text('Menu X'));
-      await tester.pumpAndSettle();
+    await router.pushRoute(_MaterialRoute('instant', noTransition: true));
+    await tester.pump();
+    expect(find.text('instant'), findsOneWidget);
 
-      final ctx = tester.element(find.byType(Scaffold));
-      unawaited(
-        showDialog<void>(
-          context: ctx,
-          builder: (_) => const AlertDialog(content: Text('Raw')),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(stray, hasLength(1));
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    await tester.pumpWidget(
+      MaterialApp.router(routerDelegate: observedDelegate),
+    );
+    await router.pushRoute(_DialogModalRoute('confirm', 'Router Owned'));
+    await tester.pumpAndSettle();
+    expect(find.text('Router Owned'), findsOneWidget);
+    expect(transitions.any((t) => t.type == RouteStackMutationType.push), true);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test('V-T-NV-RTR-006 setInitialRoutePath preserves root query and '
       'setRestoredRoutePath forwards restored paths', () async {
@@ -543,7 +459,7 @@ void main() {
       await router.pop();
       await tester.pumpAndSettle();
 
-      expect(recorded.first.patternPathName, 'RootScreen');
+      expect(recorded.first.path, root.path);
       expect(
         recorded.map((r) => r.event),
         containsAll([NavigatorRouteEvent.didPush, NavigatorRouteEvent.didPop]),

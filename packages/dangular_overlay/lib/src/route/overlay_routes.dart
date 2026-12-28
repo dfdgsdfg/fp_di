@@ -30,7 +30,14 @@ class DialogOverlayRoute<T> extends OverlayRoute<T> {
   /// Whether tapping the modal barrier dismisses this dialog.
   final bool barrierDismissible;
 
+  @override
+  bool get hasBarrier => true;
+
+  @override
+  bool get isUserDismissible => barrierDismissible;
+
   /// Custom color for the modal barrier behind this dialog.
+  @override
   final Color? barrierColor;
   @override
   final T? userDismissResult;
@@ -65,7 +72,17 @@ class BottomSheetOverlayRoute<T> extends OverlayRoute<T> {
   /// Whether tapping the modal barrier dismisses this bottom sheet.
   final bool isDismissible;
 
+  @override
+  bool get hasBarrier => true;
+
+  @override
+  bool get isUserDismissible => isDismissible;
+
+  @override
+  AlignmentGeometry get defaultAlignment => Alignment.bottomCenter;
+
   /// Custom color for the modal barrier behind this bottom sheet.
+  @override
   final Color? barrierColor;
   @override
   final T? userDismissResult;
@@ -94,27 +111,4 @@ class PersistentOverlayRoute extends OverlayRoute<void> {
   bool get isPinned => true;
   @override
   OverlayLayer get layer => OverlayLayer.persistent;
-}
-
-/// Pinned overlay route accepted only when debug mode is enabled.
-class DebugOverlayRoute extends OverlayRoute<void> {
-  /// Creates a [DebugOverlayRoute].
-  DebugOverlayRoute({
-    required this.key,
-    required this.builder,
-    this.priority = 0,
-    this.allowedRoutes,
-  });
-  @override
-  final IdentityKey key;
-  @override
-  final WidgetBuilder builder;
-  @override
-  final int priority;
-  @override
-  final Set<PatternPath<Object?>>? allowedRoutes;
-  @override
-  bool get isPinned => true;
-  @override
-  OverlayLayer get layer => OverlayLayer.debug;
 }

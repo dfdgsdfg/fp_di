@@ -38,7 +38,7 @@ void main() {
       final random = Random(seed);
       final paths = List.generate(3, (i) => PatternPath.root / 'page$i');
       final router = RouterStateMachine(initialRoutes: [_Route('page0')]);
-      final nav = OverlayNavigatorStateMachine(debugModeOverride: true);
+      final nav = OverlayNavigatorStateMachine();
       await router.init();
       await nav.init();
       final mediator = RouterOverlayMediator(
@@ -128,11 +128,13 @@ void main() {
                 priority: priority,
                 allowedRoutes: allowed,
               ),
-              _ => DebugOverlayRoute(
+              _ => DialogOverlayRoute<void>(
                 key: key,
                 builder: _content,
                 priority: priority,
                 allowedRoutes: allowed,
+                isPinned: true,
+                barrierDismissible: dismissible,
               ),
             };
             track(route);

@@ -13,9 +13,6 @@ enum OverlayLayer {
 
   /// Modal dialog overlay layer.
   dialog,
-
-  /// Debug-only overlay layer.
-  debug,
 }
 
 /// Base contract for declarative overlay routes producing a result of type [T].
@@ -34,6 +31,21 @@ abstract class OverlayRoute<T> {
 
   /// Whether this overlay is preserved during default `popAll` calls.
   bool get isPinned => false;
+
+  /// Whether this overlay paints a modal barrier and intercepts system back.
+  bool get hasBarrier => false;
+
+  /// Whether user interaction (barrier tap or system back) dismisses this
+  /// overlay with [userDismissResult].
+  bool get isUserDismissible => false;
+
+  /// Optional barrier color used by the default host renderer when [hasBarrier]
+  /// is `true`.
+  Color? get barrierColor => null;
+
+  /// Default content alignment used by the default host renderer when
+  /// [hasBarrier] is `true`.
+  AlignmentGeometry get defaultAlignment => Alignment.center;
 
   /// Result delivered to [future] when dismissed by a user interaction
   /// (barrier tap, system back, or sheet drag).

@@ -56,7 +56,7 @@ void main() {
         extraCommands: const [_CustomCommand()],
       );
       await router.init();
-      final proxy = SessionRouterProxy(router);
+      final proxy = RouterProxy(initialRouter: router);
       final futures = <Future<void>>[];
       var model = <NavigationRoute>[routes.first];
       final detachStep = 8 + random.nextInt(10);
@@ -73,7 +73,7 @@ void main() {
       });
       try {
         for (var step = 0; step < 40; step++) {
-          if (step == detachStep) proxy.detach();
+          if (step == detachStep) await proxy.dispose();
           if (step == disposeStep) {
             // Dispose with both a running custom command and queued events.
             final held = _Custom(routes.last, gate);
@@ -88,7 +88,7 @@ void main() {
           final NavigationRouter target = random.nextBool() ? router : proxy;
           final inactive =
               router.isDisposed ||
-              (identical(target, proxy) && proxy.isDetached);
+              (identical(target, proxy) && proxy.isDisposed);
           final before = List<NavigationRoute>.of(router.currentState.stack);
           final beforeChanges = changes;
           final route = routes[random.nextInt(routes.length)];
@@ -134,7 +134,7 @@ void main() {
               if (!inactive && model.last.path != route.path) model.add(route);
           }
           futures.add(done);
-          if (identical(target, proxy) && proxy.isDetached) {
+          if (identical(target, proxy) && proxy.isDisposed) {
             // A detached call must settle within one microtask turn.
             var settled = false;
             unawaited(done.then((_) => settled = true));
@@ -167,7 +167,7 @@ void main() {
           }
         }
         // Exercise every proxy entry point after detachment, including add().
-        proxy.detach();
+        await proxy.dispose();
         final frozen = router.currentState;
         final count = changes;
         proxy.add(PushRouterEvent(routes.first));

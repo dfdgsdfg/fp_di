@@ -51,10 +51,9 @@ final class DemoHomeRoute extends NavigationRoute {
   CanonicalPath<()> get path => patternPath.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
     key: pageKey,
-    path: path,
-    patternPath: patternPath,
+    name: path.toString(),
     child: const Scaffold(body: Center(child: Text('Overlay Home'))),
   );
 }
@@ -74,10 +73,9 @@ final class DemoDetailsRoute extends NavigationRoute {
   CanonicalPath<()> get path => patternPath.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
     key: pageKey,
-    path: path,
-    patternPath: patternPath,
+    name: path.toString(),
     child: const Scaffold(body: Center(child: Text('Overlay Details'))),
   );
 }
@@ -186,22 +184,13 @@ Widget buildAnimatedOverlayRoute(
   OverlayRouteViewContext viewContext,
 ) {
   final route = viewContext.route;
-  if (route is PersistentOverlayRoute || route is DebugOverlayRoute) {
+  if (!route.hasBarrier) {
     return Stack(children: <Widget>[viewContext.child]);
   }
-  final dismissible = switch (route) {
-    DialogOverlayRoute<dynamic>(:final barrierDismissible) =>
-      barrierDismissible,
-    BottomSheetOverlayRoute<dynamic>(:final isDismissible) => isDismissible,
-    _ => false,
-  };
-  final alignment = route is BottomSheetOverlayRoute<dynamic>
-      ? Alignment.bottomCenter
-      : Alignment.center;
   return _AnimatedModalShell(
     isExiting: viewContext.isExiting,
-    dismissible: dismissible,
-    alignment: alignment,
+    dismissible: route.isUserDismissible,
+    alignment: route.defaultAlignment,
     onUserDismiss: viewContext.onUserDismiss,
     onExitComplete: viewContext.onExitComplete,
     child: viewContext.child,
@@ -220,7 +209,7 @@ final class _AnimatedModalShell extends StatefulWidget {
 
   final bool isExiting;
   final bool dismissible;
-  final Alignment alignment;
+  final AlignmentGeometry alignment;
   final VoidCallback onUserDismiss;
   final VoidCallback onExitComplete;
   final Widget child;

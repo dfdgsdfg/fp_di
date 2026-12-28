@@ -1,7 +1,5 @@
+import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-
-import '../route/contract.dart';
-import 'contract.dart';
 
 /// A session handle whose dispatch authority ends synchronously at detach.
 final class SessionRouterProxy implements NavigationRouter {

@@ -172,8 +172,8 @@ final class _CombinedHarness
         scopeId: phase.name,
       ),
     );
-    guestNav = OverlayNavigatorStateMachine(debugModeOverride: true);
-    memberNav = OverlayNavigatorStateMachine(debugModeOverride: true);
+    guestNav = OverlayNavigatorStateMachine();
+    memberNav = OverlayNavigatorStateMachine();
     pageA = PageOverlayStateMachine();
     pageB = PageOverlayStateMachine();
     await supervisor.init();

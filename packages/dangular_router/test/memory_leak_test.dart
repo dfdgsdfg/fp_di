@@ -141,14 +141,14 @@ final class _RouterChurnHarness {
       extraCommands: [_GatedCustomCommand(cmdPayload)],
     );
     await router.init();
-    final proxy = SessionRouterProxy(router);
+    final proxy = RouterProxy(initialRouter: router);
     final unlisten = proxy.state.listen((_) {
       if (proxyPayload.bytes.isEmpty) throw StateError('unreachable');
     });
     final delegate = NavigationRouterDelegate(router: proxy);
     await proxy.pushRoute(pushed);
     await proxy.pop();
-    proxy.detach();
+    await proxy.dispose();
     unlisten();
     delegate.dispose();
     await router.dispose();
@@ -230,7 +230,7 @@ Future<void> _setupProxyAndDelegateChurn(
     final subPayload = _TaggedPayload('proxySub_$i');
     final routePayload = _TaggedPayload('proxyRoute_$i');
     final route = _TaggedRoute('p_$i', routePayload);
-    final proxy = SessionRouterProxy(rootRouter);
+    final proxy = RouterProxy(initialRouter: rootRouter);
     final delegate = NavigationRouterDelegate(router: proxy);
     final unlisten = proxy.state.listen((_) {
       if (subPayload.bytes.isEmpty) throw StateError('unreachable');
@@ -245,7 +245,7 @@ Future<void> _setupProxyAndDelegateChurn(
 
     await proxy.pushRoute(route);
     await proxy.pop();
-    proxy.detach();
+    await proxy.dispose();
     unlisten();
     delegate.dispose();
 
@@ -258,9 +258,7 @@ Future<void> _setupProxyAndDelegateChurn(
   }
 }
 
-Future<
-  (RouterStateMachine, SessionRouterProxy, RouteExitTracker, Completer<void>)
->
+Future<(RouterStateMachine, RouterProxy, RouteExitTracker, Completer<void>)>
 _setupHeldDisposedHandles(DisposalLeakTracker tracker) async {
   final gate = Completer<void>();
   final cmdPayload = _TaggedPayload('heldCmd');
@@ -302,17 +300,17 @@ _setupHeldDisposedHandles(DisposalLeakTracker tracker) async {
     ..trackDisposed(obsPayload)
     ..trackDisposed(cmdPayload);
 
-  // Detached SessionRouterProxy must not pin an unreferenced router.
+  // Disposed RouterProxy must not pin an unreferenced router.
   final droppedSubPayload = _TaggedPayload('droppedProxySub');
   final droppedRouter = RouterStateMachine(
     initialRoutes: [_TaggedRoute('dropped', _TaggedPayload('droppedSnap'))],
   );
   await droppedRouter.init();
-  final heldProxy = SessionRouterProxy(droppedRouter);
+  final heldProxy = RouterProxy(initialRouter: droppedRouter);
   final unlisten = heldProxy.state.listen((_) {
     if (droppedSubPayload.bytes.isEmpty) throw StateError('unreachable');
   });
-  heldProxy.detach();
+  await heldProxy.dispose();
   unlisten();
   await droppedRouter.dispose();
 
@@ -429,15 +427,15 @@ Future<void> _setupPartialAndThrowingTeardown(
     ..trackDisposed(router);
 }
 
-Future<SessionRouterProxy> _setupNonLifoProxies(
+Future<RouterProxy> _setupNonLifoProxies(
   DisposalLeakTracker tracker,
   RouterStateMachine router,
 ) async {
   final p1 = _TaggedPayload('nonLifo1');
   final p2 = _TaggedPayload('nonLifo2');
-  final proxy1 = SessionRouterProxy(router);
-  final proxy2 = SessionRouterProxy(router);
-  final survivor = SessionRouterProxy(router);
+  final proxy1 = RouterProxy(initialRouter: router);
+  final proxy2 = RouterProxy(initialRouter: router);
+  final survivor = RouterProxy(initialRouter: router);
 
   final unlisten1 = proxy1.state.listen((_) {
     if (p1.bytes.isEmpty) throw StateError('unreachable');
@@ -452,11 +450,11 @@ Future<SessionRouterProxy> _setupNonLifoProxies(
     ..trackCreated(p1, label: p1.tag)
     ..trackCreated(p2, label: p2.tag);
 
-  // Non-LIFO detach: detach proxy2 before proxy1, keeping survivor active.
-  proxy2.detach();
+  // Non-LIFO dispose: dispose proxy2 before proxy1, keeping survivor active.
+  await proxy2.dispose();
   unlisten2();
   await router.pushRoute(_TaggedRoute('mid', _TaggedPayload('mid')));
-  proxy1.detach();
+  await proxy1.dispose();
   unlisten1();
 
   tracker
@@ -469,23 +467,18 @@ Future<SessionRouterProxy> _setupNonLifoProxies(
 }
 
 Future<
-  (
-    RouterStateMachine,
-    SessionRouterProxy,
-    NavigationRouterDelegate,
-    RouteExitTracker,
-  )
+  (RouterStateMachine, RouterProxy, NavigationRouterDelegate, RouteExitTracker)
 >
 _setupLateDispatchAfterDisposal(DisposalLeakTracker tracker) async {
   final router = RouterStateMachine(
     initialRoutes: [_TaggedRoute('root', _TaggedPayload('lateRoot'))],
   );
   await router.init();
-  final proxy = SessionRouterProxy(router);
+  final proxy = RouterProxy(initialRouter: router);
   final delegate = NavigationRouterDelegate(router: router);
   final exitTracker = RouteExitTracker();
 
-  proxy.detach();
+  await proxy.dispose();
   delegate.dispose();
   exitTracker.dispose();
   await router.dispose();
@@ -598,28 +591,25 @@ void main() {
       parent.dispose();
     });
 
-    test(
-      'Probe 1b: long-lived RouterStateMachine + '
-      'SessionRouterProxy/NavigationRouterDelegate churn retains nothing',
-      () async {
-        final rootRouter = RouterStateMachine(
-          initialRoutes: [_TaggedRoute('root', _TaggedPayload('stayRoot'))],
-        );
-        await rootRouter.init();
-        final tracker = DisposalLeakTracker();
+    test('Probe 1b: long-lived RouterStateMachine + '
+        'RouterProxy/NavigationRouterDelegate churn retains nothing', () async {
+      final rootRouter = RouterStateMachine(
+        initialRoutes: [_TaggedRoute('root', _TaggedPayload('stayRoot'))],
+      );
+      await rootRouter.init();
+      final tracker = DisposalLeakTracker();
 
-        await _setupProxyAndDelegateChurn(tracker, rootRouter);
+      await _setupProxyAndDelegateChurn(tracker, rootRouter);
 
-        final report = await tracker.collectLeaks(
-          autoConnectVmService: false,
-          gcCycles: 3,
-        );
-        expect(report.hasLeaks, isFalse, reason: report.formatSummary());
-        expect(report.finalizedCount, report.createdCount);
+      final report = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(report.hasLeaks, isFalse, reason: report.formatSummary());
+      expect(report.finalizedCount, report.createdCount);
 
-        await rootRouter.dispose();
-      },
-    );
+      await rootRouter.dispose();
+    });
 
     test('Probe 2: held disposed router, detached proxy, and disposed '
         'RouteExitTracker retain no payloads', () async {
@@ -636,7 +626,7 @@ void main() {
 
       if (!gate.isCompleted) gate.complete();
       expect(heldRouter.isDisposed, isTrue);
-      expect(heldProxy.isDetached, isTrue);
+      expect(heldProxy.isDisposed, isTrue);
       expect(await heldExitTracker.waitForExit((_) => true), isFalse);
     });
 
@@ -726,7 +716,7 @@ void main() {
         survivor.currentState.currentRoute.key,
         const ValueIdentityKey<String>('stillAlive'),
       );
-      survivor.detach();
+      await survivor.dispose();
       await router.dispose();
     });
 

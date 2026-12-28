@@ -25,7 +25,6 @@ typedef NavigatorTransitionRecord = ({
   NavigatorRouteEvent event,
   CanonicalPath<Object?>? path,
   CanonicalPath<Object?>? previousPath,
-  String? patternPathName,
 });
 
 /// [NavigatorObserver] exposing typed route transition records from
@@ -71,7 +70,6 @@ class RouterNavigatorObserver extends NavigatorObserver {
       event: event,
       path: pageable?.path,
       previousPath: pageableOf(adjacent)?.path,
-      patternPathName: pageable?.patternPathName,
     );
     _latest = record;
     final controller = _controller;

@@ -245,7 +245,7 @@ void main() {
       final rootRouter = RouterStateMachine(initialRoutes: [TestRoute('root')]);
       await rootRouter.init();
       addTearDown(rootRouter.dispose);
-      final proxy = SessionRouterProxy(rootRouter);
+      final proxy = RouterProxy(initialRouter: rootRouter);
       final delegate = NavigationRouterDelegate(router: proxy);
       addTearDown(delegate.dispose);
       await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
@@ -256,7 +256,7 @@ void main() {
       expect(await delegate.popRoute(), isTrue);
       await tester.pumpAndSettle();
       expect(find.text('root'), findsOneWidget);
-      proxy.detach();
+      await proxy.dispose();
       expect(await delegate.popRoute(), isFalse);
       await tester.pumpWidget(const SizedBox());
     },

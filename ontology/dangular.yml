@@ -155,12 +155,12 @@ nodes:
   queued_router:
     kind: concept
     term: Queued router
-    identifiers: [router, routes, route, navigation, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back, pageable, switching, guest, supervisor, supervised, disposer, factory, platform]
+    identifiers: [router, routes, route, navigation, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, proxy, handle, handleable, back, pageable, switching, guest, supervisor, supervised, disposer, factory, platform]
     definition: >-
       An event-queued Flutter navigation state machine (`RouterStateMachine`, `RouterProxy`, `NavigationRouterDelegate`,
       `NavigationRoute`, `NavigationRouter`) running
-      `Parse -> Resolve -> Apply` via `PatternRouteParser`, `SessionRouterProxy`, `RouteExitTracker`,
-      `StrayModalRouteDetector`, `RouterHistoryStore`, and `RouterNavigatorObserver`.
+      `Parse -> Resolve -> Apply` via `PatternRouteParser`, `RouteExitTracker`,
+      `RouterHistoryStore`, and `RouterNavigatorObserver`.
     domain: router
     bindings:
       - type: spec
@@ -187,9 +187,6 @@ nodes:
         path: packages/dangular_router/lib/src/route/contract.dart
         symbol: RouterPageable
       - type: file
-        path: packages/dangular_router/lib/src/router/session_router_proxy.dart
-        symbol: SessionRouterProxy
-      - type: file
         path: packages/dangular_router/lib/src/router/router_proxy.dart
         symbol: RouterProxy
       - type: file
@@ -214,12 +211,6 @@ nodes:
         path: packages/dangular_router/lib/src/delegate/route_exit_tracker.dart
         symbol: RouteExitTracker
       - type: file
-        path: packages/dangular_router/lib/src/delegate/stray_modal_route_detector.dart
-        symbol: StrayModalRouteDetector
-      - type: file
-        path: packages/dangular_router/lib/src/delegate/popup_route_classifier.dart
-        symbol: PopupRouteKind
-      - type: file
         path: packages/dangular_router/lib/src/delegate/router_navigator_observer.dart
         symbol: RouterNavigatorObserver
       - type: file
@@ -232,7 +223,7 @@ nodes:
   overlay_orchestration:
     kind: concept
     term: Overlay orchestration
-    identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color, user, preserve, retain, portal, owned, exiting, deduplicate, snapshot, show]
+    identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color, alignment, user, preserve, retain, portal, owned, exiting, deduplicate, snapshot, show]
     definition: >-
       A declarative Flutter overlay stack (`OverlayNavigator`, `OverlayNavigatorProxy`,
       `OverlayNavigatorObserver`, `OverlayRoute`), z-order `OverlayLayer` lanes,
@@ -287,6 +278,9 @@ nodes:
     bindings:
       - type: spec
         path: specs/dangular/fp_di_binding/spec.md
+      - type: file
+        path: packages/dangular/lib/src/session/session_router_proxy.dart
+        symbol: SessionRouterProxy
       - type: spec
         path: specs/dangular/temporal_binding/spec.md
       - type: file

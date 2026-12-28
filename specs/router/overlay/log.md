@@ -38,3 +38,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Renaming `SwitchingRouter` to `RouterProxy` left `SwitchingOverlayNavigator` with an inconsistent `Switching*` prefix for the symmetric non-owning delegation proxy in `dangular_overlay`.
 - Decision: Rename `SwitchingOverlayNavigator` (`switching_overlay_navigator.dart`) to `OverlayNavigatorProxy` (`overlay_navigator_proxy.dart`) across code, specs, ontology, and examples.
 - Consequences: `OverlayNavigatorStateMachine` and `OverlayNavigatorProxy` mirror `RouterStateMachine` and `RouterProxy` consistently across the workspace.
+
+## [2026-12-28] decision | Generalize OverlayRoute barrier/dismissal contract and remove DebugOverlayRoute core policy
+
+- Context: `OverlayNavigatorStateMachine`, `RouterOverlayMediator`, and `OverlayHostView` imported concrete `overlay_routes.dart` subclasses (`DialogOverlayRoute`, `BottomSheetOverlayRoute`, `DebugOverlayRoute`) and hardcoded `kDebugMode` gating inside the core state machine.
+- Decision: Add `hasBarrier`, `isUserDismissible`, `barrierColor`, and `defaultAlignment` to `OverlayRoute<T>`, refactor `RouterOverlayMediator.handleSystemBack` and `OverlayHostView` to depend strictly on `OverlayRoute<T>`, and remove `DebugOverlayRoute`, `OverlayLayer.debug`, and `debugModeOverride` from core.
+- Consequences: Core overlay orchestration is decoupled from concrete UI route subclasses and app debug-gating policy, and custom `OverlayRoute<T>` subclasses integrate automatically with default barrier rendering, exit retention, and system back.

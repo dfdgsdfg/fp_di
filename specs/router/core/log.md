@@ -74,3 +74,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `SwitchingRouter` and `RouterSupervisor` duplicated scope generation stamping, stale `PopRouterEvent.forPage` filtering, `DelegatableEvent` drop settlement, `activePageDecorator` forwarding, and `onSystemBack` chaining, while `SwitchingRouter` broke naming alignment with `RouterStateMachine`, `SessionRouterProxy`, and `RouterSupervisor`.
 - Decision: Rename `SwitchingRouter` (`switching_router.dart`) to `RouterProxy` (`router_proxy.dart`) and refactor `RouterSupervisor<K>` to delegate routing plumbing to an internal `RouterProxy` instance.
 - Consequences: The `Router*` family (`RouterStateMachine`, `RouterProxy`, `SessionRouterProxy`, `RouterSupervisor`) expresses ownership boundaries clearly, and `RouterProxy` becomes the single implementation of scope-isolated forwarding.
+
+## [2026-12-28] decision | Remove Material/app-specific couplings from dangular_router and relocate SessionRouterProxy to dangular
+
+- Context: `StrayModalRouteDetector` / `classifyPopupRoute` depended on private Flutter Material runtime-type string prefixes (`_DropdownRoute`, `_PopupMenuRoute`, `_SearchPageRoute`), `RouterMaterialPage` was the sole `package:flutter/material.dart` import in `dangular_router/lib/`, `RouterPageable.patternPathName` leaked an analytics string label alongside `CanonicalPath`/`PatternPath`, and `SessionRouterProxy` existed specifically for `FpDiSessionRouterController` in `dangular`.
+- Decision: Remove `StrayModalRouteDetector`, `classifyPopupRoute`, `PopupRouteKind`, `RouterMaterialPage`, and `patternPathName` from `dangular_router`, and move `SessionRouterProxy` into `packages/dangular/lib/src/session/session_router_proxy.dart`.
+- Consequences: `dangular_router/lib/` depends strictly on `package:flutter/widgets.dart` with zero Material or app-policy coupling, while `dangular` retains `SessionRouterProxy` alongside `FpDiSessionRouterController`.

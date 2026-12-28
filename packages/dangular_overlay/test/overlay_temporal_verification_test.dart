@@ -570,8 +570,8 @@ final class _OverlayPbtHarness
     if (_initialized) return;
     _initialized = true;
     router = RouterStateMachine(initialRoutes: [TestAppRoute('p0')]);
-    navA = OverlayNavigatorStateMachine(debugModeOverride: true);
-    navB = OverlayNavigatorStateMachine(debugModeOverride: true);
+    navA = OverlayNavigatorStateMachine();
+    navB = OverlayNavigatorStateMachine();
     page = PageOverlayStateMachine();
     await router.init();
     await navA.init();
@@ -663,15 +663,6 @@ final class _OverlayPbtHarness
       isDismissible: dismissible,
       priority: priority,
       userDismissResult: 'sheet:$keyName:${_seq++}',
-    );
-    _track(route);
-    return route;
-  }
-
-  DebugOverlayRoute createDebug(String keyName) {
-    final route = DebugOverlayRoute(
-      key: ValueIdentityKey<String>(keyName),
-      builder: (_) => const SizedBox.shrink(),
     );
     _track(route);
     return route;
@@ -984,7 +975,7 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       },
     ),
     PbtAction.guided(
-      name: 'push_sheet_or_debug',
+      name: 'push_sheet_or_pinned_dialog',
       weight: 2,
       run: (h, ctx) async {
         await h.ensureInit();
@@ -994,11 +985,15 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
                 dismissible: ctx.rng.nextBool(),
                 priority: ctx.rng.nextInt(2),
               )
-            : h.createDebug('dbg${ctx.rng.nextInt(2)}');
+            : h.createDialog(
+                'pin${ctx.rng.nextInt(2)}',
+                isPinned: true,
+                dismissible: ctx.rng.nextBool(),
+              );
         if (h._switchingDisposed) h._droppedRoutes.add(route);
         await h.switching.push(route);
         await h.flush();
-        h._record('push_sheet_or_debug');
+        h._record('push_sheet_or_pinned_dialog');
       },
     ),
     PbtAction.guided(

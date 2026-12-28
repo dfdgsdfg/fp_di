@@ -100,11 +100,9 @@ final class CatalogHomeRoute extends NavigationRoute {
   CanonicalPath<Object?> get path => catalogHomePattern.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
     key: pageKey,
-    path: path,
-    patternPath: patternPath,
-    patternPathName: 'catalog.home',
+    name: path.toString(),
     child: const _CatalogHomeView(),
   );
 }
@@ -146,15 +144,12 @@ final class CatalogItemRoute extends NavigationRoute {
         key: pageKey,
         path: path,
         patternPath: patternPath,
-        patternPathName: 'catalog.item.instant',
         child: screen,
       );
     }
-    return RouterMaterialPage<void>(
+    return MaterialPage<void>(
       key: pageKey,
-      path: path,
-      patternPath: patternPath,
-      patternPathName: 'catalog.item',
+      name: path.toString(),
       child: screen,
     );
   }
@@ -178,11 +173,9 @@ final class CatalogNotFoundRoute extends NavigationRoute {
   CanonicalPath<Object?> get path => catalogNotFoundPattern.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => MaterialPage<void>(
     key: pageKey,
-    path: path,
-    patternPath: patternPath,
-    patternPathName: 'catalog.notFound',
+    name: path.toString(),
     child: _CatalogNotFoundView(missingUri: missingUri),
   );
 }

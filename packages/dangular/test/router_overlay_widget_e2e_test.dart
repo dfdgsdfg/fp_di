@@ -26,11 +26,10 @@ final class _E2eRoute extends NavigationRoute {
   CanonicalPath<Object?> get path => _pattern.toCanonical();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: name,
     child: Builder(builder: builder),
   );
 }

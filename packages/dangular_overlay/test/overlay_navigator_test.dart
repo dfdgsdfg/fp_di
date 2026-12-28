@@ -47,7 +47,6 @@ void main() {
         builder: (_) => box('never'),
         allowedRoutes: {},
       ),
-      DebugOverlayRoute(key: _k('debug'), builder: (_) => box('debug')),
     ];
     for (final r in routes) {
       nav.add(PushOverlayEvent(r));
@@ -58,16 +57,14 @@ void main() {
       _k('s'),
       _k('d0'),
       _k('d2'),
-      _k('debug'),
     ]);
     expect(nav.state.value.paintStack.map((r) => r.key), [
       _k('p'),
       _k('s'),
       _k('d2'),
       _k('d0'),
-      _k('debug'),
     ]);
-    expect(nav.state.value.topVisible, routes.last);
+    expect(nav.state.value.topVisible?.key, _k('d0'));
     expect(() => nav.state.value.stack.clear(), throwsUnsupportedError);
     expect(() => nav.state.value.visibleStack.clear(), throwsUnsupportedError);
     nav.add(RouteChangedOverlayEvent(b));
@@ -79,7 +76,6 @@ void main() {
       _k('p'),
       _k('s'),
       _k('d2'),
-      _k('debug'),
     ]);
   });
 
@@ -169,19 +165,32 @@ void main() {
     },
   );
 
-  test(
-    'V-T-NV-OVL-001 debug mode rejection completes the ignored future',
-    () async {
-      final nav = OverlayNavigatorStateMachine(debugModeOverride: false);
+  testWidgets(
+    'V-T-NV-OVL-001 custom OverlayRoute contract drives OverlayHostView '
+    'default barrier, alignment, and dismissal without concrete UI switching',
+    (tester) async {
+      final nav = OverlayNavigatorStateMachine();
       await nav.init();
       addTearDown(nav.dispose);
-      final debug = DebugOverlayRoute(
-        key: _k('debug'),
-        builder: (_) => box('debug'),
+
+      final custom = _CustomBarrierRoute(
+        key: _k('custom-drawer'),
+        builder: (_) => box('drawer'),
+        userDismissResult: 'swiped-out',
       );
-      nav.add(PushOverlayEvent(debug));
-      expect(nav.state.value.stack, isEmpty);
-      await expectLater(debug.future, completion(isNull));
+      await nav.push(custom);
+      await tester.pumpWidget(host(nav));
+
+      final align = tester.widget<Align>(find.byType(Align));
+      expect(align.alignment, Alignment.centerRight);
+      final barrier = tester.widget<ModalBarrier>(find.byType(ModalBarrier));
+      expect(barrier.dismissible, isTrue);
+      expect(barrier.color, const Color(0x44000000));
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
+      expect(await custom.future, 'swiped-out');
+      expect(nav.currentState.stack, isEmpty);
     },
   );
 
@@ -313,11 +322,6 @@ void main() {
       nav.add(
         PushOverlayEvent(
           PersistentOverlayRoute(key: _k('p'), builder: (_) => box('p')),
-        ),
-      );
-      nav.add(
-        PushOverlayEvent(
-          DebugOverlayRoute(key: _k('d'), builder: (_) => box('d')),
         ),
       );
       await tester.pumpWidget(
@@ -509,4 +513,36 @@ final class _DelegatedPageOverlayEvent extends PageOverlayEvent
 
   @override
   final PageOverlayEvent event;
+}
+
+final class _CustomBarrierRoute extends OverlayRoute<String> {
+  _CustomBarrierRoute({
+    required this.key,
+    required this.builder,
+    this.userDismissResult,
+  });
+
+  @override
+  final IdentityKey key;
+
+  @override
+  final WidgetBuilder builder;
+
+  @override
+  final String? userDismissResult;
+
+  @override
+  OverlayLayer get layer => OverlayLayer.dialog;
+
+  @override
+  bool get hasBarrier => true;
+
+  @override
+  bool get isUserDismissible => true;
+
+  @override
+  Color get barrierColor => const Color(0x44000000);
+
+  @override
+  AlignmentGeometry get defaultAlignment => Alignment.centerRight;
 }

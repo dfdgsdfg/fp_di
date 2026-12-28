@@ -51,7 +51,4 @@ abstract interface class RouterPageable {
 
   /// Pattern path associated with this page, when explicitly supplied.
   PatternPath<Object?>? get patternPath;
-
-  /// Pattern label for analytics and screen-class attribution.
-  String? get patternPathName;
 }

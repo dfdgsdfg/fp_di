@@ -23,11 +23,10 @@ final class _ScopeRoute extends NavigationRoute {
   PatternPath<Object?> get patternPath => path.toPattern();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: name,
     child: Scaffold(body: Center(child: Text(name))),
   );
 }
@@ -316,7 +315,7 @@ void main() {
               router: rSession,
               id: 'session',
               pageDecorator: (_, page) {
-                if (page is RouterMaterialPage<dynamic>) {
+                if (page is NoTransitionRouterPage<dynamic>) {
                   return page.withChild(
                     Banner(
                       message: 'SESSION',

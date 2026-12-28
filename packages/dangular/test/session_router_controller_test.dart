@@ -276,7 +276,7 @@ void main() {
         rootRouter: switchingRouter,
         sessionRouterResolver: (scope) => scope.get<_SessionRouter>(),
         sessionPageDecoratorBuilder: (sessionScope) => (route, page) {
-          if (page is RouterMaterialPage<dynamic>) {
+          if (page is NoTransitionRouterPage<dynamic>) {
             return page.withChild(
               ScopeBoundary(
                 scope: sessionScope,
@@ -479,7 +479,61 @@ void main() {
         }
       },
     );
+
+    test('SessionRouterProxy detach settles dispatches, freezes listeners, and '
+        'unwraps DelegatableEvent CompletableEvents', () async {
+      final base = RouterStateMachine(
+        initialRoutes: [_Route('root'), _Route('session')],
+      );
+      await base.init();
+      addTearDown(base.dispose);
+
+      final proxy = SessionRouterProxy(base);
+      final seen = <IdentityKey>[];
+      final unlisten = proxy.state.listen((s) => seen.add(s.currentRoute.key));
+      addTearDown(unlisten);
+
+      await proxy.pushRoute(_Route('before'));
+      expect(seen, const [ValueIdentityKey<String>('before')]);
+      final snapshot = proxy.currentState;
+
+      proxy.detach();
+      proxy.detach();
+
+      final popEv = _SessionCompletablePop();
+      proxy.add(popEv);
+      expect(popEv.completer.isCompleted, isTrue);
+
+      final delegatedInner = _SessionCompletablePop();
+      proxy.add(_SessionDelegatedEvent(delegatedInner));
+      expect(delegatedInner.completer.isCompleted, isTrue);
+
+      await Future.wait([
+        proxy.pop(),
+        proxy.pushRoute(_Route('stale')),
+        proxy.popUntil((_) => true),
+        proxy.setStack([]),
+        proxy.replaceTop(_Route('stale')),
+      ]);
+      expect(identical(base.currentState, snapshot), isTrue);
+      expect(proxy.isDisposed, isTrue);
+
+      await base.setStack([_Route('next-session')]);
+      expect(seen, const [ValueIdentityKey<String>('before')]);
+      expect(identical(proxy.currentState, snapshot), isTrue);
+    });
   });
+}
+
+final class _SessionCompletablePop extends PopRouterEvent
+    with CompletableEventMixin {}
+
+final class _SessionDelegatedEvent extends RouterEvent
+    implements DelegatableEvent<Object> {
+  const _SessionDelegatedEvent(this.event);
+
+  @override
+  final RouterEvent event;
 }
 
 final class _SessionRaceTelemetry {
@@ -708,11 +762,10 @@ final class _ScopedDiRoute extends NavigationRoute {
   PatternPath<Object?> get patternPath => path.toPattern();
 
   @override
-  Page<dynamic> buildPage(LocalKey pageKey) => RouterMaterialPage<void>(
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
     key: pageKey,
     path: path,
     patternPath: patternPath,
-    patternPathName: name,
     child: Builder(
       builder: (context) =>
           Scaffold(body: Text(context.di<_UserBanner>().name)),

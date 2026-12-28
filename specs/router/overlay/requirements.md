@@ -28,9 +28,11 @@ bridging for route changes and system back.
 ## Scope
 
 - Declarative typed `OverlayRoute<T>` hierarchy (`DialogOverlayRoute<T>`,
-  `BottomSheetOverlayRoute<T>`, `PersistentOverlayRoute`, `DebugOverlayRoute`)
-  with unique `IdentityKey` `key`, priority/layer bucket, `allowedRoutes` (`Set<PatternPath>?`),
-  `isPinned`, `userDismissResult`, and lazy `Future<T?> get future` result channel.
+  `BottomSheetOverlayRoute<T>`, `PersistentOverlayRoute`, plus custom
+  subclasses) with unique `IdentityKey` `key`, priority/layer bucket,
+  `allowedRoutes` (`Set<PatternPath>?`), `isPinned`, `hasBarrier`,
+  `isUserDismissible`, `barrierColor`, `defaultAlignment`, `userDismissResult`,
+  and lazy `Future<T?> get future` result channel.
 - Pure consumer contracts `OverlayNavigator` (`abstract interface class` with
   atomic `setStack`), `OverlayNavigatorObserver`, `OverlayScheduler`
   (`abstract interface class` implemented by `PriorityOverlayScheduler` with
@@ -42,9 +44,10 @@ bridging for route changes and system back.
 - App-global `OverlayNavigatorStateMachine` (implementing `OverlayNavigator`),
   `OverlayNavigatorProxy` (imperative and `.fromSignal` scope switcher),
   and `OverlayHostView` rendering distinct z-order lanes (persistent ->
-  bottomSheet -> dialog -> debug) with `fp_key_flutter` `toLocalKey()` widget
-  keys, optional `routeViewBuilder` / `retainExitingRoutes` animation hooks,
-  and route-scoped `OverlayRouteNavigator.of(context).pop(result)`.
+  bottomSheet -> dialog) with `fp_key_flutter` `toLocalKey()` widget keys,
+  contract-driven default barrier/alignment rendering, optional
+  `routeViewBuilder` / `retainExitingRoutes` animation hooks, and route-scoped
+  `OverlayRouteNavigator.of(context).pop(result)`.
 - Priority-ordered single-active `OverlayScheduler` sequencing candidate
   overlays one at a time across app-global and page-scoped substrates while
   deduplicating active and pending keys.
@@ -52,7 +55,7 @@ bridging for route changes and system back.
   explicit `PageOverlayHost.owned` opt-in and `useOverlayPortal` mode) for
   overlays bound to one page's lifecycle and subtree.
 - `RouterOverlayMediator` coordinating router path updates, `SystemBackHandleable`
-  back-button dispatch (modals consume back; persistent and debug overlays fall
+  back-button dispatch (barrier overlays consume back; non-barrier overlays fall
   through), registered page-overlay hosts, and `OverlayScheduler` promotion.
 
 ## Out of Scope
@@ -74,8 +77,8 @@ bridging for route changes and system back.
   - Actor: caller or mediator
   - Trigger: dispatching push, pop, popAll, or routeChanged overlay events
   - Preconditions: `OverlayNavigatorStateMachine` initialized
-  - Main flow: Pushing a route with an existing `key` **MUST** replace that entry cleanly (completing the superseded route's future with `null`). `visibleStack` **MUST** filter entries by exact `PatternPath` membership in `allowedRoutes` (`null` allows all routes; empty set allows none) and order lanes deterministically (persistent < bottomSheet < dialog < debug, then priority ascending). Dismissing a modal via `OverlayRouteNavigator.of(context).pop(result)` or `PopOverlayEvent(key:, result:)` **MUST** complete `route.future` with `result`. User-initiated dismissal (barrier tap, system back, or `routeViewBuilder` `onUserDismiss`) **MUST** deliver `route.userDismissResult`, while programmatic dismissals (`popAll`, `setStack`, duplicate replacement, disposal) **MUST** deliver `null`. `PopAllOverlayEvent` and `SetStackOverlayEvent` **MUST** preserve persistent and pinned entries by default unless explicitly requested to replace or clear them. `OverlayNavigatorProxy` **MUST** expose one stable `OverlayNavigator` across session or scope switches while syncing `currentPatternPath` and suppressing detached emissions. `OverlayNavigatorEvent` and `PageOverlayEvent` **MUST** remain open (`abstract class`, not `sealed`) and their state machines **MUST** support `extraCommands`, `OverlayNavigatorObserver`, and plain `class` subclassing. `OverlayHostView` and `RouterOverlayMediator` **MUST** accept the `OverlayNavigator` and `OverlayScheduler` interfaces rather than concrete classes, and `OverlayHostView` **MUST** support custom `routeViewBuilder` and `retainExitingRoutes` hooks.
-  - Alternative flows: Pushing a `DebugOverlayRoute` in release mode (assertions disabled) **MUST** be ignored safely.
+  - Main flow: Pushing a route with an existing `key` **MUST** replace that entry cleanly (completing the superseded route's future with `null`). `visibleStack` **MUST** filter entries by exact `PatternPath` membership in `allowedRoutes` (`null` allows all routes; empty set allows none) and order lanes deterministically (persistent < bottomSheet < dialog, then priority ascending). Dismissing a modal via `OverlayRouteNavigator.of(context).pop(result)` or `PopOverlayEvent(key:, result:)` **MUST** complete `route.future` with `result`. User-initiated dismissal (barrier tap, system back, or `routeViewBuilder` `onUserDismiss`) **MUST** deliver `route.userDismissResult`, while programmatic dismissals (`popAll`, `setStack`, duplicate replacement, disposal) **MUST** deliver `null`. `PopAllOverlayEvent` and `SetStackOverlayEvent` **MUST** preserve persistent and pinned entries by default unless explicitly requested to replace or clear them. `OverlayNavigatorProxy` **MUST** expose one stable `OverlayNavigator` across session or scope switches while syncing `currentPatternPath` and suppressing detached emissions. `OverlayNavigatorEvent` and `PageOverlayEvent` **MUST** remain open (`abstract class`, not `sealed`) and their state machines **MUST** support `extraCommands`, `OverlayNavigatorObserver`, and plain `class` subclassing. `OverlayHostView` and `RouterOverlayMediator` **MUST** accept the `OverlayNavigator` and `OverlayScheduler` interfaces rather than concrete classes, consume `OverlayRoute` contract properties (`hasBarrier`, `isUserDismissible`, `barrierColor`, `defaultAlignment`) without hardcoding concrete UI route subclasses, and `OverlayHostView` **MUST** support custom `routeViewBuilder` and `retainExitingRoutes` hooks.
+  - Alternative flows: Pushing an already-dismissed route (`route.isDismissed == true`) **MUST** be ignored safely without replacing live routes or introducing zombie entries.
   - Postcondition: Overlay visibility tracks the active `PatternPath` and every awaited `route.future` unblocks on dismiss or replacement.
 
 - <a id="r-uc-nv-ovl-002"></a>**R-UC-NV-OVL-002** — Sequence cross-subsystem overlays one at a time via `OverlayScheduler`
