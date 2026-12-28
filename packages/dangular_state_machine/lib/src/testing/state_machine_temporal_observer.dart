@@ -171,8 +171,9 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
   }
 
   /// Attaches an observer when [machine] implements
-  /// [StateMachineTemporalSpecifiable] with a non-null [temporalSpec], or
-  /// returns `null` otherwise.
+  /// [StateMachineTemporalSpecifiable] with a non-null
+  /// [StateMachineTemporalSpecifiable.temporalSpec], or returns `null`
+  /// otherwise.
   static StateMachineTemporalObserver<S, N, E, ExtE, ExtN>?
   attachHost<S, N, E, ExtE, ExtN>(
     StateMachine<S, E> machine, {

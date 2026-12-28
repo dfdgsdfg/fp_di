@@ -6,7 +6,7 @@ import 'contract.dart';
 
 /// Read-only [ListenableStateSource] adapter over an underlying [StateSource].
 final class ListenableStateSourceView<S> implements ListenableStateSource<S> {
-  /// Wraps [source] with cached [ValueListenable] views.
+  /// Wraps the underlying [StateSource] with cached [ValueListenable] views.
   ListenableStateSourceView(this._source);
 
   final StateSource<S> _source;

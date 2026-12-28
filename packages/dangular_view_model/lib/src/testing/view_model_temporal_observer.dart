@@ -144,8 +144,9 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
   }
 
   /// Attaches an observer when [viewModel] implements
-  /// [StateMachineTemporalSpecifiable] with a non-null [temporalSpec], or
-  /// returns `null` otherwise.
+  /// [StateMachineTemporalSpecifiable] with a non-null
+  /// [StateMachineTemporalSpecifiable.temporalSpec], or returns `null`
+  /// otherwise.
   static ViewModelTemporalObserver<S, N, E, ExtE, ExtN>?
   attachHost<S, N, E, ExtE, ExtN>(
     ViewModel<S, N, E> viewModel, {

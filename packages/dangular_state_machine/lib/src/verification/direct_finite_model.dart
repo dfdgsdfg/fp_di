@@ -112,8 +112,9 @@ final class DirectFiniteModelConfig<
 }
 
 /// Runs Track A direct finite state-space discovery and lifts [specOverride],
-/// [config.spec], or [StateMachineTemporalSpecifiable.temporalSpec] onto the
-/// discovered `TemporalModel`.
+/// [DirectFiniteModelConfig.spec], or
+/// [StateMachineTemporalSpecifiable.temporalSpec] onto the discovered
+/// `TemporalModel`.
 ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
   SM extends CommandStateMachine<S, E>,
   S,
