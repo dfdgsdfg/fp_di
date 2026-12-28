@@ -58,7 +58,11 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     _viewObservers.addAll(observers.whereType<ViewModelObserver>());
     _detachTransitionCommit = _transition.listen(_onCommittedTransition);
     if (_ownsTransition) registerDisposer(_transition.close);
-    registerDisposer(_notifications.close);
+    registerDisposer(() {
+      if (!_notifications.isClosed) {
+        unawaited(_notifications.close());
+      }
+    });
     registerCapability<ViewChannels<N>>(
       _ViewChannels<N>(_transition, emitTransition, emitNotification),
     );

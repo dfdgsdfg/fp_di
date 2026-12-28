@@ -25,6 +25,57 @@ TemporalTransitionStatus parseMachineTransitionStatus(String statusTag) =>
       _ => TemporalTransitionStatus.init,
     };
 
+final class _SmReifiedDispatch {
+  const _SmReifiedDispatch({
+    required this.onCreate,
+    required this.onEvent,
+    required this.onStateChange,
+    required this.onNotification,
+    required this.onExternalEvent,
+    required this.onExternalNotification,
+  });
+
+  final void Function(Object? initialState, bool hasInitialState) onCreate;
+  final void Function(Object event) onEvent;
+  final void Function(Object? nextState) onStateChange;
+  final void Function(Object? notification) onNotification;
+  final void Function(Object externalEvent) onExternalEvent;
+  final void Function(Object externalNotification) onExternalNotification;
+}
+
+// Built outside attach() so Dart does not share a closure Context holding the
+// StateMachine reference after observer.dispose() clears _machine.
+_SmReifiedDispatch _buildSmDispatch<S1, N1, E1, ExtE1, ExtN1>(
+  TemporalMonitor<S1, N1, E1, ExtE1, ExtN1> monitor,
+) => _SmReifiedDispatch(
+  onCreate: (initial, hasInitial) {
+    if (hasInitial && initial is S1) {
+      monitor.onCreate(initialState: initial, hasInitialState: true);
+    } else {
+      monitor.onCreate();
+    }
+  },
+  onEvent: (event) {
+    if (event is E1) monitor.onEvent(event as E1);
+  },
+  onStateChange: (next) {
+    if (next is S1) monitor.onStateChange(next);
+  },
+  onNotification: (notification) {
+    if (notification is N1) monitor.onNotification(notification);
+  },
+  onExternalEvent: (externalEvent) {
+    if (externalEvent is ExtE1) {
+      monitor.onExternalEvent(externalEvent as ExtE1);
+    }
+  },
+  onExternalNotification: (externalNotification) {
+    if (externalNotification is ExtN1) {
+      monitor.onExternalNotification(externalNotification as ExtN1);
+    }
+  },
+);
+
 /// Test-only runtime observer attaching a [TemporalMonitor] externally to any
 /// [StateMachine] and optional [ExternalChannelObserver] channels.
 final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
@@ -32,6 +83,7 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
   StateMachineTemporalObserver._(
     this._machine,
     this._monitor,
+    this._dispatch,
     this._captureInitial,
     this._registerInRegistry,
     this._onTemporalViolation,
@@ -39,6 +91,7 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
 
   StateMachine<S, E>? _machine;
   final TemporalMonitor<S, N, E, ExtE, ExtN> _monitor;
+  final _SmReifiedDispatch _dispatch;
   final bool _captureInitial;
   final bool _registerInRegistry;
   final StateMachineTemporalViolationHandler? _onTemporalViolation;
@@ -58,58 +111,63 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
   }) {
     final resolvedName =
         name ?? spec.debugLabel ?? machine.runtimeType.toString();
-    late final TemporalMonitor<S, N, E, ExtE, ExtN> monitor;
-    if (registerInRegistry &&
-        TemporalRegistry.enabled &&
-        !machine.isDisposing &&
-        !machine.isDisposed) {
-      TemporalRegistry.attach<S, N, E, ExtE, ExtN>(
-        machine,
-        build: () {
-          monitor = spec.createMonitor(name: resolvedName);
-          return monitor;
-        },
-      );
-    } else {
-      monitor = spec.createMonitor(name: resolvedName);
-    }
-
-    final observer = StateMachineTemporalObserver<S, N, E, ExtE, ExtN>._(
-      machine,
-      monitor,
-      captureInitial,
-      registerInRegistry,
-      onTemporalViolation,
-    );
-    try {
-      if (machine is CommandStateMachine<S, E> &&
+    return spec.withReifiedTypes<
+      StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
+    >(<S1, N1, E1, ExtE1, ExtN1>(reifiedSpec) {
+      late final TemporalMonitor<S1, N1, E1, ExtE1, ExtN1> reifiedMonitor;
+      if (registerInRegistry &&
+          TemporalRegistry.enabled &&
           !machine.isDisposing &&
           !machine.isDisposed) {
-        observer._detachChannelTap = attachMachineChannelTap(
+        TemporalRegistry.attach<S1, N1, E1, ExtE1, ExtN1>(
           machine,
-          onTransition: (statusTag) => observer._guard(
-            () => observer._monitor.onTransitionStatus(
-              parseMachineTransitionStatus(statusTag),
-            ),
-          ),
-          onNotification: (notification) {
-            if (notification is N) {
-              observer._guard(
-                () => observer._monitor.onNotification(notification),
-              );
-            }
+          build: () {
+            reifiedMonitor = reifiedSpec.createMonitor(name: resolvedName);
+            return reifiedMonitor;
           },
         );
+      } else {
+        reifiedMonitor = reifiedSpec.createMonitor(name: resolvedName);
       }
-      machine.registerObserver(observer);
-      if (!observer._created) {
-        observer.onCreate(machine);
+
+      final dispatch = _buildSmDispatch<S1, N1, E1, ExtE1, ExtN1>(
+        reifiedMonitor,
+      );
+
+      final observer = StateMachineTemporalObserver<S, N, E, ExtE, ExtN>._(
+        machine,
+        reifiedMonitor as TemporalMonitor<S, N, E, ExtE, ExtN>,
+        dispatch,
+        captureInitial,
+        registerInRegistry,
+        onTemporalViolation,
+      );
+      try {
+        if (machine is CommandStateMachine<S, E> &&
+            !machine.isDisposing &&
+            !machine.isDisposed) {
+          observer._detachChannelTap = attachMachineChannelTap(
+            machine,
+            onTransition: (statusTag) => observer._guard(
+              () => observer._monitor.onTransitionStatus(
+                parseMachineTransitionStatus(statusTag),
+              ),
+            ),
+            onNotification: (notification) => observer._guard(
+              () => observer._dispatch.onNotification(notification),
+            ),
+          );
+        }
+        machine.registerObserver(observer);
+        if (!observer._created) {
+          observer.onCreate(machine);
+        }
+      } catch (_) {
+        observer.dispose();
+        rethrow;
       }
-    } catch (_) {
-      observer.dispose();
-      rethrow;
-    }
-    return observer;
+      return observer;
+    });
   }
 
   /// Attaches an observer when [machine] implements
@@ -197,17 +255,15 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     if (_created || _disposed) return;
     _created = true;
     if (!_captureInitial) return;
-    _guard(
-      () => _monitor.onCreate(
-        initialState: sm.state.hasValue ? sm.state.value as S : null,
-      ),
-    );
+    final hasInitial = sm.state.hasValue;
+    final initial = hasInitial ? sm.state.value : null;
+    _guard(() => _dispatch.onCreate(initial, hasInitial));
   }
 
   @override
   void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {
-    if (_disposed || event is! E) return;
-    _guard(() => _monitor.onEvent(event as E));
+    if (_disposed) return;
+    _guard(() => _dispatch.onEvent(event));
   }
 
   @override
@@ -216,8 +272,8 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     Object? previous,
     Object? next,
   ) {
-    if (_disposed || next is! S) return;
-    _guard(() => _monitor.onStateChange(next));
+    if (_disposed) return;
+    _guard(() => _dispatch.onStateChange(next));
   }
 
   @override
@@ -225,8 +281,8 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     StateMachine<dynamic, dynamic> sm,
     Object externalEvent,
   ) {
-    if (_disposed || externalEvent is! ExtE) return;
-    _guard(() => _monitor.onExternalEvent(externalEvent as ExtE));
+    if (_disposed) return;
+    _guard(() => _dispatch.onExternalEvent(externalEvent));
   }
 
   @override
@@ -234,8 +290,8 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     StateMachine<dynamic, dynamic> sm,
     Object externalNotification,
   ) {
-    if (_disposed || externalNotification is! ExtN) return;
-    _guard(() => _monitor.onExternalNotification(externalNotification as ExtN));
+    if (_disposed) return;
+    _guard(() => _dispatch.onExternalNotification(externalNotification));
   }
 
   @override

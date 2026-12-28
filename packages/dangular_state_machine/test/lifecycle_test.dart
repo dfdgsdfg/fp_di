@@ -243,6 +243,62 @@ void main() {
       expect(() => machine.onDelegated(_Set()), throwsStateError);
     },
   );
+
+  test(
+    'failing non-void Future<bool> in hooks and disposers never hangs lane or '
+    'dispose (SM-H1)',
+    () async {
+      final errors = <Object>[];
+      final events = <String>[];
+      final machine = _NonVoidHookMachine(errors, events)..init();
+      await machine.addCompletable(1).timeout(const Duration(seconds: 2));
+      await machine.addCompletable(2).timeout(const Duration(seconds: 2));
+      expect(events, ['exec:1', 'after:1', 'exec:2', 'after:2']);
+      expect(machine.state.value, 2);
+      expect(errors.whereType<StateError>(), hasLength(2));
+      expect(errors.whereType<ArgumentError>(), isEmpty);
+      await Future<void>.sync(
+        machine.dispose,
+      ).timeout(const Duration(seconds: 2));
+      expect(machine.isDisposed, isTrue);
+      expect(events.last, 'disposed');
+      expect(errors.whereType<StateError>(), hasLength(3));
+      expect(errors.whereType<ArgumentError>(), isEmpty);
+    },
+  );
+}
+
+final class _NonVoidHookCommand extends Command<int, int> {
+  _NonVoidHookCommand(this.events);
+  final List<String> events;
+  @override
+  Type get eventType => int;
+  @override
+  EventPolicy get policy => const EventPolicy.sequential();
+  @override
+  void execute(CommandContext<int, int> context) {
+    events.add('exec:${context.event}');
+    context.emit(context.event);
+  }
+
+  @override
+  FutureOr<void> after(CommandContext<int, int> context) {
+    events.add('after:${context.event}');
+    return Future<bool>.error(StateError('non-void-after-${context.event}'));
+  }
+}
+
+final class _NonVoidHookMachine extends CommandStateMachine<int, int> {
+  _NonVoidHookMachine(this.errors, this.events) {
+    on(_NonVoidHookCommand(events));
+    registerDisposer(() => Future<bool>.error(StateError('non-void-disposer')));
+  }
+  final List<Object> errors;
+  final List<String> events;
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
+  @override
+  void onDispose() => events.add('disposed');
 }
 
 final class _LateObserver implements StateMachineObserver {

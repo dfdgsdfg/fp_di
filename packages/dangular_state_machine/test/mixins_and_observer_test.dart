@@ -534,11 +534,13 @@ final class _DelegatedBaseCommand extends Command<_BaseState, _BaseOpEvent> {
 
 final class _DelegatedForEachCommand
     extends Command<_BaseState, _StreamBaseEvent> {
+  _BaseState _toBase(int item) => _ConcreteState(100 + item);
+
   @override
   Future<void> execute(CommandContext<_BaseState, _StreamBaseEvent> context) =>
       context.emit.forEach<int>(
         Stream.fromIterable(context.event.items),
-        onData: (item) => _ConcreteState(100 + item),
+        onData: _toBase,
       );
 }
 

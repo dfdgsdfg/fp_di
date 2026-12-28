@@ -195,4 +195,29 @@ void main() {
       ]),
     );
   });
+
+  test('type-inferred Never-channel spec ignores unmatched notifications and '
+      'external channels without TypeError (F-02)', () async {
+    final violations = await TemporalTestZone.capture(() async {
+      final vm = _SpecVm();
+      final narrowSpec = StateMachineTemporalSpecs.invariant<int, String>(
+        'non-negative',
+        holds: (s) => !s.hasState || s.state! >= 0,
+      );
+      final observer =
+          ViewModelTemporalObserver.attach<
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(vm, spec: narrowSpec);
+      await vm.init();
+      await vm.addCompletable('inc');
+      vm.onExternalEvent(5);
+      await vm.dispose();
+      expect(observer.isDisposed, isTrue);
+    });
+    expect(violations, isEmpty);
+  });
 }

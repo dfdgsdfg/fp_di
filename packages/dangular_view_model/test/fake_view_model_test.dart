@@ -87,4 +87,15 @@ void main() {
       await vm.dispose();
     },
   );
+
+  test(
+    'dispose completes even with a paused notification subscriber (VM-H2)',
+    () async {
+      final vm = FakeViewModel<int, String, String>(initialState: 0)..init();
+      final sub = vm.notification.listen((_) {})..pause();
+      await vm.dispose().timeout(const Duration(seconds: 2));
+      expect(vm.isDisposed, isTrue);
+      await sub.cancel();
+    },
+  );
 }

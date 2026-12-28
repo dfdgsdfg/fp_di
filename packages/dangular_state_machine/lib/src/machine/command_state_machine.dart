@@ -313,7 +313,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
     final result = _steps(steps);
     if (result is Future<void>) {
-      unawaited(result.then((_) => finish()));
+      unawaited(result.whenComplete(finish));
       return completion.future;
     }
     finish();
@@ -601,10 +601,13 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     try {
       final result = callback();
       if (result is Future<void>) {
-        return result.catchError((Object error, StackTrace stack) {
-          onThrown();
-          _reportCommandError(command, event, error, stack);
-        });
+        return result.then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            onThrown();
+            _reportCommandError(command, event, error, stack);
+          },
+        );
       }
     } catch (error, stack) {
       onThrown();
@@ -616,9 +619,12 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     try {
       final result = callback();
       if (result is Future<void>) {
-        return result.catchError((Object error, StackTrace stack) {
-          _reportError(error, stack);
-        });
+        return result.then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            _reportError(error, stack);
+          },
+        );
       }
     } catch (error, stack) {
       _reportError(error, stack);
@@ -1354,7 +1360,7 @@ final class _CoordinationScheduler<S, E> {
 
     final afterResult = _runAfter(command, context, job.event, markError);
     if (afterResult is Future<void>) {
-      unawaited(afterResult.then((_) => finish()));
+      unawaited(afterResult.whenComplete(finish));
     } else {
       finish();
     }
@@ -1403,31 +1409,34 @@ final class _CoordinationScheduler<S, E> {
     VoidCallback finish,
   ) async {
     try {
-      await pendingBefore;
-      if (!context.cancelToken.isCancelled) {
-        final execResult = command.execute(context);
-        if (execResult is Future<void>) {
-          await execResult;
+      try {
+        await pendingBefore;
+        if (!context.cancelToken.isCancelled) {
+          final execResult = command.execute(context);
+          if (execResult is Future<void>) {
+            await execResult;
+          }
+        }
+      } catch (error, stack) {
+        final recovery = _handleCommandFailure(
+          command,
+          context,
+          event,
+          error,
+          stack,
+          markError: markError,
+        );
+        if (recovery is Future<void>) {
+          await recovery;
         }
       }
-    } catch (error, stack) {
-      final recovery = _handleCommandFailure(
-        command,
-        context,
-        event,
-        error,
-        stack,
-        markError: markError,
-      );
-      if (recovery is Future<void>) {
-        await recovery;
+      final afterResult = _runAfter(command, context, event, markError);
+      if (afterResult is Future<void>) {
+        await afterResult;
       }
+    } finally {
+      finish();
     }
-    final afterResult = _runAfter(command, context, event, markError);
-    if (afterResult is Future<void>) {
-      await afterResult;
-    }
-    finish();
   }
 
   Future<void> _awaitExecuteAndFinish(
@@ -1439,25 +1448,28 @@ final class _CoordinationScheduler<S, E> {
     VoidCallback finish,
   ) async {
     try {
-      await pendingExecute;
-    } catch (error, stack) {
-      final recovery = _handleCommandFailure(
-        command,
-        context,
-        event,
-        error,
-        stack,
-        markError: markError,
-      );
-      if (recovery is Future<void>) {
-        await recovery;
+      try {
+        await pendingExecute;
+      } catch (error, stack) {
+        final recovery = _handleCommandFailure(
+          command,
+          context,
+          event,
+          error,
+          stack,
+          markError: markError,
+        );
+        if (recovery is Future<void>) {
+          await recovery;
+        }
       }
+      final afterResult = _runAfter(command, context, event, markError);
+      if (afterResult is Future<void>) {
+        await afterResult;
+      }
+    } finally {
+      finish();
     }
-    final afterResult = _runAfter(command, context, event, markError);
-    if (afterResult is Future<void>) {
-      await afterResult;
-    }
-    finish();
   }
 
   Future<void> _awaitRecoveryAfterAndFinish(
@@ -1468,12 +1480,15 @@ final class _CoordinationScheduler<S, E> {
     void Function() markError,
     VoidCallback finish,
   ) async {
-    await pendingRecovery;
-    final afterResult = _runAfter(command, context, event, markError);
-    if (afterResult is Future<void>) {
-      await afterResult;
+    try {
+      await pendingRecovery;
+      final afterResult = _runAfter(command, context, event, markError);
+      if (afterResult is Future<void>) {
+        await afterResult;
+      }
+    } finally {
+      finish();
     }
-    finish();
   }
 
   void _abortBeforeCommand(_CoordinatedJob<S, E> job, ExecutionLane? lane) {
@@ -1631,7 +1646,7 @@ final class _Emitter<S> implements CommandEmitter<S> {
       stopped = true;
       final cancellation = subscription?.cancel();
       if (cancellation != null) {
-        unawaited(cancellation.catchError((Object _) {}));
+        unawaited(cancellation.then<void>((_) {}, onError: (Object _) {}));
       }
       if (error == null) {
         done.complete();

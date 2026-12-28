@@ -504,6 +504,34 @@ void main() {
       temporal.dispose();
       await vm.dispose();
     });
+
+    test('dispose completes when notification subscriber is paused or inside '
+        'await for (VM-H2)', () async {
+      final vm = TestVm();
+      await vm.init();
+      final sub = vm.notification.listen((_) {})..pause();
+      await Future<void>.sync(vm.dispose).timeout(const Duration(seconds: 2));
+      expect(vm.isDisposed, isTrue);
+      await sub.cancel();
+
+      final vm2 = TestVm();
+      await vm2.init();
+      final disposedInsideAwaitFor = Completer<void>();
+      unawaited(() async {
+        await for (final n in vm2.notification) {
+          if (n == 'logout') {
+            await Future<void>.sync(
+              vm2.dispose,
+            ).timeout(const Duration(seconds: 2));
+            disposedInsideAwaitFor.complete();
+          }
+        }
+      }());
+      await Future<void>.delayed(Duration.zero);
+      vm2.emitNotification('logout');
+      await disposedInsideAwaitFor.future.timeout(const Duration(seconds: 2));
+      expect(vm2.isDisposed, isTrue);
+    });
   });
 }
 

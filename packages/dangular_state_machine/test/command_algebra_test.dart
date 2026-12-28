@@ -381,6 +381,36 @@ void main() {
     );
 
     test(
+      'scoped onEach cancels upstream subscription on sync cancel inside listen '
+      '(F-04)',
+      () async {
+        var cancelled = false;
+        final controller = StreamController<int>(
+          sync: true,
+          onCancel: () => cancelled = true,
+        );
+        controller.onListen = () => controller.add(1);
+        final localCancel = CancelSource();
+        final done = Completer<void>();
+        final cmd = _SyncCancelOnListenCmd(
+          controller.stream,
+          localCancel,
+          done,
+        );
+        final machine = _IntStringMachine(cmd)..init();
+
+        await machine.addCompletable('go');
+        await done.future.timeout(const Duration(seconds: 2));
+        expect(localCancel.token.isCancelled, isTrue);
+        expect(cancelled, isTrue);
+        expect(controller.hasListener, isFalse);
+
+        await machine.dispose();
+        await controller.close();
+      },
+    );
+
+    test(
       'withEvent, withCapability, update, read, and focus lenses work cleanly',
       () async {
         final cmd = _CapabilityFocusCmd();
@@ -710,4 +740,23 @@ final class _IntMachine extends CommandStateMachine<int, int> {
 
   @override
   void onError(Object error, StackTrace stackTrace) => errors.add(error);
+}
+
+final class _SyncCancelOnListenCmd extends Command<int, String> {
+  _SyncCancelOnListenCmd(this.stream, this.localCancel, this.done);
+  final Stream<int> stream;
+  final CancelSource localCancel;
+  final Completer<void> done;
+
+  @override
+  Future<void> execute(CommandContext<int, String> context) async {
+    await context
+        .withCancel(localCancel.token)
+        .emit
+        .onEach<int>(
+          stream,
+          onData: (_) => localCancel.cancel(const ExternalCancelReason('sync')),
+        );
+    if (!done.isCompleted) done.complete();
+  }
 }

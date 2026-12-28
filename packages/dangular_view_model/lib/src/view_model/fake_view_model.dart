@@ -169,20 +169,17 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
   @override
   Future<void> dispose() {
     if (_disposal != null) return _disposal!;
-    final done = Completer<void>();
-    _disposal = done.future;
+    _disposal = Future<void>.value();
     _disposing = true;
     _state.close();
     _transition.close();
-    unawaited(
-      _notifications.close().then((_) {
-        _disposed = true;
-        _disposing = false;
-        _notify((observer) => observer.onDispose(this));
-        _observers.clear();
-        done.complete();
-      }),
-    );
-    return done.future;
+    if (!_notifications.isClosed) {
+      unawaited(_notifications.close());
+    }
+    _disposed = true;
+    _disposing = false;
+    _notify((observer) => observer.onDispose(this));
+    _observers.clear();
+    return _disposal!;
   }
 }

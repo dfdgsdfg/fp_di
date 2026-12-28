@@ -471,7 +471,7 @@ _expandFiniteActions<SM extends CommandStateMachine<S, E>, S, E, ExtE>(
 void _syncInit(CommandStateMachine<dynamic, dynamic> sm) {
   final result = sm.init();
   if (result is Future<void>) {
-    unawaited(result.catchError((Object _) {}));
+    unawaited(result.then<void>((_) {}, onError: (Object _) {}));
     throw StateError(_asyncDiagnostic('Asynchronous init()'));
   }
   if (stateMachineHasPendingWork(sm)) {
@@ -482,7 +482,7 @@ void _syncInit(CommandStateMachine<dynamic, dynamic> sm) {
 void _syncDispose(CommandStateMachine<dynamic, dynamic> sm) {
   final result = sm.dispose();
   if (result is Future<void>) {
-    unawaited(result.catchError((Object _) {}));
+    unawaited(result.then<void>((_) {}, onError: (Object _) {}));
   }
 }
 

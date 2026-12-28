@@ -156,7 +156,7 @@ final class _ScopedCommandEmitter<S> implements CommandEmitter<S> {
       final sub = sourceSub;
       sourceSub = null;
       if (sub != null) {
-        unawaited(sub.cancel().catchError((Object _) {}));
+        unawaited(sub.cancel().then<void>((_) {}, onError: (Object _) {}));
       }
       if (!proxy.isClosed) {
         unawaited(proxy.close());
@@ -182,7 +182,13 @@ final class _ScopedCommandEmitter<S> implements CommandEmitter<S> {
           },
           onDone: cleanup,
         );
-        if (cleaned) cleanup();
+        if (cleaned) {
+          final sub = sourceSub;
+          sourceSub = null;
+          if (sub != null) {
+            unawaited(sub.cancel().then<void>((_) {}, onError: (Object _) {}));
+          }
+        }
       }
       ..onPause = () {
         sourceSub?.pause();

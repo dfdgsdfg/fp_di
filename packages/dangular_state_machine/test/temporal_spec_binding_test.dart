@@ -247,4 +247,72 @@ void main() {
     });
     expect(violations.any((v) => v.propertyName == 'ext-response'), isTrue);
   });
+
+  test('Never-channel spec attached with dynamic channel types drops unmatched '
+      'notifications and external events without TypeError (F-02)', () async {
+    final violations = await TemporalTestZone.capture(() async {
+      final vm = _FullChannelVm();
+      final narrowSpec = StateMachineTemporalSpecs.invariant<int, String>(
+        'non-negative',
+        holds: (s) => !s.hasState || s.state! >= 0,
+      );
+      final observer =
+          StateMachineTemporalObserver.attach<
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(vm, spec: narrowSpec);
+      await vm.init();
+      await vm.addCompletable('go');
+      vm.onExternalEvent(3);
+      await vm.dispose();
+      expect(observer.isDisposed, isTrue);
+    });
+    expect(violations, isEmpty);
+  });
+
+  test('SeededStateEmitter<int?>(initialState: null) records hasInitialState '
+      'as true on monitor create (F-14)', () async {
+    final violations = await TemporalTestZone.capture(() async {
+      final machine = _NullableSeededMachine();
+      final observer =
+          StateMachineTemporalObserver.attach<
+            int?,
+            Never,
+            String,
+            Never,
+            Never
+          >(
+            machine,
+            spec: StateMachineTemporalSpecs.invariant<int?, String>(
+              'seeded-at-create',
+              holds: (s) => s.hasState,
+            ),
+          );
+      await machine.init();
+      expect(observer.monitor.trace.first.hasState, isTrue);
+      expect(observer.monitor.trace.first.state, isNull);
+      await machine.addCompletable('1');
+      expect(observer.monitor.trace.last.prevState, isNull);
+      await machine.dispose();
+    });
+    expect(violations, isEmpty);
+  });
+}
+
+final class _NullableSeededMachine extends CommandStateMachine<int?, String> {
+  _NullableSeededMachine()
+    : super(stateEmitter: SeededStateEmitter<int?>(initialState: null)) {
+    on(_SetNullableInt());
+  }
+}
+
+final class _SetNullableInt extends Command<int?, String> {
+  @override
+  Type get eventType => String;
+  @override
+  void execute(CommandContext<int?, String> context) =>
+      context.emit(int.parse(context.event));
 }

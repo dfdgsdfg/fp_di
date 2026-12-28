@@ -13,6 +13,57 @@ import '../view_model/contract.dart';
 typedef ViewModelTemporalViolationHandler =
     void Function(TemporalViolation violation, StackTrace stackTrace);
 
+final class _VmReifiedDispatch {
+  const _VmReifiedDispatch({
+    required this.onCreate,
+    required this.onEvent,
+    required this.onStateChange,
+    required this.onNotification,
+    required this.onExternalEvent,
+    required this.onExternalNotification,
+  });
+
+  final void Function(Object? initialState, bool hasInitialState) onCreate;
+  final void Function(Object event) onEvent;
+  final void Function(Object? nextState) onStateChange;
+  final void Function(Object? notification) onNotification;
+  final void Function(Object externalEvent) onExternalEvent;
+  final void Function(Object externalNotification) onExternalNotification;
+}
+
+// Built outside attach() so Dart does not share a closure Context holding the
+// ViewModel reference after observer.dispose() clears _viewModel.
+_VmReifiedDispatch _buildVmDispatch<S1, N1, E1, ExtE1, ExtN1>(
+  TemporalMonitor<S1, N1, E1, ExtE1, ExtN1> monitor,
+) => _VmReifiedDispatch(
+  onCreate: (initial, hasInitial) {
+    if (hasInitial && initial is S1) {
+      monitor.onCreate(initialState: initial, hasInitialState: true);
+    } else {
+      monitor.onCreate();
+    }
+  },
+  onEvent: (event) {
+    if (event is E1) monitor.onEvent(event as E1);
+  },
+  onStateChange: (next) {
+    if (next is S1) monitor.onStateChange(next);
+  },
+  onNotification: (notification) {
+    if (notification is N1) monitor.onNotification(notification);
+  },
+  onExternalEvent: (externalEvent) {
+    if (externalEvent is ExtE1) {
+      monitor.onExternalEvent(externalEvent as ExtE1);
+    }
+  },
+  onExternalNotification: (externalNotification) {
+    if (externalNotification is ExtN1) {
+      monitor.onExternalNotification(externalNotification as ExtN1);
+    }
+  },
+);
+
 /// Test-only runtime observer attaching a [TemporalMonitor] externally to any
 /// [ViewModel] (including [CommandViewModel] and [FakeViewModel]) over 6+2
 /// channels.
@@ -21,6 +72,7 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
   ViewModelTemporalObserver._(
     this._viewModel,
     this._monitor,
+    this._dispatch,
     this._captureInitial,
     this._registerInRegistry,
     this._onTemporalViolation,
@@ -28,6 +80,7 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
 
   ViewModel<S, N, E>? _viewModel;
   final TemporalMonitor<S, N, E, ExtE, ExtN> _monitor;
+  final _VmReifiedDispatch _dispatch;
   final bool _captureInitial;
   final bool _registerInRegistry;
   final ViewModelTemporalViolationHandler? _onTemporalViolation;
@@ -46,39 +99,48 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
   }) {
     final resolvedName =
         name ?? spec.debugLabel ?? viewModel.runtimeType.toString();
-    late final TemporalMonitor<S, N, E, ExtE, ExtN> monitor;
-    if (registerInRegistry &&
-        TemporalRegistry.enabled &&
-        !viewModel.isDisposing &&
-        !viewModel.isDisposed) {
-      TemporalRegistry.attach<S, N, E, ExtE, ExtN>(
-        viewModel,
-        build: () {
-          monitor = spec.createMonitor(name: resolvedName);
-          return monitor;
-        },
-      );
-    } else {
-      monitor = spec.createMonitor(name: resolvedName);
-    }
-
-    final observer = ViewModelTemporalObserver<S, N, E, ExtE, ExtN>._(
-      viewModel,
-      monitor,
-      captureInitial,
-      registerInRegistry,
-      onTemporalViolation,
-    );
-    try {
-      viewModel.registerObserver(observer);
-      if (!observer._created) {
-        observer.onCreate(viewModel);
+    return spec.withReifiedTypes<
+      ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
+    >(<S1, N1, E1, ExtE1, ExtN1>(reifiedSpec) {
+      late final TemporalMonitor<S1, N1, E1, ExtE1, ExtN1> reifiedMonitor;
+      if (registerInRegistry &&
+          TemporalRegistry.enabled &&
+          !viewModel.isDisposing &&
+          !viewModel.isDisposed) {
+        TemporalRegistry.attach<S1, N1, E1, ExtE1, ExtN1>(
+          viewModel,
+          build: () {
+            reifiedMonitor = reifiedSpec.createMonitor(name: resolvedName);
+            return reifiedMonitor;
+          },
+        );
+      } else {
+        reifiedMonitor = reifiedSpec.createMonitor(name: resolvedName);
       }
-    } catch (_) {
-      observer.dispose();
-      rethrow;
-    }
-    return observer;
+
+      final dispatch = _buildVmDispatch<S1, N1, E1, ExtE1, ExtN1>(
+        reifiedMonitor,
+      );
+
+      final observer = ViewModelTemporalObserver<S, N, E, ExtE, ExtN>._(
+        viewModel,
+        reifiedMonitor as TemporalMonitor<S, N, E, ExtE, ExtN>,
+        dispatch,
+        captureInitial,
+        registerInRegistry,
+        onTemporalViolation,
+      );
+      try {
+        viewModel.registerObserver(observer);
+        if (!observer._created) {
+          observer.onCreate(viewModel);
+        }
+      } catch (_) {
+        observer.dispose();
+        rethrow;
+      }
+      return observer;
+    });
   }
 
   /// Attaches an observer when [viewModel] implements
@@ -183,17 +245,15 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     if (_created || _disposed) return;
     _created = true;
     if (!_captureInitial) return;
-    _guard(
-      () => _monitor.onCreate(
-        initialState: sm.state.hasValue ? sm.state.value as S : null,
-      ),
-    );
+    final hasInitial = sm.state.hasValue;
+    final initial = hasInitial ? sm.state.value : null;
+    _guard(() => _dispatch.onCreate(initial, hasInitial));
   }
 
   @override
   void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {
-    if (_disposed || event is! E) return;
-    _guard(() => _monitor.onEvent(event as E));
+    if (_disposed) return;
+    _guard(() => _dispatch.onEvent(event));
   }
 
   @override
@@ -202,8 +262,8 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     Object? previous,
     Object? next,
   ) {
-    if (_disposed || next is! S) return;
-    _guard(() => _monitor.onStateChange(next));
+    if (_disposed) return;
+    _guard(() => _dispatch.onStateChange(next));
   }
 
   @override
@@ -222,8 +282,8 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     ViewModel<dynamic, dynamic, dynamic> vm,
     Object notification,
   ) {
-    if (_disposed || notification is! N) return;
-    _guard(() => _monitor.onNotification(notification as N));
+    if (_disposed) return;
+    _guard(() => _dispatch.onNotification(notification));
   }
 
   @override
@@ -231,8 +291,8 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     StateMachine<dynamic, dynamic> sm,
     Object externalEvent,
   ) {
-    if (_disposed || externalEvent is! ExtE) return;
-    _guard(() => _monitor.onExternalEvent(externalEvent as ExtE));
+    if (_disposed) return;
+    _guard(() => _dispatch.onExternalEvent(externalEvent));
   }
 
   @override
@@ -240,8 +300,8 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     StateMachine<dynamic, dynamic> sm,
     Object externalNotification,
   ) {
-    if (_disposed || externalNotification is! ExtN) return;
-    _guard(() => _monitor.onExternalNotification(externalNotification as ExtN));
+    if (_disposed) return;
+    _guard(() => _dispatch.onExternalNotification(externalNotification));
   }
 
   @override
