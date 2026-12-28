@@ -16,7 +16,7 @@ import 'page_overlay_state_machine.dart';
 /// Set [useOverlayPortal] to `true` to render page overlays into the nearest
 /// ancestor [Overlay] (above `AppBar` or clipped containers while still below
 /// an outer [OverlayHostView]).
-class PageOverlayHost extends StatefulWidget {
+final class PageOverlayHost extends StatefulWidget {
   /// Creates a caller-owned [PageOverlayHost] backed by [pageOverlay].
   const PageOverlayHost({
     super.key,

@@ -456,4 +456,44 @@ void main() {
       expect(entry.value.executed, greaterThan(0), reason: entry.key);
     }
   });
+
+  test('CommandPlan.ensure cleanup resolves NavigationRouter capability '
+      'during ViewModel dispose', () async {
+    final router = RouterStateMachine(
+      initialRoutes: [_FlowRoute('home'), _FlowRoute('checkout')],
+    );
+    final nav = OverlayNavigatorStateMachine();
+    await router.init();
+    await nav.init();
+    final vm = _PlanCoordVm(
+      router: router,
+      overlayNavigator: nav,
+      onEvent: (_) {},
+    );
+    await vm.init();
+    addTearDown(() async {
+      await nav.dispose();
+      await router.dispose();
+    });
+
+    final route = DialogOverlayRoute<bool>(
+      key: const ValueIdentityKey<String>('confirm-checkout'),
+      builder: (_) => const SizedBox.shrink(),
+    );
+    final plan = CommandPlan<int, _FlowEvent>.ensure(
+      OverlayPlanSteps.show<int, _FlowEvent, bool>(buildRoute: (_) => route),
+      RouterPlanSteps.pop<int, _FlowEvent>(),
+    );
+    final outcomeFuture = vm.runPlan(plan);
+    await Future<void>.value();
+    expect(nav.currentState.stack, [route]);
+    expect(router.currentState.length, 2);
+
+    // Disposing the VM cancels OverlayPlanSteps.show and runs ensure cleanup
+    // (RouterPlanSteps.pop) while closing capability lookup stays open.
+    await vm.dispose();
+    expect(await outcomeFuture, PlanOutcome.cancelled);
+    expect(route.isDismissed, isTrue);
+    expect(router.currentState.length, 1);
+  });
 }

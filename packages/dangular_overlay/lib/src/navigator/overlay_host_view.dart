@@ -7,7 +7,7 @@ import 'contract.dart';
 import 'overlay_navigator_proxy.dart';
 
 /// Route-local dismissal. Lookup with the result type of the current route.
-class OverlayRouteNavigator<T> extends InheritedWidget {
+final class OverlayRouteNavigator<T> extends InheritedWidget {
   /// Creates an inherited route-pop navigator with the given [onPop] callback.
   const OverlayRouteNavigator({
     super.key,
@@ -126,7 +126,7 @@ mixin HostRebuild<W extends StatefulWidget> on State<W> {
 }
 
 /// Renders app-level overlay routes from an [OverlayNavigator] above [child].
-class OverlayHostView extends StatefulWidget {
+final class OverlayHostView extends StatefulWidget {
   /// Creates an [OverlayHostView] listening to [overlayNavigator].
   ///
   /// Setting [retainExitingRoutes] to `true` requires a custom

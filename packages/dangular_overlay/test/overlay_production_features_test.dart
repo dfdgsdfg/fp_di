@@ -838,10 +838,13 @@ void main() {
       expect(mediator.snapshots.value.isDisposed, isTrue);
     });
 
-    test('OverlayNavigatorStateMachine.onDispose settles all route futures '
-        'even when an observer throws during didPop', () async {
+    test('OverlayNavigatorStateMachine isolates throwing observers across '
+        'didPush/didReplace/didPop and onDispose', () async {
       final throwingObserver = _ThrowingPopObserver();
-      final nav = OverlayNavigatorStateMachine(observers: [throwingObserver]);
+      final trailingObserver = _RecordingObserver();
+      final nav = OverlayNavigatorStateMachine(
+        observers: [throwingObserver, trailingObserver],
+      );
       await nav.init();
 
       final first = DialogOverlayRoute<void>(
@@ -855,12 +858,14 @@ void main() {
       await nav.push(first);
       await nav.push(second);
 
-      // Even though observer throws on first didPop, both futures settle.
-      try {
-        await nav.dispose();
-      } catch (_) {}
+      // Throwing observer must not break dispose() or starve trailing observers.
+      await nav.dispose();
       await expectLater(first.future, completes);
       await expectLater(second.future, completes);
+      expect(
+        trailingObserver.log,
+        containsAll(['pop:${_k('first')}:null', 'pop:${_k('second')}:null']),
+      );
     });
 
     test('switchNavigator auto-withdraws scheduled route by default and '

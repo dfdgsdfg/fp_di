@@ -79,6 +79,9 @@ class RouterNavigatorObserver extends NavigatorObserver {
   }
 
   /// Releases stream resources and clears [latest] idempotently.
+  ///
+  /// Subclasses overriding this method MUST invoke `super.dispose`.
+  @mustCallSuper
   void dispose() {
     if (_disposed) return;
     _disposed = true;

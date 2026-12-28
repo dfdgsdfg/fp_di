@@ -1,4 +1,5 @@
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:flutter/foundation.dart' show mustCallSuper;
 
 import 'contract.dart';
 
@@ -122,7 +123,11 @@ class PageOverlayStateMachine
     }
   }
 
+  /// Settles all remaining page overlay route futures.
+  ///
+  /// Subclasses overriding this hook MUST invoke `super.onDispose`.
   @override
+  @mustCallSuper
   void onDispose() {
     for (final route in state.value.stack) {
       route.onDismiss(null);

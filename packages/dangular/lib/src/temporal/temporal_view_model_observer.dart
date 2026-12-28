@@ -55,7 +55,7 @@ _HostTemporalDispatch _buildHostDispatch<S1, N1, E1, ExtE1, ExtN1>(
 
 /// Assert-only [ViewModelObserver] attaching an external [TemporalSpec] to
 /// a [ViewModel] across all 6+2 channels.
-class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
+final class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
     implements ViewModelObserver, ExternalChannelObserver {
   /// Creates a view-model observer backed by the [spec] factory.
   TemporalViewModelObserver({

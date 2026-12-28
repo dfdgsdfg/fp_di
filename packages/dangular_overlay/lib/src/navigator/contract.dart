@@ -91,6 +91,10 @@ abstract interface class OverlayNavigator
 }
 
 /// Observer notified when overlay routes are pushed, replaced, or dismissed.
+///
+/// Use `extends OverlayNavigatorObserver` or `with OverlayNavigatorObserver`
+/// to inherit no-op defaults, or `implements OverlayNavigatorObserver` to
+/// define every callback explicitly.
 abstract mixin class OverlayNavigatorObserver {
   /// Called after [route] is pushed onto the overlay stack.
   void didPush(OverlayRoute<dynamic> route) {}

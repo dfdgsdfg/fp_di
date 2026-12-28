@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:flutter/foundation.dart' show mustCallSuper;
 
 import '../parser/contract.dart';
 import '../resolver/contract.dart';
@@ -224,7 +225,11 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     }
   }
 
+  /// Detaches parent cancellation, drains queued work, and disposes state.
+  ///
+  /// Subclasses overriding this method MUST invoke `super.dispose`.
   @override
+  @mustCallSuper
   FutureOr<void> dispose() {
     _detachCancel?.call();
     _detachCancel = null;

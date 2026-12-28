@@ -1,4 +1,5 @@
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:flutter/foundation.dart' show mustCallSuper;
 import 'package:fp_path/fp_path.dart';
 
 import '../route/contract.dart';
@@ -262,19 +263,32 @@ class OverlayNavigatorStateMachine
     if (_navigatorObservers.isNotEmpty) {
       for (final route in pushed) {
         for (final observer in _navigatorObservers) {
-          observer.didPush(route);
+          _notifyObserver(() => observer.didPush(route));
         }
       }
       for (final (previousRoute, newRoute) in replaced) {
         for (final observer in _navigatorObservers) {
-          observer.didReplace(previousRoute: previousRoute, newRoute: newRoute);
+          _notifyObserver(
+            () => observer.didReplace(
+              previousRoute: previousRoute,
+              newRoute: newRoute,
+            ),
+          );
         }
       }
       for (final (route, result) in popped) {
         for (final observer in _navigatorObservers) {
-          observer.didPop(route, result);
+          _notifyObserver(() => observer.didPop(route, result));
         }
       }
+    }
+  }
+
+  void _notifyObserver(void Function() callback) {
+    try {
+      callback();
+    } catch (error, stackTrace) {
+      reportError(error, stackTrace);
     }
   }
 
@@ -286,10 +300,14 @@ class OverlayNavigatorStateMachine
       ? !includePersistent
       : route.isPinned && !includePinned;
 
+  /// Settles all remaining route futures and notifies observers.
+  ///
+  /// Subclasses overriding this hook MUST invoke `super.onDispose`.
   @override
+  @mustCallSuper
   void onDispose() {
     final remaining = state.value.stack;
-    // Settle all open route futures first so observer exceptions cannot stall
+    // Settle all open route futures first so observer failures cannot stall
     // linear settlement of remaining routes.
     for (final route in remaining) {
       route.onDismiss(null);
@@ -297,7 +315,7 @@ class OverlayNavigatorStateMachine
     if (_navigatorObservers.isNotEmpty) {
       for (final route in remaining) {
         for (final observer in _navigatorObservers) {
-          observer.didPop(route, null);
+          _notifyObserver(() => observer.didPop(route, null));
         }
       }
     }

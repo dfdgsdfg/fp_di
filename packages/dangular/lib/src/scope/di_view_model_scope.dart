@@ -21,7 +21,7 @@ viewModelComponent<VM extends ViewModel<dynamic, dynamic, dynamic>>({
 );
 
 /// Provides a DI-resolved [ViewModel] to its subtree via [ViewModelScope].
-class DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
+final class DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
     extends StatefulWidget {
   /// Resolves [VM] from the ambient `Scope` and binds it to [child].
   const DiViewModelScope({

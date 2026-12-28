@@ -9,7 +9,14 @@ import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 import 'temporal_view_model_observer.dart';
 
 /// Binds a [ViewModel] and attaches temporal widget/VM monitoring in debug.
-class TemporalViewModelScope<VM extends ViewModel<S, N, E>, S, N, E, ExtE, ExtN>
+final class TemporalViewModelScope<
+  VM extends ViewModel<S, N, E>,
+  S,
+  N,
+  E,
+  ExtE,
+  ExtN
+>
     extends StatefulWidget {
   /// Creates and owns a [VM] via [create], reading its [temporalSpec] or
   /// monitoring it against [spec].
