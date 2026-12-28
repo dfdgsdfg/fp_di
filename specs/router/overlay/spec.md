@@ -132,6 +132,7 @@ flowchart LR
   - Exposes `StateSource<OverlaySchedulerState> get state`,
     `OverlaySchedulerState get currentState`, `bool get isDisposed`,
     `void enqueue(OverlaySchedulerRoute route)`, `void notifyActiveDismissed()`,
+    `void removeWhere(bool Function(OverlaySchedulerRoute entry) predicate, {bool includeActive = false})`,
     `void clear()`, and `void dispose()`.
 - `class PriorityOverlayScheduler implements OverlayScheduler`:
   - Open `class` enforcing strictly one active entry at a time (lowest integer
@@ -164,11 +165,25 @@ flowchart LR
 ### 5. `OverlayMediator` & `RouterOverlayMediator` (`lib/src/mediator/`)
 
 - Constructor takes `NavigationRouter router`, `OverlayNavigator overlayNavigator`,
-  and optional `OverlayScheduler? scheduler`.
+  optional `OverlayScheduler? scheduler`, and three lifecycle policy flags
+  (all `true` by default):
+  - `dropActiveSchedulerOverlayOnNavigatorSwitch`: withdraws and settles an
+    active `AppOverlaySchedulerRoute` from its origin navigator when
+    `SwitchingOverlayNavigator` switches scopes. Set `false` to require
+    explicit `clear()` or dismissal.
+  - `dropHiddenSchedulerOverlayOnRouteChange`: withdraws an active
+    `AppOverlaySchedulerRoute` hidden by its non-null `allowedRoutes` filter on
+    the new route. Routes with `allowedRoutes == null` stay active across
+    in-scope navigation.
+  - `dropPendingPageOverlaysOnRouteChange`: removes pending
+    `PageOverlaySchedulerRoute` entries for cleared targets on route changes.
+    Set `false` to drop pending page entries only on `unregisterPageTarget` or
+    target disposal.
 - `initialize()`:
   - Subscribes to `router.state`, immediately syncing `currentPatternPath` via
-    `RouteChangedOverlayEvent` and popping registered page overlays on route
-    transitions.
+    `RouteChangedOverlayEvent`, applying route-change withdrawal policies, and
+    popping registered page overlays on stack or `scopeGeneration` /
+    `pageIdentityPrefix` changes.
   - If `router is SystemBackHandleable`, installs `handleSystemBack` into
     `router.onSystemBack`.
   - Subscribes to `scheduler.state` to dispatch promoted `active` entries to
@@ -176,6 +191,11 @@ flowchart LR
     `route.future` (or skipping dead/unregistered targets immediately) to call
     `scheduler.notifyActiveDismissed()`.
 - `handleSystemBack()`:
+  - Returns `false` immediately when the mediator or `overlayNavigator` is
+    disposed.
+  - Does not intercept system back for `PageOverlayTarget` entries; back falls
+    through to `PopScope` and router pop, which clears page overlays on route
+    change.
   - Checks `overlayNavigator.state.value.topVisible`:
     - `DialogOverlayRoute`: if `barrierDismissible`, pops with `route.userDismissResult`; returns `true`.
     - `BottomSheetOverlayRoute`: if `isDismissible`, pops with `route.userDismissResult`; returns `true`.
@@ -184,8 +204,9 @@ flowchart LR
   value equality) and reactive `StateSource<OverlayMediatorSnapshot>` summarizing
   initialization/disposal flags, active `PatternPath`, stack/visible counts,
   top visible key, scheduler active/pending state, and registered target count.
-- `dispose()`: clears `router.onSystemBack`, unsubscribes listeners, clears
-  scheduler, and clears page registries.
+- `dispose()`: clears `router.onSystemBack` only when still owned by this
+  mediator, unsubscribes listeners, withdraws the active scheduled route from
+  its origin navigator, clears scheduler, and clears page registries.
 
 ## Algebraic Invariants
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fp_key_flutter/fp_key_flutter.dart';
@@ -7,6 +8,7 @@ import 'package:fp_key_flutter/fp_key_flutter.dart';
 import '../resolver/contract.dart';
 import '../route/contract.dart';
 import '../router/contract.dart';
+import '../router/router_supervisor.dart';
 import '../router/switching_router.dart';
 import 'route_transition.dart';
 
@@ -65,6 +67,7 @@ class NavigationRouterDelegate extends RouterDelegate<String>
   void Function()? _unlisten;
   List<NavigationRoute>? _cachedStack;
   int _cachedScopeGeneration = -1;
+  IdentityKey? _cachedPageIdentityPrefix;
   List<Page<dynamic>>? _cachedPages;
   bool _navigatorCanHandleSystemBack = false;
   bool _acceptedInitialPath = false;
@@ -136,9 +139,11 @@ class NavigationRouterDelegate extends RouterDelegate<String>
     final state = router.currentState;
     final stack = state.stack;
     final scopeGeneration = state.scopeGeneration;
+    final pageIdentityPrefix = state.pageIdentityPrefix;
     final List<Page<dynamic>> pages;
     if (identical(stack, _cachedStack) &&
         scopeGeneration == _cachedScopeGeneration &&
+        pageIdentityPrefix == _cachedPageIdentityPrefix &&
         _cachedPages != null) {
       pages = _cachedPages!;
     } else {
@@ -162,6 +167,7 @@ class NavigationRouterDelegate extends RouterDelegate<String>
       _pages.removeWhere((key, _) => !activeKeys.contains(key));
       _cachedStack = stack;
       _cachedScopeGeneration = scopeGeneration;
+      _cachedPageIdentityPrefix = pageIdentityPrefix;
       _cachedPages = pages;
     }
     return NotificationListener<NavigationNotification>(
@@ -233,24 +239,39 @@ class NavigationRouterDelegate extends RouterDelegate<String>
     );
   }
 
+  bool get _isRouterInactive {
+    if (_disposed || router.isDisposed || router.isDisposing) return true;
+    final Object candidate = router;
+    if (candidate is CommandStateMachine && candidate.cancelToken.isCancelled) {
+      return true;
+    }
+    if (candidate is RouterSupervisor && candidate.isCancelled) return true;
+    return false;
+  }
+
   @override
   Future<bool> popRoute() async {
-    if (_disposed || router.isDisposed || router.isDisposing) return false;
+    if (_isRouterInactive) return false;
     final backTarget = router;
     final handler = backTarget is SystemBackHandleable
         ? (backTarget as SystemBackHandleable).onSystemBack
         : null;
     if (handler != null && await handler()) return true;
-    if (_disposed || router.isDisposed || router.isDisposing) return false;
+    if (_isRouterInactive) return false;
     if (_navigatorCanHandleSystemBack &&
         await (navigatorKey.currentState?.maybePop() ??
             Future<bool>.value(false))) {
       return true;
     }
-    if (_disposed || router.isDisposed || router.isDisposing) return false;
+    if (_isRouterInactive) return false;
     if (router.currentState.canPop) {
+      final before = router.currentState;
       await router.pop();
-      return true;
+      if (_isRouterInactive) return false;
+      final after = router.currentState;
+      if (!identical(after, before) || after.length < before.length) {
+        return true;
+      }
     }
     final rootBackHandler = onRootBack;
     if (rootBackHandler != null && await rootBackHandler()) return true;
@@ -268,6 +289,7 @@ class NavigationRouterDelegate extends RouterDelegate<String>
     _pages.clear();
     _cachedStack = null;
     _cachedScopeGeneration = -1;
+    _cachedPageIdentityPrefix = null;
     _cachedPages = null;
     _navigatorCanHandleSystemBack = false;
     super.dispose();

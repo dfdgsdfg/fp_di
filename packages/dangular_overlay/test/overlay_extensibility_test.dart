@@ -223,6 +223,18 @@ class CustomOverlayScheduler implements OverlayScheduler {
   }
 
   @override
+  void removeWhere(
+    bool Function(OverlaySchedulerRoute entry) predicate, {
+    bool includeActive = false,
+  }) {
+    final active = currentState.active;
+    if (includeActive && active != null && predicate(active)) {
+      _emitter.emit(const OverlaySchedulerState());
+      active.route.onDismiss(null);
+    }
+  }
+
+  @override
   void clear() {
     clears++;
     final active = currentState.active;

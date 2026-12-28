@@ -133,8 +133,10 @@ final class RouterSupervisor<K>
   CancelSource? _pendingIncomingCancel;
   Future<bool> Function()? _onSystemBack;
   Future<void> _opChain = Future<void>.value();
+  Future<void>? _disposeFuture;
 
   bool _signalListenerAttached = false;
+  bool _signalSyncScheduled = false;
   bool _isInitialized = false;
   bool _isDisposing = false;
   bool _isDisposed = false;
@@ -220,27 +222,72 @@ final class RouterSupervisor<K>
     if (signal != null && !_signalListenerAttached) {
       signal.addListener(_onSignalChanged);
       _signalListenerAttached = true;
+      if (signal.value != _currentKey) {
+        _onSignalChanged();
+      }
     }
   }
 
   void _onSignalChanged() {
-    if (_isDisposed || _isDisposing || !_isInitialized) return;
+    if (_isDisposed ||
+        _isDisposing ||
+        !_isInitialized ||
+        _rootCancel.isCancelled) {
+      return;
+    }
     final signal = _keySignal;
     if (signal == null) return;
     final nextKey = signal.value;
-    if (nextKey == _currentKey && _active != null) return;
-    _pendingIncomingCancel?.cancel(SupersededCancelReason(nextKey));
-    unawaited(tryTransitionTo(nextKey));
+    if (nextKey == _currentKey && _active != null) {
+      // Cancel any superseded in-flight factory (e.g. A -> B -> A) so B cannot
+      // commit after the signal already returned to A.
+      _pendingIncomingCancel?.cancel(SupersededCancelReason(nextKey));
+      return;
+    }
+    // Only cancel an in-flight incoming build when the target is directly
+    // reachable from _currentKey; otherwise let the stepping-stone commit first
+    // so multi-hop plans (A -> B -> C) stay synchronized with the signal.
+    if (_plan.canTransition(_currentKey, nextKey)) {
+      _pendingIncomingCancel?.cancel(SupersededCancelReason(nextKey));
+    }
+    if (_signalSyncScheduled) return;
+    _signalSyncScheduled = true;
+    unawaited(
+      _enqueueOp<void>(() async {
+        _signalSyncScheduled = false;
+        if (!_isInitialized ||
+            _isDisposed ||
+            _isDisposing ||
+            _rootCancel.isCancelled) {
+          return;
+        }
+        final desired = _keySignal?.value;
+        if (desired == null || (desired == _currentKey && _active != null)) {
+          return;
+        }
+        if (!_plan.canTransition(_currentKey, desired)) return;
+        await _swapTo(desired, isReboot: false);
+        if (!_isDisposed &&
+            !_isDisposing &&
+            !_rootCancel.isCancelled &&
+            _keySignal != null &&
+            _keySignal.value != _currentKey) {
+          _onSignalChanged();
+        }
+      }),
+    );
   }
 
   /// Transitions to [target] according to [plan], returning cleanly if the
   /// supervisor switches to [target].
   ///
-  /// Throws [StateError] if not initialized, already disposed, or if
-  /// `plan.canTransition(currentKey, target)` is `false`.
+  /// Throws [StateError] if not initialized, already disposed or cancelled, or
+  /// if `plan.canTransition(currentKey, target)` is `false`.
   Future<void> transitionTo(K target) {
     _requireReadyForOp();
-    _pendingIncomingCancel?.cancel(SupersededCancelReason(target));
+    if (_plan.canTransition(_currentKey, target)) {
+      _pendingIncomingCancel?.cancel(SupersededCancelReason(target));
+    }
     return _enqueueOp(() async {
       _requireReadyForOp();
       if (!_plan.canTransition(_currentKey, target)) {
@@ -256,15 +303,25 @@ final class RouterSupervisor<K>
   /// Attempts to transition to [target] according to [plan].
   ///
   /// Returns `true` when the transition commits, or `false` if the supervisor
-  /// is uninitialized, disposed/disposing, if [plan] forbids the transition,
-  /// or if the incoming activation is cancelled before commit.
+  /// is uninitialized, disposed/disposing, cancelled, if [plan] forbids the
+  /// transition, or if the incoming activation is cancelled before commit.
   Future<bool> tryTransitionTo(K target) {
-    if (!_isInitialized || _isDisposed || _isDisposing) {
+    if (!_isInitialized ||
+        _isDisposed ||
+        _isDisposing ||
+        _rootCancel.isCancelled) {
       return Future<bool>.value(false);
     }
-    _pendingIncomingCancel?.cancel(SupersededCancelReason(target));
+    if (_plan.canTransition(_currentKey, target)) {
+      _pendingIncomingCancel?.cancel(SupersededCancelReason(target));
+    }
     return _enqueueOp<bool>(() async {
-      if (!_isInitialized || _isDisposed || _isDisposing) return false;
+      if (!_isInitialized ||
+          _isDisposed ||
+          _isDisposing ||
+          _rootCancel.isCancelled) {
+        return false;
+      }
       if (!_plan.canTransition(_currentKey, target)) return false;
       return _swapTo(target, isReboot: false);
     });
@@ -284,6 +341,9 @@ final class RouterSupervisor<K>
   void _requireReadyForOp() {
     if (_isDisposed || _isDisposing) {
       throw StateError('RouterSupervisor has been disposed.');
+    }
+    if (_rootCancel.isCancelled) {
+      throw StateError('RouterSupervisor has been cancelled.');
     }
     if (!_isInitialized) {
       throw StateError(
@@ -479,6 +539,28 @@ final class RouterSupervisor<K>
       _completeDroppedEvent(event);
       return;
     }
+    if (!identical(forwarded, event)) {
+      final Object original = event;
+      if (original is CompletableEvent) {
+        unawaited(
+          router
+              .addCompletable(forwarded)
+              .then(
+                (_) {
+                  if (!original.completer.isCompleted) {
+                    original.completer.complete();
+                  }
+                },
+                onError: (Object error, StackTrace stackTrace) {
+                  if (!original.completer.isCompleted) {
+                    original.completer.completeError(error, stackTrace);
+                  }
+                },
+              ),
+        );
+        return;
+      }
+    }
     router.add(forwarded);
   }
 
@@ -579,15 +661,12 @@ final class RouterSupervisor<K>
   }
 
   @override
-  Future<void> dispose() async {
+  Future<void> dispose() => _disposeFuture ??= _performDispose();
+
+  Future<void> _performDispose() async {
     if (_isDisposed) return;
-    if (_isDisposing) {
-      if (_inFlightOps > 0) {
-        await _opChain.catchError((Object _, StackTrace _) {});
-      }
-      return;
-    }
     _isDisposing = true;
+    _onSystemBack = null;
     _pendingIncomingCancel?.cancel(const DisposedCancelReason());
     _rootCancel.cancel(const DisposedCancelReason());
     if (_signalListenerAttached) {

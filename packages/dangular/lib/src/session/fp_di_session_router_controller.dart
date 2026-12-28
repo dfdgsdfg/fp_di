@@ -62,6 +62,7 @@ class FpDiSessionRouterController implements SessionRouterController {
   Scope? _activeSessionScope;
   SessionRouterProxy? _activeSessionRouter;
   Future<void>? _closing;
+  int _sessionEpoch = 0;
 
   @override
   Scope? get activeSessionScope => _activeSessionScope;
@@ -74,13 +75,23 @@ class FpDiSessionRouterController implements SessionRouterController {
 
   @override
   Future<Scope> openSession(Module sessionModule) async {
-    await closeSession();
+    final myEpoch = ++_sessionEpoch;
+    await _closeActiveSession();
+    if (myEpoch != _sessionEpoch) {
+      throw StateError('Session open was superseded or closed.');
+    }
     final scope = appScope.child(module: sessionModule);
     try {
       await scope.initialize();
     } catch (_) {
       await scope.dispose();
       rethrow;
+    }
+    if (myEpoch != _sessionEpoch) {
+      await scope.dispose();
+      throw StateError(
+        'Session open was superseded or closed before activation.',
+      );
     }
 
     final resolver = sessionRouterResolver;
@@ -115,6 +126,11 @@ class FpDiSessionRouterController implements SessionRouterController {
 
   @override
   Future<void> closeSession() {
+    ++_sessionEpoch;
+    return _closeActiveSession();
+  }
+
+  Future<void> _closeActiveSession() {
     final closing = _closing;
     if (closing != null) return closing;
     final scope = _activeSessionScope;

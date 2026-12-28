@@ -76,6 +76,17 @@ abstract interface class OverlayScheduler {
   /// Marks the active entry as dismissed and promotes the next pending entry.
   void notifyActiveDismissed();
 
+  /// Removes pending entries matching [predicate] and settles their route
+  /// futures with `null`.
+  ///
+  /// When [includeActive] is `true` and the active entry matches [predicate],
+  /// it is also removed, settled with `null`, and replaced by the next
+  /// remaining pending entry.
+  void removeWhere(
+    bool Function(OverlaySchedulerRoute entry) predicate, {
+    bool includeActive = false,
+  });
+
   /// Clears the active and pending entries, dismissing their route futures.
   void clear();
 

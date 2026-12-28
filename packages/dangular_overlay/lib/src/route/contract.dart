@@ -48,6 +48,9 @@ abstract class OverlayRoute<T> {
   Completer<T?>? _completer;
   Completer<T?> get _result => _completer ??= Completer<T?>();
 
+  /// Whether this overlay route's [future] has already completed.
+  bool get isDismissed => _completer?.isCompleted ?? false;
+
   /// Future completed when this overlay route is dismissed.
   Future<T?> get future => _result.future;
 

@@ -27,12 +27,13 @@ final class _StateBackingSignal<T> extends MutableSignal<T> {
   bool _hasPendingEmit = false;
   bool _pendingSignalNotify = false;
 
-  bool get effectiveHasValue =>
-      (SignalBatch.isBatching && _hasStagedEmit) || _committedHasValue;
+  // A staged emit can remain pending either inside an explicit SignalBatch or
+  // during a re-entrant listener flush wave; reading effectiveValue must see
+  // the staged state so back-to-back commands inside listeners never lose an
+  // update.
+  bool get effectiveHasValue => _hasStagedEmit || _committedHasValue;
 
-  T get effectiveValue => (SignalBatch.isBatching && _hasStagedEmit)
-      ? _stagedRaw as T
-      : _committedRaw;
+  T get effectiveValue => _hasStagedEmit ? _stagedRaw as T : _committedRaw;
 
   bool get committedHasValue => _committedHasValue;
   T get committedRaw => _committedRaw;

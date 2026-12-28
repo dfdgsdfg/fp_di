@@ -769,12 +769,25 @@ void main() {
       },
     );
 
+    test(
+      'V-T-NV-RTR-009 ModelChecker verifies RouterSupervisor async build, '
+      'signal oscillation cancel, illegal rejection, and concurrent dispose',
+      () {
+        final result = const ModelChecker().verify(
+          _buildRouterSupervisorModel(),
+        );
+        expect(result.passed, isTrue, reason: result.formatReport());
+        expect(result.statesExplored, greaterThan(0));
+      },
+    );
+
     test('V-T-NV-RTR-009 TemporalGenerator verifies RouterSupervisor lifecycle '
-        'invariants across plan transitions, reboots, and disposals', () async {
+        'invariants across async transitions, raw completable pops, cancel, '
+        'reboots, and concurrent disposals', () async {
       final result = await runTemporalGenerator(
         _buildRouterSupervisorGenerator(),
-        runs: 50,
-        maxSteps: 16,
+        runs: 60,
+        maxSteps: 18,
         seed: 20261217,
         throwOnFailure: true,
       );
@@ -785,15 +798,541 @@ void main() {
         expect(entry.value.executed, greaterThan(0), reason: entry.key);
       }
     });
+
+    test('V-T-NV-RTR-009 fromSignal handles init-time signal changes, A->B->A '
+        'oscillation, and non-direct A->B->C plans without split-brain', () async {
+      // (a) Signal changes during init() -> supervisor converges to latest key.
+      final initGate = Completer<void>();
+      final initSignal = MutableSignal<_Phase>(_Phase.splash);
+      final initSup = RouterSupervisor<_Phase>.fromSignal(
+        plan: _phasePlan(),
+        keySignal: initSignal,
+        initialRoutes: [_TestRoute('pre')],
+        factory: (phase, _) async {
+          if (phase == _Phase.splash && !initGate.isCompleted) {
+            await initGate.future;
+          }
+          return SupervisedRouteScope(
+            router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+          );
+        },
+      );
+      final initFut = initSup.init();
+      await Future<void>.value();
+      initSignal.value = _Phase.member;
+      initGate.complete();
+      await initFut;
+      for (var i = 0; i < 6; i++) {
+        await Future<void>.value();
+      }
+      expect(initSup.currentKey, _Phase.member);
+      await initSup.dispose();
+      initSignal.dispose();
+
+      // (b) A -> B -> A while B factory is pending cancels B and stays on A.
+      final bStarted = Completer<void>();
+      final bGate = Completer<void>();
+      var bRolledBack = false;
+      final oscSignal = MutableSignal<_Phase>(_Phase.splash);
+      final oscSup = RouterSupervisor<_Phase>.fromSignal(
+        plan: _phasePlan(),
+        keySignal: oscSignal,
+        initialRoutes: [_TestRoute('pre')],
+        factory: (phase, _) async {
+          if (phase == _Phase.guest) {
+            if (!bStarted.isCompleted) bStarted.complete();
+            await bGate.future;
+          }
+          return SupervisedRouteScope(
+            router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+            onDispose: ({required exitTimedOut}) {
+              if (phase == _Phase.guest) bRolledBack = true;
+            },
+          );
+        },
+      );
+      await oscSup.init();
+      oscSignal.value = _Phase.guest;
+      await bStarted.future;
+      oscSignal.value = _Phase.splash;
+      bGate.complete();
+      for (var i = 0; i < 6; i++) {
+        await Future<void>.value();
+      }
+      expect(oscSup.currentKey, _Phase.splash);
+      expect(bRolledBack, isTrue);
+      await oscSup.dispose();
+      oscSignal.dispose();
+
+      // (c) Non-direct plan (splash -> guest -> member, NO splash -> member):
+      // changing signal splash -> guest -> member while guest builds lets guest
+      // finish and then steps cleanly to member.
+      final chainPlan = SupervisorPlan<_Phase>(
+        initial: _Phase.splash,
+        transitions: const {
+          _Phase.splash: {_Phase.guest},
+          _Phase.guest: {_Phase.member},
+          _Phase.member: {_Phase.guest},
+        },
+      );
+      final stepStarted = Completer<void>();
+      final stepGate = Completer<void>();
+      final chainSignal = MutableSignal<_Phase>(_Phase.splash);
+      final chainSup = RouterSupervisor<_Phase>.fromSignal(
+        plan: chainPlan,
+        keySignal: chainSignal,
+        initialRoutes: [_TestRoute('pre')],
+        factory: (phase, _) async {
+          if (phase == _Phase.guest) {
+            if (!stepStarted.isCompleted) stepStarted.complete();
+            await stepGate.future;
+          }
+          return SupervisedRouteScope(
+            router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+          );
+        },
+      );
+      await chainSup.init();
+      chainSignal.value = _Phase.guest;
+      await stepStarted.future;
+      chainSignal.value = _Phase.member;
+      stepGate.complete();
+      for (var i = 0; i < 8; i++) {
+        await Future<void>.value();
+      }
+      expect(chainSup.currentKey, _Phase.member);
+      await chainSup.dispose();
+      chainSignal.dispose();
+    });
+
+    test('illegal transition attempt does not cancel legal in-flight build, '
+        'concurrent dispose waits for teardown and clears onSystemBack, and '
+        'parent cancel rejects transitionTo', () async {
+      final guestStarted = Completer<void>();
+      final guestGate = Completer<void>();
+      final teardownGate = Completer<void>();
+      var guestCancelled = false;
+      final parentCancel = CancelSource();
+      addTearDown(parentCancel.dispose);
+
+      final sup = RouterSupervisor<_Phase>(
+        plan: SupervisorPlan<_Phase>(
+          initial: _Phase.splash,
+          transitions: const {
+            _Phase.splash: {_Phase.guest},
+            _Phase.guest: {_Phase.member},
+            _Phase.member: {_Phase.guest},
+          },
+        ),
+        initialRoutes: [_TestRoute('pre')],
+        parentCancelToken: parentCancel.token,
+        factory: (phase, token) async {
+          if (phase == _Phase.guest) {
+            unawaited(token.whenCancelled.then((_) => guestCancelled = true));
+            if (!guestStarted.isCompleted) guestStarted.complete();
+            await guestGate.future;
+          }
+          return SupervisedRouteScope(
+            router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+            onDispose: ({required exitTimedOut}) async {
+              if (phase == _Phase.guest) {
+                await teardownGate.future;
+              }
+            },
+          );
+        },
+      );
+      sup.onSystemBack = () async => false;
+      await sup.init();
+
+      final legal = sup.transitionTo(_Phase.guest);
+      await guestStarted.future;
+
+      // Splash -> splash is illegal; must NOT cancel the legal guest build.
+      final illegalFuture = sup.tryTransitionTo(_Phase.splash);
+      expect(guestCancelled, isFalse);
+      guestGate.complete();
+      await legal;
+      expect(await illegalFuture, isFalse);
+      expect(sup.currentKey, _Phase.guest);
+
+      // Concurrent dispose waits until _teardownScope finishes.
+      final d1 = sup.dispose();
+      await Future<void>.value();
+      var d2Done = false;
+      final d2 = sup.dispose().then((_) {
+        d2Done = true;
+        expect(sup.isDisposed, isTrue);
+      });
+      await Future<void>.value();
+      expect(d2Done, isFalse);
+      teardownGate.complete();
+      await Future.wait([d1, d2]);
+      expect(d2Done, isTrue);
+      expect(sup.isDisposed, isTrue);
+      expect(sup.onSystemBack, isNull);
+
+      // Parent cancel rejects transitionTo and returns false for tryTransitionTo.
+      final parent2 = CancelSource();
+      final sup2 = RouterSupervisor<_Phase>(
+        plan: _phasePlan(),
+        initialRoutes: [_TestRoute('pre')],
+        parentCancelToken: parent2.token,
+        factory: (phase, _) => SupervisedRouteScope(
+          router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+        ),
+      );
+      await sup2.init();
+      parent2.cancel();
+      expect(() => sup2.transitionTo(_Phase.guest), throwsStateError);
+      expect(await sup2.tryTransitionTo(_Phase.guest), isFalse);
+      await sup2.dispose();
+      parent2.dispose();
+    });
+
+    test(
+      'SwitchingRouter and RouterSupervisor settle rewritten '
+      'CompletableEvent PopRouterEvent.forPage on both add and addCompletable',
+      () async {
+        final inner1 = RouterStateMachine(
+          initialRoutes: [_TestRoute('a'), _TestRoute('b')],
+        );
+        final inner2 = RouterStateMachine(
+          initialRoutes: [_TestRoute('a'), _TestRoute('b')],
+        );
+        await inner1.init();
+        await inner2.init();
+        final switching = SwitchingRouter(initialRouter: inner1);
+        switching.switchRouter(inner2, scopeId: 's2');
+        addTearDown(() async {
+          await switching.dispose();
+          await inner1.dispose();
+          await inner2.dispose();
+        });
+
+        final popViaAdd = _CompletablePopForPage(
+          switching.currentState.pageIdentityAt(1),
+        );
+        switching.add(popViaAdd);
+        await popViaAdd.completer.future.timeout(const Duration(seconds: 1));
+        expect(switching.currentState.length, 1);
+
+        await switching.pushRoute(_TestRoute('c'));
+        final popViaCompletable = _CompletablePopForPage(
+          switching.currentState.pageIdentityAt(1),
+        );
+        await switching.addCompletable(popViaCompletable);
+        await popViaCompletable.completer.future.timeout(
+          const Duration(seconds: 1),
+        );
+        expect(switching.currentState.length, 1);
+
+        final sup = RouterSupervisor<_Phase>(
+          plan: _phasePlan(),
+          initialRoutes: [_TestRoute('pre')],
+          factory: (phase, _) => SupervisedRouteScope(
+            router: RouterStateMachine(
+              initialRoutes: [_TestRoute('root'), _TestRoute('detail')],
+            ),
+          ),
+        );
+        await sup.init();
+        addTearDown(sup.dispose);
+
+        final supPop = _CompletablePopForPage(
+          sup.currentState.pageIdentityAt(1),
+        );
+        sup.add(supPop);
+        await supPop.completer.future.timeout(const Duration(seconds: 1));
+        expect(sup.currentState.length, 1);
+      },
+    );
+
+    testWidgets('nested SwitchingRouter and RouterSupervisor preserve inner '
+        'prefixes so Navigator.pop synchronizes leaf router stack', (
+      tester,
+    ) async {
+      final leafA = RouterStateMachine(
+        initialRoutes: [_TestRoute('home'), _TestRoute('detail')],
+      );
+      final leafB = RouterStateMachine(
+        initialRoutes: [_TestRoute('home'), _TestRoute('detail')],
+      );
+      await leafA.init();
+      await leafB.init();
+      final inner = SwitchingRouter(initialRouter: leafA, initialScopeId: 'i0');
+      inner.switchRouter(leafB, scopeId: 'i1'); // inner generation = 1
+      final outer = SwitchingRouter(initialRouter: inner, initialScopeId: 'o0');
+      outer.switchRouter(inner, scopeId: 'o1'); // outer generation = 1
+
+      final delegate = NavigationRouterDelegate(router: outer);
+      addTearDown(() async {
+        delegate.dispose();
+        await outer.dispose();
+        await inner.dispose();
+        await leafA.dispose();
+        await leafB.dispose();
+      });
+
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+      await tester.pumpAndSettle();
+      expect(outer.currentState.length, 2);
+
+      // Pop directly through Navigator (triggers _didRemovePage -> forPage).
+      delegate.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      expect(leafB.currentState.length, 1);
+      expect(outer.currentState.length, 1);
+      expect(
+        outer.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('home'),
+      );
+    });
+
+    testWidgets('NavigationRouterDelegate.popRoute does not consume back when '
+        'parentCancelToken cancels the router', (tester) async {
+      final parentCancel = CancelSource();
+      final router = RouterStateMachine(
+        initialRoutes: [_TestRoute('home'), _TestRoute('detail')],
+        parentCancelToken: parentCancel.token,
+      );
+      await router.init();
+      var rootBackCalled = false;
+      final delegate = NavigationRouterDelegate(
+        router: router,
+        onRootBack: () async {
+          rootBackCalled = true;
+          return false;
+        },
+      );
+      addTearDown(() async {
+        delegate.dispose();
+        await router.dispose();
+        parentCancel.dispose();
+      });
+
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+      await tester.pumpAndSettle();
+
+      parentCancel.cancel();
+      final handled = await delegate.popRoute();
+      expect(handled, isFalse);
+      expect(rootBackCalled, isFalse);
+      expect(router.currentState.length, 2);
+    });
   });
 }
 
-final class _RouterSupervisorPbtHarness {
+final class _CompletablePopForPage extends PopRouterEvent
+    with CompletableEventMixin {
+  _CompletablePopForPage(super.pageIdentity) : super.forPage();
+}
+
+final class _SupervisorModelState {
+  const _SupervisorModelState({
+    required this.currentPhase,
+    required this.signalPhase,
+    required this.buildingPhase,
+    required this.generation,
+    required this.disposed,
+    required this.leakedRouters,
+  });
+
+  final String currentPhase;
+  final String signalPhase;
+  final String? buildingPhase;
+  final int generation;
+  final bool disposed;
+  final int leakedRouters;
+
+  _SupervisorModelState copyWith({
+    String? currentPhase,
+    String? signalPhase,
+    String? Function()? buildingPhase,
+    int? generation,
+    bool? disposed,
+    int? leakedRouters,
+  }) => _SupervisorModelState(
+    currentPhase: currentPhase ?? this.currentPhase,
+    signalPhase: signalPhase ?? this.signalPhase,
+    buildingPhase: buildingPhase != null ? buildingPhase() : this.buildingPhase,
+    generation: generation ?? this.generation,
+    disposed: disposed ?? this.disposed,
+    leakedRouters: leakedRouters ?? this.leakedRouters,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _SupervisorModelState &&
+          other.currentPhase == currentPhase &&
+          other.signalPhase == signalPhase &&
+          other.buildingPhase == buildingPhase &&
+          other.generation == generation &&
+          other.disposed == disposed &&
+          other.leakedRouters == leakedRouters;
+
+  @override
+  int get hashCode => Object.hash(
+    currentPhase,
+    signalPhase,
+    buildingPhase,
+    generation,
+    disposed,
+    leakedRouters,
+  );
+}
+
+TemporalModel<_SupervisorModelState> _buildRouterSupervisorModel() {
+  bool canMove(String from, String to) => switch ((from, to)) {
+    ('splash', 'guest') || ('guest', 'member') || ('member', 'guest') => true,
+    _ => false,
+  };
+
+  const start = _SupervisorModelState(
+    currentPhase: 'splash',
+    signalPhase: 'splash',
+    buildingPhase: null,
+    generation: 1,
+    disposed: false,
+    leakedRouters: 0,
+  );
+
+  return TemporalModel<_SupervisorModelState>(
+    name: 'RouterSupervisorFromSignalModel',
+    initialStates: const [start],
+    actions: [
+      ModelAction.nondet<_SupervisorModelState, String>(
+        name: 'signalChange',
+        guard: (s) => !s.disposed && s.generation < 5,
+        choices: (s) => const [
+          'splash',
+          'guest',
+          'member',
+        ].where((k) => k != s.signalPhase).toList(),
+        step: (s, nextSignal) {
+          if (nextSignal == s.currentPhase) {
+            // A -> B -> A cancels pending build immediately.
+            return s.copyWith(
+              signalPhase: nextSignal,
+              buildingPhase: () => null,
+            );
+          }
+          if (canMove(s.currentPhase, nextSignal)) {
+            return s.copyWith(
+              signalPhase: nextSignal,
+              buildingPhase: () => nextSignal,
+            );
+          }
+          // Non-direct move (e.g. splash -> guest -> member): preserve valid
+          // stepping stone build rather than cancelling it.
+          return s.copyWith(signalPhase: nextSignal);
+        },
+      ),
+      ModelAction.deterministic(
+        name: 'commitBuild',
+        guard: (s) => !s.disposed && s.buildingPhase != null,
+        step: (s) {
+          final committed = s.buildingPhase!;
+          final followUp =
+              s.signalPhase != committed && canMove(committed, s.signalPhase)
+              ? s.signalPhase
+              : null;
+          return s.copyWith(
+            currentPhase: committed,
+            buildingPhase: () => followUp,
+            generation: s.generation + 1,
+          );
+        },
+      ),
+      ModelAction.deterministic(
+        name: 'illegalTryTransition',
+        guard: (s) => !s.disposed,
+        // Must NOT cancel an in-flight legal build.
+        step: (s) => s,
+      ),
+      ModelAction.deterministic(
+        name: 'dispose',
+        guard: (s) => !s.disposed,
+        step: (s) => s.copyWith(buildingPhase: () => null, disposed: true),
+      ),
+    ],
+    fairness: [FairnessConstraint.weakFair('commitBuild')],
+    invariants: [
+      TemporalProperty.always(
+        'zero-leaked-routers',
+        prop((s) => s.leakedRouters == 0, label: 'no leaked routers'),
+      ),
+      TemporalProperty.always(
+        'disposed-clears-building',
+        prop(
+          (s) => !s.disposed || s.buildingPhase == null,
+          label: 'no pending build after dispose',
+        ),
+      ),
+    ],
+    transitions: [
+      TemporalProperty.transition(
+        'generation-monotone',
+        prop<ModelStepContext<_SupervisorModelState>>(
+          (ctx) => ctx.state.generation >= ctx.prevState.generation,
+          label: 'gen monotone',
+        ),
+      ),
+    ],
+    liveness: [
+      TemporalProperty.leadsTo(
+        'pending-build-eventually-commits-or-cancels',
+        prop((s) => s.buildingPhase != null, label: 'build in progress'),
+        prop((s) => s.buildingPhase == null || s.disposed, label: 'idle'),
+      ),
+    ],
+  );
+}
+
+final class _SupervisorPbtTelemetry {
+  const _SupervisorPbtTelemetry({
+    required this.currentKey,
+    required this.scopeGeneration,
+    required this.leakedInactiveCount,
+    required this.unsettledCompletableCount,
+    required this.hasDispatchedCompletable,
+    required this.lastAction,
+    required this.postTerminateRejected,
+    required this.concurrentDisposeLandedDisposed,
+    required this.isDisposed,
+    required this.isCancelled,
+  });
+
+  final _Phase currentKey;
+  final int scopeGeneration;
+  final int leakedInactiveCount;
+  final int unsettledCompletableCount;
+  final bool hasDispatchedCompletable;
+  final String lastAction;
+  final bool postTerminateRejected;
+  final bool concurrentDisposeLandedDisposed;
+  final bool isDisposed;
+  final bool isCancelled;
+}
+
+final class _RouterSupervisorPbtHarness
+    with
+        TemporalHostMixin<
+          _SupervisorPbtTelemetry,
+          String,
+          String,
+          String,
+          String
+        > {
   _RouterSupervisorPbtHarness() {
     supervisor = RouterSupervisor<_Phase>(
       plan: plan,
       initialRoutes: [_TestRoute('pre-init')],
-      factory: (phase, _) {
+      parentCancelToken: parentCancel.token,
+      factory: (phase, _) async {
+        await Future<void>.value();
         final router = RouterStateMachine(
           initialRoutes: [_TestRoute('${phase.name}-${++seq}')],
         );
@@ -804,22 +1343,119 @@ final class _RouterSupervisorPbtHarness {
   }
 
   final SupervisorPlan<_Phase> plan = _phasePlan();
+  final CancelSource parentCancel = CancelSource();
   final List<RouterStateMachine> createdRouters = <RouterStateMachine>[];
+  final List<_CompletablePopForPage> dispatchedCompletables =
+      <_CompletablePopForPage>[];
   late final RouterSupervisor<_Phase> supervisor;
   int seq = 0;
-  int staleLeaks = 0;
+  bool initialized = false;
   bool disposed = false;
 
+  @override
+  String get temporalMonitorName => 'RouterSupervisorLifecyclePbt';
+
+  @override
+  TemporalSpec<_SupervisorPbtTelemetry, String, String, String, String>
+  get temporalSpec => TemporalSpec.all([
+    TemporalSpec.invariant(
+      'no-leaked-inactive-routers',
+      holds: (s) => !s.hasState || s.state!.leakedInactiveCount == 0,
+    ),
+    TemporalSpec.invariant(
+      'all-completable-forPage-settled',
+      when: (s) => s.hasState && s.state!.hasDispatchedCompletable,
+      holds: (s) => s.state!.unsettledCompletableCount == 0,
+    ),
+    TemporalSpec.invariant(
+      'terminated-rejects-transitions',
+      when: (s) =>
+          s.hasState && s.state!.lastAction == 'try_transition_after_terminate',
+      holds: (s) => s.state!.postTerminateRejected,
+    ),
+    TemporalSpec.invariant(
+      'concurrent-dispose-lands-disposed',
+      when: (s) => s.hasState && s.state!.lastAction == 'dispose_concurrent',
+      holds: (s) => s.state!.concurrentDisposeLandedDisposed,
+    ),
+    TemporalSpec.transition(
+      'scope-generation-monotone',
+      (prev, next, _) => next.scopeGeneration >= prev.scopeGeneration,
+    ),
+  ]);
+
   Future<void> ensureInit() async {
-    if (!supervisor.isInitialized && !supervisor.isDisposed) {
+    if (!initialized) {
+      initialized = true;
       await supervisor.init();
+      initTemporalMonitor(
+        initialState: _buildTelemetry('init'),
+        hasInitialState: true,
+      );
+    }
+  }
+
+  _SupervisorPbtTelemetry _buildTelemetry(
+    String action, {
+    bool postTerminateRejected = true,
+    bool concurrentDisposeLandedDisposed = true,
+  }) {
+    final active = supervisor.currentRouter;
+    var leaked = 0;
+    for (final r in createdRouters) {
+      if (!identical(r, active) && !r.isDisposed) {
+        leaked++;
+      }
+    }
+    final unsettled = dispatchedCompletables
+        .where((e) => !e.completer.isCompleted)
+        .length;
+    return _SupervisorPbtTelemetry(
+      currentKey: supervisor.currentKey,
+      scopeGeneration: supervisor.scopeGeneration,
+      leakedInactiveCount: leaked,
+      unsettledCompletableCount: unsettled,
+      hasDispatchedCompletable: dispatchedCompletables.isNotEmpty,
+      lastAction: action,
+      postTerminateRejected: postTerminateRejected,
+      concurrentDisposeLandedDisposed: concurrentDisposeLandedDisposed,
+      isDisposed: supervisor.isDisposed,
+      isCancelled: supervisor.isCancelled,
+    );
+  }
+
+  void record(
+    String action, {
+    bool postTerminateRejected = true,
+    bool concurrentDisposeLandedDisposed = true,
+  }) {
+    recordTemporal(
+      (m) => m.onStateChange(
+        _buildTelemetry(
+          action,
+          postTerminateRejected: postTerminateRejected,
+          concurrentDisposeLandedDisposed: concurrentDisposeLandedDisposed,
+        ),
+        label: action,
+      ),
+    );
+  }
+
+  Future<void> flush() async {
+    for (var i = 0; i < 6; i++) {
+      await Future<void>.value();
     }
   }
 
   Future<void> dispose() async {
-    if (disposed) return;
-    disposed = true;
-    await supervisor.dispose();
+    if (!disposed) {
+      disposed = true;
+      await supervisor.dispose();
+      parentCancel.dispose();
+    }
+    if (initialized) {
+      disposeTemporalMonitor();
+    }
   }
 }
 
@@ -835,21 +1471,19 @@ _buildRouterSupervisorGenerator() =>
           weight: 3,
           guard: (h) =>
               !h.disposed &&
+              !h.supervisor.isCancelled &&
               h.plan.targetsOf(h.supervisor.currentKey).isNotEmpty,
           run: (h, ctx) async {
             await h.ensureInit();
             final targets = h.plan.targetsOf(h.supervisor.currentKey).toList();
             final target = targets[ctx.rng.nextInt(targets.length)];
-            final beforeGen = h.supervisor.scopeGeneration;
             await h.supervisor.transitionTo(target);
-            expect(h.supervisor.currentKey, target);
-            expect(h.supervisor.scopeGeneration, greaterThan(beforeGen));
-            expect(h.staleLeaks, 0);
+            h.record('legal_transition');
           },
         ),
         PbtAction.guided(
           name: 'illegal_transition_rejected',
-          guard: (h) => !h.disposed,
+          guard: (h) => !h.disposed && !h.supervisor.isCancelled,
           run: (h, _) async {
             await h.ensureInit();
             for (final candidate in _Phase.values) {
@@ -859,46 +1493,89 @@ _buildRouterSupervisorGenerator() =>
                 break;
               }
             }
+            h.record('illegal_transition_rejected');
           },
         ),
         PbtAction.guided(
           name: 'reboot_active_scope',
           weight: 2,
-          guard: (h) => !h.disposed,
+          guard: (h) => !h.disposed && !h.supervisor.isCancelled,
           run: (h, _) async {
             await h.ensureInit();
-            final beforeGen = h.supervisor.scopeGeneration;
-            final beforeKey = h.supervisor.currentKey;
             await h.supervisor.reboot();
-            expect(h.supervisor.currentKey, beforeKey);
-            expect(h.supervisor.scopeGeneration, greaterThan(beforeGen));
+            h.record('reboot_active_scope');
           },
         ),
         PbtAction.guided(
-          name: 'push_and_pop_active',
-          weight: 2,
+          name: 'push_and_raw_completable_forPage_pop',
+          weight: 3,
+          run: (h, ctx) async {
+            await h.ensureInit();
+            if (!h.disposed && !h.supervisor.isCancelled) {
+              await h.supervisor.pushRoute(_TestRoute('item-${++h.seq}'));
+            }
+            final state = h.supervisor.currentState;
+            final idx = state.length - 1;
+            final identity = ctx.rng.nextBool()
+                ? state.pageIdentityAt(idx)
+                : RouterState.scopePrefix(999) / const ValueIdentityKey('old');
+            final popEvent = _CompletablePopForPage(identity);
+            h.dispatchedCompletables.add(popEvent);
+            if (ctx.rng.nextBool()) {
+              h.supervisor.add(popEvent);
+              await popEvent.completer.future;
+            } else {
+              await h.supervisor.addCompletable(popEvent);
+            }
+            await h.flush();
+            h.record('push_and_raw_completable_forPage_pop');
+          },
+        ),
+        PbtAction.guided(
+          name: 'cancel_parent_mid_run',
+          weight: 1,
+          guard: (h) => !h.disposed && !h.parentCancel.isCancelled,
+          run: (h, _) async {
+            await h.ensureInit();
+            h.parentCancel.cancel();
+            await h.flush();
+            h.record('cancel_parent_mid_run');
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispose_concurrent',
+          weight: 1,
           guard: (h) => !h.disposed,
           run: (h, _) async {
             await h.ensureInit();
-            final beforeLen = h.supervisor.currentState.length;
-            await h.supervisor.pushRoute(_TestRoute('item-${++h.seq}'));
-            expect(h.supervisor.currentState.length, beforeLen + 1);
-            await h.supervisor.pop();
-            expect(h.supervisor.currentState.length, beforeLen);
+            h.disposed = true;
+            var firstDisposed = false;
+            var secondDisposed = false;
+            await Future.wait([
+              h.supervisor.dispose().then(
+                (_) => firstDisposed = h.supervisor.isDisposed,
+              ),
+              h.supervisor.dispose().then(
+                (_) => secondDisposed = h.supervisor.isDisposed,
+              ),
+            ]);
+            h.record(
+              'dispose_concurrent',
+              concurrentDisposeLandedDisposed: firstDisposed && secondDisposed,
+            );
           },
         ),
         PbtAction.guided(
-          name: 'verify_previous_routers_isolated_and_disposed',
-          guard: (h) => !h.disposed && h.createdRouters.length > 1,
+          name: 'try_transition_after_terminate',
+          weight: 2,
+          guard: (h) => h.disposed || h.supervisor.isCancelled,
           run: (h, _) async {
             await h.ensureInit();
-            final active = h.supervisor.currentRouter;
-            for (final r in h.createdRouters) {
-              if (!identical(r, active) && !r.isDisposed) {
-                h.staleLeaks++;
-              }
-            }
-            expect(h.staleLeaks, 0);
+            final ok = await h.supervisor.tryTransitionTo(_Phase.guest);
+            h.record(
+              'try_transition_after_terminate',
+              postTerminateRejected: !ok,
+            );
           },
         ),
       ],

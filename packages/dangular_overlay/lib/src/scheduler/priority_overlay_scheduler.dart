@@ -1,5 +1,6 @@
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 
+import '../route/contract.dart';
 import 'contract.dart';
 
 /// Priority-ordered single-active [OverlayScheduler] with FIFO ties and
@@ -42,6 +43,12 @@ class PriorityOverlayScheduler implements OverlayScheduler {
         _ => false,
       };
 
+  bool _containsRouteInstance(OverlayRoute<dynamic> route) {
+    final active = _active;
+    if (active != null && identical(active.route, route)) return true;
+    return _pending.any((queued) => identical(queued.route, route));
+  }
+
   bool _containsCandidate(OverlaySchedulerRoute entry) {
     final active = _active;
     if (active != null && _sameCandidateKey(active, entry)) return true;
@@ -52,6 +59,12 @@ class PriorityOverlayScheduler implements OverlayScheduler {
   void enqueue(OverlaySchedulerRoute entry) {
     if (_disposed) {
       entry.route.onDismiss(null);
+      return;
+    }
+    // Ignore already-settled routes or duplicate references to the exact same
+    // active/pending route instance so re-enqueuing never settles a live route
+    // or breaks single-active guarantees.
+    if (entry.route.isDismissed || _containsRouteInstance(entry.route)) {
       return;
     }
     if (deduplicateByKey && _containsCandidate(entry)) {
@@ -80,6 +93,31 @@ class PriorityOverlayScheduler implements OverlayScheduler {
     _emitter.emit(
       OverlaySchedulerState(active: _active, pendingCount: _pending.length),
     );
+  }
+
+  @override
+  void removeWhere(
+    bool Function(OverlaySchedulerRoute entry) predicate, {
+    bool includeActive = false,
+  }) {
+    if (_disposed) return;
+    final dropped = <OverlaySchedulerRoute>[];
+    if (includeActive && _active != null && predicate(_active!)) {
+      dropped.add(_active!);
+      _active = null;
+    }
+    _pending.removeWhere((entry) {
+      if (predicate(entry)) {
+        dropped.add(entry);
+        return true;
+      }
+      return false;
+    });
+    if (dropped.isEmpty) return;
+    _promote();
+    for (final entry in dropped) {
+      entry.route.onDismiss(null);
+    }
   }
 
   /// Cancels all candidates. A listening mediator removes the active route.

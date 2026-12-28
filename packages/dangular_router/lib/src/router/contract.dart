@@ -67,7 +67,9 @@ final class RouterState {
     required List<NavigationRoute> stack,
     this.scopeId,
     this.scopeGeneration = 0,
-  }) : stack = List.unmodifiable(stack) {
+    IdentityKey? pageIdentityPrefix,
+  }) : stack = List.unmodifiable(stack),
+       pageIdentityPrefix = pageIdentityPrefix ?? scopePrefix(scopeGeneration) {
     if (stack.isEmpty) {
       throw ArgumentError.value(stack, 'stack', 'Cannot be empty');
     }
@@ -88,6 +90,14 @@ final class RouterState {
 
   /// Monotonic route scope generation isolating cached pages across switches.
   final int scopeGeneration;
+
+  /// Hierarchical [IdentityKey] prefix composed across nested switching layers.
+  ///
+  /// For a single switching layer this equals `scopePrefix(scopeGeneration)`.
+  /// Outer switching routers or supervisors compose their prefix in front of
+  /// inner prefixes via `/` so each layer strips its own prefix cleanly during
+  /// [PopRouterEvent.forPage].
+  final IdentityKey pageIdentityPrefix;
 
   /// Topmost route on [stack].
   NavigationRoute get currentRoute => stack.last;
@@ -117,7 +127,7 @@ final class RouterState {
   IdentityKey pageIdentityAt(int index) {
     final route = stack[index];
     return IdentityKey.fromSegments(<IdentityKey>[
-      scopePrefix(scopeGeneration),
+      pageIdentityPrefix,
       route.key,
       ValueIdentityKey<int>(index),
       route.path.identityKey,
@@ -125,18 +135,23 @@ final class RouterState {
   }
 
   /// Returns a snapshot preserving [stack] under [scopeId] and
-  /// [scopeGeneration].
+  /// [scopeGeneration], composing [scopeGeneration]'s prefix ahead of any
+  /// existing inner [pageIdentityPrefix].
   RouterState withScope({
     required String? scopeId,
     required int scopeGeneration,
   }) {
-    if (this.scopeId == scopeId && this.scopeGeneration == scopeGeneration) {
+    final composedPrefix = scopePrefix(scopeGeneration) / pageIdentityPrefix;
+    if (this.scopeId == scopeId &&
+        this.scopeGeneration == scopeGeneration &&
+        pageIdentityPrefix == composedPrefix) {
       return this;
     }
     return RouterState(
       stack: stack,
       scopeId: scopeId,
       scopeGeneration: scopeGeneration,
+      pageIdentityPrefix: composedPrefix,
     );
   }
 }

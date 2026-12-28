@@ -870,6 +870,496 @@ void main() {
       await expectLater(first.future, completes);
       await expectLater(second.future, completes);
     });
+
+    test('switchNavigator auto-withdraws scheduled route by default and '
+        'promotes next candidate onto new navigator', () async {
+      final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
+      final navA = OverlayNavigatorStateMachine();
+      final navB = OverlayNavigatorStateMachine();
+      await router.init();
+      await navA.init();
+      await navB.init();
+      final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+      final scheduler = PriorityOverlayScheduler();
+      final mediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: switching,
+        scheduler: scheduler,
+      )..initialize();
+      addTearDown(() async {
+        mediator.dispose();
+        scheduler.dispose();
+        await switching.dispose();
+        await navA.dispose();
+        await navB.dispose();
+        await router.dispose();
+      });
+
+      final modalA = DialogOverlayRoute<void>(
+        key: _k('scheduled-a'),
+        priority: 0,
+        builder: (_) => const SizedBox.shrink(),
+      );
+      final modalB = DialogOverlayRoute<void>(
+        key: _k('scheduled-b'),
+        priority: 1,
+        builder: (_) => const SizedBox.shrink(),
+      );
+      scheduler.enqueue(AppOverlaySchedulerRoute(modalA));
+      scheduler.enqueue(AppOverlaySchedulerRoute(modalB));
+      await Future<void>.value();
+      expect(navA.currentState.stack, [modalA]);
+
+      // Switching scopes withdraws modalA from navA and promotes modalB onto navB.
+      switching.switchNavigator(navB);
+      await Future<void>.value();
+
+      expect(modalA.isDismissed, isTrue);
+      expect(navA.currentState.stack, isEmpty);
+      expect(navB.currentState.stack, [modalB]);
+      expect(modalB.isDismissed, isFalse);
+    });
+
+    test(
+      'dropActiveSchedulerOverlayOnNavigatorSwitch: false retains active modal '
+      'until explicit clear() and withdraws from origin navigator without zombie',
+      () async {
+        final router = RouterStateMachine(
+          initialRoutes: [TestAppRoute('home')],
+        );
+        final navA = OverlayNavigatorStateMachine();
+        final navB = OverlayNavigatorStateMachine();
+        await router.init();
+        await navA.init();
+        await navB.init();
+        final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+        final scheduler = PriorityOverlayScheduler();
+        final mediator = RouterOverlayMediator(
+          router: router,
+          overlayNavigator: switching,
+          scheduler: scheduler,
+          dropActiveSchedulerOverlayOnNavigatorSwitch: false,
+        )..initialize();
+        addTearDown(() async {
+          mediator.dispose();
+          scheduler.dispose();
+          await switching.dispose();
+          await navA.dispose();
+          await navB.dispose();
+          await router.dispose();
+        });
+
+        final modal = DialogOverlayRoute<void>(
+          key: _k('retained-a'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        scheduler.enqueue(AppOverlaySchedulerRoute(modal));
+        await Future<void>.value();
+        expect(navA.currentState.stack, [modal]);
+
+        switching.switchNavigator(navB);
+        await Future<void>.value();
+        expect(modal.isDismissed, isFalse);
+        expect(navA.currentState.stack, [modal]);
+
+        scheduler.clear();
+        await Future<void>.value();
+
+        expect(modal.isDismissed, isTrue);
+        expect(navA.currentState.stack, isEmpty);
+        expect(navB.currentState.stack, isEmpty);
+
+        switching.switchNavigator(navA);
+        expect(switching.currentState.topVisible, isNull);
+      },
+    );
+
+    test(
+      'allowedRoutes == null notice survives deep-link navigation while '
+      'screen-bound allowedRoutes modal auto-withdraws (or retains when opted out)',
+      () async {
+        final home = TestAppRoute('home');
+        final my = TestAppRoute('my');
+        final product = TestAppRoute('product');
+
+        // Default mode: dropHiddenSchedulerOverlayOnRouteChange == true.
+        final router1 = RouterStateMachine(initialRoutes: [home]);
+        final nav1 = OverlayNavigatorStateMachine();
+        final scheduler1 = PriorityOverlayScheduler();
+        await router1.init();
+        await nav1.init();
+        final mediator1 = RouterOverlayMediator(
+          router: router1,
+          overlayNavigator: nav1,
+          scheduler: scheduler1,
+        )..initialize();
+        addTearDown(() async {
+          mediator1.dispose();
+          scheduler1.dispose();
+          await nav1.dispose();
+          await router1.dispose();
+        });
+
+        final homeOnly = DialogOverlayRoute<void>(
+          key: _k('home-only'),
+          priority: 0,
+          allowedRoutes: {home.patternPath},
+          builder: (_) => const SizedBox.shrink(),
+        );
+        final sessionNotice = DialogOverlayRoute<void>(
+          key: _k('session-notice'),
+          priority: 1,
+          builder: (_) => const SizedBox.shrink(),
+        );
+        scheduler1.enqueue(AppOverlaySchedulerRoute(homeOnly));
+        scheduler1.enqueue(AppOverlaySchedulerRoute(sessionNotice));
+        await Future<void>.value();
+        expect(nav1.currentState.stack, [homeOnly]);
+
+        // Deep link home -> my -> product withdraws homeOnly and promotes
+        // sessionNotice, which survives across my -> product.
+        await router1.pushRoute(my);
+        await Future<void>.value();
+        expect(homeOnly.isDismissed, isTrue);
+        expect(nav1.currentState.stack, [sessionNotice]);
+
+        await router1.pushRoute(product);
+        await Future<void>.value();
+        expect(sessionNotice.isDismissed, isFalse);
+        expect(nav1.currentState.stack, [sessionNotice]);
+
+        // Opt-out mode: dropHiddenSchedulerOverlayOnRouteChange == false.
+        final router2 = RouterStateMachine(initialRoutes: [home]);
+        final nav2 = OverlayNavigatorStateMachine();
+        final scheduler2 = PriorityOverlayScheduler();
+        await router2.init();
+        await nav2.init();
+        final mediator2 = RouterOverlayMediator(
+          router: router2,
+          overlayNavigator: nav2,
+          scheduler: scheduler2,
+          dropHiddenSchedulerOverlayOnRouteChange: false,
+        )..initialize();
+        addTearDown(() async {
+          mediator2.dispose();
+          scheduler2.dispose();
+          await nav2.dispose();
+          await router2.dispose();
+        });
+
+        final retained = DialogOverlayRoute<void>(
+          key: _k('retained-home'),
+          allowedRoutes: {home.patternPath},
+          builder: (_) => const SizedBox.shrink(),
+        );
+        scheduler2.enqueue(AppOverlaySchedulerRoute(retained));
+        await Future<void>.value();
+        await router2.pushRoute(my);
+        await Future<void>.value();
+        expect(retained.isDismissed, isFalse);
+        expect(nav2.currentState.stack, [retained]);
+        expect(nav2.currentState.visibleStack, isEmpty);
+      },
+    );
+
+    test('dropPendingPageOverlaysOnRouteChange drops pending page entries by '
+        'default and defers to unregisterPageTarget when false', () async {
+      final home = TestAppRoute('home');
+      final detail = TestAppRoute('detail');
+
+      // Default (true): route change drops active AND pending page entries.
+      final router1 = RouterStateMachine(initialRoutes: [home]);
+      final nav1 = OverlayNavigatorStateMachine();
+      final page1 = PageOverlayStateMachine();
+      final scheduler1 = PriorityOverlayScheduler();
+      await router1.init();
+      await nav1.init();
+      await page1.init();
+      final mediator1 =
+          RouterOverlayMediator(
+              router: router1,
+              overlayNavigator: nav1,
+              scheduler: scheduler1,
+            )
+            ..registerPageTarget(page1)
+            ..initialize();
+      addTearDown(() async {
+        mediator1.dispose();
+        scheduler1.dispose();
+        await page1.dispose();
+        await nav1.dispose();
+        await router1.dispose();
+      });
+
+      final t1 = PageOverlayRoute<void>(
+        key: _k('t1'),
+        priority: 0,
+        builder: (_) => const SizedBox.shrink(),
+      );
+      final t2 = PageOverlayRoute<void>(
+        key: _k('t2'),
+        priority: 1,
+        builder: (_) => const SizedBox.shrink(),
+      );
+      scheduler1.enqueue(PageOverlaySchedulerRoute(target: page1, route: t1));
+      scheduler1.enqueue(PageOverlaySchedulerRoute(target: page1, route: t2));
+      await Future<void>.value();
+      expect(page1.state.value.stack, [t1]);
+
+      await router1.pushRoute(detail);
+      await Future<void>.value();
+      expect(t1.isDismissed, isTrue);
+      expect(t2.isDismissed, isTrue);
+      expect(page1.state.value.stack, isEmpty);
+      expect(scheduler1.currentState.active, isNull);
+      expect(scheduler1.currentState.pendingCount, 0);
+
+      // Opt-out (false): pending page entries survive route change until
+      // unregisterPageTarget drops them cleanly.
+      final router2 = RouterStateMachine(initialRoutes: [home]);
+      final nav2 = OverlayNavigatorStateMachine();
+      final page2 = PageOverlayStateMachine();
+      final scheduler2 = PriorityOverlayScheduler();
+      await router2.init();
+      await nav2.init();
+      await page2.init();
+      final mediator2 =
+          RouterOverlayMediator(
+              router: router2,
+              overlayNavigator: nav2,
+              scheduler: scheduler2,
+              dropPendingPageOverlaysOnRouteChange: false,
+            )
+            ..registerPageTarget(page2)
+            ..initialize();
+      addTearDown(() async {
+        mediator2.dispose();
+        scheduler2.dispose();
+        await page2.dispose();
+        await nav2.dispose();
+        await router2.dispose();
+      });
+
+      final u1 = PageOverlayRoute<void>(
+        key: _k('u1'),
+        priority: 0,
+        builder: (_) => const SizedBox.shrink(),
+      );
+      final u2 = PageOverlayRoute<void>(
+        key: _k('u2'),
+        priority: 1,
+        builder: (_) => const SizedBox.shrink(),
+      );
+      scheduler2.enqueue(PageOverlaySchedulerRoute(target: page2, route: u1));
+      scheduler2.enqueue(PageOverlaySchedulerRoute(target: page2, route: u2));
+      await Future<void>.value();
+
+      await router2.pushRoute(detail);
+      await Future<void>.value();
+      expect(u1.isDismissed, isTrue);
+      expect(u2.isDismissed, isFalse);
+      expect(page2.state.value.stack, [u2]);
+
+      mediator2.unregisterPageTarget(page2);
+      await Future<void>.value();
+      expect(u2.isDismissed, isTrue);
+      expect(page2.state.value.stack, isEmpty);
+    });
+
+    test('re-enqueuing same or already-settled route instance preserves '
+        'single-active invariant', () async {
+      final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
+      final nav = OverlayNavigatorStateMachine();
+      await router.init();
+      await nav.init();
+      final scheduler = PriorityOverlayScheduler();
+      final mediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: nav,
+        scheduler: scheduler,
+      )..initialize();
+      addTearDown(() async {
+        mediator.dispose();
+        scheduler.dispose();
+        await nav.dispose();
+        await router.dispose();
+      });
+
+      final first = DialogOverlayRoute<void>(
+        key: _k('one'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      final second = DialogOverlayRoute<void>(
+        key: _k('two'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      scheduler.enqueue(AppOverlaySchedulerRoute(first));
+      scheduler.enqueue(AppOverlaySchedulerRoute(second));
+      await Future<void>.value();
+
+      // Re-enqueuing the exact same active route instance must NOT dismiss it.
+      scheduler.enqueue(AppOverlaySchedulerRoute(first));
+      await Future<void>.value();
+      expect(first.isDismissed, isFalse);
+      expect(nav.currentState.stack, [first]);
+      expect(scheduler.currentState.active?.route, same(first));
+
+      // Dismissing first promotes second; re-enqueuing settled first is no-op.
+      await nav.pop(first.key);
+      await Future<void>.value();
+      expect(first.isDismissed, isTrue);
+      expect(nav.currentState.stack, [second]);
+
+      scheduler.enqueue(AppOverlaySchedulerRoute(first));
+      await Future<void>.value();
+      expect(nav.currentState.stack, [second]);
+      expect(scheduler.currentState.pendingCount, 0);
+    });
+
+    test('handleSystemBack returns false and snapshot reports 0 overlays when '
+        'overlayNavigator is disposed before mediator', () async {
+      final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
+      final nav = OverlayNavigatorStateMachine();
+      await router.init();
+      await nav.init();
+      final mediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: nav,
+      )..initialize();
+      addTearDown(() async {
+        mediator.dispose();
+        await router.dispose();
+      });
+
+      final modal = DialogOverlayRoute<void>(
+        key: _k('blocking'),
+        builder: (_) => const SizedBox.shrink(),
+        barrierDismissible: false,
+      );
+      await nav.push(modal);
+      expect(await mediator.handleSystemBack(), isTrue);
+
+      await nav.dispose();
+      expect(await mediator.handleSystemBack(), isFalse);
+      expect(mediator.snapshot.overlayStackLength, 0);
+      expect(mediator.snapshot.visibleOverlayCount, 0);
+      expect(mediator.snapshot.topVisibleKey, isNull);
+    });
+
+    test('late dispose of superseded mediator does not clear newer mediator '
+        'onSystemBack handler', () async {
+      final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
+      final nav1 = OverlayNavigatorStateMachine();
+      final nav2 = OverlayNavigatorStateMachine();
+      await router.init();
+      await nav1.init();
+      await nav2.init();
+      final oldMediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: nav1,
+      )..initialize();
+      final newMediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: nav2,
+      )..initialize();
+      addTearDown(() async {
+        newMediator.dispose();
+        oldMediator.dispose();
+        await nav1.dispose();
+        await nav2.dispose();
+        await router.dispose();
+      });
+
+      oldMediator.dispose();
+      expect(router.onSystemBack, isNotNull);
+
+      final modal = DialogOverlayRoute<void>(
+        key: _k('m2'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      await nav2.push(modal);
+      expect(await router.onSystemBack!.call(), isTrue);
+      await Future<void>.value();
+      expect(modal.isDismissed, isTrue);
+    });
+
+    test('PageOverlayStateMachine re-pushing same route instance does not '
+        'prematurely settle its future', () async {
+      final page = PageOverlayStateMachine();
+      await page.init();
+      addTearDown(page.dispose);
+
+      final tip = PageOverlayRoute<void>(
+        key: _k('tip'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      page.pushPageOverlay(tip);
+      await Future<void>.value();
+      page.pushPageOverlay(tip);
+      await Future<void>.value();
+
+      expect(tip.isDismissed, isFalse);
+      expect(page.state.value.stack, [tip]);
+    });
+
+    test('RouterOverlayMediator clears page overlays on scopeGeneration change '
+        'even when route instances are identical', () async {
+      final sharedRoute = TestAppRoute('shared');
+      final r1 = RouterStateMachine(initialRoutes: [sharedRoute]);
+      final r2 = RouterStateMachine(initialRoutes: [sharedRoute]);
+      await r1.init();
+      await r2.init();
+      final switching = SwitchingRouter(initialRouter: r1);
+      final nav = OverlayNavigatorStateMachine();
+      final page = PageOverlayStateMachine();
+      await nav.init();
+      await page.init();
+      final mediator =
+          RouterOverlayMediator(router: switching, overlayNavigator: nav)
+            ..registerPageTarget(page)
+            ..initialize();
+      addTearDown(() async {
+        mediator.dispose();
+        await page.dispose();
+        await nav.dispose();
+        await switching.dispose();
+        await r1.dispose();
+        await r2.dispose();
+      });
+
+      final tip = PageOverlayRoute<void>(
+        key: _k('gen-tip'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      page.pushPageOverlay(tip);
+      await Future<void>.value();
+      expect(page.state.value.stack, [tip]);
+
+      switching.switchRouter(r2, scopeId: 's2');
+      await Future<void>.value();
+      expect(page.state.value.stack, isEmpty);
+      expect(tip.isDismissed, isTrue);
+    });
+
+    test('SwitchingOverlayNavigator syncs null currentPatternPath to avoid '
+        'stale path regression', () async {
+      final navA = OverlayNavigatorStateMachine();
+      final navB = OverlayNavigatorStateMachine();
+      await navA.init();
+      await navB.init();
+      await navB.setCurrentPatternPath(PatternPath.root / 'old');
+      final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+      addTearDown(() async {
+        await switching.dispose();
+        await navA.dispose();
+        await navB.dispose();
+      });
+
+      expect(switching.currentState.currentPatternPath, isNull);
+      switching.switchNavigator(navB);
+      expect(switching.currentState.currentPatternPath, isNull);
+      expect(navB.currentState.currentPatternPath, isNull);
+    });
   });
 }
 

@@ -232,6 +232,33 @@ final class SwitchingRouter
     return event;
   }
 
+  Future<void> _forwardRewrittenCompletable(
+    NavigationRouter active,
+    RouterEvent original,
+    RouterEvent translated,
+  ) {
+    final future = active.addCompletable(translated);
+    if (!identical(translated, original)) {
+      final Object candidate = original;
+      if (candidate is CompletableEvent) {
+        return future.then(
+          (_) {
+            if (!candidate.completer.isCompleted) {
+              candidate.completer.complete();
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!candidate.completer.isCompleted) {
+              candidate.completer.completeError(error, stackTrace);
+            }
+            Error.throwWithStackTrace(error, stackTrace);
+          },
+        );
+      }
+    }
+    return future;
+  }
+
   @override
   void add(RouterEvent event) {
     final active = _activeRouter;
@@ -242,6 +269,16 @@ final class SwitchingRouter
     final translated = _translateEvent(event);
     if (translated == null) {
       _settleEvent(event);
+      return;
+    }
+    if (!identical(translated, event) && event is CompletableEvent) {
+      unawaited(
+        _forwardRewrittenCompletable(
+          active,
+          event,
+          translated,
+        ).catchError((Object _, StackTrace _) {}),
+      );
       return;
     }
     active.add(translated);
@@ -259,7 +296,7 @@ final class SwitchingRouter
       _settleEvent(event);
       return Future<void>.value();
     }
-    return active.addCompletable(translated);
+    return _forwardRewrittenCompletable(active, event, translated);
   }
 
   @override

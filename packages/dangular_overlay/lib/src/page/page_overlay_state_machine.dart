@@ -70,7 +70,9 @@ class PageOverlayStateMachine
     final List<PageOverlayRoute<dynamic>> next;
     switch (c.event) {
       case PushPageOverlayEvent(:final route):
-        removed.addAll(old.where((r) => r.key == route.key));
+        removed.addAll(
+          old.where((r) => r.key == route.key && !identical(r, route)),
+        );
         next = [...old.where((r) => r.key != route.key), route];
       case PopPageOverlayEvent(:final key, :final result):
         for (final route in old.where((r) => r.key == key)) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular/dangular.dart';
+import 'package:dangular/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -370,8 +371,322 @@ void main() {
       expect(find.text('user-2'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    test(
+      'concurrent openSession calls never leak superseded scopes and '
+      'closeSession during openSession never revives a logged-out session',
+      () async {
+        final gate1 = Completer<void>();
+        final gate2 = Completer<void>();
+        final disposed = <String>[];
+
+        Module buildGated(String label, Completer<void> gate) => Module(
+          components: [
+            Component<_SessionValue>(
+              dependency: Dependency(
+                create: () async {
+                  await gate.future;
+                  return _SessionValue();
+                },
+                dispose: (_) => disposed.add(label),
+              ),
+            ),
+          ],
+        );
+
+        // Concurrent open/open race: first open enters initialize(), second
+        // supersedes it -> first scope must be disposed cleanly on completion
+        // and never leak or overwrite the winning second session.
+        final s1Started = Completer<void>();
+        final open1 = controller.openSession(
+          Module(
+            components: [
+              Component<_SessionValue>(
+                dependency: Dependency(
+                  create: () async {
+                    if (!s1Started.isCompleted) s1Started.complete();
+                    await gate1.future;
+                    return _SessionValue();
+                  },
+                  dispose: (_) => disposed.add('s1'),
+                ),
+              ),
+            ],
+          ),
+        );
+        await s1Started.future;
+        final open2 = controller.openSession(buildGated('s2', gate2));
+        // Attach error expectation before completing gate1 so open1's rejection
+        // is observed cleanly without an unhandled async error.
+        final open1Check = expectLater(open1, throwsStateError);
+        gate1.complete();
+        gate2.complete();
+        await open1Check;
+        final s2 = await open2;
+        expect(controller.activeSessionScope, same(s2));
+        expect(disposed, contains('s1'));
+
+        await controller.closeSession();
+        expect(disposed, containsAll(['s1', 's2']));
+        expect(controller.hasActiveSession, isFalse);
+
+        // Open/close race: logout during openSession must never revive session.
+        final s3Started = Completer<void>();
+        final gate3 = Completer<void>();
+        final open3 = controller.openSession(
+          Module(
+            components: [
+              Component<_SessionValue>(
+                dependency: Dependency(
+                  create: () async {
+                    if (!s3Started.isCompleted) s3Started.complete();
+                    await gate3.future;
+                    return _SessionValue();
+                  },
+                  dispose: (_) => disposed.add('s3'),
+                ),
+              ),
+            ],
+          ),
+        );
+        await s3Started.future;
+        await controller.closeSession();
+        final open3Check = expectLater(open3, throwsStateError);
+        gate3.complete();
+        await open3Check;
+        expect(controller.hasActiveSession, isFalse);
+        expect(scopes.value, same(app));
+        expect(disposed, contains('s3'));
+      },
+    );
+
+    test(
+      'V-T-BD-FPDI-005 TemporalGenerator verifies FpDiSessionRouterController '
+      'open/open and open/close races never leak or revive scopes',
+      () async {
+        final result = await runTemporalGenerator(
+          _buildSessionControllerRaceGenerator(),
+          runs: 40,
+          maxSteps: 14,
+          seed: 20261228,
+          throwOnFailure: true,
+        );
+        expect(result.passed, isTrue, reason: '${result.failure}');
+        final report = result.report!;
+        expect(report.vacuousProperties, isEmpty);
+        for (final entry in report.actionStats.entries) {
+          expect(entry.value.executed, greaterThan(0), reason: entry.key);
+        }
+      },
+    );
   });
 }
+
+final class _SessionRaceTelemetry {
+  const _SessionRaceTelemetry({
+    required this.hasActive,
+    required this.pendingOpens,
+    required this.leakedDisposedCount,
+    required this.closedWithoutActive,
+    required this.lastAction,
+  });
+
+  final bool hasActive;
+  final int pendingOpens;
+  final int leakedDisposedCount;
+  final bool closedWithoutActive;
+  final String lastAction;
+}
+
+final class _SessionRaceHarness
+    with
+        TemporalHostMixin<
+          _SessionRaceTelemetry,
+          String,
+          String,
+          String,
+          String
+        > {
+  final Scope app = Scope();
+  late final ValueNotifier<Scope> scopes;
+  late final RouterStateMachine router;
+  late final FpDiSessionRouterController controller;
+  final List<Completer<void>> openGates = <Completer<void>>[];
+  final List<Future<void>> openFutures = <Future<void>>[];
+  final Map<int, bool> createdDisposed = <int, bool>{};
+  int seq = 0;
+  bool initialized = false;
+  bool lastOpWasClose = false;
+
+  @override
+  String get temporalMonitorName => 'SessionControllerRacePbt';
+
+  @override
+  TemporalSpec<_SessionRaceTelemetry, String, String, String, String>
+  get temporalSpec => TemporalSpec.all([
+    TemporalSpec.invariant(
+      'no-leaked-scopes-at-rest',
+      when: (s) => s.hasState && s.state!.pendingOpens == 0,
+      holds: (s) => s.state!.leakedDisposedCount == 0,
+    ),
+    TemporalSpec.invariant(
+      'close-never-revives-session',
+      when: (s) =>
+          s.hasState &&
+          s.state!.lastAction == 'drain_after_close' &&
+          s.state!.pendingOpens == 0,
+      holds: (s) => s.state!.closedWithoutActive,
+    ),
+  ]);
+
+  Future<void> ensureInit() async {
+    if (initialized) return;
+    initialized = true;
+    await app.initialize();
+    scopes = ValueNotifier<Scope>(app);
+    router = RouterStateMachine(initialRoutes: [_Route('root')]);
+    await router.init();
+    controller = FpDiSessionRouterController(
+      appScope: app,
+      scopeListenable: scopes,
+      rootRouter: router,
+    );
+    initTemporalMonitor(
+      initialState: _buildTelemetry('init'),
+      hasInitialState: true,
+    );
+  }
+
+  void startOpen() {
+    lastOpWasClose = false;
+    final id = ++seq;
+    final gate = Completer<void>();
+    openGates.add(gate);
+    final module = Module(
+      components: [
+        Component<_SessionValue>(
+          dependency: Dependency(
+            create: () async {
+              createdDisposed[id] = false;
+              await gate.future;
+              return _SessionValue();
+            },
+            dispose: (_) {
+              createdDisposed[id] = true;
+            },
+          ),
+        ),
+      ],
+    );
+    openFutures.add(
+      controller
+          .openSession(module)
+          .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    );
+  }
+
+  Future<void> releaseOneGate() async {
+    if (openGates.isEmpty) return;
+    final gate = openGates.removeAt(0);
+    if (!gate.isCompleted) gate.complete();
+    for (var i = 0; i < 6; i++) {
+      await Future<void>.value();
+    }
+  }
+
+  Future<void> drainAll() async {
+    for (final gate in openGates) {
+      if (!gate.isCompleted) gate.complete();
+    }
+    openGates.clear();
+    await Future.wait(List<Future<void>>.of(openFutures));
+    openFutures.clear();
+    for (var i = 0; i < 6; i++) {
+      await Future<void>.value();
+    }
+  }
+
+  _SessionRaceTelemetry _buildTelemetry(String action) {
+    final activeCount = controller.hasActiveSession ? 1 : 0;
+    final aliveCount = createdDisposed.values.where((d) => !d).length;
+    final leaked = openGates.isEmpty
+        ? (aliveCount - activeCount).clamp(0, 999)
+        : 0;
+    return _SessionRaceTelemetry(
+      hasActive: controller.hasActiveSession,
+      pendingOpens: openGates.length,
+      leakedDisposedCount: leaked,
+      closedWithoutActive:
+          !controller.hasActiveSession && identical(scopes.value, app),
+      lastAction: action,
+    );
+  }
+
+  void record(String action) {
+    recordTemporal(
+      (m) => m.onStateChange(_buildTelemetry(action), label: action),
+    );
+  }
+
+  Future<void> teardown() async {
+    if (!initialized) return;
+    await drainAll();
+    await controller.closeSession();
+    expect(createdDisposed.values.every((d) => d), isTrue);
+    await router.dispose();
+    await app.dispose();
+    scopes.dispose();
+    disposeTemporalMonitor();
+  }
+}
+
+TemporalGenerator<_SessionRaceHarness> _buildSessionControllerRaceGenerator() =>
+    TemporalGenerator<_SessionRaceHarness>(
+      name: 'SessionControllerRacePbt',
+      create: (_, _) => _SessionRaceHarness(),
+      dispose: (h) => h.teardown(),
+      actions: [
+        PbtAction.guided(
+          name: 'start_gated_open',
+          weight: 3,
+          run: (h, _) async {
+            await h.ensureInit();
+            h.startOpen();
+            h.record('start_gated_open');
+          },
+        ),
+        PbtAction.guided(
+          name: 'release_one_open',
+          weight: 2,
+          guard: (h) => h.openGates.isNotEmpty,
+          run: (h, _) async {
+            await h.ensureInit();
+            await h.releaseOneGate();
+            h.record('release_one_open');
+          },
+        ),
+        PbtAction.guided(
+          name: 'close_session',
+          weight: 2,
+          run: (h, _) async {
+            await h.ensureInit();
+            h.lastOpWasClose = true;
+            await h.controller.closeSession();
+            h.record('close_session');
+          },
+        ),
+        PbtAction.guided(
+          name: 'drain_all_opens',
+          weight: 2,
+          run: (h, _) async {
+            await h.ensureInit();
+            final wasClose = h.lastOpWasClose;
+            await h.drainAll();
+            h.record(wasClose ? 'drain_after_close' : 'drain_all_opens');
+          },
+        ),
+      ],
+    );
 
 final class _UserBanner {
   const _UserBanner(this.name);

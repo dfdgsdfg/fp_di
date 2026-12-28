@@ -95,7 +95,9 @@ final class _RouterModelState {
       'burst=$burstRemaining, detached=$proxyDetached, disposed=$disposed)';
 }
 
-TemporalModel<_RouterModelState> _buildRouterTemporalModel() {
+TemporalModel<_RouterModelState> _buildRouterTemporalModel({
+  bool injectPostDisposeMutation = false,
+}) {
   const routes = <String>['r0', 'r1', 'r2'];
   const start = _RouterModelState(
     stack: 'r0',
@@ -106,19 +108,29 @@ TemporalModel<_RouterModelState> _buildRouterTemporalModel() {
     disposed: false,
   );
   return TemporalModel<_RouterModelState>(
-    name: 'RouterQueueAndDetachModel',
+    name: injectPostDisposeMutation
+        ? 'RouterQueueAndDetachMutantModel'
+        : 'RouterQueueAndDetachModel',
     initialStates: const [start],
     actions: [
       ModelAction.nondet<_RouterModelState, String>(
         name: 'push',
-        guard: (s) => !s.disposed && !s.inFlight && s.length < 3,
+        guard: (s) => (s.disposed || (!s.inFlight && s.length < 3)),
         choices: (_) => routes,
-        step: (s, r) => s.top == r ? s : s.copyWith(stack: '${s.stack}/$r'),
+        step: (s, r) {
+          if (s.disposed) {
+            return injectPostDisposeMutation
+                ? s.copyWith(stack: '${s.stack}/$r')
+                : s;
+          }
+          return s.top == r ? s : s.copyWith(stack: '${s.stack}/$r');
+        },
       ),
       ModelAction.deterministic(
         name: 'pop',
-        guard: (s) => !s.disposed && !s.inFlight,
+        guard: (s) => s.disposed || !s.inFlight,
         step: (s) {
+          if (s.disposed) return s;
           final segs = s.segments;
           if (segs.length <= 1) return s;
           return s.copyWith(stack: segs.sublist(0, segs.length - 1).join('/'));
@@ -147,6 +159,19 @@ TemporalModel<_RouterModelState> _buildRouterTemporalModel() {
           queued: s.queued + 1,
           burstRemaining: s.burstRemaining - 1,
         ),
+      ),
+      ModelAction.deterministic(
+        name: 'enqueueRestartable',
+        guard: (s) => !s.disposed && s.inFlight && s.burstRemaining > 0,
+        // Restartable replaces any queued pending same-type command (clamps queued <= 1).
+        step: (s) =>
+            s.copyWith(queued: 1, burstRemaining: s.burstRemaining - 1),
+      ),
+      ModelAction.deterministic(
+        name: 'enqueueDroppable',
+        guard: (s) => !s.disposed && s.inFlight && s.burstRemaining > 0,
+        // Droppable ignores arrival while busy.
+        step: (s) => s.copyWith(burstRemaining: s.burstRemaining - 1),
       ),
       ModelAction.deterministic(
         name: 'completeAsync',
@@ -209,9 +234,11 @@ TemporalModel<_RouterModelState> _buildRouterTemporalModel() {
       TemporalProperty.transition(
         'pop-clamps-at-root',
         prop<ModelStepContext<_RouterModelState>>(
-          (ctx) => ctx.actionName != 'pop' || ctx.prevState.length == 1
-              ? ctx.actionName != 'pop' || ctx.state.length == 1
-              : ctx.state.length == ctx.prevState.length - 1,
+          (ctx) => ctx.actionName != 'pop' || ctx.prevState.disposed
+              ? true
+              : (ctx.prevState.length == 1
+                    ? ctx.state.length == 1
+                    : ctx.state.length == ctx.prevState.length - 1),
           label: 'pop clamps at length 1',
         ),
       ),
@@ -444,10 +471,11 @@ final class _RouterVerificationHarness
         if (error is StateError && error.message == 'simulated async failure') {
           return;
         }
-        if (!allowNextError) {
+        if (expectedEmptyStackErrors > 0 && error is ArgumentError) {
+          expectedEmptyStackErrors--;
+        } else {
           unexpectedErrors.add(error);
         }
-        allowNextError = false;
       },
     );
     proxy = SessionRouterProxy(router);
@@ -475,7 +503,7 @@ final class _RouterVerificationHarness
   int _pendingUnsettledCount = 0;
   int inFlightAsyncCount = 0;
   int proxyChangesAfterDetach = 0;
-  bool allowNextError = false;
+  int expectedEmptyStackErrors = 0;
   bool _ready = false;
   bool _tornDown = false;
 
@@ -703,13 +731,12 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, _) async {
         await h.ensureInit();
         if (!h.router.isDisposed && !h.router.cancelToken.isCancelled) {
-          h.allowNextError = true;
+          h.expectedEmptyStackErrors++;
         }
         await h.dispatchAndRecord(
           h.router.setStack(const <NavigationRoute>[]),
           'setStack_empty_rejected',
         );
-        h.allowNextError = false;
       },
     ),
     PbtAction.guided(
@@ -974,6 +1001,24 @@ void main() {
     expect(result.statesExplored, 6);
   });
 
+  test('ModelChecker mutation controls verify router and switching models '
+      'detect post-dispose mutations, stale leaks, and expired pops', () {
+    final postDisposeMutant = const ModelChecker().verify(
+      _buildRouterTemporalModel(injectPostDisposeMutation: true),
+    );
+    expect(postDisposeMutant.passed, isFalse);
+
+    final staleLeakMutant = const ModelChecker().verify(
+      _buildSwitchingModel(injectStaleLeakBug: true),
+    );
+    expect(staleLeakMutant.passed, isFalse);
+
+    final expiredPopMutant = const ModelChecker().verify(
+      _buildSwitchingModel(injectExpiredPopBug: true),
+    );
+    expect(expiredPopMutant.passed, isFalse);
+  });
+
   test(
     'V-T-NV-RTR-008 TemporalGenerator verifies StateMachinePlanKeySource + '
     'SwitchingRouter.fromSignal with zero illegal transitions or stale leaks',
@@ -1044,7 +1089,10 @@ final class _SwitchingModelState {
   );
 }
 
-TemporalModel<_SwitchingModelState> _buildSwitchingModel() {
+TemporalModel<_SwitchingModelState> _buildSwitchingModel({
+  bool injectStaleLeakBug = false,
+  bool injectExpiredPopBug = false,
+}) {
   const start = _SwitchingModelState(
     activeRouter: 0,
     generation: 0,
@@ -1071,15 +1119,27 @@ TemporalModel<_SwitchingModelState> _buildSwitchingModel() {
         guard: (s) => !s.disposed && s.activeRouter > 0 && s.generation < 3,
         step: (s) => s.copyWith(activeRouter: 0, generation: s.generation + 1),
       ),
-      ModelAction.deterministic(
+      ModelAction.nondet<_SwitchingModelState, int>(
         name: 'staleEmissionFromDetached',
         guard: (s) => !s.disposed && s.generation > 0,
-        step: (s) => s,
+        choices: (s) => [0, 1, 2].where((r) => r != s.activeRouter).toList(),
+        step: (s, sourceRouter) {
+          final isDetached = sourceRouter != s.activeRouter;
+          final leaked = isDetached && injectStaleLeakBug;
+          return s.copyWith(staleLeaks: s.staleLeaks + (leaked ? 1 : 0));
+        },
       ),
-      ModelAction.deterministic(
+      ModelAction.nondet<_SwitchingModelState, int>(
         name: 'expiredGenerationPop',
         guard: (s) => !s.disposed && s.generation > 0,
-        step: (s) => s,
+        choices: (s) => List<int>.generate(s.generation, (g) => g),
+        step: (s, popGen) {
+          final expired = popGen != s.generation;
+          final accepted = expired && injectExpiredPopBug;
+          return s.copyWith(
+            expiredPopsAccepted: s.expiredPopsAccepted + (accepted ? 1 : 0),
+          );
+        },
       ),
       ModelAction.deterministic(
         name: 'dispose',
@@ -1155,12 +1215,15 @@ final class _SwitchingPbtHarness
 
   bool _guestInit = false;
   bool _tornDown = false;
+  final List<IdentityKey> priorGenerationIdentities = <IdentityKey>[];
   int nextSessionId = 1;
   int emissionCount = 0;
   int staleLeaks = 0;
   int expiredPopsAccepted = 0;
   int prevGeneration = 0;
   int currentGeneration = 0;
+  bool lastPostDisposeSettled = true;
+  String lastLabel = 'init';
 
   @override
   TemporalSpec<_SwitchingPbtSnapshot, String, String, String, String>
@@ -1171,7 +1234,13 @@ final class _SwitchingPbtHarness
     ),
     TemporalSpec.invariant(
       'switching-zero-expired-pops',
-      holds: (s) => !s.hasState || s.state!.expiredPopsAccepted == 0,
+      when: (s) => s.hasState && s.state!.lastLabel == 'expired_pop_rejected',
+      holds: (s) => s.state!.expiredPopsAccepted == 0,
+    ),
+    TemporalSpec.invariant(
+      'switching-post-dispose-settles',
+      when: (s) => s.hasState && s.state!.lastLabel == 'post_dispose_dispatch',
+      holds: (s) => s.state!.lastPostDisposeSettled,
     ),
     TemporalSpec.invariant(
       'switching-generation-monotone',
@@ -1191,10 +1260,14 @@ final class _SwitchingPbtHarness
     stackLength: switching.currentState.length,
     staleLeaks: staleLeaks,
     expiredPopsAccepted: expiredPopsAccepted,
+    lastPostDisposeSettled: lastPostDisposeSettled,
+    lastLabel: lastLabel,
   );
 
-  void recordStep(String label) {
+  void recordStep(String label, {bool postDisposeSettled = true}) {
     if (_tornDown) return;
+    lastLabel = label;
+    lastPostDisposeSettled = postDisposeSettled;
     prevGeneration = currentGeneration;
     currentGeneration = switching.currentState.scopeGeneration;
     recordTemporal((m) => m.onStateChange(_buildSnapshot(), label: label));
@@ -1228,6 +1301,8 @@ final class _SwitchingPbtSnapshot {
     required this.stackLength,
     required this.staleLeaks,
     required this.expiredPopsAccepted,
+    required this.lastPostDisposeSettled,
+    required this.lastLabel,
   });
 
   final String? scopeId;
@@ -1236,6 +1311,8 @@ final class _SwitchingPbtSnapshot {
   final int stackLength;
   final int staleLeaks;
   final int expiredPopsAccepted;
+  final bool lastPostDisposeSettled;
+  final String lastLabel;
 }
 
 TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
@@ -1250,6 +1327,10 @@ TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
           guard: (h) => !h.switching.isDisposed,
           run: (h, _) async {
             await h.ensureGuestInit();
+            final stateBefore = h.switching.currentState;
+            h.priorGenerationIdentities.add(
+              stateBefore.pageIdentityAt(stateBefore.length - 1),
+            );
             final previous = h.switching.activeRouter as RouterStateMachine?;
             if (previous != null && !identical(previous, h.guestRouter)) {
               h.detachedRouters.add(previous);
@@ -1271,6 +1352,10 @@ TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
               !identical(h.switching.activeRouter, h.guestRouter),
           run: (h, _) async {
             await h.ensureGuestInit();
+            final stateBefore = h.switching.currentState;
+            h.priorGenerationIdentities.add(
+              stateBefore.pageIdentityAt(stateBefore.length - 1),
+            );
             final previous = h.switching.activeRouter as RouterStateMachine?;
             if (previous != null && !identical(previous, h.guestRouter)) {
               h.detachedRouters.add(previous);
@@ -1309,26 +1394,52 @@ TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
           guard: (h) =>
               !h.switching.isDisposed &&
               h.switching.scopeGeneration > 0 &&
-              h.switching.currentState.length > 1,
-          run: (h, _) async {
+              h.switching.currentState.length > 1 &&
+              h.priorGenerationIdentities.isNotEmpty,
+          run: (h, ctx) async {
             final beforeLen = h.switching.currentState.length;
-            final currentIdentity = h.switching.currentState.pageIdentityAt(
-              beforeLen - 1,
-            );
-            final fakeOld =
-                currentIdentity.stripPrefix(
-                  RouterState.scopePrefix(h.switching.scopeGeneration),
-                ) ??
-                currentIdentity;
-            await h.switching.addCompletable(PopRouterEvent.forPage(fakeOld));
+            final stale =
+                h.priorGenerationIdentities[ctx.rng.nextInt(
+                  h.priorGenerationIdentities.length,
+                )];
+            await h.switching.addCompletable(PopRouterEvent.forPage(stale));
             if (h.switching.currentState.length != beforeLen) {
               h.expiredPopsAccepted++;
             }
             h.recordStep('expired_pop_rejected');
           },
         ),
+        PbtAction.guided(
+          name: 'dispose_switching_mid_run',
+          weight: 1,
+          guard: (h) => !h.switching.isDisposed,
+          run: (h, _) async {
+            await h.ensureGuestInit();
+            await h.switching.dispose();
+            h.recordStep('dispose_switching_mid_run');
+          },
+        ),
+        PbtAction.guided(
+          name: 'post_dispose_dispatch',
+          weight: 2,
+          guard: (h) => h.switching.isDisposed,
+          run: (h, _) async {
+            final ev = _CompletablePush(_ModelRoute('after_dispose'));
+            h.switching.add(ev);
+            await h.switching.pushRoute(_ModelRoute('after_dispose_2'));
+            h.recordStep(
+              'post_dispose_dispatch',
+              postDisposeSettled: ev.completer.isCompleted,
+            );
+          },
+        ),
       ],
     );
+
+final class _CompletablePush extends PushRouterEvent
+    with CompletableEventMixin {
+  _CompletablePush(super.route);
+}
 
 enum _AuthNode { guest, onboarding, session }
 

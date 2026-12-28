@@ -131,7 +131,6 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
     _activeNavigator = nextNavigator;
     // Sync path before subscribing so synchronous updates emit once cleanly.
     if (_syncCurrentPatternPath &&
-        previousPath != null &&
         nextNavigator.currentState.currentPatternPath != previousPath) {
       nextNavigator.add(RouteChangedOverlayEvent(previousPath));
     }

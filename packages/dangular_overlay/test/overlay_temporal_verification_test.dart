@@ -14,6 +14,9 @@ import 'router_overlay_mediator_test.dart' show TestAppRoute;
 final class _OverlaySchedulerModelState {
   const _OverlaySchedulerModelState({
     required this.activeKey,
+    required this.activeOwnerNav,
+    required this.currentNav,
+    required this.zombieOnOtherNav,
     required this.pendingKeys,
     required this.burstRemaining,
     required this.pinnedPresent,
@@ -27,7 +30,16 @@ final class _OverlaySchedulerModelState {
   /// Active scheduler entry key (`'a'`, `'b'`, or `null`).
   final String? activeKey;
 
-  /// Pending scheduler entry keys (canonical comma-joined list, max 2).
+  /// Concrete navigator (`0` or `1`) that received [activeKey], or `-1`.
+  final int activeOwnerNav;
+
+  /// Currently active navigator (`0` or `1`) in `SwitchingOverlayNavigator`.
+  final int currentNav;
+
+  /// Whether a settled scheduled modal was left behind on an inactive nav.
+  final bool zombieOnOtherNav;
+
+  /// Pending scheduler entry keys (priority-ordered comma-joined list, max 2).
   final String pendingKeys;
 
   /// Bounded burst budget per active cycle so fairness checks drain cleanly.
@@ -68,6 +80,9 @@ final class _OverlaySchedulerModelState {
 
   _OverlaySchedulerModelState copyWith({
     String? Function()? activeKey,
+    int? activeOwnerNav,
+    int? currentNav,
+    bool? zombieOnOtherNav,
     String? pendingKeys,
     int? burstRemaining,
     bool? pinnedPresent,
@@ -78,6 +93,9 @@ final class _OverlaySchedulerModelState {
     bool? disposed,
   }) => _OverlaySchedulerModelState(
     activeKey: activeKey != null ? activeKey() : this.activeKey,
+    activeOwnerNav: activeOwnerNav ?? this.activeOwnerNav,
+    currentNav: currentNav ?? this.currentNav,
+    zombieOnOtherNav: zombieOnOtherNav ?? this.zombieOnOtherNav,
     pendingKeys: pendingKeys ?? this.pendingKeys,
     burstRemaining: burstRemaining ?? this.burstRemaining,
     pinnedPresent: pinnedPresent ?? this.pinnedPresent,
@@ -93,6 +111,9 @@ final class _OverlaySchedulerModelState {
       identical(this, other) ||
       other is _OverlaySchedulerModelState &&
           other.activeKey == activeKey &&
+          other.activeOwnerNav == activeOwnerNav &&
+          other.currentNav == currentNav &&
+          other.zombieOnOtherNav == zombieOnOtherNav &&
           other.pendingKeys == pendingKeys &&
           other.burstRemaining == burstRemaining &&
           other.pinnedPresent == pinnedPresent &&
@@ -105,6 +126,9 @@ final class _OverlaySchedulerModelState {
   @override
   int get hashCode => Object.hash(
     activeKey,
+    activeOwnerNav,
+    currentNav,
+    zombieOnOtherNav,
     pendingKeys,
     burstRemaining,
     pinnedPresent,
@@ -117,16 +141,24 @@ final class _OverlaySchedulerModelState {
 
   @override
   String toString() =>
-      'OverlayModel(active=$activeKey, pending=[$pendingKeys], '
+      'OverlayModel(active=$activeKey@$activeOwnerNav, nav=$currentNav, '
+      'zombie=$zombieOnOtherNav, pending=[$pendingKeys], '
       'burst=$burstRemaining, pinned=$pinnedPresent, transient=$transientKey, '
       'dismiss=$lastDismissKind, unsettled=$unsettledRoutes, '
       'disposed=$disposed)';
 }
 
-TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
+TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel({
+  bool injectZombieWithdrawBug = false,
+  bool injectDoubleSettleBug = false,
+}) {
+  // 'a' has priority 0 (higher), 'b' has priority 1 (lower).
   const keys = <String>['a', 'b'];
   const start = _OverlaySchedulerModelState(
     activeKey: null,
+    activeOwnerNav: -1,
+    currentNav: 0,
+    zombieOnOtherNav: false,
     pendingKeys: '',
     burstRemaining: 2,
     pinnedPresent: true,
@@ -141,8 +173,6 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
     name: 'OverlaySchedulerAndSetStackModel',
     initialStates: const [start],
     actions: [
-      // Enqueue with deduplicateByKey: duplicate or post-dispose settles
-      // immediately (+1 - 1 = 0 net unsettled).
       ModelAction.nondet<_OverlaySchedulerModelState, String>(
         name: 'enqueue',
         guard: (s) =>
@@ -156,16 +186,20 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
             return s.copyWith(
               lastDismissKind: 'programmatic',
               burstRemaining: s.burstRemaining - 1,
+              doubleSettled: injectDoubleSettleBug ? true : s.doubleSettled,
             );
           }
           if (s.activeKey == null) {
             return s.copyWith(
               activeKey: () => k,
+              activeOwnerNav: s.currentNav,
               burstRemaining: s.burstRemaining - 1,
               unsettledRoutes: s.unsettledRoutes + 1,
             );
           }
-          final nextPending = [...s.pendingList, k]..sort();
+          // Preserve FIFO within priority; 'a' (prio 0) ahead of 'b' (prio 1).
+          final nextPending = [...s.pendingList, k]
+            ..sort((x, y) => (x == 'a' ? 0 : 1).compareTo(y == 'a' ? 0 : 1));
           return s.copyWith(
             pendingKeys: nextPending.join(','),
             burstRemaining: s.burstRemaining - 1,
@@ -174,8 +208,19 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
         },
       ),
       ModelAction.deterministic(
+        name: 'switchNavigator',
+        guard: (s) => !s.disposed && s.burstRemaining > 0,
+        step: (s) => s.copyWith(
+          currentNav: s.currentNav == 0 ? 1 : 0,
+          burstRemaining: s.burstRemaining - 1,
+        ),
+      ),
+      ModelAction.deterministic(
         name: 'userDismissActive',
-        guard: (s) => !s.disposed && s.activeKey != null,
+        guard: (s) =>
+            !s.disposed &&
+            s.activeKey != null &&
+            s.activeOwnerNav == s.currentNav,
         step: (s) {
           final pending = s.pendingList;
           final nextActive = pending.isEmpty ? null : pending.first;
@@ -184,6 +229,7 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
               : pending.sublist(1).join(',');
           return s.copyWith(
             activeKey: () => nextActive,
+            activeOwnerNav: nextActive == null ? -1 : s.currentNav,
             pendingKeys: nextPending,
             burstRemaining: nextActive == null ? 2 : s.burstRemaining,
             lastDismissKind: 'user',
@@ -197,8 +243,14 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
             !s.disposed && (s.activeKey != null || s.pendingList.isNotEmpty),
         step: (s) {
           final dropped = (s.activeKey != null ? 1 : 0) + s.pendingList.length;
+          final leftZombie =
+              injectZombieWithdrawBug &&
+              s.activeKey != null &&
+              s.activeOwnerNav != s.currentNav;
           return s.copyWith(
             activeKey: () => null,
+            activeOwnerNav: -1,
+            zombieOnOtherNav: s.zombieOnOtherNav || leftZombie,
             pendingKeys: '',
             burstRemaining: 2,
             lastDismissKind: 'programmatic',
@@ -224,6 +276,7 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
         guard: (s) => !s.disposed,
         step: (s) => s.copyWith(
           activeKey: () => null,
+          activeOwnerNav: -1,
           pendingKeys: '',
           pinnedPresent: false,
           transientKey: () => null,
@@ -233,7 +286,10 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
         ),
       ),
     ],
-    fairness: [FairnessConstraint.weakFair('userDismissActive')],
+    fairness: [
+      FairnessConstraint.weakFair('userDismissActive'),
+      FairnessConstraint.weakFair('clearScheduler'),
+    ],
     invariants: [
       TemporalProperty.always(
         'no-duplicate-scheduled-keys',
@@ -241,6 +297,10 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel() {
           (s) => !s.hasDuplicateScheduledKeys,
           label: 'scheduler keys unique',
         ),
+      ),
+      TemporalProperty.always(
+        'no-zombie-on-origin-nav',
+        prop((s) => !s.zombieOnOtherNav, label: 'no zombie on inactive nav'),
       ),
       TemporalProperty.always(
         'linear-unsettled-count',
@@ -305,11 +365,16 @@ final class _OverlayPbtTelemetry {
     required this.schedulerActiveKey,
     required this.schedulerPendingCount,
     required this.schedulerHasDuplicateKey,
+    required this.settledInAnyStack,
+    required this.renderedScheduledCount,
     required this.scopeGeneration,
     required this.lastAction,
     required this.lastUserDismissMatched,
+    required this.disposedBackReturnedFalse,
     required this.patternPathSynced,
+    required this.canCheckPatternPathSync,
     required this.snapshotConsistent,
+    required this.hasDroppedRoutes,
     required this.droppedUnsettledCount,
     required this.unsettledAfterDispose,
     required this.disposed,
@@ -322,11 +387,16 @@ final class _OverlayPbtTelemetry {
   final IdentityKey? schedulerActiveKey;
   final int schedulerPendingCount;
   final bool schedulerHasDuplicateKey;
+  final bool settledInAnyStack;
+  final int renderedScheduledCount;
   final int scopeGeneration;
   final String lastAction;
   final bool lastUserDismissMatched;
+  final bool disposedBackReturnedFalse;
   final bool patternPathSynced;
+  final bool canCheckPatternPathSync;
   final bool snapshotConsistent;
+  final bool hasDroppedRoutes;
   final int droppedUnsettledCount;
   final int unsettledAfterDispose;
   final bool disposed;
@@ -359,6 +429,8 @@ final class _OverlayPbtHarness
 
   final List<OverlayRoute<dynamic>> _allCreated = <OverlayRoute<dynamic>>[];
   final List<OverlayRoute<dynamic>> _droppedRoutes = <OverlayRoute<dynamic>>[];
+  final Set<OverlayRoute<dynamic>> _scheduledOrigins =
+      Set<OverlayRoute<dynamic>>.identity();
   final Map<OverlayRoute<dynamic>, int> _settleCounts =
       Map<OverlayRoute<dynamic>, int>.identity();
   final Set<OverlayRoute<dynamic>> _liveScheduledRoutes =
@@ -366,6 +438,10 @@ final class _OverlayPbtHarness
   bool _initialized = false;
   bool _disposed = false;
   bool _switchingDisposed = false;
+  bool _mediatorDisposed = false;
+  bool _schedulerDisposed = false;
+  bool _pageDisposed = false;
+  bool _routerDisposed = false;
   int _seq = 0;
 
   @override
@@ -434,6 +510,41 @@ final class _OverlayPbtHarness
     return route;
   }
 
+  BottomSheetOverlayRoute<String> createSheet(
+    String keyName, {
+    bool dismissible = true,
+    int priority = 0,
+  }) {
+    final route = BottomSheetOverlayRoute<String>(
+      key: ValueIdentityKey<String>(keyName),
+      builder: (_) => const SizedBox.shrink(),
+      isDismissible: dismissible,
+      priority: priority,
+      userDismissResult: 'sheet:$keyName:${_seq++}',
+    );
+    _track(route);
+    return route;
+  }
+
+  DebugOverlayRoute createDebug(String keyName) {
+    final route = DebugOverlayRoute(
+      key: ValueIdentityKey<String>(keyName),
+      builder: (_) => const SizedBox.shrink(),
+    );
+    _track(route);
+    return route;
+  }
+
+  PageOverlayRoute<String> createPageOverlay(String keyName) {
+    final route = PageOverlayRoute<String>(
+      key: ValueIdentityKey<String>(keyName),
+      builder: (_) => const SizedBox.shrink(),
+      userDismissResult: 'page:$keyName:${_seq++}',
+    );
+    _track(route);
+    return route;
+  }
+
   void _track(OverlayRoute<dynamic> route) {
     _allCreated.add(route);
     _settleCounts[route] = 0;
@@ -446,6 +557,7 @@ final class _OverlayPbtHarness
   _OverlayPbtTelemetry _buildTelemetry(
     String action, {
     bool userDismissMatched = true,
+    bool disposedBackReturnedFalse = true,
   }) {
     final state = switching.currentState;
     final stackKeys = state.stack.map((r) => r.key).toList();
@@ -459,21 +571,39 @@ final class _OverlayPbtHarness
         .map((r) => r.key)
         .toSet();
     final snap = mediator.snapshot;
-    final visible = state.paintStack;
+    final visible = _switchingDisposed
+        ? const <OverlayRoute<dynamic>>[]
+        : state.paintStack;
+    final expectedStackLen = _switchingDisposed ? 0 : state.stack.length;
     final snapshotOk =
-        snap.overlayStackLength == state.stack.length &&
+        snap.overlayStackLength == expectedStackLen &&
         snap.visibleOverlayCount == visible.length &&
         snap.topVisibleKey == (visible.isEmpty ? null : visible.last.key) &&
         snap.schedulerActiveKey == scheduler.currentState.active?.route.key &&
         snap.schedulerPendingCount == scheduler.currentState.pendingCount &&
-        snap.isDisposed == _disposed;
+        snap.isDisposed == (_disposed || _mediatorDisposed);
 
     final liveKeys = _liveScheduledRoutes.map((r) => r.key).toList();
     final hasDupScheduled = liveKeys.toSet().length != liveKeys.length;
 
+    // Check every live navigator and page stack for settled zombie routes.
+    final allLiveRoutes = <OverlayRoute<dynamic>>[
+      if (!navA.isDisposed) ...navA.currentState.stack,
+      if (!navB.isDisposed) ...navB.currentState.stack,
+      if (page.isAlive) ...page.state.value.stack,
+    ];
+    final settledInAnyStack = allLiveRoutes.any((r) => r.isDismissed);
+    final renderedScheduledCount = allLiveRoutes
+        .where(_scheduledOrigins.contains)
+        .length;
+
+    final canCheckPatternPathSync =
+        !_disposed &&
+        !_switchingDisposed &&
+        !_mediatorDisposed &&
+        !_routerDisposed;
     final pathSynced =
-        _disposed ||
-        _switchingDisposed ||
+        !canCheckPatternPathSync ||
         state.currentPatternPath == router.currentState.currentPatternPath;
 
     final droppedUnsettled = _droppedRoutes
@@ -492,21 +622,34 @@ final class _OverlayPbtHarness
       schedulerActiveKey: scheduler.currentState.active?.route.key,
       schedulerPendingCount: scheduler.currentState.pendingCount,
       schedulerHasDuplicateKey: hasDupScheduled,
+      settledInAnyStack: settledInAnyStack,
+      renderedScheduledCount: renderedScheduledCount,
       scopeGeneration: switching.scopeGeneration,
       lastAction: action,
       lastUserDismissMatched: userDismissMatched,
+      disposedBackReturnedFalse: disposedBackReturnedFalse,
       patternPathSynced: pathSynced,
+      canCheckPatternPathSync: canCheckPatternPathSync,
       snapshotConsistent: snapshotOk,
+      hasDroppedRoutes: _droppedRoutes.isNotEmpty,
       droppedUnsettledCount: droppedUnsettled,
       unsettledAfterDispose: unsettled,
       disposed: _disposed,
     );
   }
 
-  void _record(String action, {bool userDismissMatched = true}) {
+  void _record(
+    String action, {
+    bool userDismissMatched = true,
+    bool disposedBackReturnedFalse = true,
+  }) {
     recordTemporal(
       (m) => m.onStateChange(
-        _buildTelemetry(action, userDismissMatched: userDismissMatched),
+        _buildTelemetry(
+          action,
+          userDismissMatched: userDismissMatched,
+          disposedBackReturnedFalse: disposedBackReturnedFalse,
+        ),
         label: action,
       ),
     );
@@ -522,6 +665,11 @@ final class _OverlayPbtHarness
     if (!_initialized) return;
     if (!_disposed) {
       _disposed = true;
+      _mediatorDisposed = true;
+      _schedulerDisposed = true;
+      _switchingDisposed = true;
+      _pageDisposed = true;
+      _routerDisposed = true;
       mediator.dispose();
       scheduler.dispose();
       await switching.dispose();
@@ -552,27 +700,48 @@ _buildOverlayTemporalSpec() => TemporalSpec.all([
     holds: (s) => !s.hasState || !s.state!.schedulerHasDuplicateKey,
   ),
   TemporalSpec.invariant(
+    'no-settled-route-in-any-stack',
+    holds: (s) => !s.hasState || !s.state!.settledInAnyStack,
+  ),
+  TemporalSpec.invariant(
+    'scheduled-rendered-at-most-once',
+    holds: (s) => !s.hasState || s.state!.renderedScheduledCount <= 1,
+  ),
+  TemporalSpec.invariant(
     'snapshot-consistent',
     holds: (s) => !s.hasState || s.state!.snapshotConsistent,
   ),
   TemporalSpec.invariant(
     'user-dismiss-result-matched',
-    holds: (s) => !s.hasState || s.state!.lastUserDismissMatched,
+    when: (s) => s.hasState && s.state!.lastAction == 'system_back',
+    holds: (s) => s.state!.lastUserDismissMatched,
+  ),
+  TemporalSpec.invariant(
+    'disposed-overlay-never-consumes-back',
+    when: (s) => s.hasState && s.state!.lastAction == 'system_back_disposed',
+    holds: (s) => s.state!.disposedBackReturnedFalse,
   ),
   TemporalSpec.invariant(
     'pattern-path-synced-with-router',
-    holds: (s) => !s.hasState || s.state!.patternPathSynced,
+    when: (s) => s.hasState && s.state!.canCheckPatternPathSync,
+    holds: (s) => s.state!.patternPathSynced,
   ),
   TemporalSpec.invariant(
     'dropped-routes-settle-linearly',
-    holds: (s) => !s.hasState || s.state!.droppedUnsettledCount == 0,
+    when: (s) => s.hasState && s.state!.hasDroppedRoutes,
+    holds: (s) => s.state!.droppedUnsettledCount == 0,
+  ),
+  TemporalSpec.invariant(
+    'scheduler-clear-drains-queue',
+    when: (s) => s.hasState && s.state!.lastAction == 'clear_scheduler',
+    holds: (s) =>
+        s.state!.schedulerActiveKey == null &&
+        s.state!.schedulerPendingCount == 0,
   ),
   TemporalSpec.invariant(
     'disposed-leaves-zero-unsettled',
-    holds: (s) =>
-        !s.hasState ||
-        !s.state!.disposed ||
-        s.state!.unsettledAfterDispose == 0,
+    when: (s) => s.hasState && s.state!.disposed,
+    holds: (s) => s.state!.unsettledAfterDispose == 0,
   ),
   TemporalSpec.transition(
     'scope-generation-monotone',
@@ -606,12 +775,14 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
         await h.ensureInit();
         final name = 'd${ctx.rng.nextInt(3)}';
         final pinned = ctx.rng.nextBool();
+        final dismissible = ctx.rng.nextInt(4) != 0;
         final allowed = ctx.rng.nextBool()
             ? {h.paths[ctx.rng.nextInt(h.paths.length)]}
             : null;
         final route = h.createDialog(
           name,
           isPinned: pinned,
+          dismissible: dismissible,
           priority: ctx.rng.nextInt(3),
           allowed: allowed,
         );
@@ -619,6 +790,24 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
         await h.switching.push(route);
         await h.flush();
         h._record('push_dialog');
+      },
+    ),
+    PbtAction.guided(
+      name: 'push_sheet_or_debug',
+      weight: 2,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final OverlayRoute<dynamic> route = ctx.rng.nextBool()
+            ? h.createSheet(
+                'sh${ctx.rng.nextInt(2)}',
+                dismissible: ctx.rng.nextBool(),
+                priority: ctx.rng.nextInt(2),
+              )
+            : h.createDebug('dbg${ctx.rng.nextInt(2)}');
+        if (h._switchingDisposed) h._droppedRoutes.add(route);
+        await h.switching.push(route);
+        await h.flush();
+        h._record('push_sheet_or_debug');
       },
     ),
     PbtAction.guided(
@@ -651,14 +840,40 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       run: (h, ctx) async {
         await h.ensureInit();
         final r1 = h.createDialog('s${ctx.rng.nextInt(2)}');
+        final routes = <OverlayRoute<dynamic>>[r1];
+        if (ctx.rng.nextBool()) {
+          // Exercise duplicate-key collapse inside SetStackOverlayEvent.
+          final dup = h.createDialog('s0');
+          routes.add(dup);
+          if (h._switchingDisposed) h._droppedRoutes.add(dup);
+        }
         if (h._switchingDisposed) h._droppedRoutes.add(r1);
         if (ctx.rng.nextBool()) {
-          h.switching.add(SetStackOverlayEvent([r1]));
+          h.switching.add(SetStackOverlayEvent(routes));
         } else {
-          await h.switching.setStack([r1]);
+          await h.switching.setStack(routes);
         }
         await h.flush();
         h._record('set_stack_preserve');
+      },
+    ),
+    PbtAction.guided(
+      name: 'pop_or_clear_overlays',
+      weight: 2,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final mode = ctx.rng.nextInt(3);
+        if (mode == 0) {
+          await h.switching.pop(
+            ValueIdentityKey<String>('d${ctx.rng.nextInt(3)}'),
+          );
+        } else if (mode == 1) {
+          await h.switching.popByPrefix(const ValueIdentityKey<String>('s0'));
+        } else {
+          await h.switching.popAll(includePinned: ctx.rng.nextBool());
+        }
+        await h.flush();
+        h._record('pop_or_clear_overlays');
       },
     ),
     PbtAction.guided(
@@ -666,17 +881,32 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       weight: 3,
       run: (h, _) async {
         await h.ensureInit();
-        if (h._switchingDisposed) {
-          h._record('system_back');
-          return;
-        }
-        final top = h.switching.currentState.topVisible;
+        final navWasDisposed = h._switchingDisposed || h._mediatorDisposed;
+        final top = navWasDisposed ? null : h.switching.currentState.topVisible;
         final handled = await h.mediator.handleSystemBack();
         await h.flush();
+        if (navWasDisposed) {
+          h._record(
+            'system_back_disposed',
+            disposedBackReturnedFalse: !handled,
+          );
+          return;
+        }
         var matched = true;
-        if (top is DialogOverlayRoute<String> && top.barrierDismissible) {
-          final result = await top.future;
-          matched = handled && result == top.userDismissResult;
+        if (top is DialogOverlayRoute<String>) {
+          if (top.barrierDismissible) {
+            final result = await top.future;
+            matched = handled && result == top.userDismissResult;
+          } else {
+            matched = handled && !top.isDismissed;
+          }
+        } else if (top is BottomSheetOverlayRoute<String>) {
+          if (top.isDismissible) {
+            final result = await top.future;
+            matched = handled && result == top.userDismissResult;
+          } else {
+            matched = handled && !top.isDismissed;
+          }
         }
         h._record('system_back', userDismissMatched: matched);
       },
@@ -688,6 +918,14 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
         await h.ensureInit();
         final keyName = 'q${ctx.rng.nextInt(2)}';
         final route = h.createDialog(keyName, priority: ctx.rng.nextInt(3));
+        h._scheduledOrigins.add(route);
+        if (h._switchingDisposed ||
+            h._schedulerDisposed ||
+            h._mediatorDisposed) {
+          if (h._switchingDisposed || h._schedulerDisposed) {
+            h._droppedRoutes.add(route);
+          }
+        }
         final beforeActive = h.scheduler.currentState.active;
         final beforePending = h.scheduler.currentState.pendingCount;
         h.scheduler.enqueue(AppOverlaySchedulerRoute(route));
@@ -696,11 +934,59 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
         final accepted =
             !identical(beforeActive, afterActive) ||
             afterPending > beforePending;
-        if (accepted) {
+        if (accepted && !route.isDismissed) {
           h._liveScheduledRoutes.add(route);
         }
         await h.flush();
         h._record('enqueue_scheduled');
+      },
+    ),
+    PbtAction.guided(
+      name: 're_enqueue_active_or_settled',
+      weight: 2,
+      run: (h, _) async {
+        await h.ensureInit();
+        final active = h.scheduler.currentState.active;
+        if (active is AppOverlaySchedulerRoute) {
+          h.scheduler.enqueue(AppOverlaySchedulerRoute(active.route));
+        } else {
+          final settled = h._allCreated.where((r) => r.isDismissed).firstOrNull;
+          if (settled != null) {
+            h.scheduler.enqueue(AppOverlaySchedulerRoute(settled));
+          }
+        }
+        await h.flush();
+        h._record('re_enqueue_active_or_settled');
+      },
+    ),
+    PbtAction.guided(
+      name: 'push_or_enqueue_page_overlay',
+      weight: 2,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final existing = h.page.isAlive && h.page.state.value.stack.isNotEmpty
+            ? h.page.state.value.stack.first
+            : null;
+        if (existing != null && ctx.rng.nextInt(3) == 0) {
+          // Re-push same instance to verify it is not settled prematurely.
+          h.page.pushPageOverlay(existing);
+        } else {
+          final route = h.createPageOverlay('pg${ctx.rng.nextInt(2)}');
+          if (!h.page.isAlive) h._droppedRoutes.add(route);
+          if (ctx.rng.nextBool()) {
+            h.page.pushPageOverlay(route);
+          } else {
+            h._scheduledOrigins.add(route);
+            if (!h.page.isAlive || h._schedulerDisposed) {
+              h._droppedRoutes.add(route);
+            }
+            h.scheduler.enqueue(
+              PageOverlaySchedulerRoute(target: h.page, route: route),
+            );
+          }
+        }
+        await h.flush();
+        h._record('push_or_enqueue_page_overlay');
       },
     ),
     PbtAction.guided(
@@ -716,12 +1002,9 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
     PbtAction.guided(
       name: 'switch_navigator',
       weight: 2,
+      guard: (h) => !h._switchingDisposed,
       run: (h, _) async {
         await h.ensureInit();
-        if (h._switchingDisposed) {
-          h._record('switch_navigator');
-          return;
-        }
         final next = identical(h.switching.activeNavigator, h.navA)
             ? h.navB
             : h.navA;
@@ -733,6 +1016,7 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
     PbtAction.guided(
       name: 'route_change',
       weight: 2,
+      guard: (h) => !h._routerDisposed,
       run: (h, ctx) async {
         await h.ensureInit();
         final target = ctx.rng.nextBool() ? 'p0' : 'p1';
@@ -742,17 +1026,40 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       },
     ),
     PbtAction.guided(
-      name: 'dispose_switching_mid_run',
+      name: 'dispose_component_mid_run',
       weight: 1,
-      guard: (h) => !h._switchingDisposed,
-      run: (h, _) async {
+      guard: (h) =>
+          !h._switchingDisposed ||
+          !h._mediatorDisposed ||
+          !h._schedulerDisposed ||
+          !h._pageDisposed,
+      run: (h, ctx) async {
         await h.ensureInit();
-        h._switchingDisposed = true;
-        await h.switching.dispose();
-        await h.navA.dispose();
-        await h.navB.dispose();
+        final choices = <String>[
+          if (!h._switchingDisposed) 'switching',
+          if (!h._mediatorDisposed) 'mediator',
+          if (!h._schedulerDisposed) 'scheduler',
+          if (!h._pageDisposed) 'page',
+        ];
+        final pick = choices[ctx.rng.nextInt(choices.length)];
+        switch (pick) {
+          case 'switching':
+            h._switchingDisposed = true;
+            await h.switching.dispose();
+            await h.navA.dispose();
+            await h.navB.dispose();
+          case 'mediator':
+            h._mediatorDisposed = true;
+            h.mediator.dispose();
+          case 'scheduler':
+            h._schedulerDisposed = true;
+            h.scheduler.dispose();
+          case 'page':
+            h._pageDisposed = true;
+            await h.page.dispose();
+        }
         await h.flush();
-        h._record('dispose_switching_mid_run');
+        h._record('dispose_component_mid_run');
       },
     ),
   ],
@@ -761,10 +1068,21 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
 void main() {
   test('V-T-NV-OVL-007 ModelChecker exhaustively verifies scheduler dedup, '
       'SetStack pinned preservation, userDismissResult, linear settlement, '
-      'and queue drain liveness', () {
+      'origin-navigator withdrawal, and queue drain liveness', () {
     final result = const ModelChecker().verify(_buildOverlayModel());
     expect(result.passed, isTrue, reason: result.formatReport());
     expect(result.statesExplored, greaterThan(0));
+
+    // Mutation controls prove non-tautological invariants.
+    final zombieMutant = const ModelChecker().verify(
+      _buildOverlayModel(injectZombieWithdrawBug: true),
+    );
+    expect(zombieMutant.passed, isFalse);
+
+    final doubleSettleMutant = const ModelChecker().verify(
+      _buildOverlayModel(injectDoubleSettleBug: true),
+    );
+    expect(doubleSettleMutant.passed, isFalse);
   });
 
   test(
