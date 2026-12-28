@@ -126,7 +126,7 @@ class _StatefulLeafState extends State<_StatefulLeaf> {
 }
 
 void main() {
-  group('V-T-NV-RTR-007 SwitchingRouter', () {
+  group('V-T-NV-RTR-007 RouterProxy', () {
     test(
       'switches independent routers, isolates emissions, and exposes state',
       () async {
@@ -137,7 +137,7 @@ void main() {
         addTearDown(guestRouter.dispose);
         addTearDown(sessionRouter.dispose);
 
-        final switching = SwitchingRouter(
+        final switching = RouterProxy(
           initialRouter: guestRouter,
           initialScopeId: 'guest',
         );
@@ -253,7 +253,7 @@ void main() {
           return false;
         };
 
-        final switching = SwitchingRouter(initialRouter: routerA);
+        final switching = RouterProxy(initialRouter: routerA);
         addTearDown(switching.dispose);
 
         expect(await switching.onSystemBack!.call(), isTrue);
@@ -318,7 +318,7 @@ void main() {
         addTearDown(router1.dispose);
         addTearDown(router2.dispose);
 
-        final switching = SwitchingRouter(
+        final switching = RouterProxy(
           initialRouter: router1,
           initialScopeId: 's1',
           initialPageDecorator: makeDecorator('s1'),
@@ -389,7 +389,7 @@ void main() {
       await ownedRouter.init();
       await unownedRouter.init();
 
-      final nonOwning = SwitchingRouter(initialRouter: unownedRouter);
+      final nonOwning = RouterProxy(initialRouter: unownedRouter);
       await nonOwning.dispose();
       await nonOwning.dispose();
       expect(nonOwning.isDisposed, isTrue);
@@ -399,7 +399,7 @@ void main() {
       await nonOwning.pushRoute(_TestRoute('after'));
       expect(unownedRouter.currentState.length, 1);
 
-      final owning = SwitchingRouter(
+      final owning = RouterProxy(
         initialRouter: ownedRouter,
         disposeActiveOnDispose: true,
       );

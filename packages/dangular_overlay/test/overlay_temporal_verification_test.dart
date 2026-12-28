@@ -37,7 +37,7 @@ final class _OverlaySchedulerModelState {
   /// Concrete navigator (`0` or `1`) that received [activeKey], or `-1`.
   final int activeOwnerNav;
 
-  /// Currently active navigator (`0` or `1`) in `SwitchingOverlayNavigator`.
+  /// Currently active navigator (`0` or `1`) in `OverlayNavigatorProxy`.
   final int currentNav;
 
   /// Whether a settled scheduled modal was left behind on an inactive nav.
@@ -516,7 +516,7 @@ final class _OverlayPbtHarness
   late final RouterStateMachine router;
   late final OverlayNavigatorStateMachine navA;
   late final OverlayNavigatorStateMachine navB;
-  late final SwitchingOverlayNavigator switching;
+  late final OverlayNavigatorProxy switching;
   late final PriorityOverlayScheduler scheduler;
   late final PageOverlayStateMachine page;
   late final RouterOverlayMediator mediator;
@@ -578,7 +578,7 @@ final class _OverlayPbtHarness
     await navB.init();
     await page.init();
 
-    switching = SwitchingOverlayNavigator(initialNavigator: navA);
+    switching = OverlayNavigatorProxy(initialNavigator: navA);
     scheduler = PriorityOverlayScheduler(deduplicateByKey: deduplicateByKey);
     mediator =
         RouterOverlayMediator(
@@ -1505,7 +1505,7 @@ void main() {
   });
 
   test(
-    'V-T-NV-OVL-007 TemporalGenerator verifies SwitchingOverlayNavigator, '
+    'V-T-NV-OVL-007 TemporalGenerator verifies OverlayNavigatorProxy, '
     'SetStack, userDismissResult, scheduler dedup, and mediator snapshot',
     () async {
       final result = await runTemporalGenerator(

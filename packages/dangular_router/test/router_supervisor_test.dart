@@ -1031,7 +1031,7 @@ void main() {
     });
 
     test(
-      'SwitchingRouter and RouterSupervisor settle rewritten '
+      'RouterProxy and RouterSupervisor settle rewritten '
       'CompletableEvent PopRouterEvent.forPage on both add and addCompletable',
       () async {
         final inner1 = RouterStateMachine(
@@ -1042,7 +1042,7 @@ void main() {
         );
         await inner1.init();
         await inner2.init();
-        final switching = SwitchingRouter(initialRouter: inner1);
+        final switching = RouterProxy(initialRouter: inner1);
         switching.switchRouter(inner2, scopeId: 's2');
         addTearDown(() async {
           await switching.dispose();
@@ -1088,7 +1088,7 @@ void main() {
       },
     );
 
-    testWidgets('nested SwitchingRouter and RouterSupervisor preserve inner '
+    testWidgets('nested RouterProxy and RouterSupervisor preserve inner '
         'prefixes so Navigator.pop synchronizes leaf router stack', (
       tester,
     ) async {
@@ -1100,9 +1100,9 @@ void main() {
       );
       await leafA.init();
       await leafB.init();
-      final inner = SwitchingRouter(initialRouter: leafA, initialScopeId: 'i0');
+      final inner = RouterProxy(initialRouter: leafA, initialScopeId: 'i0');
       inner.switchRouter(leafB, scopeId: 'i1'); // inner generation = 1
-      final outer = SwitchingRouter(initialRouter: inner, initialScopeId: 'o0');
+      final outer = RouterProxy(initialRouter: inner, initialScopeId: 'o0');
       outer.switchRouter(inner, scopeId: 'o1'); // outer generation = 1
 
       final delegate = NavigationRouterDelegate(router: outer);
@@ -1220,7 +1220,7 @@ void main() {
     });
 
     test(
-      'RouterSupervisor, SwitchingRouter, and SessionRouterProxy settle '
+      'RouterSupervisor, RouterProxy, and SessionRouterProxy settle '
       'inner CompletableEvent wrapped inside DelegatableEvent when dropped',
       () async {
         final base = RouterStateMachine(initialRoutes: [_TestRoute('home')]);
@@ -1232,7 +1232,7 @@ void main() {
         proxy.add(_DelegatedRouterEvent(proxyInner));
         expect(proxyInner.completer.isCompleted, isTrue);
 
-        final switching = SwitchingRouter(initialRouter: base);
+        final switching = RouterProxy(initialRouter: base);
         await switching.dispose();
         final switchInner = _CompletableInnerPush(_TestRoute('s1'));
         switching.add(_DelegatedRouterEvent(switchInner));

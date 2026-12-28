@@ -9,7 +9,7 @@ import '../resolver/contract.dart';
 import '../route/contract.dart';
 import '../router/contract.dart';
 import '../router/router_supervisor.dart';
-import '../router/switching_router.dart';
+import '../router/router_proxy.dart';
 import 'route_transition.dart';
 
 /// Flutter [RouterDelegate] synchronizing a [NavigationRouter] with [Navigator].

@@ -152,12 +152,12 @@ flowchart LR
   snapshots in a bounded `StateEmitter`-backed ring buffer (`maxEntries`,
   `matchingPattern`, `clear()`, and idempotent `dispose()`).
 
-### 6. Supervisor-Switched `SwitchingRouter` & `RoutePageDecoratorHost` (`lib/src/router/`)
+### 6. Supervisor-Switched `RouterProxy` & `RoutePageDecoratorHost` (`lib/src/router/`)
 
 - `typedef RoutePageDecorator = Page<dynamic> Function(NavigationRoute route, Page<dynamic> page);`
 - `abstract interface class RoutePageDecoratorHost`: capability interface checked by
   `NavigationRouterDelegate` to apply `activePageDecorator` before `decoratePage`.
-- `final class SwitchingRouter implements NavigationRouter, SystemBackHandleable, RoutePageDecoratorHost`:
+- `final class RouterProxy implements NavigationRouter, SystemBackHandleable, RoutePageDecoratorHost`:
   - Wraps an active `NavigationRouter` behind a single stable `state` stream,
     `currentState`, `Navigator`, `RouterHistoryStore`, and `SystemBackHandleable`
     endpoint so application scopes (for example `GuestRouter` and
@@ -175,7 +175,7 @@ flowchart LR
     global `onSystemBack` ahead of the active router's `onSystemBack`.
   - Releases retained closures and listeners on `dispose()` without owning
     scope lifecycles unless `disposeActiveOnDispose: true` is configured.
-  - Declarative mode `SwitchingRouter.fromSignal(Signal<RouteScope>, {bool disposeActiveOnDispose = false})`
+  - Declarative mode `RouterProxy.fromSignal(Signal<RouteScope>, {bool disposeActiveOnDispose = false})`
     tracks a reactive `Signal<RouteScope>` (`switchLatest` / monad `join`
     semantics), skips equal-scope updates without incrementing
     `scopeGeneration`, detaches the signal listener on `dispose()`, and rejects
@@ -212,12 +212,12 @@ flowchart LR
     failed incoming scopes without disturbing an active previous scope, waits for
     outgoing-generation routes via an optional `RouteExitTracker`, disposes the
     outgoing router (when `disposeRouter` is `true`), and runs `onDispose`.
-  - Translates active-generation `PopRouterEvent.forPage(IdentityKey)` pops
-    scoped by `RouterState.pageIdentityPrefix` (`stripPrefix`, preserving nested
-    switching prefixes), drops expired-generation pops, settles dropped
-    `CompletableEvent`s (including `DelegatableEvent`-wrapped events across
-    `RouterSupervisor`, `SwitchingRouter`, and `SessionRouterProxy`), and chains
-    global `onSystemBack` ahead of the active router's `onSystemBack`.
+  - Composes an internal `RouterProxy` for scope generation stamping, active
+    state forwarding, `activePageDecorator`, `onSystemBack` chaining,
+    `PopRouterEvent.forPage(IdentityKey)` prefix stripping, expired-generation
+    filtering, and `CompletableEvent` / `DelegatableEvent` drop settlement,
+    leaving `RouterSupervisor` focused solely on phase planning, async factory
+    rollback, and exit-tracked scope teardown.
 - `abstract final class RouterPlanSteps` (`lib/src/coordination/router_plan_steps.dart`):
   - Stateless vertical `CommandPlan` adapter (`push`, `pop`, `popUntil`,
     `replaceTop`, `setStack`) resolving an explicit `NavigationRouter` or
@@ -238,7 +238,7 @@ flowchart LR
 - **Monotone authority revocation (`SessionRouterProxy`):** Transitions monotonically from `Active -> Detached`; once detached, future mutations settle as no-ops without mutating the underlying `NavigationRouter`.
 - **Queue policy distinction (`RouterQueuePolicy.restartable`):** Unlike `EventPolicy.restartable` (which cancels active runs), `RouterQueuePolicy.restartable` drops only pending queued events of the same `runtimeType` while letting an active `_active` step finish.
 - **Route scope graph join-semilattice (`RouteScopeGraph.union`):** For graphs sharing `initial`, `union` satisfies idempotence (`g.union(g) == g`), commutativity (`g1.union(g2) == g2.union(g1)`), and associativity; `product` preserves axis transition legality and reachability from `(g1.initial, g2.initial)`.
-- **Declarative switching (`SwitchingRouter.fromSignal`):** Satisfies identity under `ConstantSignal`, idempotent scope deduplication, `switchLatest` stale-router isolation, glitch-free single `scopeGeneration` increment per `SignalBatch.run`, and associative nesting.
+- **Declarative switching (`RouterProxy.fromSignal`):** Satisfies identity under `ConstantSignal`, idempotent scope deduplication, `switchLatest` stale-router isolation, glitch-free single `scopeGeneration` increment per `SignalBatch.run`, and associative nesting.
 
 ## Runtime Behavior
 
@@ -332,21 +332,21 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** `PopScope` intercepts back after `onSystemBack`, `decoratePage` wraps pages once per identity, Material internal popups avoid false positives, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-007"></a>V-T-NV-RTR-007 — `[test]` `SwitchingRouter` supervisor switching, page isolation, and GC isolation
+#### <a id="v-t-nv-rtr-007"></a>V-T-NV-RTR-007 — `[test]` `RouterProxy` supervisor switching, page isolation, and GC isolation
 
 - **Layer:** unit / widget / temporal / formal (`flutter test`)
-- **Target:** `SwitchingRouter`, `RoutePageDecoratorHost`, `NavigationRouterDelegate`, `RouterState`
-- **Files:** `packages/dangular_router/test/switching_router_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
+- **Target:** `RouterProxy`, `RoutePageDecoratorHost`, `NavigationRouterDelegate`, `RouterState`
+- **Files:** `packages/dangular_router/test/router_proxy_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
 - **Fakes / Fixtures:** independent guest vs. session `RouterStateMachine` pairs, custom scoped commands, `MaterialApp.router` with `RoutePageDecorator`, async cancellable commands, and `_TaggedRoute` leak fixtures
 - **Pass:** switching routers isolates parsers, resolvers, commands, `RoutePageDecorator`, `scopeGeneration` page caches, and `onSystemBack` chains; detached routers emit zero events; outgoing routers release cleanly (`notGced == 0`); temporal properties and BFS `ModelChecker` pass.
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-008"></a>V-T-NV-RTR-008 — `[test]` Algebraic `RouteScopeGraph`, `StateMachinePlanKeySource`, and `SwitchingRouter.fromSignal`
+#### <a id="v-t-nv-rtr-008"></a>V-T-NV-RTR-008 — `[test]` Algebraic `RouteScopeGraph`, `StateMachinePlanKeySource`, and `RouterProxy.fromSignal`
 
 - **Layer:** unit / widget / temporal / formal (`flutter test`)
-- **Target:** `RouteScope`, `RouteScopeGraph`, `StateMachinePlanKeySource`, `SwitchingRouter.fromSignal`
+- **Target:** `RouteScope`, `RouteScopeGraph`, `StateMachinePlanKeySource`, `RouterProxy.fromSignal`
 - **Files:** `packages/dangular_router/test/algebraic_switching_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
-- **Fakes / Fixtures:** multi-phase `RouteScope` values, derived `SignalBatch` signals, nested `SwitchingRouter` instances, and `RouteScopeGraph` product models
+- **Fakes / Fixtures:** multi-phase `RouteScope` values, derived `SignalBatch` signals, nested `RouterProxy` instances, and `RouteScopeGraph` product models
 - **Pass:** invalid graphs throw on construction; `union` laws, `restrict`, and `product` hold; `fromSignal` preserves identity, scope deduplication, glitch-free `SignalBatch` switching, nested composition, `ModelChecker` invariants, and zero `notGced` leaks (`Probe 7f`).
 - **Evidence:** present
 

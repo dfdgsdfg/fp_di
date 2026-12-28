@@ -93,7 +93,7 @@ final class _PlanCoordHarness
   late final RouterStateMachine router;
   late final OverlayNavigatorStateMachine navA;
   late final OverlayNavigatorStateMachine navB;
-  late final SwitchingOverlayNavigator switching;
+  late final OverlayNavigatorProxy switching;
   late final PriorityOverlayScheduler scheduler;
   late final RouterOverlayMediator mediator;
   late final _PlanCoordVm vm;
@@ -147,7 +147,7 @@ final class _PlanCoordHarness
     await navA.init();
     await navB.init();
 
-    switching = SwitchingOverlayNavigator(initialNavigator: navA);
+    switching = OverlayNavigatorProxy(initialNavigator: navA);
     scheduler = PriorityOverlayScheduler();
     mediator = RouterOverlayMediator(
       router: router,
@@ -422,7 +422,7 @@ TemporalGenerator<_PlanCoordHarness> _buildPlanCoordGenerator({
 
 void main() {
   test('TemporalGenerator verifies OverlayPlanSteps + RouterPlanSteps + '
-      'CoordinationTemporalObserver under SwitchingOverlayNavigator '
+      'CoordinationTemporalObserver under OverlayNavigatorProxy '
       '(dropOnSwitch: true)', () async {
     final result = await runTemporalGenerator(
       _buildPlanCoordGenerator(dropOnSwitch: true),
@@ -440,7 +440,7 @@ void main() {
   });
 
   test('TemporalGenerator verifies OverlayPlanSteps + RouterPlanSteps + '
-      'CoordinationTemporalObserver under SwitchingOverlayNavigator '
+      'CoordinationTemporalObserver under OverlayNavigatorProxy '
       '(dropOnSwitch: false)', () async {
     final result = await runTemporalGenerator(
       _buildPlanCoordGenerator(dropOnSwitch: false),

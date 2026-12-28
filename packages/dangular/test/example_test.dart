@@ -234,7 +234,7 @@ void main() {
     },
   );
 
-  testWidgets('supervisor_session_router.dart orchestrates SwitchingRouter, '
+  testWidgets('supervisor_session_router.dart orchestrates RouterProxy, '
       'ScopeBoundary, DiViewModelScope, and deep-link replay', (
     WidgetTester tester,
   ) async {
@@ -244,7 +244,7 @@ void main() {
 
     final coordinator = scope
         .get<supervisor_example.SessionDeepLinkCoordinator>();
-    final switchingRouter = scope.get<SwitchingRouter>();
+    final switchingRouter = scope.get<RouterProxy>();
 
     await tester.pumpWidget(
       supervisor_example.SupervisorSessionApp(scope: scope),

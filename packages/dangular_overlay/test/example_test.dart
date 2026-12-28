@@ -87,89 +87,84 @@ void main() {
     },
   );
 
-  testWidgets(
-    'example/session_and_page_portal.dart demonstrates '
-    'SwitchingOverlayNavigator, atomic SetStack, OverlayPortal, and snapshot',
-    (WidgetTester tester) async {
-      final guestOverlays = OverlayNavigatorStateMachine();
-      final sessionOverlays = OverlayNavigatorStateMachine();
-      await guestOverlays.init();
-      await sessionOverlays.init();
-      final switching = SwitchingOverlayNavigator(
-        initialNavigator: guestOverlays,
-      );
-      final pageOverlay = PageOverlayStateMachine();
-      await pageOverlay.init();
-      final router = RouterStateMachine(
-        initialRoutes: <NavigationRoute>[
-          portal_example.PortalHomeRoute(pageOverlay: pageOverlay),
-        ],
-      );
-      await router.init();
-      final mediator =
-          RouterOverlayMediator(router: router, overlayNavigator: switching)
-            ..registerPageTarget(pageOverlay)
-            ..initialize();
-      final delegate = NavigationRouterDelegate(router: router);
-      addTearDown(() async {
-        mediator.dispose();
-        delegate.dispose();
-        await switching.dispose();
-        await guestOverlays.dispose();
-        await sessionOverlays.dispose();
-        await pageOverlay.dispose();
-        await router.dispose();
-      });
+  testWidgets('example/session_and_page_portal.dart demonstrates '
+      'OverlayNavigatorProxy, atomic SetStack, OverlayPortal, and snapshot', (
+    WidgetTester tester,
+  ) async {
+    final guestOverlays = OverlayNavigatorStateMachine();
+    final sessionOverlays = OverlayNavigatorStateMachine();
+    await guestOverlays.init();
+    await sessionOverlays.init();
+    final switching = OverlayNavigatorProxy(initialNavigator: guestOverlays);
+    final pageOverlay = PageOverlayStateMachine();
+    await pageOverlay.init();
+    final router = RouterStateMachine(
+      initialRoutes: <NavigationRoute>[
+        portal_example.PortalHomeRoute(pageOverlay: pageOverlay),
+      ],
+    );
+    await router.init();
+    final mediator =
+        RouterOverlayMediator(router: router, overlayNavigator: switching)
+          ..registerPageTarget(pageOverlay)
+          ..initialize();
+    final delegate = NavigationRouterDelegate(router: router);
+    addTearDown(() async {
+      mediator.dispose();
+      delegate.dispose();
+      await switching.dispose();
+      await guestOverlays.dispose();
+      await sessionOverlays.dispose();
+      await pageOverlay.dispose();
+      await router.dispose();
+    });
 
-      await tester.pumpWidget(
-        portal_example.SessionPortalApp(
-          switchingOverlays: switching,
-          routerDelegate: delegate,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Portal Body'), findsOneWidget);
+    await tester.pumpWidget(
+      portal_example.SessionPortalApp(
+        switchingOverlays: switching,
+        routerDelegate: delegate,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Portal Body'), findsOneWidget);
 
-      // Page coachmark teleports above AppBar via OverlayPortal.
-      final coachmark = portal_example.createCoachmarkRoute();
-      pageOverlay.pushPageOverlay(coachmark);
-      await tester.pump();
-      expect(find.text('Coachmark Over AppBar'), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.text('Coachmark Over AppBar')).dy,
-        lessThan(40),
-      );
-      await tester.tap(find.text('Coachmark Over AppBar'));
-      await tester.pump();
-      expect(await coachmark.future, 'got-it');
+    // Page coachmark teleports above AppBar via OverlayPortal.
+    final coachmark = portal_example.createCoachmarkRoute();
+    pageOverlay.pushPageOverlay(coachmark);
+    await tester.pump();
+    expect(find.text('Coachmark Over AppBar'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Coachmark Over AppBar')).dy,
+      lessThan(40),
+    );
+    await tester.tap(find.text('Coachmark Over AppBar'));
+    await tester.pump();
+    expect(await coachmark.future, 'got-it');
 
-      // Switch to session overlays and verify pinned preservation on setStack.
-      final pinned = portal_example.createPinnedAlertRoute();
-      final firstBanner = portal_example.createSessionBannerRoute('Session v1');
-      await sessionOverlays.push(pinned);
-      await sessionOverlays.push(firstBanner);
-      switching.switchNavigator(sessionOverlays);
-      await tester.pump();
-      expect(find.text('Pinned Alert'), findsOneWidget);
-      expect(find.text('Session v1'), findsOneWidget);
+    // Switch to session overlays and verify pinned preservation on setStack.
+    final pinned = portal_example.createPinnedAlertRoute();
+    final firstBanner = portal_example.createSessionBannerRoute('Session v1');
+    await sessionOverlays.push(pinned);
+    await sessionOverlays.push(firstBanner);
+    switching.switchNavigator(sessionOverlays);
+    await tester.pump();
+    expect(find.text('Pinned Alert'), findsOneWidget);
+    expect(find.text('Session v1'), findsOneWidget);
 
-      final secondBanner = portal_example.createSessionBannerRoute(
-        'Session v2',
-      );
-      await switching.setStack([secondBanner]);
-      await tester.pump();
-      await expectLater(firstBanner.future, completes);
-      expect(find.text('Pinned Alert'), findsOneWidget);
-      expect(find.text('Session v2'), findsOneWidget);
+    final secondBanner = portal_example.createSessionBannerRoute('Session v2');
+    await switching.setStack([secondBanner]);
+    await tester.pump();
+    await expectLater(firstBanner.future, completes);
+    expect(find.text('Pinned Alert'), findsOneWidget);
+    expect(find.text('Session v2'), findsOneWidget);
 
-      final snap = mediator.snapshot;
-      expect(snap.isInitialized, isTrue);
-      expect(snap.overlayStackLength, 2);
-      expect(snap.registeredPageTargetCount, 1);
+    final snap = mediator.snapshot;
+    expect(snap.isInitialized, isTrue);
+    expect(snap.overlayStackLength, 2);
+    expect(snap.registeredPageTargetCount, 1);
 
-      // Unmounting preserves caller-owned pageOverlay until caller disposes it.
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(pageOverlay.isAlive, isTrue);
-    },
-  );
+    // Unmounting preserves caller-owned pageOverlay until caller disposes it.
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(pageOverlay.isAlive, isTrue);
+  });
 }

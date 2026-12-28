@@ -118,9 +118,9 @@ flowchart LR
     - Creates `sessionScope = appScope.child(module: sessionModule)` and awaits
       `sessionScope.initialize()`.
     - Resolves `targetRouter` from `sessionRouterResolver(sessionScope)` when
-      `rootRouter` is a `SwitchingRouter` (or uses `rootRouter`), builds
+      `rootRouter` is a `RouterProxy` (or uses `rootRouter`), builds
       `SessionRouterProxy(targetRouter)`, updates `scopeListenable.value = sessionScope`,
-      and switches `SwitchingRouter` to `targetRouter` with optional
+      and switches `RouterProxy` to `targetRouter` with optional
       `ScopeBoundary`-wrapping `pageDecorator`.
     - If initialization or switching fails, restores `guestRouter` and
       `appScope` and disposes `sessionScope` cleanly.
@@ -129,7 +129,7 @@ flowchart LR
     - Step 1 (synchronous): calls `_activeSessionRouter?.detach()` and clears
       `_activeSessionRouter`.
     - Step 2 (synchronous): sets `scopeListenable.value = appScope` and switches
-      `SwitchingRouter` back to `guestRouter` BEFORE calling `dispose()` so
+      `RouterProxy` back to `guestRouter` BEFORE calling `dispose()` so
       session pages unmount (releasing `ScopeBoundary` holds) and Flutter
       descendants never read a disposing scope.
     - Step 3 (asynchronous): awaits `sessionScope.dispose()`, which disposes any

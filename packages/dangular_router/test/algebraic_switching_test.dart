@@ -187,7 +187,7 @@ void main() {
     });
 
     test(
-      'SwitchingRouter.fromSignal upholds identity, scope deduplication, '
+      'RouterProxy.fromSignal upholds identity, scope deduplication, '
       'glitch-free batching, nested associativity, and stale isolation',
       () async {
         final rGuest = RouterStateMachine(
@@ -207,7 +207,7 @@ void main() {
         addTearDown(rSession.dispose);
 
         // 1. Identity under ConstantSignal.
-        final identityHost = SwitchingRouter.fromSignal(
+        final identityHost = RouterProxy.fromSignal(
           ConstantSignal<RouteScope>(RouteScope(router: rGuest, id: 'guest')),
         );
         addTearDown(identityHost.dispose);
@@ -236,7 +236,7 @@ void main() {
           };
         });
 
-        final switching = SwitchingRouter.fromSignal(scopeSignal);
+        final switching = RouterProxy.fromSignal(scopeSignal);
         addTearDown(switching.dispose);
         final generationsSeen = <int>[];
         switching.state.listen((s) => generationsSeen.add(s.scopeGeneration));
@@ -263,12 +263,12 @@ void main() {
           const ValueIdentityKey<String>('onboard'),
         );
 
-        // 3. Nested associativity: outer SwitchingRouter.fromSignal over inner.
+        // 3. Nested associativity: outer RouterProxy.fromSignal over inner.
         final outerSignal = MutableSignal<RouteScope>(
           RouteScope(router: switching, id: 'outer-a'),
         );
         addTearDown(outerSignal.dispose);
-        final outer = SwitchingRouter.fromSignal(outerSignal);
+        final outer = RouterProxy.fromSignal(outerSignal);
         addTearDown(outer.dispose);
         expect(
           outer.currentState.currentRoute.key,
@@ -283,7 +283,7 @@ void main() {
     );
 
     testWidgets(
-      'NavigationRouterDelegate follows controller -> SwitchingRouter.fromSignal',
+      'NavigationRouterDelegate follows controller -> RouterProxy.fromSignal',
       (tester) async {
         final rGuest = RouterStateMachine(
           initialRoutes: [_ScopeRoute('guest-view')],
@@ -331,7 +331,7 @@ void main() {
           },
         );
 
-        final router = SwitchingRouter.fromSignal(scopeSignal);
+        final router = RouterProxy.fromSignal(scopeSignal);
         final delegate = NavigationRouterDelegate(router: router);
         addTearDown(delegate.dispose);
         addTearDown(router.dispose);

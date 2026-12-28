@@ -18,13 +18,31 @@ abstract interface class RoutePageDecoratorHost {
   RoutePageDecorator? get activePageDecorator;
 }
 
+/// Settles any [CompletableEvent] (directly or nested inside [DelegatableEvent]
+/// wrappers) when an event is dropped without executing on an active router.
+void settleDroppedRouterEvent(Object? event) {
+  Object? cursor = event;
+  for (var depth = 0; cursor != null && depth < 16; depth++) {
+    if (cursor is CompletableEvent && !cursor.completer.isCompleted) {
+      cursor.completer.complete();
+    }
+    if (cursor is DelegatableEvent) {
+      final next = cursor.event;
+      if (identical(next, cursor)) break;
+      cursor = next;
+    } else {
+      break;
+    }
+  }
+}
+
 /// Stable [NavigationRouter] proxy delegating navigation to an active scoped
-/// [NavigationRouter] while isolating page identities and system-back handling across
-/// scope transitions.
-final class SwitchingRouter
+/// [NavigationRouter] while isolating page identities and system-back handling
+/// across scope transitions.
+final class RouterProxy
     implements NavigationRouter, SystemBackHandleable, RoutePageDecoratorHost {
-  /// Creates a [SwitchingRouter] initially delegating to [initialRouter].
-  SwitchingRouter({
+  /// Creates a [RouterProxy] initially delegating to [initialRouter].
+  RouterProxy({
     required NavigationRouter initialRouter,
     String? initialScopeId,
     RoutePageDecorator? initialPageDecorator,
@@ -38,17 +56,17 @@ final class SwitchingRouter
          lastScope: null,
        );
 
-  /// Creates a declarative [SwitchingRouter] driven by [scopeSignal].
+  /// Creates a declarative [RouterProxy] driven by [scopeSignal].
   ///
   /// Changes on [scopeSignal] update delegation atomically via
   /// `switchLatest` semantics, skipping equivalent [RouteScope] values and
   /// rejecting imperative [switchRouter] calls.
-  factory SwitchingRouter.fromSignal(
+  factory RouterProxy.fromSignal(
     Signal<RouteScope> scopeSignal, {
     bool disposeActiveOnDispose = false,
   }) {
     final initial = scopeSignal.value;
-    return SwitchingRouter._(
+    return RouterProxy._(
       initialRouter: initial.router,
       initialScopeId: initial.id,
       initialPageDecorator: initial.pageDecorator,
@@ -58,7 +76,7 @@ final class SwitchingRouter
     );
   }
 
-  SwitchingRouter._({
+  RouterProxy._({
     required NavigationRouter initialRouter,
     required String? initialScopeId,
     required RoutePageDecorator? initialPageDecorator,
@@ -86,7 +104,7 @@ final class SwitchingRouter
   static NavigationRouter _requireLiveRouter(NavigationRouter router) {
     if (router.isDisposed || router.isDisposing) {
       throw StateError(
-        'Cannot attach a disposed NavigationRouter to SwitchingRouter.',
+        'Cannot attach a disposed NavigationRouter to RouterProxy.',
       );
     }
     return router;
@@ -161,7 +179,7 @@ final class SwitchingRouter
   }) {
     if (_scopeSignal != null) {
       throw StateError(
-        'Cannot call switchRouter on a signal-driven SwitchingRouter.',
+        'Cannot call switchRouter on a signal-driven RouterProxy.',
       );
     }
     _applySwitch(nextRouter, scopeId: scopeId, pageDecorator: pageDecorator);
@@ -187,7 +205,7 @@ final class SwitchingRouter
     required RoutePageDecorator? pageDecorator,
   }) {
     if (_disposed || _disposing) {
-      throw StateError('Cannot switch a disposed SwitchingRouter.');
+      throw StateError('Cannot switch a disposed RouterProxy.');
     }
     _requireLiveRouter(nextRouter);
     _unlistenActive?.call();
@@ -212,21 +230,7 @@ final class SwitchingRouter
   RouterState _wrapState(RouterState raw) =>
       raw.withScope(scopeId: _activeScopeId, scopeGeneration: _generation);
 
-  void _settleEvent(Object? event) {
-    Object? cursor = event;
-    for (var depth = 0; cursor != null && depth < 16; depth++) {
-      if (cursor is CompletableEvent && !cursor.completer.isCompleted) {
-        cursor.completer.complete();
-      }
-      if (cursor is DelegatableEvent) {
-        final next = cursor.event;
-        if (identical(next, cursor)) break;
-        cursor = next;
-      } else {
-        break;
-      }
-    }
-  }
+  void _settleEvent(Object? event) => settleDroppedRouterEvent(event);
 
   RouterEvent? _translateEvent(RouterEvent event) {
     if (event is PopRouterEvent && event.pageIdentity != null) {

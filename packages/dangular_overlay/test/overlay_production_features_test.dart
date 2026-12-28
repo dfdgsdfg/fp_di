@@ -247,7 +247,7 @@ void main() {
     });
   });
 
-  group('V-T-NV-OVL-006 SwitchingOverlayNavigator', () {
+  group('V-T-NV-OVL-006 OverlayNavigatorProxy', () {
     testWidgets(
       'switches imperative and signal-driven navigators, syncs pattern path, '
       'suppresses detached emissions, and integrates with OverlayHostView',
@@ -259,7 +259,7 @@ void main() {
         addTearDown(() => base.isDisposed ? null : base.dispose());
         addTearDown(() => session.isDisposed ? null : session.dispose());
 
-        final switching = SwitchingOverlayNavigator(initialNavigator: base);
+        final switching = OverlayNavigatorProxy(initialNavigator: base);
         addTearDown(switching.dispose);
 
         final homePath = PatternPath.root / 'home';
@@ -285,7 +285,7 @@ void main() {
         expect(switching.scopeGeneration, 0);
 
         // Session route filtered to homePath becomes immediately visible after
-        // switch because SwitchingOverlayNavigator syncs currentPatternPath.
+        // switch because OverlayNavigatorProxy syncs currentPatternPath.
         await session.push(
           DialogOverlayRoute<void>(
             key: _k('session-modal'),
@@ -314,10 +314,10 @@ void main() {
         expect(emissions, isEmpty);
         expect(find.text('Stale Guest'), findsNothing);
 
-        // Signal-driven SwitchingOverlayNavigator rejects imperative switch.
+        // Signal-driven OverlayNavigatorProxy rejects imperative switch.
         final signal = MutableSignal<OverlayNavigator>(base);
         addTearDown(signal.dispose);
-        final reactive = SwitchingOverlayNavigator.fromSignal(signal);
+        final reactive = OverlayNavigatorProxy.fromSignal(signal);
         addTearDown(reactive.dispose);
         expect(() => reactive.switchNavigator(session), throwsStateError);
         signal.value = session;
@@ -597,7 +597,7 @@ void main() {
 
         final live = OverlayNavigatorStateMachine();
         await live.init();
-        final switching = SwitchingOverlayNavigator(initialNavigator: live);
+        final switching = OverlayNavigatorProxy(initialNavigator: live);
         await switching.dispose();
         await live.dispose();
 
@@ -626,7 +626,7 @@ void main() {
       },
     );
 
-    test('SwitchingOverlayNavigator syncs stale non-null currentPatternPath '
+    test('OverlayNavigatorProxy syncs stale non-null currentPatternPath '
         'when returning to base navigator with a single emission', () async {
       final base = OverlayNavigatorStateMachine();
       final session = OverlayNavigatorStateMachine();
@@ -638,7 +638,7 @@ void main() {
       final loginPath = PatternPath.root / 'login';
       final clubPath = PatternPath.root / 'clubs';
       await base.setCurrentPatternPath(loginPath);
-      final switching = SwitchingOverlayNavigator(initialNavigator: base);
+      final switching = OverlayNavigatorProxy(initialNavigator: base);
       addTearDown(switching.dispose);
 
       switching.switchNavigator(session);
@@ -668,7 +668,7 @@ void main() {
         await navB.init();
         addTearDown(navA.dispose);
         addTearDown(navB.dispose);
-        final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+        final switching = OverlayNavigatorProxy(initialNavigator: navA);
         addTearDown(switching.dispose);
 
         expect(
@@ -879,7 +879,7 @@ void main() {
       await router.init();
       await navA.init();
       await navB.init();
-      final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+      final switching = OverlayNavigatorProxy(initialNavigator: navA);
       final scheduler = PriorityOverlayScheduler();
       final mediator = RouterOverlayMediator(
         router: router,
@@ -932,7 +932,7 @@ void main() {
         await router.init();
         await navA.init();
         await navB.init();
-        final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+        final switching = OverlayNavigatorProxy(initialNavigator: navA);
         final scheduler = PriorityOverlayScheduler();
         final mediator = RouterOverlayMediator(
           router: router,
@@ -1309,7 +1309,7 @@ void main() {
       final r2 = RouterStateMachine(initialRoutes: [sharedRoute]);
       await r1.init();
       await r2.init();
-      final switching = SwitchingRouter(initialRouter: r1);
+      final switching = RouterProxy(initialRouter: r1);
       final nav = OverlayNavigatorStateMachine();
       final page = PageOverlayStateMachine();
       await nav.init();
@@ -1341,14 +1341,14 @@ void main() {
       expect(tip.isDismissed, isTrue);
     });
 
-    test('SwitchingOverlayNavigator syncs null currentPatternPath to avoid '
+    test('OverlayNavigatorProxy syncs null currentPatternPath to avoid '
         'stale path regression', () async {
       final navA = OverlayNavigatorStateMachine();
       final navB = OverlayNavigatorStateMachine();
       await navA.init();
       await navB.init();
       await navB.setCurrentPatternPath(PatternPath.root / 'old');
-      final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+      final switching = OverlayNavigatorProxy(initialNavigator: navA);
       addTearDown(() async {
         await switching.dispose();
         await navA.dispose();

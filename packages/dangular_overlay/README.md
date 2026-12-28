@@ -47,7 +47,7 @@ within each lane. Newer entries paint above older entries with equal priority.
 - **Atomic stack replacement & session switching:** Use `SetStackOverlayEvent`
   (`setStack`) to replace non-preserved routes atomically while preserving
   pinned/persistent overlays. Wrap base and session navigators behind
-  `SwitchingOverlayNavigator` (imperative or `.fromSignal`) so `OverlayHostView`
+  `OverlayNavigatorProxy` (imperative or `.fromSignal`) so `OverlayHostView`
   and `RouterOverlayMediator` observe one stable handle.
 - **Custom renderers, exit transitions, and observers:** Supply
   `OverlayHostView(routeViewBuilder: ..., retainExitingRoutes: true)` for custom
@@ -68,4 +68,4 @@ within each lane. Newer entries paint above older entries with equal priority.
 | Example | Focus | Test |
 |---|---|---|
 | `example/main.dart` | `userDismissResult`, animated `routeViewBuilder` + `retainExitingRoutes`, `OverlayNavigatorObserver`, persistent chrome back fall-through, `PriorityOverlayScheduler` dedup | `flutter test packages/dangular_overlay/test/example_test.dart` |
-| `example/session_and_page_portal.dart` | `SwitchingOverlayNavigator`, atomic `SetStackOverlayEvent` (preserving `isPinned`), caller-owned `PageOverlayHost(useOverlayPortal: true)`, `RouterOverlayMediator.snapshot` | `flutter test packages/dangular_overlay/test/example_test.dart` |
+| `example/session_and_page_portal.dart` | `OverlayNavigatorProxy`, atomic `SetStackOverlayEvent` (preserving `isPinned`), caller-owned `PageOverlayHost(useOverlayPortal: true)`, `RouterOverlayMediator.snapshot` | `flutter test packages/dangular_overlay/test/example_test.dart` |

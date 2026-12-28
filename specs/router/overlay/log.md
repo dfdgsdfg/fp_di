@@ -32,3 +32,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Switching `SwitchingOverlayNavigator` scopes or navigating away from `allowedRoutes` left scheduled entries stalling `PriorityOverlayScheduler`, and route changes promoted queued `PageOverlaySchedulerRoute` entries into departed pages.
 - Decision: Add `OverlayScheduler.removeWhere(predicate, {includeActive})` and add three default-`true` flags on `RouterOverlayMediator`: `dropActiveSchedulerOverlayOnNavigatorSwitch`, `dropHiddenSchedulerOverlayOnRouteChange`, and `dropPendingPageOverlaysOnRouteChange`. Keep `PageOverlayTarget` outside system-back interception so page overlays dismiss with route pops.
 - Consequences: Screen-bound and scope-bound scheduled overlays settle linearly and release VM/command closures on boundary exit by default, session/app notices with `allowedRoutes == null` survive in-scope deep-link navigation, and callers can opt into explicit-clear or unmount-only retention per mediator.
+
+## [2026-12-28] decision | Rename SwitchingOverlayNavigator to OverlayNavigatorProxy
+
+- Context: Renaming `SwitchingRouter` to `RouterProxy` left `SwitchingOverlayNavigator` with an inconsistent `Switching*` prefix for the symmetric non-owning delegation proxy in `dangular_overlay`.
+- Decision: Rename `SwitchingOverlayNavigator` (`switching_overlay_navigator.dart`) to `OverlayNavigatorProxy` (`overlay_navigator_proxy.dart`) across code, specs, ontology, and examples.
+- Consequences: `OverlayNavigatorStateMachine` and `OverlayNavigatorProxy` mirror `RouterStateMachine` and `RouterProxy` consistently across the workspace.

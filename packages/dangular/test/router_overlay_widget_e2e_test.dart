@@ -228,7 +228,7 @@ void main() {
     });
 
     testWidgets('OverlayHostView(retainExitingRoutes: true) handles allowedRoutes '
-        're-entry, SwitchingOverlayNavigator scope change, and PageOverlayHost.owned '
+        're-entry, OverlayNavigatorProxy scope change, and PageOverlayHost.owned '
         'unmount without framework errors', (tester) async {
       final guestRouter = RouterStateMachine(
         initialRoutes: [
@@ -255,11 +255,11 @@ void main() {
       await guestOverlays.init();
       await sessionOverlays.init();
 
-      final switchingRouter = SwitchingRouter(
+      final switchingRouter = RouterProxy(
         initialRouter: guestRouter,
         initialScopeId: 'guest',
       );
-      final switchingOverlays = SwitchingOverlayNavigator(
+      final switchingOverlays = OverlayNavigatorProxy(
         initialNavigator: guestOverlays,
       );
       final mediator = RouterOverlayMediator(
@@ -342,8 +342,8 @@ void main() {
     });
 
     testWidgets('seeded stateful widget sequence keeps OverlayHostView, '
-        'PageOverlayHost(useOverlayPortal), SwitchingRouter, and '
-        'SwitchingOverlayNavigator synchronized with zero framework errors', (
+        'PageOverlayHost(useOverlayPortal), RouterProxy, and '
+        'OverlayNavigatorProxy synchronized with zero framework errors', (
       tester,
     ) async {
       final rng = Random(20261228);
@@ -374,8 +374,8 @@ void main() {
       await oA.init();
       await oB.init();
 
-      final switchingRouter = SwitchingRouter(initialRouter: rA);
-      final switchingOverlays = SwitchingOverlayNavigator(initialNavigator: oA);
+      final switchingRouter = RouterProxy(initialRouter: rA);
+      final switchingOverlays = OverlayNavigatorProxy(initialNavigator: oA);
       final scheduler = PriorityOverlayScheduler();
       final mediator =
           RouterOverlayMediator(

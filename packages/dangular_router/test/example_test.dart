@@ -227,7 +227,7 @@ void main() {
     (WidgetTester tester) async {
       final guestRouter = switching_example.GuestRouter();
       await guestRouter.init();
-      final switchingRouter = SwitchingRouter(
+      final switchingRouter = RouterProxy(
         initialRouter: guestRouter,
         initialScopeId: 'guest',
       );

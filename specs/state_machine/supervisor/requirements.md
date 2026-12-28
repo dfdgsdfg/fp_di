@@ -29,7 +29,7 @@ At the same time, callers and `ViewModelScope` widgets expect one stable `StateM
 
 - Making `CommandStateMachine` itself restartable after `dispose()` finishes.
 - Automatic `fp_di` scope creation inside `StateMachineSupervisor` factories without explicit user wiring.
-- Replacing `ViewModelScope` widget names or removing `SwitchingRouter`.
+- Replacing `ViewModelScope` widget names or removing `RouterProxy`.
 
 ## User Stories
 

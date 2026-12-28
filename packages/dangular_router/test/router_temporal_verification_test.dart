@@ -1104,14 +1104,14 @@ void main() {
     );
   });
 
-  test('V-T-NV-RTR-007 ModelChecker verifies SwitchingRouter generation '
+  test('V-T-NV-RTR-007 ModelChecker verifies RouterProxy generation '
       'monotonicity, stale emission isolation, and expired pop filtering', () {
     final result = const ModelChecker().verify(_buildSwitchingModel());
     expect(result.passed, isTrue, reason: result.formatReport());
     expect(result.statesExplored, greaterThan(0));
   });
 
-  test('V-T-NV-RTR-007 TemporalGenerator verifies live SwitchingRouter '
+  test('V-T-NV-RTR-007 TemporalGenerator verifies live RouterProxy '
       'transitions, detached isolation, and expired pop filtering', () async {
     final result = await runTemporalGenerator(
       _buildSwitchingGenerator(),
@@ -1154,7 +1154,7 @@ void main() {
   });
 
   test('V-T-NV-RTR-007 TemporalGenerator verifies nested '
-      'SwitchingRouter(SwitchingRouter) multi-layer pageIdentityPrefix pop '
+      'RouterProxy(RouterProxy) multi-layer pageIdentityPrefix pop '
       'routing, stale rejection, and mid-run dispose', () async {
     final result = await runTemporalGenerator(
       _buildNestedSwitchingGenerator(),
@@ -1172,7 +1172,7 @@ void main() {
   });
 
   test('V-T-NV-RTR-008 TemporalGenerator verifies StateMachinePlanKeySource + '
-      'SwitchingRouter.fromSignal with SignalBatch coalescing, forPage, '
+      'RouterProxy.fromSignal with SignalBatch coalescing, forPage, '
       'DelegatableEvent, and mid-run dispose', () async {
     final result = await runTemporalGenerator(
       _buildSignalSwitchGenerator(),
@@ -1251,7 +1251,7 @@ TemporalModel<_SwitchingModelState> _buildSwitchingModel({
     disposed: false,
   );
   return TemporalModel<_SwitchingModelState>(
-    name: 'SwitchingRouterModel',
+    name: 'RouterProxyModel',
     initialStates: const [start],
     actions: [
       ModelAction.deterministic(
@@ -1342,7 +1342,7 @@ final class _SwitchingPbtHarness
         > {
   _SwitchingPbtHarness() {
     guestRouter = RouterStateMachine(initialRoutes: [_ModelRoute('guest')]);
-    switching = SwitchingRouter(
+    switching = RouterProxy(
       initialRouter: guestRouter,
       initialScopeId: 'guest',
     );
@@ -1353,7 +1353,7 @@ final class _SwitchingPbtHarness
   }
 
   late final RouterStateMachine guestRouter;
-  late final SwitchingRouter switching;
+  late final RouterProxy switching;
   late final void Function() _unlisten;
   final List<RouterStateMachine> sessionRouters = <RouterStateMachine>[];
   final List<RouterStateMachine> detachedRouters = <RouterStateMachine>[];
@@ -1467,7 +1467,7 @@ final class _SwitchingPbtSnapshot {
 
 TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
     TemporalGenerator<_SwitchingPbtHarness>(
-      name: 'SwitchingRouterTemporalPbt',
+      name: 'RouterProxyTemporalPbt',
       create: (_, _) => _SwitchingPbtHarness(),
       dispose: (h) => h.dispose(),
       actions: [
@@ -1633,9 +1633,9 @@ final class _NestedSwitchingHarness
     leafA2 = RouterStateMachine(initialRoutes: [_ModelRoute('a2')]);
     leafB1 = RouterStateMachine(initialRoutes: [_ModelRoute('b1')]);
     leafB2 = RouterStateMachine(initialRoutes: [_ModelRoute('b2')]);
-    innerA = SwitchingRouter(initialRouter: leafA1, initialScopeId: 'a1');
-    innerB = SwitchingRouter(initialRouter: leafB1, initialScopeId: 'b1');
-    outer = SwitchingRouter(initialRouter: innerA, initialScopeId: 'innerA');
+    innerA = RouterProxy(initialRouter: leafA1, initialScopeId: 'a1');
+    innerB = RouterProxy(initialRouter: leafB1, initialScopeId: 'b1');
+    outer = RouterProxy(initialRouter: innerA, initialScopeId: 'innerA');
     initTemporalMonitor(initialState: _snapshot('init'), hasInitialState: true);
   }
 
@@ -1643,9 +1643,9 @@ final class _NestedSwitchingHarness
   late final RouterStateMachine leafA2;
   late final RouterStateMachine leafB1;
   late final RouterStateMachine leafB2;
-  late final SwitchingRouter innerA;
-  late final SwitchingRouter innerB;
-  late final SwitchingRouter outer;
+  late final RouterProxy innerA;
+  late final RouterProxy innerB;
+  late final RouterProxy outer;
 
   final List<IdentityKey> staleIdentities = <IdentityKey>[];
   bool _initialized = false;
@@ -1655,12 +1655,12 @@ final class _NestedSwitchingHarness
   int _currGen = 0;
 
   RouterStateMachine get activeLeaf {
-    final activeInner = outer.activeRouter as SwitchingRouter;
+    final activeInner = outer.activeRouter as RouterProxy;
     return activeInner.activeRouter! as RouterStateMachine;
   }
 
   @override
-  String get temporalMonitorName => 'NestedSwitchingRouterPbt';
+  String get temporalMonitorName => 'NestedRouterProxyPbt';
 
   @override
   TemporalSpec<_NestedSwitchingSnapshot, String, String, String, String>
@@ -1755,7 +1755,7 @@ final class _NestedSwitchingHarness
 
 TemporalGenerator<_NestedSwitchingHarness> _buildNestedSwitchingGenerator() =>
     TemporalGenerator<_NestedSwitchingHarness>(
-      name: 'NestedSwitchingRouterPbt',
+      name: 'NestedRouterProxyPbt',
       create: (_, _) => _NestedSwitchingHarness(),
       dispose: (h) => h.dispose(),
       actions: [
@@ -1777,7 +1777,7 @@ TemporalGenerator<_NestedSwitchingHarness> _buildNestedSwitchingGenerator() =>
             await h.ensureInit();
             final before = h.outer.currentState;
             h.staleIdentities.add(before.pageIdentityAt(before.length - 1));
-            final activeInner = h.outer.activeRouter as SwitchingRouter;
+            final activeInner = h.outer.activeRouter as RouterProxy;
             if (identical(activeInner, h.innerA)) {
               final next = identical(h.innerA.activeRouter, h.leafA1)
                   ? h.leafA2
@@ -1964,7 +1964,7 @@ final class _SignalSwitchHarness
     scopeSignal = controller.keySignal.map(
       (k) => RouteScope(router: routers[k]!, id: k.name),
     );
-    switching = SwitchingRouter.fromSignal(scopeSignal);
+    switching = RouterProxy.fromSignal(scopeSignal);
     _unlisten = switching.state.listen((_) => emissions++);
     initTemporalMonitor(initialState: _buildSnapshot(), hasInitialState: true);
   }
@@ -1972,7 +1972,7 @@ final class _SignalSwitchHarness
   late final Map<_AuthNode, RouterStateMachine> routers;
   late final StateMachinePlanKeySource<_AuthNode> controller;
   late final Signal<RouteScope> scopeSignal;
-  late final SwitchingRouter switching;
+  late final RouterProxy switching;
   late final void Function() _unlisten;
 
   bool _initDone = false;

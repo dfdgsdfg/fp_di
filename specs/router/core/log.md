@@ -68,3 +68,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `AppRoute` sounded like a root or app-global route and occupied the preferred `AppRoute` / `AppRouter` names in application code, `RouterModalRoute` duplicated `Router`/`Route` and broke hierarchy symmetry with `NavigationRoute`, and `NoTransitionAppPage` diverged from `RouterMaterialPage` and `RouterModalPage`.
 - Decision: Rename `AppRoute` to `NavigationRoute`, `RouterModalRoute` to `ModalNavigationRoute`, `AppRouter` to `NavigationRouter`, `AppRouterDelegate` to `NavigationRouterDelegate`, and `NoTransitionAppPage` to `NoTransitionRouterPage` across packages, specs, and docs, while retaining `AppOverlaySchedulerRoute` in `dangular_overlay` for app-wide overlays.
 - Consequences: Navigation routes align by role with `OverlayRoute` and `DialogOverlayRoute`, `NoTransitionRouterPage` aligns with sibling `Router*Page` types, and applications can define `AppRoute` without symbol collision.
+
+## [2026-12-28] decision | Rename SwitchingRouter to RouterProxy and compose RouterProxy inside RouterSupervisor
+
+- Context: `SwitchingRouter` and `RouterSupervisor` duplicated scope generation stamping, stale `PopRouterEvent.forPage` filtering, `DelegatableEvent` drop settlement, `activePageDecorator` forwarding, and `onSystemBack` chaining, while `SwitchingRouter` broke naming alignment with `RouterStateMachine`, `SessionRouterProxy`, and `RouterSupervisor`.
+- Decision: Rename `SwitchingRouter` (`switching_router.dart`) to `RouterProxy` (`router_proxy.dart`) and refactor `RouterSupervisor<K>` to delegate routing plumbing to an internal `RouterProxy` instance.
+- Consequences: The `Router*` family (`RouterStateMachine`, `RouterProxy`, `SessionRouterProxy`, `RouterSupervisor`) expresses ownership boundaries clearly, and `RouterProxy` becomes the single implementation of scope-isolated forwarding.

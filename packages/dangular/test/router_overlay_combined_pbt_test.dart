@@ -84,7 +84,7 @@ final class _CombinedHarness
   late final OverlayNavigatorStateMachine guestNav;
   late final OverlayNavigatorStateMachine memberNav;
   late final MutableSignal<OverlayNavigator> overlaySignal;
-  late final SwitchingOverlayNavigator switchingOverlay;
+  late final OverlayNavigatorProxy switchingOverlay;
   late final PriorityOverlayScheduler scheduler;
   late final PageOverlayStateMachine pageA;
   late final PageOverlayStateMachine pageB;
@@ -183,7 +183,7 @@ final class _CombinedHarness
     await pageB.init();
 
     overlaySignal = MutableSignal<OverlayNavigator>(guestNav);
-    switchingOverlay = SwitchingOverlayNavigator.fromSignal(overlaySignal);
+    switchingOverlay = OverlayNavigatorProxy.fromSignal(overlaySignal);
     scheduler = PriorityOverlayScheduler();
     mediator =
         RouterOverlayMediator(
@@ -616,7 +616,7 @@ TemporalGenerator<_CombinedHarness> _buildCombinedGenerator({
 void main() {
   test(
     'combined router + overlay TemporalGenerator verifies RouterSupervisor, '
-    'SwitchingOverlayNavigator.fromSignal, RouterOverlayMediator, '
+    'OverlayNavigatorProxy.fromSignal, RouterOverlayMediator, '
     'PriorityOverlayScheduler, multi-PageOverlayTarget, and random teardown',
     () async {
       final result = await runTemporalGenerator(

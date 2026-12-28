@@ -1,4 +1,4 @@
-// Supervisor-switched independent routers via SwitchingRouter:
+// Supervisor-switched independent routers via RouterProxy:
 // separate GuestRouter & MemberRouter instances behind one
 // NavigationRouterDelegate and RouterHistoryStore, with pending deep-link
 // replay across login.
@@ -180,7 +180,7 @@ final class AuthScopeCoordinator {
   final GuestRouter guestRouter;
 
   /// Stable router proxy switched across auth transitions.
-  final SwitchingRouter switchingRouter;
+  final RouterProxy switchingRouter;
 
   MemberRouter? _memberRouter;
   Uri? _pendingMemberUri;
@@ -269,7 +269,7 @@ Future<void> main() async {
   final guestRouter = GuestRouter();
   await guestRouter.init();
 
-  final switchingRouter = SwitchingRouter(
+  final switchingRouter = RouterProxy(
     initialRouter: guestRouter,
     initialScopeId: 'guest',
   );
@@ -285,12 +285,12 @@ Future<void> main() async {
   runApp(SwitchingScopesApp(routerDelegate: delegate));
 }
 
-/// Root Flutter widget backed by a single [SwitchingRouter] delegate.
+/// Root Flutter widget backed by a single [RouterProxy] delegate.
 final class SwitchingScopesApp extends StatelessWidget {
   /// Creates a [SwitchingScopesApp].
   const SwitchingScopesApp({super.key, required this.routerDelegate});
 
-  /// Delegate observing [SwitchingRouter].
+  /// Delegate observing [RouterProxy].
   final NavigationRouterDelegate routerDelegate;
 
   @override

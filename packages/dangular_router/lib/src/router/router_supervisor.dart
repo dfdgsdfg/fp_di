@@ -7,7 +7,7 @@ import 'package:fp_key_flutter/fp_key_flutter.dart';
 import '../delegate/route_exit_tracker.dart';
 import '../route/contract.dart';
 import 'contract.dart';
-import 'switching_router.dart';
+import 'router_proxy.dart';
 
 /// Cleanup callback invoked after an outgoing [SupervisedRouteScope] finishes
 /// its exit window (or times out).
@@ -89,10 +89,8 @@ final class RouterSupervisor<K>
        _exitTimeout = exitTimeout,
        _currentKey = plan.initial,
        _rootCancel = CancelSource(parent: parentCancelToken),
-       _emitter = SeededStateEmitter<RouterState>(
-         initialState: RouterState(
-           stack: List<NavigationRoute>.unmodifiable(initialRoutes),
-         ),
+       _proxy = RouterProxy(
+         initialRouter: _UnattachedSeedRouter(initialRoutes),
        );
 
   /// Creates a [RouterSupervisor] synchronized automatically with [keySignal]
@@ -112,10 +110,8 @@ final class RouterSupervisor<K>
        _exitTimeout = exitTimeout,
        _currentKey = plan.initial,
        _rootCancel = CancelSource(parent: parentCancelToken),
-       _emitter = SeededStateEmitter<RouterState>(
-         initialState: RouterState(
-           stack: List<NavigationRoute>.unmodifiable(initialRoutes),
-         ),
+       _proxy = RouterProxy(
+         initialRouter: _UnattachedSeedRouter(initialRoutes),
        );
 
   final SupervisorPlan<K> _plan;
@@ -124,14 +120,12 @@ final class RouterSupervisor<K>
   final RouteExitTracker? _exitTracker;
   final Duration _exitTimeout;
   final CancelSource _rootCancel;
-  final SeededStateEmitter<RouterState> _emitter;
+  final RouterProxy _proxy;
 
   K _currentKey;
-  int _generation = 0;
   int _inFlightOps = 0;
   _ActiveScope? _active;
   CancelSource? _pendingIncomingCancel;
-  Future<bool> Function()? _onSystemBack;
   Future<void> _opChain = Future<void>.value();
   Future<void>? _disposeFuture;
 
@@ -154,7 +148,7 @@ final class RouterSupervisor<K>
   SupervisedRouteScope? get currentScope => _active?.scope;
 
   /// Monotonically increasing generation counter incremented on each commit.
-  int get scopeGeneration => _generation;
+  int get scopeGeneration => _proxy.scopeGeneration;
 
   /// Whether this supervisor's root [CancelToken] has been cancelled.
   bool get isCancelled => _rootCancel.isCancelled;
@@ -172,32 +166,22 @@ final class RouterSupervisor<K>
   bool get isDisposed => _isDisposed;
 
   @override
-  StateSource<RouterState> get state => _emitter;
+  StateSource<RouterState> get state => _proxy.state;
 
   @override
-  RouterState get currentState => _emitter.value;
+  RouterState get currentState => _proxy.currentState;
 
   @override
-  RoutePageDecorator? get activePageDecorator => _active?.scope.pageDecorator;
+  RoutePageDecorator? get activePageDecorator => _proxy.activePageDecorator;
 
   @override
-  Future<bool> Function()? get onSystemBack {
-    final selfHandler = _onSystemBack;
-    final activeRouter = _active?.scope.router;
-    final childHandler = activeRouter is SystemBackHandleable
-        ? (activeRouter as SystemBackHandleable).onSystemBack
-        : null;
-    if (selfHandler == null && childHandler == null) return null;
-    return () async {
-      if (selfHandler != null && await selfHandler()) return true;
-      if (childHandler != null && await childHandler()) return true;
-      return false;
-    };
-  }
+  Future<bool> Function()? get onSystemBack =>
+      _isDisposed || _isDisposing ? null : _proxy.onSystemBack;
 
   @override
   set onSystemBack(Future<bool> Function()? value) {
-    _onSystemBack = value;
+    if (_isDisposed || _isDisposing) return;
+    _proxy.onSystemBack = value;
   }
 
   @override
@@ -434,7 +418,7 @@ final class RouterSupervisor<K>
     if (_isDisposed || _isDisposing || _rootCancel.isCancelled) return false;
     final incomingCancel = CancelSource(parent: _rootCancel.token);
     _pendingIncomingCancel = incomingCancel;
-    final nextGeneration = _generation + 1;
+    final nextGeneration = _proxy.scopeGeneration + 1;
     SupervisedRouteScope? incoming;
     try {
       incoming = await _factory(target, incomingCancel.token);
@@ -465,26 +449,29 @@ final class RouterSupervisor<K>
     }
 
     final scopeId = incoming.scopeId ?? target.toString();
-    RouterState stamp(RouterState raw) =>
-        raw.withScope(scopeId: scopeId, scopeGeneration: nextGeneration);
-
     final outgoing = _active;
+    final previousKey = _currentKey;
     final entry = _ActiveScope(
       scope: incoming,
       generation: nextGeneration,
       scopeId: scopeId,
       cancelSource: incomingCancel,
     );
-    entry.unlistenState = incoming.router.state.listen((next) {
-      if (identical(_active, entry) && !_isDisposed && !_isDisposing) {
-        _emitter.emit(stamp(next));
-      }
-    });
 
     _active = entry;
     _currentKey = target;
-    _generation = nextGeneration;
-    _emitter.emit(stamp(incoming.router.currentState));
+    try {
+      _proxy.switchRouter(
+        incoming.router,
+        scopeId: scopeId,
+        pageDecorator: incoming.pageDecorator,
+      );
+    } catch (_) {
+      _active = outgoing;
+      _currentKey = previousKey;
+      await _rollbackIncoming(incoming, incomingCancel);
+      rethrow;
+    }
 
     if (outgoing != null) {
       await _teardownScope(outgoing);
@@ -524,9 +511,6 @@ final class RouterSupervisor<K>
   }
 
   Future<void> _teardownScope(_ActiveScope entry) async {
-    entry.unlistenState?.call();
-    entry.unlistenState = null;
-
     var exitTimedOut = false;
     final tracker = _exitTracker;
     if (tracker != null) {
@@ -566,107 +550,22 @@ final class RouterSupervisor<K>
             false);
   }
 
-  RouterEvent? _rewriteEvent(RouterEvent event) {
-    if (event is! PopRouterEvent) return event;
-    final identity = event.pageIdentity;
-    if (identity == null) return event;
-    if (_generation > 0) {
-      final stripped = identity.stripPrefix(
-        RouterState.scopePrefix(_generation),
-      );
-      if (stripped != null) {
-        return PopRouterEvent.forPage(stripped, policy: event.policy);
-      }
-      return null;
-    }
-    return event;
-  }
-
-  void _completeDroppedEvent(Object? event) {
-    Object? cursor = event;
-    for (var depth = 0; cursor != null && depth < 16; depth++) {
-      if (cursor is CompletableEvent && !cursor.completer.isCompleted) {
-        cursor.completer.complete();
-      }
-      if (cursor is DelegatableEvent) {
-        final next = cursor.event;
-        if (identical(next, cursor)) break;
-        cursor = next;
-      } else {
-        break;
-      }
-    }
-  }
-
   @override
   void add(RouterEvent event) {
-    final router = _active?.scope.router;
-    if (_isDisposed || _isDisposing || router == null) {
-      _completeDroppedEvent(event);
+    if (_isDisposed || _isDisposing || _active == null) {
+      settleDroppedRouterEvent(event);
       return;
     }
-    final forwarded = _rewriteEvent(event);
-    if (forwarded == null) {
-      _completeDroppedEvent(event);
-      return;
-    }
-    if (!identical(forwarded, event)) {
-      final Object original = event;
-      if (original is CompletableEvent) {
-        unawaited(
-          router
-              .addCompletable(forwarded)
-              .then(
-                (_) {
-                  if (!original.completer.isCompleted) {
-                    original.completer.complete();
-                  }
-                },
-                onError: (Object error, StackTrace stackTrace) {
-                  if (!original.completer.isCompleted) {
-                    original.completer.completeError(error, stackTrace);
-                  }
-                },
-              ),
-        );
-        return;
-      }
-    }
-    router.add(forwarded);
+    _proxy.add(event);
   }
 
   @override
   Future<void> addCompletable(RouterEvent event) {
-    final router = _active?.scope.router;
-    if (_isDisposed || _isDisposing || router == null) {
-      _completeDroppedEvent(event);
+    if (_isDisposed || _isDisposing || _active == null) {
+      settleDroppedRouterEvent(event);
       return Future<void>.value();
     }
-    final forwarded = _rewriteEvent(event);
-    if (forwarded == null) {
-      _completeDroppedEvent(event);
-      return Future<void>.value();
-    }
-    final future = router.addCompletable(forwarded);
-    if (!identical(forwarded, event)) {
-      final Object original = event;
-      if (original is CompletableEvent) {
-        return future.then(
-          (_) {
-            if (!original.completer.isCompleted) {
-              original.completer.complete();
-            }
-          },
-          onError: (Object error, StackTrace stackTrace) {
-            if (!original.completer.isCompleted) {
-              original.completer.completeError(error, stackTrace);
-            }
-            Error.throwWithStackTrace(error, stackTrace);
-          },
-        );
-      }
-    }
-    return future;
+    return _proxy.addCompletable(event);
   }
 
   @override
@@ -674,62 +573,39 @@ final class RouterSupervisor<K>
     NavigationRoute route, {
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) {
-    final router = _active?.scope.router;
-    if (_isDisposed || _isDisposing || router == null) {
-      return Future<void>.value();
-    }
-    return router.pushRoute(
-      route,
-      allowDuplicate: allowDuplicate,
-      policy: policy,
-    );
-  }
+  }) => _isDisposed || _isDisposing || _active == null
+      ? Future<void>.value()
+      : _proxy.pushRoute(route, allowDuplicate: allowDuplicate, policy: policy);
 
   @override
-  Future<void> pop({RouterQueuePolicy policy = RouterQueuePolicy.sequential}) {
-    final router = _active?.scope.router;
-    if (_isDisposed || _isDisposing || router == null) {
-      return Future<void>.value();
-    }
-    return router.pop(policy: policy);
-  }
+  Future<void> pop({RouterQueuePolicy policy = RouterQueuePolicy.sequential}) =>
+      _isDisposed || _isDisposing || _active == null
+      ? Future<void>.value()
+      : _proxy.pop(policy: policy);
 
   @override
   Future<void> popUntil(
     bool Function(NavigationRoute route) predicate, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) {
-    final router = _active?.scope.router;
-    if (_isDisposed || _isDisposing || router == null) {
-      return Future<void>.value();
-    }
-    return router.popUntil(predicate, policy: policy);
-  }
+  }) => _isDisposed || _isDisposing || _active == null
+      ? Future<void>.value()
+      : _proxy.popUntil(predicate, policy: policy);
 
   @override
   Future<void> replaceTop(
     NavigationRoute route, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) {
-    final router = _active?.scope.router;
-    if (_isDisposed || _isDisposing || router == null) {
-      return Future<void>.value();
-    }
-    return router.replaceTop(route, policy: policy);
-  }
+  }) => _isDisposed || _isDisposing || _active == null
+      ? Future<void>.value()
+      : _proxy.replaceTop(route, policy: policy);
 
   @override
   Future<void> setStack(
     List<NavigationRoute> stack, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) {
-    final router = _active?.scope.router;
-    if (_isDisposed || _isDisposing || router == null) {
-      return Future<void>.value();
-    }
-    return router.setStack(stack, policy: policy);
-  }
+  }) => _isDisposed || _isDisposing || _active == null
+      ? Future<void>.value()
+      : _proxy.setStack(stack, policy: policy);
 
   @override
   Future<void> dispose() => _disposeFuture ??= _performDispose();
@@ -737,7 +613,7 @@ final class RouterSupervisor<K>
   Future<void> _performDispose() async {
     if (_isDisposed) return;
     _isDisposing = true;
-    _onSystemBack = null;
+    _proxy.onSystemBack = null;
     _pendingIncomingCancel?.cancel(const DisposedCancelReason());
     _rootCancel.cancel(const DisposedCancelReason());
     if (_signalListenerAttached) {
@@ -749,12 +625,12 @@ final class RouterSupervisor<K>
     }
     final active = _active;
     _active = null;
+    await _proxy.dispose();
     try {
       if (active != null) {
         await _teardownScope(active);
       }
     } finally {
-      _emitter.close();
       _rootCancel.dispose();
       _isDisposing = false;
       _isDisposed = true;
@@ -774,5 +650,65 @@ final class _ActiveScope {
   final int generation;
   final String scopeId;
   final CancelSource cancelSource;
-  VoidCallback? unlistenState;
+}
+
+final class _UnattachedSeedRouter implements NavigationRouter {
+  _UnattachedSeedRouter(List<NavigationRoute> initialRoutes)
+    : _emitter = SeededStateEmitter<RouterState>(
+        initialState: RouterState(
+          stack: List<NavigationRoute>.unmodifiable(initialRoutes),
+        ),
+      );
+
+  final SeededStateEmitter<RouterState> _emitter;
+
+  @override
+  StateSource<RouterState> get state => _emitter;
+
+  @override
+  RouterState get currentState => _emitter.value;
+
+  @override
+  bool get isDisposing => false;
+
+  @override
+  bool get isDisposed => false;
+
+  @override
+  void add(RouterEvent event) => settleDroppedRouterEvent(event);
+
+  @override
+  Future<void> addCompletable(RouterEvent event) {
+    settleDroppedRouterEvent(event);
+    return Future<void>.value();
+  }
+
+  @override
+  Future<void> pushRoute(
+    NavigationRoute route, {
+    bool allowDuplicate = false,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => Future<void>.value();
+
+  @override
+  Future<void> pop({RouterQueuePolicy policy = RouterQueuePolicy.sequential}) =>
+      Future<void>.value();
+
+  @override
+  Future<void> popUntil(
+    bool Function(NavigationRoute route) predicate, {
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => Future<void>.value();
+
+  @override
+  Future<void> replaceTop(
+    NavigationRoute route, {
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => Future<void>.value();
+
+  @override
+  Future<void> setStack(
+    List<NavigationRoute> stack, {
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+  }) => Future<void>.value();
 }

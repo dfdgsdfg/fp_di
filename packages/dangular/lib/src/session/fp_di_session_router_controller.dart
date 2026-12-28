@@ -7,12 +7,12 @@ import 'package:fp_di/fp_di.dart';
 import 'contract.dart';
 
 /// Coordinates a session child [Scope] with a [SessionRouterProxy] and
-/// optional [SwitchingRouter] transitions across guest and session routers.
+/// optional [RouterProxy] transitions across guest and session routers.
 class FpDiSessionRouterController implements SessionRouterController {
   /// Creates a controller backed by [appScope], [scopeListenable], and
   /// [rootRouter].
   ///
-  /// When [rootRouter] is a [SwitchingRouter] and [sessionRouterResolver] is
+  /// When [rootRouter] is a [RouterProxy] and [sessionRouterResolver] is
   /// provided, opening a session switches [rootRouter] to the resolved
   /// session router (with optional [sessionPageDecoratorBuilder] decoration)
   /// and closing switches back to [guestRouter] (defaulting to the initial
@@ -28,7 +28,7 @@ class FpDiSessionRouterController implements SessionRouterController {
     this.sessionPageDecoratorBuilder,
   }) : guestRouter =
            guestRouter ??
-           (rootRouter is SwitchingRouter ? rootRouter.activeRouter : null);
+           (rootRouter is RouterProxy ? rootRouter.activeRouter : null);
 
   /// Root application scope used when no session is active.
   final Scope appScope;
@@ -37,7 +37,7 @@ class FpDiSessionRouterController implements SessionRouterController {
   final ValueNotifier<Scope> scopeListenable;
 
   /// Root router wrapped by each session's [SessionRouterProxy] or switched
-  /// between guest and session routers when it is a [SwitchingRouter].
+  /// between guest and session routers when it is a [RouterProxy].
   final NavigationRouter rootRouter;
 
   /// Guest/unauthenticated router restored on [closeSession] when switching.
@@ -95,8 +95,8 @@ class FpDiSessionRouterController implements SessionRouterController {
     }
 
     final resolver = sessionRouterResolver;
-    final switchingHost = rootRouter is SwitchingRouter && resolver != null
-        ? rootRouter as SwitchingRouter
+    final switchingHost = rootRouter is RouterProxy && resolver != null
+        ? rootRouter as RouterProxy
         : null;
     final NavigationRouter targetRouter;
     try {
@@ -150,10 +150,10 @@ class FpDiSessionRouterController implements SessionRouterController {
     final guest = guestRouter;
     if (guest == null ||
         sessionRouterResolver == null ||
-        rootRouter is! SwitchingRouter) {
+        rootRouter is! RouterProxy) {
       return;
     }
-    final switching = rootRouter as SwitchingRouter;
+    final switching = rootRouter as RouterProxy;
     if (switching.isDisposed ||
         switching.isDisposing ||
         guest.isDisposed ||

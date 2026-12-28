@@ -823,13 +823,13 @@ void main() {
       await router.dispose();
     });
 
-    test('Probe 7d: SwitchingRouter churn collects outgoing scoped routers, '
+    test('Probe 7d: RouterProxy churn collects outgoing scoped routers, '
         'pageDecorators, and routes while keeping host live', () async {
       final guestRouter = RouterStateMachine(
         initialRoutes: [_TaggedRoute('guest', _TaggedPayload('stayGuest7d'))],
       );
       await guestRouter.init();
-      final switching = SwitchingRouter(
+      final switching = RouterProxy(
         initialRouter: guestRouter,
         initialScopeId: 'guest',
       );
@@ -857,7 +857,7 @@ void main() {
         initialRoutes: [_TaggedRoute('guest', _TaggedPayload('stayGuest7e'))],
       );
       await guestRouter.init();
-      final switching = SwitchingRouter(
+      final switching = RouterProxy(
         initialRouter: guestRouter,
         initialScopeId: 'guest',
       );
@@ -879,7 +879,7 @@ void main() {
     });
 
     test(
-      'Probe 7f: SwitchingRouter.fromSignal releases signal-driven '
+      'Probe 7f: RouterProxy.fromSignal releases signal-driven '
       'RouteScope routers, decorators, and signal listeners on churn/dispose',
       () async {
         final guestRouter = RouterStateMachine(
@@ -889,7 +889,7 @@ void main() {
         final scopeSignal = MutableSignal<RouteScope>(
           RouteScope(router: guestRouter, id: 'guest'),
         );
-        final switching = SwitchingRouter.fromSignal(scopeSignal);
+        final switching = RouterProxy.fromSignal(scopeSignal);
         final tracker = DisposalLeakTracker();
 
         for (var i = 0; i < 5; i++) {
@@ -981,7 +981,7 @@ Future<void> _disposeAndTrackRemainder(
 
 Future<void> _runSwitchingChurnCycle(
   DisposalLeakTracker tracker,
-  SwitchingRouter switching,
+  RouterProxy switching,
   RouterStateMachine guestRouter,
   int index,
 ) async {
@@ -1013,7 +1013,7 @@ Future<void> _runSwitchingChurnCycle(
 
 Future<void> _runCancelledSwitchCycle(
   DisposalLeakTracker tracker,
-  SwitchingRouter switching,
+  RouterProxy switching,
   RouterStateMachine guestRouter,
   int index,
 ) async {

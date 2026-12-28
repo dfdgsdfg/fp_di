@@ -162,7 +162,7 @@ sequenceDiagram
 
 - <a id="v-t-sm-sup-001"></a>**V-T-SM-SUP-001** `[test]` `SupervisorPlan` invariants, graph combinators, and Mermaid rendering
   - **Covers:** `R-US-SM-SUP-001`, `R-UC-SM-SUP-001`
-  - **Artifact:** `packages/dangular_state_machine/test/supervisor_test.dart`, `packages/dangular_router/test/switching_router_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/supervisor_test.dart`, `packages/dangular_router/test/router_proxy_test.dart`
   - **Assertion:** Valid plans succeed; missing `initial` throws `ArgumentError`; dangling targets or unreachable nodes throw `StateError`; `single`, `complete`, `union`, `restrict`, `product`, and `toMermaid` produce exact node/edge sets; `RouteScopeGraph<K>` aliases `SupervisorPlan<K>` with zero regressions.
   - **Evidence:** `dart run agents/scripts/test_core.dart packages/dangular_state_machine/test` and `flutter test packages/dangular_router/test` pass (258 and 188 tests passed).
 - <a id="v-t-sm-sup-002"></a>**V-T-SM-SUP-002** `[test]` `StateMachineSupervisor` serialization, rollback, teardown ordering, signal sync, and cancellation

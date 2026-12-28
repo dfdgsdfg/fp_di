@@ -256,7 +256,7 @@ void main() {
       },
     );
 
-    testWidgets('V-T-NV-RTR-007 integrates SwitchingRouter with fp_di-managed '
+    testWidgets('V-T-NV-RTR-007 integrates RouterProxy with fp_di-managed '
         '_SessionRouter, ScopeBoundary decoration, and sync restore', (
       tester,
     ) async {
@@ -266,7 +266,7 @@ void main() {
         initialRoutes: [_Route('guest-home')],
       );
       await guestRouter.init();
-      final switchingRouter = SwitchingRouter(
+      final switchingRouter = RouterProxy(
         initialRouter: guestRouter,
         initialScopeId: 'guest',
       );
@@ -342,7 +342,7 @@ void main() {
       );
       expect(find.text('bound-user'), findsOneWidget);
 
-      // Execute a session-specific async command through SwitchingRouter.
+      // Execute a session-specific async command through RouterProxy.
       final inflight = switchingRouter.addCompletable(_SessionAsyncEvent());
       await tester.pump();
 

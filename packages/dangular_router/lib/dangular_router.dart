@@ -14,7 +14,7 @@ export 'src/route/router_modal_page.dart';
 export 'src/route/router_pages.dart';
 export 'src/router/route_scope_graph.dart';
 export 'src/router/router_history_store.dart';
+export 'src/router/router_proxy.dart' hide settleDroppedRouterEvent;
 export 'src/router/router_state_machine.dart';
 export 'src/router/router_supervisor.dart';
 export 'src/router/session_router_proxy.dart';
-export 'src/router/switching_router.dart';

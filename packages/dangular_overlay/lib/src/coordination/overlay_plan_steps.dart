@@ -5,7 +5,7 @@ import 'package:dangular_state_machine/dangular_state_machine.dart'
     show StateMachine;
 
 import '../navigator/contract.dart';
-import '../navigator/switching_overlay_navigator.dart';
+import '../navigator/overlay_navigator_proxy.dart';
 import '../page/contract.dart';
 import '../route/contract.dart';
 import '../scheduler/contract.dart';
@@ -17,7 +17,7 @@ abstract final class OverlayPlanSteps {
     OverlayNavigator navigator,
   ) {
     var current = navigator;
-    while (current is SwitchingOverlayNavigator) {
+    while (current is OverlayNavigatorProxy) {
       final active = current.activeNavigator;
       if (active == null) break;
       current = active;
@@ -92,7 +92,7 @@ abstract final class OverlayPlanSteps {
   /// Builds a [CommandPlan] step that enqueues an [OverlaySchedulerRoute] on
   /// [scheduler], awaits dismissal, and removes pending entries synchronously
   /// via [OverlayScheduler.cancel] before withdrawing active entries safely
-  /// across `SwitchingOverlayNavigator` and `PageOverlayTarget` boundaries.
+  /// across `OverlayNavigatorProxy` and `PageOverlayTarget` boundaries.
   static CommandPlan<S, E> schedule<S, E, R>({
     required OverlayScheduler scheduler,
     OverlayNavigator? navigator,

@@ -8,10 +8,10 @@ import 'contract.dart';
 
 /// Stable [OverlayNavigator] proxy delegating to an active scoped
 /// [OverlayNavigator] across session or phase switches.
-final class SwitchingOverlayNavigator implements OverlayNavigator {
-  /// Creates a [SwitchingOverlayNavigator] initially delegating to
+final class OverlayNavigatorProxy implements OverlayNavigator {
+  /// Creates an [OverlayNavigatorProxy] initially delegating to
   /// [initialNavigator].
-  SwitchingOverlayNavigator({
+  OverlayNavigatorProxy({
     required OverlayNavigator initialNavigator,
     bool disposeActiveOnDispose = false,
     bool syncCurrentPatternPath = true,
@@ -22,23 +22,23 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
          navigatorSignal: null,
        );
 
-  /// Creates a declarative [SwitchingOverlayNavigator] driven by
+  /// Creates a declarative [OverlayNavigatorProxy] driven by
   /// [navigatorSignal].
   ///
   /// Signal updates switch delegation atomically via `switchLatest` semantics
   /// and reject imperative [switchNavigator] calls.
-  factory SwitchingOverlayNavigator.fromSignal(
+  factory OverlayNavigatorProxy.fromSignal(
     Signal<OverlayNavigator> navigatorSignal, {
     bool disposeActiveOnDispose = false,
     bool syncCurrentPatternPath = true,
-  }) => SwitchingOverlayNavigator._(
+  }) => OverlayNavigatorProxy._(
     initialNavigator: navigatorSignal.value,
     disposeActiveOnDispose: disposeActiveOnDispose,
     syncCurrentPatternPath: syncCurrentPatternPath,
     navigatorSignal: navigatorSignal,
   );
 
-  SwitchingOverlayNavigator._({
+  OverlayNavigatorProxy._({
     required OverlayNavigator initialNavigator,
     required bool disposeActiveOnDispose,
     required bool syncCurrentPatternPath,
@@ -66,7 +66,7 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
     if (_isInactive(navigator)) {
       throw StateError(
         'Cannot attach a disposed OverlayNavigator to '
-        'SwitchingOverlayNavigator.',
+        'OverlayNavigatorProxy.',
       );
     }
     return navigator;
@@ -104,7 +104,7 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
     if (_navigatorSignal != null) {
       throw StateError(
         'Cannot call switchNavigator on a signal-driven '
-        'SwitchingOverlayNavigator.',
+        'OverlayNavigatorProxy.',
       );
     }
     _applySwitch(nextNavigator);
@@ -121,7 +121,7 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
 
   void _applySwitch(OverlayNavigator nextNavigator) {
     if (_disposed) {
-      throw StateError('Cannot switch a disposed SwitchingOverlayNavigator.');
+      throw StateError('Cannot switch a disposed OverlayNavigatorProxy.');
     }
     _requireLiveNavigator(nextNavigator);
     final previousPath = _emitter.value.currentPatternPath;

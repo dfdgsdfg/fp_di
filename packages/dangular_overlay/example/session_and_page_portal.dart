@@ -1,4 +1,4 @@
-// Session-scoped SwitchingOverlayNavigator with atomic SetStackOverlayEvent
+// Session-scoped OverlayNavigatorProxy with atomic SetStackOverlayEvent
 // (preserving isPinned routes), caller-owned PageOverlayHost using
 // OverlayPortal above AppBar, and RouterOverlayMediator.snapshot diagnostics.
 import 'package:dangular_overlay/dangular_overlay.dart';
@@ -108,7 +108,7 @@ PageOverlayRoute<String> createCoachmarkRoute() => PageOverlayRoute<String>(
 );
 
 /// Root widget pairing [OverlayHostView] (observing
-/// [SwitchingOverlayNavigator]) with `MaterialApp.router`.
+/// [OverlayNavigatorProxy]) with `MaterialApp.router`.
 final class SessionPortalApp extends StatelessWidget {
   /// Creates a [SessionPortalApp].
   const SessionPortalApp({
@@ -118,7 +118,7 @@ final class SessionPortalApp extends StatelessWidget {
   });
 
   /// Stable switching proxy observed by [OverlayHostView] and mediator.
-  final SwitchingOverlayNavigator switchingOverlays;
+  final OverlayNavigatorProxy switchingOverlays;
 
   /// Router delegate driving the inner `Navigator` and its `Overlay`.
   final NavigationRouterDelegate routerDelegate;
@@ -139,7 +139,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final guestOverlays = OverlayNavigatorStateMachine();
   await guestOverlays.init();
-  final switchingOverlays = SwitchingOverlayNavigator(
+  final switchingOverlays = OverlayNavigatorProxy(
     initialNavigator: guestOverlays,
   );
   final pageOverlay = PageOverlayStateMachine();

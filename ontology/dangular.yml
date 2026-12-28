@@ -157,7 +157,7 @@ nodes:
     term: Queued router
     identifiers: [router, routes, route, navigation, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, stray, detector, proxy, handle, handleable, back, pageable, switching, guest, supervisor, supervised, disposer, factory, platform]
     definition: >-
-      An event-queued Flutter navigation state machine (`RouterStateMachine`, `SwitchingRouter`, `NavigationRouterDelegate`,
+      An event-queued Flutter navigation state machine (`RouterStateMachine`, `RouterProxy`, `NavigationRouterDelegate`,
       `NavigationRoute`, `NavigationRouter`) running
       `Parse -> Resolve -> Apply` via `PatternRouteParser`, `SessionRouterProxy`, `RouteExitTracker`,
       `StrayModalRouteDetector`, `RouterHistoryStore`, and `RouterNavigatorObserver`.
@@ -190,10 +190,10 @@ nodes:
         path: packages/dangular_router/lib/src/router/session_router_proxy.dart
         symbol: SessionRouterProxy
       - type: file
-        path: packages/dangular_router/lib/src/router/switching_router.dart
-        symbol: SwitchingRouter
+        path: packages/dangular_router/lib/src/router/router_proxy.dart
+        symbol: RouterProxy
       - type: file
-        path: packages/dangular_router/lib/src/router/switching_router.dart
+        path: packages/dangular_router/lib/src/router/router_proxy.dart
         symbol: RoutePageDecoratorHost
       - type: file
         path: packages/dangular_router/lib/src/router/router_supervisor.dart
@@ -234,7 +234,7 @@ nodes:
     term: Overlay orchestration
     identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color, user, preserve, retain, portal, owned, exiting, deduplicate, snapshot, show]
     definition: >-
-      A declarative Flutter overlay stack (`OverlayNavigator`, `SwitchingOverlayNavigator`,
+      A declarative Flutter overlay stack (`OverlayNavigator`, `OverlayNavigatorProxy`,
       `OverlayNavigatorObserver`, `OverlayRoute`), z-order `OverlayLayer` lanes,
       `PriorityOverlayScheduler`, `OverlayMediator` (`RouterOverlayMediator`,
       `OverlayMediatorSnapshot`), and `PageOverlayStateMachine`.
@@ -249,8 +249,8 @@ nodes:
         path: packages/dangular_overlay/lib/src/navigator/contract.dart
         symbol: OverlayNavigatorObserver
       - type: file
-        path: packages/dangular_overlay/lib/src/navigator/switching_overlay_navigator.dart
-        symbol: SwitchingOverlayNavigator
+        path: packages/dangular_overlay/lib/src/navigator/overlay_navigator_proxy.dart
+        symbol: OverlayNavigatorProxy
       - type: file
         path: packages/dangular_overlay/lib/src/route/contract.dart
         symbol: OverlayRoute

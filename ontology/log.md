@@ -495,3 +495,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Bind `OverlayNavigatorObserver`, `SwitchingOverlayNavigator`, and `OverlayMediatorSnapshot` and add `user`, `preserve`, `retain`, `portal`, `owned`, `exiting`, `deduplicate`, and `snapshot` to `overlay_orchestration.identifiers` in [dangular.yml](dangular.yml).
 - Consequences: Public API vocabulary checks and concept bindings accurately cover the complete `dangular_overlay` production surface.
 - References: [dangular.yml](dangular.yml), [overlay spec](../specs/router/overlay/spec.md), [overlay log](../specs/router/overlay/log.md).
+
+## [2026-12-28] decision | Rename SwitchingRouter to RouterProxy and SwitchingOverlayNavigator to OverlayNavigatorProxy in ontology
+
+- Context: `dangular_router` renamed `SwitchingRouter` to `RouterProxy` (and composed it inside `RouterSupervisor`), and `dangular_overlay` renamed `SwitchingOverlayNavigator` to `OverlayNavigatorProxy`.
+- Decision: Update `queued_router` and `overlay_orchestration` definitions and symbol bindings in [dangular.yml](dangular.yml) to bind `RouterProxy` and `OverlayNavigatorProxy`.
+- Consequences: Ontology bindings and vocabulary checks stay aligned with the unified `RouterProxy` / `OverlayNavigatorProxy` public contracts.
+- References: [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [overlay spec](../specs/router/overlay/spec.md).

@@ -1,5 +1,5 @@
 // Full-stack supervisor-switched session router example using fp_di Scope
-// composition, FpDiSessionRouterController, SwitchingRouter, ScopeBoundary,
+// composition, FpDiSessionRouterController, RouterProxy, ScopeBoundary,
 // stateMachineComponent, and DiViewModelScope.
 import 'dart:async';
 
@@ -193,8 +193,8 @@ final class SessionDeepLinkCoordinator {
   /// Lifecycle coordinator managing the child session [Scope].
   final FpDiSessionRouterController controller;
 
-  /// Stable [SwitchingRouter] targeted once a session activates.
-  final SwitchingRouter switchingRouter;
+  /// Stable [RouterProxy] targeted once a session activates.
+  final RouterProxy switchingRouter;
 
   Uri? _pendingUri;
 
@@ -242,7 +242,7 @@ final class SessionDeepLinkCoordinator {
 }
 
 /// Creates an uninitialized root [Scope] owning the guest router,
-/// [SwitchingRouter], [FpDiSessionRouterController],
+/// [RouterProxy], [FpDiSessionRouterController],
 /// [SessionDeepLinkCoordinator], and [NavigationRouterDelegate].
 Scope createSupervisorSessionScope() {
   late final Scope appScope;
@@ -268,24 +268,24 @@ Scope createSupervisorSessionScope() {
             ),
           ),
         ),
-        Component<SwitchingRouter>(
+        Component<RouterProxy>(
           dependency: Dependency.require<RouterStateMachine>().map(
-            (RouterStateMachine guestRouter) => SwitchingRouter(
+            (RouterStateMachine guestRouter) => RouterProxy(
               initialRouter: guestRouter,
               initialScopeId: 'guest',
             ),
-            dispose: (SwitchingRouter router) => router.dispose(),
+            dispose: (RouterProxy router) => router.dispose(),
           ),
         ),
         Component<FpDiSessionRouterController>(
           dependency:
               (
                 Dependency.require<ValueNotifier<Scope>>(),
-                Dependency.require<SwitchingRouter>(),
+                Dependency.require<RouterProxy>(),
               ).zip.mapN(
                 (
                   ValueNotifier<Scope> scopeListenable,
-                  SwitchingRouter switchingRouter,
+                  RouterProxy switchingRouter,
                 ) => FpDiSessionRouterController(
                   appScope: appScope,
                   scopeListenable: scopeListenable,
@@ -312,11 +312,11 @@ Scope createSupervisorSessionScope() {
           dependency:
               (
                 Dependency.require<FpDiSessionRouterController>(),
-                Dependency.require<SwitchingRouter>(),
+                Dependency.require<RouterProxy>(),
               ).zip.mapN(
                 (
                   FpDiSessionRouterController controller,
-                  SwitchingRouter switchingRouter,
+                  RouterProxy switchingRouter,
                 ) => SessionDeepLinkCoordinator(
                   controller: controller,
                   switchingRouter: switchingRouter,
@@ -324,8 +324,8 @@ Scope createSupervisorSessionScope() {
               ),
         ),
         Component<NavigationRouterDelegate>(
-          dependency: Dependency.require<SwitchingRouter>().map(
-            (SwitchingRouter switchingRouter) =>
+          dependency: Dependency.require<RouterProxy>().map(
+            (RouterProxy switchingRouter) =>
                 NavigationRouterDelegate(router: switchingRouter),
             dispose: (NavigationRouterDelegate delegate) => delegate.dispose(),
           ),
@@ -387,7 +387,7 @@ final class _MemberDashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = context.di<SupervisorUser>();
-    final switchingRouter = context.di<SwitchingRouter>();
+    final switchingRouter = context.di<RouterProxy>();
     final coordinator = context.di<SessionDeepLinkCoordinator>();
     return DiViewModelScope<MemberDashboardViewModel>(
       child: Builder(

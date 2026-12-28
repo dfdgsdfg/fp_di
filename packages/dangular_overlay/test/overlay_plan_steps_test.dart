@@ -337,7 +337,7 @@ void main() {
     });
 
     test('show and schedule onCancel withdraw exact route from origin '
-        'navigator across SwitchingOverlayNavigator switches without popping '
+        'navigator across OverlayNavigatorProxy switches without popping '
         'same-key routes on the new navigator', () async {
       final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
       final navA = OverlayNavigatorStateMachine();
@@ -345,7 +345,7 @@ void main() {
       await router.init();
       await navA.init();
       await navB.init();
-      final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+      final switching = OverlayNavigatorProxy(initialNavigator: navA);
       final scheduler = PriorityOverlayScheduler();
       final mediator = RouterOverlayMediator(
         router: router,
@@ -433,11 +433,11 @@ void main() {
       expect(captured, isEmpty);
     });
 
-    test('SwitchingOverlayNavigator settles DelegatableEvent inner '
+    test('OverlayNavigatorProxy settles DelegatableEvent inner '
         'CompletableEvent when disposed', () async {
       final nav = OverlayNavigatorStateMachine();
       await nav.init();
-      final switching = SwitchingOverlayNavigator(initialNavigator: nav);
+      final switching = OverlayNavigatorProxy(initialNavigator: nav);
       await switching.dispose();
       await nav.dispose();
 

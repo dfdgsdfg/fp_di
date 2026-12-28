@@ -5,7 +5,7 @@ import 'package:dangular_router/contract.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 
 import '../navigator/contract.dart';
-import '../navigator/switching_overlay_navigator.dart';
+import '../navigator/overlay_navigator_proxy.dart';
 import '../page/contract.dart';
 import '../route/contract.dart';
 import '../route/overlay_routes.dart';
@@ -20,7 +20,7 @@ class RouterOverlayMediator implements OverlayMediator {
   /// Lifecycle policy options default to automatic dismissal at ownership
   /// boundaries and may be disabled for explicit-clear retention:
   /// - [dropActiveSchedulerOverlayOnNavigatorSwitch]: when `true` (default),
-  ///   switching a `SwitchingOverlayNavigator` withdraws and settles any active
+  ///   switching an `OverlayNavigatorProxy` withdraws and settles any active
   ///   `AppOverlaySchedulerRoute` from its origin navigator and promotes the
   ///   next pending entry onto the new navigator.
   /// - [dropHiddenSchedulerOverlayOnRouteChange]: when `true` (default), a
@@ -227,7 +227,7 @@ class RouterOverlayMediator implements OverlayMediator {
 
   OverlayNavigator _resolveConcreteNavigator(OverlayNavigator navigator) {
     var current = navigator;
-    while (current is SwitchingOverlayNavigator) {
+    while (current is OverlayNavigatorProxy) {
       final active = current.activeNavigator;
       if (active == null) break;
       current = active;

@@ -5,7 +5,7 @@ import 'package:fp_key_flutter/fp_key_flutter.dart';
 import '../route/contract.dart';
 import '../route/overlay_routes.dart';
 import 'contract.dart';
-import 'switching_overlay_navigator.dart';
+import 'overlay_navigator_proxy.dart';
 
 /// Route-local dismissal. Lookup with the result type of the current route.
 class OverlayRouteNavigator<T> extends InheritedWidget {
@@ -183,7 +183,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
   int? _currentScopeGeneration() {
     final nav = widget.overlayNavigator;
-    return nav is SwitchingOverlayNavigator ? nav.scopeGeneration : null;
+    return nav is OverlayNavigatorProxy ? nav.scopeGeneration : null;
   }
 
   void _subscribe() {
