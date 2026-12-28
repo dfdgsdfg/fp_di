@@ -1,0 +1,500 @@
+import 'dart:async';
+
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart';
+import 'package:temporal_prop/temporal_prop.dart'
+    show
+        FairnessConstraint,
+        ModelAction,
+        ModelChecker,
+        TemporalModel,
+        TemporalProperty,
+        prop;
+import 'package:test/test.dart';
+
+enum _JobPhase {
+  idle,
+  waitingBarriers,
+  queuedInLane,
+  running,
+  ensureCleanup,
+  settled,
+}
+
+enum _Lifecycle { running, disposing, disposed }
+
+final class _CoordSchedulerModelState {
+  const _CoordSchedulerModelState({
+    required this.j1Phase,
+    required this.j2Phase,
+    required this.childActive,
+    required this.laneAHolder,
+    required this.lifecycle,
+    required this.j1Cancelled,
+    required this.j1RecoveredAfterCancel,
+    required this.j1TailAfterAbort,
+    required this.laneOverlapViolated,
+    required this.barrierOrderViolated,
+    required this.replacementBeforeEnsureViolated,
+    required this.disposeBeforeEnsureViolated,
+  });
+
+  const _CoordSchedulerModelState.initial()
+    : j1Phase = _JobPhase.idle,
+      j2Phase = _JobPhase.idle,
+      childActive = false,
+      laneAHolder = 0,
+      lifecycle = _Lifecycle.running,
+      j1Cancelled = false,
+      j1RecoveredAfterCancel = false,
+      j1TailAfterAbort = false,
+      laneOverlapViolated = false,
+      barrierOrderViolated = false,
+      replacementBeforeEnsureViolated = false,
+      disposeBeforeEnsureViolated = false;
+
+  final _JobPhase j1Phase;
+  final _JobPhase j2Phase;
+  final bool childActive;
+  final int laneAHolder; // 0 = none, 1 = j1, 2 = j2
+  final _Lifecycle lifecycle;
+  final bool j1Cancelled;
+  final bool j1RecoveredAfterCancel;
+  final bool j1TailAfterAbort;
+  final bool laneOverlapViolated;
+  final bool barrierOrderViolated;
+  final bool replacementBeforeEnsureViolated;
+  final bool disposeBeforeEnsureViolated;
+
+  _CoordSchedulerModelState copyWith({
+    _JobPhase? j1Phase,
+    _JobPhase? j2Phase,
+    bool? childActive,
+    int? laneAHolder,
+    _Lifecycle? lifecycle,
+    bool? j1Cancelled,
+    bool? j1RecoveredAfterCancel,
+    bool? j1TailAfterAbort,
+    bool? laneOverlapViolated,
+    bool? barrierOrderViolated,
+    bool? replacementBeforeEnsureViolated,
+    bool? disposeBeforeEnsureViolated,
+  }) => _CoordSchedulerModelState(
+    j1Phase: j1Phase ?? this.j1Phase,
+    j2Phase: j2Phase ?? this.j2Phase,
+    childActive: childActive ?? this.childActive,
+    laneAHolder: laneAHolder ?? this.laneAHolder,
+    lifecycle: lifecycle ?? this.lifecycle,
+    j1Cancelled: j1Cancelled ?? this.j1Cancelled,
+    j1RecoveredAfterCancel:
+        j1RecoveredAfterCancel ?? this.j1RecoveredAfterCancel,
+    j1TailAfterAbort: j1TailAfterAbort ?? this.j1TailAfterAbort,
+    laneOverlapViolated: laneOverlapViolated ?? this.laneOverlapViolated,
+    barrierOrderViolated: barrierOrderViolated ?? this.barrierOrderViolated,
+    replacementBeforeEnsureViolated:
+        replacementBeforeEnsureViolated ?? this.replacementBeforeEnsureViolated,
+    disposeBeforeEnsureViolated:
+        disposeBeforeEnsureViolated ?? this.disposeBeforeEnsureViolated,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _CoordSchedulerModelState &&
+          other.j1Phase == j1Phase &&
+          other.j2Phase == j2Phase &&
+          other.childActive == childActive &&
+          other.laneAHolder == laneAHolder &&
+          other.lifecycle == lifecycle &&
+          other.j1Cancelled == j1Cancelled &&
+          other.j1RecoveredAfterCancel == j1RecoveredAfterCancel &&
+          other.j1TailAfterAbort == j1TailAfterAbort &&
+          other.laneOverlapViolated == laneOverlapViolated &&
+          other.barrierOrderViolated == barrierOrderViolated &&
+          other.replacementBeforeEnsureViolated ==
+              replacementBeforeEnsureViolated &&
+          other.disposeBeforeEnsureViolated == disposeBeforeEnsureViolated;
+
+  @override
+  int get hashCode => Object.hash(
+    j1Phase,
+    j2Phase,
+    childActive,
+    laneAHolder,
+    lifecycle,
+    j1Cancelled,
+    j1RecoveredAfterCancel,
+    j1TailAfterAbort,
+    laneOverlapViolated,
+    barrierOrderViolated,
+    replacementBeforeEnsureViolated,
+    disposeBeforeEnsureViolated,
+  );
+
+  @override
+  String toString() =>
+      'CoordModel(j1=$j1Phase, j2=$j2Phase, child=$childActive, '
+      'holder=$laneAHolder, life=$lifecycle, j1Cancel=$j1Cancelled)';
+}
+
+TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
+  bool injectLaneOverlap = false,
+  bool injectEarlyReplacement = false,
+  bool injectDisposeBeforeEnsure = false,
+}) => TemporalModel<_CoordSchedulerModelState>(
+  name: 'TwoAxisCoordinationSchedulerModel',
+  initialStates: const [_CoordSchedulerModelState.initial()],
+  actions: [
+    ModelAction.deterministic(
+      name: 'admitJ1',
+      guard: (s) =>
+          s.lifecycle == _Lifecycle.running &&
+          s.j1Phase == _JobPhase.idle &&
+          s.laneAHolder == 0,
+      step: (s) => s.copyWith(j1Phase: _JobPhase.running, laneAHolder: 1),
+    ),
+    ModelAction.deterministic(
+      name: 'admitJ2',
+      guard: (s) =>
+          s.lifecycle == _Lifecycle.running && s.j2Phase == _JobPhase.idle,
+      step: (s) {
+        if (s.j1Phase == _JobPhase.running) {
+          if (injectLaneOverlap) {
+            return s.copyWith(
+              j1Cancelled: true,
+              j2Phase: _JobPhase.running,
+              laneAHolder: 2,
+              laneOverlapViolated: true,
+            );
+          }
+          // cancelAndAwaitGroups cancels j1 and waits in waitingBarriers.
+          return s.copyWith(
+            j1Cancelled: true,
+            j2Phase: _JobPhase.waitingBarriers,
+          );
+        }
+        if (s.j1Phase == _JobPhase.ensureCleanup) {
+          if (injectEarlyReplacement) {
+            return s.copyWith(
+              j2Phase: _JobPhase.running,
+              laneAHolder: 2,
+              replacementBeforeEnsureViolated: true,
+            );
+          }
+          return s.copyWith(j2Phase: _JobPhase.waitingBarriers);
+        }
+        return s.copyWith(j2Phase: _JobPhase.running, laneAHolder: 2);
+      },
+    ),
+    ModelAction.deterministic(
+      name: 'spawnAncestorChild',
+      // A cancelled parent stops spawning new child dispatches while draining
+      // any already-running child before entering ensure cleanup.
+      guard: (s) =>
+          s.lifecycle == _Lifecycle.running &&
+          s.j1Phase == _JobPhase.running &&
+          !s.j1Cancelled &&
+          !s.childActive,
+      step: (s) => s.copyWith(childActive: true),
+    ),
+    ModelAction.deterministic(
+      name: 'finishAncestorChild',
+      guard: (s) => s.childActive,
+      step: (s) => s.copyWith(childActive: false),
+    ),
+    ModelAction.deterministic(
+      name: 'enterJ1Ensure',
+      guard: (s) => s.j1Phase == _JobPhase.running && !s.childActive,
+      step: (s) => s.copyWith(j1Phase: _JobPhase.ensureCleanup),
+    ),
+    ModelAction.deterministic(
+      name: 'finishJ1Ensure',
+      guard: (s) => s.j1Phase == _JobPhase.ensureCleanup,
+      step: (s) {
+        final j2Waiting = s.j2Phase == _JobPhase.waitingBarriers;
+        return s.copyWith(
+          j1Phase: _JobPhase.settled,
+          j2Phase: j2Waiting ? _JobPhase.queuedInLane : s.j2Phase,
+          laneAHolder: s.laneAHolder == 1 ? 0 : s.laneAHolder,
+        );
+      },
+    ),
+    ModelAction.deterministic(
+      name: 'startQueuedJ2',
+      guard: (s) => s.j2Phase == _JobPhase.queuedInLane && s.laneAHolder == 0,
+      step: (s) {
+        final early =
+            s.j1Phase == _JobPhase.running ||
+            s.j1Phase == _JobPhase.ensureCleanup;
+        return s.copyWith(
+          j2Phase: _JobPhase.running,
+          laneAHolder: 2,
+          barrierOrderViolated: s.barrierOrderViolated || early,
+          replacementBeforeEnsureViolated:
+              s.replacementBeforeEnsureViolated || early,
+        );
+      },
+    ),
+    ModelAction.deterministic(
+      name: 'finishJ2',
+      guard: (s) => s.j2Phase == _JobPhase.running,
+      step: (s) => s.copyWith(
+        j2Phase: _JobPhase.settled,
+        laneAHolder: s.laneAHolder == 2 ? 0 : s.laneAHolder,
+      ),
+    ),
+    ModelAction.deterministic(
+      name: 'requestDispose',
+      guard: (s) => s.lifecycle == _Lifecycle.running,
+      step: (s) {
+        if (s.j1Phase == _JobPhase.running) {
+          return s.copyWith(
+            lifecycle: _Lifecycle.disposing,
+            j1Cancelled: true,
+            j2Phase:
+                s.j2Phase == _JobPhase.waitingBarriers ||
+                    s.j2Phase == _JobPhase.queuedInLane
+                ? _JobPhase.settled
+                : s.j2Phase,
+          );
+        }
+        return s.copyWith(
+          lifecycle: _Lifecycle.disposing,
+          j2Phase:
+              s.j2Phase == _JobPhase.waitingBarriers ||
+                  s.j2Phase == _JobPhase.queuedInLane
+              ? _JobPhase.settled
+              : s.j2Phase,
+        );
+      },
+    ),
+    ModelAction.deterministic(
+      name: 'completeDispose',
+      guard: (s) =>
+          s.lifecycle == _Lifecycle.disposing &&
+          (injectDisposeBeforeEnsure ||
+              (s.j1Phase != _JobPhase.ensureCleanup &&
+                  s.j1Phase != _JobPhase.running &&
+                  s.j2Phase != _JobPhase.running &&
+                  !s.childActive)),
+      step: (s) {
+        final earlyEnsure =
+            s.j1Phase == _JobPhase.ensureCleanup ||
+            s.j1Phase == _JobPhase.running;
+        return s.copyWith(
+          lifecycle: _Lifecycle.disposed,
+          disposeBeforeEnsureViolated:
+              s.disposeBeforeEnsureViolated || earlyEnsure,
+        );
+      },
+    ),
+  ],
+  fairness: [
+    FairnessConstraint.weakFair('finishAncestorChild'),
+    FairnessConstraint.weakFair('enterJ1Ensure'),
+    FairnessConstraint.weakFair('finishJ1Ensure'),
+    FairnessConstraint.weakFair('startQueuedJ2'),
+    FairnessConstraint.weakFair('finishJ2'),
+    FairnessConstraint.weakFair('completeDispose'),
+  ],
+  invariants: [
+    TemporalProperty.always(
+      'lane_mutual_exclusion',
+      prop((s) => !s.laneOverlapViolated, label: 'single non-ancestor holder'),
+    ),
+    TemporalProperty.always(
+      'after_barrier_ordering',
+      prop((s) => !s.barrierOrderViolated, label: 'barriers precede start'),
+    ),
+    TemporalProperty.always(
+      'replacement_before_ensure',
+      prop(
+        (s) => !s.replacementBeforeEnsureViolated,
+        label: 'ensure completes before replacement starts',
+      ),
+    ),
+    TemporalProperty.always(
+      'dispose_after_ensure',
+      prop(
+        (s) => !s.disposeBeforeEnsureViolated,
+        label: 'dispose awaits ensure cleanup',
+      ),
+    ),
+    TemporalProperty.always(
+      'plan_tail_safety',
+      prop((s) => !s.j1TailAfterAbort, label: 'no tail step after abort'),
+    ),
+    TemporalProperty.always(
+      'absorbing_cancellation',
+      prop(
+        (s) => !s.j1RecoveredAfterCancel,
+        label: 'no recover after cancellation',
+      ),
+    ),
+    TemporalProperty.always(
+      'disposed_has_no_active_ensure',
+      prop(
+        (s) =>
+            s.lifecycle != _Lifecycle.disposed ||
+            s.j1Phase != _JobPhase.ensureCleanup,
+        label: 'disposed state never retains active ensure',
+      ),
+    ),
+  ],
+  liveness: [
+    TemporalProperty.leadsTo(
+      'ensure_eventually_completes',
+      prop((s) => s.j1Phase == _JobPhase.ensureCleanup, label: 'in ensure'),
+      prop((s) => s.j1Phase == _JobPhase.settled, label: 'ensure settled'),
+    ),
+    TemporalProperty.leadsTo(
+      'replacement_eventually_settles',
+      prop(
+        (s) =>
+            s.j2Phase == _JobPhase.waitingBarriers ||
+            s.j2Phase == _JobPhase.queuedInLane ||
+            s.j2Phase == _JobPhase.running,
+        label: 'j2 active or waiting',
+      ),
+      prop((s) => s.j2Phase == _JobPhase.settled, label: 'j2 settled'),
+    ),
+    TemporalProperty.leadsTo(
+      'disposing_eventually_disposed',
+      prop((s) => s.lifecycle == _Lifecycle.disposing, label: 'disposing'),
+      prop((s) => s.lifecycle == _Lifecycle.disposed, label: 'disposed'),
+    ),
+  ],
+);
+
+final class _ChildEv with CompletableEventMixin {
+  _ChildEv(this.tag);
+  final String tag;
+}
+
+final class _ChildCmd extends Command<int, _ChildEv> {
+  _ChildCmd(this.log);
+  final List<String> log;
+  @override
+  Type get eventType => _ChildEv;
+  @override
+  void execute(CommandContext<int, _ChildEv> context) {
+    log.add('child:${context.event.tag}');
+  }
+}
+
+final class _J2Ev with CompletableEventMixin {
+  _J2Ev(this.tag);
+  final String tag;
+}
+
+final class _J2Cmd extends Command<int, _J2Ev> {
+  _J2Cmd(this.log);
+  final List<String> log;
+  @override
+  Type get eventType => _J2Ev;
+  @override
+  void execute(CommandContext<int, _J2Ev> context) {
+    log.add('j2:${context.event.tag}');
+  }
+}
+
+final class _ConformanceMachine extends CommandStateMachine<int, Object> {
+  _ConformanceMachine() : super(initialState: 0) {
+    on(_ChildCmd(log), coordination: CommandCoordination.onLane(laneA));
+    on(
+      _J2Cmd(log),
+      coordination: CommandCoordination(
+        lane: laneA,
+        cancelAndAwaitGroups: {group1},
+      ),
+    );
+  }
+
+  final laneA = ExecutionLane('laneA');
+  final group1 = CancelGroup('group1');
+  final log = <String>[];
+}
+
+void main() {
+  group('Two-axis coordination scheduler ModelChecker BFS & fairness', () {
+    test('all 7 safety invariants and 3 liveness properties pass', () {
+      final result = const ModelChecker().verify(_buildCoordinationModel());
+      expect(result.passed, isTrue, reason: result.formatReport());
+      expect(result.statesExplored, greaterThan(0));
+    });
+
+    test('negative mutation controls catch injected defects', () {
+      final overlap = const ModelChecker().verify(
+        _buildCoordinationModel(injectLaneOverlap: true),
+      );
+      expect(overlap.passed, isFalse);
+      expect(overlap.violatedProperty, 'lane_mutual_exclusion');
+      expect(overlap.counterexample, isNotEmpty);
+
+      final earlyReplace = const ModelChecker().verify(
+        _buildCoordinationModel(injectEarlyReplacement: true),
+      );
+      expect(earlyReplace.passed, isFalse);
+      expect(earlyReplace.violatedProperty, 'replacement_before_ensure');
+      expect(earlyReplace.counterexample, isNotEmpty);
+
+      final earlyDispose = const ModelChecker().verify(
+        _buildCoordinationModel(injectDisposeBeforeEnsure: true),
+      );
+      expect(earlyDispose.passed, isFalse);
+      expect(earlyDispose.violatedProperty, 'dispose_after_ensure');
+      expect(earlyDispose.counterexample, isNotEmpty);
+    });
+
+    test('live CommandStateMachine conforms to coordination model under '
+        'CoordinationTemporalObserver with liveness enabled', () async {
+      final captured = await TemporalTestZone.capture(() async {
+        final machine = _ConformanceMachine()..init();
+        final observer = CoordinationTemporalObserver.attach(
+          machine,
+          includeLiveness: true,
+        );
+        final bodyGate = Completer<void>();
+        final ensureGate = Completer<void>();
+
+        final j1 = machine.runPlan(
+          CommandPlan<int, Object>.dispatch(_ChildEv('c1'))
+              .then(
+                CommandPlan.awaitEffect<int, Object, void>(
+                  (_) => bodyGate.future,
+                ),
+              )
+              .ensure(
+                CommandPlan.awaitEffect<int, Object, void>((_) async {
+                  machine.log.add('ensure:start');
+                  await ensureGate.future;
+                  machine.log.add('ensure:end');
+                }),
+              ),
+          cancelGroups: [machine.group1],
+          coordination: CommandCoordination.onLane(machine.laneA),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        final j2 = machine.addCompletable(_J2Ev('rep'));
+        await Future<void>.delayed(Duration.zero);
+        expect(machine.log, ['child:c1', 'ensure:start']);
+
+        ensureGate.complete();
+        expect(await j1, PlanOutcome.cancelled);
+        await j2;
+        expect(machine.log, [
+          'child:c1',
+          'ensure:start',
+          'ensure:end',
+          'j2:rep',
+        ]);
+
+        bodyGate.complete();
+        await machine.dispose();
+        observer.dispose();
+      });
+      expect(captured, isEmpty);
+    });
+  });
+}
