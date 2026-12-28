@@ -375,6 +375,9 @@ typedef CoordinationTemporalSnapshot =
 
 /// Pure contract-only [TemporalSpec] verifying the six coordination safety
 /// invariants for [machine].
+///
+/// When [includeLiveness] is `true`, adds `lane_releases` and
+/// `ensure_completes` `leadsTo` obligations (`allowDispose: false`).
 TemporalSpec<
   CoordinationTraceState,
   Never,
@@ -382,7 +385,10 @@ TemporalSpec<
   Never,
   Never
 >
-buildCoordinationTemporalSpec(StateMachine<dynamic, dynamic> machine) {
+buildCoordinationTemporalSpec(
+  StateMachine<dynamic, dynamic> machine, {
+  bool includeLiveness = false,
+}) {
   final label = 'coordination:${machine.runtimeType}';
   return TemporalSpec.all([
     TemporalSpec.invariant(
@@ -415,5 +421,23 @@ buildCoordinationTemporalSpec(StateMachine<dynamic, dynamic> machine) {
       holds: (CoordinationTemporalSnapshot s) =>
           !s.hasState || !s.state!.ensureBeforeReplacementViolated,
     ),
+    if (includeLiveness) ...[
+      TemporalSpec.leadsTo(
+        'lane_releases',
+        trigger: (CoordinationTemporalSnapshot s) =>
+            s.hasState && s.state!.laneHolders.isNotEmpty,
+        target: (CoordinationTemporalSnapshot s) =>
+            s.hasState && s.state!.laneHolders.isEmpty,
+        allowDispose: true,
+      ),
+      TemporalSpec.leadsTo(
+        'ensure_completes',
+        trigger: (CoordinationTemporalSnapshot s) =>
+            s.hasState && s.state!.activeEnsureDepth.isNotEmpty,
+        target: (CoordinationTemporalSnapshot s) =>
+            s.hasState && s.state!.activeEnsureDepth.isEmpty,
+        allowDispose: false,
+      ),
+    ],
   ], debugLabel: label);
 }

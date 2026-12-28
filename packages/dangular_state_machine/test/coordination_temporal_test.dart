@@ -3,6 +3,12 @@ import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/testing.dart';
+import 'package:temporal_prop/temporal_prop.dart'
+    show
+        AsyncFuzzController,
+        PbtAction,
+        TemporalGenerator,
+        runTemporalGenerator;
 import 'package:test/test.dart';
 
 final class _WorkEvent with CompletableEventMixin {
@@ -375,5 +381,540 @@ void main() {
         expect(captured, isEmpty);
       },
     );
+
+    test('TemporalGenerator multi-lane PBT passes safety + liveness with '
+        'non-vacuous coverage', () async {
+      final coverage = _CoordCoverage();
+      final generator = TemporalGenerator<_CoordPbtHarness>(
+        name: 'MultiLaneCoordinationPbt',
+        create: (rng, fuzz) => _CoordPbtHarness(fuzz, coverage),
+        dispose: (h) => h.dispose(),
+        actions: [
+          PbtAction.guided(
+            name: 'dispatch_lane_a_group1',
+            weight: 3,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              h.pending.add(
+                h.machine.addCompletable(_LaneAEv('a${h.nextId++}')),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'dispatch_lane_b_after_a',
+            weight: 3,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              h.pending.add(
+                h.machine.addCompletable(_LaneBEv('b${h.nextId++}')),
+              );
+              h.pending.add(
+                h.machine.addCompletable(_AfterLaneAEv('ala${h.nextId++}')),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'dispatch_drop_while',
+            weight: 2,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              h.pending.add(
+                h.machine.addCompletable(_DropWhileEv('d${h.nextId++}')),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'dispatch_after_group1',
+            weight: 2,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              h.pending.add(
+                h.machine.addCompletable(_AfterGroupEv('ag${h.nextId++}')),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'dispatch_cancel_and_await_g1',
+            weight: 2,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              h.pending.add(
+                h.machine.addCompletable(_ReplaceG1Ev('rep${h.nextId++}')),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'dispatch_restartable_lane_b',
+            weight: 2,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              h.pending.add(
+                h.machine.addCompletable(_RestartBEv('rb${h.nextId++}')),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'dispatch_debounced_g1',
+            weight: 1,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              h.pending.add(
+                h.machine.addCompletable(_DebounceG1Ev('db${h.nextId++}')),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'dispatch_on_plan_cross_lane',
+            weight: 3,
+            guard: (h) => !h.disposed,
+            run: (h, ctx) async {
+              final id = h.nextId++;
+              final shouldFail = ctx.rng.nextBool();
+              final plan =
+                  CommandPlan<int, Object>.when(
+                        (c) => (c.currentStateOrNull ?? 0).isEven,
+                        thenPlan: CommandPlan.awaitEffect<int, Object, void>(
+                          (_) => h.fuzz.schedule<void>('plan:$id', () {
+                            if (shouldFail) throw StateError('plan-fail-$id');
+                          }, onError: () => StateError('plan-err-$id')),
+                        ).then(CommandPlan.dispatch(_LaneBEv('child-$id'))),
+                        elsePlan: CommandPlan<int, Object>.guard(
+                          (_) => ctx.rng.nextBool(),
+                        ).then(CommandPlan.dispatch(_LaneBEv('else-$id'))),
+                      )
+                      .recover(
+                        (_, _, _) =>
+                            CommandPlan.dispatch(_LaneBEv('rec-child-$id')),
+                      )
+                      .ensure(
+                        CommandPlan.ensure(
+                          CommandPlan.dispatch(_LaneBEv('inner-ens-$id')),
+                          const CommandPlan.empty(),
+                        ),
+                      );
+              h.pending.add(h.machine.addCompletable(_MultiPlanEv(plan)));
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'run_plan_direct',
+            weight: 2,
+            guard: (h) => !h.disposed,
+            run: (h, ctx) async {
+              final id = h.nextId++;
+              h.pending.add(
+                h.machine.runPlan(
+                  CommandPlan<int, Object>.dispatch(
+                        _LaneAEv('rpa$id', fail: ctx.rng.nextBool()),
+                      )
+                      .recover((_, _, _) => const CommandPlan.empty())
+                      .ensure(CommandPlan.dispatch(_LaneBEv('rpens$id'))),
+                  cancelGroups: [h.machine.group1],
+                  coordination: CommandCoordination.onLane(h.machine.laneA),
+                ),
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'cancel_group',
+            weight: 2,
+            guard: (h) => !h.disposed,
+            run: (h, ctx) async {
+              h.machine.cancelGroup(
+                ctx.rng.nextBool() ? h.machine.group1 : h.machine.group2,
+              );
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'complete_fuzz_task',
+            weight: 4,
+            guard: (h) => h.fuzz.hasPending,
+            run: (h, ctx) async {
+              h.fuzz.completeRandom(ctx.rng);
+              await h.yieldOnce();
+            },
+          ),
+          PbtAction.guided(
+            name: 'mid_flight_dispose',
+            weight: 1,
+            guard: (h) => !h.disposed,
+            run: (h, _) async {
+              await h.disposeMidFlight();
+            },
+          ),
+        ],
+      );
+
+      final result = await runTemporalGenerator(
+        generator,
+        runs: 50,
+        maxSteps: 18,
+        seed: 20261228,
+        throwOnFailure: true,
+        shrink: true,
+      );
+      expect(result.passed, isTrue, reason: '${result.failure}');
+      final report = result.report!;
+      expect(report.vacuousProperties, isEmpty);
+      for (final entry in report.actionStats.entries) {
+        expect(entry.value.executed, greaterThan(0), reason: entry.key);
+      }
+      expect(coverage.waitingCount, greaterThan(0));
+      expect(coverage.replacedCount, greaterThan(0));
+      expect(coverage.ensureStartedCount, greaterThan(0));
+      expect(coverage.ensureCompletedCount, greaterThan(0));
+      expect(coverage.recoverStartedCount, greaterThan(0));
+      expect(coverage.planAbortedCount, greaterThan(0));
+      expect(coverage.laneReleasedCount, greaterThan(0));
+    });
+
+    test(
+      'TemporalGenerator shrinks synthetic coordination violation to minimal '
+      'counterexample',
+      () async {
+        final generator = TemporalGenerator<_FaultyCoordHarness>(
+          name: 'FaultyCoordShrink',
+          create: (_, _) => _FaultyCoordHarness(),
+          dispose: (h) => h.dispose(),
+          actions: [
+            PbtAction.guided(name: 'noop', run: (h, _) {}),
+            PbtAction.guided(
+              name: 'inject_lane_overlap',
+              run: (h, _) => h.injectOverlap(),
+            ),
+          ],
+        );
+        final result = await runTemporalGenerator(
+          generator,
+          runs: 30,
+          maxSteps: 8,
+          seed: 99,
+          shrink: true,
+        );
+        expect(result.passed, isFalse);
+        expect(result.failure, isNotNull);
+        expect(result.failure!.violation.propertyName, 'lane_mutual_exclusion');
+        expect(
+          result.failure!.minimalSteps.length,
+          lessThanOrEqualTo(result.failure!.originalStepCount),
+        );
+      },
+    );
   });
+}
+
+final class _CoordCoverage {
+  int waitingCount = 0;
+  int replacedCount = 0;
+  int ensureStartedCount = 0;
+  int ensureCompletedCount = 0;
+  int recoverStartedCount = 0;
+  int planAbortedCount = 0;
+  int laneReleasedCount = 0;
+
+  void harvest(
+    List<
+      TemporalSnapshot<
+        CoordinationTraceState,
+        Never,
+        CoordinationTraceEvent,
+        Never,
+        Never
+      >
+    >
+    trace,
+  ) {
+    for (final snap in trace) {
+      final ev = snap.event;
+      if (ev == null) continue;
+      if (ev is CoordinationRunWaiting) waitingCount++;
+      if (ev is CoordinationRunStarted && ev.replacedRunIds.isNotEmpty) {
+        replacedCount++;
+      }
+      if (ev is CoordinationEnsureStarted) ensureStartedCount++;
+      if (ev is CoordinationEnsureCompleted) ensureCompletedCount++;
+      if (ev is CoordinationRecoverStarted) recoverStartedCount++;
+      if (ev is CoordinationPlanAborted) planAbortedCount++;
+      if (ev is CoordinationLaneReleased) laneReleasedCount++;
+    }
+  }
+}
+
+final class _LaneAEv with CompletableEventMixin {
+  _LaneAEv(this.tag, {this.fail = false});
+  final String tag;
+  final bool fail;
+}
+
+final class _LaneBEv with CompletableEventMixin {
+  _LaneBEv(this.tag);
+  final String tag;
+}
+
+final class _AfterLaneAEv with CompletableEventMixin {
+  _AfterLaneAEv(this.tag);
+  final String tag;
+}
+
+final class _DropWhileEv with CompletableEventMixin {
+  _DropWhileEv(this.tag);
+  final String tag;
+}
+
+final class _AfterGroupEv with CompletableEventMixin {
+  _AfterGroupEv(this.tag);
+  final String tag;
+}
+
+final class _ReplaceG1Ev with CompletableEventMixin {
+  _ReplaceG1Ev(this.tag);
+  final String tag;
+}
+
+final class _RestartBEv with CompletableEventMixin {
+  _RestartBEv(this.tag);
+  final String tag;
+}
+
+final class _DebounceG1Ev with CompletableEventMixin {
+  _DebounceG1Ev(this.tag);
+  final String tag;
+}
+
+final class _MultiPlanEv with CompletableEventMixin {
+  _MultiPlanEv(this.plan);
+  final CommandPlan<int, Object> plan;
+}
+
+final class _FuzzCmd<Ev> extends Command<int, Ev> {
+  _FuzzCmd(
+    this.fuzz,
+    this.label, {
+    this.policy = const EventPolicy.concurrent(),
+    this.shouldFail,
+  });
+
+  final AsyncFuzzController fuzz;
+  final String Function(Ev event) label;
+  final bool Function(Ev event)? shouldFail;
+  @override
+  final EventPolicy policy;
+
+  @override
+  Type get eventType => Ev;
+
+  @override
+  Future<void> execute(CommandContext<int, Ev> context) async {
+    final ev = context.event;
+    final tag = label(ev);
+    await fuzz.schedule<void>(tag, () {
+      if (shouldFail?.call(ev) ?? false) throw StateError('fail:$tag');
+    }, onError: () => StateError('fuzz-err:$tag'));
+    if (!context.cancelToken.isCancelled) {
+      context.emit((context.currentStateOrNull ?? 0) + 1);
+    }
+  }
+}
+
+final class _MultiCoordMachine extends CommandStateMachine<int, Object> {
+  _MultiCoordMachine(this.fuzz) : super(initialState: 0) {
+    on(
+      _FuzzCmd<_LaneAEv>(fuzz, (e) => e.tag, shouldFail: (e) => e.fail),
+      cancelGroups: [group1],
+      coordination: CommandCoordination.onLane(laneA),
+    );
+    on(
+      _FuzzCmd<_LaneBEv>(fuzz, (e) => e.tag),
+      cancelGroups: [group2],
+      coordination: CommandCoordination.onLane(laneB),
+    );
+    on(
+      _FuzzCmd<_AfterLaneAEv>(fuzz, (e) => e.tag),
+      coordination: CommandCoordination.afterLanes([laneA]),
+    );
+    on(
+      _FuzzCmd<_DropWhileEv>(fuzz, (e) => e.tag),
+      coordination: CommandCoordination(
+        dropWhileLanes: {laneA},
+        dropWhileGroups: {group2},
+      ),
+    );
+    on(
+      _FuzzCmd<_AfterGroupEv>(fuzz, (e) => e.tag),
+      coordination: CommandCoordination.afterGroups([group1]),
+    );
+    on(
+      _FuzzCmd<_ReplaceG1Ev>(fuzz, (e) => e.tag),
+      coordination: CommandCoordination(
+        lane: laneA,
+        cancelAndAwaitGroups: {group1},
+      ),
+    );
+    on(
+      _FuzzCmd<_RestartBEv>(
+        fuzz,
+        (e) => e.tag,
+        policy: const EventPolicy.restartable(),
+      ),
+      coordination: CommandCoordination.onLane(laneB),
+    );
+    on(
+      _FuzzCmd<_DebounceG1Ev>(
+        fuzz,
+        (e) => e.tag,
+        policy: const EventPolicy.debounceRestartable(
+          Duration(milliseconds: 1),
+        ),
+      ),
+      cancelGroups: [group1],
+    );
+    onPlan<_MultiPlanEv>(
+      (e) => e.plan,
+      cancelGroups: [group1],
+      coordination: CommandCoordination.onLane(laneA),
+      childLanes: [laneB],
+    );
+  }
+
+  final AsyncFuzzController fuzz;
+  final laneA = ExecutionLane('laneA');
+  final laneB = ExecutionLane('laneB');
+  final group1 = CancelGroup('group1');
+  final group2 = CancelGroup('group2');
+}
+
+final class _CoordPbtHarness {
+  _CoordPbtHarness(this.fuzz, this.coverage) {
+    machine = _MultiCoordMachine(fuzz)..init();
+    observer = CoordinationTemporalObserver.attach(
+      machine,
+      includeLiveness: true,
+    );
+  }
+
+  final AsyncFuzzController fuzz;
+  final _CoordCoverage coverage;
+  late final _MultiCoordMachine machine;
+  late final CoordinationTemporalObserver observer;
+  final pending = <Future<Object?>>[];
+  int nextId = 0;
+  bool disposed = false;
+
+  Future<void> yieldOnce() => Future<void>.delayed(Duration.zero);
+
+  void _drainFuzz() {
+    final rng = Random(0);
+    var guard = 0;
+    while (fuzz.hasPending && guard < 500) {
+      fuzz.completeRandom(rng);
+      guard++;
+    }
+  }
+
+  Future<void> disposeMidFlight() async {
+    if (disposed) return;
+    disposed = true;
+    final disposeFuture = Future<void>.sync(machine.dispose);
+    var disposeDone = false;
+    unawaited(disposeFuture.whenComplete(() => disposeDone = true));
+    for (var i = 0; i < 60; i++) {
+      _drainFuzz();
+      if (disposeDone && !fuzz.hasPending) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+    await disposeFuture.timeout(const Duration(seconds: 2));
+    // Ensure any pending non-ensure futures also drain cleanly.
+    final pendingFuture = Future.wait<Object?>(
+      pending,
+    ).catchError((_) => <Object?>[]);
+    var pendingDone = false;
+    unawaited(pendingFuture.whenComplete(() => pendingDone = true));
+    for (var i = 0; i < 60 && !pendingDone; i++) {
+      _drainFuzz();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await pendingFuture.timeout(const Duration(seconds: 2));
+    coverage.harvest(observer.monitor.trace);
+    observer.dispose();
+  }
+
+  Future<void> dispose() async {
+    if (disposed) return;
+    disposed = true;
+    // Allow 1ms debounce timers to fire before draining so pending futures
+    // never hang waiting on a post-drain fuzz task.
+    await Future<void>.delayed(const Duration(milliseconds: 3));
+    final pendingFuture = Future.wait<Object?>(
+      pending,
+    ).catchError((_) => <Object?>[]);
+    var pendingDone = false;
+    unawaited(pendingFuture.whenComplete(() => pendingDone = true));
+    for (var i = 0; i < 80 && (!pendingDone || fuzz.hasPending); i++) {
+      _drainFuzz();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await pendingFuture.timeout(const Duration(seconds: 2));
+    expect(observer.traceState.laneHolders, isEmpty);
+    await machine.dispose();
+    coverage.harvest(observer.monitor.trace);
+    observer.dispose();
+  }
+}
+
+final class _FaultyCoordHarness {
+  _FaultyCoordHarness() {
+    machine = _CoordMachine()..init();
+    final spec = buildCoordinationTemporalSpec(machine);
+    monitor =
+        TemporalMonitor<
+          CoordinationTraceState,
+          Never,
+          CoordinationTraceEvent,
+          Never,
+          Never
+        >(
+          name: 'faulty',
+          properties: spec.properties,
+          maxTraceHistory: spec.maxTraceHistory,
+        );
+    monitor.onCreate(initialState: state, hasInitialState: true);
+  }
+
+  late final _CoordMachine machine;
+  late final TemporalMonitor<
+    CoordinationTraceState,
+    Never,
+    CoordinationTraceEvent,
+    Never,
+    Never
+  >
+  monitor;
+  CoordinationTraceState state = CoordinationTraceState.empty;
+
+  void injectOverlap() {
+    for (final id in [1, 2]) {
+      final ev = CoordinationLaneAcquired(
+        runId: id,
+        lane: machine.lane,
+        ancestorRunIds: const {},
+      );
+      state = state.apply(ev);
+      monitor.onEvent(ev);
+      monitor.onStateChange(state);
+    }
+  }
+
+  Future<void> dispose() async {
+    monitor.disposeMonitor();
+    await machine.dispose();
+  }
 }

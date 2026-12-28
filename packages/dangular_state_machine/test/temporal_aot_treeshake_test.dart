@@ -50,6 +50,7 @@ void main() {
         'and getter ASTs', () async {
       const specSentinel = '__SM_TEMPORAL_SPEC_SENTINEL_847291__';
       const getterSentinel = '__SM_TEMPORAL_GETTER_SENTINEL_847291__';
+      const coordSentinel = '__SM_COORD_SPEC_SENTINEL_847291__';
       const usedSentinel = '__SM_USED_SPEC_SENTINEL_847291__';
 
       final tempDir = await Directory.systemTemp.createTemp(
@@ -77,6 +78,11 @@ final StateMachineTemporalSpec<int, String> unreferencedSpec =
       debugLabel: '$specSentinel',
     );
 
+Object unreferencedCoordSpec(StateMachine<dynamic, dynamic> machine) {
+  final spec = buildCoordinationTemporalSpec(machine, includeLiveness: true);
+  return '$coordSentinel:\${spec.propertyNames}';
+}
+
 final class _Bump extends Command<int, String> {
   @override
   Type get eventType => String;
@@ -86,15 +92,23 @@ final class _Bump extends Command<int, String> {
       context.emit(context.currentState + 1);
 }
 
-final class DomainCounter extends CommandStateMachine<int, String>
-    implements StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+final class DomainCounter extends CommandStateMachine<int, Object>
+    implements StateMachineTemporalSpecifiable<int, Never, Object, Never, Never> {
   DomainCounter() : super(initialState: 0) {
     on(_Bump());
+    onPlan<int>(
+      (ev) => CommandPlan<int, Object>.sequence([
+        CommandPlan.when(
+          (ctx) => ctx.hasState,
+          thenPlan: const CommandPlan.empty(),
+        ),
+      ]).ensure(const CommandPlan.empty()),
+    );
   }
 
   @override
-  StateMachineTemporalSpec<int, String> get temporalSpec =>
-      StateMachineTemporalSpecs.invariant<int, String>(
+  StateMachineTemporalSpec<int, Object> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, Object>(
         '$getterSentinel',
         holds: (s) => !s.hasState || s.state! >= 0,
         label: '$getterSentinel',
@@ -106,6 +120,7 @@ Future<void> main() async {
   final counter = DomainCounter();
   await counter.init();
   await counter.addCompletable('go');
+  await counter.runPlan(const CommandPlan.empty());
   print('OK:\${counter.state.value}');
   await counter.dispose();
 }
@@ -137,13 +152,16 @@ Future<void> main() async {
         );
         expect(
           binaryLatin1.contains(specSentinel) ||
-              binaryLatin1.contains(getterSentinel),
+              binaryLatin1.contains(getterSentinel) ||
+              binaryLatin1.contains(coordSentinel),
           isFalse,
           reason:
               'Unreferenced StateMachineTemporalSpec survived AOT '
               'tree-shaking!',
         );
         expect(binaryLatin1.contains('TemporalMonitor'), isFalse);
+        expect(binaryLatin1.contains('CoordinationTraceState'), isFalse);
+        expect(binaryLatin1.contains('CoordinationTemporalObserver'), isFalse);
 
         // Negative control: referenced spec string survives release AOT.
         await usedScriptFile.writeAsString('''

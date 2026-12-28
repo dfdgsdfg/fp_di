@@ -120,9 +120,13 @@ final class CoordinationTemporalObserver {
     CommandStateMachine<dynamic, dynamic> machine, {
     String? name,
     bool registerInRegistry = false,
+    bool includeLiveness = false,
     CoordinationTemporalViolationHandler? onTemporalViolation,
   }) {
-    final spec = buildCoordinationTemporalSpec(machine);
+    final spec = buildCoordinationTemporalSpec(
+      machine,
+      includeLiveness: includeLiveness,
+    );
     final resolvedName = name ?? spec.debugLabel ?? '${machine.runtimeType}';
     late final TemporalMonitor<
       CoordinationTraceState,

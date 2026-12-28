@@ -1408,6 +1408,138 @@ void main() {
       },
     );
   });
+
+  group('Coordination & CommandPlan memory leak checks', () {
+    test('Probe C1: CoordinationTemporalObserver detaches machine and runPlan '
+        'ensure/cancel churn collects retired payloads', () async {
+      final tracker = DisposalLeakTracker();
+      final obs = await _setupCoordinationObserverDetachesMachine(tracker);
+      final detachReport = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(
+        detachReport.hasLeaks,
+        isFalse,
+        reason: detachReport.formatSummary(),
+      );
+      expect(detachReport.finalizedCount, detachReport.createdCount);
+      expect(obs.isDisposed, isTrue);
+
+      final liveMachine = _PlanLeakMachine()..init();
+      await _runPlanChurnOnLiveMachine(tracker, liveMachine);
+      final churnReport = await tracker.collectLeaks(
+        autoConnectVmService: false,
+        gcCycles: 3,
+      );
+      expect(
+        churnReport.hasLeaks,
+        isFalse,
+        reason: churnReport.formatSummary(),
+      );
+      expect(churnReport.finalizedCount, churnReport.createdCount);
+      await liveMachine.dispose();
+    });
+  });
+}
+
+final class _PlanLeakEv {
+  const _PlanLeakEv(this.payload);
+  final _TaggedPayload payload;
+}
+
+final class _PlanLeakCmd extends Command<Object?, _PlanLeakEv> {
+  @override
+  Type get eventType => _PlanLeakEv;
+  @override
+  void execute(CommandContext<Object?, _PlanLeakEv> context) {
+    context.emit(context.event.payload.tag);
+  }
+}
+
+final class _PlanLeakMachine extends CommandStateMachine<Object?, Object> {
+  _PlanLeakMachine() : super(initialState: 'init') {
+    on(_PlanLeakCmd(), coordination: CommandCoordination.onLane(lane));
+    onPlan<CommandPlan<Object?, Object>>(
+      (plan) => plan,
+      coordination: CommandCoordination.onLane(lane),
+    );
+  }
+
+  final lane = ExecutionLane('plan_leak');
+}
+
+Future<CoordinationTemporalObserver> _setupCoordinationObserverDetachesMachine(
+  DisposalLeakTracker tracker,
+) async {
+  final cmdPayload = _TaggedPayload('coordObsCmd');
+  final machine = _LeakMachine(
+    initialState: 'boot',
+    commandPayload: cmdPayload,
+  );
+  await machine.init();
+  final observer = CoordinationTemporalObserver.attach(
+    machine,
+    includeLiveness: true,
+  );
+  tracker
+    ..trackCreated(machine, label: 'coordObsMachine')
+    ..trackCreated(cmdPayload, label: 'coordObsCmd');
+
+  final stepPayload = _TaggedPayload('coordObsStep');
+  await machine.runPlan(
+    CommandPlan<Object?, _LeakEvent>.dispatch(_SetStateEv(stepPayload))
+        .recover((_, _, _) => const CommandPlan.empty())
+        .ensure(const CommandPlan.empty()),
+  );
+
+  observer.dispose();
+  await machine.dispose();
+  tracker
+    ..trackDisposed(machine)
+    ..trackDisposed(cmdPayload);
+  return observer;
+}
+
+Future<void> _runPlanChurnOnLiveMachine(
+  DisposalLeakTracker tracker,
+  _PlanLeakMachine machine,
+) async {
+  for (var i = 0; i < 10; i++) {
+    final payload = _TaggedPayload('planChurn_$i');
+    final cleanupPayload = _TaggedPayload('planCleanup_$i');
+    tracker
+      ..trackCreated(payload, label: payload.tag)
+      ..trackCreated(cleanupPayload, label: cleanupPayload.tag);
+    if (i.isEven) {
+      await machine.runPlan(
+        CommandPlan<Object?, Object>.dispatch(
+          _PlanLeakEv(payload),
+        ).ensure(CommandPlan.dispatch(_PlanLeakEv(cleanupPayload))),
+      );
+    } else {
+      final cancel = CancelSource();
+      final gate = Completer<void>();
+      final future = machine.runPlan(
+        CommandPlan.awaitEffect<Object?, Object, void>((_) {
+          // Reference payload inside effect closure until cancelled.
+          payload.bytes.length;
+          return gate.future;
+        }).ensure(CommandPlan.dispatch(_PlanLeakEv(cleanupPayload))),
+        cancelToken: cancel.token,
+      );
+      await Future<void>.delayed(Duration.zero);
+      cancel.cancel(const ExternalCancelReason('churn'));
+      await future;
+      gate.complete();
+      cancel.dispose();
+    }
+    tracker
+      ..trackDisposed(payload)
+      ..trackDisposed(cleanupPayload);
+  }
+  // Overwrite last emitted string cleanly so machine retains zero payloads.
+  await machine.addCompletable(_PlanLeakEv(_TaggedPayload('final')));
 }
 
 Future<void> _runSupervisedLifecycleChurn(DisposalLeakTracker tracker) async {

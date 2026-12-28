@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:test/test.dart';
@@ -758,6 +759,100 @@ void main() {
         await bothMachine.dispose();
       },
     );
+
+    test('randomized property checks for lens, contramapEvent, and CancelToken '
+        'lattice laws', () async {
+      final rng = Random(20261228);
+
+      for (var i = 0; i < 40; i++) {
+        final count = rng.nextInt(100);
+        final query = 'q${rng.nextInt(50)}';
+        final active = rng.nextBool();
+        final s = (count: count, filter: (query: query, active: active));
+        final a = (query: 'a${rng.nextInt(50)}', active: rng.nextBool());
+        final b = (query: 'b${rng.nextInt(50)}', active: rng.nextBool());
+
+        _FilterState get(_PageState p) => p.filter;
+        _PageState set(_PageState p, _FilterState next) =>
+            (count: p.count, filter: next);
+
+        // Lens laws: GetPut, PutGet, PutPut.
+        expect(set(s, get(s)), s);
+        expect(get(set(s, a)), a);
+        expect(set(set(s, a), b), set(s, b));
+
+        // contramapEvent identity and composition.
+        final logId = <String>[];
+        final logComp1 = <String>[];
+        final logComp2 = <String>[];
+        final raw = 'v${rng.nextInt(100)}';
+        final mId = _PageMachine(initialState: s)
+          ..on(
+            _UpdateFilterCommand(logId)
+                .contramapEvent<_FilterEvent>((e) => e)
+                .focusState<_PageState>(get: get, set: set),
+          )
+          ..init();
+        await mId.addCompletable(_FilterEvent(raw));
+        expect(mId.state.value.filter.query, raw);
+        await mId.dispose();
+
+        _FilterEvent f(_OuterEvent e) => _FilterEvent('f:${e.raw}');
+        _OuterEvent g(int x) => _OuterEvent('g:$x');
+        final input = rng.nextInt(500);
+        final mC1 = _PageMachine(initialState: s)
+          ..on(
+            _UpdateFilterCommand(logComp1)
+                .contramapEvent<_OuterEvent>(f)
+                .contramapEvent<int>(g)
+                .focusState<_PageState>(get: get, set: set),
+          )
+          ..init();
+        final mC2 = _PageMachine(initialState: s)
+          ..on(
+            _UpdateFilterCommand(logComp2)
+                .contramapEvent<int>((x) => f(g(x)))
+                .focusState<_PageState>(get: get, set: set),
+          )
+          ..init();
+        await mC1.addCompletable(input);
+        await mC2.addCompletable(input);
+        expect(mC1.state.value, mC2.state.value);
+        expect(logComp1, logComp2);
+        await mC1.dispose();
+        await mC2.dispose();
+      }
+
+      // CancelToken lattice laws over CancelSource + cancelTokenWhen.
+      for (var i = 0; i < 30; i++) {
+        final s1 = CancelSource();
+        final s2 = CancelSource();
+        final flag = MutableSignal<bool>(false);
+        final sigTok = cancelTokenWhen(flag);
+        final t1 = s1.token;
+        final t2 = s2.token;
+
+        // Identity, commutativity, idempotence, absorption.
+        expect(identical(t1 | CancelToken.never, t1), isTrue);
+        if (rng.nextBool()) s1.cancel(const ExternalCancelReason('a'));
+        if (rng.nextBool()) s2.cancel(const ExternalCancelReason('b'));
+        if (rng.nextBool()) flag.value = true;
+
+        // Attach before polling lazy signal token.
+        final detach = sigTok.addListener(() {});
+        expect((t1 | t2).isCancelled, (t2 | t1).isCancelled);
+        expect((t1 | t1).isCancelled, t1.isCancelled);
+        expect((t1 | sigTok).isCancelled, t1.isCancelled || sigTok.isCancelled);
+        expect(
+          ((t1 | t2) | sigTok).isCancelled,
+          (t1 | (t2 | sigTok)).isCancelled,
+        );
+        detach();
+        flag.dispose();
+        s1.dispose();
+        s2.dispose();
+      }
+    });
   });
 }
 

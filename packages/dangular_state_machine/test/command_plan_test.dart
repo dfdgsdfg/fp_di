@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/temporal.dart' show TemporalViolation;
@@ -539,5 +540,157 @@ void main() {
       await disposeFuture;
       expect(machine.isDisposed, isTrue);
     });
+
+    test(
+      '60-seed generative AST laws: monoid identity, associativity, '
+      'left-zero short-circuiting, and nested ensure/recover semantics',
+      () async {
+        final machine = _PlanTestMachine()..init();
+
+        CommandPlan<String, Object> buildRandomPlan(
+          Random rng,
+          List<String> trace,
+          int depth,
+        ) {
+          if (depth <= 0) {
+            final pick = rng.nextInt(5);
+            return switch (pick) {
+              0 => const CommandPlan.empty(),
+              1 => CommandPlan.awaitEffect<String, Object, void>(
+                (_) => trace.add('ok'),
+              ),
+              2 => CommandPlan.guard((_) {
+                trace.add('guard-false');
+                return false;
+              }),
+              3 => CommandPlan.awaitEffect<String, Object, void>((_) {
+                trace.add('fail');
+                throw StateError('gen-fail');
+              }),
+              _ => CommandPlan.dispatch(_SameLaneChild('d')),
+            };
+          }
+          final kind = rng.nextInt(4);
+          return switch (kind) {
+            0 => buildRandomPlan(
+              rng,
+              trace,
+              depth - 1,
+            ).then(buildRandomPlan(rng, trace, depth - 1)),
+            1 => CommandPlan.when(
+              (_) => rng.nextBool(),
+              thenPlan: buildRandomPlan(rng, trace, depth - 1),
+              elsePlan: buildRandomPlan(rng, trace, depth - 1),
+            ),
+            2 => buildRandomPlan(rng, trace, depth - 1).recover(
+              (_, _, _) => CommandPlan.awaitEffect<String, Object, void>(
+                (_) => trace.add('rec'),
+              ),
+            ),
+            _ => buildRandomPlan(rng, trace, depth - 1).ensure(
+              CommandPlan.awaitEffect<String, Object, void>(
+                (_) => trace.add('ens'),
+              ),
+            ),
+          };
+        }
+
+        for (var seed = 0; seed < 60; seed++) {
+          final logL = <String>[];
+          final logR = <String>[];
+          final logId1 = <String>[];
+          final logId2 = <String>[];
+
+          // Monoid identity.
+          final p1 = buildRandomPlan(Random(seed), logId1, 2);
+          final p2 = buildRandomPlan(Random(seed), logId2, 2);
+          final outBase = await machine.runPlan(p1);
+          final outLeft = await machine.runPlan(
+            const CommandPlan<String, Object>.empty().then(p2),
+          );
+          expect(outLeft, outBase, reason: 'left identity seed=$seed');
+          expect(logId2, logId1, reason: 'left identity log seed=$seed');
+
+          final logId3 = <String>[];
+          final p3 = buildRandomPlan(Random(seed), logId3, 2);
+          final outRight = await machine.runPlan(
+            p3.then(const CommandPlan.empty()),
+          );
+          expect(outRight, outBase, reason: 'right identity seed=$seed');
+          expect(logId3, logId1, reason: 'right identity log seed=$seed');
+
+          // Associativity: (a >> b) >> c == a >> (b >> c).
+          final rngL = Random(seed + 100);
+          final aL = buildRandomPlan(rngL, logL, 1);
+          final bL = buildRandomPlan(rngL, logL, 1);
+          final cL = buildRandomPlan(rngL, logL, 1);
+          final rngR = Random(seed + 100);
+          final aR = buildRandomPlan(rngR, logR, 1);
+          final bR = buildRandomPlan(rngR, logR, 1);
+          final cR = buildRandomPlan(rngR, logR, 1);
+          final outL = await machine.runPlan((aL.then(bL)).then(cL));
+          final outR = await machine.runPlan(aR.then(bR.then(cR)));
+          expect(outL, outR, reason: 'assoc outcome seed=$seed');
+          expect(logL, logR, reason: 'assoc log seed=$seed');
+
+          // Left-zero short-circuiting.
+          var tailRan = false;
+          final abortPrefix = seed.isEven
+              ? CommandPlan<String, Object>.guard((_) => false)
+              : CommandPlan.awaitEffect<String, Object, void>(
+                  (_) => throw StateError('lz-$seed'),
+                );
+          final lzOut = await machine.runPlan(
+            abortPrefix.then(
+              CommandPlan.branch((_) {
+                tailRan = true;
+                return const CommandPlan.empty();
+              }),
+            ),
+          );
+          expect(lzOut, isNot(PlanOutcome.completed));
+          expect(tailRan, isFalse, reason: 'left-zero tail seed=$seed');
+        }
+
+        // Cleanup failure upgrades completed -> failed, preserves failed,
+        // and nested recover inside cleanup catches cleanup errors.
+        final upgrade = await machine.runPlan(
+          const CommandPlan<String, Object>.empty().ensure(
+            CommandPlan.awaitEffect<String, Object, void>(
+              (_) => throw StateError('cleanup-boom'),
+            ),
+          ),
+        );
+        expect(upgrade, PlanOutcome.failed);
+
+        final recoveredCleanup = await machine.runPlan(
+          const CommandPlan<String, Object>.empty().ensure(
+            CommandPlan.awaitEffect<String, Object, void>(
+              (_) => throw StateError('cleanup-caught'),
+            ).recover((_, _, _) => const CommandPlan.empty()),
+          ),
+        );
+        expect(recoveredCleanup, PlanOutcome.completed);
+
+        final cancelPreserved = CancelSource();
+        final gate = Completer<void>();
+        final cancelRun = machine.runPlan(
+          CommandPlan.awaitEffect<String, Object, void>(
+            (_) => gate.future,
+          ).ensure(
+            CommandPlan.awaitEffect<String, Object, void>(
+              (_) => throw StateError('cleanup-during-cancel'),
+            ),
+          ),
+          cancelToken: cancelPreserved.token,
+        );
+        await Future<void>.delayed(Duration.zero);
+        cancelPreserved.cancel(const ExternalCancelReason('keep-cancelled'));
+        expect(await cancelRun, PlanOutcome.cancelled);
+        gate.complete();
+
+        await machine.dispose();
+      },
+    );
   });
 }
