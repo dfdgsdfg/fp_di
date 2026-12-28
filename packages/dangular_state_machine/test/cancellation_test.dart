@@ -49,7 +49,8 @@ void main() {
   test('command completion cancels an unawaited stream binding', () async {
     final source = StreamController<int>(sync: true);
     final command = _Binding(source.stream)..unawaitedBinding = true;
-    final machine = _Machine(command)..init();
+    final machine = _Machine(command);
+    await machine.init();
     await machine.addCompletable(true);
     expect(source.hasListener, isFalse);
     expect(command.context!.emit.isDone, isTrue);
@@ -123,15 +124,17 @@ void main() {
         );
         final parent = CancelSource();
         final command = _Binding(source.stream);
-        final machine = _Machine(command, parentCancelToken: parent.token)
-          ..init();
+        final machine = _Machine(command, parentCancelToken: parent.token);
+        await machine.init();
         final finished = machine.addCompletable(forEach);
         source.add(3);
         expect(machine.state.value, forEach ? 3 : 6);
+        Future<void>? disposed;
         if (parentCancels) {
           parent.cancel();
         } else {
-          machine.dispose();
+          final result = machine.dispose();
+          if (result is Future<void>) disposed = result;
         }
         expect(command.context!.cancelToken.isCancelled, isTrue);
         expect(command.context!.emit.isDone, isTrue);
@@ -140,6 +143,7 @@ void main() {
         source.add(9);
         await finished;
         expect(machine.state.value, forEach ? 3 : 6);
+        if (disposed != null) await disposed;
         await machine.dispose();
         await source.close();
       });
@@ -151,7 +155,8 @@ void main() {
     () async {
       final source = StreamController<int>(sync: true);
       final command = _Binding(source.stream);
-      final machine = _Machine(command)..init();
+      final machine = _Machine(command);
+      await machine.init();
       final finished = machine.addCompletable(true);
       source.addError(StateError('recover'));
       expect(machine.state.value, -1);
@@ -162,7 +167,8 @@ void main() {
       await machine.dispose();
 
       final failedSource = StreamController<int>(sync: true);
-      final failed = _Machine(_Binding(failedSource.stream))..init();
+      final failed = _Machine(_Binding(failedSource.stream));
+      await failed.init();
       final settled = failed.addCompletable(false);
       failedSource.addError(StateError('unhandled'));
       await settled;
@@ -388,7 +394,8 @@ void main() {
         final machine = _Machine(
           _Binding(source.stream),
           parentCancelToken: smSignal.toCancelToken(),
-        )..init();
+        );
+        await machine.init();
         final done = machine.addCompletable(false);
         expect(source.hasListener, isTrue);
         smSignal.value = true;
@@ -416,7 +423,8 @@ void main() {
           profileStarted: profileStarted,
           profileGate: profileGate,
           observers: [observer],
-        )..init();
+        );
+        await machine.init();
 
         // Start FetchProfile (sequential) + queued item + debounced Search.
         final p1 = machine.addCompletable(const _FetchProfile(1));
@@ -466,7 +474,8 @@ void main() {
           gateA: gateA,
           gateB: gateB,
           observers: [observer],
-        )..init();
+        );
+        await machine.init();
 
         final a1 = machine.addCompletable(const _ModeA());
         await Future<void>.delayed(Duration.zero);
@@ -514,8 +523,8 @@ void main() {
         expect(first == second, isFalse);
 
         final cancelled = <String>[];
-        final machine = _DualGroupIdentityMachine(first, second, cancelled)
-          ..init();
+        final machine = _DualGroupIdentityMachine(first, second, cancelled);
+        await machine.init();
         final jobA = machine.addCompletable(const _GroupAEvent());
         final jobB = machine.addCompletable(const _GroupBEvent());
         await Future<void>.delayed(Duration.zero);
@@ -592,7 +601,8 @@ void main() {
         final periodicMachine = _PeriodicProbeMachine(
           parentCancelToken: parent.token,
           onTick: () => ticks++,
-        )..init();
+        );
+        await periodicMachine.init();
         periodicMachine.startPeriodicEvent(const Duration(milliseconds: 5));
         parent.cancel();
         await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -606,8 +616,8 @@ void main() {
       () async {
         final changes = <(int?, int)>[];
         final monitorStates = <int>[];
-        final machine = _SyncBatchMachine(observers: [_ChangeSpy(changes)])
-          ..init();
+        final machine = _SyncBatchMachine(observers: [_ChangeSpy(changes)]);
+        await machine.init();
         final temporal =
             StateMachineTemporalObserver.attach<int, Never, int, Never, Never>(
               machine,

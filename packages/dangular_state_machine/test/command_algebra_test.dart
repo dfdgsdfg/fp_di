@@ -335,7 +335,8 @@ void main() {
           stream: stream.stream,
           localCancel: localCancel,
         );
-        final machine = _IntStringMachine(cmd)..init();
+        final machine = _IntStringMachine(cmd);
+        await machine.init();
 
         final settled = machine.addCompletable('go');
         expect(
@@ -370,7 +371,8 @@ void main() {
           localCancel: localCancel2,
           unawaitedBind: true,
         );
-        final m2 = _IntStringMachine(cmd2)..init();
+        final m2 = _IntStringMachine(cmd2);
+        await m2.init();
         await m2.addCompletable('quick');
         expect(stream2.hasListener, isFalse);
 
@@ -381,35 +383,29 @@ void main() {
       },
     );
 
-    test(
-      'scoped onEach cancels upstream subscription on sync cancel inside listen '
-      '(F-04)',
-      () async {
-        var cancelled = false;
-        final controller = StreamController<int>(
-          sync: true,
-          onCancel: () => cancelled = true,
-        );
-        controller.onListen = () => controller.add(1);
-        final localCancel = CancelSource();
-        final done = Completer<void>();
-        final cmd = _SyncCancelOnListenCmd(
-          controller.stream,
-          localCancel,
-          done,
-        );
-        final machine = _IntStringMachine(cmd)..init();
+    test('scoped onEach cancels upstream subscription on sync cancel inside '
+        'listen (F-04)', () async {
+      var cancelled = false;
+      final controller = StreamController<int>(
+        sync: true,
+        onCancel: () => cancelled = true,
+      );
+      controller.onListen = () => controller.add(1);
+      final localCancel = CancelSource();
+      final done = Completer<void>();
+      final cmd = _SyncCancelOnListenCmd(controller.stream, localCancel, done);
+      final machine = _IntStringMachine(cmd);
+      await machine.init();
 
-        await machine.addCompletable('go');
-        await done.future.timeout(const Duration(seconds: 2));
-        expect(localCancel.token.isCancelled, isTrue);
-        expect(cancelled, isTrue);
-        expect(controller.hasListener, isFalse);
+      await machine.addCompletable('go');
+      await done.future.timeout(const Duration(seconds: 2));
+      expect(localCancel.token.isCancelled, isTrue);
+      expect(cancelled, isTrue);
+      expect(controller.hasListener, isFalse);
 
-        await machine.dispose();
-        await controller.close();
-      },
-    );
+      await machine.dispose();
+      await controller.close();
+    });
 
     test(
       'withEvent, withCapability, update, read, and focus lenses work cleanly',
@@ -423,8 +419,8 @@ void main() {
                 ),
               )
               ..registerCapability(_MachineCap(7))
-              ..on(cmd)
-              ..init();
+              ..on(cmd);
+        await machine.init();
 
         await machine.addCompletable(5);
         expect(cmd.seen, ['replaced', 'local-tag', 'local-tag', '7', 'null']);
@@ -434,7 +430,8 @@ void main() {
         ));
 
         // update and focused emit are both no-ops when unseeded.
-        final unseeded = _UnseededMachine()..init();
+        final unseeded = _UnseededMachine();
+        await unseeded.init();
         await unseeded.addCompletable('check');
         expect(unseeded.updateResult, isFalse);
         expect(unseeded.focusedThrew, isFalse);
@@ -461,15 +458,10 @@ void main() {
             )
             .withPolicy(const EventPolicy.restartable());
 
-        final machine =
-            _PageMachine(
-                initialState: (
-                  count: 10,
-                  filter: (query: 'old', active: false),
-                ),
-              )
-              ..on(lifted)
-              ..init();
+        final machine = _PageMachine(
+          initialState: (count: 10, filter: (query: 'old', active: false)),
+        )..on(lifted);
+        await machine.init();
 
         await machine.addCompletable(const _OuterEvent('new'));
         expect(machine.state.value, (
@@ -482,18 +474,14 @@ void main() {
         final failingInner = _UpdateFilterCommand(log, throwOnExecute: true);
         final failingMachine =
             _PageMachine(
-                initialState: (
-                  count: 20,
-                  filter: (query: 'old', active: false),
-                ),
-              )
-              ..on(
-                failingInner.focusState<_PageState>(
-                  get: (p) => p.filter,
-                  set: (p, f) => (count: p.count, filter: f),
-                ),
-              )
-              ..init();
+              initialState: (count: 20, filter: (query: 'old', active: false)),
+            )..on(
+              failingInner.focusState<_PageState>(
+                get: (p) => p.filter,
+                set: (p, f) => (count: p.count, filter: f),
+              ),
+            );
+        await failingMachine.init();
         await failingMachine.addCompletable(const _FilterEvent('err'));
         expect(log.last, 'after');
         expect(failingInner.seenContexts.toSet(), hasLength(1));
@@ -511,7 +499,8 @@ void main() {
           reasons,
         ).withTimeout(const Duration(milliseconds: 25));
         final errors = <Object>[];
-        final machine = _IntMachine(cmd, errors)..init();
+        final machine = _IntMachine(cmd, errors);
+        await machine.init();
 
         // Run 1 exceeds 25ms -> scoped token times out and drops stale emit.
         await machine.addCompletable(60);
@@ -542,7 +531,8 @@ void main() {
       final cmd = _BeforeTimeoutCommand(
         log,
       ).withTimeout(const Duration(milliseconds: 20));
-      final machine = _IntMachine(cmd, errors, observers: [observer])..init();
+      final machine = _IntMachine(cmd, errors, observers: [observer]);
+      await machine.init();
 
       await machine.addCompletable(60);
       expect(log, ['before', 'after']);
@@ -569,7 +559,8 @@ void main() {
             set: (p, f) => (count: p.count, filter: f),
           )
           .contramapEvent<_OuterEvent>((e) => e.raw);
-      final machine = _OptionAPageMachine(lifted, errors, [observer])..init();
+      final machine = _OptionAPageMachine(lifted, errors, [observer]);
+      await machine.init();
 
       await machine.addCompletable(const _OuterEvent('go'));
       expect(log, ['execute', 'after']);
@@ -586,7 +577,8 @@ void main() {
       final observer = _RecordingObserver();
       final errors = <Object>[];
       final cmd = _SubStepTimeoutCommand();
-      final machine = _IntMachine(cmd, errors, observers: [observer])..init();
+      final machine = _IntMachine(cmd, errors, observers: [observer]);
+      await machine.init();
 
       await machine.addCompletable(1);
       expect(observer.cancels, isEmpty);
@@ -636,7 +628,8 @@ void main() {
           slowGate: slowGate,
           parentCancelToken: parent.token,
           observers: [observer],
-        )..init();
+        );
+        await machine.init();
 
         final f1 = machine.addCompletable('hello');
         expect(machine.trace, ['step1:hello']);
@@ -661,7 +654,8 @@ void main() {
           stepGate: gate2,
           slowGate: slowGate2,
           parentCancelToken: parent2.token,
-        )..init();
+        );
+        await m2.init();
         final f2 = m2.addCompletable(1.0);
         parent2.cancel(const ExternalCancelReason('outer-wins'));
         slowGate2.complete();
@@ -682,7 +676,8 @@ void main() {
           stepGate: stepGate,
           slowGate: slowGate,
           observers: [observer],
-        )..init();
+        );
+        await machine.init();
 
         // Local timeout caught by onCancel recovers with -7.
         await machine.addCompletable(1.0);
@@ -716,7 +711,8 @@ void main() {
             (ctx, total) => ctx.emit(total),
           ),
           [],
-        )..init();
+        );
+        await syncMachine.init();
         syncMachine.add(42);
         expect(syncMachine.state.value, 3 + 'v'.codeUnitAt(0));
         await syncMachine.dispose();
@@ -749,7 +745,8 @@ void main() {
           ),
           errors,
           observers: [observer],
-        )..init();
+        );
+        await bothMachine.init();
 
         await bothMachine.addCompletable(1);
         final reason = await siblingCancelled.future;
@@ -791,8 +788,8 @@ void main() {
             _UpdateFilterCommand(logId)
                 .contramapEvent<_FilterEvent>((e) => e)
                 .focusState<_PageState>(get: get, set: set),
-          )
-          ..init();
+          );
+        await mId.init();
         await mId.addCompletable(_FilterEvent(raw));
         expect(mId.state.value.filter.query, raw);
         await mId.dispose();
@@ -806,15 +803,15 @@ void main() {
                 .contramapEvent<_OuterEvent>(f)
                 .contramapEvent<int>(g)
                 .focusState<_PageState>(get: get, set: set),
-          )
-          ..init();
+          );
+        await mC1.init();
         final mC2 = _PageMachine(initialState: s)
           ..on(
             _UpdateFilterCommand(logComp2)
                 .contramapEvent<int>((x) => f(g(x)))
                 .focusState<_PageState>(get: get, set: set),
-          )
-          ..init();
+          );
+        await mC2.init();
         await mC1.addCompletable(input);
         await mC2.addCompletable(input);
         expect(mC1.state.value, mC2.state.value);

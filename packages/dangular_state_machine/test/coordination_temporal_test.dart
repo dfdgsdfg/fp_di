@@ -98,7 +98,8 @@ void main() {
     test(
       'unobserved machine registers zero TemporalRegistry entries',
       () async {
-        final machine = _CoordMachine()..init();
+        final machine = _CoordMachine();
+        await machine.init();
         await machine.addCompletable(_WorkEvent('w1'));
         expect(
           TemporalRegistry.monitorOf<
@@ -118,7 +119,8 @@ void main() {
       'valid concurrent, barrier, and plan traces pass all six invariants',
       () async {
         final captured = await TemporalTestZone.capture(() async {
-          final machine = _CoordMachine()..init();
+          final machine = _CoordMachine();
+          await machine.init();
           final violations = <TemporalViolation>[];
           final observer = CoordinationTemporalObserver.attach(
             machine,
@@ -294,7 +296,8 @@ void main() {
         final captured = await TemporalTestZone.capture(() async {
           for (var seed = 0; seed < 25; seed++) {
             final rng = Random(seed);
-            final machine = _CoordMachine()..init();
+            final machine = _CoordMachine();
+            await machine.init();
             final violations = <TemporalViolation>[];
             final observer = CoordinationTemporalObserver.attach(
               machine,
@@ -539,7 +542,7 @@ void main() {
             weight: 4,
             guard: (h) => h.fuzz.hasPending,
             run: (h, ctx) async {
-              h.fuzz.completeRandom(ctx.rng);
+              unawaited(h.fuzz.completeRandom(ctx.rng));
               await h.yieldOnce();
             },
           ),

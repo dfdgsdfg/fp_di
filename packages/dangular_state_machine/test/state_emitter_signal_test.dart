@@ -207,7 +207,8 @@ void main() {
           initialState: 2,
           selectorOverrides: [_doubledToken.overrideWith(Signals.constant(50))],
           initOverride: Signals.constant(77),
-        )..init();
+        );
+        await machine.init();
         expect(machine.state.selectBy(_doubledToken).value, 77);
 
         // Close clears caches and post-close selectBy does not retain entries.
@@ -221,7 +222,8 @@ void main() {
       'back-to-back updates dispatched during listener flush keep both fields '
       '(SM-H3)',
       () async {
-        final machine = _PairMachine()..init();
+        final machine = _PairMachine();
+        await machine.init();
         var triggered = false;
         machine.state.listen((state) {
           if (!triggered && state == (1, 0)) {

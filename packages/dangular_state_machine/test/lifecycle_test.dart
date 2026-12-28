@@ -87,9 +87,11 @@ void main() {
     final machine = _Machine();
     expect(machine.calls, isEmpty);
     expect(machine.isInitialized, isFalse);
-    machine.init();
-    machine.init();
+    final firstInit = machine.init();
+    final secondInit = machine.init();
     expect(machine.calls, ['init']);
+    await firstInit;
+    await secondInit;
     machine.add(4);
     expect(machine.state.value, 4);
     final first = machine.dispose();
@@ -128,7 +130,7 @@ void main() {
 
   test('all cleanup runs after a throwing disposer', () async {
     final machine = _Machine();
-    machine.init();
+    await machine.init();
     machine.disposer(() => throw StateError('cleanup'));
     await machine.dispose();
     expect(machine.calls, ['init', 'second', 'first', 'dispose']);
@@ -220,7 +222,7 @@ void main() {
     () async {
       final cleanup = Completer<void>();
       final machine = _Machine()..cleanup = cleanup;
-      machine.init();
+      await machine.init();
       final observer = _LateObserver();
       final disposing = machine.dispose();
       expect(machine.isDisposing, isTrue);
@@ -250,7 +252,8 @@ void main() {
     () async {
       final errors = <Object>[];
       final events = <String>[];
-      final machine = _NonVoidHookMachine(errors, events)..init();
+      final machine = _NonVoidHookMachine(errors, events);
+      await machine.init();
       await machine.addCompletable(1).timeout(const Duration(seconds: 2));
       await machine.addCompletable(2).timeout(const Duration(seconds: 2));
       expect(events, ['exec:1', 'after:1', 'exec:2', 'after:2']);
@@ -302,7 +305,7 @@ void main() {
           unawaited(Future<void>.sync(machine.dispose));
         }),
       );
-      machine.init();
+      await machine.init();
       await machine.addCompletable(1);
       expect(trace, ['start-dispose']);
       expect(machine.isDisposed, isTrue);
@@ -414,6 +417,7 @@ final class _NonVoidHookCommand extends Command<int, int> {
   @override
   FutureOr<void> after(CommandContext<int, int> context) {
     events.add('after:${context.event}');
+    // ignore: void_checks
     return Future<bool>.error(StateError('non-void-after-${context.event}'));
   }
 }

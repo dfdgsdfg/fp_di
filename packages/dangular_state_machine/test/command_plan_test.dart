@@ -9,7 +9,7 @@ final class _StepEvent with CompletableEventMixin {
   _StepEvent(this.tag, {this.failWith});
 
   final String tag;
-  final Object? failWith;
+  final Error? failWith;
 }
 
 final class _DropEvent with CompletableEventMixin {
@@ -228,7 +228,8 @@ void main() {
     test(
       'CommandPlan.when exposes both subtrees and evaluates only chosen one',
       () async {
-        final machine = _PlanTestMachine()..init();
+        final machine = _PlanTestMachine();
+        await machine.init();
         var predicates = 0;
         final thenSub = CommandPlan<String, Object>.dispatch(
           _SameLaneChild('then'),
@@ -262,7 +263,8 @@ void main() {
     test(
       'guard=false, PlanDropBehavior.abort/continuePlan, and unregistered event',
       () async {
-        final machine = _PlanTestMachine()..init();
+        final machine = _PlanTestMachine();
+        await machine.init();
         var tailEvaluated = false;
 
         final guarded = CommandPlan<String, Object>.guard((_) => false).then(
@@ -307,153 +309,154 @@ void main() {
       },
     );
 
-    test(
-      'recover catches domain failures but never cancelled, dropped, or TemporalViolation',
-      () async {
-        final machine = _PlanTestMachine()..init();
-        var recoverCalled = false;
+    test('recover catches domain failures but never cancelled, dropped, or '
+        'TemporalViolation', () async {
+      final machine = _PlanTestMachine();
+      await machine.init();
+      var recoverCalled = false;
 
-        final recovered =
-            CommandPlan<String, Object>.dispatch(
-              _StepEvent('fail', failWith: StateError('boom')),
-            ).recover((error, _, _) {
-              recoverCalled = true;
-              return CommandPlan.dispatch(_SameLaneChild('fallback'));
-            });
-        expect(await machine.runPlan(recovered), PlanOutcome.completed);
-        expect(recoverCalled, isTrue);
-        expect(machine.log, contains('same:fallback'));
+      final recovered =
+          CommandPlan<String, Object>.dispatch(
+            _StepEvent('fail', failWith: StateError('boom')),
+          ).recover((error, _, _) {
+            recoverCalled = true;
+            return CommandPlan.dispatch(_SameLaneChild('fallback'));
+          });
+      expect(await machine.runPlan(recovered), PlanOutcome.completed);
+      expect(recoverCalled, isTrue);
+      expect(machine.log, contains('same:fallback'));
 
-        // Dropped is absorbing across recover.
-        recoverCalled = false;
-        final dropped = CommandPlan<String, Object>.guard((_) => false).recover(
-          (_, _, _) {
+      // Dropped is absorbing across recover.
+      recoverCalled = false;
+      final dropped = CommandPlan<String, Object>.guard((_) => false).recover((
+        _,
+        _,
+        _,
+      ) {
+        recoverCalled = true;
+        return const CommandPlan.empty();
+      });
+      expect(await machine.runPlan(dropped), PlanOutcome.dropped);
+      expect(recoverCalled, isFalse);
+
+      // Cancelled is absorbing across recover.
+      recoverCalled = false;
+      final cancelSource = CancelSource();
+      final effectGate = Completer<void>();
+      var onCancelFired = false;
+      final cancelledPlan =
+          CommandPlan.awaitEffect<String, Object, void>(
+            (_) => effectGate.future,
+            onCancel: () => onCancelFired = true,
+          ).recover((_, _, _) {
             recoverCalled = true;
             return const CommandPlan.empty();
-          },
-        );
-        expect(await machine.runPlan(dropped), PlanOutcome.dropped);
-        expect(recoverCalled, isFalse);
+          });
+      final future = machine.runPlan(
+        cancelledPlan,
+        cancelToken: cancelSource.token,
+      );
+      await Future<void>.delayed(Duration.zero);
+      cancelSource.cancel(const ExternalCancelReason('abort'));
+      expect(await future, PlanOutcome.cancelled);
+      expect(onCancelFired, isTrue);
+      expect(recoverCalled, isFalse);
+      effectGate.complete();
 
-        // Cancelled is absorbing across recover.
-        recoverCalled = false;
-        final cancelSource = CancelSource();
-        final effectGate = Completer<void>();
-        var onCancelFired = false;
-        final cancelledPlan =
-            CommandPlan.awaitEffect<String, Object, void>(
-              (_) => effectGate.future,
-              onCancel: () => onCancelFired = true,
-            ).recover((_, _, _) {
-              recoverCalled = true;
-              return const CommandPlan.empty();
-            });
-        final future = machine.runPlan(
-          cancelledPlan,
-          cancelToken: cancelSource.token,
-        );
-        await Future<void>.delayed(Duration.zero);
-        cancelSource.cancel(const ExternalCancelReason('abort'));
-        expect(await future, PlanOutcome.cancelled);
-        expect(onCancelFired, isTrue);
-        expect(recoverCalled, isFalse);
-        effectGate.complete();
-
-        // TemporalViolation bypasses recover and ensure absorption.
-        recoverCalled = false;
-        final violationPlan =
-            CommandPlan<String, Object>.branch(
-              (_) => throw TemporalViolation(
-                monitorName: 'test',
-                propertyName: 'p',
-                propertyKind: 'Always',
-                formulaDescription: 'f',
-                reason: 'invariant broken',
-                stepIndex: 0,
-                formattedTrace: const [],
-              ),
-            ).recover((_, _, _) {
-              recoverCalled = true;
-              return const CommandPlan.empty();
-            });
-        await expectLater(
-          () => machine.runPlan(violationPlan),
-          throwsA(isA<TemporalViolation>()),
-        );
-        expect(recoverCalled, isFalse);
-
-        await machine.dispose();
-      },
-    );
-
-    test(
-      'ensure runs uninterruptible cleanup LIFO before dispose and replacements',
-      () async {
-        final log = <String>[];
-        final obs = _SyncObserver(log);
-        final machine = _PlanTestMachine()..init();
-        machine.registerObserver(obs);
-
-        final bodyGate = Completer<void>();
-        final innerCleanupGate = Completer<void>();
-        final outerCleanupGate = Completer<void>();
-
-        final plan = CommandPlan<String, Object>.ensure(
-          CommandPlan.ensure(
-            CommandPlan.awaitEffect<String, Object, void>(
-              (_) => bodyGate.future,
-              onCancel: () => machine.log.add('body.onCancel'),
+      // TemporalViolation bypasses recover and ensure absorption.
+      recoverCalled = false;
+      final violationPlan =
+          CommandPlan<String, Object>.branch(
+            (_) => throw TemporalViolation(
+              monitorName: 'test',
+              propertyName: 'p',
+              propertyKind: 'Always',
+              formulaDescription: 'f',
+              reason: 'invariant broken',
+              stepIndex: 0,
+              formattedTrace: const [],
             ),
-            CommandPlan.awaitEffect<String, Object, void>((_) async {
-              machine.log.add('inner.cleanup.start');
-              await innerCleanupGate.future;
-              machine.log.add('inner.cleanup.end');
-            }),
+          ).recover((_, _, _) {
+            recoverCalled = true;
+            return const CommandPlan.empty();
+          });
+      await expectLater(
+        () => machine.runPlan(violationPlan),
+        throwsA(isA<TemporalViolation>()),
+      );
+      expect(recoverCalled, isFalse);
+
+      await machine.dispose();
+    });
+
+    test('ensure runs uninterruptible cleanup LIFO before dispose and '
+        'replacements', () async {
+      final log = <String>[];
+      final obs = _SyncObserver(log);
+      final machine = _PlanTestMachine();
+      await machine.init();
+      machine.registerObserver(obs);
+
+      final bodyGate = Completer<void>();
+      final innerCleanupGate = Completer<void>();
+      final outerCleanupGate = Completer<void>();
+
+      final plan = CommandPlan<String, Object>.ensure(
+        CommandPlan.ensure(
+          CommandPlan.awaitEffect<String, Object, void>(
+            (_) => bodyGate.future,
+            onCancel: () => machine.log.add('body.onCancel'),
           ),
           CommandPlan.awaitEffect<String, Object, void>((_) async {
-            machine.log.add('outer.cleanup.start');
-            await outerCleanupGate.future;
-            machine.log.add('outer.cleanup.end');
+            machine.log.add('inner.cleanup.start');
+            await innerCleanupGate.future;
+            machine.log.add('inner.cleanup.end');
           }),
-        );
+        ),
+        CommandPlan.awaitEffect<String, Object, void>((_) async {
+          machine.log.add('outer.cleanup.start');
+          await outerCleanupGate.future;
+          machine.log.add('outer.cleanup.end');
+        }),
+      );
 
-        final runFuture = machine.runPlan(
-          plan,
-          cancelGroups: [machine.group],
-          coordination: CommandCoordination.onLane(machine.mainLane),
-        );
-        await Future<void>.delayed(Duration.zero);
+      final runFuture = machine.runPlan(
+        plan,
+        cancelGroups: [machine.group],
+        coordination: CommandCoordination.onLane(machine.mainLane),
+      );
+      await Future<void>.delayed(Duration.zero);
 
-        final disposeFuture = machine.dispose();
-        await Future<void>.delayed(Duration.zero);
-        expect(machine.isDisposing, isTrue);
-        expect(machine.isDisposed, isFalse);
-        expect(log, isEmpty);
+      final disposeFuture = machine.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(machine.isDisposing, isTrue);
+      expect(machine.isDisposed, isFalse);
+      expect(log, isEmpty);
 
-        innerCleanupGate.complete();
-        await Future<void>.delayed(Duration.zero);
-        expect(machine.isDisposed, isFalse);
+      innerCleanupGate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(machine.isDisposed, isFalse);
 
-        outerCleanupGate.complete();
-        await disposeFuture;
-        final outcome = await runFuture;
-        expect(outcome, PlanOutcome.cancelled);
-        expect(machine.isDisposed, isTrue);
-        expect(machine.log, [
-          'body.onCancel',
-          'inner.cleanup.start',
-          'inner.cleanup.end',
-          'outer.cleanup.start',
-          'outer.cleanup.end',
-          'onDispose',
-        ]);
-        expect(log, ['observer.onDispose']);
-        bodyGate.complete();
-      },
-    );
+      outerCleanupGate.complete();
+      await disposeFuture;
+      final outcome = await runFuture;
+      expect(outcome, PlanOutcome.cancelled);
+      expect(machine.isDisposed, isTrue);
+      expect(machine.log, [
+        'body.onCancel',
+        'inner.cleanup.start',
+        'inner.cleanup.end',
+        'outer.cleanup.start',
+        'outer.cleanup.end',
+        'onDispose',
+      ]);
+      expect(log, ['observer.onDispose']);
+      bodyGate.complete();
+    });
 
     test('ancestorRunIds prevents same-lane deadlock and self-drop', () async {
-      final machine = _DropWhileSelfMachine()..init();
+      final machine = _DropWhileSelfMachine();
+      await machine.init();
       final outcome = await machine.runPlan(
         CommandPlan.dispatch(_SameLaneChild('nested')),
         coordination: CommandCoordination.onLane(machine.lane),
@@ -471,7 +474,8 @@ void main() {
     test(
       'cancelAndAwaitGroups waits for ensure cleanup before replacement starts',
       () async {
-        final machine = _PlanTestMachine()..init();
+        final machine = _PlanTestMachine();
+        await machine.init();
         final bodyGate = Completer<void>();
         final ensureGate = Completer<void>();
         final planFuture = machine.runPlan(
@@ -515,7 +519,8 @@ void main() {
 
     test('async TemporalViolation inside ensure cleanup bypasses absorption '
         'and does not wedge dispose', () async {
-      final machine = _PlanTestMachine()..init();
+      final machine = _PlanTestMachine();
+      await machine.init();
       final cleanupGate = Completer<void>();
       final plan = CommandPlan<String, Object>.empty().ensure(
         CommandPlan.awaitEffect<String, Object, void>((_) async {
@@ -545,7 +550,8 @@ void main() {
       '60-seed generative AST laws: monoid identity, associativity, '
       'left-zero short-circuiting, and nested ensure/recover semantics',
       () async {
-        final machine = _PlanTestMachine()..init();
+        final machine = _PlanTestMachine();
+        await machine.init();
 
         CommandPlan<String, Object> buildRandomPlan(
           Random rng,

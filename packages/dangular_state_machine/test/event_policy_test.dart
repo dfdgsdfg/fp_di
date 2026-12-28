@@ -61,7 +61,8 @@ void main() {
     const EventPolicy.concurrent(),
   ]) {
     test('${policy.kind} allows overlapping command execution', () async {
-      final machine = _Machine(policy)..init();
+      final machine = _Machine(policy);
+      await machine.init();
       final first = _Event(1);
       final second = _Event(2);
       final a = machine.addCompletable(first);
@@ -79,7 +80,8 @@ void main() {
   }
 
   test('sequential queues events until the active command finishes', () async {
-    final machine = _Machine(const EventPolicy.sequential())..init();
+    final machine = _Machine(const EventPolicy.sequential());
+    await machine.init();
     final first = _Event(1);
     final second = _Event(2);
     final a = machine.addCompletable(first);
@@ -98,7 +100,8 @@ void main() {
   test(
     'restartable cancels immediately and suppresses stale emissions',
     () async {
-      final machine = _Machine(const EventPolicy.restartable())..init();
+      final machine = _Machine(const EventPolicy.restartable());
+      await machine.init();
       final first = _Event(1);
       final a = machine.addCompletable(first);
       final old = machine.contexts.single;
@@ -117,7 +120,8 @@ void main() {
   );
 
   test('droppable settles incoming events while busy', () async {
-    final machine = _Machine(const EventPolicy.droppable())..init();
+    final machine = _Machine(const EventPolicy.droppable());
+    await machine.init();
     final first = _Event(1);
     final a = machine.addCompletable(first);
     await machine.addCompletable(_Event(2));
@@ -128,7 +132,8 @@ void main() {
   });
 
   test('restartable isolates a failing cancellation listener', () async {
-    final machine = _Machine(const EventPolicy.restartable())..init();
+    final machine = _Machine(const EventPolicy.restartable());
+    await machine.init();
     final first = _Event(1);
     final a = machine.addCompletable(first);
     machine.contexts.single.cancelToken.addListener(
@@ -154,7 +159,7 @@ void main() {
         }
       }),
     );
-    rMachine.init();
+    await rMachine.init();
     final e1 = _Event(1);
     final f1 = rMachine.addCompletable(e1);
     await Future<void>.delayed(Duration.zero);
@@ -178,7 +183,7 @@ void main() {
         }
       }),
     );
-    gMachine.init();
+    await gMachine.init();
     final peerGate = Completer<void>();
     final pf = gMachine.addCompletable(_PeerGroupEvent(1, peerGate));
     await Future<void>.delayed(Duration.zero);
@@ -200,7 +205,8 @@ void main() {
     test(
       'debounce ${policy.kind} keeps the last event in each burst',
       () async {
-        final machine = _Machine(policy)..init();
+        final machine = _Machine(policy);
+        await machine.init();
         final a = machine.addCompletable(_Event(1));
         final b = machine.addCompletable(_Event(2, immediate: true));
         await a;
@@ -215,7 +221,8 @@ void main() {
     test(
       'debounce ${policy.kind} applies its busy policy after the window',
       () async {
-        final machine = _Machine(policy)..init();
+        final machine = _Machine(policy);
+        await machine.init();
         final first = _Event(1);
         final a = machine.addCompletable(first);
         await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -251,7 +258,8 @@ void main() {
 
   test('dispose settles active, queued and debounced events', () async {
     for (final policy in [const EventPolicy.sequential(), ...policies]) {
-      final machine = _Machine(policy)..init();
+      final machine = _Machine(policy);
+      await machine.init();
       final a = machine.addCompletable(_Event(1));
       final b = machine.addCompletable(_Event(2));
       await machine.dispose();
@@ -267,7 +275,8 @@ void main() {
       const EventPolicy.debounceSequential(Duration(milliseconds: 1)),
     ]) {
       final errors = <Object>[];
-      final machine = _BindFailMachine(policy, errors)..init();
+      final machine = _BindFailMachine(policy, errors);
+      await machine.init();
       await machine.addCompletable(-1).timeout(const Duration(seconds: 1));
       expect(errors, hasLength(1));
       await machine.addCompletable(42).timeout(const Duration(seconds: 1));
@@ -280,7 +289,8 @@ void main() {
     'V-T-SM-CORE-002: three-stage event matching and DelegatableEvent',
     () async {
       final observedEvents = <Object>[];
-      final machine = _ThreeStageMachine(observedEvents)..init();
+      final machine = _ThreeStageMachine(observedEvents);
+      await machine.init();
       // Default Command.eventType => E matches exact _ExactSubEvent (Stage 1)
       // even though _BaseEventCommand also matches _BaseEvent.
       await machine.addCompletable(_ExactSubEvent(5));
@@ -338,7 +348,7 @@ void main() {
       expect(() => machine.addCompletable(outerBeforeInit), throwsStateError);
       expect(machine.unwrapCalls, 0);
 
-      machine.init();
+      await machine.init();
       final innerNormal = _InnerExactCompletable(2);
       final outerNormal = _OuterWrapper(innerNormal);
       await machine.addCompletable(outerNormal);
@@ -372,7 +382,8 @@ void main() {
 
   test('scheduleEvent transformed wrapper settles original and transformed '
       'inner completers', () async {
-    final machine = _TransformingScheduleMachine()..init();
+    final machine = _TransformingScheduleMachine();
+    await machine.init();
     final originalInner = _InnerExactCompletable(1);
     final originalOuter = _OuterWrapper(originalInner);
     await machine.addCompletable(originalOuter);

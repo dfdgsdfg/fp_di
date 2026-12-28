@@ -801,8 +801,8 @@ Future<StateMachineTemporalObserver<int, int, int, int, _TaggedPayload>>
 _setupObserverDetachesMachine(DisposalLeakTracker tracker) async {
   final machinePayload = _TaggedPayload('obsMachineCap');
   final machine = _PayloadMachine()
-    ..registerCapability<_TaggedPayload>(machinePayload)
-    ..init();
+    ..registerCapability<_TaggedPayload>(machinePayload);
+  await machine.init();
   tracker
     ..trackCreated(machine, label: 'obsDetachedMachine')
     ..trackCreated(machinePayload, label: machinePayload.tag);
@@ -972,7 +972,8 @@ Future<void> _setupExceptionTeardownProbe(DisposalLeakTracker tracker) async {
     ..trackDisposed(tokenPayload);
 
   // Observer attach rolling back when registerObserver throws synchronously.
-  final failHost = _ThrowingRegisterMachine()..init();
+  final failHost = _ThrowingRegisterMachine();
+  await failHost.init();
   final failSpecPayload = _TaggedPayload('failRegisterSpec');
   tracker.trackCreated(failSpecPayload, label: failSpecPayload.tag);
   expect(
@@ -995,7 +996,8 @@ Future<void> _setupExceptionTeardownProbe(DisposalLeakTracker tracker) async {
   );
   // Also verify throwing inside onTemporalViolation leaves machine intact and
   // detaches cleanly.
-  final violationHost = _PayloadMachine()..init();
+  final violationHost = _PayloadMachine();
+  await violationHost.init();
   final obsViolation =
       StateMachineTemporalObserver.attach<int, int, int, int, _TaggedPayload>(
         violationHost,
@@ -1171,7 +1173,8 @@ void main() {
     test('Probe 1b: ephemeral StateSelector objects and transient jobs collect '
         'while maxGrowth remains 0', () async {
       final tracker = DisposalLeakTracker();
-      final machine = _PayloadMachine()..init();
+      final machine = _PayloadMachine();
+      await machine.init();
 
       final c1 = machine.state.selectBy(_constPlusTenSelector);
       final c2 = machine.state.selectBy(_constPlusTenSelector);
@@ -1276,7 +1279,8 @@ void main() {
     test('Probe 3: capability, shadow state, selector override, and registry '
         'overwrites release replaced objects', () async {
       final tracker = DisposalLeakTracker();
-      final machine = _ShadowCapMachine()..init();
+      final machine = _ShadowCapMachine();
+      await machine.init();
       final selToken = StateSelector<int?, Object?>(
         (s) => s.map((v) => v ?? 0),
       );
@@ -1290,7 +1294,8 @@ void main() {
       expect(report.finalizedCount, report.createdCount);
       await machine.dispose();
 
-      final regMachine = _PayloadMachine()..init();
+      final regMachine = _PayloadMachine();
+      await regMachine.init();
       final newObs = _setupRegistryOverwriteProbe(tracker, regMachine);
       final regReport = await tracker.collectLeaks(
         autoConnectVmService: false,
@@ -1324,7 +1329,8 @@ void main() {
     test('Probe 5: out-of-order temporal, external tap, and listener '
         'detaches release callbacks while siblings stay active', () async {
       final tracker = DisposalLeakTracker();
-      final machine = _PayloadMachine()..init();
+      final machine = _PayloadMachine();
+      await machine.init();
 
       final obsB = _setupOutOfOrderTemporalTap(tracker, machine);
       final (detachB, seenB) = _setupOutOfOrderExternalTap(tracker, machine);
@@ -1353,7 +1359,8 @@ void main() {
     test('Probe 6: late attach of capabilities, observers, listeners, taps, '
         'and timers after disposal retains nothing', () async {
       final tracker = DisposalLeakTracker();
-      final disposedMachine = _PayloadMachine()..init();
+      final disposedMachine = _PayloadMachine();
+      await disposedMachine.init();
       await disposedMachine.dispose();
 
       _setupLateAttachAfterDisposal(tracker, disposedMachine);
@@ -1426,7 +1433,8 @@ void main() {
       expect(detachReport.finalizedCount, detachReport.createdCount);
       expect(obs.isDisposed, isTrue);
 
-      final liveMachine = _PlanLeakMachine()..init();
+      final liveMachine = _PlanLeakMachine();
+      await liveMachine.init();
       await _runPlanChurnOnLiveMachine(tracker, liveMachine);
       final churnReport = await tracker.collectLeaks(
         autoConnectVmService: false,

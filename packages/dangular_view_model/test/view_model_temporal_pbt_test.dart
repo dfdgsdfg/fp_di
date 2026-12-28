@@ -600,7 +600,7 @@ void main() {
               weight: 4,
               guard: (h) => h.fuzz.hasPending,
               run: (h, ctx) async {
-                h.fuzz.completeRandom(ctx.rng);
+                unawaited(h.fuzz.completeRandom(ctx.rng));
                 await h.yieldOnce();
               },
             ),
@@ -641,7 +641,8 @@ void main() {
           final rng = Random(seed);
           final realObs = _OrderObserver();
           final fakeObs = _OrderObserver();
-          final realVm = _DiffCommandVm(observers: [realObs])..init();
+          final realVm = _DiffCommandVm(observers: [realObs]);
+          await realVm.init();
           final fakeVm = FakeViewModel<int, String, Object>(
             observers: [fakeObs],
           )..init();
@@ -672,10 +673,12 @@ void main() {
                   ),
                 );
                 try {
-                  ListenableBatch.run(() async {
-                    fakeVm.emitState(999);
-                    fakeVm.emitTransition(TransitionStatus.failure);
-                  });
+                  unawaited(
+                    ListenableBatch.run(() async {
+                      fakeVm.emitState(999);
+                      fakeVm.emitTransition(TransitionStatus.failure);
+                    }),
+                  );
                 } on ArgumentError {
                   /* Expected async batch rejection rollback. */
                 }
@@ -842,7 +845,8 @@ void main() {
         final rng = Random(20261228);
         for (var i = 0; i < 30; i++) {
           final initial = (count: rng.nextInt(50), tag: 't$i');
-          final vm = _AlgebraViewVm(initial)..init();
+          final vm = _AlgebraViewVm(initial);
+          await vm.init();
           final notices = <String>[];
           final sub = vm.notification.listen(notices.add);
           final a = rng.nextInt(100);

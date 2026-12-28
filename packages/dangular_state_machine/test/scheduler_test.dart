@@ -58,7 +58,8 @@ void main() {
   test(
     'asynchronous scheduler drops and failures settle and report errors',
     () async {
-      final machine = _Queued()..init();
+      final machine = _Queued();
+      await machine.init();
       machine.asynchronousDrop = true;
       final dropped = _Event(1);
       await machine.addCompletable(dropped).timeout(const Duration(seconds: 1));
@@ -74,7 +75,8 @@ void main() {
   );
 
   test('V-T-SM-CORE-004: both dispatch APIs use the scheduler', () async {
-    final machine = _Queued()..init();
+    final machine = _Queued();
+    await machine.init();
     final first = _Event(1);
     machine.add(first);
     final second = _Event(2);
@@ -93,7 +95,8 @@ void main() {
   });
 
   test('success, command failure and synchronous drop all settle', () async {
-    final machine = _Queued()..init();
+    final machine = _Queued();
+    await machine.init();
     final failed = _Event(1, fail: true);
     final failedFuture = machine.addCompletable(failed);
     machine.gates.single.complete();
@@ -109,7 +112,8 @@ void main() {
   test(
     'disposal settles queued events even when the custom queue never drains',
     () async {
-      final machine = _Queued()..init();
+      final machine = _Queued();
+      await machine.init();
       final events = [_Event(1), _Event(2)];
       final futures = events.map(machine.addCompletable).toList();
       await machine.dispose();

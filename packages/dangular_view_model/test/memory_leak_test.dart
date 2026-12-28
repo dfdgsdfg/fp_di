@@ -421,7 +421,8 @@ Future<void> _setupVmExceptionTeardownProbe(DisposalLeakTracker tracker) async {
 
   final failHost = _ThrowingRegisterVm(
     commandPayload: _TaggedPayload('failRegCmd'),
-  )..init();
+  );
+  await failHost.init();
   final failSpecPayload = _TaggedPayload('vmFailSpec');
   expect(
     () =>
@@ -544,7 +545,8 @@ Future<void> _setupVmLateAttachAfterDisposal(
   final disposedVm = _LeakViewModel(
     initialState: 'boot',
     commandPayload: _TaggedPayload('lateCmd'),
-  )..init();
+  );
+  await disposedVm.init();
   await disposedVm.dispose();
 
   final disposedFake = FakeViewModel<Object?, Object?, _VmEv>(
@@ -806,7 +808,8 @@ void main() {
       final vm = _LeakViewModel(
         initialState: 'boot',
         commandPayload: _TaggedPayload('overwriteRoot'),
-      )..init();
+      );
+      await vm.init();
 
       final survivingObs = _setupVmOverwriteProbe(tracker, vm);
       final report = await tracker.collectLeaks(
@@ -872,7 +875,8 @@ void main() {
         final vm = _LeakViewModel(
           initialState: 0,
           commandPayload: _TaggedPayload('nonLifoCmd'),
-        )..init();
+        );
+        await vm.init();
         _attachAndDisposeVmObs(tracker, vm);
         final obsB = _attachSurvivingVmObs(vm);
 
@@ -917,7 +921,8 @@ void main() {
       final vm = _LeakViewModel(
         initialState: 'boot',
         commandPayload: _TaggedPayload('vmRingRoot'),
-      )..init();
+      );
+      await vm.init();
 
       final obs = await _setupVmRingBufferEviction(tracker, vm);
 

@@ -1,6 +1,8 @@
 // Widget tests executing every example under `packages/dangular_view_model/example/`
 // to guarantee the documented Flutter ViewModel flows work end-to-end.
 import 'package:dangular_view_model/dangular_view_model.dart';
+// Kept for Flutter >=3.38.1 compatibility.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

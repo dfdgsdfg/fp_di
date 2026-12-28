@@ -100,7 +100,8 @@ class _Machine extends CommandStateMachine<int, Object>
 
 void main() {
   test("plain state machine class composes all capability mixins", () async {
-    final machine = _Machine()..init();
+    final machine = _Machine();
+    await machine.init();
     await machine.addCompletable(_Tick(2));
     machine.onExternalEvent("custom");
     expect(machine.state.value, 2);
@@ -112,7 +113,8 @@ void main() {
   test(
     'V-T-SM-CORE-005: shadow capability does not emit and channel is symmetric',
     () async {
-      final machine = _Machine()..init();
+      final machine = _Machine();
+      await machine.init();
       var notifications = 0;
       machine.state.listen((_) {
         notifications++;
@@ -147,7 +149,8 @@ void main() {
   test(
     'periodic timer uses fresh factories and stops without superclass hooks',
     () async {
-      final machine = _Machine()..init();
+      final machine = _Machine();
+      await machine.init();
       final reached = Completer<void>();
       machine.state.listen((value) {
         if (value >= 3 && !reached.isCompleted) reached.complete();
@@ -173,7 +176,7 @@ void main() {
     final observer = _Observer();
     final machine = _Machine(observers: [observer]);
     expect(observer.calls, ['create']);
-    machine.init();
+    await machine.init();
     machine.add(_Tick(7));
     machine.add('fail');
     await machine.dispose();
@@ -188,7 +191,8 @@ void main() {
   });
 
   test('observer registration is idempotent and removable', () async {
-    final machine = _Machine()..init();
+    final machine = _Machine();
+    await machine.init();
     final observer = _Observer();
     machine.registerObserver(observer);
     machine.registerObserver(observer);
@@ -202,7 +206,8 @@ void main() {
     'nullable state transitions to null without observer TypeError',
     () async {
       final observer = _Observer();
-      final machine = _NullableMachine(observers: [observer])..init();
+      final machine = _NullableMachine(observers: [observer]);
+      await machine.init();
       await machine.addCompletable(null);
       expect(machine.state.value, isNull);
       await machine.addCompletable(1);
@@ -220,7 +225,8 @@ void main() {
 
   test('V-T-SM-CORE-005: ISP facets, supertype delegatedCommands, custom '
       'bindContext, and capability fallback', () async {
-    final machine = _ExtendedMachine()..init();
+    final machine = _ExtendedMachine();
+    await machine.init();
     final ShadowStateAccess<String> shadow = machine;
     final ExternalEventSink<String> extSink = machine;
     final ExternalNotificationSource<String> extSource = machine;
@@ -286,8 +292,11 @@ void main() {
     final cmdObs = _RecordingCommandObserver();
     final smObs = _Observer();
     final trace = <String>[];
-    final machine = _CommandObsMachine(trace: trace, observers: [cmdObs, smObs])
-      ..init();
+    final machine = _CommandObsMachine(
+      trace: trace,
+      observers: [cmdObs, smObs],
+    );
+    await machine.init();
 
     // 1. Clean DelegatableEvent unwrap: StateMachineObserver.onEvent gets
     // outer wrapper; CommandObserver gets unwrapped matchedEvent;
@@ -418,7 +427,8 @@ void main() {
     final isolatedMachine = _CommandObsMachine(
       trace: isolatedTrace,
       observers: [_ThrowingCommandObserver(), healthyObs],
-    )..init();
+    );
+    await isolatedMachine.init();
     await isolatedMachine.addCompletable(_OuterCmdWrapper(_InnerRun(value: 3)));
     await isolatedMachine.addCompletable(_ChainFailEvent());
     final isoAfterGate = Completer<void>();

@@ -4,6 +4,8 @@
 import 'dart:async';
 
 import 'package:dangular_view_model/dangular_view_model.dart';
+// Kept for Flutter >=3.38.1 compatibility.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// Account session phases managed by [SupervisorPlan].

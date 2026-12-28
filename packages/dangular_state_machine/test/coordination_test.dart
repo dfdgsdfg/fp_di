@@ -330,7 +330,8 @@ void main() {
             concurrent += delta;
             if (concurrent > maxConcurrent) maxConcurrent = concurrent;
           },
-        )..init();
+        );
+        await machine.init();
 
         final a1 = _LaneEventA('A1');
         final b1 = _LaneEventB('B1');
@@ -383,7 +384,8 @@ void main() {
       'V-T-SM-ORD-001: uncontended EventPolicy.inline stays synchronous',
       () async {
         final lane = ExecutionLane('sync');
-        final machine = _SyncInlineMachine(lane)..init();
+        final machine = _SyncInlineMachine(lane);
+        await machine.init();
 
         machine.add(const _InlinePlainEvent(7));
         expect(machine.state.value, 7);
@@ -465,7 +467,8 @@ void main() {
                 CommandCoordination.afterGroups([barrierGroup]),
           );
         },
-      )..init();
+      );
+      await machine.init();
 
       // Idle fast pass: starts immediately with zero blocking.
       final bIdle = _LaneEventB('B-idle', gate: Completer<void>()..complete());
@@ -526,7 +529,8 @@ void main() {
             coordination: CommandCoordination.dropWhileGroups([group]),
           );
         },
-      )..init();
+      );
+      await machine.init();
 
       final a1 = _LaneEventA('A1');
       final fa1 = machine.addCompletable(a1);
@@ -587,7 +591,8 @@ void main() {
                 CommandCoordination.onLane(sharedLane),
           );
         },
-      )..init();
+      );
+      await machine.init();
 
       final a1After = Completer<void>();
       final a1 = _LaneEventA('A1', afterGate: a1After);
@@ -680,7 +685,8 @@ void main() {
             coordination: CommandCoordination.onLane(sharedLane),
           );
         },
-      )..init();
+      );
+      await m1.init();
 
       final blocker = _LaneEventA('Blocker');
       final fBlocker = m1.addCompletable(blocker);
@@ -738,7 +744,8 @@ void main() {
               coordination: CommandCoordination.afterLanes([barrierLane]),
             );
           },
-        )..init();
+        );
+        await m2.init();
 
         final first = _LaneEventA('First');
         final secondQueued = _LaneEventA('Second-queued');
@@ -864,7 +871,8 @@ void main() {
               cancelGroups: [group],
             );
           },
-        )..init();
+        );
+        await machine.init();
 
         final after1 = Completer<void>();
         final e1 = _SeqGroupEvent('S1', afterGate: after1);
@@ -918,7 +926,8 @@ void main() {
               coordination: CommandCoordination.onLane(lane),
             );
           },
-        )..init();
+        );
+        await machine.init();
 
         final after1 = Completer<void>();
         final e1 = _RestartLaneEvent('R1', afterGate: after1);
@@ -960,7 +969,8 @@ void main() {
         obsLog,
         group: group,
         observers: [_CancellingStartObserver(() => mObs.cancelGroup(group))],
-      )..init();
+      );
+      await mObs.init();
       await mObs.addCompletable(1);
       expect(obsLog, ['after']);
       expect(mObs.state.value, 'init');
@@ -971,7 +981,8 @@ void main() {
         bindLog,
         group: group,
         cancelInBindContext: true,
-      )..init();
+      );
+      await mBind.init();
       await mBind.addCompletable(2);
       expect(bindLog, ['bind-cancel', 'after']);
       expect(mBind.state.value, 'init');
@@ -1023,7 +1034,7 @@ void main() {
           },
         ),
       );
-      machine.init();
+      await machine.init();
 
       final g = _GroupBarrierEvent('G1');
       final fg = machine.addCompletable(g);

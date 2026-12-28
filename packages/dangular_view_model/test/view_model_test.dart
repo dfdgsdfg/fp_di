@@ -158,7 +158,8 @@ final class _StepToOne extends ViewCommand<int, String, String> {
 
 void main() {
   test('plain class extends CommandViewModel', () async {
-    final vm = TestVm()..init();
+    final vm = TestVm();
+    await vm.init();
     await vm.addCompletable(1);
     expect(vm.state.value, 1);
     await vm.dispose();
@@ -194,7 +195,7 @@ void main() {
       notices.add,
       onDone: noticeDone.complete,
     );
-    vm.init();
+    await vm.init();
     await vm.addCompletable(3);
     expect(vm.state.value, 3);
     expect(transitions, [TransitionStatus.busy, TransitionStatus.idle]);
@@ -245,7 +246,8 @@ void main() {
   test(
     'registerNotifier and ListenableBatch commit atomically and dispose',
     () async {
-      final vm = TestVm()..init();
+      final vm = TestVm();
+      await vm.init();
       final combined = (
         vm.state.listenable,
         vm.transition.listenable,
@@ -279,7 +281,8 @@ void main() {
         ],
         initOverride: Signals.constant(77),
         transitionInitOverride: Signals.constant(true),
-      )..init();
+      );
+      await vm.init();
       expect(vm.state.selectBy(_OverrideOnInitVm.doubledToken).value, 77);
       expect(
         vm.transition.selectSeeded(_OverrideOnInitVm.busyToken).value,
@@ -380,7 +383,8 @@ void main() {
     'ViewCommand works with custom ViewChannels without CommandViewModel',
     () async {
       final channels = _CustomChannels();
-      final host = _ChannelHost(channels)..init();
+      final host = _ChannelHost(channels);
+      await host.init();
       await host.addCompletable(5);
       expect(host.state.value, 5);
       expect(channels.transition.value, TransitionStatus.idle);
@@ -394,7 +398,8 @@ void main() {
     'registerObserver ignores late registration during async dispose',
     () async {
       final cleanup = Completer<void>();
-      final vm = _AsyncDisposeVm(cleanup)..init();
+      final vm = _AsyncDisposeVm(cleanup);
+      await vm.init();
       final observer = RecordingObserver();
       final disposing = vm.dispose();
       expect(vm.isDisposing, isTrue);
@@ -407,7 +412,8 @@ void main() {
 
   test('V-T-VM-CORE-001: ViewModel facets, ViewCommand hooks, and supertype '
       'delegated ViewCommands', () async {
-    final vm = _DelegatedScreenVm()..init();
+    final vm = _DelegatedScreenVm();
+    await vm.init();
     final TransitionReadable transitionReadable = vm;
     final NotificationReadable<String> notificationReadable = vm;
     expect(transitionReadable.isBusy, isFalse);
@@ -447,7 +453,8 @@ void main() {
 
   test('ViewCommandContextAlgebra preserves ViewCommandContext channels across '
       'projections and gates local cancel', () async {
-    final vm = _ProjectedViewVm()..init();
+    final vm = _ProjectedViewVm();
+    await vm.init();
     final notices = <String>[];
     final sub = vm.notification.listen(notices.add);
 
@@ -490,7 +497,8 @@ void main() {
     test('ListenableBatch commits state and transition atomically before '
         'observers', () async {
       final observer = _BatchSnapshotObserver();
-      final vm = _BatchVm(observers: [observer])..init();
+      final vm = _BatchVm(observers: [observer]);
+      await vm.init();
       final temporal =
           ViewModelTemporalObserver.attach<int, String, Object, Never, Never>(
             vm,

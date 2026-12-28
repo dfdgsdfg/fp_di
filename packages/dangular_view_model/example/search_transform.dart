@@ -1,6 +1,8 @@
 // Flutter catalog filter showcasing ViewEventTransformBuilder.debounceDistinct
 // paired with a CommandViewModel and StateSource listenable UI.
 import 'package:dangular_view_model/dangular_view_model.dart';
+// Kept for Flutter >=3.38.1 compatibility.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// Immutable filter state exposed by [FilterViewModel].
