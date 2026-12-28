@@ -910,7 +910,8 @@ void main() {
       await Future<void>.value();
       expect(navA.currentState.stack, [modalA]);
 
-      // Switching scopes withdraws modalA from navA and promotes modalB onto navB.
+      // Switching scopes withdraws modalA from navA and promotes modalB onto
+      // navB.
       switching.switchNavigator(navB);
       await Future<void>.value();
 
@@ -922,7 +923,7 @@ void main() {
 
     test(
       'dropActiveSchedulerOverlayOnNavigatorSwitch: false retains active modal '
-      'until explicit clear() and withdraws from origin navigator without zombie',
+      'until explicit clear() and withdraws from origin without zombie',
       () async {
         final router = RouterStateMachine(
           initialRoutes: [TestAppRoute('home')],
@@ -976,7 +977,7 @@ void main() {
 
     test(
       'allowedRoutes == null notice survives deep-link navigation while '
-      'screen-bound allowedRoutes modal auto-withdraws (or retains when opted out)',
+      'screen-bound allowedRoutes modal auto-withdraws or retains on opt-out',
       () async {
         final home = TestAppRoute('home');
         final my = TestAppRoute('my');
@@ -1359,6 +1360,147 @@ void main() {
       switching.switchNavigator(navB);
       expect(switching.currentState.currentPatternPath, isNull);
       expect(navB.currentState.currentPatternPath, isNull);
+    });
+
+    test('already-dismissed routes are ignored by PushOverlayEvent, '
+        'SetStackOverlayEvent, and PushPageOverlayEvent', () async {
+      final nav = OverlayNavigatorStateMachine();
+      final page = PageOverlayStateMachine();
+      await nav.init();
+      await page.init();
+      addTearDown(() async {
+        await nav.dispose();
+        await page.dispose();
+      });
+
+      final live = DialogOverlayRoute<void>(
+        key: _k('same-key'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      await nav.push(live);
+
+      final stale = DialogOverlayRoute<void>(
+        key: _k('same-key'),
+        builder: (_) => const SizedBox.shrink(),
+      )..onDismiss(null);
+      await nav.push(stale);
+      expect(nav.currentState.stack, [live]);
+      expect(live.isDismissed, isFalse);
+
+      // SetStack with a dismissed candidate must not enter the stack or
+      // replace the live pinned route sharing the same key.
+      final livePinned = DialogOverlayRoute<void>(
+        key: _k('pin-key'),
+        isPinned: true,
+        builder: (_) => const SizedBox.shrink(),
+      );
+      await nav.push(livePinned);
+      final stalePinned = DialogOverlayRoute<void>(
+        key: _k('pin-key'),
+        builder: (_) => const SizedBox.shrink(),
+      )..onDismiss(null);
+      await nav.setStack([stalePinned]);
+      expect(nav.currentState.stack, [livePinned]);
+      expect(livePinned.isDismissed, isFalse);
+
+      final liveTip = PageOverlayRoute<void>(
+        key: _k('tip-key'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      page.pushPageOverlay(liveTip);
+      await Future<void>.value();
+      final staleTip = PageOverlayRoute<void>(
+        key: _k('tip-key'),
+        builder: (_) => const SizedBox.shrink(),
+      )..onDismiss(null);
+      page.pushPageOverlay(staleTip);
+      await Future<void>.value();
+      expect(page.state.value.stack, [liveTip]);
+      expect(liveTip.isDismissed, isFalse);
+    });
+
+    test('OverlayNavigatorProxy rejects uninitialized OverlayNavigator '
+        'atomically without breaking active subscriptions', () async {
+      final uninit = OverlayNavigatorStateMachine();
+      expect(
+        () => OverlayNavigatorProxy(initialNavigator: uninit),
+        throwsStateError,
+      );
+
+      final live = OverlayNavigatorStateMachine();
+      await live.init();
+      final proxy = OverlayNavigatorProxy(initialNavigator: live);
+      addTearDown(() async {
+        await proxy.dispose();
+        await live.dispose();
+        await uninit.dispose();
+      });
+
+      final events = <int>[];
+      final unsub = proxy.state.listen((s) => events.add(s.stack.length));
+      addTearDown(unsub);
+
+      expect(() => proxy.switchNavigator(uninit), throwsStateError);
+      expect(proxy.activeNavigator, same(live));
+      expect(proxy.scopeGeneration, 0);
+
+      // Existing subscription remains intact after failed switch.
+      final d = DialogOverlayRoute<void>(
+        key: _k('still-live'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      await live.push(d);
+      expect(proxy.currentState.stack, [d]);
+      expect(events, [1]);
+    });
+
+    testWidgets('OverlayHostView clears exiting routes when a nested '
+        'OverlayNavigatorProxy switches internally', (tester) async {
+      final navA = OverlayNavigatorStateMachine();
+      final navB = OverlayNavigatorStateMachine();
+      await navA.init();
+      await navB.init();
+      final inner = OverlayNavigatorProxy(initialNavigator: navA);
+      final outer = OverlayNavigatorProxy(initialNavigator: inner);
+      addTearDown(() async {
+        await outer.dispose();
+        await inner.dispose();
+        await navA.dispose();
+        await navB.dispose();
+      });
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: OverlayHostView(
+            overlayNavigator: outer,
+            retainExitingRoutes: true,
+            routeViewBuilder: (context, ctx) => SizedBox(
+              key: ValueKey('view:${ctx.route.key}:${ctx.isExiting}'),
+              child: ctx.child,
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+
+      final modal = DialogOverlayRoute<void>(
+        key: _k('nested-exit'),
+        builder: (_) => const Text('modal-body'),
+      );
+      await navA.push(modal);
+      await tester.pump();
+      expect(find.text('modal-body'), findsOneWidget);
+
+      // Pop so modal enters _exitingRoutes (onExitComplete never called).
+      await navA.pop(modal.key);
+      await tester.pump();
+      expect(find.text('modal-body'), findsOneWidget);
+
+      // Switching the INNER proxy must clear _exitingRoutes on OverlayHostView.
+      inner.switchNavigator(navB);
+      await tester.pump();
+      expect(find.text('modal-body'), findsNothing);
     });
   });
 }

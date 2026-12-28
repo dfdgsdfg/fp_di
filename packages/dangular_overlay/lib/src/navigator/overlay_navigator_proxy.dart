@@ -69,6 +69,13 @@ final class OverlayNavigatorProxy implements OverlayNavigator {
         'OverlayNavigatorProxy.',
       );
     }
+    if (navigator is LifecycleManageable &&
+        !(navigator as LifecycleManageable).isInitialized) {
+      throw StateError(
+        'Cannot attach an uninitialized OverlayNavigator to '
+        'OverlayNavigatorProxy.',
+      );
+    }
     return navigator;
   }
 

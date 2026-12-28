@@ -175,20 +175,34 @@ class _OverlayHostViewState extends State<OverlayHostView>
   VoidCallback? _unsubscribe;
   List<OverlayRoute<dynamic>> _lastVisible = const [];
   final List<OverlayRoute<dynamic>> _exitingRoutes = <OverlayRoute<dynamic>>[];
-  int? _lastScopeGeneration;
+  (OverlayNavigator?, int) _lastScopeSignature = (null, 0);
 
   static bool _isModalLayer(OverlayRoute<dynamic> route) =>
       route.layer == OverlayLayer.dialog ||
       route.layer == OverlayLayer.bottomSheet;
 
-  int? _currentScopeGeneration() {
-    final nav = widget.overlayNavigator;
-    return nav is OverlayNavigatorProxy ? nav.scopeGeneration : null;
+  (OverlayNavigator?, int) _currentScopeSignature() {
+    var current = widget.overlayNavigator;
+    var generationSum = 0;
+    var hasProxy = false;
+    while (current is OverlayNavigatorProxy) {
+      hasProxy = true;
+      generationSum += current.scopeGeneration;
+      final active = current.activeNavigator;
+      if (active == null) return (null, generationSum);
+      current = active;
+    }
+    return (hasProxy ? current : null, generationSum);
   }
+
+  static bool _scopeChanged(
+    (OverlayNavigator?, int) previous,
+    (OverlayNavigator?, int) next,
+  ) => !identical(previous.$1, next.$1) || previous.$2 != next.$2;
 
   void _subscribe() {
     _exitingRoutes.clear();
-    _lastScopeGeneration = _currentScopeGeneration();
+    _lastScopeSignature = _currentScopeSignature();
     _lastVisible = List<OverlayRoute<dynamic>>.of(
       widget.overlayNavigator.state.value.paintStack,
     );
@@ -200,9 +214,9 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
   void _syncExitingRoutes() {
     final nextVisible = widget.overlayNavigator.state.value.paintStack;
-    final nextGeneration = _currentScopeGeneration();
-    final scopeSwitched = nextGeneration != _lastScopeGeneration;
-    _lastScopeGeneration = nextGeneration;
+    final nextSignature = _currentScopeSignature();
+    final scopeSwitched = _scopeChanged(_lastScopeSignature, nextSignature);
+    _lastScopeSignature = nextSignature;
 
     final canRetain =
         widget.retainExitingRoutes && widget.routeViewBuilder != null;

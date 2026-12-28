@@ -93,6 +93,9 @@ class PageOverlayStateMachine
     final event = _unwrapEvent(c.event);
     switch (event) {
       case PushPageOverlayEvent(:final route):
+        if (route.isDismissed) {
+          return;
+        }
         removed.addAll(
           old.where((r) => r.key == route.key && !identical(r, route)),
         );

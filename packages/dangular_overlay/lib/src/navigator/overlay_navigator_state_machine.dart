@@ -160,6 +160,9 @@ class OverlayNavigatorStateMachine
     final event = _unwrapEvent(c.event);
     switch (event) {
       case PushOverlayEvent(:final route):
+        if (route.isDismissed) {
+          return;
+        }
         if (route is DebugOverlayRoute && !debugMode) {
           route.onDismiss(null);
           return;
@@ -220,6 +223,9 @@ class OverlayNavigatorStateMachine
         final acceptedByKey = <IdentityKey, OverlayRoute<dynamic>>{};
         final acceptedOrder = <IdentityKey>[];
         for (final candidate in routes) {
+          if (candidate.isDismissed) {
+            continue;
+          }
           if (candidate is DebugOverlayRoute && !debugMode) {
             removed.add(candidate);
             continue;

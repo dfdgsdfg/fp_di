@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
@@ -399,9 +401,9 @@ void main() {
         await navB.pop(routeOnB.key);
         switching.switchNavigator(navA);
 
-        // 2. OverlayPlanSteps.schedule across switchNavigator (opt-out retention):
-        // cancelling active entry withdraws from origin navA via removeWhere
-        // and promotes next queued entry onto navB.
+        // 2. OverlayPlanSteps.schedule across switchNavigator (opt-out
+        // retention): cancelling active entry withdraws from origin navA via
+        // removeWhere and promotes next queued entry onto navB.
         final cancelSched = CancelSource();
         late OverlayRoute<bool> schedA;
         final schedB = _dialog('next-on-b');
@@ -450,7 +452,143 @@ void main() {
       switching.add(_DelegatedOverlayEvent(pushInner));
       expect(pushInner.route.isDismissed, isTrue);
     });
+
+    test('OverlayPlanSteps.scheduleApp / schedulePage eliminate extractRoute '
+        'duplication and schedule rejects mismatched extractRoute', () async {
+      final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
+      final nav = OverlayNavigatorStateMachine();
+      final page = PageOverlayStateMachine();
+      final scheduler = PriorityOverlayScheduler();
+      await router.init();
+      await nav.init();
+      await page.init();
+      final mediator =
+          RouterOverlayMediator(
+              router: router,
+              overlayNavigator: nav,
+              scheduler: scheduler,
+            )
+            ..registerPageTarget(page)
+            ..initialize();
+      final machine = _FlowMachine(navigator: nav);
+      await machine.init();
+      addTearDown(() async {
+        await machine.dispose();
+        mediator.dispose();
+        scheduler.dispose();
+        await page.dispose();
+        await nav.dispose();
+        await router.dispose();
+      });
+
+      late OverlayRoute<bool> appRoute;
+      final appFuture = machine.runPlan(
+        OverlayPlanSteps.scheduleApp<String, Object, bool>(
+          scheduler: scheduler,
+          buildRoute: (_) => appRoute = _dialog('app-convenience'),
+          next: (accepted, _) => CommandPlan.dispatch(
+            _FlowEvent('app:${accepted == true ? "ok" : "no"}'),
+          ),
+        ),
+      );
+      await Future<void>.value();
+      expect(nav.currentState.stack, [appRoute]);
+      await nav.pop(appRoute.key, true);
+      expect(await appFuture, PlanOutcome.completed);
+      expect(machine.state.value, 'app:ok');
+
+      late PageOverlayRoute<String> tipRoute;
+      final pageFuture = machine.runPlan(
+        OverlayPlanSteps.schedulePage<String, Object, String>(
+          scheduler: scheduler,
+          target: page,
+          buildRoute: (_) => tipRoute = PageOverlayRoute<String>(
+            key: _k('page-convenience'),
+            builder: (_) => const SizedBox.shrink(),
+          ),
+          next: (res, _) => CommandPlan.dispatch(_FlowEvent('page:$res')),
+        ),
+      );
+      await Future<void>.value();
+      expect(page.state.value.stack, [tipRoute]);
+      page.popPageOverlay(tipRoute.key, 'done');
+      expect(await pageFuture, PlanOutcome.completed);
+      expect(machine.state.value, 'page:done');
+
+      final other = _dialog('other-route');
+      final mismatchOutcome = await machine.runPlan(
+        OverlayPlanSteps.schedule<String, Object, bool>(
+          scheduler: scheduler,
+          buildEntry: (_) => AppOverlaySchedulerRoute(_dialog('entry-route')),
+          extractRoute: (_) => other,
+        ),
+      );
+      expect(mismatchOutcome, PlanOutcome.failed);
+      other.onDismiss(null);
+    });
+
+    test('OverlayPlanSteps.show cancelled while PushOverlayEvent is queued '
+        'behind an async extra command leaves no zombie route', () async {
+      final gate = Completer<void>();
+      final nav = OverlayNavigatorStateMachine(
+        extraCommands: [_BlockingOverlayCommand(gate)],
+      );
+      await nav.init();
+      final machine = _FlowMachine(navigator: nav);
+      await machine.init();
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete();
+        await machine.dispose();
+        await nav.dispose();
+      });
+
+      // Block the navigator queue with an async extra command.
+      nav.add(const _BlockingOverlayEvent());
+      await Future<void>.value();
+
+      final cancel = CancelSource();
+      late OverlayRoute<bool> route;
+      final showFuture = machine.runPlan(
+        OverlayPlanSteps.show<String, Object, bool>(
+          buildRoute: (_) => route = _dialog('queued-then-cancelled'),
+        ),
+        cancelToken: cancel.token,
+      );
+      await Future<void>.value();
+
+      // Cancel while PushOverlayEvent(route) is still queued behind the gate.
+      cancel.cancel(const ExternalCancelReason('cancel-before-push-runs'));
+      expect(await showFuture, PlanOutcome.cancelled);
+      expect(route.isDismissed, isTrue);
+
+      // Release the blocking command so the queued PushOverlayEvent runs.
+      gate.complete();
+      await Future<void>.value();
+      await Future<void>.value();
+
+      // Guard prevents the already-dismissed route from entering the stack.
+      expect(nav.currentState.stack, isEmpty);
+    });
   });
+}
+
+final class _BlockingOverlayEvent extends OverlayNavigatorEvent {
+  const _BlockingOverlayEvent();
+}
+
+final class _BlockingOverlayCommand
+    extends Command<OverlayNavigatorState, _BlockingOverlayEvent> {
+  _BlockingOverlayCommand(this.gate);
+
+  final Completer<void> gate;
+
+  @override
+  Type get eventType => _BlockingOverlayEvent;
+
+  @override
+  Future<void> execute(
+    CommandContext<OverlayNavigatorState, _BlockingOverlayEvent> context,
+  ) => gate.future;
 }
 
 final class _CompletableOverlayEvent extends OverlayNavigatorEvent

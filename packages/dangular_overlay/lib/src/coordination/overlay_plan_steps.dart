@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/contract.dart';
-import 'package:dangular_state_machine/dangular_state_machine.dart'
-    show StateMachine;
 
 import '../navigator/contract.dart';
 import '../navigator/overlay_navigator_proxy.dart';
@@ -110,6 +108,11 @@ abstract final class OverlayPlanSteps {
       (context) {
         final entry = buildEntry(context);
         final route = extractRoute(entry);
+        if (!identical(entry.route, route)) {
+          throw ArgumentError(
+            'OverlayPlanSteps.schedule extractRoute must return entry.route.',
+          );
+        }
         OverlayNavigator? resolved;
         if (entry is AppOverlaySchedulerRoute) {
           resolved = navigator ?? context.capability<OverlayNavigator>();
@@ -165,4 +168,44 @@ abstract final class OverlayPlanSteps {
       next: next,
     );
   });
+
+  /// Builds a [CommandPlan] step that schedules an app-level [OverlayRoute] on
+  /// [scheduler] without duplicating route extraction.
+  static CommandPlan<S, E> scheduleApp<S, E, R>({
+    required OverlayScheduler scheduler,
+    OverlayNavigator? navigator,
+    required OverlayRoute<R> Function(CommandPlanContext<S, E> context)
+    buildRoute,
+    int? priority,
+    CommandPlan<S, E> Function(R? result, CommandPlanContext<S, E> context)?
+    next,
+  }) => schedule<S, E, R>(
+    scheduler: scheduler,
+    navigator: navigator,
+    buildEntry: (context) =>
+        AppOverlaySchedulerRoute(buildRoute(context), priority: priority),
+    extractRoute: (entry) => entry.route as OverlayRoute<R>,
+    next: next,
+  );
+
+  /// Builds a [CommandPlan] step that schedules a [PageOverlayRoute] targeting
+  /// [target] on [scheduler] without duplicating route extraction.
+  static CommandPlan<S, E> schedulePage<S, E, R>({
+    required OverlayScheduler scheduler,
+    required PageOverlayTarget target,
+    required PageOverlayRoute<R> Function(CommandPlanContext<S, E> context)
+    buildRoute,
+    int? priority,
+    CommandPlan<S, E> Function(R? result, CommandPlanContext<S, E> context)?
+    next,
+  }) => schedule<S, E, R>(
+    scheduler: scheduler,
+    buildEntry: (context) => PageOverlaySchedulerRoute(
+      target: target,
+      route: buildRoute(context),
+      priority: priority,
+    ),
+    extractRoute: (entry) => entry.route as OverlayRoute<R>,
+    next: next,
+  );
 }
