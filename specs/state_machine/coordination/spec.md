@@ -7,7 +7,7 @@ tags: [state-machine, view-model, concurrency, ordering, cancel, temporal]
 
 # State Machine Cross-Command Coordination — Spec
 
-[Requirements](requirements.md) · [Decisions](log.md)
+[Requirements](requirements.md) · [Decisions](log.md) · [Known gaps](gap.md)
 
 ## Overview
 

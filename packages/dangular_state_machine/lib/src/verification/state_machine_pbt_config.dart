@@ -17,6 +17,7 @@ final class StateMachinePbtConfig {
     this.drainBeforeCheck = true,
     this.checkQuiescence = true,
     this.shrink = true,
+    this.allowMissingSpec = false,
   }) : assert(runs > 0, 'runs must be positive'),
        assert(maxSteps > 0, 'maxSteps must be positive'),
        assert(burstSize >= 2, 'burstSize must be at least 2');
@@ -60,4 +61,8 @@ final class StateMachinePbtConfig {
 
   /// Whether failing counterexamples shrink via DDMin.
   final bool shrink;
+
+  /// Whether `checkProperties()` allows running when no [TemporalSpec] resolves
+  /// for the target machine.
+  final bool allowMissingSpec;
 }

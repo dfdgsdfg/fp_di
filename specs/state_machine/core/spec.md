@@ -26,7 +26,8 @@ records durable decisions in [the decision log](log.md).
 ## Context & Boundaries
 
 C4 component view within a **Dart isolate** (`packages/dangular_state_machine/`).
-The core depends only on the Dart SDK, `fp_cancel`, `fp_signal`, and `temporal_prop`.
+The core depends only on the Dart SDK, `fp_cancel`, `fp_key`, `fp_signal`,
+`temporal_prop_core`, and `temporal_prop` (`lib/verification.dart`).
 
 ```mermaid
 flowchart LR
@@ -34,10 +35,10 @@ flowchart LR
   fpsig[fp_signal - Pure Dart]
   fptmp[temporal_prop - Pure Dart]
   subgraph core[dangular_state_machine - Pure Dart]
-    contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObserverManageable, TemporalSpecifiable, StateMachine, CommandObserver]
+    contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObserverManageable, StateMachine, CommandObserver]
     cell[StateEmitter / SeededStateEmitter - Signal + Derived Cache + Lazy Replay Stream]
     cancel[CancelGroup + SM Reasons + fp_signal Cancel Bridges]
-    runner[CommandRunner & Pure-Dart EventPolicy Transformers]
+    runner[CoordinationScheduler & Pure-Dart EventPolicy Transformers]
     base[CommandStateMachine - Template Method Lifecycle & Disposers]
     mixins[Capability Mixins: ShadowState, ExternalChannel, PeriodicEvent]
     verifySub[lib/verification.dart - StateMachineVerifier, Probes, ModelChecker & PBT]
@@ -51,7 +52,6 @@ flowchart LR
   cancel --> fpcnl
   cancel --> fpsig
   cell --> fpsig
-  base -->|assert-only oracle| fptmp
   verifySub --> fptmp
   caller[Router, Overlay, or Flutter Adapter] -->|imports umbrella or sub-library| core
 ```
@@ -108,12 +108,12 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
 `lib/src/cancel/contract.dart`. `dangular_state_machine` adds state-machine and
 `fp_signal` bindings atop them:
 
-- `final class CancelGroup`: immutable cross-command cancellation group identity (`const CancelGroup([this.debugLabel])`).
+- `final class CancelGroup`: non-const unique cross-command cancellation group identity (`CancelGroup([this.debugLabel])`).
 - SM-specific `CancelReason` subclasses (`extends CancelReason`):
   - `SupersededCancelReason([Object? byEvent])`
   - `GroupCancelReason(CancelGroup group, [Object? byEvent])`
   - `SignalCancelReason([String? label])`
-- `CancelToken cancelTokenWhen(Signal<bool> predicate, {CancelReason? reason})` and `extension SignalCancelBridge on Signal<bool>` (`CancelToken toCancelToken({CancelReason? reason})`): first-hitting-time `fp_signal` bridge cancelling synchronously once `predicate.value` flips `true` and staying latched even if `predicate.value` returns `false`.
+- `CancelToken cancelTokenWhen(Signal<bool> predicate, {CancelReason? reason})` and `extension SignalCancelBridge on Signal<bool>` (`CancelToken toCancelToken({CancelReason? reason})`): lazy `fp_signal` bridge that cancels synchronously once `predicate.value` flips `true` while observed by an active listener or when polled, and stays latched even if `predicate.value` returns `false`. Unobserved `true -> false` pulses are not retained.
 - `extension CancelTokenSignalBridge on CancelToken`: `Signal<bool> asSignal({String? debugLabel})` and `Signal<CancelReason?> asReasonSignal({String? debugLabel})` returning `ConstantSignal` for terminal tokens or a `SignalBridge` participating in `fp_signal` diamond deduplication and clearing listeners when cancelled.
 
 ### 3. Unified State Storage over `fp_signal` (`lib/src/state/`)
@@ -153,9 +153,13 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
     transitioned `false -> true` (so unseeded `StateEmitter<int?>()` receiving its
     first `emit(null)` still commits and notifies), while Phase 1b delivers
     committed emits to `.stream` subscribers (zero equal-value drops) and
-    direct `listen` callbacks. If `SignalBatch.run` rejects an async callback and
-    invokes `discardStaged()`, staged writes roll back cleanly without leaking to
-    `.stream` or `hasValue`. No-op after `close()`.
+    direct `listen` callbacks (each `listen` error is isolated to
+    `Zone.current.handleUncaughtError` without suppressing `signal` updates or
+    sibling listeners). Reading `value` / `hasValue` sees a staged emit during
+    both explicit batches and re-entrant listener flushes so back-to-back
+    commands do not lose updates. If `SignalBatch.run` rejects an async callback
+    and invokes `discardStaged()`, staged writes roll back cleanly without
+    leaking to `.stream` or `hasValue`. No-op after `close()`.
 - `final class SeededStateEmitter<S> extends StateEmitter<S> implements MutableSeededStateSource<S>`:
   - Requires non-null `initialState`, composes a non-null `MutableSignal<S>` backing,
     guarantees non-null `Signal<S> get signal`, supports `selectSeeded` /
@@ -225,7 +229,7 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
 
 ### 5. Template Method `CommandStateMachine<S, E>` (`lib/src/machine/`)
 
-- `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObserverManageable`) plus `TemporalSpecifiable<S, dynamic, E, dynamic, dynamic>` with unconstrained `<S, E>` generics. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses.
+- `CommandStateMachine<S, E>` is the single concrete state-machine engine implementing `StateMachine<S, E>` (and all composed facets: `StateReadable<S>`, `EventSink<E>`, `LifecycleManageable`, `ObserverManageable`) with unconstrained `<S, E>` generics and zero `temporal_prop*` imports. Host applications **MAY** enforce domain marker bounds by defining thin host subclasses.
 - Constructor is pure (assigns `initialState`, optional `parentCancelToken`,
   optional `MutableStateSource<S>? stateEmitter`, optional
   `List<StateSelectorOverride<S?, Object?>> selectorOverrides = const []`,
@@ -245,12 +249,14 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
   1. Stage 1: O(1) exact `scheduled.runtimeType` in `_runners` -> `(runner, scheduled)`.
   2. Stage 2: when `unwrapped != null && !identical(unwrapped, scheduled)` and `_runners[unwrapped.runtimeType]` exists -> `(runner, unwrapped)`.
   3. Stage 3: registration-order fallback (`on(...)` commands before `onDelegated(...)` commands): first `runner.command.matches(scheduled)` -> `(runner, scheduled)`; else if `unwrapped != null && !identical(unwrapped, scheduled)`, first `runner.command.matches(unwrapped)` -> `(runner, unwrapped)`.
-  Matches via Stage 2 or unwrapped Stage 3 pass the unwrapped event into `CommandContext.event`. Subtype events matching one base command share that command's `_Runner` concurrency policy, and `_Settlement` tracks and settles `CompletableEvent` completers for the original event, its unwrapped event, and any transformed event (including its unwrapped inner event) passed by `scheduleEvent` into `run(scheduled)` (including when dropped or disposed before execution).
-- Protected temporal channel hooks (`TemporalTransitionStatus get currentTemporalStatus => TemporalTransitionStatus.init`,
-  `void recordTemporalTransition(TemporalTransitionStatus status)`, and
-  `void recordTemporalNotification(Object? notification)`) allow `dangular_view_model`'s
-  `CommandViewModel` and Track A `DirectFiniteModelConfig` to record transition
-  and notification channels without importing `ViewModel` into `dangular_state_machine`.
+  Matches via Stage 2 or unwrapped Stage 3 pass the unwrapped event into `CommandContext.event`. Subtype events matching one base command share that command's `_CommandSlot` concurrency policy, and `_Settlement` tracks and settles `CompletableEvent` completers for the original event, its unwrapped event, and any transformed event (including its unwrapped inner event) passed by `scheduleEvent` into `run(scheduled)` (including when dropped or disposed before execution).
+- Pure-Dart channel hooks (`String get machineStatusTag => 'init'`,
+  `void notifyMachineTransition(String statusTag)`,
+  `void notifyMachineNotification(Object? notification)`, and internal
+  `attachMachineChannelTap`) allow `dangular_view_model`'s `CommandViewModel`,
+  external `testing.dart` observers, and Track A `DirectFiniteModelConfig` to
+  observe transition and notification channels without importing `ViewModel` or
+  `temporal_prop_core` into `dangular_state_machine` core.
 - `T? capability<T extends Object>()`: returns `null` immediately when `isDisposing || isDisposed` (on both `CommandStateMachine` and capability mixins `ShadowStateMixin` / `ExternalChannelMixin`), checks exact key `_capabilities[T]` first (preserving explicit adapter overrides), and excludes `T == Object` from subtype fallback (returning `null` unless `Object` was explicitly registered); otherwise falls back to the first registered capability satisfying `value is T` (supporting covariant capabilities; for sink/input interfaces such as `ViewChannels<N>`, subtype fallback requires emitted values to be runtime-compatible with the host's concrete type or else an explicit adapter registered via `registerCapability<ViewChannels<BaseN>>`).
 - `FutureOr<void> init()` is non-overridable lifecycle orchestration (registers
   commands once, checks duplicate `eventType`, asserts in debug mode that every
@@ -265,10 +271,10 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
 - `registerObserver` ignores calls when `isDisposing || isDisposed`, and
   `command.bindContext(source)` runs once before `before(...)` inside the
   lifecycle error/cleanup boundary so synchronous exceptions cannot leave
-  `_active` stuck and all four hooks (`before`, `execute`, `onError`, `after`)
+  `admittedJobs` stuck and all four hooks (`before`, `execute`, `onError`, `after`)
   receive the identical bound context instance.
-- `CommandObserver` dispatch contract per started run (all `CommandObserver` callbacks receive `matchedEvent`, i.e. `_Job.event`, matching `CommandContext.event`, while `StateMachineObserver.onEvent` keeps receiving outer `scheduled`):
-  1. **Start**: `onCommandStart(this, command, matchedEvent)` fires once at the start of `_Runner._start` **before** `command.bindContext(source)` so every started run — including `bindContext` failures — has a paired start notification (throwing `onCommandStart` observers are isolated).
+- `CommandObserver` dispatch contract per started run (all `CommandObserver` callbacks receive `matchedEvent`, i.e. `_CoordinatedJob.event`, matching `CommandContext.event`, while `StateMachineObserver.onEvent` keeps receiving outer `scheduled`):
+  1. **Start**: `onCommandStart(this, command, matchedEvent)` fires once at the start of `_CoordinationScheduler._runNow` **before** `command.bindContext(source)` so every started run — including `bindContext` failures — has a paired start notification (throwing `onCommandStart` observers are isolated).
   2. **Cancel**: `onCommandCancel(this, command, matchedEvent, reason)` fires **synchronously** when the command's `CancelToken` cancels (`SupersededCancelReason` on `restartable` supersession, `GroupCancelReason` on cross-command group cancel, `parentCancelToken` reason, or `DisposedCancelReason` on `dispose()`), at most once per started run and before `dispose()` clears `_observers`. `onCommandCancel` suppresses `onCommandComplete` and **MAY coexist** with `onCommandError` if an uncaught exception also occurs before or after cancellation.
   3. **Error (deduplicated)**: Cooperative `CancelledException` thrown while `context.cancelToken.isCancelled == true` settles cleanly without triggering error callbacks (while unrecovered local `CancelledException`s report normally and `after` still runs). For each uncaught exception thrown by `bindContext`, `before`, `execute`, `command.onError`, or `after` (invoked once per uncaught throw across chained failures), `CommandObserver.onCommandError(this, command, matchedEvent, error, stackTrace)` fires for registered `CommandObserver` instances, `StateMachineObserver.onError(this, error, stackTrace)` fires **only for observers that do not implement `CommandObserver`** (preventing duplicate error reporting on a single `CommandObserver` instance), and `machine.onError(error, stackTrace)` runs once. Non-command machine errors (`onInit`, `onDispose`, disposers, unregistered events, `scheduleEvent`, `unwrapEvent`, and `context.reportError`) continue dispatching `StateMachineObserver.onError` to all registered observers including `CommandObserver` instances.
   4. **Complete**: `onCommandComplete(this, command, matchedEvent)` fires once **only after `command.after(context)` finishes cleanly** with zero uncaught errors across the entire run (`bindContext`, `before`, `execute`, `command.onError`, `after`) and zero cancellation.
@@ -423,11 +429,11 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** `withCancel` stops scoped `emit`/`onEach`/`forEach` without cancelling the outer command; `focus` reads and updates nested state against latest outer state; `contramapEvent`/`focusState`/`withTimeout` preserve single-run `bindContext` and per-run timeouts; `CancelTask` preserves sync fast paths, cancels siblings on failure in `zip2`/`all`, recovers local cancels via `onCancel` while forwarding outer cancels, and outer `CancelledException` finishes `CommandStateMachine` runs cleanly without reporting errors while unrecovered local `CancelledException` reports normally.
 - **Evidence:** present.
 
-#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart `fp_cancel`, `fp_signal`, and `temporal_prop` dependency boundary
+#### <a id="v-l-sm-core-001"></a>V-L-SM-CORE-001 — `[lint]` Pure-Dart dependency boundary
 
 - **Layer:** static-analysis
 - **Target:** `packages/dangular_state_machine/`
 - **Files:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/pubspec.yaml`
 - **Fakes / Fixtures:** none
-- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0 with only `fp_cancel`, `fp_signal`, and `temporal_prop` in runtime dependencies.
+- **Pass:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze packages/dangular_state_machine` exit 0 with only `fp_cancel`, `fp_key`, `fp_signal`, `temporal_prop_core`, and `temporal_prop` in runtime dependencies.
 - **Evidence:** present.

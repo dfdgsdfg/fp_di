@@ -340,5 +340,49 @@ void main() {
         await parent.dispose();
       },
     );
+
+    testWidgets(
+      'childScope recreates child scope when ambient Scope changes (DI-L8)',
+      (tester) async {
+        final parentA = Scope();
+        final parentB = Scope();
+        await parentA.initialize();
+        await parentB.initialize();
+        final created = <_Vm>[];
+        Widget buildTree(Scope parent) => _host(
+          parent,
+          DiViewModelScope<_Vm>.childScope(
+            moduleBuilder: (_) {
+              final vm = _Vm(created.length + 1);
+              created.add(vm);
+              return Module(
+                components: [
+                  viewModelComponent<_Vm>(
+                    dependency: Dependency(create: () => vm),
+                  ),
+                ],
+              );
+            },
+            child: _reader(),
+          ),
+        );
+        await tester.pumpWidget(buildTree(parentA));
+        await tester.pumpAndSettle();
+        expect(find.text('1:1'), findsOneWidget);
+        expect(created[0].disposed, isFalse);
+
+        await tester.pumpWidget(buildTree(parentB));
+        await tester.pumpAndSettle();
+        expect(find.text('2:2'), findsOneWidget);
+        expect(created[0].disposed, isTrue);
+        expect(created[1].disposed, isFalse);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        expect(created[1].disposed, isTrue);
+        await parentA.dispose();
+        await parentB.dispose();
+      },
+    );
   });
 }

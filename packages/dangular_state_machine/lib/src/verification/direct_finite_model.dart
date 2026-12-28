@@ -142,6 +142,17 @@ _buildDirectModelBinding<
   final prevEnabled = TemporalRegistry.enabled;
   TemporalRegistry.enabled = false;
   var timerAttempted = false;
+  var inDispose = false;
+  void safeDispose(CommandStateMachine<dynamic, dynamic> sm) {
+    final prev = inDispose;
+    inDispose = true;
+    try {
+      _syncDispose(sm);
+    } finally {
+      inDispose = prev;
+    }
+  }
+
   try {
     return runZoned(
       () => _exploreToBinding<SM, S, N, E, ExtE, ExtN>(
@@ -152,6 +163,7 @@ _buildDirectModelBinding<
             throw StateError(_asyncDiagnostic('Timer creation'));
           }
         },
+        safeDispose: safeDispose,
       ),
       zoneSpecification: ZoneSpecification(
         createTimer: (self, parent, zone, duration, f) {
@@ -161,6 +173,14 @@ _buildDirectModelBinding<
         createPeriodicTimer: (self, parent, zone, period, f) {
           timerAttempted = true;
           throw StateError(_asyncDiagnostic('Periodic timer creation'));
+        },
+        scheduleMicrotask: (self, parent, zone, f) {
+          if (inDispose) {
+            parent.scheduleMicrotask(zone, f);
+            return;
+          }
+          timerAttempted = true;
+          throw StateError(_asyncDiagnostic('Microtask scheduling'));
         },
       ),
     );
@@ -174,6 +194,7 @@ _exploreToBinding<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
   DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config,
   List<_DirectAction<SM, S, E, ExtE>> actions, {
   required void Function() checkTimer,
+  required void Function(CommandStateMachine<dynamic, dynamic>) safeDispose,
 }) {
   final sm0 = config.create();
   late final DirectMachineSnapshot<S> initialSnapshot;
@@ -182,7 +203,7 @@ _exploreToBinding<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
     checkTimer();
     initialSnapshot = _snapshotOf(sm0, config.canonicalizeState);
   } finally {
-    _syncDispose(sm0);
+    safeDispose(sm0);
   }
 
   final prefixes = <DirectMachineSnapshot<S>, List<int>>{
@@ -212,7 +233,7 @@ _exploreToBinding<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
         }
       }
     } finally {
-      _syncDispose(probeMachine);
+      safeDispose(probeMachine);
     }
 
     for (final actionIndex in enabledIndices) {
@@ -251,7 +272,7 @@ _exploreToBinding<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
       } finally {
         removeChannelTap();
         removeExtTap?.call();
-        _syncDispose(stepMachine);
+        safeDispose(stepMachine);
       }
 
       stateEdges[action.name] = _DirectEdge<S, N, E, ExtE, ExtN>(

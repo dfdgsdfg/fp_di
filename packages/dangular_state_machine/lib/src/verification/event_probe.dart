@@ -156,7 +156,7 @@ PbtAction<VM> eventProbeToPbtAction<
       return null;
     }
     final future = vm.addCompletable(event);
-    if (ctx.fuzz.hasPending) {
+    if (ctx.fuzz.hasPending || stateMachineHasPendingWork(vm)) {
       unawaited(future);
       return null;
     }

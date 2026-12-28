@@ -62,39 +62,74 @@ class DiViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
 
 class _DiViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
     extends State<DiViewModelScope<VM>> {
+  Scope? _ambientScope;
   Scope? _childScope;
   Object? _error;
   bool _started = false;
   bool _ready = false;
 
+  void _disposeChildScope() {
+    final scope = _childScope;
+    _childScope = null;
+    _started = false;
+    _ready = false;
+    _error = null;
+    if (scope != null) unawaited(scope.dispose());
+  }
+
+  void _ensureChildScope(BuildContext context) {
+    final builder = widget.moduleBuilder;
+    if (builder == null) return;
+    final ambient = ScopeProvider.of(context);
+    if (_started && identical(_ambientScope, ambient)) return;
+    _disposeChildScope();
+    _ambientScope = ambient;
+    _started = true;
+    try {
+      final scope = ambient.child(module: builder(context));
+      _childScope = scope;
+      unawaited(_initialize(scope));
+    } catch (error) {
+      _error = error;
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_started || widget.moduleBuilder == null) return;
-    _started = true;
-    try {
-      _childScope = ScopeProvider.of(
-        context,
-      ).child(module: widget.moduleBuilder!(context));
-      unawaited(_initialize(_childScope!));
-    } catch (error) {
-      _error = error;
+    _ensureChildScope(context);
+  }
+
+  @override
+  void didUpdateWidget(DiViewModelScope<VM> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.moduleBuilder == null) {
+      if (_childScope != null || _started) {
+        _disposeChildScope();
+        _ambientScope = null;
+      }
+    } else if (oldWidget.moduleBuilder == null) {
+      _disposeChildScope();
+      _ambientScope = null;
     }
   }
 
   Future<void> _initialize(Scope scope) async {
     try {
       await scope.initialize();
-      if (mounted) setState(() => _ready = true);
+      if (mounted && identical(_childScope, scope)) {
+        setState(() => _ready = true);
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted && identical(_childScope, scope)) {
+        setState(() => _error = error);
+      }
     }
   }
 
   @override
   void dispose() {
-    final scope = _childScope;
-    if (scope != null) unawaited(scope.dispose());
+    _disposeChildScope();
     super.dispose();
   }
 
@@ -104,6 +139,7 @@ class _DiViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
   @override
   Widget build(BuildContext context) {
     if (widget.moduleBuilder != null) {
+      _ensureChildScope(context);
       if (_error != null) {
         return widget.errorBuilder?.call(context, _error!) ??
             _placeholder(context);

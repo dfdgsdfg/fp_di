@@ -464,4 +464,69 @@ void main() {
       expect(failResult.failure?.violation.propertyName, 'bounded-one');
     },
   );
+
+  test(
+    'checkProperties throws when no spec resolves unless allowMissingSpec is '
+    'true, and debounced probes do not hang (SM-M8, F-11)',
+    () async {
+      final noSpec =
+          StateMachineVerifier.pbtOnly<
+            _NoSpecMachine,
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(
+            create: (_, _) => _NoSpecMachine(),
+            eventProbes: [
+              EventProbe.finite(name: 'go', values: const ['x']),
+            ],
+            pbtConfig: const StateMachinePbtConfig(runs: 2, maxSteps: 2),
+          );
+      await expectLater(noSpec.checkProperties(), throwsStateError);
+
+      final allowed =
+          StateMachineVerifier.pbtOnly<
+            _NoSpecMachine,
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(
+            create: (_, _) => _NoSpecMachine(),
+            eventProbes: [
+              EventProbe.finite(name: 'go', values: const ['x']),
+            ],
+            pbtConfig: const StateMachinePbtConfig(
+              runs: 2,
+              maxSteps: 3,
+              allowMissingSpec: true,
+              checkQuiescence: false,
+            ),
+          );
+      final allowedResult = await allowed.checkProperties().timeout(
+        const Duration(seconds: 2),
+      );
+      expect(allowedResult.passed, isTrue);
+    },
+  );
+}
+
+final class _DebouncedCmd extends Command<int, String> {
+  @override
+  Type get eventType => String;
+  @override
+  EventPolicy get policy =>
+      const EventPolicy.debounceSequential(Duration(milliseconds: 5));
+  @override
+  void execute(CommandContext<int, String> context) =>
+      context.emit(context.currentState + 1);
+}
+
+final class _NoSpecMachine extends CommandStateMachine<int, String> {
+  _NoSpecMachine() : super(initialState: 0) {
+    on(_DebouncedCmd());
+  }
 }

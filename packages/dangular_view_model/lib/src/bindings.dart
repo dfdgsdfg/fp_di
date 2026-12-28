@@ -70,7 +70,14 @@ class _ViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
   void _create() {
     _owned = widget._create != null;
     _vm = widget._value ?? widget._create!(context);
-    if (_owned && widget.autoInit) _ignore(_vm.init());
+    if (_owned && widget.autoInit) {
+      try {
+        _ignore(_vm.init());
+      } catch (_) {
+        _ignore(_vm.dispose());
+        rethrow;
+      }
+    }
   }
 
   @override

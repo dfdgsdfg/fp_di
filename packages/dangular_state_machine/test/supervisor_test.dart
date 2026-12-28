@@ -811,6 +811,47 @@ void main() {
         expect(supervisor.isDisposed, isTrue);
       },
     );
+
+    test('resync recovers fromSignal supervisor after coalesced multi-hop key '
+        'update (SM-M5)', () async {
+      final multiHopPlan = SupervisorPlan<_Phase>(
+        initial: _Phase.idle,
+        transitions: {
+          _Phase.idle: {_Phase.loading},
+          _Phase.loading: {_Phase.playing},
+          _Phase.playing: <_Phase>{},
+        },
+      );
+      final keySource = StateMachinePlanKeySource<_Phase>(plan: multiHopPlan);
+      final observer = _RecordingObserver();
+      final supervisor =
+          StateMachineSupervisor<_Phase, String, _ChildEvent>.fromSignal(
+            keySignal: keySource.keySignal,
+            plan: multiHopPlan,
+            observers: [observer],
+            create: (key, token) => _ScriptedMachine(
+              keyLabel: key.name,
+              cancelTokenObserved: token,
+              eventsLog: <String>[],
+              parentCancelToken: token,
+            ),
+          );
+      await supervisor.init();
+      SignalBatch.run(() {
+        keySource.transitionTo(_Phase.loading);
+        keySource.transitionTo(_Phase.playing);
+      });
+      await supervisor.settled;
+      expect(supervisor.currentKey, _Phase.idle);
+      expect(observer.errors, hasLength(1));
+
+      await supervisor.resync();
+      expect(supervisor.currentKey, _Phase.playing);
+      expect(supervisor.state.value, 'playing:created');
+
+      await supervisor.dispose();
+      keySource.dispose();
+    });
   });
 }
 

@@ -242,6 +242,22 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     );
   });
 
+  /// Re-synchronizes a `fromSignal` supervisor to the current `keySignal`
+  /// value, bypassing single-edge checks from a diverged [currentKey].
+  Future<void> resync() => _enqueueOp(() async {
+    if (_isClosedOrCancelled) {
+      throw StateError('StateMachineSupervisor is disposed or cancelled.');
+    }
+    final signal = _keySignal;
+    if (signal == null) {
+      throw StateError(
+        'resync() requires a StateMachineSupervisor created with fromSignal.',
+      );
+    }
+    final target = _requireValidKey(plan, signal.value);
+    await _swapTo(target);
+  });
+
   Future<void> _initInternal() async {
     if (_isClosedOrCancelled) {
       throw StateError('Cannot initialize a disposed StateMachineSupervisor.');

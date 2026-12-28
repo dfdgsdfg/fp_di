@@ -595,4 +595,43 @@ void main() {
     expect(refinement.passed, isFalse);
     expect(refinement.failure?.kind, RefinementFailureKind.illegalTransition);
   });
+
+  test(
+    'Track A rejects scheduleMicrotask inside synchronous command (F-11)',
+    () {
+      final verifier =
+          StateMachineVerifier.direct<
+            _MicrotaskMachine,
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(
+            config: DirectFiniteModelConfig(
+              create: _MicrotaskMachine.new,
+              spec: () => TemporalSpec.invariant('ok', holds: (_) => true),
+              probes: [
+                EventProbe.finite(name: 'go', values: const ['tick']),
+              ],
+            ),
+          );
+      expect(verifier.checkModel, throwsStateError);
+    },
+  );
+}
+
+final class _MicrotaskCmd extends Command<int, String> {
+  @override
+  Type get eventType => String;
+  @override
+  void execute(CommandContext<int, String> context) {
+    scheduleMicrotask(() => context.emit(99));
+  }
+}
+
+final class _MicrotaskMachine extends CommandStateMachine<int, String> {
+  _MicrotaskMachine() : super(initialState: 0) {
+    on(_MicrotaskCmd());
+  }
 }

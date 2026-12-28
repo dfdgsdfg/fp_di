@@ -956,6 +956,14 @@ final class _CoordinationScheduler<S, E> {
   final _laneRuns = <ExecutionLane, Set<_CoordinatedJob<S, E>>>{};
   final _laneQueues = <ExecutionLane, _LaneState<S, E>>{};
   final _promotingLanes = <ExecutionLane>{};
+  int _deferBarrierLaunchDepth = 0;
+  List<_CoordinatedJob<S, E>>? _deferredBarrierLaunches;
+
+  bool _isLaneBusy(ExecutionLane lane) {
+    final laneState = _laneQueues[lane];
+    return laneState != null &&
+        (laneState.holder != null || laneState.queue.isNotEmpty);
+  }
 
   CancelToken groupToken(CancelGroup group) =>
       (_groupControllers[group] ??= CancelSource(
@@ -1008,8 +1016,7 @@ final class _CoordinationScheduler<S, E> {
     final coord = slot.coordination;
     if (slot.hasDropWhile) {
       for (final lane in coord.dropWhileLanes) {
-        final active = _laneRuns[lane];
-        if (active != null && active.isNotEmpty) {
+        if (_isLaneBusy(lane)) {
           job.settleCaller();
           job.markRunSettled();
           return true;
@@ -1086,8 +1093,7 @@ final class _CoordinationScheduler<S, E> {
         if (slot.hasDropWhile) {
           var dropped = false;
           for (final lane in coord.dropWhileLanes) {
-            final active = _laneRuns[lane];
-            if (active != null && active.isNotEmpty) {
+            if (_isLaneBusy(lane)) {
               dropped = true;
               break;
             }
@@ -1283,6 +1289,10 @@ final class _CoordinationScheduler<S, E> {
       }
       laneState.holder = job;
     }
+    if (_deferBarrierLaunchDepth > 0) {
+      (_deferredBarrierLaunches ??= <_CoordinatedJob<S, E>>[]).add(job);
+      return;
+    }
     _runNow(job);
   }
 
@@ -1345,17 +1355,38 @@ final class _CoordinationScheduler<S, E> {
       source.emitter.finish();
       job.jobCancel?.dispose();
       _unregisterJob(job);
+      // Settle barrier waiters while still holding the lane so waiters on this
+      // lane enqueue ahead of synchronous observer dispatches.
+      _deferBarrierLaunchDepth++;
+      try {
+        job.markRunSettled();
+      } finally {
+        _deferBarrierLaunchDepth--;
+      }
+      if (!hasError && !cancelled && !effectiveToken.isCancelled) {
+        machine._notifyCommandComplete(command, job.event);
+      }
+      job.settleCaller();
       if (lane != null) {
         final laneState = _laneQueues[lane];
         if (laneState != null && identical(laneState.holder, job)) {
           laneState.holder = null;
         }
       }
-      if (!hasError && !cancelled && !effectiveToken.isCancelled) {
-        machine._notifyCommandComplete(command, job.event);
+      if (_deferBarrierLaunchDepth == 0) {
+        final deferred = _deferredBarrierLaunches;
+        _deferredBarrierLaunches = null;
+        if (deferred != null) {
+          for (final ready in deferred) {
+            if (!machine._canAcceptWork ||
+                (ready.waitToken?.isCancelled ?? false)) {
+              _abortBeforeCommand(ready, ready.slot.effectiveLane);
+            } else {
+              _runNow(ready);
+            }
+          }
+        }
       }
-      job.settleCaller();
-      job.markRunSettled();
       if (lane != null) {
         _promoteLane(lane);
       }
@@ -1643,6 +1674,8 @@ final class _CoordinationScheduler<S, E> {
     _laneRuns.clear();
     _laneQueues.clear();
     _promotingLanes.clear();
+    _deferredBarrierLaunches?.clear();
+    _deferredBarrierLaunches = null;
   }
 }
 

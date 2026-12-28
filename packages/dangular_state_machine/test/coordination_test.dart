@@ -977,7 +977,124 @@ void main() {
       expect(mBind.state.value, 'init');
       await mBind.dispose();
     });
+
+    test('dropWhileLanes ignores barrier-waiting jobs and onCommandComplete '
+        'cannot overtake barrier waiters (F-13, C6)', () async {
+      final lane = ExecutionLane('target');
+      final barrierGroup = CancelGroup('barrier');
+      final log = <String>[];
+      late CommandStateMachineTestHost machine;
+      machine = CommandStateMachineTestHost(
+        configure: (sm) {
+          sm.on(
+            _RecordedCmd<_GroupBarrierEvent>(log),
+            cancelGroups: [barrierGroup],
+          );
+          sm.on(
+            _RecordedCmd<_LaneEventA>(log),
+            coordination: CommandCoordination.onLane(
+              lane,
+            ).merge(CommandCoordination.afterGroups([barrierGroup])),
+          );
+          sm.on(
+            _RecordedCmd<_DropLaneEvent>(log),
+            coordination: CommandCoordination.dropWhileLanes([lane]),
+          );
+          sm.on(
+            _RecordedCmd<_LaneEventB>(log),
+            coordination: CommandCoordination.onLane(lane),
+          );
+        },
+      );
+      final overtakeOrder = <String>[];
+      machine.registerObserver(
+        _CompleteDispatchObserver(
+          onComplete: (event) {
+            if (event is _GroupBarrierEvent) {
+              overtakeOrder.add('complete:${event.tag}');
+              machine.add(
+                _LaneEventB('B_OVER', gate: Completer<void>()..complete()),
+              );
+            } else if (event is _LaneEventA) {
+              overtakeOrder.add('complete:${event.tag}');
+            } else if (event is _LaneEventB) {
+              overtakeOrder.add('complete:${event.tag}');
+            }
+          },
+        ),
+      );
+      machine.init();
+
+      final g = _GroupBarrierEvent('G1');
+      final fg = machine.addCompletable(g);
+      final waiter = _LaneEventA('WAITER')..gate.complete();
+      final fw = machine.addCompletable(waiter);
+
+      // target lane has only a WaitingBarriers job; dropWhileLanes allows DL.
+      final dl = _DropLaneEvent('DL', gate: Completer<void>()..complete());
+      await machine.addCompletable(dl);
+      expect(log, contains('start:DL'));
+
+      g.gate.complete();
+      await Future.wait([fg, fw]);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        log.indexOf('start:WAITER'),
+        lessThan(log.indexOf('start:B_OVER')),
+      );
+      await machine.dispose();
+    });
   });
+}
+
+final class _CompleteDispatchObserver implements CommandObserver {
+  _CompleteDispatchObserver({required this.onComplete});
+  final void Function(Object? event) onComplete;
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {}
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => onComplete(event);
+  @override
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) {}
 }
 
 final class CommandStateMachineTestHost

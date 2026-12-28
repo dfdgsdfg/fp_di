@@ -85,13 +85,13 @@ flowchart LR
   - Host subclasses (such as `AppViewCommand` -> feature command) **MAY** override `bindContext` to wrap `super.bindContext(context)` into a richer context subtype and narrow parameters via `covariant` across all four view hooks without duplicating registers or adding `contextEnricher` callbacks.
 - `abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E> implements ViewModel<S, N, E>`:
   - Single concrete ViewModel engine with unconstrained `<S, N, E>` generics over `fp_listenable`; registers `ViewCommand`s in constructor bodies via `on(...)` / `onDelegated(...)`.
-  - Accepts `super.initialState`, `super.parentCancelToken`, `super.stateEmitter`, `super.selectorOverrides`, `super.observers`, `super.temporalSpec`, `super.temporalMonitorName`, `super.onTemporalViolation`, `MutableSeededStateSource<TransitionStatus>? transitionEmitter`, `List<StateSelectorOverride<TransitionStatus, Object?>> transitionSelectorOverrides = const []`, and `Sink<N>? notificationSink`.
+  - Accepts `super.initialState`, `super.parentCancelToken`, `super.stateEmitter`, `super.selectorOverrides`, `super.observers`, `MutableSeededStateSource<TransitionStatus>? transitionEmitter`, `List<StateSelectorOverride<TransitionStatus, Object?>> transitionSelectorOverrides = const []`, and `Sink<N>? notificationSink`.
   - Wraps `super.state` with `ListenableStateEmitter<S>`, owns a `SeededListenableStateEmitter<TransitionStatus>` for `transition`, and owns a broadcast `StreamController<N>.broadcast(sync: false)`.
   - Exposes protected `overrideTransitionSelector<R>(StateSelector<TransitionStatus, R> selector, Signal<R> replacement)`
     alongside inherited `overrideSelector<R>` for `onInit()` overrides.
   - Exposes protected `BatchValueNotifier<T> registerNotifier<T>(T initialValue, {ValueEquals<T>? equals, String? debugLabel})`
     for standalone high-frequency UI flags registered via `registerDisposer(slot.dispose)` and exposed read-only (`slot.readOnly`).
-  - Overrides `currentTemporalStatus` and invokes `recordTemporalTransition` / `recordTemporalNotification` / `onTemporalViolation` so temporal monitoring works without coupling `dangular_state_machine` to Flutter.
+  - Exposes `machineStatusTag`, `notifyMachineTransition`, and `notifyMachineNotification` so external observers in `testing.dart` monitor transition and notification channels without coupling `dangular_state_machine` to Flutter or `temporal_prop_core`.
   - Supports optional shared `transitionEmitter` / `notificationSink` injection for
     parent-child bubbling (e.g., list item VM bubbling notifications to screen VM).
 - `class FakeViewModel<S, N, E> implements ViewModel<S, N, E>`:

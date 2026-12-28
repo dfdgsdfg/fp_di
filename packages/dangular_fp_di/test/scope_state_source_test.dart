@@ -143,6 +143,8 @@ void main() {
         await done;
         source.close();
         final disposedSource = ScopeKeyStateSource<_Value>(scope);
+        expect(disposedSource.hasValue, isTrue);
+        expect(disposedSource.value, isNull);
         expect(disposedSource.valueOrNull, isNull);
         await expectLater(disposedSource.stream, emitsDone);
         disposedSource.close();

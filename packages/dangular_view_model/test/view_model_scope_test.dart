@@ -170,4 +170,26 @@ void main() {
     await first.dispose();
     await second.dispose();
   });
+
+  testWidgets('sync init failure inside ViewModelScope disposes owned VM '
+      '(F-15)', (tester) async {
+    final vm = _ThrowingInitVm();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ViewModelScope<_ThrowingInitVm>(
+          create: (_) => vm,
+          child: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isA<StateError>());
+    expect(vm.isDisposed, isTrue);
+  });
+}
+
+final class _ThrowingInitVm extends CommandViewModel<int, String, int> {
+  _ThrowingInitVm() : super(initialState: 0);
+  @override
+  void onInit() => throw StateError('vm-init-boom');
 }

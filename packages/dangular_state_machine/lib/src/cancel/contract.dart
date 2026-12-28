@@ -79,8 +79,11 @@ final class SignalCancelReason extends CancelReason {
   String toString() => 'SignalCancelReason($label)';
 }
 
-/// Creates a first-hitting-time [CancelToken] that cancels synchronously when
-/// [predicate] becomes `true`.
+/// Creates a lazy [CancelToken] that cancels synchronously when [predicate]
+/// becomes `true` while observed by an active listener or when polled.
+///
+/// Unobserved `true -> false` pulses are intentionally not retained so the
+/// token holds no listener on [predicate] without an active consumer.
 CancelToken cancelTokenWhen(Signal<bool> predicate, {CancelReason? reason}) {
   final resolvedReason =
       reason ?? SignalCancelReason(_signalDebugLabel(predicate));
@@ -90,8 +93,8 @@ CancelToken cancelTokenWhen(Signal<bool> predicate, {CancelReason? reason}) {
 
 /// Bridges a boolean [Signal] into a cooperative [CancelToken].
 extension SignalCancelBridge on Signal<bool> {
-  /// Returns a [CancelToken] that latches on the first `true` value of this
-  /// signal.
+  /// Returns a [CancelToken] that latches on the first observed `true` value
+  /// while a listener is attached or when polled via `isCancelled`/`reason`.
   CancelToken toCancelToken({CancelReason? reason}) =>
       cancelTokenWhen(this, reason: reason);
 }

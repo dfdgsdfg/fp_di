@@ -112,6 +112,7 @@ Invariants enforced by `SupervisorPlan<K>`:
   - `Future<void> transitionTo(K target)` throws `StateError` if disposed or if `!plan.canTransition(currentKey, target)` (when already active on a different key).
   - `Future<bool> tryTransitionTo(K target)` returns `false` on illegal transitions or disposed supervisors and returns `true` when already on `target` (when active) or after a successful swap.
   - `Future<void> reboot()` forces a fresh child machine for `currentKey` (if active, or initializes on `currentKey` if uninitialized after rollback).
+  - `Future<void> resync()` re-synchronizes a `fromSignal` supervisor to the current `keySignal` value, bypassing single-edge checks from a diverged `currentKey` after a failed or coalesced transition.
 
 ### `ViewModelSupervisor<K, S, N, E>`
 

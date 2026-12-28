@@ -5,7 +5,7 @@ import 'package:fp_di/fp_di.dart';
 final class ScopeKeyStateSource<T> implements StateSource<T?> {
   /// Creates a state source observing [key] (or `T`) within [scope].
   ScopeKeyStateSource(this.scope, {this.key}) {
-    _emitter = StateEmitter<T?>(
+    _emitter = SeededStateEmitter<T?>(
       initialState: scope.isDisposed ? null : scope.maybeGet<T>(key: key),
     );
     if (scope.isDisposed) {

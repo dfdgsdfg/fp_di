@@ -221,6 +221,14 @@ final class StateMachineVerifier<
     final VM vm = _create(rng, fuzz);
     final TemporalSpec<S, dynamic, E, dynamic, dynamic>? resolvedSpec =
         overrideSpec?.call() ?? _extractHostSpec(vm);
+    if (resolvedSpec == null && !pbtConfig.allowMissingSpec) {
+      throw StateError(
+        'StateMachineVerifier requires either an explicit spec: parameter or '
+        '${vm.runtimeType} to implement StateMachineTemporalSpecifiable '
+        'with a non-null temporalSpec (or set '
+        'StateMachinePbtConfig(allowMissingSpec: true)).',
+      );
+    }
     if (resolvedSpec is TemporalSpec<S, N, E, ExtE, ExtN>) {
       _attachedObservers[vm] =
           StateMachineTemporalObserver.attach<S, N, E, ExtE, ExtN>(
@@ -238,7 +246,15 @@ final class StateMachineVerifier<
     }
     if (!vm.isInitialized) {
       final result = vm.init();
-      if (result is Future<void>) unawaited(result);
+      if (result is Future<void>) {
+        unawaited(
+          result.then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) =>
+                Zone.current.handleUncaughtError(error, stack),
+          ),
+        );
+      }
     }
     return vm;
   }
@@ -285,8 +301,14 @@ final class StateMachineVerifier<
     TemporalRegistry.enabled = false;
     final vm = _create(Random(0), AsyncFuzzController());
     try {
+      final eagerSpec = _extractHostSpec(vm);
+      if (eagerSpec != null) {
+        return eagerSpec;
+      }
       final initResult = vm.init();
-      if (initResult is Future<void>) unawaited(initResult);
+      if (initResult is Future<void>) {
+        unawaited(initResult.then<void>((_) {}, onError: (Object _) {}));
+      }
       final machineSpec = _extractHostSpec(vm);
       if (machineSpec == null) {
         throw StateError(
