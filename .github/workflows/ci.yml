@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read the pinned Flutter version
         id: flutter
@@ -192,7 +192,7 @@ jobs:
 
       - name: Keep benchmark evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmark-evidence
           path: output/benchmarks/
@@ -200,7 +200,7 @@ jobs:
 
       - name: Keep fuzz evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-evidence
           path: output/fuzz/
@@ -211,7 +211,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The lower bounds in the pubspecs: sdk ^3.10.0 and flutter >=3.38.1.
       - uses: subosito/flutter-action@v2
@@ -302,7 +302,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read the pinned Flutter version
         id: flutter
@@ -314,12 +314,12 @@ jobs:
           channel: stable
           cache: true
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: verification/.toolchain
           key: tlc-${{ hashFiles('verification/toolchain.lock.json') }}
@@ -336,7 +336,7 @@ jobs:
 
       - name: Keep the evidence report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: formal-report
           path: output/verification/
@@ -347,7 +347,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read the pinned Flutter version
         id: flutter
@@ -359,7 +359,7 @@ jobs:
           channel: stable
           cache: true
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.elan
@@ -384,7 +384,7 @@ jobs:
 
       - name: Keep the Lean evidence report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lean-report
           path: output/verification/
