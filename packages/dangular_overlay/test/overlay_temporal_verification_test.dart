@@ -1,5 +1,8 @@
+import 'dart:async' show unawaited;
+
 import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:dangular_router/dangular_router.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
@@ -24,6 +27,7 @@ final class _OverlaySchedulerModelState {
     required this.lastDismissKind,
     required this.unsettledRoutes,
     required this.doubleSettled,
+    required this.pendingCancelFlickered,
     required this.disposed,
   });
 
@@ -60,6 +64,9 @@ final class _OverlaySchedulerModelState {
   /// Whether any route settled more than once (must always stay `false`).
   final bool doubleSettled;
 
+  /// Whether cancelling a pending scheduled route flickered onto a navigator.
+  final bool pendingCancelFlickered;
+
   /// Whether the system is disposed.
   final bool disposed;
 
@@ -90,6 +97,7 @@ final class _OverlaySchedulerModelState {
     String? lastDismissKind,
     int? unsettledRoutes,
     bool? doubleSettled,
+    bool? pendingCancelFlickered,
     bool? disposed,
   }) => _OverlaySchedulerModelState(
     activeKey: activeKey != null ? activeKey() : this.activeKey,
@@ -103,6 +111,8 @@ final class _OverlaySchedulerModelState {
     lastDismissKind: lastDismissKind ?? this.lastDismissKind,
     unsettledRoutes: unsettledRoutes ?? this.unsettledRoutes,
     doubleSettled: doubleSettled ?? this.doubleSettled,
+    pendingCancelFlickered:
+        pendingCancelFlickered ?? this.pendingCancelFlickered,
     disposed: disposed ?? this.disposed,
   );
 
@@ -121,6 +131,7 @@ final class _OverlaySchedulerModelState {
           other.lastDismissKind == lastDismissKind &&
           other.unsettledRoutes == unsettledRoutes &&
           other.doubleSettled == doubleSettled &&
+          other.pendingCancelFlickered == pendingCancelFlickered &&
           other.disposed == disposed;
 
   @override
@@ -136,6 +147,7 @@ final class _OverlaySchedulerModelState {
     lastDismissKind,
     unsettledRoutes,
     doubleSettled,
+    pendingCancelFlickered,
     disposed,
   );
 
@@ -145,12 +157,13 @@ final class _OverlaySchedulerModelState {
       'zombie=$zombieOnOtherNav, pending=[$pendingKeys], '
       'burst=$burstRemaining, pinned=$pinnedPresent, transient=$transientKey, '
       'dismiss=$lastDismissKind, unsettled=$unsettledRoutes, '
-      'disposed=$disposed)';
+      'flicker=$pendingCancelFlickered, disposed=$disposed)';
 }
 
 TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel({
   bool injectZombieWithdrawBug = false,
   bool injectDoubleSettleBug = false,
+  bool injectPendingCancelFlickerBug = false,
 }) {
   // 'a' has priority 0 (higher), 'b' has priority 1 (lower).
   const keys = <String>['a', 'b'];
@@ -166,6 +179,7 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel({
     lastDismissKind: 'none',
     unsettledRoutes: 1, // pinnedPresent
     doubleSettled: false,
+    pendingCancelFlickered: false,
     disposed: false,
   );
 
@@ -237,6 +251,21 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel({
           );
         },
       ),
+      ModelAction.nondet<_OverlaySchedulerModelState, String>(
+        name: 'cancel_pending_scheduled',
+        guard: (s) => !s.disposed && s.pendingList.isNotEmpty,
+        choices: (s) => s.pendingList,
+        step: (s, k) {
+          final nextPending = [...s.pendingList]..remove(k);
+          return s.copyWith(
+            pendingKeys: nextPending.join(','),
+            lastDismissKind: 'programmatic',
+            unsettledRoutes: s.unsettledRoutes - 1,
+            pendingCancelFlickered:
+                s.pendingCancelFlickered || injectPendingCancelFlickerBug,
+          );
+        },
+      ),
       ModelAction.deterministic(
         name: 'clearScheduler',
         guard: (s) =>
@@ -303,6 +332,13 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel({
         prop((s) => !s.zombieOnOtherNav, label: 'no zombie on inactive nav'),
       ),
       TemporalProperty.always(
+        'no-pending-cancel-flicker',
+        prop(
+          (s) => !s.pendingCancelFlickered,
+          label: 'pending cancel causes zero flicker',
+        ),
+      ),
+      TemporalProperty.always(
         'linear-unsettled-count',
         prop((s) {
           final live =
@@ -356,6 +392,44 @@ TemporalModel<_OverlaySchedulerModelState> _buildOverlayModel({
 // 2. Stateful TemporalGenerator PBT against real dangular_overlay objects
 // ---------------------------------------------------------------------------
 
+final class _PlanTailEv with CompletableEventMixin {
+  _PlanTailEv(this.planId);
+  final int planId;
+}
+
+final class _PlanTailCmd extends Command<int, _PlanTailEv> {
+  _PlanTailCmd(this.onTail);
+  final void Function(int planId) onTail;
+
+  @override
+  Type get eventType => _PlanTailEv;
+
+  @override
+  void execute(CommandContext<int, _PlanTailEv> context) {
+    onTail(context.event.planId);
+    context.emit(context.event.planId);
+  }
+}
+
+final class _PlanHostMachine extends CommandStateMachine<int, Object> {
+  _PlanHostMachine({
+    required OverlayNavigator navigator,
+    required void Function(int planId) onTail,
+  }) : super(initialState: 0) {
+    registerCapability<OverlayNavigator>(navigator);
+    on(_PlanTailCmd(onTail));
+  }
+}
+
+final class _ActiveOverlayPlan {
+  _ActiveOverlayPlan({required this.id, required this.cancel});
+  final int id;
+  final CancelSource cancel;
+  OverlaySchedulerRoute? entry;
+  OverlayRoute<dynamic>? route;
+  late final Future<PlanOutcome> future;
+}
+
 final class _OverlayPbtTelemetry {
   const _OverlayPbtTelemetry({
     required this.stackKeys,
@@ -376,6 +450,10 @@ final class _OverlayPbtTelemetry {
     required this.snapshotConsistent,
     required this.hasDroppedRoutes,
     required this.droppedUnsettledCount,
+    required this.pendingCancelFlickered,
+    required this.tailAfterCancelViolated,
+    required this.hasTerminatedPlanRoutes,
+    required this.terminatedPlanUnsettledCount,
     required this.unsettledAfterDispose,
     required this.disposed,
   });
@@ -398,6 +476,10 @@ final class _OverlayPbtTelemetry {
   final bool snapshotConsistent;
   final bool hasDroppedRoutes;
   final int droppedUnsettledCount;
+  final bool pendingCancelFlickered;
+  final bool tailAfterCancelViolated;
+  final bool hasTerminatedPlanRoutes;
+  final int terminatedPlanUnsettledCount;
   final int unsettledAfterDispose;
   final bool disposed;
 }
@@ -426,6 +508,7 @@ final class _OverlayPbtHarness
   late final PriorityOverlayScheduler scheduler;
   late final PageOverlayStateMachine page;
   late final RouterOverlayMediator mediator;
+  late final _PlanHostMachine planMachine;
 
   final List<OverlayRoute<dynamic>> _allCreated = <OverlayRoute<dynamic>>[];
   final List<OverlayRoute<dynamic>> _droppedRoutes = <OverlayRoute<dynamic>>[];
@@ -437,6 +520,20 @@ final class _OverlayPbtHarness
       Map<OverlayRoute<dynamic>, int>.identity();
   final Set<OverlayRoute<dynamic>> _liveScheduledRoutes =
       Set<OverlayRoute<dynamic>>.identity();
+  final Set<OverlayRoute<dynamic>> _pushedNavRoutes =
+      Set<OverlayRoute<dynamic>>.identity();
+  final Set<OverlayRoute<dynamic>> _pendingCancelledRoutes =
+      Set<OverlayRoute<dynamic>>.identity();
+  final List<_ActiveOverlayPlan> _activePlans = <_ActiveOverlayPlan>[];
+  final Set<int> _cancelledPlanIds = <int>{};
+  final List<OverlayRoute<dynamic>> _terminatedPlanRoutes =
+      <OverlayRoute<dynamic>>[];
+  void Function()? _unlistenNavA;
+  void Function()? _unlistenNavB;
+  void Function()? _unlistenPage;
+  bool _pendingCancelFlickered = false;
+  bool _tailAfterCancelViolated = false;
+  int _planSeq = 0;
   bool _initialized = false;
   bool _disposed = false;
   bool _switchingDisposed = false;
@@ -476,6 +573,28 @@ final class _OverlayPbtHarness
           )
           ..registerPageTarget(page)
           ..initialize();
+    planMachine = _PlanHostMachine(
+      navigator: switching,
+      onTail: (planId) {
+        if (_cancelledPlanIds.contains(planId)) {
+          _tailAfterCancelViolated = true;
+        }
+      },
+    );
+    await planMachine.init();
+
+    void observeStack(Iterable<OverlayRoute<dynamic>> stack) {
+      for (final route in stack) {
+        _pushedNavRoutes.add(route);
+        if (_pendingCancelledRoutes.contains(route)) {
+          _pendingCancelFlickered = true;
+        }
+      }
+    }
+
+    _unlistenNavA = navA.state.listen((s) => observeStack(s.stack));
+    _unlistenNavB = navB.state.listen((s) => observeStack(s.stack));
+    _unlistenPage = page.state.listen((s) => observeStack(s.stack));
 
     initTemporalMonitor(
       initialState: _buildTelemetry('init'),
@@ -612,6 +731,10 @@ final class _OverlayPbtHarness
         .where((r) => (_settleCounts[r] ?? 0) == 0)
         .length;
 
+    final terminatedPlanUnsettled = _terminatedPlanRoutes
+        .where((r) => (_settleCounts[r] ?? 0) == 0)
+        .length;
+
     final unsettled = _disposed
         ? _allCreated.where((r) => (_settleCounts[r] ?? 0) == 0).length
         : 0;
@@ -635,6 +758,10 @@ final class _OverlayPbtHarness
       snapshotConsistent: snapshotOk,
       hasDroppedRoutes: _droppedRoutes.isNotEmpty,
       droppedUnsettledCount: droppedUnsettled,
+      pendingCancelFlickered: _pendingCancelFlickered,
+      tailAfterCancelViolated: _tailAfterCancelViolated,
+      hasTerminatedPlanRoutes: _terminatedPlanRoutes.isNotEmpty,
+      terminatedPlanUnsettledCount: terminatedPlanUnsettled,
       unsettledAfterDispose: unsettled,
       disposed: _disposed,
     );
@@ -672,6 +799,19 @@ final class _OverlayPbtHarness
       _switchingDisposed = true;
       _pageDisposed = true;
       _routerDisposed = true;
+      _unlistenNavA?.call();
+      _unlistenNavB?.call();
+      _unlistenPage?.call();
+      _unlistenNavA = null;
+      _unlistenNavB = null;
+      _unlistenPage = null;
+      for (final plan in List<_ActiveOverlayPlan>.of(_activePlans)) {
+        _cancelledPlanIds.add(plan.id);
+        plan.cancel.cancel(const ExternalCancelReason('teardown'));
+        plan.cancel.dispose();
+      }
+      _activePlans.clear();
+      await planMachine.dispose();
       mediator.dispose();
       scheduler.dispose();
       await switching.dispose();
@@ -739,6 +879,19 @@ _buildOverlayTemporalSpec() => TemporalSpec.all([
     holds: (s) =>
         s.state!.schedulerActiveKey == null &&
         s.state!.schedulerPendingCount == 0,
+  ),
+  TemporalSpec.invariant(
+    'pending-cancel-zero-flicker',
+    holds: (s) => !s.hasState || !s.state!.pendingCancelFlickered,
+  ),
+  TemporalSpec.invariant(
+    'plan-tail-never-after-cancel',
+    holds: (s) => !s.hasState || !s.state!.tailAfterCancelViolated,
+  ),
+  TemporalSpec.invariant(
+    'plan-route-linear-settlement',
+    when: (s) => s.hasState && s.state!.hasTerminatedPlanRoutes,
+    holds: (s) => s.state!.terminatedPlanUnsettledCount == 0,
   ),
   TemporalSpec.invariant(
     'disposed-leaves-zero-unsettled',
@@ -983,9 +1136,15 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
             if (!h.page.isAlive || h._schedulerDisposed) {
               h._droppedRoutes.add(route);
             }
-            h.scheduler.enqueue(
-              PageOverlaySchedulerRoute(target: h.page, route: route),
+            final entry = PageOverlaySchedulerRoute(
+              target: h.page,
+              route: route,
             );
+            h._scheduledEntries.add(entry);
+            h.scheduler.enqueue(entry);
+            if (!route.isDismissed) {
+              h._liveScheduledRoutes.add(route);
+            }
           }
         }
         await h.flush();
@@ -1005,12 +1164,132 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
           final pick = candidates[ctx.rng.nextInt(candidates.length)];
           final cancelled = h.scheduler.cancel(pick);
           if (cancelled) {
+            h._pendingCancelledRoutes.add(pick.route);
+            if (!pick.route.isDismissed ||
+                h._pushedNavRoutes.contains(pick.route)) {
+              h._pendingCancelFlickered = true;
+            }
             expect(pick.route.isDismissed, isTrue);
             expect(h.scheduler.currentState.active, same(active));
           }
         }
         await h.flush();
         h._record('cancel_pending_scheduled');
+      },
+    ),
+    PbtAction.guided(
+      name: 'run_overlay_plan_step',
+      weight: 3,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final planId = ++h._planSeq;
+        final cancel = CancelSource();
+        final planRecord = _ActiveOverlayPlan(id: planId, cancel: cancel);
+        final mode = ctx.rng.nextInt(3);
+        final CommandPlan<int, Object> plan;
+        if (mode == 0) {
+          plan = OverlayPlanSteps.show<int, Object, String>(
+            buildRoute: (_) {
+              final route = h.createDialog(
+                'pd${ctx.rng.nextInt(2)}',
+                priority: ctx.rng.nextInt(3),
+              );
+              planRecord.route = route;
+              if (h._switchingDisposed) h._droppedRoutes.add(route);
+              return route;
+            },
+            next: (_, _) => CommandPlan.dispatch(_PlanTailEv(planId)),
+          );
+        } else if (mode == 1) {
+          plan = OverlayPlanSteps.schedule<int, Object, String>(
+            scheduler: h.scheduler,
+            buildEntry: (_) {
+              final route = h.createDialog(
+                'q${ctx.rng.nextInt(2)}',
+                priority: ctx.rng.nextInt(3),
+              );
+              final entry = AppOverlaySchedulerRoute(route);
+              planRecord.entry = entry;
+              planRecord.route = route;
+              h._scheduledOrigins.add(route);
+              h._scheduledEntries.add(entry);
+              if (h._schedulerDisposed) h._droppedRoutes.add(route);
+              return entry;
+            },
+            extractRoute: (entry) => entry.route as OverlayRoute<String>,
+            next: (_, _) => CommandPlan.dispatch(_PlanTailEv(planId)),
+          );
+        } else {
+          plan = OverlayPlanSteps.schedule<int, Object, String>(
+            scheduler: h.scheduler,
+            buildEntry: (_) {
+              final route = h.createPageOverlay('pg${ctx.rng.nextInt(2)}');
+              final entry = PageOverlaySchedulerRoute(
+                target: h.page,
+                route: route,
+              );
+              planRecord.entry = entry;
+              planRecord.route = route;
+              h._scheduledOrigins.add(route);
+              h._scheduledEntries.add(entry);
+              if (!h.page.isAlive || h._schedulerDisposed) {
+                h._droppedRoutes.add(route);
+              }
+              return entry;
+            },
+            extractRoute: (entry) => entry.route as OverlayRoute<String>,
+            next: (_, _) => CommandPlan.dispatch(_PlanTailEv(planId)),
+          );
+        }
+        h._activePlans.add(planRecord);
+        planRecord.future = h.planMachine.runPlan(
+          plan,
+          cancelToken: cancel.token,
+        );
+        unawaited(
+          planRecord.future.whenComplete(() {
+            h._activePlans.remove(planRecord);
+            final r = planRecord.route;
+            if (r != null) {
+              h._terminatedPlanRoutes.add(r);
+            }
+          }),
+        );
+        await h.flush();
+        final r = planRecord.route;
+        if (planRecord.entry != null && r != null && !r.isDismissed) {
+          h._liveScheduledRoutes.add(r);
+        }
+        h._record('run_overlay_plan_step');
+      },
+    ),
+    PbtAction.guided(
+      name: 'cancel_active_overlay_plan',
+      weight: 2,
+      guard: (h) => h._activePlans.isNotEmpty,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final target = h._activePlans[ctx.rng.nextInt(h._activePlans.length)];
+        h._activePlans.remove(target);
+        h._cancelledPlanIds.add(target.id);
+        final route = target.route;
+        // Record pending status before cancel() dismisses or removes the entry.
+        final isStillPendingNow =
+            route != null &&
+            !route.isDismissed &&
+            !identical(h.scheduler.currentState.active?.route, route) &&
+            !h._pushedNavRoutes.contains(route);
+        if (isStillPendingNow && target.entry != null) {
+          h._pendingCancelledRoutes.add(route);
+        }
+        target.cancel.cancel(const ExternalCancelReason('pbt-cancel'));
+        target.cancel.dispose();
+        await target.future;
+        await h.flush();
+        if (route != null) {
+          h._terminatedPlanRoutes.add(route);
+        }
+        h._record('cancel_active_overlay_plan');
       },
     ),
     PbtAction.guided(
@@ -1107,6 +1386,12 @@ void main() {
       _buildOverlayModel(injectDoubleSettleBug: true),
     );
     expect(doubleSettleMutant.passed, isFalse);
+
+    final flickerMutant = const ModelChecker().verify(
+      _buildOverlayModel(injectPendingCancelFlickerBug: true),
+    );
+    expect(flickerMutant.passed, isFalse);
+    expect(flickerMutant.violatedProperty, 'no-pending-cancel-flicker');
   });
 
   test(
