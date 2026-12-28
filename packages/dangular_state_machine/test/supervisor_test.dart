@@ -852,6 +852,80 @@ void main() {
       await supervisor.dispose();
       keySource.dispose();
     });
+
+    test(
+      'all 6 supervisor hooks isolate exceptions without leaking children or '
+      'wedging dispose()',
+      () async {
+        final observer = _RecordingObserver();
+        final eventsLog = <String>[];
+        final created = <_ScriptedMachine>[];
+        final sup = _HookSupervisor(
+          log: <String>[],
+          observers: [observer],
+          disposeBeforeCreate: true,
+          plan: plan,
+          create: (key, token) {
+            final child = _ScriptedMachine(
+              keyLabel: key.name,
+              cancelTokenObserved: token,
+              eventsLog: eventsLog,
+              parentCancelToken: token,
+              failInit: key == _Phase.playing,
+            );
+            created.add(child);
+            return child;
+          },
+        );
+        sup.throwOnStarting = true;
+        sup.throwOnActiveChanged = true;
+        sup.throwOnSucceeded = true;
+        sup.throwOnFailed = true;
+        sup.throwOnDisposeStart = true;
+        sup.throwOnDisposeComplete = true;
+
+        await sup.init();
+        expect(sup.currentKey, _Phase.idle);
+        expect(sup.state.value, 'idle:created');
+
+        // disposeBeforeCreate: true still disposes outgoing child when
+        // onActiveMachineChanged(previous, null) throws.
+        await sup.transitionTo(_Phase.loading);
+        expect(created[0].isDisposed, isTrue);
+        expect(sup.currentKey, _Phase.loading);
+
+        // Original init failure is preserved when onTransitionFailed throws.
+        await expectLater(sup.transitionTo(_Phase.playing), throwsStateError);
+
+        await Future<void>.sync(
+          sup.dispose,
+        ).timeout(const Duration(seconds: 2));
+        expect(sup.isDisposed, isTrue);
+        expect(created[1].isDisposed, isTrue);
+        expect(observer.errors.length, greaterThanOrEqualTo(5));
+
+        // disposeBeforeCreate: false still emits incoming state and fires
+        // onTransitionSucceeded when onActiveMachineChanged throws.
+        final log2 = <String>[];
+        final obs2 = _RecordingObserver();
+        final sup2 = _HookSupervisor(
+          log: log2,
+          observers: [obs2],
+          plan: plan,
+          create: (key, token) => _ScriptedMachine(
+            keyLabel: key.name,
+            cancelTokenObserved: token,
+            eventsLog: <String>[],
+            parentCancelToken: token,
+          ),
+        )..throwOnActiveChanged = true;
+        await sup2.init();
+        expect(sup2.state.value, 'idle:created');
+        expect(log2, ['succeeded:idle']);
+        expect(obs2.errors, hasLength(1));
+        await sup2.dispose();
+      },
+    );
   });
 }
 
@@ -873,13 +947,45 @@ final class _HookSupervisor
     required this.log,
     required super.plan,
     required super.create,
+    super.disposeBeforeCreate,
+    super.observers,
   });
   final List<String> log;
+  bool throwOnStarting = false;
+  bool throwOnActiveChanged = false;
+  bool throwOnSucceeded = false;
+  bool throwOnFailed = false;
+  bool throwOnDisposeStart = false;
   bool throwOnDisposeComplete = false;
 
   @override
-  void onTransitionSucceeded(_Phase key, int generation) =>
-      log.add('succeeded:${key.name}');
+  void onTransitionStarting(_Phase target) {
+    if (throwOnStarting) throw StateError('starting-boom');
+  }
+
+  @override
+  void onActiveMachineChanged(
+    StateMachine<String, _ChildEvent>? previous,
+    StateMachine<String, _ChildEvent>? current,
+  ) {
+    if (throwOnActiveChanged) throw StateError('active-changed-boom');
+  }
+
+  @override
+  void onTransitionSucceeded(_Phase key, int generation) {
+    log.add('succeeded:${key.name}');
+    if (throwOnSucceeded) throw StateError('succeeded-boom');
+  }
+
+  @override
+  void onTransitionFailed(_Phase target, Object error, StackTrace stackTrace) {
+    if (throwOnFailed) throw StateError('failed-boom');
+  }
+
+  @override
+  void onSupervisorDisposeStart() {
+    if (throwOnDisposeStart) throw StateError('dispose-start-boom');
+  }
 
   @override
   void onSupervisorDisposeComplete() {

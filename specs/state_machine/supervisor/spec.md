@@ -102,7 +102,7 @@ Invariants enforced by `SupervisorPlan<K>`:
 
 ### `StateMachineSupervisor<K, S, E>`
 
-`StateMachineSupervisor<K, S, E>` implements `StateMachine<S, E>`:
+`base class StateMachineSupervisor<K, S, E>` implements `StateMachine<S, E>` and isolates exceptions thrown by all 6 subclass lifecycle hooks (`onTransitionStarting`, `onActiveMachineChanged`, `onTransitionSucceeded`, `onTransitionFailed`, `onSupervisorDisposeStart`, `onSupervisorDisposeComplete`) through error reporting so hook failures never leak children or stall `dispose()`:
 
 - **Constructors**:
   - `StateMachineSupervisor({required SupervisorPlan<K> plan, required SupervisedMachineFactory<K, StateMachine<S, E>> create, K? initialKey, S? initialState, bool disposeBeforeCreate = false, CancelToken? parentCancelToken, Iterable<StateMachineObserver> observers = const [], MutableStateSource<S>? stateEmitter, List<StateSelectorOverride<S?, Object?>> selectorOverrides = const []})`
@@ -116,7 +116,7 @@ Invariants enforced by `SupervisorPlan<K>`:
 
 ### `ViewModelSupervisor<K, S, N, E>`
 
-`ViewModelSupervisor<K, S, N, E>` extends `StateMachineSupervisor<K, S, E>` and implements `ViewModel<S, N, E>`:
+`base class ViewModelSupervisor<K, S, N, E>` extends `StateMachineSupervisor<K, S, E>` and implements `ViewModel<S, N, E>`:
 
 - Bridges `super.state` to `ListenableStateSource<S>` via `ListenableStateSourceView<S>`.
 - Maintains a stable `SeededListenableStateEmitter<TransitionStatus>` seeded at `TransitionStatus.init`.

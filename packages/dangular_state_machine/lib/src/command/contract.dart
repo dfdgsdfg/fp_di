@@ -175,12 +175,21 @@ abstract class Command<S, E> {
   Type get eventType => E;
 
   /// Whether this command handles [event] in inheritance fallback resolution.
+  ///
+  /// Returning `true` requires [event] to be assignable to [E].
   bool matches(Object? event) => event is E;
 
   /// Concurrency and debounce policy applied to incoming events.
+  ///
+  /// `CommandStateMachine.init` snapshots this getter once per registration,
+  /// so overrides must return a constant value.
   EventPolicy get policy => const EventPolicy.inline();
 
   /// Adapts host [context] into a typed [CommandContext<S, E>] once per run.
+  ///
+  /// Subclasses should wrap `super.bindContext(context)`. Projections in
+  /// `CommandContextAlgebra` return `CommandContext` unless paired with a
+  /// specialized algebra such as `ViewCommandContextAlgebra`.
   CommandContext<S, E> bindContext(CommandContext<dynamic, dynamic> context) =>
       _TypedContext<S, E>(context);
 

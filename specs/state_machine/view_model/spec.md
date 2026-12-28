@@ -70,7 +70,7 @@ flowchart LR
 - `abstract interface class NotificationReadable<N>`:
   - `Stream<N> get notification;`
 - `abstract interface class ViewModel<S, N, E> implements StateMachine<S, E>, TransitionReadable, NotificationReadable<N>` (narrowing `@override ListenableStateSource<S> get state;` with unconstrained `<S, N, E>` generics)
-- `abstract interface class ViewModelObserver implements StateMachineObserver`:
+- `abstract mixin class ViewModelObserver implements StateMachineObserver`:
   - `void onTransition(ViewModel<dynamic, dynamic, dynamic> vm, TransitionStatus status) {}`
   - `void onNotification(ViewModel<dynamic, dynamic, dynamic> vm, Object notification) {}`
 - `abstract interface class ViewCommandContext<S, N, E> implements CommandContext<S, E>`:
@@ -106,7 +106,7 @@ flowchart LR
 - Umbrellas `package:dangular_state_machine/dangular_state_machine.dart` plus `fp_listenable`'s
   `ValueListenableSelector`, `ListenableBatch`, `BatchValueNotifier`, and algebraic `.map` / `.zip` /
   `.mapN` helpers.
-- `ViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>`:
+- `final class ViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>`:
   - `ViewModelScope({required VM Function(BuildContext) create, bool autoInit = true, required Widget child})` —
     creates `VM` in `initState`, calls `init()` if `autoInit`, disposes `VM` on
     `dispose()`.
@@ -134,9 +134,9 @@ flowchart LR
     (preserving `child`) and `ValueListenableSelector` with deterministic
     `State.dispose()` cleanup. `watchVm`, `selectVm`, `watchIn`, and `selectIn`
     are retired and removed.
-- `ViewModelNotificationListener<N>`:
+- `final class ViewModelNotificationListener<N>`:
   - Accepts `NotificationReadable<N>? viewModel` (implemented by every `ViewModel<S, N, E>`, keeping the existing named parameter `viewModel` for source compatibility) or an explicit `Stream<N>? stream`, resubscribing in `didUpdateWidget` only when `oldWidget._stream != widget._stream` (when explicit `stream` is supplied) or `!identical(oldWidget._viewModel, widget._viewModel)` (never comparing the fresh `_ControllerStream` returned by `notification`), and cancels in `dispose()`.
-- `ViewEventTransformBuilder<T>`:
+- `final class ViewEventTransformBuilder<T>`:
   - Named constructors `.debounce(duration:)`, `.throttle(duration:)`,
     `.distinct(equals:)`, `.debounceDistinct(duration:, equals:)`; cancels
     pending timers in `dispose()` and resets timers/distinct history in

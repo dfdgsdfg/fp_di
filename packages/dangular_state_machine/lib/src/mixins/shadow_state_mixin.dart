@@ -27,7 +27,7 @@ mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E>
 
   @override
   T? capability<T extends Object>() {
-    if (isDisposing || isDisposed) return null;
+    if (isCapabilityLookupClosed(this)) return null;
     final registered = super.capability<T>();
     if (registered != null) return registered;
     if (T != Object && _shadowAdapter is T) {

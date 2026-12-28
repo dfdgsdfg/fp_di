@@ -593,7 +593,56 @@ void main() {
       );
       expect(onCreateDispose.isDisposed, isTrue);
     });
+
+    test('ViewModelObserver works as abstract mixin class without shadowing '
+        'StateMachineObserver overrides', () async {
+      final observer = _MixedVmCommandObserver();
+      final vm = _ErrorProbeVm(errors: <Object>[], observers: [observer]);
+      await vm.init();
+      vm.emitBoth(4, TransitionStatus.busy);
+      vm.emitNotification('ping');
+      vm.reportError(StateError('vm-err'));
+      await vm.dispose();
+      expect(observer.errors, hasLength(1));
+      expect(observer.transitions, contains(TransitionStatus.busy));
+      expect(observer.notifications, ['ping']);
+      expect(observer.started, isNotEmpty);
+    });
   });
+}
+
+final class _MixedVmCommandObserver
+    with StateMachineObserver, ViewModelObserver, CommandObserver {
+  final List<Object> errors = [];
+  final List<TransitionStatus> transitions = [];
+  final List<Object> notifications = [];
+  final List<Object?> started = [];
+
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) => errors.add(error);
+
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) => transitions.add(status);
+
+  @override
+  void onNotification(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    Object notification,
+  ) => notifications.add(notification);
+
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => started.add(event);
 }
 
 final class _ThrowingSink implements Sink<String> {

@@ -35,7 +35,11 @@ mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E>
         stopPeriodicEvent();
         return;
       }
-      add(periodicEvent());
+      try {
+        add(periodicEvent());
+      } catch (error, stack) {
+        reportError(error, stack);
+      }
     });
   }
 

@@ -8,7 +8,8 @@ import 'listenable_state_emitter.dart';
 
 /// Supervises monotonic single-use [ViewModel] children over `fp_listenable`
 /// and exposes stable [state], [transition], and [notification] channels.
-class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
+base class ViewModelSupervisor<K, S, N, E>
+    extends StateMachineSupervisor<K, S, E>
     implements ViewModel<S, N, E> {
   /// Creates a [ViewModelSupervisor] starting at [initialKey] (defaults to
   /// `plan.initial`).
@@ -172,11 +173,14 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
     }
   }
 
+  /// Subclasses overriding this hook MUST invoke `super.onTransitionStarting`.
   @override
   void onTransitionStarting(K target) {
     _emitTransition(TransitionStatus.busy);
   }
 
+  /// Subclasses overriding this hook MUST invoke
+  /// `super.onActiveMachineChanged` to keep child channel bridges attached.
   @override
   void onActiveMachineChanged(
     StateMachine<S, E>? previous,
@@ -204,6 +208,7 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
     });
   }
 
+  /// Subclasses overriding this hook MUST invoke `super.onTransitionSucceeded`.
   @override
   void onTransitionSucceeded(K key, int generation) {
     final active = activeMachine;
@@ -215,11 +220,14 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
     _emitTransition(childStatus.isInit ? TransitionStatus.idle : childStatus);
   }
 
+  /// Subclasses overriding this hook MUST invoke `super.onTransitionFailed`.
   @override
   void onTransitionFailed(K target, Object error, StackTrace stackTrace) {
     _emitTransition(TransitionStatus.failure);
   }
 
+  /// Subclasses overriding this hook MUST invoke
+  /// `super.onSupervisorDisposeStart` to detach child channels promptly.
   @override
   void onSupervisorDisposeStart() {
     _detachChildChannels();
@@ -227,6 +235,8 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
     _detachTransitionCommit = null;
   }
 
+  /// Subclasses overriding this hook MUST invoke
+  /// `super.onSupervisorDisposeComplete` to close owned emitters and streams.
   @override
   void onSupervisorDisposeComplete() {
     _detachChildChannels();

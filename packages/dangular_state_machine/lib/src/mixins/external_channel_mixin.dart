@@ -48,7 +48,11 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     if (event != null) {
       notifyExternalEvent(this, event as Object);
     }
-    handleExternalEvent(event);
+    try {
+      handleExternalEvent(event);
+    } catch (error, stack) {
+      reportError(error, stack);
+    }
   }
 
   /// Subclasses implement inbound external event handling without manually
@@ -74,7 +78,7 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
 
   @override
   T? capability<T extends Object>() {
-    if (isDisposing || isDisposed) return null;
+    if (isCapabilityLookupClosed(this)) return null;
     final registered = super.capability<T>();
     if (registered != null) return registered;
     if (T != Object && _emitterAdapter is T) {

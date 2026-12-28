@@ -84,7 +84,11 @@ abstract interface class ViewModel<S, N, E>
 }
 
 /// Observer receiving transition and notification callbacks from a [ViewModel].
-abstract interface class ViewModelObserver implements StateMachineObserver {
+///
+/// Use `with StateMachineObserver, ViewModelObserver` to inherit no-op
+/// defaults, or `implements ViewModelObserver` to define every callback
+/// explicitly.
+abstract mixin class ViewModelObserver implements StateMachineObserver {
   /// Called after [vm] emits a transition [status].
   void onTransition(
     ViewModel<dynamic, dynamic, dynamic> vm,

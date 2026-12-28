@@ -40,8 +40,11 @@ abstract interface class PeriodicEventControllable {
 }
 
 /// Pure-Dart observer receiving inbound and outbound external channel activity.
-abstract interface class ExternalChannelObserver
-    implements StateMachineObserver {
+///
+/// Use `with StateMachineObserver, ExternalChannelObserver` to inherit no-op
+/// defaults, or `implements ExternalChannelObserver` to define every callback
+/// explicitly.
+abstract mixin class ExternalChannelObserver implements StateMachineObserver {
   /// Called when [sm] receives an inbound [externalEvent].
   void onExternalEvent(
     StateMachine<dynamic, dynamic> sm,

@@ -68,6 +68,10 @@ abstract interface class SeededStateSource<S> implements StateSource<S> {
 }
 
 /// Mutable [StateSource] contract used by state machines and view models.
+///
+/// Custom implementations injected into a machine or supervisor must invoke
+/// [listen] callbacks on batch commit rather than on pre-commit staged writes
+/// so `SignalBatch` atomicity is preserved.
 abstract interface class MutableStateSource<S> implements StateSource<S> {
   /// Stages and commits [nextState] and notifies active listeners.
   void emit(S nextState);

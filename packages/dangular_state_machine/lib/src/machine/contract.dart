@@ -55,7 +55,11 @@ abstract interface class StateMachine<S, E>
         ObserverManageable {}
 
 /// Observer receiving lifecycle, event, state, and error callbacks.
-abstract interface class StateMachineObserver {
+///
+/// Use `extends StateMachineObserver` or `with StateMachineObserver` to inherit
+/// no-op defaults, or `implements StateMachineObserver` to define every
+/// callback explicitly.
+abstract mixin class StateMachineObserver {
   /// Called when [sm] is created or when this observer is registered.
   void onCreate(StateMachine<dynamic, dynamic> sm) {}
 
@@ -81,14 +85,19 @@ abstract interface class StateMachineObserver {
 }
 
 /// Read-only observer receiving command execution lifecycle callbacks.
-abstract interface class CommandObserver implements StateMachineObserver {
+///
+/// Use `with StateMachineObserver, CommandObserver` (or
+/// `extends StateMachineObserver with CommandObserver`) to inherit no-op
+/// defaults without shadowing [StateMachineObserver] overrides, or
+/// `implements CommandObserver` to implement every callback explicitly.
+abstract mixin class CommandObserver implements StateMachineObserver {
   /// Called when [command] starts handling [event] on [sm], before context
   /// binding.
   void onCommandStart(
     StateMachine<dynamic, dynamic> sm,
     Command<dynamic, dynamic> command,
     Object? event,
-  );
+  ) {}
 
   /// Called after [command] finishes `after` cleanly without error or
   /// cancellation.
@@ -96,7 +105,7 @@ abstract interface class CommandObserver implements StateMachineObserver {
     StateMachine<dynamic, dynamic> sm,
     Command<dynamic, dynamic> command,
     Object? event,
-  );
+  ) {}
 
   /// Called for each uncaught [error] thrown during [command] execution or
   /// cleanup.
@@ -106,7 +115,7 @@ abstract interface class CommandObserver implements StateMachineObserver {
     Object? event,
     Object error,
     StackTrace stackTrace,
-  );
+  ) {}
 
   /// Called synchronously at most once when an active [command] run cancels
   /// with [reason].
@@ -115,5 +124,5 @@ abstract interface class CommandObserver implements StateMachineObserver {
     Command<dynamic, dynamic> command,
     Object? event,
     CancelReason reason,
-  );
+  ) {}
 }

@@ -87,18 +87,18 @@ flowchart LR
   - `void registerObserver(StateMachineObserver observer);`
   - `void unregisterObserver(StateMachineObserver observer);`
 - `abstract interface class StateMachine<S, E> implements StateReadable<S>, EventSink<E>, LifecycleManageable, ObserverManageable {}` (pure ISP facet composition with zero duplicated members and unconstrained `<S, E>` generics)
-- `abstract interface class StateMachineObserver`:
+- `abstract mixin class StateMachineObserver`:
   - `void onCreate(StateMachine<dynamic, dynamic> sm) {}`
   - `void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}`
   - `void onChange(StateMachine<dynamic, dynamic> sm, Object? previous, Object? next) {}`
   - `void onError(StateMachine<dynamic, dynamic> sm, Object error, StackTrace stackTrace) {}`
   - `void onDispose(StateMachine<dynamic, dynamic> sm) {}`
-- `abstract interface class CommandObserver implements StateMachineObserver`:
-  - `void onCommandStart(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
-  - `void onCommandComplete(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event);`
-  - `void onCommandError(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, Object error, StackTrace stackTrace);`
-  - `void onCommandCancel(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, CancelReason reason);`
-  - Registers seamlessly through `registerObserver` / constructor `observers` with zero extra registration API, remains strictly read-only, isolates thrown observer exceptions from command execution and cleanup, and **MAY** be sub-interfaced by host applications via `implements` (for example, `abstract interface class AppCommandObserver implements CommandObserver`); concrete observers use `implements` and declare all interface methods.
+- `abstract mixin class CommandObserver implements StateMachineObserver`:
+  - `void onCommandStart(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event) {}`
+  - `void onCommandComplete(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event) {}`
+  - `void onCommandError(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, Object error, StackTrace stackTrace) {}`
+  - `void onCommandCancel(StateMachine<dynamic, dynamic> sm, Command<dynamic, dynamic> command, Object? event, CancelReason reason) {}`
+  - Registers seamlessly through `registerObserver` / constructor `observers` with zero extra registration API, remains strictly read-only, isolates thrown observer exceptions from command execution and cleanup, and supports both `with StateMachineObserver, CommandObserver` (inheriting no-op defaults without shadowing `StateMachineObserver` overrides) and `implements CommandObserver`.
 
 ### 2. SM Cancellation Groups & `fp_signal` Bridges (`lib/src/cancel/contract.dart`)
 
@@ -303,16 +303,20 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
     - `Duration get periodicInterval;`
     - `void startPeriodicEvent([Duration? interval]);`
     - `void stopPeriodicEvent();`
+  - `abstract mixin class ExternalChannelObserver implements StateMachineObserver` (use `with StateMachineObserver, ExternalChannelObserver` or `implements ExternalChannelObserver`).
 - `mixin ShadowStateMixin<U, S, E> on CommandStateMachine<S, E> implements ShadowStateAccess<U>`: holds
   mutable shadow state `U` invisible to `state` listeners, exposed to commands
-  via `context.capability<ShadowStateAccess<U>>()`.
+  via `context.capability<ShadowStateAccess<U>>()`, including during `dispose()`
+  `CommandPlan.ensure` cleanup while external `machine.capability<T>()` returns
+  `null` when disposing.
 - `mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E> implements ExternalEventSink<EE>, ExternalNotificationSource<EN>, ExternalNotificationEmitter<EN>`:
   provides `Stream<EN> get externalNotifications`,
-  concrete `void onExternalEvent(EE event)` delegating to `@protected void handleExternalEvent(EE event)` with `assert`-only temporal recording, and `context.capability<ExternalNotificationEmitter<EN>>()`,
+  concrete `void onExternalEvent(EE event)` delegating to `handleExternalEvent(EE event)` with error isolation via `reportError` and `assert`-only temporal recording, and `context.capability<ExternalNotificationEmitter<EN>>()` (also accessible during `CommandPlan.ensure` cleanup),
   auto-closing via `registerDisposer`.
 - `mixin PeriodicEventMixin<S, E> on CommandStateMachine<S, E> implements PeriodicEventControllable`: drives
   `startPeriodicEvent()` / `stopPeriodicEvent()` using `Timer.periodic` and a
-  fresh `E periodicEvent()` factory, short-circuiting on `isDisposing || isDisposed`
+  fresh `E periodicEvent()` factory (routing tick exceptions through
+  `reportError`), short-circuiting on `isDisposing || isDisposed`
   and auto-cancelling via `registerDisposer`.
 
 ## Algebraic Laws

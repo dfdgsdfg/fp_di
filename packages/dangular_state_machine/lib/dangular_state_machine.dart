@@ -11,6 +11,7 @@ export 'src/machine/command_state_machine.dart'
         CoordinationTap,
         attachCoordinationTap,
         attachMachineChannelTap,
+        isCapabilityLookupClosed,
         notifyExternalEvent,
         notifyExternalNotification,
         stateMachineHasPendingWork;

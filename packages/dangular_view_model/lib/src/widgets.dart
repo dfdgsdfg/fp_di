@@ -6,7 +6,7 @@ import 'view_model/contract.dart';
 
 /// Listens to notifications from a [NotificationReadable] (such as a
 /// [ViewModel]) or [Stream] and invokes [onNotification].
-class ViewModelNotificationListener<N> extends StatefulWidget {
+final class ViewModelNotificationListener<N> extends StatefulWidget {
   /// Creates a [ViewModelNotificationListener] from [viewModel] or [stream].
   const ViewModelNotificationListener({
     super.key,
@@ -77,7 +77,7 @@ typedef ViewEventWidgetBuilder<T> =
     Widget Function(BuildContext context, void Function(T event) emit);
 
 /// Applies debounce, throttle, or distinct filtering to emitted UI events.
-class ViewEventTransformBuilder<T> extends StatefulWidget {
+final class ViewEventTransformBuilder<T> extends StatefulWidget {
   /// Creates a debounced event transformer delaying delivery by [duration].
   const ViewEventTransformBuilder.debounce({
     super.key,

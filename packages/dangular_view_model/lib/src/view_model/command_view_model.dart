@@ -185,6 +185,9 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     _detachTransitionCommit?.call();
     _detachTransitionCommit = null;
     final result = super.dispose();
+    if (result is Future<void>) {
+      return result.whenComplete(_viewObservers.clear);
+    }
     _viewObservers.clear();
     return result;
   }

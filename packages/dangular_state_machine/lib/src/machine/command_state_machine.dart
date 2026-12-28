@@ -83,6 +83,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   bool _slotsCompiled = false;
   bool _disposing = false;
   bool _disposed = false;
+  bool _allowClosingCapabilityLookup = false;
 
   /// Registers a typed [command] handling events of type [Ev] before [init].
   ///
@@ -309,9 +310,13 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   }
 
   /// Current transition status tag (`init`, `busy`, `idle`, or `failure`).
+  ///
+  /// Internal bridge read by `testing.dart` and `verification.dart` observers.
   String get machineStatusTag => 'init';
 
   /// Forwards a transition [statusTag] to synchronous internal channel taps.
+  ///
+  /// Intended for subclasses such as `CommandViewModel`, not external callers.
   void notifyMachineTransition(String statusTag) {
     final taps = _channelTaps;
     if (taps == null || taps.isEmpty) return;
@@ -321,6 +326,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   }
 
   /// Forwards a one-shot [notification] to synchronous internal channel taps.
+  ///
+  /// Intended for subclasses such as `CommandViewModel`, not external callers.
   void notifyMachineNotification(Object? notification) {
     final taps = _channelTaps;
     if (taps == null || taps.isEmpty) return;
@@ -329,16 +336,18 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
   }
 
-  /// Hook invoked once when [init] runs.
+  /// Subclass hook invoked once when [init] runs.
   FutureOr<void> onInit() {}
 
-  /// Hook invoked during [dispose] after registered disposers run.
+  /// Subclass hook invoked during [dispose] after registered disposers run.
   FutureOr<void> onDispose() {}
 
-  /// Hook invoked when an unhandled [error] and [stackTrace] are reported.
+  /// Subclass hook invoked when an unhandled [error] and [stackTrace] occur.
   void onError(Object error, StackTrace stackTrace) {}
 
   /// Registers a replacement [Signal] for [selector] before its first lookup.
+  ///
+  /// Intended for subclass setup before state selectors are read.
   void overrideSelector<R>(
     StateSelector<S?, R> selector,
     Signal<R> replacement,
@@ -346,6 +355,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   /// Registers a [disposer] to run on [dispose], or now if already disposing or
   /// disposed.
+  ///
+  /// Intended for subclass and mixin resource management.
   void registerDisposer(FutureOr<void> Function() disposer) {
     if (_isClosing) {
       _consume(disposer);
@@ -355,15 +366,20 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   }
 
   /// Registers a [capability] instance keyed by [T].
+  ///
+  /// Intended for subclass and mixin configuration.
   void registerCapability<T extends Object>(T capability) {
     if (_isClosing) return;
     _capabilities[T] = capability;
   }
 
+  bool get _isCapabilityClosed =>
+      _allowClosingCapabilityLookup ? _disposed : _isClosing;
+
   /// Returns the registered capability matching [T], preferring exact type
   /// registration over subtype fallback.
   T? capability<T extends Object>() {
-    if (_isClosing) return null;
+    if (_isCapabilityClosed) return null;
     final exact = _capabilities[T];
     if (exact != null) return exact as T;
     if (T == Object) return null;
@@ -375,13 +391,13 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   T? _capabilityForCleanup<T extends Object>() {
     if (_disposed) return null;
-    final exact = _capabilities[T];
-    if (exact != null) return exact as T;
-    if (T == Object) return null;
-    for (final value in _capabilities.values) {
-      if (value is T) return value;
+    final previous = _allowClosingCapabilityLookup;
+    _allowClosingCapabilityLookup = true;
+    try {
+      return capability<T>();
+    } finally {
+      _allowClosingCapabilityLookup = previous;
     }
-    return null;
   }
 
   Future<void>? _awaitActiveEnsures() {
@@ -598,6 +614,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   }
 
   /// Unwraps a [DelegatableEvent] for secondary dispatch resolution.
+  ///
+  /// Subclass overrides must be pure and side-effect-free.
   Object? unwrapEvent(E event) =>
       event is DelegatableEvent ? event.event : null;
 
@@ -634,6 +652,9 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   }
 
   /// Returns a future for a queued event's lifetime, or returns now to drop it.
+  ///
+  /// Subclass overrides must invoke [run] at most once; returning without
+  /// calling [run] drops and settles the event.
   FutureOr<void> scheduleEvent(
     E event,
     FutureOr<void> Function(E scheduled) run, {
@@ -708,6 +729,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   /// Reports [error] and [stackTrace] to registered observers and isolated
   /// [onError] handling.
+  ///
+  /// Intended for subclasses and mixins forwarding non-command failures.
   void reportError(Object error, [StackTrace? stackTrace]) =>
       _reportError(error, stackTrace ?? StackTrace.current);
 
@@ -3190,6 +3213,10 @@ final class _Emitter<S> implements CommandEmitter<S> {
         : (error, stack) => call(onError(error, stack)),
   );
 }
+
+/// Package-internal helper checking whether capability lookup is closed.
+bool isCapabilityLookupClosed(CommandStateMachine<dynamic, dynamic> machine) =>
+    machine._isCapabilityClosed;
 
 /// Package-internal helper notifying registered [ExternalChannelObserver]s of
 /// an inbound [event].

@@ -9,7 +9,7 @@ import 'view_model/contract.dart';
 
 /// Provides a [ViewModel] of type [VM] to descendant widgets and manages its
 /// lifecycle when owned.
-class ViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
+final class ViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
     extends StatefulWidget {
   /// Creates a [ViewModelScope] that creates, initializes, and disposes [VM].
   const ViewModelScope({

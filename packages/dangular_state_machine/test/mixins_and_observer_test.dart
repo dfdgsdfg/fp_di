@@ -457,6 +457,224 @@ void main() {
     ]);
     expect(isolatedMachine.state.value, 3);
   });
+
+  test('observer abstract mixin classes inherit defaults without shadowing '
+      'StateMachineObserver overrides', () async {
+    final smExt = _ExtendingSmObserver();
+    final mixedCmd = _MixedCommandObserver();
+    final mixedExt = _MixedExternalObserver();
+    final subWithCmd = _SubSmWithCommandObserver();
+    final machine = _Machine(
+      observers: [smExt, mixedCmd, mixedExt, subWithCmd],
+    );
+    await machine.init();
+    machine.onExternalEvent('hello');
+    machine.reportError(StateError('boom'));
+    await machine.addCompletable(_Tick(5));
+    await machine.dispose();
+
+    // _Machine's handleExternalEvent dispatches 'hello' before _Tick(5).
+    expect(smExt.errors, hasLength(1));
+    expect(mixedCmd.starts, hasLength(2));
+    expect(mixedExt.externalEvents, ['hello']);
+    expect(subWithCmd.errors, hasLength(1));
+    expect(subWithCmd.starts, hasLength(2));
+  });
+
+  test(
+    'ShadowStateMixin and ExternalChannelMixin capabilities resolve inside '
+    'dispose CommandPlan.ensure while machine.capability stays null',
+    () async {
+      final machine = _EnsureMixinMachine();
+      await machine.init();
+      machine.shadowState = 42;
+      final gate = Completer<void>();
+      Object? externalShadowDuringDispose;
+      Object? externalEmitterDuringDispose;
+      ShadowStateAccess<int>? ensureShadow;
+      ExternalNotificationEmitter<String>? ensureEmitter;
+      int? shadowSeenInEnsure;
+
+      final run = machine.runPlan(
+        CommandPlan.awaitEffect<int, Object, void>((_) => gate.future).ensure(
+          CommandPlan.awaitEffect<int, Object, void>((ctx) {
+            externalShadowDuringDispose = machine
+                .capability<ShadowStateAccess<int>>();
+            externalEmitterDuringDispose = machine
+                .capability<ExternalNotificationEmitter<String>>();
+            ensureShadow = ctx.capability<ShadowStateAccess<int>>();
+            ensureEmitter = ctx
+                .capability<ExternalNotificationEmitter<String>>();
+            shadowSeenInEnsure = ensureShadow?.shadowState;
+          }),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final disposing = machine.dispose();
+      gate.complete();
+      expect(await run, PlanOutcome.cancelled);
+      await disposing;
+
+      expect(externalShadowDuringDispose, isNull);
+      expect(externalEmitterDuringDispose, isNull);
+      expect(ensureShadow, isNotNull);
+      expect(ensureEmitter, isNotNull);
+      expect(shadowSeenInEnsure, 42);
+    },
+  );
+
+  test('ExternalChannelMixin and PeriodicEventMixin route hook exceptions '
+      'through reportError instead of escaping unhandled', () async {
+    final observer = _ExtendingSmObserver();
+    final errors = <Object>[];
+    final machine = _ThrowingMixinMachine(errors, observers: [observer]);
+    await machine.init();
+    machine.onExternalEvent('boom');
+    expect(errors, hasLength(1));
+    expect(observer.errors, hasLength(1));
+
+    // Throwing periodicEvent inside Timer.periodic routes to reportError.
+    final errDone = Completer<void>();
+    final periodicErrors = <Object>[];
+    final periodicObs = _ExtendingSmObserver(
+      onErrorSeen: () {
+        if (!errDone.isCompleted) errDone.complete();
+      },
+    );
+    final periodic = _ThrowingPeriodicMachine(
+      periodicErrors,
+      observers: [periodicObs],
+    );
+    await periodic.init();
+    periodic.startPeriodicEvent(const Duration(milliseconds: 5));
+    await errDone.future.timeout(const Duration(seconds: 2));
+    periodic.stopPeriodicEvent();
+    expect(periodicErrors, isNotEmpty);
+    expect(periodicObs.errors, isNotEmpty);
+    await periodic.dispose();
+
+    // Pre-init periodic tick throwing StateError routes to reportError.
+    final preInitErrors = <Object>[];
+    final preInitDone = Completer<void>();
+    final preInitObs = _ExtendingSmObserver(
+      onErrorSeen: () {
+        if (!preInitDone.isCompleted) preInitDone.complete();
+      },
+    );
+    final preInit = _PreInitPeriodicMachine(
+      preInitErrors,
+      observers: [preInitObs],
+    );
+    preInit.startPeriodicEvent(const Duration(milliseconds: 5));
+    await preInitDone.future.timeout(const Duration(seconds: 2));
+    preInit.stopPeriodicEvent();
+    expect(preInitErrors.first, isA<StateError>());
+    expect(preInitObs.errors.first, isA<StateError>());
+    await preInit.dispose();
+
+    await machine.dispose();
+  });
+}
+
+class _ExtendingSmObserver extends StateMachineObserver {
+  _ExtendingSmObserver({this.onErrorSeen});
+  final void Function()? onErrorSeen;
+  final List<Object> errors = [];
+
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    errors.add(error);
+    onErrorSeen?.call();
+  }
+}
+
+final class _MixedCommandObserver with StateMachineObserver, CommandObserver {
+  final List<Object?> starts = [];
+
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => starts.add(event);
+}
+
+final class _MixedExternalObserver
+    with StateMachineObserver, ExternalChannelObserver {
+  final List<Object> externalEvents = [];
+
+  @override
+  void onExternalEvent(
+    StateMachine<dynamic, dynamic> sm,
+    Object externalEvent,
+  ) => externalEvents.add(externalEvent);
+}
+
+final class _SubSmWithCommandObserver extends _ExtendingSmObserver
+    with CommandObserver {
+  final List<Object?> starts = [];
+
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => starts.add(event);
+}
+
+final class _EnsureMixinMachine extends CommandStateMachine<int, Object>
+    with
+        ShadowStateMixin<int, int, Object>,
+        ExternalChannelMixin<String, String, int, Object> {
+  _EnsureMixinMachine() : super(initialState: 0) {
+    shadowState = 0;
+  }
+
+  @override
+  void handleExternalEvent(String event) {}
+}
+
+final class _ThrowingMixinMachine extends CommandStateMachine<int, Object>
+    with ExternalChannelMixin<String, String, int, Object> {
+  _ThrowingMixinMachine(this.errors, {super.observers})
+    : super(initialState: 0);
+  final List<Object> errors;
+
+  @override
+  void handleExternalEvent(String event) => throw StateError('ext-$event');
+
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
+}
+
+final class _ThrowingPeriodicMachine extends CommandStateMachine<int, Object>
+    with PeriodicEventMixin<int, Object> {
+  _ThrowingPeriodicMachine(this.errors, {super.observers})
+    : super(initialState: 0);
+  final List<Object> errors;
+
+  @override
+  Object periodicEvent() => throw StateError('periodic-boom');
+
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
+}
+
+final class _PreInitPeriodicMachine extends CommandStateMachine<int, Object>
+    with PeriodicEventMixin<int, Object> {
+  _PreInitPeriodicMachine(this.errors, {super.observers})
+    : super(initialState: 0);
+  final List<Object> errors;
+
+  @override
+  Object periodicEvent() => 'tick';
+
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
 }
 
 sealed class _BaseState {

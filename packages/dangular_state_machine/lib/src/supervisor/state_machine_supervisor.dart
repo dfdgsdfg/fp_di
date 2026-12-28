@@ -46,7 +46,7 @@ final class _ChildErrorBridgeObserver implements StateMachineObserver {
 
 /// Supervises monotonic single-use [StateMachine] children governed by a
 /// [SupervisorPlan].
-class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
+base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   /// Creates a [StateMachineSupervisor] starting at [initialKey] (defaults to
   /// `plan.initial`).
   StateMachineSupervisor({
@@ -348,7 +348,7 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   }
 
   Future<void> _swapTo(K target) async {
-    onTransitionStarting(target);
+    _invokeHook(() => onTransitionStarting(target));
     if (disposeBeforeCreate) {
       final previous = _activeMachine;
       final previousCancel = _activeChildCancel;
@@ -356,7 +356,7 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
       _activeMachine = null;
       _activeChildCancel = null;
       if (previous != null) {
-        onActiveMachineChanged(previous, null);
+        _invokeHook(() => onActiveMachineChanged(previous, null));
         previousCancel?.cancel(SupersededCancelReason(target));
         try {
           await Future.sync(previous.dispose);
@@ -369,7 +369,8 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
         final error = StateError(
           'StateMachineSupervisor was closed during transition teardown.',
         );
-        onTransitionFailed(target, error, StackTrace.current);
+        final stack = StackTrace.current;
+        _invokeHook(() => onTransitionFailed(target, error, stack));
         throw error;
       }
     }
@@ -392,7 +393,7 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     } catch (error, stackTrace) {
       await _rollbackChild(created, nextCancel);
       _reportError(error, stackTrace);
-      onTransitionFailed(target, error, stackTrace);
+      _invokeHook(() => onTransitionFailed(target, error, stackTrace));
       rethrow;
     }
 
@@ -416,7 +417,8 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
         final error = StateError(
           'StateMachineSupervisor was closed during outgoing child teardown.',
         );
-        onTransitionFailed(target, error, StackTrace.current);
+        final stack = StackTrace.current;
+        _invokeHook(() => onTransitionFailed(target, error, stack));
         throw error;
       }
     }
@@ -428,11 +430,11 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     _activeChildCancel = nextCancel;
     _attachKeySignal();
     _attachChild(incoming);
-    onActiveMachineChanged(previous, incoming);
+    _invokeHook(() => onActiveMachineChanged(previous, incoming));
     if (incoming.state.hasValue) {
       _emitter.emit(incoming.state.value);
     }
-    onTransitionSucceeded(target, _generation);
+    _invokeHook(() => onTransitionSucceeded(target, _generation));
   }
 
   Future<void> _rollbackChild(
@@ -565,7 +567,7 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     _detachEmitterCommit?.call();
     _detachEmitterCommit = null;
     _disposeCancel.cancel(const DisposedCancelReason());
-    onSupervisorDisposeStart();
+    _invokeHook(onSupervisorDisposeStart);
     _detachActiveChild();
 
     _opChain = _opChain.then((_) async {
@@ -590,11 +592,7 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
         _disposeCancel.dispose();
         _disposed = true;
         _disposing = false;
-        try {
-          onSupervisorDisposeComplete();
-        } catch (error, stackTrace) {
-          _reportError(error, stackTrace);
-        }
+        _invokeHook(onSupervisorDisposeComplete);
         if (_observers.isNotEmpty) {
           for (final observer in List<StateMachineObserver>.of(_observers)) {
             _notify(() => observer.onDispose(this));
@@ -630,6 +628,14 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     }
   }
 
+  void _invokeHook(void Function() callback) {
+    try {
+      callback();
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace);
+    }
+  }
+
   void _reportError(Object error, StackTrace stackTrace) {
     if (_observers.isNotEmpty) {
       for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -638,24 +644,38 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     }
   }
 
-  /// Hook called when a transition or reboot begins for [target].
+  /// Subclass hook called when a transition or reboot begins for [target].
+  ///
+  /// Exceptions thrown by overrides are isolated through error reporting.
   void onTransitionStarting(K target) {}
 
-  /// Hook called when [activeMachine] switches from [previous] to [current].
+  /// Subclass hook called when [activeMachine] switches from [previous] to
+  /// [current].
+  ///
+  /// Exceptions thrown by overrides are isolated through error reporting.
   void onActiveMachineChanged(
     StateMachine<S, E>? previous,
     StateMachine<S, E>? current,
   ) {}
 
-  /// Hook called when a transition to [key] succeeds at [generation].
+  /// Subclass hook called when a transition to [key] succeeds at [generation].
+  ///
+  /// Exceptions thrown by overrides are isolated through error reporting.
   void onTransitionSucceeded(K key, int generation) {}
 
-  /// Hook called when a transition to [target] fails with [error].
+  /// Subclass hook called when a transition to [target] fails with [error].
+  ///
+  /// Exceptions thrown by overrides are isolated through error reporting.
   void onTransitionFailed(K target, Object error, StackTrace stackTrace) {}
 
-  /// Hook called synchronously at the start of [dispose].
+  /// Subclass hook called synchronously at the start of [dispose].
+  ///
+  /// Exceptions thrown by overrides are isolated through error reporting.
   void onSupervisorDisposeStart() {}
 
-  /// Hook called when [dispose] finishes shutting down active children.
+  /// Subclass hook called when [dispose] finishes shutting down active
+  /// children.
+  ///
+  /// Exceptions thrown by overrides are isolated through error reporting.
   void onSupervisorDisposeComplete() {}
 }
