@@ -233,8 +233,18 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     return super.dispose();
   }
 
+  RouterEvent _unwrapEvent(RouterEvent raw) {
+    Object? cursor = raw;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      final next = cursor.event;
+      if (identical(next, cursor) || next is! RouterEvent) break;
+      cursor = next;
+    }
+    return cursor is RouterEvent ? cursor : raw;
+  }
+
   void _apply(CommandContext<RouterState, RouterEvent> context) {
-    final event = context.event;
+    final event = _unwrapEvent(context.event);
     final stack = context.currentState.stack;
     switch (event) {
       case PushRouterEvent():

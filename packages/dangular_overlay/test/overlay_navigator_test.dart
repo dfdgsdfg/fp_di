@@ -1,4 +1,5 @@
 import 'package:dangular_overlay/dangular_overlay.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
@@ -448,4 +449,64 @@ void main() {
       expect(nav.currentState.stack, isEmpty);
     },
   );
+
+  test('OverlayNavigatorStateMachine and PageOverlayStateMachine unwrap '
+      'DelegatableEvent during live dispatch', () async {
+    final nav = OverlayNavigatorStateMachine();
+    final page = PageOverlayStateMachine();
+    await nav.init();
+    await page.init();
+    addTearDown(() async {
+      await nav.dispose();
+      await page.dispose();
+    });
+
+    final dialog = DialogOverlayRoute<String>(
+      key: _k('delegated-dialog'),
+      builder: (_) => box('delegated'),
+    );
+    nav.add(_DelegatedOverlayEvent(PushOverlayEvent(dialog)));
+    await Future<void>.value();
+    expect(nav.currentState.stack, [dialog]);
+
+    nav.add(
+      _DelegatedOverlayEvent(
+        PopOverlayEvent(key: _k('delegated-dialog'), result: 'ok'),
+      ),
+    );
+    expect(await dialog.future, 'ok');
+    expect(nav.currentState.stack, isEmpty);
+
+    final tip = PageOverlayRoute<String>(
+      key: _k('delegated-tip'),
+      builder: (_) => box('tip'),
+    );
+    page.add(_DelegatedPageOverlayEvent(PushPageOverlayEvent(tip)));
+    await Future<void>.value();
+    expect(page.state.value.stack, [tip]);
+
+    page.add(
+      _DelegatedPageOverlayEvent(
+        PopPageOverlayEvent(_k('delegated-tip'), 'done'),
+      ),
+    );
+    expect(await tip.future, 'done');
+    expect(page.state.value.stack, isEmpty);
+  });
+}
+
+final class _DelegatedOverlayEvent extends OverlayNavigatorEvent
+    implements DelegatableEvent<Object> {
+  const _DelegatedOverlayEvent(this.event);
+
+  @override
+  final OverlayNavigatorEvent event;
+}
+
+final class _DelegatedPageOverlayEvent extends PageOverlayEvent
+    implements DelegatableEvent<Object> {
+  const _DelegatedPageOverlayEvent(this.event);
+
+  @override
+  final PageOverlayEvent event;
 }

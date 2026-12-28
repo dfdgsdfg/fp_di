@@ -138,6 +138,16 @@ class OverlayNavigatorStateMachine
     return enabled;
   }
 
+  OverlayNavigatorEvent _unwrapEvent(OverlayNavigatorEvent raw) {
+    Object? cursor = raw;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      final next = cursor.event;
+      if (identical(next, cursor) || next is! OverlayNavigatorEvent) break;
+      cursor = next;
+    }
+    return cursor is OverlayNavigatorEvent ? cursor : raw;
+  }
+
   void _apply(CommandContext<OverlayNavigatorState, OverlayNavigatorEvent> c) {
     final old = c.currentState;
     var stack = old.stack;
@@ -147,7 +157,8 @@ class OverlayNavigatorStateMachine
     final replaced = <(OverlayRoute<dynamic>, OverlayRoute<dynamic>)>[];
     final popped = <(OverlayRoute<dynamic>, Object?)>[];
 
-    switch (c.event) {
+    final event = _unwrapEvent(c.event);
+    switch (event) {
       case PushOverlayEvent(:final route):
         if (route is DebugOverlayRoute && !debugMode) {
           route.onDismiss(null);

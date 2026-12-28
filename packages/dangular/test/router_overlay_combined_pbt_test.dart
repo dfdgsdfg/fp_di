@@ -63,6 +63,10 @@ final class _CombinedTelemetry {
 
 final class _CombinedHarness
     with TemporalHostMixin<_CombinedTelemetry, String, String, String, String> {
+  _CombinedHarness({this.dropPolicies = true});
+
+  final bool dropPolicies;
+
   final List<PatternPath<()>> patterns = [
     PatternPath.root / 'home',
     PatternPath.root / 'detail',
@@ -104,7 +108,9 @@ final class _CombinedHarness
   int seq = 0;
 
   @override
-  String get temporalMonitorName => 'RouterOverlayCombinedPbt';
+  String get temporalMonitorName => dropPolicies
+      ? 'RouterOverlayCombinedPbt'
+      : 'RouterOverlayCombinedOptOutPbt';
 
   @override
   TemporalSpec<_CombinedTelemetry, String, String, String, String>
@@ -184,6 +190,9 @@ final class _CombinedHarness
             router: supervisor,
             overlayNavigator: switchingOverlay,
             scheduler: scheduler,
+            dropActiveSchedulerOverlayOnNavigatorSwitch: dropPolicies,
+            dropHiddenSchedulerOverlayOnRouteChange: dropPolicies,
+            dropPendingPageOverlaysOnRouteChange: dropPolicies,
           )
           ..registerPageTarget(pageA)
           ..registerPageTarget(pageB)
@@ -326,10 +335,13 @@ final class _CombinedHarness
   }
 }
 
-TemporalGenerator<_CombinedHarness>
-_buildCombinedGenerator() => TemporalGenerator<_CombinedHarness>(
-  name: 'RouterOverlayCombinedPbt',
-  create: (_, _) => _CombinedHarness(),
+TemporalGenerator<_CombinedHarness> _buildCombinedGenerator({
+  bool dropPolicies = true,
+}) => TemporalGenerator<_CombinedHarness>(
+  name: dropPolicies
+      ? 'RouterOverlayCombinedPbt'
+      : 'RouterOverlayCombinedOptOutPbt',
+  create: (_, _) => _CombinedHarness(dropPolicies: dropPolicies),
   dispose: (h) => h.teardown(),
   actions: [
     PbtAction.guided(
@@ -419,9 +431,13 @@ _buildCombinedGenerator() => TemporalGenerator<_CombinedHarness>(
           // Re-enqueue exact active route instance (must not settle it).
           h.scheduler.enqueue(active);
         } else if (ctx.rng.nextBool()) {
+          final allowed = ctx.rng.nextBool()
+              ? {h.patterns[ctx.rng.nextInt(h.patterns.length)]}
+              : null;
           final route = h.createDialog(
             'sched-app-${ctx.rng.nextInt(2)}',
             priority: ctx.rng.nextInt(3),
+            allowed: allowed,
           );
           h.scheduledOrigins.add(route);
           h.scheduler.enqueue(AppOverlaySchedulerRoute(route));
@@ -471,6 +487,21 @@ _buildCombinedGenerator() => TemporalGenerator<_CombinedHarness>(
       },
     ),
     PbtAction.guided(
+      name: 'remove_where_scheduler',
+      weight: 2,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        h.scheduler.removeWhere(
+          (e) => ctx.rng.nextBool()
+              ? e is PageOverlaySchedulerRoute
+              : e.route.key == const ValueIdentityKey<String>('sched-app-0'),
+          includeActive: ctx.rng.nextBool(),
+        );
+        await h.flush();
+        h.record('remove_where_scheduler');
+      },
+    ),
+    PbtAction.guided(
       name: 'clear_scheduler',
       weight: 2,
       run: (h, _) async {
@@ -513,6 +544,9 @@ _buildCombinedGenerator() => TemporalGenerator<_CombinedHarness>(
                 router: h.supervisor,
                 overlayNavigator: h.switchingOverlay,
                 scheduler: h.scheduler,
+                dropActiveSchedulerOverlayOnNavigatorSwitch: h.dropPolicies,
+                dropHiddenSchedulerOverlayOnRouteChange: h.dropPolicies,
+                dropPendingPageOverlaysOnRouteChange: h.dropPolicies,
               )
               ..registerPageTarget(h.pageA)
               ..initialize();
@@ -600,4 +634,21 @@ void main() {
       }
     },
   );
+
+  test('combined router + overlay TemporalGenerator verifies opt-out mediator '
+      'policies (drop* = false) and OverlayScheduler.removeWhere', () async {
+    final result = await runTemporalGenerator(
+      _buildCombinedGenerator(dropPolicies: false),
+      runs: 60,
+      maxSteps: 18,
+      seed: 20261230,
+      throwOnFailure: true,
+    );
+    expect(result.passed, isTrue, reason: '${result.failure}');
+    final report = result.report!;
+    expect(report.vacuousProperties, isEmpty);
+    for (final entry in report.actionStats.entries) {
+      expect(entry.value.executed, greaterThan(0), reason: entry.key);
+    }
+  });
 }

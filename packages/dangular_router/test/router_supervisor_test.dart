@@ -769,15 +769,55 @@ void main() {
       },
     );
 
+    test('V-T-NV-RTR-009 ModelChecker verifies RouterSupervisor async build, '
+        'signal oscillation cancel, rollback, resync, illegal rejection, '
+        'concurrent dispose, and mutation controls', () {
+      final result = const ModelChecker().verify(_buildRouterSupervisorModel());
+      expect(result.passed, isTrue, reason: result.formatReport());
+      expect(result.statesExplored, greaterThan(0));
+
+      // Mutation controls: verify the spec catches real bugs.
+      final illegalCancelsBug = const ModelChecker().verify(
+        _buildRouterSupervisorModel(injectIllegalCancelsBuildBug: true),
+      );
+      expect(
+        illegalCancelsBug.passed,
+        isFalse,
+        reason:
+            'Mutation control: illegal tryTransition cancelling an in-flight '
+            'build must fail model checking.',
+      );
+
+      final oscillationBug = const ModelChecker().verify(
+        _buildRouterSupervisorModel(injectOscillationSplitBrainBug: true),
+      );
+      expect(
+        oscillationBug.passed,
+        isFalse,
+        reason:
+            'Mutation control: failing to cancel a superseded build on '
+            'A -> B -> A oscillation must fail model checking.',
+      );
+    });
+
     test(
-      'V-T-NV-RTR-009 ModelChecker verifies RouterSupervisor async build, '
-      'signal oscillation cancel, illegal rejection, and concurrent dispose',
-      () {
-        final result = const ModelChecker().verify(
-          _buildRouterSupervisorModel(),
+      'V-T-NV-RTR-009 TemporalGenerator verifies RouterSupervisor.fromSignal '
+      'gated async races, oscillations, rollbacks, resync(), and mid-flight '
+      'concurrent dispose',
+      () async {
+        final result = await runTemporalGenerator(
+          _buildFromSignalRaceGenerator(),
+          runs: 60,
+          maxSteps: 18,
+          seed: 20261228,
+          throwOnFailure: true,
         );
-        expect(result.passed, isTrue, reason: result.formatReport());
-        expect(result.statesExplored, greaterThan(0));
+        expect(result.passed, isTrue, reason: '${result.failure}');
+        final report = result.report!;
+        expect(report.vacuousProperties, isEmpty);
+        for (final entry in report.actionStats.entries) {
+          expect(entry.value.executed, greaterThan(0), reason: entry.key);
+        }
       },
     );
 
@@ -1290,7 +1330,10 @@ final class _SupervisorModelState {
   );
 }
 
-TemporalModel<_SupervisorModelState> _buildRouterSupervisorModel() {
+TemporalModel<_SupervisorModelState> _buildRouterSupervisorModel({
+  bool injectIllegalCancelsBuildBug = false,
+  bool injectOscillationSplitBrainBug = false,
+}) {
   bool canMove(String from, String to) => switch ((from, to)) {
     ('splash', 'guest') || ('guest', 'member') || ('member', 'guest') => true,
     _ => false,
@@ -1319,6 +1362,10 @@ TemporalModel<_SupervisorModelState> _buildRouterSupervisorModel() {
         ].where((k) => k != s.signalPhase).toList(),
         step: (s, nextSignal) {
           if (nextSignal == s.currentPhase) {
+            if (injectOscillationSplitBrainBug) {
+              // Bug: leaves stale in-flight build running on A -> B -> A.
+              return s.copyWith(signalPhase: nextSignal);
+            }
             // A -> B -> A cancels pending build immediately.
             return s.copyWith(
               signalPhase: nextSignal,
@@ -1353,10 +1400,29 @@ TemporalModel<_SupervisorModelState> _buildRouterSupervisorModel() {
         },
       ),
       ModelAction.deterministic(
+        name: 'failBuildRollback',
+        guard: (s) => !s.disposed && s.buildingPhase != null,
+        // Factory failure rolls back incoming scope, keeping currentPhase alive
+        // with zero leaked routers.
+        step: (s) => s.copyWith(buildingPhase: () => null),
+      ),
+      ModelAction.deterministic(
+        name: 'resync',
+        guard: (s) =>
+            !s.disposed &&
+            s.generation < 5 &&
+            s.buildingPhase == null &&
+            s.signalPhase != s.currentPhase,
+        // resync() bypasses single-edge plan checks to converge to signalPhase.
+        step: (s) => s.copyWith(buildingPhase: () => s.signalPhase),
+      ),
+      ModelAction.deterministic(
         name: 'illegalTryTransition',
-        guard: (s) => !s.disposed,
+        guard: (s) => !s.disposed && s.buildingPhase != null,
         // Must NOT cancel an in-flight legal build.
-        step: (s) => s,
+        step: (s) => injectIllegalCancelsBuildBug
+            ? s.copyWith(buildingPhase: () => null)
+            : s,
       ),
       ModelAction.deterministic(
         name: 'dispose',
@@ -1377,6 +1443,13 @@ TemporalModel<_SupervisorModelState> _buildRouterSupervisorModel() {
           label: 'no pending build after dispose',
         ),
       ),
+      TemporalProperty.always(
+        'oscillation-cancels-stale-build',
+        prop(
+          (s) => s.signalPhase != s.currentPhase || s.buildingPhase == null,
+          label: 'no stale build when signal equals currentPhase',
+        ),
+      ),
     ],
     transitions: [
       TemporalProperty.transition(
@@ -1384,6 +1457,25 @@ TemporalModel<_SupervisorModelState> _buildRouterSupervisorModel() {
         prop<ModelStepContext<_SupervisorModelState>>(
           (ctx) => ctx.state.generation >= ctx.prevState.generation,
           label: 'gen monotone',
+        ),
+      ),
+      TemporalProperty.transition(
+        'illegal-try-preserves-active-build',
+        prop<ModelStepContext<_SupervisorModelState>>(
+          (ctx) =>
+              ctx.actionName != 'illegalTryTransition' ||
+              ctx.state.buildingPhase == ctx.prevState.buildingPhase,
+          label: 'illegal tryTransition preserves in-flight build',
+        ),
+      ),
+      TemporalProperty.transition(
+        'failed-build-keeps-current-phase',
+        prop<ModelStepContext<_SupervisorModelState>>(
+          (ctx) =>
+              ctx.actionName != 'failBuildRollback' ||
+              (ctx.state.currentPhase == ctx.prevState.currentPhase &&
+                  ctx.state.generation == ctx.prevState.generation),
+          label: 'rollback preserves current phase and generation',
         ),
       ),
     ],
@@ -1682,6 +1774,407 @@ _buildRouterSupervisorGenerator() =>
               'try_transition_after_terminate',
               postTerminateRejected: !ok,
             );
+          },
+        ),
+      ],
+    );
+
+final class _DelegatedCompletableRouterEvent extends RouterEvent
+    implements DelegatableEvent<Object> {
+  _DelegatedCompletableRouterEvent(this.event);
+
+  @override
+  final RouterEvent event;
+}
+
+final class _PendingGatedBuild {
+  _PendingGatedBuild({
+    required this.key,
+    required this.cancelToken,
+    required this.gate,
+  });
+
+  final _Phase key;
+  final CancelToken cancelToken;
+  final Completer<void> gate;
+}
+
+final class _FromSignalRaceTelemetry {
+  const _FromSignalRaceTelemetry({
+    required this.scopeGeneration,
+    required this.currentKey,
+    required this.signalKey,
+    required this.atRest,
+    required this.leakedInactiveCount,
+    required this.unsettledCompletableCount,
+    required this.lastAction,
+    required this.isDisposed,
+    required this.illegalPreservedInFlight,
+    required this.resyncConverged,
+    required this.rollbackKeptPreviousKey,
+  });
+
+  final int scopeGeneration;
+  final _Phase currentKey;
+  final _Phase signalKey;
+  final bool atRest;
+  final int leakedInactiveCount;
+  final int unsettledCompletableCount;
+  final String lastAction;
+  final bool isDisposed;
+  final bool illegalPreservedInFlight;
+  final bool resyncConverged;
+  final bool rollbackKeptPreviousKey;
+}
+
+final class _FromSignalRaceHarness
+    with
+        TemporalHostMixin<
+          _FromSignalRaceTelemetry,
+          String,
+          String,
+          String,
+          String
+        > {
+  final MutableSignal<_Phase> keySignal = MutableSignal<_Phase>(_Phase.splash);
+  final SupervisorPlan<_Phase> plan = SupervisorPlan<_Phase>(
+    initial: _Phase.splash,
+    transitions: const {
+      _Phase.splash: {_Phase.guest},
+      _Phase.guest: {_Phase.member},
+      _Phase.member: {_Phase.guest},
+    },
+  );
+
+  final List<RouterStateMachine> createdRouters = <RouterStateMachine>[];
+  final List<_PendingGatedBuild> pendingBuilds = <_PendingGatedBuild>[];
+  final List<_CompletablePopForPage> dispatchedCompletables =
+      <_CompletablePopForPage>[];
+
+  late final RouterSupervisor<_Phase> supervisor =
+      RouterSupervisor<_Phase>.fromSignal(
+        plan: plan,
+        keySignal: keySignal,
+        initialRoutes: [_TestRoute('boot')],
+        factory: (key, cancelToken) async {
+          if (_gateNextBuild) {
+            final gate = Completer<void>();
+            pendingBuilds.add(
+              _PendingGatedBuild(
+                key: key,
+                cancelToken: cancelToken,
+                gate: gate,
+              ),
+            );
+            await gate.future;
+          }
+          final router = RouterStateMachine(
+            initialRoutes: [_TestRoute('${key.name}-${++seq}')],
+          );
+          createdRouters.add(router);
+          return SupervisedRouteScope(router: router, scopeId: key.name);
+        },
+      );
+
+  bool _gateNextBuild = false;
+  bool initialized = false;
+  bool disposed = false;
+  int seq = 0;
+
+  @override
+  String get temporalMonitorName => 'RouterSupervisorFromSignalRacePbt';
+
+  @override
+  TemporalSpec<_FromSignalRaceTelemetry, String, String, String, String>
+  get temporalSpec => TemporalSpec.all([
+    TemporalSpec.invariant(
+      'zero-leaked-inactive-routers-at-rest',
+      when: (s) => s.hasState && s.state!.atRest,
+      holds: (s) => s.state!.leakedInactiveCount == 0,
+    ),
+    TemporalSpec.invariant(
+      'all-dispatched-completables-settle-at-rest',
+      when: (s) => s.hasState && s.state!.atRest,
+      holds: (s) => s.state!.unsettledCompletableCount == 0,
+    ),
+    TemporalSpec.invariant(
+      'illegal-try-preserves-in-flight-build',
+      when: (s) =>
+          s.hasState && s.state!.lastAction == 'illegal_try_during_gated_build',
+      holds: (s) => s.state!.illegalPreservedInFlight,
+    ),
+    TemporalSpec.invariant(
+      'resync-converges-to-signal',
+      when: (s) => s.hasState && s.state!.lastAction == 'resync_to_signal',
+      holds: (s) => s.state!.resyncConverged,
+    ),
+    TemporalSpec.invariant(
+      'rollback-preserves-previous-key',
+      when: (s) =>
+          s.hasState && s.state!.lastAction == 'fail_resync_and_rollback',
+      holds: (s) => s.state!.rollbackKeptPreviousKey,
+    ),
+    TemporalSpec.transition(
+      'generation-monotone',
+      (prev, next, _) => next.scopeGeneration >= prev.scopeGeneration,
+    ),
+  ]);
+
+  Future<void> ensureInit() async {
+    if (initialized) return;
+    initialized = true;
+    await supervisor.init();
+    _gateNextBuild = true;
+    initTemporalMonitor(
+      initialState: _snapshot('init', atRest: true),
+      hasInitialState: true,
+    );
+  }
+
+  Future<void> flush() async {
+    for (var i = 0; i < 6; i++) {
+      await Future<void>.value();
+    }
+  }
+
+  void releaseAllGates() {
+    while (pendingBuilds.isNotEmpty) {
+      final next = pendingBuilds.removeAt(0);
+      if (!next.gate.isCompleted) {
+        next.gate.complete();
+      }
+    }
+  }
+
+  _FromSignalRaceTelemetry _snapshot(
+    String action, {
+    bool atRest = false,
+    bool illegalPreservedInFlight = true,
+    bool resyncConverged = true,
+    bool rollbackKeptPreviousKey = true,
+  }) {
+    final active = supervisor.currentRouter;
+    final leaked = createdRouters
+        .where((r) => !identical(r, active) && !r.isDisposed)
+        .length;
+    final unsettled = dispatchedCompletables
+        .where((e) => !e.completer.isCompleted)
+        .length;
+    return _FromSignalRaceTelemetry(
+      scopeGeneration: supervisor.scopeGeneration,
+      currentKey: supervisor.currentKey,
+      signalKey: keySignal.value,
+      atRest: atRest,
+      leakedInactiveCount: leaked,
+      unsettledCompletableCount: unsettled,
+      lastAction: action,
+      isDisposed: supervisor.isDisposed,
+      illegalPreservedInFlight: illegalPreservedInFlight,
+      resyncConverged: resyncConverged,
+      rollbackKeptPreviousKey: rollbackKeptPreviousKey,
+    );
+  }
+
+  void record(
+    String action, {
+    bool atRest = false,
+    bool illegalPreservedInFlight = true,
+    bool resyncConverged = true,
+    bool rollbackKeptPreviousKey = true,
+  }) {
+    recordTemporal(
+      (m) => m.onStateChange(
+        _snapshot(
+          action,
+          atRest: atRest,
+          illegalPreservedInFlight: illegalPreservedInFlight,
+          resyncConverged: resyncConverged,
+          rollbackKeptPreviousKey: rollbackKeptPreviousKey,
+        ),
+        label: action,
+      ),
+    );
+  }
+
+  Future<void> teardown() async {
+    disposed = true;
+    _gateNextBuild = false;
+    final disposeFuture = supervisor.dispose();
+    releaseAllGates();
+    await disposeFuture;
+    await flush();
+    expect(
+      createdRouters.where((r) => !r.isDisposed),
+      isEmpty,
+      reason: 'Every created router (including cancelled builds) must dispose.',
+    );
+    expect(
+      dispatchedCompletables.where((e) => !e.completer.isCompleted),
+      isEmpty,
+      reason: 'Every dispatched completable must settle.',
+    );
+    disposeTemporalMonitor();
+  }
+}
+
+TemporalGenerator<_FromSignalRaceHarness> _buildFromSignalRaceGenerator() =>
+    TemporalGenerator<_FromSignalRaceHarness>(
+      name: 'RouterSupervisorFromSignalRacePbt',
+      create: (_, _) => _FromSignalRaceHarness(),
+      dispose: (h) => h.teardown(),
+      actions: [
+        PbtAction.guided(
+          name: 'signal_change_or_oscillate',
+          weight: 4,
+          guard: (h) => !h.disposed,
+          run: (h, ctx) async {
+            await h.ensureInit();
+            final choices = _Phase.values
+                .where((p) => p != h.keySignal.value)
+                .toList();
+            h.keySignal.value = choices[ctx.rng.nextInt(choices.length)];
+            await h.flush();
+            h.record('signal_change_or_oscillate');
+          },
+        ),
+        PbtAction.guided(
+          name: 'release_oldest_gated_build',
+          weight: 4,
+          guard: (h) => h.pendingBuilds.isNotEmpty,
+          run: (h, _) async {
+            await h.ensureInit();
+            final next = h.pendingBuilds.removeAt(0);
+            if (!next.gate.isCompleted) {
+              next.gate.complete();
+            }
+            await h.flush();
+            h.record(
+              'release_oldest_gated_build',
+              atRest: h.pendingBuilds.isEmpty,
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'illegal_try_during_gated_build',
+          weight: 2,
+          guard: (h) =>
+              !h.disposed &&
+              h.pendingBuilds.any((b) => !b.cancelToken.isCancelled),
+          run: (h, _) async {
+            await h.ensureInit();
+            final activeBuild = h.pendingBuilds.firstWhere(
+              (b) => !b.cancelToken.isCancelled,
+            );
+            var preserved = true;
+            for (final candidate in _Phase.values) {
+              if (!h.plan.canTransition(h.supervisor.currentKey, candidate)) {
+                final future = h.supervisor.tryTransitionTo(candidate);
+                preserved = !activeBuild.cancelToken.isCancelled;
+                // Release all gates (including any earlier superseded gates) so
+                // the queued illegal check drains cleanly without blocking.
+                final prevGating = h._gateNextBuild;
+                h._gateNextBuild = false;
+                h.releaseAllGates();
+                await future;
+                h._gateNextBuild = prevGating;
+                break;
+              }
+            }
+            await h.flush();
+            h.record(
+              'illegal_try_during_gated_build',
+              illegalPreservedInFlight: preserved,
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'fail_resync_and_rollback',
+          weight: 2,
+          guard: (h) => !h.disposed && h.pendingBuilds.isEmpty,
+          run: (h, _) async {
+            await h.ensureInit();
+            final beforeKey = h.supervisor.currentKey;
+            final beforeGen = h.supervisor.scopeGeneration;
+            final resyncFuture = h.supervisor.resync();
+            await h.flush();
+            if (h.pendingBuilds.isNotEmpty) {
+              final build = h.pendingBuilds.removeAt(0);
+              if (!build.gate.isCompleted) {
+                build.gate.completeError(StateError('injected build error'));
+              }
+            }
+            try {
+              await resyncFuture;
+            } on StateError {
+              // Expected factory rollback failure.
+            }
+            await h.flush();
+            h.record(
+              'fail_resync_and_rollback',
+              atRest: h.pendingBuilds.isEmpty,
+              rollbackKeptPreviousKey:
+                  h.supervisor.currentKey == beforeKey &&
+                  h.supervisor.scopeGeneration == beforeGen,
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'resync_to_signal',
+          weight: 2,
+          guard: (h) => !h.disposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            final prevGating = h._gateNextBuild;
+            h._gateNextBuild = false;
+            h.releaseAllGates();
+            await h.supervisor.resync();
+            h._gateNextBuild = prevGating;
+            await h.flush();
+            h.record(
+              'resync_to_signal',
+              atRest: h.pendingBuilds.isEmpty,
+              resyncConverged: h.supervisor.currentKey == h.keySignal.value,
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispatch_delegated_and_raw_completable',
+          weight: 3,
+          run: (h, ctx) async {
+            await h.ensureInit();
+            final state = h.supervisor.currentState;
+            final identity = ctx.rng.nextBool()
+                ? state.pageIdentityAt(state.length - 1)
+                : RouterState.scopePrefix(999) / const ValueIdentityKey('old');
+            final popEvent = _CompletablePopForPage(identity);
+            h.dispatchedCompletables.add(popEvent);
+            final RouterEvent dispatched = ctx.rng.nextBool()
+                ? _DelegatedCompletableRouterEvent(popEvent)
+                : popEvent;
+            if (ctx.rng.nextBool()) {
+              h.supervisor.add(dispatched);
+              await popEvent.completer.future;
+            } else {
+              await h.supervisor.addCompletable(dispatched);
+            }
+            await h.flush();
+            h.record('dispatch_delegated_and_raw_completable');
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispose_concurrent_mid_flight',
+          weight: 1,
+          guard: (h) => !h.disposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            h.disposed = true;
+            h._gateNextBuild = false;
+            final f1 = h.supervisor.dispose();
+            final f2 = h.supervisor.dispose();
+            h.releaseAllGates();
+            await Future.wait([f1, f2]);
+            await h.flush();
+            h.record('dispose_concurrent_mid_flight', atRest: true);
           },
         ),
       ],

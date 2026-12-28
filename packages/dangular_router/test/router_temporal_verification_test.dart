@@ -268,7 +268,11 @@ final class _RouterTelemetry {
     required this.lastAllowDuplicate,
     required this.lastTargetPath,
     required this.acceptedSyncPushWhenIdle,
+    required this.pushedSameTopPath,
+    required this.pushDedupHeld,
     required this.acceptedSyncPopWhenIdle,
+    required this.popClampedHeld,
+    required this.delegatedSettled,
   });
 
   final String stackKeys;
@@ -284,7 +288,11 @@ final class _RouterTelemetry {
   final bool lastAllowDuplicate;
   final CanonicalPath<Object?>? lastTargetPath;
   final bool acceptedSyncPushWhenIdle;
+  final bool pushedSameTopPath;
+  final bool pushDedupHeld;
   final bool acceptedSyncPopWhenIdle;
+  final bool popClampedHeld;
+  final bool delegatedSettled;
 
   @override
   String toString() =>
@@ -400,16 +408,25 @@ _buildRouterTemporalSpec() => TemporalSpec.all([
     'disposed-freezes-stack',
     (prev, next, _) => !prev.isDisposed || next.stackKeys == prev.stackKeys,
   ),
-  TemporalSpec.transition('pop-clamps-at-root', (prev, next, _) {
-    if (!next.acceptedSyncPopWhenIdle) return true;
-    if (prev.length == 1) return next.length == 1;
-    return next.length == prev.length - 1;
-  }),
-  TemporalSpec.transition('push-dedups-top-path', (prev, next, _) {
-    if (!next.acceptedSyncPushWhenIdle || next.lastAllowDuplicate) return true;
-    if (next.lastTargetPath != prev.stackPaths.last) return true;
-    return next.length == prev.length;
-  }),
+  TemporalSpec.invariant(
+    'pop-clamps-at-root',
+    when: (s) => s.hasState && s.state!.acceptedSyncPopWhenIdle,
+    holds: (s) => s.state!.popClampedHeld,
+  ),
+  TemporalSpec.invariant(
+    'push-dedups-top-path',
+    when: (s) =>
+        s.hasState &&
+        s.state!.acceptedSyncPushWhenIdle &&
+        !s.state!.lastAllowDuplicate &&
+        s.state!.pushedSameTopPath,
+    holds: (s) => s.state!.pushDedupHeld,
+  ),
+  TemporalSpec.invariant(
+    'delegated-completable-always-settles',
+    when: (s) => s.hasState && s.state!.lastOp == 'delegated_completable_event',
+    holds: (s) => s.state!.delegatedSettled,
+  ),
   TemporalSpec.leadsTo(
     'async-command-settles',
     trigger: (s) => s.hasState && s.state!.inFlightAsyncCount > 0,
@@ -512,7 +529,7 @@ final class _RouterVerificationHarness
   get temporalSpec => _buildRouterTemporalSpec();
 
   Future<void> dispatchAndRecord(
-    Future<void> future,
+    Future<void> Function() dispatch,
     String op, {
     bool isProxy = false,
     bool allowDuplicate = false,
@@ -529,19 +546,31 @@ final class _RouterVerificationHarness
         _pendingUnsettledCount == 0 &&
         !fuzz.hasPending;
     if (idleBefore) {
-      await trackFuture(future, recordOnSettle: false);
+      final prevLen = router.currentState.length;
+      final prevTopPath = router.currentState.currentPath;
+      await trackFuture(dispatch(), recordOnSettle: false);
+      final nextLen = router.currentState.length;
+      final pushedSameTop =
+          checkSyncPush && !allowDuplicate && targetPath == prevTopPath;
+      final dedupHeld = !pushedSameTop || nextLen == prevLen;
+      final popHeld =
+          !checkSyncPop ||
+          (prevLen == 1 ? nextLen == 1 : nextLen == prevLen - 1);
       _record(
         op,
         allowDuplicate: allowDuplicate,
         targetPath: targetPath,
         acceptedSyncPushWhenIdle: checkSyncPush,
+        pushedSameTopPath: pushedSameTop,
+        pushDedupHeld: dedupHeld,
         acceptedSyncPopWhenIdle: checkSyncPop,
+        popClampedHeld: popHeld,
       );
     } else if (blockedByDetachedProxy) {
-      await trackFuture(future, recordOnSettle: false);
+      await trackFuture(dispatch(), recordOnSettle: false);
       _record(op);
     } else {
-      unawaited(trackFuture(future));
+      unawaited(trackFuture(dispatch()));
       _record(op);
     }
   }
@@ -568,7 +597,11 @@ final class _RouterVerificationHarness
     bool lastAllowDuplicate = false,
     CanonicalPath<Object?>? lastTargetPath,
     bool acceptedSyncPushWhenIdle = false,
+    bool pushedSameTopPath = false,
+    bool pushDedupHeld = true,
     bool acceptedSyncPopWhenIdle = false,
+    bool popClampedHeld = true,
+    bool delegatedSettled = true,
   }) {
     final stack = router.currentState.stack;
     return _RouterTelemetry(
@@ -585,7 +618,11 @@ final class _RouterVerificationHarness
       lastAllowDuplicate: lastAllowDuplicate,
       lastTargetPath: lastTargetPath,
       acceptedSyncPushWhenIdle: acceptedSyncPushWhenIdle,
+      pushedSameTopPath: pushedSameTopPath,
+      pushDedupHeld: pushDedupHeld,
       acceptedSyncPopWhenIdle: acceptedSyncPopWhenIdle,
+      popClampedHeld: popClampedHeld,
+      delegatedSettled: delegatedSettled,
     );
   }
 
@@ -594,7 +631,11 @@ final class _RouterVerificationHarness
     bool allowDuplicate = false,
     CanonicalPath<Object?>? targetPath,
     bool acceptedSyncPushWhenIdle = false,
+    bool pushedSameTopPath = false,
+    bool pushDedupHeld = true,
     bool acceptedSyncPopWhenIdle = false,
+    bool popClampedHeld = true,
+    bool delegatedSettled = true,
   }) {
     if (_tornDown) return;
     recordTemporal(
@@ -604,7 +645,11 @@ final class _RouterVerificationHarness
           lastAllowDuplicate: allowDuplicate,
           lastTargetPath: targetPath,
           acceptedSyncPushWhenIdle: acceptedSyncPushWhenIdle,
+          pushedSameTopPath: pushedSameTopPath,
+          pushDedupHeld: pushDedupHeld,
           acceptedSyncPopWhenIdle: acceptedSyncPopWhenIdle,
+          popClampedHeld: popClampedHeld,
+          delegatedSettled: delegatedSettled,
         ),
         label: op,
       ),
@@ -647,7 +692,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
               )
             : h.routes[ctx.rng.nextInt(h.routes.length)];
         await h.dispatchAndRecord(
-          h.router.pushRoute(target),
+          () => h.router.pushRoute(target),
           'push_seq',
           targetPath: target.path,
           checkSyncPush: true,
@@ -660,7 +705,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
         await h.ensureInit();
         final target = h.routes[ctx.rng.nextInt(h.routes.length)];
         await h.dispatchAndRecord(
-          h.router.pushRoute(target, allowDuplicate: true),
+          () => h.router.pushRoute(target, allowDuplicate: true),
           'push_dup',
           allowDuplicate: true,
         );
@@ -672,7 +717,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
         await h.ensureInit();
         final target = h.routes[ctx.rng.nextInt(h.routes.length)];
         await h.dispatchAndRecord(
-          h.router.pushRoute(target, policy: RouterQueuePolicy.droppable),
+          () => h.router.pushRoute(target, policy: RouterQueuePolicy.droppable),
           'push_droppable',
         );
       },
@@ -683,7 +728,8 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
         await h.ensureInit();
         final target = h.routes[ctx.rng.nextInt(h.routes.length)];
         await h.dispatchAndRecord(
-          h.router.pushRoute(target, policy: RouterQueuePolicy.restartable),
+          () =>
+              h.router.pushRoute(target, policy: RouterQueuePolicy.restartable),
           'push_restartable',
         );
       },
@@ -693,7 +739,89 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       weight: 2,
       run: (h, _) async {
         await h.ensureInit();
-        await h.dispatchAndRecord(h.router.pop(), 'pop', checkSyncPop: true);
+        await h.dispatchAndRecord(
+          () => h.router.pop(),
+          'pop',
+          checkSyncPop: true,
+        );
+      },
+    ),
+    PbtAction.guided(
+      name: 'forPage_valid_and_stale_pop',
+      weight: 2,
+      run: (h, _) async {
+        await h.ensureInit();
+        final snap = h.router.currentState;
+        final topId = snap.pageIdentityAt(snap.length - 1);
+        final idleBefore =
+            !h.router.isDisposed &&
+            !h.router.cancelToken.isCancelled &&
+            h.inFlightAsyncCount == 0 &&
+            h._pendingUnsettledCount == 0 &&
+            !h.fuzz.hasPending;
+        if (idleBefore) {
+          final prevLen = snap.length;
+          // Dispatching two PopRouterEvent.forPage events from the same
+          // snapshot must pop at most once (second is stale and ignored).
+          await h.trackFuture(
+            h.router.addCompletable(PopRouterEvent.forPage(topId)),
+            recordOnSettle: false,
+          );
+          await h.trackFuture(
+            h.router.addCompletable(PopRouterEvent.forPage(topId)),
+            recordOnSettle: false,
+          );
+          final nextLen = h.router.currentState.length;
+          final expectedLen = prevLen == 1 ? 1 : prevLen - 1;
+          expect(nextLen, expectedLen);
+          h._record('forPage_valid_and_stale_pop');
+        } else {
+          unawaited(
+            h.trackFuture(
+              h.router.addCompletable(PopRouterEvent.forPage(topId)),
+            ),
+          );
+          h._record('forPage_valid_and_stale_pop');
+        }
+      },
+    ),
+    PbtAction.guided(
+      name: 'delegated_completable_event',
+      weight: 2,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final inner = _CompletablePush(
+          h.routes[ctx.rng.nextInt(h.routes.length)],
+        );
+        final wrapped = _DelegatedRouterEvent(inner);
+        final blocked =
+            h.proxy.isDetached ||
+            h.router.isDisposed ||
+            h.router.cancelToken.isCancelled;
+        if (blocked) {
+          h.proxy.add(wrapped);
+          await Future<void>.value();
+          h._record(
+            'delegated_completable_event',
+            delegatedSettled: inner.completer.isCompleted,
+          );
+        } else {
+          final idle =
+              h.inFlightAsyncCount == 0 &&
+              h._pendingUnsettledCount == 0 &&
+              !h.fuzz.hasPending;
+          h.proxy.add(wrapped);
+          if (idle) {
+            await h.trackFuture(inner.completer.future, recordOnSettle: false);
+            h._record(
+              'delegated_completable_event',
+              delegatedSettled: inner.completer.isCompleted,
+            );
+          } else {
+            unawaited(h.trackFuture(inner.completer.future));
+            h._record('delegated_completable_event', delegatedSettled: true);
+          }
+        }
       },
     ),
     PbtAction.guided(
@@ -702,7 +830,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
         await h.ensureInit();
         final target = h.routes[ctx.rng.nextInt(h.routes.length)];
         await h.dispatchAndRecord(
-          h.router.popUntil((r) => r.path == target.path),
+          () => h.router.popUntil((r) => r.path == target.path),
           'popUntil',
         );
       },
@@ -712,7 +840,10 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, ctx) async {
         await h.ensureInit();
         final target = h.routes[ctx.rng.nextInt(h.routes.length)];
-        await h.dispatchAndRecord(h.router.replaceTop(target), 'replaceTop');
+        await h.dispatchAndRecord(
+          () => h.router.replaceTop(target),
+          'replaceTop',
+        );
       },
     ),
     PbtAction.guided(
@@ -723,7 +854,10 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
           1 + ctx.rng.nextInt(3),
           (_) => h.routes[ctx.rng.nextInt(h.routes.length)],
         );
-        await h.dispatchAndRecord(h.router.setStack(next), 'setStack_valid');
+        await h.dispatchAndRecord(
+          () => h.router.setStack(next),
+          'setStack_valid',
+        );
       },
     ),
     PbtAction.guided(
@@ -734,7 +868,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
           h.expectedEmptyStackErrors++;
         }
         await h.dispatchAndRecord(
-          h.router.setStack(const <NavigationRoute>[]),
+          () => h.router.setStack(const <NavigationRoute>[]),
           'setStack_empty_rejected',
         );
       },
@@ -744,7 +878,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, _) async {
         await h.ensureInit();
         await h.dispatchAndRecord(
-          h.router.addCompletable(
+          () => h.router.addCompletable(
             ResolveRawPathRouterEvent(
               Uri.parse('/item/7'),
               entryType: _TestEntry.internal,
@@ -759,7 +893,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, _) async {
         await h.ensureInit();
         await h.dispatchAndRecord(
-          h.router.addCompletable(
+          () => h.router.addCompletable(
             ResolveRawPathRouterEvent(
               Uri.parse('/legacy/9'),
               entryType: _TestEntry.internal,
@@ -774,7 +908,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, _) async {
         await h.ensureInit();
         await h.dispatchAndRecord(
-          h.router.addCompletable(
+          () => h.router.addCompletable(
             ResolveRawPathRouterEvent(
               Uri.parse('/item/bad'),
               entryType: _TestEntry.deepLink,
@@ -789,7 +923,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, _) async {
         await h.ensureInit();
         await h.dispatchAndRecord(
-          h.router.addCompletable(
+          () => h.router.addCompletable(
             ResolveRawPathRouterEvent(
               Uri.parse('/missing'),
               entryType: _TestEntry.notification,
@@ -804,7 +938,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, _) async {
         await h.ensureInit();
         await h.dispatchAndRecord(
-          h.router.addCompletable(
+          () => h.router.addCompletable(
             ResolveRawPathRouterEvent(
               Uri.parse('/settings'),
               entryType: _TestEntry.internal,
@@ -820,7 +954,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
       run: (h, _) async {
         await h.ensureInit();
         await h.dispatchAndRecord(
-          h.router.addCompletable(
+          () => h.router.addCompletable(
             ResolveRawPathRouterEvent(
               Uri.parse('/home'),
               entryType: _TestEntry.internal,
@@ -833,7 +967,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
     ),
     PbtAction.guided(
       name: 'start_gated_async',
-      weight: 2,
+      weight: 3,
       run: (h, ctx) async {
         await h.ensureInit();
         final route = h.routes[ctx.rng.nextInt(h.routes.length)];
@@ -878,7 +1012,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
     ),
     PbtAction.guided(
       name: 'release_gated_async',
-      weight: 2,
+      weight: 4,
       guard: (h) => h.fuzz.hasPending,
       run: (h, ctx) async {
         await h.fuzz.completeRandom(ctx.rng, errorProbability: 0.25);
@@ -900,7 +1034,7 @@ TemporalGenerator<_RouterVerificationHarness> _buildRouterGenerator({
         await h.ensureInit();
         final target = h.routes[ctx.rng.nextInt(h.routes.length)];
         await h.dispatchAndRecord(
-          h.proxy.pushRoute(target),
+          () => h.proxy.pushRoute(target),
           'dispatch_via_proxy',
           isProxy: true,
         );
@@ -1019,25 +1153,41 @@ void main() {
     expect(expiredPopMutant.passed, isFalse);
   });
 
-  test(
-    'V-T-NV-RTR-008 TemporalGenerator verifies StateMachinePlanKeySource + '
-    'SwitchingRouter.fromSignal with zero illegal transitions or stale leaks',
-    () async {
-      final result = await runTemporalGenerator(
-        _buildSignalSwitchGenerator(),
-        runs: 60,
-        maxSteps: 16,
-        seed: 20261216,
-        throwOnFailure: true,
-      );
-      expect(result.passed, isTrue, reason: '${result.failure}');
-      final report = result.report!;
-      expect(report.vacuousProperties, isEmpty);
-      for (final entry in report.actionStats.entries) {
-        expect(entry.value.executed, greaterThan(0), reason: entry.key);
-      }
-    },
-  );
+  test('V-T-NV-RTR-007 TemporalGenerator verifies nested '
+      'SwitchingRouter(SwitchingRouter) multi-layer pageIdentityPrefix pop '
+      'routing, stale rejection, and mid-run dispose', () async {
+    final result = await runTemporalGenerator(
+      _buildNestedSwitchingGenerator(),
+      runs: 60,
+      maxSteps: 18,
+      seed: 20261231,
+      throwOnFailure: true,
+    );
+    expect(result.passed, isTrue, reason: '${result.failure}');
+    final report = result.report!;
+    expect(report.vacuousProperties, isEmpty);
+    for (final entry in report.actionStats.entries) {
+      expect(entry.value.executed, greaterThan(0), reason: entry.key);
+    }
+  });
+
+  test('V-T-NV-RTR-008 TemporalGenerator verifies StateMachinePlanKeySource + '
+      'SwitchingRouter.fromSignal with SignalBatch coalescing, forPage, '
+      'DelegatableEvent, and mid-run dispose', () async {
+    final result = await runTemporalGenerator(
+      _buildSignalSwitchGenerator(),
+      runs: 60,
+      maxSteps: 18,
+      seed: 20261216,
+      throwOnFailure: true,
+    );
+    expect(result.passed, isTrue, reason: '${result.failure}');
+    final report = result.report!;
+    expect(report.vacuousProperties, isEmpty);
+    for (final entry in report.actionStats.entries) {
+      expect(entry.value.executed, greaterThan(0), reason: entry.key);
+    }
+  });
 }
 
 final class _SwitchingModelState {
@@ -1441,6 +1591,295 @@ final class _CompletablePush extends PushRouterEvent
   _CompletablePush(super.route);
 }
 
+final class _DelegatedRouterEvent extends RouterEvent
+    implements DelegatableEvent<Object> {
+  _DelegatedRouterEvent(this.event);
+
+  @override
+  final RouterEvent event;
+}
+
+final class _NestedSwitchingSnapshot {
+  const _NestedSwitchingSnapshot({
+    required this.outerGeneration,
+    required this.prevOuterGeneration,
+    required this.stackLength,
+    required this.validPopWorked,
+    required this.stalePopRejected,
+    required this.postDisposeSettled,
+    required this.lastAction,
+  });
+
+  final int outerGeneration;
+  final int prevOuterGeneration;
+  final int stackLength;
+  final bool validPopWorked;
+  final bool stalePopRejected;
+  final bool postDisposeSettled;
+  final String lastAction;
+}
+
+final class _NestedSwitchingHarness
+    with
+        TemporalHostMixin<
+          _NestedSwitchingSnapshot,
+          String,
+          String,
+          String,
+          String
+        > {
+  _NestedSwitchingHarness() {
+    leafA1 = RouterStateMachine(initialRoutes: [_ModelRoute('a1')]);
+    leafA2 = RouterStateMachine(initialRoutes: [_ModelRoute('a2')]);
+    leafB1 = RouterStateMachine(initialRoutes: [_ModelRoute('b1')]);
+    leafB2 = RouterStateMachine(initialRoutes: [_ModelRoute('b2')]);
+    innerA = SwitchingRouter(initialRouter: leafA1, initialScopeId: 'a1');
+    innerB = SwitchingRouter(initialRouter: leafB1, initialScopeId: 'b1');
+    outer = SwitchingRouter(initialRouter: innerA, initialScopeId: 'innerA');
+    initTemporalMonitor(initialState: _snapshot('init'), hasInitialState: true);
+  }
+
+  late final RouterStateMachine leafA1;
+  late final RouterStateMachine leafA2;
+  late final RouterStateMachine leafB1;
+  late final RouterStateMachine leafB2;
+  late final SwitchingRouter innerA;
+  late final SwitchingRouter innerB;
+  late final SwitchingRouter outer;
+
+  final List<IdentityKey> staleIdentities = <IdentityKey>[];
+  bool _initialized = false;
+  bool _tornDown = false;
+  int _seq = 0;
+  int _prevGen = 0;
+  int _currGen = 0;
+
+  RouterStateMachine get activeLeaf {
+    final activeInner = outer.activeRouter as SwitchingRouter;
+    return activeInner.activeRouter! as RouterStateMachine;
+  }
+
+  @override
+  String get temporalMonitorName => 'NestedSwitchingRouterPbt';
+
+  @override
+  TemporalSpec<_NestedSwitchingSnapshot, String, String, String, String>
+  get temporalSpec => TemporalSpec.all([
+    TemporalSpec.invariant(
+      'nested-stack-non-empty',
+      holds: (s) => !s.hasState || s.state!.stackLength >= 1,
+    ),
+    TemporalSpec.invariant(
+      'nested-generation-monotone',
+      holds: (s) =>
+          !s.hasState ||
+          s.state!.outerGeneration >= s.state!.prevOuterGeneration,
+    ),
+    TemporalSpec.invariant(
+      'nested-valid-forPage-pops-leaf',
+      when: (s) => s.hasState && s.state!.lastAction == 'valid_nested_forPage',
+      holds: (s) => s.state!.validPopWorked,
+    ),
+    TemporalSpec.invariant(
+      'nested-stale-forPage-rejected',
+      when: (s) => s.hasState && s.state!.lastAction == 'stale_nested_forPage',
+      holds: (s) => s.state!.stalePopRejected,
+    ),
+    TemporalSpec.invariant(
+      'nested-post-dispose-settles',
+      when: (s) =>
+          s.hasState && s.state!.lastAction == 'post_dispose_nested_dispatch',
+      holds: (s) => s.state!.postDisposeSettled,
+    ),
+  ]);
+
+  Future<void> ensureInit() async {
+    if (_initialized) return;
+    _initialized = true;
+    await leafA1.init();
+    await leafA2.init();
+    await leafB1.init();
+    await leafB2.init();
+  }
+
+  _NestedSwitchingSnapshot _snapshot(
+    String action, {
+    bool validPopWorked = true,
+    bool stalePopRejected = true,
+    bool postDisposeSettled = true,
+  }) => _NestedSwitchingSnapshot(
+    outerGeneration: _currGen,
+    prevOuterGeneration: _prevGen,
+    stackLength: outer.currentState.length,
+    validPopWorked: validPopWorked,
+    stalePopRejected: stalePopRejected,
+    postDisposeSettled: postDisposeSettled,
+    lastAction: action,
+  );
+
+  void record(
+    String action, {
+    bool validPopWorked = true,
+    bool stalePopRejected = true,
+    bool postDisposeSettled = true,
+  }) {
+    if (_tornDown) return;
+    _prevGen = _currGen;
+    _currGen = outer.currentState.scopeGeneration;
+    recordTemporal(
+      (m) => m.onStateChange(
+        _snapshot(
+          action,
+          validPopWorked: validPopWorked,
+          stalePopRejected: stalePopRejected,
+          postDisposeSettled: postDisposeSettled,
+        ),
+        label: action,
+      ),
+    );
+  }
+
+  Future<void> dispose() async {
+    if (_tornDown) return;
+    _tornDown = true;
+    await outer.dispose();
+    await innerA.dispose();
+    await innerB.dispose();
+    await leafA1.dispose();
+    await leafA2.dispose();
+    await leafB1.dispose();
+    await leafB2.dispose();
+    disposeTemporalMonitor();
+  }
+}
+
+TemporalGenerator<_NestedSwitchingHarness> _buildNestedSwitchingGenerator() =>
+    TemporalGenerator<_NestedSwitchingHarness>(
+      name: 'NestedSwitchingRouterPbt',
+      create: (_, _) => _NestedSwitchingHarness(),
+      dispose: (h) => h.dispose(),
+      actions: [
+        PbtAction.guided(
+          name: 'push_on_outer',
+          weight: 3,
+          guard: (h) => !h.outer.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            await h.outer.pushRoute(_ModelRoute('n-${++h._seq}'));
+            h.record('push_on_outer');
+          },
+        ),
+        PbtAction.guided(
+          name: 'switch_inner',
+          weight: 2,
+          guard: (h) => !h.outer.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            final before = h.outer.currentState;
+            h.staleIdentities.add(before.pageIdentityAt(before.length - 1));
+            final activeInner = h.outer.activeRouter as SwitchingRouter;
+            if (identical(activeInner, h.innerA)) {
+              final next = identical(h.innerA.activeRouter, h.leafA1)
+                  ? h.leafA2
+                  : h.leafA1;
+              h.innerA.switchRouter(
+                next,
+                scopeId: identical(next, h.leafA1) ? 'a1' : 'a2',
+              );
+            } else {
+              final next = identical(h.innerB.activeRouter, h.leafB1)
+                  ? h.leafB2
+                  : h.leafB1;
+              h.innerB.switchRouter(
+                next,
+                scopeId: identical(next, h.leafB1) ? 'b1' : 'b2',
+              );
+            }
+            h.record('switch_inner');
+          },
+        ),
+        PbtAction.guided(
+          name: 'switch_outer',
+          weight: 2,
+          guard: (h) => !h.outer.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            final before = h.outer.currentState;
+            h.staleIdentities.add(before.pageIdentityAt(before.length - 1));
+            final next = identical(h.outer.activeRouter, h.innerA)
+                ? h.innerB
+                : h.innerA;
+            h.outer.switchRouter(
+              next,
+              scopeId: identical(next, h.innerA) ? 'innerA' : 'innerB',
+            );
+            h.record('switch_outer');
+          },
+        ),
+        PbtAction.guided(
+          name: 'valid_nested_forPage',
+          weight: 3,
+          guard: (h) => !h.outer.isDisposed && h.outer.currentState.length > 1,
+          run: (h, _) async {
+            await h.ensureInit();
+            final leaf = h.activeLeaf;
+            final beforeLen = leaf.currentState.length;
+            final snap = h.outer.currentState;
+            final topId = snap.pageIdentityAt(snap.length - 1);
+            await h.outer.addCompletable(PopRouterEvent.forPage(topId));
+            h.record(
+              'valid_nested_forPage',
+              validPopWorked: leaf.currentState.length == beforeLen - 1,
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'stale_nested_forPage',
+          weight: 2,
+          guard: (h) =>
+              !h.outer.isDisposed &&
+              h.outer.currentState.length > 1 &&
+              h.staleIdentities.isNotEmpty,
+          run: (h, ctx) async {
+            await h.ensureInit();
+            final leaf = h.activeLeaf;
+            final beforeLen = leaf.currentState.length;
+            final stale =
+                h.staleIdentities[ctx.rng.nextInt(h.staleIdentities.length)];
+            await h.outer.addCompletable(PopRouterEvent.forPage(stale));
+            h.record(
+              'stale_nested_forPage',
+              stalePopRejected: leaf.currentState.length == beforeLen,
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispose_outer_mid_run',
+          weight: 1,
+          guard: (h) => !h.outer.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            await h.outer.dispose();
+            h.record('dispose_outer_mid_run');
+          },
+        ),
+        PbtAction.guided(
+          name: 'post_dispose_nested_dispatch',
+          weight: 2,
+          guard: (h) => h.outer.isDisposed,
+          run: (h, _) async {
+            final ev = _CompletablePush(_ModelRoute('after_nested_dispose'));
+            h.outer.add(_DelegatedRouterEvent(ev));
+            await Future<void>.value();
+            h.record(
+              'post_dispose_nested_dispatch',
+              postDisposeSettled: ev.completer.isCompleted,
+            );
+          },
+        ),
+      ],
+    );
+
 enum _AuthNode { guest, onboarding, session }
 
 enum _MaintNode { online, maintenance }
@@ -1542,6 +1981,11 @@ final class _SignalSwitchHarness
   int staleLeaks = 0;
   int prevGeneration = 0;
   int currentGeneration = 0;
+  int _seq = 0;
+  final List<IdentityKey> priorIdentities = <IdentityKey>[];
+  String lastLabel = 'init';
+  bool lastBatchCoalesced = true;
+  bool lastPostDisposeOk = true;
 
   @override
   TemporalSpec<_SignalSwitchSnapshot, String, String, String, String>
@@ -1557,7 +2001,19 @@ final class _SignalSwitchHarness
     ),
     TemporalSpec.invariant(
       'signal-switch-matches-controller',
-      holds: (s) => !s.hasState || s.state!.scopeId == s.state!.controllerKey,
+      when: (s) => s.hasState && !s.state!.disposed,
+      holds: (s) => s.state!.scopeId == s.state!.controllerKey,
+    ),
+    TemporalSpec.invariant(
+      'signal-batch-multi-hop-coalesced',
+      when: (s) => s.hasState && s.state!.lastLabel == 'signal_batch_multi_hop',
+      holds: (s) => s.state!.batchCoalesced,
+    ),
+    TemporalSpec.invariant(
+      'signal-post-dispose-silent-and-settled',
+      when: (s) =>
+          s.hasState && s.state!.lastLabel == 'post_dispose_signal_dispatch',
+      holds: (s) => s.state!.postDisposeOk,
     ),
   ]);
 
@@ -1567,10 +2023,21 @@ final class _SignalSwitchHarness
     prevGeneration: prevGeneration,
     generation: currentGeneration,
     staleLeaks: staleLeaks,
+    disposed: switching.isDisposed,
+    lastLabel: lastLabel,
+    batchCoalesced: lastBatchCoalesced,
+    postDisposeOk: lastPostDisposeOk,
   );
 
-  void recordStep(String label) {
+  void recordStep(
+    String label, {
+    bool batchCoalesced = true,
+    bool postDisposeOk = true,
+  }) {
     if (_tornDown) return;
+    lastLabel = label;
+    lastBatchCoalesced = batchCoalesced;
+    lastPostDisposeOk = postDisposeOk;
     prevGeneration = currentGeneration;
     currentGeneration = switching.currentState.scopeGeneration;
     recordTemporal((m) => m.onStateChange(_buildSnapshot(), label: label));
@@ -1604,6 +2071,10 @@ final class _SignalSwitchSnapshot {
     required this.prevGeneration,
     required this.generation,
     required this.staleLeaks,
+    required this.disposed,
+    required this.lastLabel,
+    required this.batchCoalesced,
+    required this.postDisposeOk,
   });
 
   final String controllerKey;
@@ -1611,6 +2082,10 @@ final class _SignalSwitchSnapshot {
   final int prevGeneration;
   final int generation;
   final int staleLeaks;
+  final bool disposed;
+  final String lastLabel;
+  final bool batchCoalesced;
+  final bool postDisposeOk;
 }
 
 TemporalGenerator<_SignalSwitchHarness> _buildSignalSwitchGenerator() =>
@@ -1627,12 +2102,62 @@ TemporalGenerator<_SignalSwitchHarness> _buildSignalSwitchGenerator() =>
               h.controller.plan.targetsOf(h.controller.currentKey).isNotEmpty,
           run: (h, ctx) async {
             await h.ensureInit();
+            final before = h.switching.currentState;
+            h.priorIdentities.add(before.pageIdentityAt(before.length - 1));
             final choices = h.controller.plan
                 .targetsOf(h.controller.currentKey)
                 .toList();
             final target = choices[ctx.rng.nextInt(choices.length)];
             h.controller.transitionTo(target);
             h.recordStep('legal_transition');
+          },
+        ),
+        PbtAction.guided(
+          name: 'signal_batch_multi_hop',
+          weight: 2,
+          guard: (h) => !h.switching.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            final beforeGen = h.switching.scopeGeneration;
+            final before = h.switching.currentState;
+            h.priorIdentities.add(before.pageIdentityAt(before.length - 1));
+            SignalBatch.run(() {
+              final hop1 = h.controller.plan
+                  .targetsOf(h.controller.currentKey)
+                  .first;
+              h.controller.transitionTo(hop1);
+              final hop2 = h.controller.plan.targetsOf(hop1).first;
+              h.controller.transitionTo(hop2);
+            });
+            final genDelta = h.switching.scopeGeneration - beforeGen;
+            h.recordStep(
+              'signal_batch_multi_hop',
+              batchCoalesced: genDelta <= 1,
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'forPage_and_delegated_event',
+          weight: 2,
+          guard: (h) => !h.switching.isDisposed,
+          run: (h, ctx) async {
+            await h.ensureInit();
+            await h.switching.pushRoute(_ModelRoute('sig-${++h._seq}'));
+            final snap = h.switching.currentState;
+            if (ctx.rng.nextBool() && h.priorIdentities.isNotEmpty) {
+              final stale =
+                  h.priorIdentities[ctx.rng.nextInt(h.priorIdentities.length)];
+              final beforeLen = snap.length;
+              await h.switching.addCompletable(PopRouterEvent.forPage(stale));
+              expect(h.switching.currentState.length, beforeLen);
+            } else {
+              final topId = snap.pageIdentityAt(snap.length - 1);
+              await h.switching.addCompletable(PopRouterEvent.forPage(topId));
+            }
+            final inner = _CompletablePush(_ModelRoute('del-${++h._seq}'));
+            h.switching.add(_DelegatedRouterEvent(inner));
+            await inner.completer.future;
+            h.recordStep('forPage_and_delegated_event');
           },
         ),
         PbtAction.guided(
@@ -1663,6 +2188,36 @@ TemporalGenerator<_SignalSwitchHarness> _buildSignalSwitchGenerator() =>
               h.staleLeaks++;
             }
             h.recordStep('inactive_branch_mutation_isolated');
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispose_signal_switching_mid_run',
+          weight: 1,
+          guard: (h) => !h.switching.isDisposed,
+          run: (h, _) async {
+            await h.ensureInit();
+            await h.switching.dispose();
+            h.recordStep('dispose_signal_switching_mid_run');
+          },
+        ),
+        PbtAction.guided(
+          name: 'post_dispose_signal_dispatch',
+          weight: 2,
+          guard: (h) => h.switching.isDisposed,
+          run: (h, _) async {
+            final beforeEmissions = h.emissions;
+            final next = h.controller.plan
+                .targetsOf(h.controller.currentKey)
+                .first;
+            h.controller.transitionTo(next);
+            final ev = _CompletablePush(_ModelRoute('after_sig_dispose'));
+            h.switching.add(_DelegatedRouterEvent(ev));
+            await Future<void>.value();
+            h.recordStep(
+              'post_dispose_signal_dispatch',
+              postDisposeOk:
+                  h.emissions == beforeEmissions && ev.completer.isCompleted,
+            );
           },
         ),
       ],

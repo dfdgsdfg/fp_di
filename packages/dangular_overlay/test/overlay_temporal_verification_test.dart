@@ -454,6 +454,8 @@ final class _OverlayPbtTelemetry {
     required this.tailAfterCancelViolated,
     required this.hasTerminatedPlanRoutes,
     required this.terminatedPlanUnsettledCount,
+    required this.setStackPreservedChecked,
+    required this.setStackPreservedOk,
     required this.unsettledAfterDispose,
     required this.disposed,
   });
@@ -480,6 +482,8 @@ final class _OverlayPbtTelemetry {
   final bool tailAfterCancelViolated;
   final bool hasTerminatedPlanRoutes;
   final int terminatedPlanUnsettledCount;
+  final bool setStackPreservedChecked;
+  final bool setStackPreservedOk;
   final int unsettledAfterDispose;
   final bool disposed;
 }
@@ -493,9 +497,17 @@ final class _OverlayPbtHarness
           String,
           String
         > {
-  _OverlayPbtHarness({required this.deduplicateByKey});
+  _OverlayPbtHarness({
+    required this.deduplicateByKey,
+    this.dropActiveSchedulerOverlayOnNavigatorSwitch = true,
+    this.dropHiddenSchedulerOverlayOnRouteChange = true,
+    this.dropPendingPageOverlaysOnRouteChange = true,
+  });
 
   final bool deduplicateByKey;
+  final bool dropActiveSchedulerOverlayOnNavigatorSwitch;
+  final bool dropHiddenSchedulerOverlayOnRouteChange;
+  final bool dropPendingPageOverlaysOnRouteChange;
   final List<PatternPath<Object?>> paths = [
     PatternPath.root / 'p0',
     PatternPath.root / 'p1',
@@ -544,8 +556,11 @@ final class _OverlayPbtHarness
   int _seq = 0;
 
   @override
-  String get temporalMonitorName =>
-      deduplicateByKey ? 'OverlayTemporalPbt' : 'OverlayTemporalNoDedupPbt';
+  String get temporalMonitorName => !deduplicateByKey
+      ? 'OverlayTemporalNoDedupPbt'
+      : dropActiveSchedulerOverlayOnNavigatorSwitch
+      ? 'OverlayTemporalPbt'
+      : 'OverlayTemporalOptOutPbt';
 
   @override
   TemporalSpec<_OverlayPbtTelemetry, String, String, String, String>
@@ -570,6 +585,12 @@ final class _OverlayPbtHarness
             router: router,
             overlayNavigator: switching,
             scheduler: scheduler,
+            dropActiveSchedulerOverlayOnNavigatorSwitch:
+                dropActiveSchedulerOverlayOnNavigatorSwitch,
+            dropHiddenSchedulerOverlayOnRouteChange:
+                dropHiddenSchedulerOverlayOnRouteChange,
+            dropPendingPageOverlaysOnRouteChange:
+                dropPendingPageOverlaysOnRouteChange,
           )
           ..registerPageTarget(page)
           ..initialize();
@@ -679,6 +700,8 @@ final class _OverlayPbtHarness
     String action, {
     bool userDismissMatched = true,
     bool disposedBackReturnedFalse = true,
+    bool setStackPreservedChecked = false,
+    bool setStackPreservedOk = true,
   }) {
     final state = switching.currentState;
     final stackKeys = state.stack.map((r) => r.key).toList();
@@ -762,6 +785,8 @@ final class _OverlayPbtHarness
       tailAfterCancelViolated: _tailAfterCancelViolated,
       hasTerminatedPlanRoutes: _terminatedPlanRoutes.isNotEmpty,
       terminatedPlanUnsettledCount: terminatedPlanUnsettled,
+      setStackPreservedChecked: setStackPreservedChecked,
+      setStackPreservedOk: setStackPreservedOk,
       unsettledAfterDispose: unsettled,
       disposed: _disposed,
     );
@@ -771,6 +796,8 @@ final class _OverlayPbtHarness
     String action, {
     bool userDismissMatched = true,
     bool disposedBackReturnedFalse = true,
+    bool setStackPreservedChecked = false,
+    bool setStackPreservedOk = true,
   }) {
     recordTemporal(
       (m) => m.onStateChange(
@@ -778,6 +805,8 @@ final class _OverlayPbtHarness
           action,
           userDismissMatched: userDismissMatched,
           disposedBackReturnedFalse: disposedBackReturnedFalse,
+          setStackPreservedChecked: setStackPreservedChecked,
+          setStackPreservedOk: setStackPreservedOk,
         ),
         label: action,
       ),
@@ -898,29 +927,36 @@ _buildOverlayTemporalSpec() => TemporalSpec.all([
     when: (s) => s.hasState && s.state!.disposed,
     holds: (s) => s.state!.unsettledAfterDispose == 0,
   ),
+  TemporalSpec.invariant(
+    'setStack-preserves-pinned-and-persistent-non-vacuous',
+    when: (s) => s.hasState && s.state!.setStackPreservedChecked,
+    holds: (s) => s.state!.setStackPreservedOk,
+  ),
   TemporalSpec.transition(
     'scope-generation-monotone',
     (prev, next, _) => next.scopeGeneration >= prev.scopeGeneration,
   ),
-  TemporalSpec.transition('setStack-preserves-pinned-and-persistent', (
-    prev,
-    next,
-    _,
-  ) {
-    if (next.lastAction != 'set_stack_preserve') return true;
-    final hasAllPinned = prev.pinnedKeys.every(next.pinnedKeys.contains);
-    final hasAllPersistent = prev.persistentKeys.every(
-      next.persistentKeys.contains,
-    );
-    return hasAllPinned && hasAllPersistent;
-  }),
 ]);
 
 TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
   bool deduplicateByKey = true,
+  bool dropActiveSchedulerOverlayOnNavigatorSwitch = true,
+  bool dropHiddenSchedulerOverlayOnRouteChange = true,
+  bool dropPendingPageOverlaysOnRouteChange = true,
 }) => TemporalGenerator<_OverlayPbtHarness>(
-  name: deduplicateByKey ? 'OverlayTemporalPbt' : 'OverlayTemporalNoDedupPbt',
-  create: (_, _) => _OverlayPbtHarness(deduplicateByKey: deduplicateByKey),
+  name: !deduplicateByKey
+      ? 'OverlayTemporalNoDedupPbt'
+      : dropActiveSchedulerOverlayOnNavigatorSwitch
+      ? 'OverlayTemporalPbt'
+      : 'OverlayTemporalOptOutPbt',
+  create: (_, _) => _OverlayPbtHarness(
+    deduplicateByKey: deduplicateByKey,
+    dropActiveSchedulerOverlayOnNavigatorSwitch:
+        dropActiveSchedulerOverlayOnNavigatorSwitch,
+    dropHiddenSchedulerOverlayOnRouteChange:
+        dropHiddenSchedulerOverlayOnRouteChange,
+    dropPendingPageOverlaysOnRouteChange: dropPendingPageOverlaysOnRouteChange,
+  ),
   dispose: (h) => h.teardown(),
   actions: [
     PbtAction.guided(
@@ -994,6 +1030,17 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       weight: 2,
       run: (h, ctx) async {
         await h.ensureInit();
+        final beforeStack = h._switchingDisposed
+            ? const <OverlayRoute<dynamic>>[]
+            : h.switching.currentState.stack;
+        final beforePinned = beforeStack
+            .where((r) => r.isPinned && r.layer != OverlayLayer.persistent)
+            .map((r) => r.key)
+            .toSet();
+        final beforePersistent = beforeStack
+            .where((r) => r.layer == OverlayLayer.persistent)
+            .map((r) => r.key)
+            .toSet();
         final r1 = h.createDialog('s${ctx.rng.nextInt(2)}');
         final routes = <OverlayRoute<dynamic>>[r1];
         if (ctx.rng.nextBool()) {
@@ -1009,7 +1056,28 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
           await h.switching.setStack(routes);
         }
         await h.flush();
-        h._record('set_stack_preserve');
+        final afterStack = h._switchingDisposed
+            ? const <OverlayRoute<dynamic>>[]
+            : h.switching.currentState.stack;
+        final afterPinned = afterStack
+            .where((r) => r.isPinned && r.layer != OverlayLayer.persistent)
+            .map((r) => r.key)
+            .toSet();
+        final afterPersistent = afterStack
+            .where((r) => r.layer == OverlayLayer.persistent)
+            .map((r) => r.key)
+            .toSet();
+        final checked =
+            !h._switchingDisposed &&
+            (beforePinned.isNotEmpty || beforePersistent.isNotEmpty);
+        final preservedOk =
+            beforePinned.every(afterPinned.contains) &&
+            beforePersistent.every(afterPersistent.contains);
+        h._record(
+          'set_stack_preserve',
+          setStackPreservedChecked: checked,
+          setStackPreservedOk: preservedOk,
+        );
       },
     ),
     PbtAction.guided(
@@ -1072,7 +1140,14 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       run: (h, ctx) async {
         await h.ensureInit();
         final keyName = 'q${ctx.rng.nextInt(2)}';
-        final route = h.createDialog(keyName, priority: ctx.rng.nextInt(3));
+        final allowed = ctx.rng.nextBool()
+            ? {h.paths[ctx.rng.nextInt(h.paths.length)]}
+            : null;
+        final route = h.createDialog(
+          keyName,
+          priority: ctx.rng.nextInt(3),
+          allowed: allowed,
+        );
         h._scheduledOrigins.add(route);
         final beforeActive = h.scheduler.currentState.active;
         final beforePending = h.scheduler.currentState.pendingCount;
@@ -1293,6 +1368,41 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       },
     ),
     PbtAction.guided(
+      name: 'remove_where_scheduler',
+      weight: 2,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final activeBefore = h.scheduler.currentState.active;
+        final includeActive = ctx.rng.nextBool();
+        final targetPending = h._scheduledEntries
+            .where((e) => !e.route.isDismissed && !identical(e, activeBefore))
+            .toList();
+        if (!includeActive && targetPending.isNotEmpty) {
+          final pick = targetPending[ctx.rng.nextInt(targetPending.length)];
+          h.scheduler.removeWhere(
+            (e) => identical(e, pick),
+            includeActive: false,
+          );
+          if (pick.route.isDismissed) {
+            h._pendingCancelledRoutes.add(pick.route);
+            if (h._pushedNavRoutes.contains(pick.route)) {
+              h._pendingCancelFlickered = true;
+            }
+            expect(h.scheduler.currentState.active, same(activeBefore));
+          }
+        } else {
+          h.scheduler.removeWhere(
+            (e) => ctx.rng.nextBool()
+                ? e is PageOverlaySchedulerRoute
+                : e.route.key == const ValueIdentityKey<String>('q0'),
+            includeActive: includeActive,
+          );
+        }
+        await h.flush();
+        h._record('remove_where_scheduler');
+      },
+    ),
+    PbtAction.guided(
       name: 'clear_scheduler',
       weight: 1,
       run: (h, _) async {
@@ -1413,6 +1523,27 @@ void main() {
       }
     },
   );
+
+  test('V-T-NV-OVL-007 TemporalGenerator verifies opt-out mediator lifecycle '
+      'policies (drop* = false) and OverlayScheduler.removeWhere', () async {
+    final result = await runTemporalGenerator(
+      _buildOverlayGenerator(
+        dropActiveSchedulerOverlayOnNavigatorSwitch: false,
+        dropHiddenSchedulerOverlayOnRouteChange: false,
+        dropPendingPageOverlaysOnRouteChange: false,
+      ),
+      runs: 60,
+      maxSteps: 18,
+      seed: 20261229,
+      throwOnFailure: true,
+    );
+    expect(result.passed, isTrue, reason: '${result.failure}');
+    final report = result.report!;
+    expect(report.vacuousProperties, isEmpty);
+    for (final entry in report.actionStats.entries) {
+      expect(entry.value.executed, greaterThan(0), reason: entry.key);
+    }
+  });
 
   test('V-T-NV-OVL-007 TemporalGenerator catches disabled scheduler dedup '
       'regression and shrinks counterexample', () async {

@@ -76,11 +76,22 @@ class PageOverlayStateMachine
       add(PopPageOverlaysByPrefixEvent(prefix));
   @override
   void popAllPageOverlays() => add(const PopAllPageOverlaysEvent());
+  PageOverlayEvent _unwrapEvent(PageOverlayEvent raw) {
+    Object? cursor = raw;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      final next = cursor.event;
+      if (identical(next, cursor) || next is! PageOverlayEvent) break;
+      cursor = next;
+    }
+    return cursor is PageOverlayEvent ? cursor : raw;
+  }
+
   void _apply(CommandContext<PageOverlayState, PageOverlayEvent> c) {
     final old = c.currentState.stack;
     final removed = <PageOverlayRoute<dynamic>>[];
     final List<PageOverlayRoute<dynamic>> next;
-    switch (c.event) {
+    final event = _unwrapEvent(c.event);
+    switch (event) {
       case PushPageOverlayEvent(:final route):
         removed.addAll(
           old.where((r) => r.key == route.key && !identical(r, route)),
