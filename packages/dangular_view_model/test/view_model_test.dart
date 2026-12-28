@@ -445,6 +445,24 @@ void main() {
     await vm.dispose();
   });
 
+  test('ViewCommandContextAlgebra preserves ViewCommandContext channels across '
+      'projections and gates local cancel', () async {
+    final vm = _ProjectedViewVm()..init();
+    final notices = <String>[];
+    final sub = vm.notification.listen(notices.add);
+
+    await vm.addCompletable(_ScreenLoadEvent(false));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(vm.state.value, const _ScreenState(11));
+    expect(vm.transition.value, TransitionStatus.idle);
+    expect(notices, ['outer-before', 'focused', 'outer-after']);
+    expect(vm.seenProjectionLog, ['ev:9', 'cap:local', 'busy:true']);
+
+    await sub.cancel();
+    await vm.dispose();
+  });
+
   group('Core contract alignment (G-SM-CORE-001 / 002)', () {
     test(
       'pre-cancelled parentCancelToken keeps owned channels open until dispose',
@@ -878,4 +896,44 @@ final class _BatchSnapshotObserver implements ViewModelObserver {
     ViewModel<dynamic, dynamic, dynamic> vm,
     Object notification,
   ) {}
+}
+
+final class _ProjectedViewVm
+    extends CommandViewModel<_ScreenState, String, _ScreenLoadEvent> {
+  _ProjectedViewVm() : super(initialState: const _ScreenState(1)) {
+    on(_ProjectedViewCommand(seenProjectionLog));
+  }
+  final seenProjectionLog = <String>[];
+}
+
+final class _ProjectedViewCommand
+    extends ViewCommand<_ScreenState, String, _ScreenLoadEvent> {
+  _ProjectedViewCommand(this.log);
+  final List<String> log;
+
+  @override
+  void execute(ViewCommandContext<_ScreenState, String, _ScreenLoadEvent> ctx) {
+    final local = CancelSource();
+    ctx.emitTransition(TransitionStatus.busy);
+    ctx.emitNotification('outer-before');
+
+    final projected = ctx
+        .withEvent<int>(9)
+        .withCapability<String>('local')
+        .focus<int>(get: (s) => s.count, set: (_, next) => _ScreenState(next));
+    log.add('ev:${projected.event}');
+    log.add('cap:${projected.capability<String>()}');
+    log.add('busy:${projected.isBusy}');
+    projected.emit(projected.currentState + 10);
+    projected.emitNotification('focused');
+
+    final scoped = projected.withCancel(local.token);
+    local.cancel(const ExternalCancelReason('local-stop'));
+    scoped.emit(999);
+    scoped.emitTransition(TransitionStatus.failure);
+    scoped.emitNotification('dropped');
+
+    ctx.emitTransition(TransitionStatus.idle);
+    ctx.emitNotification('outer-after');
+  }
 }

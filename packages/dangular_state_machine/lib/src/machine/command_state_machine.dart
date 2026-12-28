@@ -1327,6 +1327,7 @@ final class _CoordinationScheduler<S, E> {
     }
 
     final source = _Context<S, E>(machine, job.event, effectiveToken);
+    var activeToken = effectiveToken;
     var cancelled = false;
     var hasError = false;
     void notifyCancel() {
@@ -1335,12 +1336,12 @@ final class _CoordinationScheduler<S, E> {
       machine._notifyCommandCancel(
         command,
         job.event,
-        effectiveToken.reason ?? const ExternalCancelReason(),
+        activeToken.reason ?? const ExternalCancelReason(),
       );
     }
 
-    final removeCancelListener = machine._commandObserverCount > 0
-        ? effectiveToken.addListener(notifyCancel)
+    var removeCancelListener = machine._commandObserverCount > 0
+        ? activeToken.addListener(notifyCancel)
         : null;
     machine._notifyCommandStart(command, job.event);
     if (!machine._canAcceptWork) {
@@ -1363,7 +1364,7 @@ final class _CoordinationScheduler<S, E> {
       } finally {
         _deferBarrierLaunchDepth--;
       }
-      if (!hasError && !cancelled && !effectiveToken.isCancelled) {
+      if (!hasError && !cancelled && !activeToken.isCancelled) {
         machine._notifyCommandComplete(command, job.event);
       }
       job.settleCaller();
@@ -1400,6 +1401,13 @@ final class _CoordinationScheduler<S, E> {
       machine._reportCommandError(command, job.event, error, stack);
       finish();
       return;
+    }
+    if (!identical(context.cancelToken, activeToken)) {
+      removeCancelListener?.call();
+      activeToken = context.cancelToken;
+      removeCancelListener = machine._commandObserverCount > 0
+          ? activeToken.addListener(notifyCancel)
+          : null;
     }
 
     void markError() => hasError = true;

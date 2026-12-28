@@ -7,7 +7,7 @@ tags: [state-machine, command, concurrency, cancellation]
 
 # State Machine Core — Spec
 
-[Requirements](requirements.md) · [Decisions](log.md) · [Known gaps](gap.md)
+[Requirements](requirements.md) · [Decisions](log.md)
 
 ## Overview
 
@@ -322,9 +322,9 @@ Cross-domain interaction contracts for `SignalBatch` ↔ `TemporalMonitor`, `Can
 ### Context & Command Algebra (`CommandContextAlgebra` & `CommandAlgebra`)
 
 - **Reader `local` projections:** `withCancel(t)`, `withEvent(e)`, and `withCapability(v)` preserve all non-overridden channels; `withCancel(t1).withCancel(t2)` narrows cancellation under `cancelToken | t1 | t2` with `withCancel(CancelToken.never) ≡ id`.
-- **Lawful Lens (`focus` / `focusState`):** `focus(get:, set:)` and `focusState(get:, set:)` preserve state composition laws when `(get, set)` forms a lawful lens (`set(s, get(s)) == s`, `get(set(s, a)) == a`, `set(set(s, a), b) == set(s, b)`). Calling `emit` on a focused context **MUST** guard `hasState` consistently with `update(...)` rather than throwing on unseeded machines ([`G-SM-CORE-005`](gap.md#g-sm-core-005)).
+- **Lawful Lens (`focus` / `focusState`):** `focus(get:, set:)` and `focusState(get:, set:)` preserve state composition laws when `(get, set)` forms a lawful lens (`set(s, get(s)) == s`, `get(set(s, a)) == a`, `set(set(s, a), b) == set(s, b)`). Calling `emit` on a focused context **MUST** guard `hasState` consistently with `update(...)` and become a no-op on unseeded machines.
 - **Contravariant event functor (`contramapEvent`):** `cmd.contramapEvent(id)` preserves execution semantics, and `cmd.contramapEvent(f).contramapEvent(g) ≡ cmd.contramapEvent((e) => f(g(e)))` on single-dispatch runs.
-- **Single-run `bindContext` and local-cancel routing:** Lifting combinators **MUST** resolve `bindContext` once per run and preserve view-layer context channels without erasing `ViewCommandContext` ([`G-SM-CORE-005`](gap.md#g-sm-core-005)). Local `withCancelToken` / `withTimeout` cancellation **SHOULD** distinguish local vs external cancellation consistently with `CommandObserver.onCommandCancel` ([`G-SM-CORE-005`](gap.md#g-sm-core-005)).
+- **Single-run `bindContext` and scope-boundary cancellation routing:** Lifting combinators **MUST** resolve `bindContext` once per run and preserve view-layer context channels through `ViewCommandContextAlgebra`. Command-level wrappers (`withTimeout`, `withCancelToken`, `withScopedCancel`) narrow the active run token returned by `bindContext`, so cancellation during `before()` or `execute()` skips remaining steps, fires `CommandObserver.onCommandCancel`, skips `onError`/`onCommandError`/`onCommandComplete`, and runs `after()`. Sub-step `CancelTask.withTimeout` or `context.withCancel` stays inside `execute()`, keeps the outer `emit` live, and reports unrecovered `CancelledException` as an error.
 
 ### Cancellation & Runner Consistency Contracts
 

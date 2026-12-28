@@ -348,7 +348,7 @@ final class _FocusedCommandEmitter<OuterS, SubS>
 
   @override
   void call(SubS nextState) {
-    if (isDone) return;
+    if (isDone || !_source.hasState) return;
     _source.emit(_set(_source.currentState, nextState));
   }
 
@@ -397,7 +397,7 @@ final class _PairedCommandContext<OuterS, OuterE>
   CommandEmitter<OuterS> get emit => outer.emit;
 
   @override
-  CancelToken get cancelToken => outer.cancelToken;
+  CancelToken get cancelToken => inner.cancelToken;
 
   @override
   void reportError(Object error, [StackTrace? stackTrace]) =>

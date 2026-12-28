@@ -432,11 +432,12 @@ void main() {
           filter: (query: 'v5', active: true),
         ));
 
-        // update returns false when unseeded without throwing.
+        // update and focused emit are both no-ops when unseeded.
         final unseeded = _UnseededMachine()..init();
         await unseeded.addCompletable('check');
         expect(unseeded.updateResult, isFalse);
-        expect(unseeded.focusedThrew, isTrue);
+        expect(unseeded.focusedThrew, isFalse);
+        expect(unseeded.state.hasValue, isFalse);
 
         await machine.dispose();
         await unseeded.dispose();
@@ -531,6 +532,69 @@ void main() {
         await machine.dispose();
       },
     );
+
+    test('Option A: command-level withTimeout expiring in async before skips '
+        'execute, fires onCommandCancel, and runs after', () async {
+      final log = <String>[];
+      final observer = _RecordingObserver();
+      final errors = <Object>[];
+      final cmd = _BeforeTimeoutCommand(
+        log,
+      ).withTimeout(const Duration(milliseconds: 20));
+      final machine = _IntMachine(cmd, errors, observers: [observer])..init();
+
+      await machine.addCompletable(60);
+      expect(log, ['before', 'after']);
+      expect(observer.cancels, [
+        (60, const TimedOutCancelReason(Duration(milliseconds: 20))),
+      ]);
+      expect(observer.errors, isEmpty);
+      expect(observer.completes, isEmpty);
+      expect(errors, isEmpty);
+      expect(machine.state.value, 0);
+
+      await machine.dispose();
+    });
+
+    test('Option A: command-level withTimeout routes CancelledException as '
+        'cancel across focusState and contramapEvent', () async {
+      final log = <String>[];
+      final observer = _RecordingObserver();
+      final errors = <Object>[];
+      final lifted = _ThrowingCancelCommand(log)
+          .withTimeout(const Duration(milliseconds: 20))
+          .focusState<_PageState>(
+            get: (p) => p.filter,
+            set: (p, f) => (count: p.count, filter: f),
+          )
+          .contramapEvent<_OuterEvent>((e) => e.raw);
+      final machine = _OptionAPageMachine(lifted, errors, [observer])..init();
+
+      await machine.addCompletable(const _OuterEvent('go'));
+      expect(log, ['execute', 'after']);
+      expect(observer.cancels.single.$2, isA<TimedOutCancelReason>());
+      expect(observer.errors, isEmpty);
+      expect(observer.completes, isEmpty);
+      expect(errors, isEmpty);
+
+      await machine.dispose();
+    });
+
+    test('Option A: sub-step CancelTask.withTimeout reports unrecovered error '
+        'with live outer emit', () async {
+      final observer = _RecordingObserver();
+      final errors = <Object>[];
+      final cmd = _SubStepTimeoutCommand();
+      final machine = _IntMachine(cmd, errors, observers: [observer])..init();
+
+      await machine.addCompletable(1);
+      expect(observer.cancels, isEmpty);
+      expect(observer.errors.single, isA<CancelledException>());
+      expect(errors.single, isA<CancelledException>());
+      expect(machine.state.value, 42);
+
+      await machine.dispose();
+    });
   });
 
   group('V-T-SM-CORE-007 CancelTask<T> & CancelScope integration', () {
@@ -758,5 +822,91 @@ final class _SyncCancelOnListenCmd extends Command<int, String> {
           onData: (_) => localCancel.cancel(const ExternalCancelReason('sync')),
         );
     if (!done.isCompleted) done.complete();
+  }
+}
+
+final class _BeforeTimeoutCommand extends Command<int, int> {
+  _BeforeTimeoutCommand(this.log);
+  final List<String> log;
+
+  @override
+  Future<void> before(CommandContext<int, int> context) async {
+    log.add('before');
+    await Future<void>.delayed(Duration(milliseconds: context.event));
+  }
+
+  @override
+  void execute(CommandContext<int, int> context) {
+    log.add('execute');
+    context.emit(99);
+  }
+
+  @override
+  void onError(
+    CommandContext<int, int> context,
+    Object error,
+    StackTrace stackTrace,
+  ) => log.add('onError');
+
+  @override
+  void after(CommandContext<int, int> context) => log.add('after');
+}
+
+final class _ThrowingCancelCommand extends Command<_FilterState, String> {
+  _ThrowingCancelCommand(this.log);
+  final List<String> log;
+
+  @override
+  Future<void> execute(CommandContext<_FilterState, String> context) async {
+    log.add('execute');
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    context.cancelToken.throwIfCancelled();
+  }
+
+  @override
+  void onError(
+    CommandContext<_FilterState, String> context,
+    Object error,
+    StackTrace stackTrace,
+  ) => log.add('onError');
+
+  @override
+  void after(CommandContext<_FilterState, String> context) => log.add('after');
+}
+
+final class _OptionAPageMachine
+    extends CommandStateMachine<_PageState, _OuterEvent> {
+  _OptionAPageMachine(
+    Command<_PageState, _OuterEvent> cmd,
+    this.errors,
+    List<StateMachineObserver> observers,
+  ) : super(
+        initialState: (count: 1, filter: (query: 'init', active: false)),
+        observers: observers,
+      ) {
+    on(cmd);
+  }
+  final List<Object> errors;
+
+  @override
+  void onError(Object error, StackTrace stackTrace) => errors.add(error);
+}
+
+final class _SubStepTimeoutCommand extends Command<int, int> {
+  @override
+  Future<void> execute(CommandContext<int, int> context) async {
+    await CancelTask<void>((_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }).withTimeout(const Duration(milliseconds: 15)).run(context.cancelToken);
+  }
+
+  @override
+  void onError(
+    CommandContext<int, int> context,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    // Outer emit must remain live when a sub-step times out.
+    context.emit(42);
   }
 }

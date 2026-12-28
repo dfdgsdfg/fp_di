@@ -150,7 +150,7 @@ Cross-domain contracts for `SignalBatch` atomicity, `LifecyclePhase × CancelSta
 - **Product channel structure:** `CommandViewModel<S, N, E>` composes four channels: `StateSource<S>`, `SeededListenableStateSource<TransitionStatus>` (a 4-state automaton `{init, busy, idle, failure}` isomorphic to `TemporalTransitionStatus`), one-shot broadcast `Stream<N>` (with optional `Sink<N>` homomorphism), and `BatchValueNotifier<T>` slots from `registerNotifier`.
 - **Natural transformation (`Signal -> ValueListenable`):** `StateSource.listenable` and `selectListenable` preserve `SignalBatch` / `ListenableBatch` Phase 1a/1b/2 atomicity across `state`, `transition`, and `registerNotifier` slots. Both `state` and `transition` updates emitted inside one `ListenableBatch.run` **MUST** commit before derived `ValueListenable` selectors recompute and before `TemporalMonitor` or observers record them.
 - **Covariant sink safety (`ViewChannels<N>`):** Subtype fallback in `capability<ViewChannels<BaseN>>()` preserves type safety only when emitted notifications satisfy the host's concrete `N`; otherwise an explicit adapter **MUST** be registered via `registerCapability<ViewChannels<BaseN>>`.
-- **Context-combinator channel preservation:** Context combinators (`withCancel`, `focus`, `withEvent`, `withCapability`) **SHOULD** preserve `ViewCommandContext` capabilities when wrapping view commands ([`G-SM-CORE-005`](../core/gap.md#g-sm-core-005)).
+- **Context-combinator channel preservation:** `ViewCommandContextAlgebra` (`withCancel`, `focus`, `withEvent`, `withCapability`) **MUST** preserve `ViewCommandContext` channels when wrapping view commands and gate `emitTransition` / `emitNotification` on `!emit.isDone && !cancelToken.isCancelled`.
 
 ## Runtime Behavior
 
