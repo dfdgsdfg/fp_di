@@ -696,5 +696,152 @@ void main() {
       expect(keySource.tryTransitionTo(_Phase.idle), isFalse);
       expect(() => keySource.transitionTo(_Phase.idle), throwsStateError);
     });
+
+    test(
+      'fromSignal re-attaches after failed init and reboot recovery (C2)',
+      () async {
+        final keySignal = MutableSignal<_Phase>(_Phase.idle);
+        var failInit = true;
+        final supervisor =
+            StateMachineSupervisor<_Phase, String, _ChildEvent>.fromSignal(
+              keySignal: keySignal.readOnly,
+              plan: plan,
+              create: (key, token) {
+                final shouldFail = failInit;
+                failInit = false;
+                return _ScriptedMachine(
+                  keyLabel: key.name,
+                  cancelTokenObserved: token,
+                  eventsLog: <String>[],
+                  failInit: shouldFail,
+                  parentCancelToken: token,
+                );
+              },
+            );
+
+        await expectLater(supervisor.init(), throwsStateError);
+        await supervisor.reboot();
+        expect(supervisor.isInitialized, isTrue);
+        expect(supervisor.currentKey, _Phase.idle);
+
+        keySignal.value = _Phase.loading;
+        await supervisor.settled;
+        expect(supervisor.currentKey, _Phase.loading);
+        await supervisor.dispose();
+        keySignal.dispose();
+      },
+    );
+
+    test(
+      'disposeBeforeCreate false disposes previous before committing incoming '
+      'and survives throwing listener (C5, SM-M2, SM-L2, SM-L4, SM-L5, SM-M7)',
+      () async {
+        final log = <String>[];
+        final created = <_ScriptedMachine>[];
+        final zoneErrors = <Object>[];
+        final oldDisposeGate = Completer<void>();
+        final supervisor = _HookSupervisor(
+          log: log,
+          plan: plan,
+          create: (key, token) {
+            final m = _ScriptedMachine(
+              keyLabel: '${key.name}#${created.length}',
+              cancelTokenObserved: token,
+              eventsLog: log,
+              disposeGate: created.isEmpty ? oldDisposeGate : null,
+              parentCancelToken: token,
+            );
+            created.add(m);
+            return m;
+          },
+        );
+        final lateObserver = _RecordingObserver();
+        supervisor.registerObserver(lateObserver);
+        expect(lateObserver.log, ['create']);
+
+        await supervisor.init();
+        supervisor.state.listen((_) => throw StateError('swap-listener-boom'));
+        final swap = runZonedGuarded(
+          () => supervisor.transitionTo(_Phase.loading),
+          (error, _) => zoneErrors.add(error),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(log.contains('succeeded:loading'), isFalse);
+        expect(created[0].cancelTokenObserved.isCancelled, isTrue);
+        oldDisposeGate.complete();
+        await swap;
+        await supervisor.settled;
+        expect(created[0].isDisposed, isTrue);
+        expect(
+          log.indexOf('dispose:idle#0'),
+          lessThan(log.indexOf('succeeded:loading')),
+        );
+
+        // tryTransitionTo returns false when closed mid-swap (SM-L5).
+        final disposeGate = Completer<void>();
+        final midCloseSup = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+          plan: plan,
+          disposeBeforeCreate: true,
+          create: (key, token) => _ScriptedMachine(
+            keyLabel: key.name,
+            cancelTokenObserved: token,
+            eventsLog: <String>[],
+            disposeGate: key == _Phase.idle ? disposeGate : null,
+            parentCancelToken: token,
+          ),
+        );
+        await midCloseSup.init();
+        final trying = midCloseSup.tryTransitionTo(_Phase.loading);
+        await Future<void>.delayed(Duration.zero);
+        final disposing = midCloseSup.dispose();
+        disposeGate.complete();
+        expect(await trying, isFalse);
+        await disposing;
+
+        // DelegatableEvent wrapping CompletableEvent settles when inactive.
+        final inner = _CompletableChildEvent();
+        midCloseSup.add(_DelegatedChildWrapper(inner));
+        await inner.completer.future.timeout(const Duration(seconds: 1));
+
+        // Throwing onSupervisorDisposeComplete still completes dispose().
+        supervisor.throwOnDisposeComplete = true;
+        await Future<void>.sync(
+          supervisor.dispose,
+        ).timeout(const Duration(seconds: 2));
+        expect(supervisor.isDisposed, isTrue);
+      },
+    );
   });
+}
+
+final class _CompletableChildEvent extends _ChildEvent
+    with CompletableEventMixin {
+  _CompletableChildEvent();
+}
+
+final class _DelegatedChildWrapper extends _ChildEvent
+    implements DelegatableEvent<_ChildEvent> {
+  const _DelegatedChildWrapper(this.event);
+  @override
+  final _ChildEvent event;
+}
+
+final class _HookSupervisor
+    extends StateMachineSupervisor<_Phase, String, _ChildEvent> {
+  _HookSupervisor({
+    required this.log,
+    required super.plan,
+    required super.create,
+  });
+  final List<String> log;
+  bool throwOnDisposeComplete = false;
+
+  @override
+  void onTransitionSucceeded(_Phase key, int generation) =>
+      log.add('succeeded:${key.name}');
+
+  @override
+  void onSupervisorDisposeComplete() {
+    if (throwOnDisposeComplete) throw StateError('dispose-complete-boom');
+  }
 }

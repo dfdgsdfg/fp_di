@@ -285,5 +285,63 @@ void main() {
       await supervisor.dispose();
       parent.dispose();
     });
+
+    test('registerObserver receives onCreate and isDisposing suppresses '
+        'transition forwarding (SM-L2, F-12)', () async {
+      final sharedTransition = SeededStateEmitter<TransitionStatus>(
+        initialState: TransitionStatus.init,
+      );
+      final supervisor = ViewModelSupervisor<_ScreenKey, String, String, _VmEv>(
+        plan: plan,
+        transitionEmitter: sharedTransition,
+        create: (key, token) =>
+            _ChildVm(label: key.name, parentCancelToken: token),
+      );
+      await supervisor.init();
+      var createdCount = 0;
+      final lateObserver = _CreateCountingVmObserver(() => createdCount++);
+      supervisor.registerObserver(lateObserver);
+      expect(createdCount, 1);
+      final disposing = supervisor.dispose();
+      expect(supervisor.isDisposing, isTrue);
+      sharedTransition.emit(TransitionStatus.failure);
+      await disposing;
+      expect(lateObserver.transitions, isEmpty);
+      sharedTransition.close();
+    });
   });
+}
+
+final class _CreateCountingVmObserver implements ViewModelObserver {
+  _CreateCountingVmObserver(this._onCreate);
+  final VoidCallback _onCreate;
+  final transitions = <TransitionStatus>[];
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) => _onCreate();
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) => transitions.add(status);
+  @override
+  void onNotification(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    Object notification,
+  ) {}
 }

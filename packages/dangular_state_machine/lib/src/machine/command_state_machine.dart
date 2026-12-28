@@ -78,6 +78,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
   bool _initialized = false;
+  bool _slotsCompiled = false;
   bool _disposing = false;
   bool _disposed = false;
 
@@ -150,51 +151,70 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   FutureOr<void> init() {
     if (_initialized) return _initFuture;
     if (!_canAcceptWork) return null;
-    final registered = <Type, _CommandSlot<S, E>>{};
-    final ordered = <_CommandSlot<S, E>>[];
-    for (final entry in <_RegisteredCommand>[
-      ..._registeredCommands,
-      ..._registeredDelegatedCommands,
-    ]) {
-      final command = entry.command;
-      assert(
-        command.eventType != dynamic &&
-            command.eventType != Object &&
-            command.eventType != _NullableObject,
-        'Command ${command.runtimeType} must declare a concrete event type '
-        '(not dynamic or Object) to avoid intercepting unrelated events.',
-      );
-      if (registered.containsKey(command.eventType)) {
-        throw StateError('Duplicate command for ${command.eventType}.');
+    if (!_slotsCompiled) {
+      final registered = <Type, _CommandSlot<S, E>>{};
+      final ordered = <_CommandSlot<S, E>>[];
+      for (final entry in <_RegisteredCommand>[
+        ..._registeredCommands,
+        ..._registeredDelegatedCommands,
+      ]) {
+        final command = entry.command;
+        assert(
+          command.eventType != dynamic &&
+              command.eventType != Object &&
+              command.eventType != _NullableObject,
+          'Command ${command.runtimeType} must declare a concrete event type '
+          '(not dynamic or Object) to avoid intercepting unrelated events.',
+        );
+        if (registered.containsKey(command.eventType)) {
+          throw StateError('Duplicate command for ${command.eventType}.');
+        }
+        final declaredLane = entry.coordination.lane;
+        final effectiveLane =
+            declaredLane ??
+            (command.policy.kind == EventPolicyKind.sequential
+                ? ExecutionLane('sequential:${command.eventType}')
+                : null);
+        final slot = _CommandSlot<S, E>(
+          this,
+          command,
+          cancelGroups: entry.cancelGroups,
+          cancelsGroups: entry.cancelsGroups,
+          coordination: entry.coordination,
+          declaredLane: declaredLane,
+          effectiveLane: effectiveLane,
+        );
+        registered[command.eventType] = slot;
+        ordered.add(slot);
       }
-      final declaredLane = entry.coordination.lane;
-      final effectiveLane =
-          declaredLane ??
-          (command.policy.kind == EventPolicyKind.sequential
-              ? ExecutionLane('sequential:${command.eventType}')
-              : null);
-      final slot = _CommandSlot<S, E>(
-        this,
-        command,
-        cancelGroups: entry.cancelGroups,
-        cancelsGroups: entry.cancelsGroups,
-        coordination: entry.coordination,
-        declaredLane: declaredLane,
-        effectiveLane: effectiveLane,
-      );
-      registered[command.eventType] = slot;
-      ordered.add(slot);
+      _validateCoordinationGraph(ordered);
+      _slots.addAll(registered);
+      _orderedSlots.addAll(ordered);
+      _registeredCommands.clear();
+      _registeredDelegatedCommands.clear();
+      _slotsCompiled = true;
     }
-    _validateCoordinationGraph(ordered);
-    _slots.addAll(registered);
-    _orderedSlots.addAll(ordered);
-    _registeredCommands.clear();
-    _registeredDelegatedCommands.clear();
     _initialized = true;
-    final result = onInit();
+    final FutureOr<void> result;
+    try {
+      result = onInit();
+    } catch (error, stack) {
+      _initialized = false;
+      _reportError(error, stack);
+      rethrow;
+    }
     if (result is Future<void>) {
-      _initFuture = result;
-      return result;
+      final tracked = result.then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stack) {
+          _initialized = false;
+          _initFuture = null;
+          _reportError(error, stack);
+          Error.throwWithStackTrace(error, stack);
+        },
+      );
+      _initFuture = tracked;
+      return tracked;
     }
   }
 
@@ -547,12 +567,18 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
   }
 
+  /// Reports [error] and [stackTrace] to registered observers and isolated
+  /// [onError] handling.
+  void reportError(Object error, [StackTrace? stackTrace]) =>
+      _reportError(error, stackTrace ?? StackTrace.current);
+
   void _reportCommandError(
     Command<dynamic, dynamic> command,
     Object? event,
     Object error,
     StackTrace stack,
   ) {
+    if (_disposed) return;
     // Error reporting must not interrupt cleanup or settlement.
     if (_observers.isNotEmpty) {
       for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -999,9 +1025,19 @@ final class _CoordinationScheduler<S, E> {
       }
     }
 
+    if (slot.usesDirectMachineToken) {
+      job.waitToken = machine.cancelToken;
+    } else if (slot.needsJobCancel) {
+      job.jobCancel = CancelSource(onListenerError: machine._reportError);
+    }
+    // Register in slot.admittedJobs before synchronous cancels so re-entrant
+    // dispatches observe this job and preserve restartable/droppable rules.
+    slot.admittedJobs.add(job);
+
     if (policyKind == EventPolicyKind.restartable &&
-        slot.admittedJobs.isNotEmpty) {
+        slot.admittedJobs.length > 1) {
       for (final active in List<_CoordinatedJob<S, E>>.of(slot.admittedJobs)) {
+        if (identical(active, job)) continue;
         try {
           active.jobCancel?.cancel(SupersededCancelReason(job.event));
         } catch (error, stack) {
@@ -1009,7 +1045,9 @@ final class _CoordinationScheduler<S, E> {
         }
         active.settleCaller();
       }
-      if (!machine._canAcceptWork) {
+      if (!machine._canAcceptWork || (job.jobCancel?.isCancelled ?? false)) {
+        slot.admittedJobs.remove(job);
+        job.jobCancel?.dispose();
         job.settleCaller();
         job.markRunSettled();
         return true;
@@ -1038,10 +1076,38 @@ final class _CoordinationScheduler<S, E> {
             }
           }
         }
-        if (!machine._canAcceptWork) {
+        if (!machine._canAcceptWork || (job.jobCancel?.isCancelled ?? false)) {
+          slot.admittedJobs.remove(job);
+          job.jobCancel?.dispose();
           job.settleCaller();
           job.markRunSettled();
           return true;
+        }
+        if (slot.hasDropWhile) {
+          var dropped = false;
+          for (final lane in coord.dropWhileLanes) {
+            final active = _laneRuns[lane];
+            if (active != null && active.isNotEmpty) {
+              dropped = true;
+              break;
+            }
+          }
+          if (!dropped) {
+            for (final group in coord.dropWhileGroups) {
+              final active = _groupRuns[group];
+              if (active != null && active.isNotEmpty) {
+                dropped = true;
+                break;
+              }
+            }
+          }
+          if (dropped) {
+            slot.admittedJobs.remove(job);
+            job.jobCancel?.dispose();
+            job.settleCaller();
+            job.markRunSettled();
+            return true;
+          }
         }
       }
 
@@ -1049,7 +1115,11 @@ final class _CoordinationScheduler<S, E> {
         for (final lane in coord.afterLanes) {
           final active = _laneRuns[lane];
           if (active != null && active.isNotEmpty) {
-            (barrierDeps ??= <_CoordinatedJob<S, E>>{}).addAll(active);
+            for (final dep in active) {
+              if (!identical(dep, job)) {
+                (barrierDeps ??= <_CoordinatedJob<S, E>>{}).add(dep);
+              }
+            }
           }
         }
       }
@@ -1057,23 +1127,20 @@ final class _CoordinationScheduler<S, E> {
         for (final group in coord.afterGroups) {
           final active = _groupRuns[group];
           if (active != null && active.isNotEmpty) {
-            (barrierDeps ??= <_CoordinatedJob<S, E>>{}).addAll(active);
+            for (final dep in active) {
+              if (!identical(dep, job)) {
+                (barrierDeps ??= <_CoordinatedJob<S, E>>{}).add(dep);
+              }
+            }
           }
         }
       }
     }
 
-    if (slot.usesDirectMachineToken) {
-      job.waitToken = machine.cancelToken;
-    } else if (slot.needsJobCancel) {
-      final jobCancel = job.jobCancel = CancelSource(
-        onListenerError: machine._reportError,
-      );
-      job.waitToken = _buildJobToken(slot, jobCancel);
-    } else {
-      job.waitToken = _buildJobToken(slot, null);
+    if (!slot.usesDirectMachineToken) {
+      job.waitToken = _buildJobToken(slot, job.jobCancel);
     }
-    _registerJob(job);
+    _registerLaneAndGroups(job);
 
     if (barrierDeps != null && barrierDeps.isNotEmpty) {
       _enterWaitingBarriers(job, barrierDeps);
@@ -1098,9 +1165,8 @@ final class _CoordinationScheduler<S, E> {
     ], onListenerError: machine._reportError);
   }
 
-  void _registerJob(_CoordinatedJob<S, E> job) {
+  void _registerLaneAndGroups(_CoordinatedJob<S, E> job) {
     final slot = job.slot;
-    slot.admittedJobs.add(job);
     final lane = slot.effectiveLane;
     if (lane != null) {
       (_laneRuns[lane] ??= <_CoordinatedJob<S, E>>{}).add(job);
@@ -1267,6 +1333,12 @@ final class _CoordinationScheduler<S, E> {
         ? effectiveToken.addListener(notifyCancel)
         : null;
     machine._notifyCommandStart(command, job.event);
+    if (!machine._canAcceptWork) {
+      removeCancelListener?.call();
+      source.emitter.finish();
+      _abortBeforeCommand(job, lane);
+      return;
+    }
 
     void finish() {
       removeCancelListener?.call();

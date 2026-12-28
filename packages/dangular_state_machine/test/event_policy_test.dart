@@ -142,6 +142,54 @@ void main() {
     await machine.dispose();
   });
 
+  test('re-entrant dispatch inside onCommandCancel preserves restartable and '
+      'droppable exclusivity (SM-M6)', () async {
+    var injectedRestart = false;
+    final rMachine = _Machine(const EventPolicy.restartable());
+    rMachine.registerObserver(
+      _ReentrantCancelObserver((sm, event) {
+        if (!injectedRestart && event is _Event && event.value == 1) {
+          injectedRestart = true;
+          sm.add(_Event(3, immediate: true));
+        }
+      }),
+    );
+    rMachine.init();
+    final e1 = _Event(1);
+    final f1 = rMachine.addCompletable(e1);
+    await Future<void>.delayed(Duration.zero);
+    final f2 = rMachine.addCompletable(_Event(2, immediate: true));
+    e1.release.complete();
+    await Future.wait([f1, f2]);
+    expect(rMachine.started, [1, 3]);
+    expect(rMachine.state.value, 3);
+    await rMachine.dispose();
+
+    final group = CancelGroup('g');
+    final peerStarted = <int>[];
+    final dropStarted = <int>[];
+    var injectedDrop = false;
+    final gMachine = _ReentrantGroupMachine(group, peerStarted, dropStarted);
+    gMachine.registerObserver(
+      _ReentrantCancelObserver((sm, event) {
+        if (!injectedDrop && event is _PeerGroupEvent) {
+          injectedDrop = true;
+          sm.add(_DropWithCancelEvent(2));
+        }
+      }),
+    );
+    gMachine.init();
+    final peerGate = Completer<void>();
+    final pf = gMachine.addCompletable(_PeerGroupEvent(1, peerGate));
+    await Future<void>.delayed(Duration.zero);
+    final df = gMachine.addCompletable(_DropWithCancelEvent(1));
+    peerGate.complete();
+    await Future.wait([pf, df]);
+    expect(dropStarted, [1]);
+    expect(gMachine.state.value, 1);
+    await gMachine.dispose();
+  });
+
   const debounce = Duration(milliseconds: 10);
   final policies = [
     const EventPolicy.debounceSequential(debounce),
@@ -527,5 +575,103 @@ final class _WildcardCommandMachine extends CommandStateMachine<int, Object?> {
   _WildcardCommandMachine(Command<int, dynamic> command)
     : super(initialState: 0) {
     onDelegated(command);
+  }
+}
+
+final class _ReentrantCancelObserver implements CommandObserver {
+  _ReentrantCancelObserver(this.onCancel);
+  final void Function(StateMachine<dynamic, dynamic> sm, Object? event)
+  onCancel;
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {}
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {}
+  @override
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) => onCancel(sm, event);
+}
+
+final class _ReentrantGroupMachine extends CommandStateMachine<int, Object> {
+  _ReentrantGroupMachine(this.group, this.peerStarted, this.dropStarted)
+    : super(initialState: 0) {
+    on(_PeerGroupCmd(peerStarted), cancelGroups: [group]);
+    on(
+      _DropWithCancelGroupCmd(dropStarted),
+      coordination: CommandCoordination.cancelAndAwaitGroups([group]),
+    );
+  }
+  final CancelGroup group;
+  final List<int> peerStarted;
+  final List<int> dropStarted;
+}
+
+final class _PeerGroupEvent {
+  _PeerGroupEvent(this.id, this.gate);
+  final int id;
+  final Completer<void> gate;
+}
+
+final class _DropWithCancelEvent {
+  _DropWithCancelEvent(this.id);
+  final int id;
+}
+
+final class _PeerGroupCmd extends Command<int, _PeerGroupEvent> {
+  _PeerGroupCmd(this.started);
+  final List<int> started;
+  @override
+  Future<void> execute(CommandContext<int, _PeerGroupEvent> context) {
+    started.add(context.event.id);
+    return context.event.gate.future;
+  }
+}
+
+final class _DropWithCancelGroupCmd extends Command<int, _DropWithCancelEvent> {
+  _DropWithCancelGroupCmd(this.started);
+  final List<int> started;
+  @override
+  EventPolicy get policy => const EventPolicy.droppable();
+  @override
+  void execute(CommandContext<int, _DropWithCancelEvent> context) {
+    started.add(context.event.id);
+    context.emit(context.event.id);
   }
 }

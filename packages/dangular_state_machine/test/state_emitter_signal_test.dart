@@ -216,5 +216,75 @@ void main() {
         await machine.dispose();
       },
     );
+
+    test(
+      'back-to-back updates dispatched during listener flush keep both fields '
+      '(SM-H3)',
+      () async {
+        final machine = _PairMachine()..init();
+        var triggered = false;
+        machine.state.listen((state) {
+          if (!triggered && state == (1, 0)) {
+            triggered = true;
+            machine.add('setA2');
+            machine.add('setB1');
+          }
+        });
+        await machine.addCompletable('setA1');
+        expect(machine.state.value, (2, 1));
+        await machine.dispose();
+      },
+    );
+
+    test('throwing state.listen is isolated to Zone without suppressing signal '
+        'notifications or failing emitter (SM-M3, F-14)', () async {
+      final zoneErrors = <Object>[];
+      final signalValues = <int?>[];
+      final listenerValues = <int>[];
+      final emitter = StateEmitter<int>(initialState: 0);
+      emitter.signal.addListener(() => signalValues.add(emitter.signal.value));
+      emitter.listen((_) => throw StateError('listener-boom'));
+      emitter.listen(listenerValues.add);
+
+      runZonedGuarded(() => emitter.emit(5), (error, _) {
+        zoneErrors.add(error);
+      });
+      expect(zoneErrors.whereType<StateError>(), hasLength(1));
+      expect(signalValues, [5]);
+      expect(listenerValues, [5]);
+      emitter.close();
+
+      // Unobserved emitter clears pending emit flag and still updates value.
+      final unobserved = StateEmitter<int>(initialState: 0);
+      unobserved.emit(10);
+      final late = <int>[];
+      unobserved.listen(late.add);
+      expect(late, isEmpty);
+      expect(unobserved.value, 10);
+      unobserved.close();
+    });
   });
+}
+
+final class _PairCommand extends Command<(int, int), String> {
+  @override
+  Type get eventType => String;
+  @override
+  void execute(CommandContext<(int, int), String> context) {
+    final current = context.currentState;
+    switch (context.event) {
+      case 'setA1':
+        context.emit((1, current.$2));
+      case 'setA2':
+        context.emit((2, current.$2));
+      case 'setB1':
+        context.emit((current.$1, 1));
+    }
+  }
+}
+
+final class _PairMachine extends CommandStateMachine<(int, int), String> {
+  _PairMachine() : super(initialState: (0, 0)) {
+    on(_PairCommand());
+  }
 }

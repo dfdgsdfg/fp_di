@@ -228,13 +228,19 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   );
 
   /// Replaces the active child for [currentKey] with a fresh instance.
-  Future<void> reboot() => _enqueueOp(
-    () => _transitionInternal(
+  Future<void> reboot() => _enqueueOp(() {
+    if (_isClosedOrCancelled) {
+      throw StateError('StateMachineSupervisor is disposed or cancelled.');
+    }
+    if (_keySignal != null && !_initialized) {
+      _currentKey = _requireValidKey(plan, _keySignal.value);
+    }
+    return _transitionInternal(
       _currentKey,
       forceCreate: true,
       throwOnIllegal: true,
-    ),
-  );
+    );
+  });
 
   Future<void> _initInternal() async {
     if (_isClosedOrCancelled) {
@@ -314,8 +320,15 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
       }
       return false;
     }
-    await _swapTo(target);
-    return true;
+    try {
+      await _swapTo(target);
+      return true;
+    } catch (_) {
+      if (!throwOnIllegal && _isClosedOrCancelled) {
+        return false;
+      }
+      rethrow;
+    }
   }
 
   Future<void> _swapTo(K target) async {
@@ -370,30 +383,40 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     final previous = _activeMachine;
     final previousCancel = _activeChildCancel;
     _detachActiveChild();
+    if (!disposeBeforeCreate) {
+      _activeMachine = null;
+      _activeChildCancel = null;
+      if (previous != null) {
+        previousCancel?.cancel(SupersededCancelReason(target));
+        try {
+          await Future.sync(previous.dispose);
+        } catch (error, stackTrace) {
+          _reportError(error, stackTrace);
+        }
+        previousCancel?.dispose();
+      }
+      if (_isClosedOrCancelled) {
+        await _rollbackChild(incoming, nextCancel);
+        final error = StateError(
+          'StateMachineSupervisor was closed during outgoing child teardown.',
+        );
+        onTransitionFailed(target, error, StackTrace.current);
+        throw error;
+      }
+    }
 
     _currentKey = target;
     _generation++;
     _initialized = true;
     _activeMachine = incoming;
     _activeChildCancel = nextCancel;
+    _attachKeySignal();
     _attachChild(incoming);
     onActiveMachineChanged(previous, incoming);
     if (incoming.state.hasValue) {
       _emitter.emit(incoming.state.value);
     }
     onTransitionSucceeded(target, _generation);
-
-    if (previousCancel != null) {
-      previousCancel.cancel(SupersededCancelReason(target));
-    }
-    if (previous != null) {
-      try {
-        await Future.sync(previous.dispose);
-      } catch (error, stackTrace) {
-        _reportError(error, stackTrace);
-      }
-    }
-    previousCancel?.dispose();
   }
 
   Future<void> _rollbackChild(
@@ -456,13 +479,23 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     return completer.future;
   }
 
+  void _settleDroppedEvent(E event) {
+    if (event is CompletableEvent && !event.completer.isCompleted) {
+      event.completer.complete();
+    }
+    if (event is DelegatableEvent) {
+      final inner = event.event;
+      if (inner is CompletableEvent && !inner.completer.isCompleted) {
+        inner.completer.complete();
+      }
+    }
+  }
+
   @override
   void add(E event) {
     final active = _activeMachine;
     if (_isClosedOrCancelled || active == null || active.isDisposed) {
-      if (event is CompletableEvent && !event.completer.isCompleted) {
-        event.completer.complete();
-      }
+      _settleDroppedEvent(event);
       return;
     }
     final Object? boxedEvent = event;
@@ -478,8 +511,8 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   Future<void> addCompletable(E event) {
     final active = _activeMachine;
     if (_isClosedOrCancelled || active == null || active.isDisposed) {
-      if (event is CompletableEvent && !event.completer.isCompleted) {
-        event.completer.complete();
+      _settleDroppedEvent(event);
+      if (event is CompletableEvent) {
         return event.completer.future;
       }
       return Future<void>.value();
@@ -496,7 +529,9 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   @override
   void registerObserver(StateMachineObserver observer) {
     if (_disposing || _disposed) return;
-    _observers.add(observer);
+    if (_observers.add(observer)) {
+      _notify(() => observer.onCreate(this));
+    }
   }
 
   @override
@@ -511,48 +546,57 @@ class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     final completion = Completer<void>();
     _disposeFuture = completion.future;
     _detachKeySignal();
+    _detachEmitterCommit?.call();
+    _detachEmitterCommit = null;
     _disposeCancel.cancel(const DisposedCancelReason());
     onSupervisorDisposeStart();
     _detachActiveChild();
 
     _opChain = _opChain.then((_) async {
-      final active = _activeMachine;
-      final activeCancel = _activeChildCancel;
-      _activeMachine = null;
-      _activeChildCancel = null;
-      if (active != null) {
+      try {
+        final active = _activeMachine;
+        final activeCancel = _activeChildCancel;
+        _activeMachine = null;
+        _activeChildCancel = null;
+        if (active != null) {
+          try {
+            await Future.sync(active.dispose);
+          } catch (error, stackTrace) {
+            _reportError(error, stackTrace);
+          }
+        }
+        activeCancel?.dispose();
+        if (_ownsEmitter) {
+          _emitter.close();
+        }
+        _detachSupervisorCancel?.call();
+        _detachSupervisorCancel = null;
+        _disposeCancel.dispose();
+        _disposed = true;
+        _disposing = false;
         try {
-          await Future.sync(active.dispose);
+          onSupervisorDisposeComplete();
         } catch (error, stackTrace) {
           _reportError(error, stackTrace);
         }
-      }
-      activeCancel?.dispose();
-      _detachEmitterCommit?.call();
-      _detachEmitterCommit = null;
-      if (_ownsEmitter) {
-        _emitter.close();
-      }
-      _detachSupervisorCancel?.call();
-      _detachSupervisorCancel = null;
-      _disposeCancel.dispose();
-      _disposed = true;
-      _disposing = false;
-      onSupervisorDisposeComplete();
-      if (_observers.isNotEmpty) {
-        for (final observer in List<StateMachineObserver>.of(_observers)) {
-          _notify(() => observer.onDispose(this));
+        if (_observers.isNotEmpty) {
+          for (final observer in List<StateMachineObserver>.of(_observers)) {
+            _notify(() => observer.onDispose(this));
+          }
+          _observers.clear();
         }
-        _observers.clear();
+        _lastCommittedState = null;
+      } finally {
+        if (!completion.isCompleted) {
+          completion.complete();
+        }
       }
-      _lastCommittedState = null;
-      completion.complete();
     });
     return completion.future;
   }
 
   void _onCommittedState(S next) {
-    if (_disposed) return;
+    if (_disposing || _disposed) return;
     final previous = _lastCommittedState;
     _lastCommittedState = next;
     if (_observers.isNotEmpty) {

@@ -98,4 +98,48 @@ void main() {
       await sub.cancel();
     },
   );
+
+  test(
+    'FakeViewModel commits observers atomically in ListenableBatch and settles '
+    'wrapped/inactive CompletableEvents (C4)',
+    () async {
+      final observer = RecordingObserver();
+      final vm = FakeViewModel<int, String, Object>(
+        initialState: 0,
+        observers: [observer],
+      )..init();
+      observer.calls.clear();
+
+      ListenableBatch.run(() {
+        vm.emitState(42);
+        vm.emitTransition(TransitionStatus.idle);
+        expect(observer.calls, isEmpty);
+      });
+      expect(observer.calls, [(0, 42), TransitionStatus.idle]);
+
+      observer.calls.clear();
+      expect(
+        () => ListenableBatch.run(() async {
+          vm.emitState(99);
+          vm.emitTransition(TransitionStatus.failure);
+        }),
+        throwsArgumentError,
+      );
+      expect(observer.calls, isEmpty);
+      expect(vm.state.value, 42);
+
+      await vm.dispose();
+      final inner = _InnerCompletable();
+      vm.add(_WrappedCompletable(inner));
+      await inner.completer.future.timeout(const Duration(seconds: 1));
+    },
+  );
+}
+
+final class _InnerCompletable with CompletableEventMixin {}
+
+final class _WrappedCompletable implements DelegatableEvent<Object> {
+  const _WrappedCompletable(this.event);
+  @override
+  final Object event;
 }

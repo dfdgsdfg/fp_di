@@ -532,7 +532,151 @@ void main() {
       await disposedInsideAwaitFor.future.timeout(const Duration(seconds: 2));
       expect(vm2.isDisposed, isTrue);
     });
+
+    test('ViewModelObserver exceptions route via reportError without breaking '
+        'ListenableBatch, closed notificationSink is isolated, and dispose in '
+        'onCreate skips listener wiring (F-09, VM-L7)', () async {
+      final errors = <Object>[];
+      final vm = _ErrorProbeVm(
+        errors: errors,
+        notificationSink: _ThrowingSink(),
+        observers: [_ThrowingVmObserver(), _RecordingErrorsObserver(errors)],
+        throwInOnError: true,
+      );
+      await vm.init();
+      final combined = (
+        vm.state.listenable,
+        vm.transition.listenable,
+      ).zip.mapN((s, t) => '$s:${t.name}');
+      final seen = <String>[];
+      void record() => seen.add(combined.value);
+      combined.addListener(record);
+
+      ListenableBatch.run(() {
+        vm.emitBoth(1, TransitionStatus.idle);
+      });
+      expect(seen, ['1:idle']);
+      vm.emitNotification('hello');
+      expect(errors.whereType<StateError>(), isNotEmpty);
+      combined.removeListener(record);
+      await vm.dispose();
+
+      final onCreateDispose = _ErrorProbeVm(
+        errors: <Object>[],
+        observers: [_DisposingOnCreateObserver()],
+      );
+      expect(onCreateDispose.isDisposed, isTrue);
+    });
   });
+}
+
+final class _ThrowingSink implements Sink<String> {
+  @override
+  void add(String data) => throw StateError('sink-closed');
+  @override
+  void close() {}
+}
+
+final class _ThrowingVmObserver implements ViewModelObserver {
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) => throw StateError('transition-obs-boom');
+  @override
+  void onNotification(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    Object notification,
+  ) => throw StateError('notification-obs-boom');
+}
+
+final class _RecordingErrorsObserver implements StateMachineObserver {
+  _RecordingErrorsObserver(this.errors);
+  final List<Object> errors;
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) => errors.add(error);
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+}
+
+final class _DisposingOnCreateObserver implements StateMachineObserver {
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {
+    unawaited(Future<void>.sync(sm.dispose));
+  }
+
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+}
+
+final class _ErrorProbeVm extends CommandViewModel<int, String, Object> {
+  _ErrorProbeVm({
+    required this.errors,
+    this.throwInOnError = false,
+    super.observers,
+    super.notificationSink,
+  }) : super(initialState: 0) {
+    if (!isDisposing && !isDisposed) {
+      on(_EmitPairCommand());
+    }
+  }
+  final List<Object> errors;
+  final bool throwInOnError;
+
+  void emitBoth(int stateValue, TransitionStatus status) =>
+      add(_EmitPairEvent(stateValue, status));
+
+  @override
+  void onError(Object error, StackTrace stackTrace) {
+    errors.add(error);
+    if (throwInOnError) throw StateError('onError-rethrow');
+  }
 }
 
 sealed class _BaseViewState {
@@ -680,7 +824,9 @@ final class _EmitPairEvent {
 
 final class _BatchVm extends CommandViewModel<int, String, Object> {
   _BatchVm({super.observers}) : super(initialState: 0) {
-    on(_EmitPairCommand());
+    if (!isDisposing && !isDisposed) {
+      on(_EmitPairCommand());
+    }
   }
 
   void emitBoth(int stateValue, TransitionStatus status) {

@@ -266,6 +266,136 @@ void main() {
       expect(errors.whereType<ArgumentError>(), isEmpty);
     },
   );
+
+  test('sync and async onInit failures reset isInitialized, report error, and '
+      'allow retry (C3)', () async {
+    final observer = _LateObserver();
+    final machine = _FlakyInitMachine(failSync: true)
+      ..registerObserver(observer);
+    expect(machine.init, throwsStateError);
+    expect(machine.isInitialized, isFalse);
+    expect(observer.errors, hasLength(1));
+    expect(() => machine.add(1), throwsStateError);
+
+    machine.failSync = false;
+    machine.failAsync = true;
+    await expectLater(machine.init(), throwsStateError);
+    expect(machine.isInitialized, isFalse);
+    expect(observer.errors, hasLength(2));
+
+    machine.failAsync = false;
+    await machine.init();
+    expect(machine.isInitialized, isTrue);
+    await machine.addCompletable(7);
+    expect(machine.state.value, 7);
+    await machine.dispose();
+  });
+
+  test(
+    'dispose inside onCommandStart aborts before bindContext and after (F-03)',
+    () async {
+      final trace = <String>[];
+      final machine = _StartDisposeMachine(trace);
+      machine.registerObserver(
+        _StartDisposeObserver(() {
+          trace.add('start-dispose');
+          unawaited(Future<void>.sync(machine.dispose));
+        }),
+      );
+      machine.init();
+      await machine.addCompletable(1);
+      expect(trace, ['start-dispose']);
+      expect(machine.isDisposed, isTrue);
+    },
+  );
+}
+
+final class _FlakyInitMachine extends CommandStateMachine<int, int> {
+  _FlakyInitMachine({this.failSync = false}) {
+    on(_Set());
+  }
+  bool failSync;
+  bool failAsync = false;
+  @override
+  FutureOr<void> onInit() {
+    if (failSync) throw StateError('sync-init-boom');
+    if (failAsync) return Future<void>.error(StateError('async-init-boom'));
+  }
+}
+
+final class _StartDisposeCommand extends Command<int, int> {
+  _StartDisposeCommand(this.trace);
+  final List<String> trace;
+  @override
+  Type get eventType => int;
+  @override
+  CommandContext<int, int> bindContext(
+    CommandContext<dynamic, dynamic> context,
+  ) {
+    trace.add('bind');
+    return super.bindContext(context);
+  }
+
+  @override
+  void execute(CommandContext<int, int> context) => trace.add('execute');
+  @override
+  void after(CommandContext<int, int> context) => trace.add('after');
+}
+
+final class _StartDisposeMachine extends CommandStateMachine<int, int> {
+  _StartDisposeMachine(List<String> trace) {
+    on(_StartDisposeCommand(trace));
+  }
+}
+
+final class _StartDisposeObserver implements CommandObserver {
+  _StartDisposeObserver(this.onStart);
+  final void Function() onStart;
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => onStart();
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {}
+  @override
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) {}
 }
 
 final class _NonVoidHookCommand extends Command<int, int> {
@@ -303,6 +433,7 @@ final class _NonVoidHookMachine extends CommandStateMachine<int, int> {
 
 final class _LateObserver implements StateMachineObserver {
   final calls = <String>[];
+  final errors = <Object>[];
   @override
   void onCreate(StateMachine<dynamic, dynamic> sm) => calls.add('create');
   @override
@@ -318,7 +449,7 @@ final class _LateObserver implements StateMachineObserver {
     StateMachine<dynamic, dynamic> sm,
     Object error,
     StackTrace stackTrace,
-  ) {}
+  ) => errors.add(error);
   @override
   void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
 }

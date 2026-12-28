@@ -55,6 +55,11 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
        _ownsTransition = transitionEmitter == null,
        _notificationSink = notificationSink,
        super(observers: observers) {
+    if (isDisposing || isDisposed) {
+      if (_ownsTransition) _transition.close();
+      if (!_notifications.isClosed) unawaited(_notifications.close());
+      return;
+    }
     _viewObservers.addAll(observers.whereType<ViewModelObserver>());
     _detachTransitionCommit = _transition.listen(_onCommittedTransition);
     if (_ownsTransition) registerDisposer(_transition.close);
@@ -136,7 +141,14 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   void emitNotification(N notification) {
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
     _notifications.add(notification);
-    _notificationSink?.add(notification);
+    final sink = _notificationSink;
+    if (sink != null) {
+      try {
+        sink.add(notification);
+      } catch (error, stack) {
+        reportError(error, stack);
+      }
+    }
     notifyMachineNotification(notification);
     if (notification != null && _viewObservers.isNotEmpty) {
       for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
@@ -151,7 +163,7 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
     try {
       callback();
     } catch (error, stack) {
-      onError(error, stack);
+      reportError(error, stack);
     }
   }
 

@@ -37,6 +37,11 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
              ),
        _ownsTransition = transitionEmitter == null,
        super(create: create, observers: observers) {
+    if (isDisposing || isDisposed) {
+      if (_ownsTransition) _transition.close();
+      if (!_notifications.isClosed) unawaited(_notifications.close());
+      return;
+    }
     _viewObservers.addAll(observers.whereType<ViewModelObserver>());
     _detachTransitionCommit = _transition.listen(_onCommittedTransition);
   }
@@ -67,6 +72,11 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
              ),
        _ownsTransition = transitionEmitter == null,
        super.fromSignal(create: create, observers: observers) {
+    if (isDisposing || isDisposed) {
+      if (_ownsTransition) _transition.close();
+      if (!_notifications.isClosed) unawaited(_notifications.close());
+      return;
+    }
     _viewObservers.addAll(observers.whereType<ViewModelObserver>());
     _detachTransitionCommit = _transition.listen(_onCommittedTransition);
   }
@@ -102,10 +112,11 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
 
   @override
   void registerObserver(StateMachineObserver observer) {
-    super.registerObserver(observer);
-    if (!isDisposing && !isDisposed && observer is ViewModelObserver) {
+    if (isDisposing || isDisposed) return;
+    if (observer is ViewModelObserver) {
       _viewObservers.add(observer);
     }
+    super.registerObserver(observer);
   }
 
   @override
@@ -151,7 +162,7 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
   }
 
   void _onCommittedTransition(TransitionStatus status) {
-    if (isDisposed || _viewObservers.isEmpty) return;
+    if (isDisposing || isDisposed || _viewObservers.isEmpty) return;
     for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
       try {
         observer.onTransition(this, status);
@@ -212,6 +223,8 @@ class ViewModelSupervisor<K, S, N, E> extends StateMachineSupervisor<K, S, E>
   @override
   void onSupervisorDisposeStart() {
     _detachChildChannels();
+    _detachTransitionCommit?.call();
+    _detachTransitionCommit = null;
   }
 
   @override

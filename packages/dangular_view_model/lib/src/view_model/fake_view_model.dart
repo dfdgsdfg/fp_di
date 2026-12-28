@@ -25,6 +25,9 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
          initialState: TransitionStatus.init,
          overrides: transitionSelectorOverrides,
        ) {
+    _lastCommittedState = _state.valueOrNull;
+    _detachStateCommit = _state.listen(_onCommittedState);
+    _detachTransitionCommit = _transition.listen(_onCommittedTransition);
     for (final observer in observers) {
       registerObserver(observer);
     }
@@ -34,6 +37,9 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
   final SeededListenableStateEmitter<TransitionStatus> _transition;
   final _notifications = StreamController<N>.broadcast();
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
+  S? _lastCommittedState;
+  VoidCallback? _detachStateCommit;
+  VoidCallback? _detachTransitionCommit;
 
   /// Recorded events passed to [add].
   final List<E> events = [];
@@ -84,16 +90,29 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     if (!_inactive) _initialized = true;
   }
 
+  void _settleCompletable(Object? event) {
+    if (event is CompletableEvent && !event.completer.isCompleted) {
+      event.completer.complete();
+    }
+    if (event is DelegatableEvent) {
+      final inner = event.event;
+      if (inner is CompletableEvent && !inner.completer.isCompleted) {
+        inner.completer.complete();
+      }
+    }
+  }
+
   @override
   void add(E event) {
-    if (_inactive) return;
+    if (_inactive) {
+      _settleCompletable(event);
+      return;
+    }
     events.add(event);
     if (event != null) {
       _notify((observer) => observer.onEvent(this, event as Object));
     }
-    if (event is CompletableEvent && !event.completer.isCompleted) {
-      event.completer.complete();
-    }
+    _settleCompletable(event);
   }
 
   @override
@@ -102,18 +121,27 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     return Future<void>.value();
   }
 
-  /// Emits a new state [value] and notifies registered observers.
+  /// Emits a new state [value] and notifies registered observers upon commit.
   void emitState(S value) {
     if (_inactive) return;
-    final previous = state.valueOrNull;
     _state.emit(value);
-    _notify((observer) => observer.onChange(this, previous, value));
   }
 
-  /// Emits a new transition [status] and notifies registered view observers.
+  /// Emits a new transition [status] and notifies view observers upon commit.
   void emitTransition(TransitionStatus status) {
     if (_inactive) return;
     _transition.emit(status);
+  }
+
+  void _onCommittedState(S next) {
+    if (_inactive) return;
+    final previous = _lastCommittedState;
+    _lastCommittedState = next;
+    _notify((observer) => observer.onChange(this, previous, next));
+  }
+
+  void _onCommittedTransition(TransitionStatus status) {
+    if (_inactive) return;
     _notify((observer) {
       if (observer is ViewModelObserver) observer.onTransition(this, status);
     });
@@ -171,6 +199,10 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     if (_disposal != null) return _disposal!;
     _disposal = Future<void>.value();
     _disposing = true;
+    _detachStateCommit?.call();
+    _detachStateCommit = null;
+    _detachTransitionCommit?.call();
+    _detachTransitionCommit = null;
     _state.close();
     _transition.close();
     if (!_notifications.isClosed) {

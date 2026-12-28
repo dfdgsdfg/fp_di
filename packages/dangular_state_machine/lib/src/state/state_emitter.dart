@@ -66,10 +66,15 @@ final class _StateBackingSignal<T> extends MutableSignal<T> {
     if (wasUnseeded && !signalChanged) {
       _extraVersion++;
     }
-    _pendingEmit = next;
-    _hasPendingEmit = true;
+    if (hasDirectObservers()) {
+      _pendingEmit = next;
+      _hasPendingEmit = true;
+    } else {
+      _pendingEmit = null;
+      _hasPendingEmit = false;
+    }
     _pendingSignalNotify = signalChanged || (wasUnseeded && hasListeners);
-    return _pendingSignalNotify || hasDirectObservers();
+    return _pendingSignalNotify || _hasPendingEmit;
   }
 
   @override
@@ -81,11 +86,14 @@ final class _StateBackingSignal<T> extends MutableSignal<T> {
     _hasPendingEmit = false;
     _pendingEmit = null;
     _pendingSignalNotify = false;
-    if (emitPending) {
-      onCommitNotify(pendingValue as T);
-    }
-    if (notifySignal) {
-      super.notifyBatchListeners();
+    try {
+      if (emitPending) {
+        onCommitNotify(pendingValue as T);
+      }
+    } finally {
+      if (notifySignal && !isDisposed) {
+        super.notifyBatchListeners();
+      }
     }
   }
 
@@ -171,7 +179,12 @@ final class StateEmitter<S> implements MutableStateSource<S> {
     }
     for (final listener in List<void Function(S)>.of(_listeners)) {
       if (_closed) break;
-      if (_listeners.contains(listener)) listener(next);
+      if (!_listeners.contains(listener)) continue;
+      try {
+        listener(next);
+      } catch (error, stack) {
+        Zone.current.handleUncaughtError(error, stack);
+      }
     }
   }
 
