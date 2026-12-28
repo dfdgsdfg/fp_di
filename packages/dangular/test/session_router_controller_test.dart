@@ -525,8 +525,12 @@ void main() {
   });
 }
 
-final class _SessionCompletablePop extends PopRouterEvent
-    with CompletableEventMixin {}
+final class _SessionCompletablePop extends RouterEvent
+    with CompletableEventMixin
+    implements DelegatableEvent<Object> {
+  @override
+  final PopRouterEvent event = const PopRouterEvent();
+}
 
 final class _SessionDelegatedEvent extends RouterEvent
     implements DelegatableEvent<Object> {

@@ -1586,9 +1586,13 @@ TemporalGenerator<_SwitchingPbtHarness> _buildSwitchingGenerator() =>
       ],
     );
 
-final class _CompletablePush extends PushRouterEvent
-    with CompletableEventMixin {
-  _CompletablePush(super.route);
+final class _CompletablePush extends RouterEvent
+    with CompletableEventMixin
+    implements DelegatableEvent<Object> {
+  _CompletablePush(NavigationRoute route) : event = PushRouterEvent(route);
+
+  @override
+  final PushRouterEvent event;
 }
 
 final class _DelegatedRouterEvent extends RouterEvent

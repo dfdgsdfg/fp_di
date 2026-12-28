@@ -143,18 +143,6 @@ final class _InnerPushCommand extends Command<RouterState, _InnerPush> {
   }
 }
 
-final class _CustomDelegate extends NavigationRouterDelegate {
-  _CustomDelegate({required super.router, super.pageDecorator});
-
-  int decorateCount = 0;
-
-  @override
-  Page<dynamic> decoratePage(NavigationRoute route, Page<dynamic> page) {
-    decorateCount++;
-    return super.decoratePage(route, page);
-  }
-}
-
 void main() {
   testWidgets(
     'V-T-NV-RTR-006 PopScope intercepts popRoute after onSystemBack',
@@ -225,7 +213,7 @@ void main() {
     },
   );
 
-  testWidgets('V-T-NV-RTR-006 decoratePage, NoTransitionRouterPage, '
+  testWidgets('V-T-NV-RTR-006 pageDecorator, NoTransitionRouterPage, '
       'and ModalNavigationRoute work end-to-end', (tester) async {
     final transitions = <RouteTransition>[];
     final router = RouterStateMachine(
@@ -233,9 +221,11 @@ void main() {
     );
     await router.init();
 
-    final delegate = _CustomDelegate(
+    var decorateCount = 0;
+    final delegate = NavigationRouterDelegate(
       router: router,
       pageDecorator: (route, page) {
+        decorateCount++;
         Widget wrap(Widget child) => Banner(
           message: 'BND',
           location: BannerLocation.topStart,
@@ -264,14 +254,14 @@ void main() {
       ),
     );
     expect(find.byType(Banner), findsOneWidget);
-    expect(delegate.decorateCount, 1);
+    expect(decorateCount, 1);
     await tester.pumpWidget(
       MaterialApp.router(
         debugShowCheckedModeBanner: false,
         routerDelegate: delegate,
       ),
     );
-    expect(delegate.decorateCount, 1);
+    expect(decorateCount, 1);
 
     await router.pushRoute(_MaterialRoute('instant', noTransition: true));
     await tester.pump();

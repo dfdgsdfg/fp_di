@@ -90,7 +90,7 @@ flowchart LR
   - `Future<void> popAll({bool includePinned = false, bool includePersistent = false});`
   - `Future<void> setStack(List<OverlayRoute<dynamic>> routes, {bool preservePinned = true, bool preservePersistent = true});`
   - `Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);`
-- `abstract interface class OverlayNavigatorObserver`: optional lifecycle hook
+- `abstract mixin class OverlayNavigatorObserver`: optional lifecycle hook
   (`didPush`, `didReplace`, `didPop`) passed to `OverlayNavigatorStateMachine`.
 - `abstract class OverlayNavigatorEvent`: open base event class so external
   applications can declare custom overlay events handled via `extraCommands`.
@@ -146,8 +146,8 @@ flowchart LR
     `OverlayScheduler.cancel`, validating `identical(entry.route, route)` in
     `schedule`, and withdrawing only the exact `identical` active route on
     cancellation without disturbing unrelated same-key routes.
-- `class PriorityOverlayScheduler implements OverlayScheduler`:
-  - Open `class` enforcing strictly one active entry at a time (lowest integer
+- `final class PriorityOverlayScheduler implements OverlayScheduler`:
+  - Sealed implementation enforcing strictly one active entry at a time (lowest integer
     `priority` first, FIFO among equal priorities) with `deduplicateByKey = true`
     by default (dropping duplicate active or pending entries for the same target
     and `route.key` while immediately calling `entry.route.onDismiss(null)`).

@@ -80,3 +80,9 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `StrayModalRouteDetector` / `classifyPopupRoute` depended on private Flutter Material runtime-type string prefixes (`_DropdownRoute`, `_PopupMenuRoute`, `_SearchPageRoute`), `RouterMaterialPage` was the sole `package:flutter/material.dart` import in `dangular_router/lib/`, `RouterPageable.patternPathName` leaked an analytics string label alongside `CanonicalPath`/`PatternPath`, and `SessionRouterProxy` existed specifically for `FpDiSessionRouterController` in `dangular`.
 - Decision: Remove `StrayModalRouteDetector`, `classifyPopupRoute`, `PopupRouteKind`, `RouterMaterialPage`, and `patternPathName` from `dangular_router`, and move `SessionRouterProxy` into `packages/dangular/lib/src/session/session_router_proxy.dart`.
 - Consequences: `dangular_router/lib/` depends strictly on `package:flutter/widgets.dart` with zero Material or app-policy coupling, while `dangular` retains `SessionRouterProxy` alongside `FpDiSessionRouterController`.
+
+## [2026-12-28] decision | Seal concrete router implementations and built-in RouterEvent subtypes
+
+- Context: Concrete implementations (`NavigationRouterDelegate`, `PatternRouteParser`, `FpDiSessionRouterController`) and built-in `RouterEvent` subtypes were open `class` types without safe subclassing hooks, allowing subclasses to bypass `pageDecorator` caching or distort `runtimeType`-keyed queue policies.
+- Decision: Mark `NavigationRouterDelegate` (unifying decoration on `pageDecorator`), `PatternRouteParser`, `FpDiSessionRouterController`, and built-in `RouterEvent` subtypes as `final class`, and unwrap `DelegatableEvent` inside `RouterProxy._translateEvent`.
+- Consequences: Custom router events extend `RouterEvent` or compose built-ins via `DelegatableEvent` cleanly while preserving queue policy and page-cache invariants.

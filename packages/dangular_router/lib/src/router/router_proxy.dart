@@ -232,16 +232,53 @@ final class RouterProxy
 
   void _settleEvent(Object? event) => settleDroppedRouterEvent(event);
 
+  bool _hasCompletable(Object? event) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      if (cursor is CompletableEvent) return true;
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
+        break;
+      }
+    }
+    return false;
+  }
+
+  void _failCompletable(Object? event, Object error, StackTrace stackTrace) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      if (cursor is CompletableEvent && !cursor.completer.isCompleted) {
+        cursor.completer.completeError(error, stackTrace);
+      }
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
+        break;
+      }
+    }
+  }
+
   RouterEvent? _translateEvent(RouterEvent event) {
-    if (event is PopRouterEvent && event.pageIdentity != null) {
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      final next = cursor.event;
+      if (identical(next, cursor) || next is! RouterEvent) break;
+      cursor = next;
+    }
+    if (cursor is PopRouterEvent && cursor.pageIdentity != null) {
       if (_generation == 0) return event;
-      final stripped = event.pageIdentity!.stripPrefix(
+      final stripped = cursor.pageIdentity!.stripPrefix(
         RouterState.scopePrefix(_generation),
       );
       if (stripped == null) {
         return null;
       }
-      return PopRouterEvent.forPage(stripped, policy: event.policy);
+      return PopRouterEvent.forPage(stripped, policy: cursor.policy);
     }
     return event;
   }
@@ -252,23 +289,14 @@ final class RouterProxy
     RouterEvent translated,
   ) {
     final future = active.addCompletable(translated);
-    if (!identical(translated, original)) {
-      final Object candidate = original;
-      if (candidate is CompletableEvent) {
-        return future.then(
-          (_) {
-            if (!candidate.completer.isCompleted) {
-              candidate.completer.complete();
-            }
-          },
-          onError: (Object error, StackTrace stackTrace) {
-            if (!candidate.completer.isCompleted) {
-              candidate.completer.completeError(error, stackTrace);
-            }
-            Error.throwWithStackTrace(error, stackTrace);
-          },
-        );
-      }
+    if (!identical(translated, original) && _hasCompletable(original)) {
+      return future.then(
+        (_) => _settleEvent(original),
+        onError: (Object error, StackTrace stackTrace) {
+          _failCompletable(original, error, stackTrace);
+          Error.throwWithStackTrace(error, stackTrace);
+        },
+      );
     }
     return future;
   }
@@ -285,7 +313,7 @@ final class RouterProxy
       _settleEvent(event);
       return;
     }
-    if (!identical(translated, event) && event is CompletableEvent) {
+    if (!identical(translated, event) && _hasCompletable(event)) {
       unawaited(
         _forwardRewrittenCompletable(
           active,

@@ -65,7 +65,7 @@ flowchart LR
   (`path`, `patternPath`) for observers.
 - `class NoTransitionRouterPage<T> extends Page<T> implements RouterPageable`:
   provides a Material-free instant transition page with a `withChild(Widget child)`
-  copy helper for `decoratePage` hooks.
+  copy helper for `pageDecorator` hooks.
 - `class RouterModalPage<T> extends Page<T>` (supports optional `builder`,
   `barrierDismissible`, and `barrierColor` via `RawDialogRoute`, or custom
   `createRoute`) and `abstract class ModalNavigationRoute<T> extends NavigationRoute`.
@@ -115,7 +115,7 @@ flowchart LR
   `NavigationRouter.state` and deferring `notifyListeners()` via microtask if
   triggered mid-build.
 - Page cache: `cacheKey = '${route.key}#$index#${route.path}'`; runs
-  `decoratePage(route, page)` (or `pageDecorator`) on page creation and evicts
+  `pageDecorator` on page creation and evicts
   stale keys on rebuild.
 - `setInitialRoutePath`: accepts non-root initial paths and root `/` paths with
   query parameters at most once per delegate lifecycle; `setRestoredRoutePath`
@@ -146,7 +146,7 @@ flowchart LR
 
 - `typedef RoutePageDecorator = Page<dynamic> Function(NavigationRoute route, Page<dynamic> page);`
 - `abstract interface class RoutePageDecoratorHost`: capability interface checked by
-  `NavigationRouterDelegate` to apply `activePageDecorator` before `decoratePage`.
+  `NavigationRouterDelegate` to apply `activePageDecorator` before `pageDecorator`.
 - `final class RouterProxy implements NavigationRouter, SystemBackHandleable, RoutePageDecoratorHost`:
   - Wraps an active `NavigationRouter` behind a single stable `state` stream,
     `currentState`, `Navigator`, `RouterHistoryStore`, and `SystemBackHandleable`
@@ -313,13 +313,13 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Pass:** an external top-level `RouterEvent` subclass dispatches through the router FIFO queue to an `extraCommands` handler and settles `addCompletable`; plain `class` subclassing of `RouterStateMachine` compiles without `base` or `final`.
 - **Evidence:** present
 
-#### <a id="v-t-nv-rtr-006"></a>V-T-NV-RTR-006 — `[test]` `PopScope`, `decoratePage`, observability, and `DelegatableEvent` parity
+#### <a id="v-t-nv-rtr-006"></a>V-T-NV-RTR-006 — `[test]` `PopScope`, `pageDecorator`, observability, and `DelegatableEvent` parity
 
 - **Layer:** unit / widget (`flutter test`)
 - **Target:** `NavigationRouterDelegate`, `NoTransitionRouterPage`, `ModalNavigationRoute`, `RouterNavigatorObserver`, `RouterHistoryStore`, `PatternRouteParser`, `RouterStateMachine`
 - **Files:** `packages/dangular_router/test/router_parity_features_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`
 - **Fakes / Fixtures:** `MaterialApp.router` with `PopScope`, `DelegatableEvent` wrappers, and `_TaggedRoute` leak fixtures
-- **Pass:** `PopScope` intercepts back after `onSystemBack`, `decoratePage` wraps pages once per identity, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
+- **Pass:** `PopScope` intercepts back after `onSystemBack`, `pageDecorator` wraps pages once per identity, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
 - **Evidence:** present
 
 #### <a id="v-t-nv-rtr-007"></a>V-T-NV-RTR-007 — `[test]` `RouterProxy` supervisor switching, page isolation, and GC isolation

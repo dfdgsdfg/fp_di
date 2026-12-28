@@ -9,7 +9,7 @@ import 'session_router_proxy.dart';
 
 /// Coordinates a session child [Scope] with a [SessionRouterProxy] and
 /// optional [RouterProxy] transitions across guest and session routers.
-class FpDiSessionRouterController implements SessionRouterController {
+final class FpDiSessionRouterController implements SessionRouterController {
   /// Creates a controller backed by [appScope], [scopeListenable], and
   /// [rootRouter].
   ///

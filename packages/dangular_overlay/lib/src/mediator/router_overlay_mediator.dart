@@ -12,7 +12,7 @@ import '../scheduler/contract.dart';
 import 'contract.dart';
 
 /// Coordinates router transitions, overlay navigation, and scheduled queues.
-class RouterOverlayMediator implements OverlayMediator {
+final class RouterOverlayMediator implements OverlayMediator {
   /// Creates a [RouterOverlayMediator] wiring [router], [overlayNavigator],
   /// and an optional [scheduler].
   ///

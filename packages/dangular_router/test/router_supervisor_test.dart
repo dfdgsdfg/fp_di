@@ -1247,9 +1247,13 @@ void main() {
   });
 }
 
-final class _CompletableInnerPush extends PushRouterEvent
-    with CompletableEventMixin {
-  _CompletableInnerPush(super.route);
+final class _CompletableInnerPush extends RouterEvent
+    with CompletableEventMixin
+    implements DelegatableEvent<Object> {
+  _CompletableInnerPush(NavigationRoute route) : event = PushRouterEvent(route);
+
+  @override
+  final PushRouterEvent event;
 }
 
 final class _DelegatedRouterEvent extends RouterEvent
@@ -1260,9 +1264,14 @@ final class _DelegatedRouterEvent extends RouterEvent
   final Object event;
 }
 
-final class _CompletablePopForPage extends PopRouterEvent
-    with CompletableEventMixin {
-  _CompletablePopForPage(super.pageIdentity) : super.forPage();
+final class _CompletablePopForPage extends RouterEvent
+    with CompletableEventMixin
+    implements DelegatableEvent<Object> {
+  _CompletablePopForPage(IdentityKey pageIdentity)
+    : event = PopRouterEvent.forPage(pageIdentity);
+
+  @override
+  final PopRouterEvent event;
 }
 
 final class _SupervisorModelState {

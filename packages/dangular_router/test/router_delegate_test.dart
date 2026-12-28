@@ -8,7 +8,7 @@ import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 import 'router_state_machine_test.dart' show TestRoute;
 
-final class _HoldEvent extends PopRouterEvent {}
+final class _HoldEvent extends RouterEvent {}
 
 final class _HoldCommand extends Command<RouterState, _HoldEvent> {
   _HoldCommand(this.gate);

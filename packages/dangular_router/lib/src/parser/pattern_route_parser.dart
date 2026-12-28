@@ -4,7 +4,7 @@ import '../route/contract.dart';
 import 'contract.dart';
 
 /// Converts inbound URLs to route stacks using registered [RouteDefinition]s.
-class PatternRouteParser implements RouteParser {
+final class PatternRouteParser implements RouteParser {
   /// Creates a [PatternRouteParser] from [definitions].
   PatternRouteParser(
     List<RouteDefinition<Object?>> definitions, {

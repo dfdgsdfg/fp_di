@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show nonVirtual;
 import 'package:flutter/widgets.dart';
 import 'package:fp_path/fp_path.dart';
 
@@ -61,16 +62,20 @@ abstract class OverlayRoute<T> {
   Completer<T?> get _result => _completer ??= Completer<T?>();
 
   /// Whether this overlay route's [future] has already completed.
+  @nonVirtual
   bool get isDismissed => _completer?.isCompleted ?? false;
 
   /// Future completed when this overlay route is dismissed.
+  @nonVirtual
   Future<T?> get future => _result.future;
 
   /// Completes [future] with [result] if it has not already completed.
+  @nonVirtual
   void onDismiss(T? result) {
     if (!_result.isCompleted) _result.complete(result);
   }
 
   /// Checks the result against this route's reified type parameter.
+  @nonVirtual
   void dismissDynamic(Object? result) => onDismiss(result as T?);
 }

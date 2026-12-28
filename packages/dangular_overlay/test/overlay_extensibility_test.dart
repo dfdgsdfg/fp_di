@@ -59,7 +59,14 @@ class ExtendedPageOverlay extends PageOverlayStateMachine {
   ExtendedPageOverlay({super.extraCommands});
 }
 
-class ExtendedScheduler extends PriorityOverlayScheduler {}
+final class _PopOnlyOverlayObserver extends OverlayNavigatorObserver {
+  final popped = <IdentityKey>[];
+
+  @override
+  void didPop(OverlayRoute<dynamic> route, Object? result) {
+    popped.add(route.key);
+  }
+}
 
 class FakeOverlayNavigator implements OverlayNavigator {
   final _emitter = SeededStateEmitter<OverlayNavigatorState>(
@@ -331,8 +338,28 @@ void main() {
     },
   );
 
-  test('scheduler priority subclass exposes state and disposal', () {
-    for (final scheduler in [PriorityOverlayScheduler(), ExtendedScheduler()]) {
+  test(
+    'OverlayNavigatorObserver supports selective override via extends',
+    () async {
+      final observer = _PopOnlyOverlayObserver();
+      final nav = OverlayNavigatorStateMachine(observers: [observer]);
+      await nav.init();
+      addTearDown(nav.dispose);
+
+      final route = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('selective-obs'),
+        builder: content,
+      );
+      await nav.push(route);
+      await nav.pop(route.key);
+      expect(observer.popped, [
+        const ValueIdentityKey<String>('selective-obs'),
+      ]);
+    },
+  );
+
+  test('PriorityOverlayScheduler exposes state and disposal', () {
+    for (final scheduler in [PriorityOverlayScheduler()]) {
       expect(scheduler, isA<PriorityOverlayScheduler>());
       expect(scheduler.isDisposed, isFalse);
       final route = DialogOverlayRoute<void>(

@@ -178,7 +178,7 @@ abstract class RouterEvent {
 }
 
 /// Event that pushes [route] onto the navigation stack.
-class PushRouterEvent extends RouterEvent {
+final class PushRouterEvent extends RouterEvent {
   /// Creates a [PushRouterEvent] for [route].
   const PushRouterEvent(
     this.route, {
@@ -194,7 +194,7 @@ class PushRouterEvent extends RouterEvent {
 }
 
 /// Event that pops the top route or removes a specific cached page identity.
-class PopRouterEvent extends RouterEvent {
+final class PopRouterEvent extends RouterEvent {
   /// Creates a [PopRouterEvent] that pops the current top route.
   const PopRouterEvent({super.policy}) : pageIdentity = null;
 
@@ -206,7 +206,7 @@ class PopRouterEvent extends RouterEvent {
 }
 
 /// Event that pops routes until [predicate] returns `true`.
-class PopUntilRouterEvent extends RouterEvent {
+final class PopUntilRouterEvent extends RouterEvent {
   /// Creates a [PopUntilRouterEvent] with [predicate].
   const PopUntilRouterEvent(this.predicate, {super.policy});
 
@@ -215,7 +215,7 @@ class PopUntilRouterEvent extends RouterEvent {
 }
 
 /// Event that replaces the topmost route with [route].
-class ReplaceTopRouterEvent extends RouterEvent {
+final class ReplaceTopRouterEvent extends RouterEvent {
   /// Creates a [ReplaceTopRouterEvent] for [route].
   const ReplaceTopRouterEvent(this.route, {super.policy});
 
@@ -224,7 +224,7 @@ class ReplaceTopRouterEvent extends RouterEvent {
 }
 
 /// Event that replaces the entire route stack with [routes].
-class SetStackRouterEvent extends RouterEvent {
+final class SetStackRouterEvent extends RouterEvent {
   /// Creates a [SetStackRouterEvent] with an unmodifiable [routes] list.
   SetStackRouterEvent(List<NavigationRoute> routes, {super.policy})
     : routes = List.unmodifiable(routes);
@@ -234,7 +234,7 @@ class SetStackRouterEvent extends RouterEvent {
 }
 
 /// Event that parses and resolves an inbound [uri] before mutating the stack.
-class ResolveRawPathRouterEvent extends RouterEvent {
+final class ResolveRawPathRouterEvent extends RouterEvent {
   /// Creates a [ResolveRawPathRouterEvent] for [uri].
   const ResolveRawPathRouterEvent(
     this.uri, {

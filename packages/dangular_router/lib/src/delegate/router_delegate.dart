@@ -13,7 +13,7 @@ import '../router/router_supervisor.dart';
 import 'route_transition.dart';
 
 /// Flutter [RouterDelegate] synchronizing a [NavigationRouter] with [Navigator].
-class NavigationRouterDelegate extends RouterDelegate<String>
+final class NavigationRouterDelegate extends RouterDelegate<String>
     with ChangeNotifier {
   /// Creates a [NavigationRouterDelegate] attached to [router].
   NavigationRouterDelegate({
@@ -110,11 +110,6 @@ class NavigationRouterDelegate extends RouterDelegate<String>
     }
   }
 
-  /// Decorates [page] produced for [route] before passing it to [Navigator].
-  @protected
-  Page<dynamic> decoratePage(NavigationRoute route, Page<dynamic> page) =>
-      pageDecorator?.call(route, page) ?? page;
-
   void _stateChanged() {
     if (_disposed) return;
     if (SchedulerBinding.instance.schedulerPhase ==
@@ -161,7 +156,7 @@ class NavigationRouterDelegate extends RouterDelegate<String>
           final scoped = scopeDecorator == null
               ? built
               : scopeDecorator(route, built);
-          return decoratePage(route, scoped);
+          return pageDecorator?.call(route, scoped) ?? scoped;
         });
       }, growable: false);
       _pages.removeWhere((key, _) => !activeKeys.contains(key));

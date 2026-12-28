@@ -41,8 +41,9 @@ class PageRouteBuilderPage extends Page<void> {
   );
 }
 
-final class _AwaitedPush extends PushRouterEvent with CompletableEventMixin {
-  _AwaitedPush(super.route, {this.gate, this.fail = false, super.policy});
+final class _AwaitedPush extends RouterEvent with CompletableEventMixin {
+  _AwaitedPush(this.route, {this.gate, this.fail = false, super.policy});
+  final NavigationRoute route;
   final Completer<void>? gate;
   final bool fail;
 }

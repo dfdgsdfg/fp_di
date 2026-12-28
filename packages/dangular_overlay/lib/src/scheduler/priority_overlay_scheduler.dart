@@ -5,7 +5,7 @@ import 'contract.dart';
 
 /// Priority-ordered single-active [OverlayScheduler] with FIFO ties and
 /// optional duplicate-key deduplication.
-class PriorityOverlayScheduler implements OverlayScheduler {
+final class PriorityOverlayScheduler implements OverlayScheduler {
   /// Creates a [PriorityOverlayScheduler].
   ///
   /// When [deduplicateByKey] is `true` (default), enqueuing an entry whose
