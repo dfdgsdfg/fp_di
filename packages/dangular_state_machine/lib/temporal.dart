@@ -21,4 +21,5 @@ export 'package:temporal_prop_core/contract.dart'
         TemporalTransitionStatus,
         TemporalViolation;
 
+export 'src/temporal/coordination_spec.dart';
 export 'src/temporal/state_machine_temporal.dart';

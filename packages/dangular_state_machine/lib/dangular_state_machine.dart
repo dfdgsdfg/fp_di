@@ -8,6 +8,8 @@ export 'src/command/command_algebra.dart';
 export 'src/command/completable_event_mixin.dart';
 export 'src/machine/command_state_machine.dart'
     hide
+        CoordinationTap,
+        attachCoordinationTap,
         attachMachineChannelTap,
         notifyExternalEvent,
         notifyExternalNotification,

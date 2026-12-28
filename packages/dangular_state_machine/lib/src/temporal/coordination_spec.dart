@@ -1,0 +1,419 @@
+import 'package:temporal_prop_core/contract.dart'
+    show TemporalSnapshot, TemporalSpec;
+
+import '../cancel/contract.dart';
+import '../coordination/contract.dart';
+import '../machine/contract.dart';
+
+/// Pure coordination trace event emitted through `attachCoordinationTap` and
+/// consumed by [CoordinationTraceState] and [buildCoordinationTemporalSpec].
+sealed class CoordinationTraceEvent {
+  /// Creates a [CoordinationTraceEvent].
+  const CoordinationTraceEvent(this.runId);
+
+  /// Monotonic identifier of the originating command or plan run.
+  final int runId;
+}
+
+/// Emitted when a run enters `WaitingBarriers` before acquiring its lane.
+final class CoordinationRunWaiting extends CoordinationTraceEvent {
+  /// Creates a [CoordinationRunWaiting] event.
+  const CoordinationRunWaiting({
+    required int runId,
+    required this.ancestorRunIds,
+    required this.lane,
+    required this.waitOnRunIds,
+    required this.waitOnGroups,
+  }) : super(runId);
+
+  /// Active enclosing plan run IDs for ancestor transparency.
+  final Set<int> ancestorRunIds;
+
+  /// Destination execution lane, if any.
+  final ExecutionLane? lane;
+
+  /// Snapshotted run IDs that must finish `after()` before start.
+  final Set<int> waitOnRunIds;
+
+  /// Snapshotted cancel groups awaited at admission.
+  final Set<CancelGroup> waitOnGroups;
+}
+
+/// Emitted when a run acquires ownership of [lane].
+final class CoordinationLaneAcquired extends CoordinationTraceEvent {
+  /// Creates a [CoordinationLaneAcquired] event.
+  const CoordinationLaneAcquired({
+    required int runId,
+    required this.lane,
+    required this.ancestorRunIds,
+  }) : super(runId);
+
+  /// Execution lane acquired by this run.
+  final ExecutionLane lane;
+
+  /// Active enclosing plan run IDs.
+  final Set<int> ancestorRunIds;
+}
+
+/// Emitted immediately before a run enters command or plan execution.
+final class CoordinationRunStarted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationRunStarted] event.
+  const CoordinationRunStarted({
+    required int runId,
+    required this.event,
+    required this.lane,
+    required this.ancestorRunIds,
+    required this.replacedRunIds,
+    required this.inEnsureCleanup,
+  }) : super(runId);
+
+  /// Event payload associated with this run.
+  final Object? event;
+
+  /// Execution lane associated with this run, if any.
+  final ExecutionLane? lane;
+
+  /// Active enclosing plan run IDs.
+  final Set<int> ancestorRunIds;
+
+  /// Run IDs cancelled and awaited via `cancelAndAwaitGroups`.
+  final Set<int> replacedRunIds;
+
+  /// Whether this run executes inside an `ensure` cleanup window.
+  final bool inEnsureCleanup;
+}
+
+/// Emitted once a run's `after()` or `ensure` cleanup finishes settling.
+final class CoordinationRunAfterCompleted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationRunAfterCompleted] event.
+  const CoordinationRunAfterCompleted({required int runId, required this.lane})
+    : super(runId);
+
+  /// Execution lane associated with this run, if any.
+  final ExecutionLane? lane;
+}
+
+/// Emitted when a `CommandPlan.ensure` cleanup window begins.
+final class CoordinationEnsureStarted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationEnsureStarted] event.
+  const CoordinationEnsureStarted({required int runId, required this.lane})
+    : super(runId);
+
+  /// Execution lane associated with the plan run, if any.
+  final ExecutionLane? lane;
+}
+
+/// Emitted when a `CommandPlan.ensure` cleanup window finishes.
+final class CoordinationEnsureCompleted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationEnsureCompleted] event.
+  const CoordinationEnsureCompleted({required int runId, required this.lane})
+    : super(runId);
+
+  /// Execution lane associated with the plan run, if any.
+  final ExecutionLane? lane;
+}
+
+/// Emitted when a run releases ownership of [lane].
+final class CoordinationLaneReleased extends CoordinationTraceEvent {
+  /// Creates a [CoordinationLaneReleased] event.
+  const CoordinationLaneReleased({required int runId, required this.lane})
+    : super(runId);
+
+  /// Execution lane released by this run.
+  final ExecutionLane lane;
+}
+
+/// Emitted when a `CommandPlan` executes a step node.
+final class CoordinationPlanStepStarted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationPlanStepStarted] event.
+  const CoordinationPlanStepStarted({
+    required int runId,
+    required this.stepKind,
+    required this.stepIndex,
+  }) : super(runId);
+
+  /// Node kind (`dispatch`, `when`, `branch`, `guard`, or `awaitEffect`).
+  final String stepKind;
+
+  /// Monotonic per-run step sequence number.
+  final int stepIndex;
+}
+
+/// Emitted when a `CommandPlan.recover` fallback begins after a domain failure.
+final class CoordinationRecoverStarted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationRecoverStarted] event.
+  const CoordinationRecoverStarted({required int runId}) : super(runId);
+}
+
+/// Emitted when a `CommandPlan` aborts with `dropped`, `cancelled`, or
+/// `failed`.
+final class CoordinationPlanAborted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationPlanAborted] event.
+  const CoordinationPlanAborted({required int runId, required this.outcome})
+    : super(runId);
+
+  /// Terminal non-completed outcome name (`dropped`, `cancelled`, or `failed`).
+  final String outcome;
+}
+
+/// Immutable state folded from [CoordinationTraceEvent] values for temporal
+/// invariant checking.
+final class CoordinationTraceState {
+  /// Creates a [CoordinationTraceState].
+  const CoordinationTraceState({
+    this.laneHolders = const <ExecutionLane, int>{},
+    this.pendingBarrierDeps = const <int, Set<int>>{},
+    this.afterCompletedRuns = const <int>{},
+    this.activeEnsureDepth = const <int, int>{},
+    this.abortedOutcomes = const <int, String>{},
+    this.cancelledRuns = const <int>{},
+    this.laneMutualExclusionViolated = false,
+    this.afterBarrierViolated = false,
+    this.cleanupBeforeStartViolated = false,
+    this.planTailSafetyViolated = false,
+    this.absorbingCancellationViolated = false,
+    this.ensureBeforeReplacementViolated = false,
+  });
+
+  /// Empty initial coordination trace state.
+  static const empty = CoordinationTraceState();
+
+  /// Active non-ancestor owner run ID for each held lane.
+  final Map<ExecutionLane, int> laneHolders;
+
+  /// Snapshotted barrier dependencies per waiting run ID.
+  final Map<int, Set<int>> pendingBarrierDeps;
+
+  /// Run IDs whose `after()` / `ensure` settlement has completed.
+  final Set<int> afterCompletedRuns;
+
+  /// Nesting depth of active `ensure` cleanup windows per run ID.
+  final Map<int, int> activeEnsureDepth;
+
+  /// Non-completed terminal outcomes recorded per aborted plan run ID.
+  final Map<int, String> abortedOutcomes;
+
+  /// Plan run IDs that transitioned to `cancelled`.
+  final Set<int> cancelledRuns;
+
+  /// Whether two non-ancestor runs held the same lane concurrently.
+  final bool laneMutualExclusionViolated;
+
+  /// Whether a run started before an `after*` dependency completed `after()`.
+  final bool afterBarrierViolated;
+
+  /// Whether a replacement started before a target completed `after()`.
+  final bool cleanupBeforeStartViolated;
+
+  /// Whether a sequential plan step executed after `planAborted` outside
+  /// `ensure`.
+  final bool planTailSafetyViolated;
+
+  /// Whether a `recover` fallback ran after `cancelled`.
+  final bool absorbingCancellationViolated;
+
+  /// Whether a replacement started while a target's `ensure` remained active.
+  final bool ensureBeforeReplacementViolated;
+
+  /// Returns the next immutable [CoordinationTraceState] after applying
+  /// [event].
+  CoordinationTraceState apply(CoordinationTraceEvent event) {
+    switch (event) {
+      case CoordinationRunWaiting(:final runId, :final waitOnRunIds):
+        if (waitOnRunIds.isEmpty) return this;
+        final nextDeps = Map<int, Set<int>>.of(pendingBarrierDeps);
+        nextDeps[runId] = Set<int>.unmodifiable(waitOnRunIds);
+        return _copy(
+          pendingBarrierDeps: Map<int, Set<int>>.unmodifiable(nextDeps),
+        );
+
+      case CoordinationLaneAcquired(
+        :final runId,
+        :final lane,
+        :final ancestorRunIds,
+      ):
+        final holder = laneHolders[lane];
+        final violated =
+            holder != null &&
+            holder != runId &&
+            !ancestorRunIds.contains(holder);
+        final nextHolders = Map<ExecutionLane, int>.of(laneHolders);
+        nextHolders[lane] = runId;
+        return _copy(
+          laneHolders: Map<ExecutionLane, int>.unmodifiable(nextHolders),
+          laneMutualExclusionViolated: laneMutualExclusionViolated || violated,
+        );
+
+      case CoordinationRunStarted(:final runId, :final replacedRunIds):
+        final deps = pendingBarrierDeps[runId];
+        var nextAfterViolated = afterBarrierViolated;
+        if (deps != null) {
+          for (final dep in deps) {
+            if (!afterCompletedRuns.contains(dep)) {
+              nextAfterViolated = true;
+              break;
+            }
+          }
+        }
+        var nextCleanupViolated = cleanupBeforeStartViolated;
+        var nextEnsureViolated = ensureBeforeReplacementViolated;
+        for (final oldId in replacedRunIds) {
+          if (!afterCompletedRuns.contains(oldId)) {
+            nextCleanupViolated = true;
+          }
+          if ((activeEnsureDepth[oldId] ?? 0) > 0) {
+            nextEnsureViolated = true;
+          }
+        }
+        final nextDeps = deps == null
+            ? pendingBarrierDeps
+            : (Map<int, Set<int>>.of(pendingBarrierDeps)..remove(runId));
+        return _copy(
+          pendingBarrierDeps: deps == null
+              ? pendingBarrierDeps
+              : Map<int, Set<int>>.unmodifiable(nextDeps),
+          afterBarrierViolated: nextAfterViolated,
+          cleanupBeforeStartViolated: nextCleanupViolated,
+          ensureBeforeReplacementViolated: nextEnsureViolated,
+        );
+
+      case CoordinationRunAfterCompleted(:final runId):
+        if (afterCompletedRuns.contains(runId)) return this;
+        final nextCompleted = Set<int>.of(afterCompletedRuns)..add(runId);
+        return _copy(afterCompletedRuns: Set<int>.unmodifiable(nextCompleted));
+
+      case CoordinationEnsureStarted(:final runId):
+        final nextDepth = Map<int, int>.of(activeEnsureDepth);
+        nextDepth[runId] = (nextDepth[runId] ?? 0) + 1;
+        return _copy(activeEnsureDepth: Map<int, int>.unmodifiable(nextDepth));
+
+      case CoordinationEnsureCompleted(:final runId):
+        final current = activeEnsureDepth[runId] ?? 0;
+        final nextDepth = Map<int, int>.of(activeEnsureDepth);
+        if (current <= 1) {
+          nextDepth.remove(runId);
+        } else {
+          nextDepth[runId] = current - 1;
+        }
+        return _copy(activeEnsureDepth: Map<int, int>.unmodifiable(nextDepth));
+
+      case CoordinationLaneReleased(:final runId, :final lane):
+        if (laneHolders[lane] != runId) return this;
+        final nextHolders = Map<ExecutionLane, int>.of(laneHolders)
+          ..remove(lane);
+        return _copy(
+          laneHolders: Map<ExecutionLane, int>.unmodifiable(nextHolders),
+        );
+
+      case CoordinationPlanStepStarted(:final runId):
+        final violated =
+            abortedOutcomes.containsKey(runId) &&
+            (activeEnsureDepth[runId] ?? 0) == 0;
+        if (!violated) return this;
+        return _copy(planTailSafetyViolated: true);
+
+      case CoordinationRecoverStarted(:final runId):
+        if (!cancelledRuns.contains(runId)) return this;
+        return _copy(absorbingCancellationViolated: true);
+
+      case CoordinationPlanAborted(:final runId, :final outcome):
+        final nextAborted = Map<int, String>.of(abortedOutcomes);
+        nextAborted[runId] = outcome;
+        final nextCancelled = outcome == 'cancelled'
+            ? Set<int>.unmodifiable(Set<int>.of(cancelledRuns)..add(runId))
+            : cancelledRuns;
+        return _copy(
+          abortedOutcomes: Map<int, String>.unmodifiable(nextAborted),
+          cancelledRuns: nextCancelled,
+        );
+    }
+  }
+
+  CoordinationTraceState _copy({
+    Map<ExecutionLane, int>? laneHolders,
+    Map<int, Set<int>>? pendingBarrierDeps,
+    Set<int>? afterCompletedRuns,
+    Map<int, int>? activeEnsureDepth,
+    Map<int, String>? abortedOutcomes,
+    Set<int>? cancelledRuns,
+    bool? laneMutualExclusionViolated,
+    bool? afterBarrierViolated,
+    bool? cleanupBeforeStartViolated,
+    bool? planTailSafetyViolated,
+    bool? absorbingCancellationViolated,
+    bool? ensureBeforeReplacementViolated,
+  }) => CoordinationTraceState(
+    laneHolders: laneHolders ?? this.laneHolders,
+    pendingBarrierDeps: pendingBarrierDeps ?? this.pendingBarrierDeps,
+    afterCompletedRuns: afterCompletedRuns ?? this.afterCompletedRuns,
+    activeEnsureDepth: activeEnsureDepth ?? this.activeEnsureDepth,
+    abortedOutcomes: abortedOutcomes ?? this.abortedOutcomes,
+    cancelledRuns: cancelledRuns ?? this.cancelledRuns,
+    laneMutualExclusionViolated:
+        laneMutualExclusionViolated ?? this.laneMutualExclusionViolated,
+    afterBarrierViolated: afterBarrierViolated ?? this.afterBarrierViolated,
+    cleanupBeforeStartViolated:
+        cleanupBeforeStartViolated ?? this.cleanupBeforeStartViolated,
+    planTailSafetyViolated:
+        planTailSafetyViolated ?? this.planTailSafetyViolated,
+    absorbingCancellationViolated:
+        absorbingCancellationViolated ?? this.absorbingCancellationViolated,
+    ensureBeforeReplacementViolated:
+        ensureBeforeReplacementViolated ?? this.ensureBeforeReplacementViolated,
+  );
+}
+
+/// Snapshot specialization for coordination trace temporal monitoring.
+typedef CoordinationTemporalSnapshot =
+    TemporalSnapshot<
+      CoordinationTraceState,
+      Never,
+      CoordinationTraceEvent,
+      Never,
+      Never
+    >;
+
+/// Pure contract-only [TemporalSpec] verifying the six coordination safety
+/// invariants for [machine].
+TemporalSpec<
+  CoordinationTraceState,
+  Never,
+  CoordinationTraceEvent,
+  Never,
+  Never
+>
+buildCoordinationTemporalSpec(StateMachine<dynamic, dynamic> machine) {
+  final label = 'coordination:${machine.runtimeType}';
+  return TemporalSpec.all([
+    TemporalSpec.invariant(
+      'lane_mutual_exclusion',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.laneMutualExclusionViolated,
+    ),
+    TemporalSpec.invariant(
+      'after_barrier_ordering',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.afterBarrierViolated,
+    ),
+    TemporalSpec.invariant(
+      'cleanup_before_start',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.cleanupBeforeStartViolated,
+    ),
+    TemporalSpec.invariant(
+      'plan_tail_safety',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.planTailSafetyViolated,
+    ),
+    TemporalSpec.invariant(
+      'absorbing_cancellation',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.absorbingCancellationViolated,
+    ),
+    TemporalSpec.invariant(
+      'ensure_before_replacement',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.ensureBeforeReplacementViolated,
+    ),
+  ], debugLabel: label);
+}

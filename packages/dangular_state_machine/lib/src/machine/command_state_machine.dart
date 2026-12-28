@@ -74,7 +74,9 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   final _slots = <Type, _CommandSlot<S, E>>{};
   final _orderedSlots = <_CommandSlot<S, E>>[];
   final _pending = <_Settlement>{};
+  final _activeEnsures = <Future<void>>{};
   List<_MachineChannelTap>? _channelTaps;
+  List<CoordinationTap>? _coordinationTaps;
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
   bool _initialized = false;
@@ -126,6 +128,93 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         _freezeCoordination(coordination),
       ),
     );
+  }
+
+  /// Registers a declarative [CommandPlan] handler for events of type [Ev]
+  /// before [init].
+  ///
+  /// Declare any distinct [ExecutionLane]s targeted by child dispatches in
+  /// [childLanes] so [init] can validate cross-lane cycles statically.
+  void onPlan<Ev extends E>(
+    CommandPlan<S, E> Function(Ev event) buildPlan, {
+    EventPolicy policy = const EventPolicy.concurrent(),
+    Iterable<CancelGroup> cancelGroups = const [],
+    Iterable<CancelGroup> cancelsGroups = const [],
+    CommandCoordination coordination = const CommandCoordination.none(),
+    Iterable<ExecutionLane> childLanes = const [],
+  }) {
+    if (_initialized || _disposing || _disposed) {
+      throw StateError('Cannot register commands after initialization.');
+    }
+    _registeredCommands.add(
+      _RegisteredCommand(
+        _PlanCommand<S, E, Ev>(buildPlan, policy),
+        Set<CancelGroup>.unmodifiable(cancelGroups),
+        Set<CancelGroup>.unmodifiable(cancelsGroups),
+        _freezeCoordination(coordination),
+        childLanes: Set<ExecutionLane>.unmodifiable(childLanes),
+      ),
+    );
+  }
+
+  /// Runs [plan] directly through the coordination scheduler and returns its
+  /// terminal [PlanOutcome].
+  Future<PlanOutcome> runPlan(
+    CommandPlan<S, E> plan, {
+    Iterable<CancelGroup> cancelGroups = const [],
+    Iterable<CancelGroup> cancelsGroups = const [],
+    CommandCoordination coordination = const CommandCoordination.none(),
+    CancelToken? cancelToken,
+  }) {
+    if (!_canAcceptWork || (cancelToken?.isCancelled ?? false)) {
+      return Future<PlanOutcome>.value(PlanOutcome.cancelled);
+    }
+    if (!_initialized) {
+      throw StateError('Initialize the state machine before running plans.');
+    }
+    final frozenCoord = _freezeCoordination(coordination);
+    final command = _PlanCommand<S, E, _DirectPlanEvent>(
+      (_) => plan,
+      const EventPolicy.concurrent(),
+    );
+    final slot = _CommandSlot<S, E>(
+      this,
+      command,
+      cancelGroups: Set<CancelGroup>.unmodifiable(cancelGroups),
+      cancelsGroups: Set<CancelGroup>.unmodifiable(cancelsGroups),
+      coordination: frozenCoord,
+      declaredLane: frozenCoord.lane,
+      effectiveLane: frozenCoord.lane,
+      isTemporaryPlanSlot: true,
+    );
+    final outcomeCompleter = Completer<PlanOutcome>();
+    final settlement = _Settlement(null);
+    _pending.add(settlement);
+    final job = _CoordinatedJob<S, E>(slot, const _DirectPlanEvent(), () {
+      settlement.complete();
+      _pending.remove(settlement);
+    }, externalCancelToken: cancelToken);
+    job.addRunSettledListener(() {
+      if (!outcomeCompleter.isCompleted) {
+        if (job.temporalViolation != null) {
+          outcomeCompleter.completeError(
+            job.temporalViolation!,
+            job.temporalViolationStack ?? StackTrace.current,
+          );
+          return;
+        }
+        final outcome =
+            job.planOutcome ??
+            (job.wasDropped
+                ? PlanOutcome.dropped
+                : job.failedError != null
+                ? PlanOutcome.failed
+                : PlanOutcome.cancelled);
+        outcomeCompleter.complete(outcome);
+      }
+    });
+    _scheduler.admit(slot, job);
+    return outcomeCompleter.future;
   }
 
   @override
@@ -183,6 +272,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
           coordination: entry.coordination,
           declaredLane: declaredLane,
           effectiveLane: effectiveLane,
+          childLanes: entry.childLanes,
         );
         registered[command.eventType] = slot;
         ordered.add(slot);
@@ -283,6 +373,27 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     return null;
   }
 
+  T? _capabilityForCleanup<T extends Object>() {
+    if (_disposed) return null;
+    final exact = _capabilities[T];
+    if (exact != null) return exact as T;
+    if (T == Object) return null;
+    for (final value in _capabilities.values) {
+      if (value is T) return value;
+    }
+    return null;
+  }
+
+  Future<void>? _awaitActiveEnsures() {
+    if (_activeEnsures.isEmpty) return null;
+    return () async {
+      while (_activeEnsures.isNotEmpty) {
+        final pending = List<Future<void>>.of(_activeEnsures);
+        await Future.wait<void>(pending);
+      }
+    }();
+  }
+
   @override
   FutureOr<void> dispose() {
     if (_isClosing) return _disposeFuture;
@@ -294,14 +405,6 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     _disposeFuture = completion.future;
     _disposeCancel.cancel(const DisposedCancelReason());
     _cancelWork();
-    final steps = <FutureOr<void> Function()>[
-      ..._disposers.reversed.map(
-        (dispose) =>
-            () => _consume(dispose),
-      ),
-      () => _consume(onDispose),
-    ];
-    _disposers.clear();
     void finish() {
       if (_ownsEmitter) _emitter.close();
       _detachMachineCancel?.call();
@@ -321,6 +424,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       _lastCommittedState = null;
       _initFuture = null;
       _channelTaps = null;
+      _coordinationTaps = null;
       _registeredCommands.clear();
       _registeredDelegatedCommands.clear();
       for (final slot in _orderedSlots) {
@@ -331,12 +435,38 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       completion.complete();
     }
 
-    final result = _steps(steps);
-    if (result is Future<void>) {
-      unawaited(result.whenComplete(finish));
+    FutureOr<void> runTeardown() {
+      final steps = <FutureOr<void> Function()>[
+        ..._disposers.reversed.map(
+          (dispose) =>
+              () => _consume(dispose),
+        ),
+        () => _consume(onDispose),
+      ];
+      _disposers.clear();
+      final result = _steps(steps);
+      if (result is Future<void>) {
+        return result.whenComplete(finish);
+      }
+      finish();
+    }
+
+    final ensureWait = _awaitActiveEnsures();
+    if (ensureWait is Future<void>) {
+      unawaited(
+        ensureWait.whenComplete(() {
+          final teardown = runTeardown();
+          if (teardown is Future<void>) {
+            unawaited(teardown);
+          }
+        }),
+      );
       return completion.future;
     }
-    finish();
+    final teardown = runTeardown();
+    if (teardown is Future<void>) {
+      return completion.future;
+    }
   }
 
   void _cancelWork() {
@@ -515,6 +645,11 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     _emitter.emit(next);
   }
 
+  void _emitForCleanup(S next) {
+    if (_disposed) return;
+    _emitter.emit(next);
+  }
+
   void _onCommittedState(S next) {
     if (_isClosing) return;
     final previous = _lastCommittedState;
@@ -529,7 +664,11 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     try {
       callback();
     } catch (error, stack) {
-      _reportError(error, stack);
+      if (_isTemporalViolation(error)) {
+        _reportErrorImpl(error, stack, rethrowTemporalViolation: false);
+      } else {
+        _reportError(error, stack);
+      }
     }
   }
 
@@ -578,6 +717,9 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     Object error,
     StackTrace stack,
   ) {
+    if (_isTemporalViolation(error)) {
+      Error.throwWithStackTrace(error, stack);
+    }
     if (_disposed) return;
     // Error reporting must not interrupt cleanup or settlement.
     if (_observers.isNotEmpty) {
@@ -595,12 +737,24 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
     try {
       onError(error, stack);
-    } catch (_) {
-      /* Isolate error callbacks. */
+    } catch (innerError, innerStack) {
+      if (_isTemporalViolation(innerError)) {
+        Error.throwWithStackTrace(innerError, innerStack);
+      }
     }
   }
 
-  void _reportError(Object error, StackTrace stack) {
+  void _reportError(Object error, StackTrace stack) =>
+      _reportErrorImpl(error, stack, rethrowTemporalViolation: true);
+
+  void _reportErrorImpl(
+    Object error,
+    StackTrace stack, {
+    required bool rethrowTemporalViolation,
+  }) {
+    if (rethrowTemporalViolation && _isTemporalViolation(error)) {
+      Error.throwWithStackTrace(error, stack);
+    }
     // Error reporting must not interrupt cleanup or settlement.
     if (_observers.isNotEmpty) {
       for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -613,8 +767,10 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     }
     try {
       onError(error, stack);
-    } catch (_) {
-      /* Isolate error callbacks. */
+    } catch (innerError, innerStack) {
+      if (rethrowTemporalViolation && _isTemporalViolation(innerError)) {
+        Error.throwWithStackTrace(innerError, innerStack);
+      }
     }
   }
 
@@ -630,12 +786,16 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         return result.then<void>(
           (_) {},
           onError: (Object error, StackTrace stack) {
+            if (_isTemporalViolation(error)) {
+              Error.throwWithStackTrace(error, stack);
+            }
             onThrown();
             _reportCommandError(command, event, error, stack);
           },
         );
       }
     } catch (error, stack) {
+      if (_isTemporalViolation(error)) rethrow;
       onThrown();
       _reportCommandError(command, event, error, stack);
     }
@@ -648,11 +808,15 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         return result.then<void>(
           (_) {},
           onError: (Object error, StackTrace stack) {
+            if (_isTemporalViolation(error)) {
+              Error.throwWithStackTrace(error, stack);
+            }
             _reportError(error, stack);
           },
         );
       }
     } catch (error, stack) {
+      if (_isTemporalViolation(error)) rethrow;
       _reportError(error, stack);
     }
   }
@@ -764,6 +928,13 @@ void _validateCoordinationGraph<S, E>(List<_CommandSlot<S, E>> slots) {
     if (afterLanes.isNotEmpty) {
       (adjacency[lane] ??= <ExecutionLane>{}).addAll(afterLanes);
     }
+    if (slot.childLanes.isNotEmpty) {
+      for (final childLane in slot.childLanes) {
+        if (!identical(childLane, lane)) {
+          (adjacency[lane] ??= <ExecutionLane>{}).add(childLane);
+        }
+      }
+    }
   }
   if (adjacency.isEmpty) return;
 
@@ -806,13 +977,85 @@ final class _RegisteredCommand {
     this.command,
     this.cancelGroups,
     this.cancelsGroups,
-    this.coordination,
-  );
+    this.coordination, {
+    this.childLanes = const <ExecutionLane>{},
+  });
 
   final Command<dynamic, dynamic> command;
   final Set<CancelGroup> cancelGroups;
   final Set<CancelGroup> cancelsGroups;
   final CommandCoordination coordination;
+  final Set<ExecutionLane> childLanes;
+}
+
+final class _DirectPlanEvent {
+  const _DirectPlanEvent();
+}
+
+final class _PlanCommand<S, E, Ev> extends Command<S, Ev> {
+  const _PlanCommand(this.buildPlan, this.policy);
+
+  final CommandPlan<S, E> Function(Ev event) buildPlan;
+  @override
+  final EventPolicy policy;
+
+  @override
+  Type get eventType => Ev;
+
+  CommandPlan<S, E> buildForEvent(Object? event) => buildPlan(event as Ev);
+
+  @override
+  void execute(CommandContext<S, Ev> context) {}
+}
+
+bool _isTemporalViolation(Object error) =>
+    error is AssertionError &&
+    error.runtimeType.toString() == 'TemporalViolation';
+
+final class _PlanErrorSlot {
+  Object? error;
+  StackTrace? stackTrace;
+  bool reported = false;
+
+  void set(Object err, StackTrace stack, {required bool reported}) {
+    error = err;
+    stackTrace = stack;
+    this.reported = reported;
+  }
+
+  void clear() {
+    error = null;
+    stackTrace = null;
+    reported = false;
+  }
+}
+
+final class _PlanContext<S, E> implements CommandPlanContext<S, E> {
+  const _PlanContext(this._machine, this.cancelToken, this._inEnsureCleanup);
+
+  final CommandStateMachine<S, E> _machine;
+  final bool _inEnsureCleanup;
+
+  @override
+  final CancelToken cancelToken;
+
+  @override
+  S get currentState => _machine.state.value;
+
+  @override
+  S? get currentStateOrNull => _machine.state.valueOrNull;
+
+  @override
+  bool get hasState => _machine.state.hasValue;
+
+  @override
+  void reportError(Object error, [StackTrace? stackTrace]) =>
+      _machine.reportError(error, stackTrace);
+
+  @override
+  T? capability<T extends Object>() => _inEnsureCleanup
+      ? _machine._capabilityForCleanup<T>()
+      : _machine.capability<T>();
 }
 
 final class _CommandSlot<S, E> {
@@ -824,13 +1067,19 @@ final class _CommandSlot<S, E> {
     required this.coordination,
     required this.declaredLane,
     required this.effectiveLane,
-  }) : cancelsSelfGroups =
+    this.childLanes = const <ExecutionLane>{},
+    this.isTemporaryPlanSlot = false,
+  }) : isPlan = command is _PlanCommand<S, E, dynamic>,
+       cancelsSelfGroups =
            cancelGroups.isNotEmpty && cancelsGroups.any(cancelGroups.contains),
        policyKind = command.policy.kind,
        debounce = command.policy.debounce,
-       needsJobCancel = command.policy.kind == EventPolicyKind.restartable,
+       needsJobCancel =
+           command.policy.kind == EventPolicyKind.restartable ||
+           command is _PlanCommand<S, E, dynamic>,
        usesDirectMachineToken =
            command.policy.kind != EventPolicyKind.restartable &&
+           command is! _PlanCommand<S, E, dynamic> &&
            cancelGroups.isEmpty,
        hasDropWhile =
            coordination.dropWhileLanes.isNotEmpty ||
@@ -844,6 +1093,9 @@ final class _CommandSlot<S, E> {
   final Command<dynamic, dynamic> command;
   final Set<CancelGroup> cancelGroups;
   final Set<CancelGroup> cancelsGroups;
+  final Set<ExecutionLane> childLanes;
+  final bool isTemporaryPlanSlot;
+  final bool isPlan;
   final bool cancelsSelfGroups;
   final EventPolicyKind policyKind;
   final Duration? debounce;
@@ -881,12 +1133,47 @@ final class _CommandSlot<S, E> {
     return machine._scheduler.admit(this, job);
   }
 
+  _CoordinatedJob<S, E> addChild(
+    Object? event, {
+    required Set<int> ancestorRunIds,
+    required bool inEnsureCleanup,
+    required CancelToken parentPlanToken,
+  }) {
+    final job = _CoordinatedJob<S, E>(
+      this,
+      event,
+      null,
+      ancestorRunIds: ancestorRunIds,
+      inEnsureCleanup: inEnsureCleanup,
+      parentPlanToken: parentPlanToken,
+    );
+    final duration = debounce;
+    if (duration != null && !inEnsureCleanup) {
+      _timer?.cancel();
+      if (_debounced != null) {
+        _debounced!.wasCancelled = true;
+        _debounced!.settleCaller();
+        _debounced!.markRunSettled();
+      }
+      _debounced = job;
+      _timer = Timer(duration, () {
+        _debounced = null;
+        _timer = null;
+        machine._scheduler.admit(this, job);
+      });
+      return job;
+    }
+    machine._scheduler.admit(this, job);
+    return job;
+  }
+
   void cancelDebounced() {
     _timer?.cancel();
     _timer = null;
     final debounced = _debounced;
     if (debounced != null) {
       _debounced = null;
+      debounced.wasCancelled = true;
       debounced.settleCaller();
       debounced.markRunSettled();
     }
@@ -899,10 +1186,33 @@ final class _LaneState<S, E> {
 }
 
 final class _CoordinatedJob<S, E> {
-  _CoordinatedJob(this.slot, this.event, this._onCallerSettled);
+  _CoordinatedJob(
+    this.slot,
+    this.event,
+    this._onCallerSettled, {
+    this.ancestorRunIds = const <int>{},
+    this.inEnsureCleanup = false,
+    this.externalCancelToken,
+    this.parentPlanToken,
+  });
 
   final _CommandSlot<S, E> slot;
   final Object? event;
+  final Set<int> ancestorRunIds;
+  final bool inEnsureCleanup;
+  final CancelToken? externalCancelToken;
+  final CancelToken? parentPlanToken;
+  int runId = 0;
+  Set<int> replacedRunIds = const <int>{};
+  bool ownsLaneHolder = false;
+  bool wasDropped = false;
+  bool wasCancelled = false;
+  Object? failedError;
+  StackTrace? failedStack;
+  bool failedErrorReported = false;
+  Object? temporalViolation;
+  StackTrace? temporalViolationStack;
+  PlanOutcome? planOutcome;
   VoidCallback? _onCallerSettled;
   bool _callerSettled = false;
   bool _runSettled = false;
@@ -956,13 +1266,40 @@ final class _CoordinationScheduler<S, E> {
   final _laneRuns = <ExecutionLane, Set<_CoordinatedJob<S, E>>>{};
   final _laneQueues = <ExecutionLane, _LaneState<S, E>>{};
   final _promotingLanes = <ExecutionLane>{};
+  final _activeRunPlanJobs = <_CoordinatedJob<S, E>>{};
+  int _nextRunId = 1;
   int _deferBarrierLaunchDepth = 0;
   List<_CoordinatedJob<S, E>>? _deferredBarrierLaunches;
 
-  bool _isLaneBusy(ExecutionLane lane) {
+  bool _acceptsJob(_CoordinatedJob<S, E> job) =>
+      job.inEnsureCleanup ? !machine._disposed : machine._canAcceptWork;
+
+  bool _isLaneBusy(
+    ExecutionLane lane, {
+    Set<int> excludeRunIds = const <int>{},
+  }) {
     final laneState = _laneQueues[lane];
-    return laneState != null &&
-        (laneState.holder != null || laneState.queue.isNotEmpty);
+    if (laneState == null) return false;
+    final holder = laneState.holder;
+    if (holder != null &&
+        (excludeRunIds.isEmpty || !excludeRunIds.contains(holder.runId))) {
+      return true;
+    }
+    if (excludeRunIds.isEmpty) return laneState.queue.isNotEmpty;
+    for (final queued in laneState.queue) {
+      if (!excludeRunIds.contains(queued.runId)) return true;
+    }
+    return false;
+  }
+
+  bool _isGroupBusy(CancelGroup group, Set<int> excludeRunIds) {
+    final active = _groupRuns[group];
+    if (active == null || active.isEmpty) return false;
+    if (excludeRunIds.isEmpty) return true;
+    for (final run in active) {
+      if (!excludeRunIds.contains(run.runId)) return true;
+    }
+    return false;
   }
 
   CancelToken groupToken(CancelGroup group) =>
@@ -987,7 +1324,7 @@ final class _CoordinationScheduler<S, E> {
         ? null
         : <_CoordinatedJob<S, E>>[
             for (final job in groupJobs)
-              if (!identical(job, excludeJob)) job,
+              if (!identical(job, excludeJob) && !job.inEnsureCleanup) job,
           ];
     previous?.cancel(reason);
     previous?.dispose();
@@ -999,7 +1336,13 @@ final class _CoordinationScheduler<S, E> {
   }
 
   bool admit(_CommandSlot<S, E> slot, _CoordinatedJob<S, E> job) {
-    if (!machine._canAcceptWork) {
+    if (job.runId == 0) {
+      job.runId = _nextRunId++;
+    }
+    if (!_acceptsJob(job)) {
+      job.wasCancelled = true;
+      job.planOutcome ??= PlanOutcome.cancelled;
+      if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
       job.settleCaller();
       job.markRunSettled();
       return true;
@@ -1008,23 +1351,32 @@ final class _CoordinationScheduler<S, E> {
     final policyKind = slot.policyKind;
     if (policyKind == EventPolicyKind.droppable &&
         slot.admittedJobs.isNotEmpty) {
+      job.wasDropped = true;
+      job.planOutcome = PlanOutcome.dropped;
+      if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
       job.settleCaller();
       job.markRunSettled();
       return true;
     }
 
     final coord = slot.coordination;
+    final ancestors = job.ancestorRunIds;
     if (slot.hasDropWhile) {
       for (final lane in coord.dropWhileLanes) {
-        if (_isLaneBusy(lane)) {
+        if (_isLaneBusy(lane, excludeRunIds: ancestors)) {
+          job.wasDropped = true;
+          job.planOutcome = PlanOutcome.dropped;
+          if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
           job.settleCaller();
           job.markRunSettled();
           return true;
         }
       }
       for (final group in coord.dropWhileGroups) {
-        final active = _groupRuns[group];
-        if (active != null && active.isNotEmpty) {
+        if (_isGroupBusy(group, ancestors)) {
+          job.wasDropped = true;
+          job.planOutcome = PlanOutcome.dropped;
+          if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
           job.settleCaller();
           job.markRunSettled();
           return true;
@@ -1032,7 +1384,12 @@ final class _CoordinationScheduler<S, E> {
       }
     }
 
-    if (slot.usesDirectMachineToken) {
+    final useDirect =
+        slot.usesDirectMachineToken &&
+        job.externalCancelToken == null &&
+        job.parentPlanToken == null &&
+        !job.inEnsureCleanup;
+    if (useDirect) {
       job.waitToken = machine.cancelToken;
     } else if (slot.needsJobCancel) {
       job.jobCancel = CancelSource(onListenerError: machine._reportError);
@@ -1040,11 +1397,14 @@ final class _CoordinationScheduler<S, E> {
     // Register in slot.admittedJobs before synchronous cancels so re-entrant
     // dispatches observe this job and preserve restartable/droppable rules.
     slot.admittedJobs.add(job);
+    if (slot.isTemporaryPlanSlot) {
+      _activeRunPlanJobs.add(job);
+    }
 
     if (policyKind == EventPolicyKind.restartable &&
         slot.admittedJobs.length > 1) {
       for (final active in List<_CoordinatedJob<S, E>>.of(slot.admittedJobs)) {
-        if (identical(active, job)) continue;
+        if (identical(active, job) || active.inEnsureCleanup) continue;
         try {
           active.jobCancel?.cancel(SupersededCancelReason(job.event));
         } catch (error, stack) {
@@ -1052,9 +1412,14 @@ final class _CoordinationScheduler<S, E> {
         }
         active.settleCaller();
       }
-      if (!machine._canAcceptWork || (job.jobCancel?.isCancelled ?? false)) {
+      if (!_acceptsJob(job) ||
+          (!job.inEnsureCleanup && (job.jobCancel?.isCancelled ?? false))) {
         slot.admittedJobs.remove(job);
+        if (slot.isTemporaryPlanSlot) _activeRunPlanJobs.remove(job);
         job.jobCancel?.dispose();
+        job.wasCancelled = true;
+        job.planOutcome ??= PlanOutcome.cancelled;
+        if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
         job.settleCaller();
         job.markRunSettled();
         return true;
@@ -1064,6 +1429,7 @@ final class _CoordinationScheduler<S, E> {
     Set<_CoordinatedJob<S, E>>? barrierDeps;
     if (slot.hasBarriers) {
       if (coord.cancelAndAwaitGroups.isNotEmpty) {
+        final replacedIds = machine._coordinationTaps != null ? <int>{} : null;
         for (final group in coord.cancelAndAwaitGroups) {
           for (final candidate in machine._orderedSlots) {
             if (candidate.cancelGroups.contains(group)) {
@@ -1077,15 +1443,28 @@ final class _CoordinationScheduler<S, E> {
           if (remaining != null && remaining.isNotEmpty) {
             final deps = barrierDeps ??= <_CoordinatedJob<S, E>>{};
             for (final active in List<_CoordinatedJob<S, E>>.of(remaining)) {
-              if (identical(active, job)) continue;
-              active.settleCaller();
+              if (identical(active, job) || ancestors.contains(active.runId)) {
+                continue;
+              }
+              if (!active.inEnsureCleanup) {
+                active.settleCaller();
+              }
               deps.add(active);
+              replacedIds?.add(active.runId);
             }
           }
         }
-        if (!machine._canAcceptWork || (job.jobCancel?.isCancelled ?? false)) {
+        if (replacedIds != null && replacedIds.isNotEmpty) {
+          job.replacedRunIds = Set<int>.unmodifiable(replacedIds);
+        }
+        if (!_acceptsJob(job) ||
+            (!job.inEnsureCleanup && (job.jobCancel?.isCancelled ?? false))) {
           slot.admittedJobs.remove(job);
+          if (slot.isTemporaryPlanSlot) _activeRunPlanJobs.remove(job);
           job.jobCancel?.dispose();
+          job.wasCancelled = true;
+          job.planOutcome ??= PlanOutcome.cancelled;
+          if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
           job.settleCaller();
           job.markRunSettled();
           return true;
@@ -1093,15 +1472,14 @@ final class _CoordinationScheduler<S, E> {
         if (slot.hasDropWhile) {
           var dropped = false;
           for (final lane in coord.dropWhileLanes) {
-            if (_isLaneBusy(lane)) {
+            if (_isLaneBusy(lane, excludeRunIds: ancestors)) {
               dropped = true;
               break;
             }
           }
           if (!dropped) {
             for (final group in coord.dropWhileGroups) {
-              final active = _groupRuns[group];
-              if (active != null && active.isNotEmpty) {
+              if (_isGroupBusy(group, ancestors)) {
                 dropped = true;
                 break;
               }
@@ -1109,7 +1487,11 @@ final class _CoordinationScheduler<S, E> {
           }
           if (dropped) {
             slot.admittedJobs.remove(job);
+            if (slot.isTemporaryPlanSlot) _activeRunPlanJobs.remove(job);
             job.jobCancel?.dispose();
+            job.wasDropped = true;
+            job.planOutcome = PlanOutcome.dropped;
+            if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
             job.settleCaller();
             job.markRunSettled();
             return true;
@@ -1122,7 +1504,7 @@ final class _CoordinationScheduler<S, E> {
           final active = _laneRuns[lane];
           if (active != null && active.isNotEmpty) {
             for (final dep in active) {
-              if (!identical(dep, job)) {
+              if (!identical(dep, job) && !ancestors.contains(dep.runId)) {
                 (barrierDeps ??= <_CoordinatedJob<S, E>>{}).add(dep);
               }
             }
@@ -1134,7 +1516,7 @@ final class _CoordinationScheduler<S, E> {
           final active = _groupRuns[group];
           if (active != null && active.isNotEmpty) {
             for (final dep in active) {
-              if (!identical(dep, job)) {
+              if (!identical(dep, job) && !ancestors.contains(dep.runId)) {
                 (barrierDeps ??= <_CoordinatedJob<S, E>>{}).add(dep);
               }
             }
@@ -1143,8 +1525,8 @@ final class _CoordinationScheduler<S, E> {
       }
     }
 
-    if (!slot.usesDirectMachineToken) {
-      job.waitToken = _buildJobToken(slot, job.jobCancel);
+    if (!useDirect) {
+      job.waitToken = _buildJobToken(slot, job);
     }
     _registerLaneAndGroups(job);
 
@@ -1156,8 +1538,15 @@ final class _CoordinationScheduler<S, E> {
     return job.isCallerSettled;
   }
 
-  CancelToken _buildJobToken(_CommandSlot<S, E> slot, CancelSource? jobCancel) {
-    if (slot.cancelGroups.isEmpty) {
+  CancelToken _buildJobToken(
+    _CommandSlot<S, E> slot,
+    _CoordinatedJob<S, E> job,
+  ) {
+    if (job.inEnsureCleanup) return CancelToken.never;
+    final jobCancel = job.jobCancel;
+    final external = job.externalCancelToken;
+    final parentPlan = job.parentPlanToken;
+    if (slot.cancelGroups.isEmpty && external == null && parentPlan == null) {
       if (jobCancel == null) return machine.cancelToken;
       return CancelToken.any(<CancelToken>[
         machine.cancelToken,
@@ -1167,6 +1556,8 @@ final class _CoordinationScheduler<S, E> {
     return CancelToken.any(<CancelToken>[
       machine.cancelToken,
       if (jobCancel != null) jobCancel.token,
+      ?external,
+      ?parentPlan,
       for (final group in slot.cancelGroups) groupToken(group),
     ], onListenerError: machine._reportError);
   }
@@ -1185,6 +1576,9 @@ final class _CoordinationScheduler<S, E> {
   void _unregisterJob(_CoordinatedJob<S, E> job) {
     final slot = job.slot;
     slot.admittedJobs.remove(job);
+    if (slot.isTemporaryPlanSlot) {
+      _activeRunPlanJobs.remove(job);
+    }
     final lane = slot.effectiveLane;
     if (lane != null) {
       final runs = _laneRuns[lane];
@@ -1206,9 +1600,19 @@ final class _CoordinationScheduler<S, E> {
     _CoordinatedJob<S, E> job,
     Set<_CoordinatedJob<S, E>> barrierDeps,
   ) {
-    if (!machine._canAcceptWork || job.waitToken!.isCancelled) {
+    if (!_acceptsJob(job) || job.waitToken!.isCancelled) {
       _cancelBeforeStart(job);
       return;
+    }
+    if (machine._coordinationTaps != null) {
+      _tapRunWaiting(
+        machine,
+        job.runId,
+        job.ancestorRunIds,
+        job.slot.effectiveLane,
+        Set<int>.unmodifiable(<int>{for (final d in barrierDeps) d.runId}),
+        job.slot.coordination.afterGroups,
+      );
     }
     var completed = false;
     final barrierCleanups = <VoidCallback>[];
@@ -1253,16 +1657,23 @@ final class _CoordinationScheduler<S, E> {
   }
 
   void _acquireLaneOrRun(_CoordinatedJob<S, E> job) {
-    if (!machine._canAcceptWork || job.waitToken!.isCancelled) {
+    if (!_acceptsJob(job) || job.waitToken!.isCancelled) {
       _cancelBeforeStart(job);
       return;
     }
     final lane = job.slot.effectiveLane;
     if (lane != null) {
       final laneState = _laneQueues[lane] ??= _LaneState<S, E>();
-      if (laneState.holder != null || laneState.queue.isNotEmpty) {
+      final holder = laneState.holder;
+      if (holder != null && job.ancestorRunIds.contains(holder.runId)) {
+        // Re-entrant child dispatch shares the ancestor's lane hold so it
+        // neither queues behind external waiters nor releases the lane early.
+        job.ownsLaneHolder = false;
+      } else if (holder != null || laneState.queue.isNotEmpty) {
         laneState.queue.addLast(job);
-        if (!job.slot.usesDirectMachineToken) {
+        if (!job.slot.usesDirectMachineToken ||
+            job.externalCancelToken != null ||
+            job.parentPlanToken != null) {
           var removed = false;
           late final VoidCallback detachToken;
           void onQueuedCancel() {
@@ -1286,8 +1697,11 @@ final class _CoordinationScheduler<S, E> {
           }
         }
         return;
+      } else {
+        laneState.holder = job;
+        job.ownsLaneHolder = true;
+        _tapLaneAcquired(machine, job.runId, lane, job.ancestorRunIds);
       }
-      laneState.holder = job;
     }
     if (_deferBarrierLaunchDepth > 0) {
       (_deferredBarrierLaunches ??= <_CoordinatedJob<S, E>>[]).add(job);
@@ -1302,6 +1716,10 @@ final class _CoordinationScheduler<S, E> {
     detach?.call();
     _unregisterJob(job);
     job.jobCancel?.dispose();
+    job.wasCancelled = true;
+    job.planOutcome ??= PlanOutcome.cancelled;
+    if (job.slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
+    _tapRunAfterCompleted(machine, job.runId, job.slot.effectiveLane);
     job.settleCaller();
     job.markRunSettled();
   }
@@ -1310,23 +1728,33 @@ final class _CoordinationScheduler<S, E> {
     final slot = job.slot;
     final command = slot.command;
     final lane = slot.effectiveLane;
-    if (!machine._canAcceptWork || job.waitToken!.isCancelled) {
+    if (!_acceptsJob(job) || job.waitToken!.isCancelled) {
       _abortBeforeCommand(job, lane);
       return;
     }
     for (final group in slot.cancelsGroups) {
       cancelGroup(group, GroupCancelReason(group, job.event), excludeJob: job);
     }
-    final effectiveToken = slot.cancelsSelfGroups
-        ? _buildJobToken(slot, job.jobCancel)
-        : job.waitToken!;
+    final effectiveToken = job.inEnsureCleanup
+        ? CancelToken.never
+        : (slot.cancelsSelfGroups ? _buildJobToken(slot, job) : job.waitToken!);
     job.effectiveToken = effectiveToken;
-    if (!machine._canAcceptWork || effectiveToken.isCancelled) {
+    if (!_acceptsJob(job) || effectiveToken.isCancelled) {
       _abortBeforeCommand(job, lane);
       return;
     }
 
-    final source = _Context<S, E>(machine, job.event, effectiveToken);
+    if (command is _PlanCommand<S, E, dynamic>) {
+      _runPlanJob(job, command, lane, effectiveToken);
+      return;
+    }
+
+    final source = _Context<S, E>(
+      machine,
+      job.event,
+      effectiveToken,
+      emitFn: job.inEnsureCleanup ? machine._emitForCleanup : machine._emit,
+    );
     var activeToken = effectiveToken;
     var cancelled = false;
     var hasError = false;
@@ -1344,18 +1772,30 @@ final class _CoordinationScheduler<S, E> {
         ? activeToken.addListener(notifyCancel)
         : null;
     machine._notifyCommandStart(command, job.event);
-    if (!machine._canAcceptWork) {
+    if (!_acceptsJob(job)) {
       removeCancelListener?.call();
       source.emitter.finish();
       _abortBeforeCommand(job, lane);
       return;
     }
 
+    _tapRunStarted(
+      machine,
+      job.runId,
+      job.event,
+      lane,
+      job.ancestorRunIds,
+      job.replacedRunIds,
+      job.inEnsureCleanup,
+    );
+
     void finish() {
       removeCancelListener?.call();
       source.emitter.finish();
       job.jobCancel?.dispose();
+      job.wasCancelled = cancelled || activeToken.isCancelled;
       _unregisterJob(job);
+      _tapRunAfterCompleted(machine, job.runId, lane);
       // Settle barrier waiters while still holding the lane so waiters on this
       // lane enqueue ahead of synchronous observer dispatches.
       _deferBarrierLaunchDepth++;
@@ -1368,10 +1808,12 @@ final class _CoordinationScheduler<S, E> {
         machine._notifyCommandComplete(command, job.event);
       }
       job.settleCaller();
-      if (lane != null) {
+      if (lane != null && job.ownsLaneHolder) {
         final laneState = _laneQueues[lane];
         if (laneState != null && identical(laneState.holder, job)) {
           laneState.holder = null;
+          job.ownsLaneHolder = false;
+          _tapLaneReleased(machine, job.runId, lane);
         }
       }
       if (_deferBarrierLaunchDepth == 0) {
@@ -1379,7 +1821,7 @@ final class _CoordinationScheduler<S, E> {
         _deferredBarrierLaunches = null;
         if (deferred != null) {
           for (final ready in deferred) {
-            if (!machine._canAcceptWork ||
+            if (!_acceptsJob(ready) ||
                 (ready.waitToken?.isCancelled ?? false)) {
               _abortBeforeCommand(ready, ready.slot.effectiveLane);
             } else {
@@ -1397,7 +1839,16 @@ final class _CoordinationScheduler<S, E> {
     try {
       context = command.bindContext(source);
     } catch (error, stack) {
+      if (_isTemporalViolation(error)) {
+        job.temporalViolation = error;
+        job.temporalViolationStack = stack;
+        finish();
+        rethrow;
+      }
       hasError = true;
+      job.failedError = error;
+      job.failedStack = stack;
+      job.failedErrorReported = true;
       machine._reportCommandError(command, job.event, error, stack);
       finish();
       return;
@@ -1411,6 +1862,12 @@ final class _CoordinationScheduler<S, E> {
     }
 
     void markError() => hasError = true;
+    void recordFailure(Object error, StackTrace stack) {
+      hasError = true;
+      job.failedError = error;
+      job.failedStack = stack;
+      job.failedErrorReported = true;
+    }
 
     try {
       if (!context.cancelToken.isCancelled) {
@@ -1421,8 +1878,9 @@ final class _CoordinationScheduler<S, E> {
               beforeResult,
               command,
               context,
-              job.event,
+              job,
               markError,
+              recordFailure,
               finish,
             ),
           );
@@ -1436,8 +1894,9 @@ final class _CoordinationScheduler<S, E> {
                 executeResult,
                 command,
                 context,
-                job.event,
+                job,
                 markError,
+                recordFailure,
                 finish,
               ),
             );
@@ -1446,6 +1905,12 @@ final class _CoordinationScheduler<S, E> {
         }
       }
     } catch (error, stack) {
+      if (_isTemporalViolation(error)) {
+        job.temporalViolation = error;
+        job.temporalViolationStack = stack;
+        finish();
+        rethrow;
+      }
       final recovery = _handleCommandFailure(
         command,
         context,
@@ -1453,6 +1918,7 @@ final class _CoordinationScheduler<S, E> {
         error,
         stack,
         markError: markError,
+        recordFailure: recordFailure,
       );
       if (recovery is Future<void>) {
         unawaited(
@@ -1477,6 +1943,156 @@ final class _CoordinationScheduler<S, E> {
     }
   }
 
+  void _runPlanJob(
+    _CoordinatedJob<S, E> job,
+    _PlanCommand<S, E, dynamic> command,
+    ExecutionLane? lane,
+    CancelToken effectiveToken,
+  ) {
+    _tapRunStarted(
+      machine,
+      job.runId,
+      job.event,
+      lane,
+      job.ancestorRunIds,
+      job.replacedRunIds,
+      job.inEnsureCleanup,
+    );
+
+    void finish(PlanOutcome outcome) {
+      job.planOutcome = outcome;
+      job.wasCancelled = outcome == PlanOutcome.cancelled;
+      job.wasDropped = outcome == PlanOutcome.dropped;
+      job.jobCancel?.dispose();
+      _unregisterJob(job);
+      _tapRunAfterCompleted(machine, job.runId, lane);
+      _deferBarrierLaunchDepth++;
+      try {
+        job.markRunSettled();
+      } finally {
+        _deferBarrierLaunchDepth--;
+      }
+      job.settleCaller();
+      if (lane != null && job.ownsLaneHolder) {
+        final laneState = _laneQueues[lane];
+        if (laneState != null && identical(laneState.holder, job)) {
+          laneState.holder = null;
+          job.ownsLaneHolder = false;
+          _tapLaneReleased(machine, job.runId, lane);
+        }
+      }
+      if (_deferBarrierLaunchDepth == 0) {
+        final deferred = _deferredBarrierLaunches;
+        _deferredBarrierLaunches = null;
+        if (deferred != null) {
+          for (final ready in deferred) {
+            if (!_acceptsJob(ready) ||
+                (ready.waitToken?.isCancelled ?? false)) {
+              _abortBeforeCommand(ready, ready.slot.effectiveLane);
+            } else {
+              _runNow(ready);
+            }
+          }
+        }
+      }
+      if (lane != null) {
+        _promoteLane(lane);
+      }
+    }
+
+    final CommandPlan<S, E> plan;
+    try {
+      plan = command.buildForEvent(job.event);
+    } catch (error, stack) {
+      if (_isTemporalViolation(error)) {
+        job.temporalViolation = error;
+        job.temporalViolationStack = stack;
+        finish(PlanOutcome.failed);
+        if (!job.slot.isTemporaryPlanSlot) {
+          rethrow;
+        }
+        return;
+      }
+      job.failedError = error;
+      job.failedStack = stack;
+      job.failedErrorReported = true;
+      _tapPlanAborted(machine, job.runId, 'failed');
+      machine._reportError(error, stack);
+      finish(PlanOutcome.failed);
+      return;
+    }
+
+    final runner = _PlanRunner<S, E>(machine, job, lane);
+    final rootErrors = _PlanErrorSlot();
+    final FutureOr<PlanOutcome> result;
+    try {
+      result = runner.execute(
+        plan,
+        cancelToken: effectiveToken,
+        inEnsureCleanup: job.inEnsureCleanup,
+        errorSlot: rootErrors,
+        suppressAbortTap: false,
+      );
+    } catch (error, stack) {
+      if (_isTemporalViolation(error)) {
+        job.temporalViolation = error;
+        job.temporalViolationStack = stack;
+        finish(PlanOutcome.failed);
+        if (!job.slot.isTemporaryPlanSlot) {
+          rethrow;
+        }
+        return;
+      }
+      job.failedError = error;
+      job.failedStack = stack;
+      job.failedErrorReported = true;
+      _tapPlanAborted(machine, job.runId, 'failed');
+      machine._reportError(error, stack);
+      finish(PlanOutcome.failed);
+      return;
+    }
+
+    void completePlan(PlanOutcome outcome) {
+      if (outcome == PlanOutcome.failed && rootErrors.error != null) {
+        job.failedError = rootErrors.error;
+        job.failedStack = rootErrors.stackTrace ?? StackTrace.current;
+        job.failedErrorReported = rootErrors.reported;
+        if (!rootErrors.reported) {
+          rootErrors.reported = true;
+          machine._reportError(job.failedError!, job.failedStack!);
+        }
+      }
+      finish(outcome);
+    }
+
+    if (result is Future<PlanOutcome>) {
+      unawaited(
+        result.then<void>(
+          completePlan,
+          onError: (Object error, StackTrace stack) {
+            if (_isTemporalViolation(error)) {
+              job.temporalViolation = error;
+              job.temporalViolationStack = stack;
+              finish(PlanOutcome.failed);
+              if (!job.slot.isTemporaryPlanSlot) {
+                Error.throwWithStackTrace(error, stack);
+              }
+              return;
+            }
+            job.failedError = error;
+            job.failedStack = stack;
+            job.failedErrorReported = true;
+            _tapPlanAborted(machine, job.runId, 'failed');
+            machine._reportError(error, stack);
+            finish(PlanOutcome.failed);
+          },
+        ),
+      );
+    } else {
+      completePlan(result);
+    }
+  }
+
   FutureOr<void> _handleCommandFailure(
     Command<dynamic, dynamic> command,
     CommandContext<dynamic, dynamic> context,
@@ -1484,11 +2100,16 @@ final class _CoordinationScheduler<S, E> {
     Object error,
     StackTrace stack, {
     required void Function() markError,
+    void Function(Object error, StackTrace stack)? recordFailure,
   }) {
     if (error is CancelledException && context.cancelToken.isCancelled) {
       return null;
     }
-    markError();
+    if (recordFailure != null) {
+      recordFailure(error, stack);
+    } else {
+      markError();
+    }
     machine._reportCommandError(command, event, error, stack);
     if (context.cancelToken.isCancelled) return null;
     return machine._consumeCommand(
@@ -1515,8 +2136,9 @@ final class _CoordinationScheduler<S, E> {
     Future<void> pendingBefore,
     Command<dynamic, dynamic> command,
     CommandContext<dynamic, dynamic> context,
-    Object? event,
+    _CoordinatedJob<S, E> job,
     void Function() markError,
+    void Function(Object error, StackTrace stack) recordFailure,
     VoidCallback finish,
   ) async {
     try {
@@ -1529,19 +2151,25 @@ final class _CoordinationScheduler<S, E> {
           }
         }
       } catch (error, stack) {
+        if (_isTemporalViolation(error)) {
+          job.temporalViolation = error;
+          job.temporalViolationStack = stack;
+          rethrow;
+        }
         final recovery = _handleCommandFailure(
           command,
           context,
-          event,
+          job.event,
           error,
           stack,
           markError: markError,
+          recordFailure: recordFailure,
         );
         if (recovery is Future<void>) {
           await recovery;
         }
       }
-      final afterResult = _runAfter(command, context, event, markError);
+      final afterResult = _runAfter(command, context, job.event, markError);
       if (afterResult is Future<void>) {
         await afterResult;
       }
@@ -1554,27 +2182,34 @@ final class _CoordinationScheduler<S, E> {
     Future<void> pendingExecute,
     Command<dynamic, dynamic> command,
     CommandContext<dynamic, dynamic> context,
-    Object? event,
+    _CoordinatedJob<S, E> job,
     void Function() markError,
+    void Function(Object error, StackTrace stack) recordFailure,
     VoidCallback finish,
   ) async {
     try {
       try {
         await pendingExecute;
       } catch (error, stack) {
+        if (_isTemporalViolation(error)) {
+          job.temporalViolation = error;
+          job.temporalViolationStack = stack;
+          rethrow;
+        }
         final recovery = _handleCommandFailure(
           command,
           context,
-          event,
+          job.event,
           error,
           stack,
           markError: markError,
+          recordFailure: recordFailure,
         );
         if (recovery is Future<void>) {
           await recovery;
         }
       }
-      final afterResult = _runAfter(command, context, event, markError);
+      final afterResult = _runAfter(command, context, job.event, markError);
       if (afterResult is Future<void>) {
         await afterResult;
       }
@@ -1604,10 +2239,16 @@ final class _CoordinationScheduler<S, E> {
 
   void _abortBeforeCommand(_CoordinatedJob<S, E> job, ExecutionLane? lane) {
     _unregisterJob(job);
-    if (lane != null) {
+    job.wasCancelled = true;
+    job.planOutcome ??= PlanOutcome.cancelled;
+    if (job.slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
+    _tapRunAfterCompleted(machine, job.runId, lane);
+    if (lane != null && job.ownsLaneHolder) {
       final laneState = _laneQueues[lane];
       if (laneState != null && identical(laneState.holder, job)) {
         laneState.holder = null;
+        job.ownsLaneHolder = false;
+        _tapLaneReleased(machine, job.runId, lane);
       }
     }
     job.jobCancel?.dispose();
@@ -1624,18 +2265,18 @@ final class _CoordinationScheduler<S, E> {
     try {
       final laneState = _laneQueues[lane];
       if (laneState == null) return;
-      while (laneState.holder == null &&
-          laneState.queue.isNotEmpty &&
-          machine._canAcceptWork) {
+      while (laneState.holder == null && laneState.queue.isNotEmpty) {
         final next = laneState.queue.removeFirst();
         final detachWait = next.detachWaitCancel;
         next.detachWaitCancel = null;
         detachWait?.call();
-        if (!machine._canAcceptWork || (next.waitToken?.isCancelled ?? false)) {
+        if (!_acceptsJob(next) || (next.waitToken?.isCancelled ?? false)) {
           _cancelBeforeStart(next);
           continue;
         }
         laneState.holder = next;
+        next.ownsLaneHolder = true;
+        _tapLaneAcquired(machine, next.runId, lane, next.ancestorRunIds);
         _runNow(next);
       }
       if (laneState.holder == null && laneState.queue.isEmpty) {
@@ -1652,9 +2293,16 @@ final class _CoordinationScheduler<S, E> {
     }
     if (_laneQueues.isNotEmpty) {
       for (final laneState in List<_LaneState<S, E>>.of(_laneQueues.values)) {
+        final kept = Queue<_CoordinatedJob<S, E>>();
         while (laneState.queue.isNotEmpty) {
-          _cancelBeforeStart(laneState.queue.removeFirst());
+          final queued = laneState.queue.removeFirst();
+          if (queued.inEnsureCleanup) {
+            kept.addLast(queued);
+          } else {
+            _cancelBeforeStart(queued);
+          }
         }
+        laneState.queue.addAll(kept);
       }
       _laneQueues.removeWhere(
         (_, laneState) => laneState.holder == null && laneState.queue.isEmpty,
@@ -1663,6 +2311,18 @@ final class _CoordinationScheduler<S, E> {
     for (final slot in machine._orderedSlots) {
       if (slot.admittedJobs.isEmpty) continue;
       for (final job in List<_CoordinatedJob<S, E>>.of(slot.admittedJobs)) {
+        if (job.inEnsureCleanup) continue;
+        try {
+          job.jobCancel?.cancel(reason);
+        } catch (error, stack) {
+          machine._reportError(error, stack);
+        }
+        job.settleCaller();
+      }
+    }
+    if (_activeRunPlanJobs.isNotEmpty) {
+      for (final job in List<_CoordinatedJob<S, E>>.of(_activeRunPlanJobs)) {
+        if (job.inEnsureCleanup) continue;
         try {
           job.jobCancel?.cancel(reason);
         } catch (error, stack) {
@@ -1682,14 +2342,731 @@ final class _CoordinationScheduler<S, E> {
     _laneRuns.clear();
     _laneQueues.clear();
     _promotingLanes.clear();
+    _activeRunPlanJobs.clear();
     _deferredBarrierLaunches?.clear();
     _deferredBarrierLaunches = null;
   }
 }
 
+final class _PlanRunner<S, E> {
+  _PlanRunner(this.machine, this.parentJob, this.lane)
+    : childAncestors = Set<int>.unmodifiable(<int>{
+        ...parentJob.ancestorRunIds,
+        parentJob.runId,
+      });
+
+  final CommandStateMachine<S, E> machine;
+  final _CoordinatedJob<S, E> parentJob;
+  final ExecutionLane? lane;
+  final Set<int> childAncestors;
+  int _stepIndex = 0;
+
+  int _nextStepIndex() => _stepIndex++;
+
+  FutureOr<PlanOutcome> execute(
+    CommandPlan<S, E> plan, {
+    required CancelToken cancelToken,
+    required bool inEnsureCleanup,
+    required _PlanErrorSlot errorSlot,
+    required bool suppressAbortTap,
+  }) {
+    switch (plan) {
+      case EmptyCommandPlan<S, E>():
+        return PlanOutcome.completed;
+
+      case GuardCommandPlan<S, E>(:final predicate):
+        if (cancelToken.isCancelled) {
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+          }
+          return PlanOutcome.cancelled;
+        }
+        _tapPlanStepStarted(
+          machine,
+          parentJob.runId,
+          'guard',
+          _nextStepIndex(),
+        );
+        final bool passed;
+        try {
+          passed = predicate(
+            _PlanContext<S, E>(machine, cancelToken, inEnsureCleanup),
+          );
+        } catch (error, stack) {
+          if (_isTemporalViolation(error)) rethrow;
+          errorSlot.set(error, stack, reported: false);
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'failed');
+          }
+          return PlanOutcome.failed;
+        }
+        if (!passed) {
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'dropped');
+          }
+          return PlanOutcome.dropped;
+        }
+        return PlanOutcome.completed;
+
+      case WhenCommandPlan<S, E>(
+        :final predicate,
+        :final thenPlan,
+        :final elsePlan,
+      ):
+        if (cancelToken.isCancelled) {
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+          }
+          return PlanOutcome.cancelled;
+        }
+        _tapPlanStepStarted(machine, parentJob.runId, 'when', _nextStepIndex());
+        final bool takeThen;
+        try {
+          takeThen = predicate(
+            _PlanContext<S, E>(machine, cancelToken, inEnsureCleanup),
+          );
+        } catch (error, stack) {
+          if (_isTemporalViolation(error)) rethrow;
+          errorSlot.set(error, stack, reported: false);
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'failed');
+          }
+          return PlanOutcome.failed;
+        }
+        return execute(
+          takeThen ? thenPlan : elsePlan,
+          cancelToken: cancelToken,
+          inEnsureCleanup: inEnsureCleanup,
+          errorSlot: errorSlot,
+          suppressAbortTap: suppressAbortTap,
+        );
+
+      case BranchCommandPlan<S, E>(:final select):
+        if (cancelToken.isCancelled) {
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+          }
+          return PlanOutcome.cancelled;
+        }
+        _tapPlanStepStarted(
+          machine,
+          parentJob.runId,
+          'branch',
+          _nextStepIndex(),
+        );
+        final CommandPlan<S, E> chosen;
+        try {
+          chosen = select(
+            _PlanContext<S, E>(machine, cancelToken, inEnsureCleanup),
+          );
+        } catch (error, stack) {
+          if (_isTemporalViolation(error)) rethrow;
+          errorSlot.set(error, stack, reported: false);
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'failed');
+          }
+          return PlanOutcome.failed;
+        }
+        return execute(
+          chosen,
+          cancelToken: cancelToken,
+          inEnsureCleanup: inEnsureCleanup,
+          errorSlot: errorSlot,
+          suppressAbortTap: suppressAbortTap,
+        );
+
+      case SequenceCommandPlan<S, E>(:final steps):
+        return _executeSequence(
+          steps,
+          0,
+          cancelToken: cancelToken,
+          inEnsureCleanup: inEnsureCleanup,
+          errorSlot: errorSlot,
+          suppressAbortTap: suppressAbortTap,
+        );
+
+      case DispatchCommandPlan<S, E>(:final event, :final onDrop):
+        return _executeDispatch(
+          event,
+          onDrop,
+          cancelToken: cancelToken,
+          inEnsureCleanup: inEnsureCleanup,
+          errorSlot: errorSlot,
+          suppressAbortTap: suppressAbortTap,
+        );
+
+      case AwaitEffectCommandPlan<dynamic, dynamic, dynamic>():
+        return (plan as AwaitEffectCommandPlan<S, E, dynamic>)
+            .withEffectType<FutureOr<PlanOutcome>>(
+              <EffectR>(typed) => _executeAwaitEffect<EffectR>(
+                typed,
+                cancelToken: cancelToken,
+                inEnsureCleanup: inEnsureCleanup,
+                errorSlot: errorSlot,
+                suppressAbortTap: suppressAbortTap,
+              ),
+            );
+
+      case RecoverCommandPlan<S, E>(:final body, :final onError):
+        return _executeRecover(
+          body,
+          onError,
+          cancelToken: cancelToken,
+          inEnsureCleanup: inEnsureCleanup,
+          errorSlot: errorSlot,
+          suppressAbortTap: suppressAbortTap,
+        );
+
+      case EnsureCommandPlan<S, E>(:final body, :final cleanup):
+        return _executeEnsure(
+          body,
+          cleanup,
+          cancelToken: cancelToken,
+          inEnsureCleanup: inEnsureCleanup,
+          errorSlot: errorSlot,
+          suppressAbortTap: suppressAbortTap,
+        );
+    }
+  }
+
+  FutureOr<PlanOutcome> _executeSequence(
+    List<CommandPlan<S, E>> steps,
+    int index, {
+    required CancelToken cancelToken,
+    required bool inEnsureCleanup,
+    required _PlanErrorSlot errorSlot,
+    required bool suppressAbortTap,
+  }) {
+    for (var i = index; i < steps.length; i++) {
+      if (cancelToken.isCancelled) {
+        if (!suppressAbortTap) {
+          _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+        }
+        return PlanOutcome.cancelled;
+      }
+      final result = execute(
+        steps[i],
+        cancelToken: cancelToken,
+        inEnsureCleanup: inEnsureCleanup,
+        errorSlot: errorSlot,
+        suppressAbortTap: suppressAbortTap,
+      );
+      if (result is Future<PlanOutcome>) {
+        return result.then((outcome) {
+          if (outcome != PlanOutcome.completed) return outcome;
+          return _executeSequence(
+            steps,
+            i + 1,
+            cancelToken: cancelToken,
+            inEnsureCleanup: inEnsureCleanup,
+            errorSlot: errorSlot,
+            suppressAbortTap: suppressAbortTap,
+          );
+        });
+      }
+      if (result != PlanOutcome.completed) return result;
+    }
+    return PlanOutcome.completed;
+  }
+
+  FutureOr<PlanOutcome> _executeDispatch(
+    E event,
+    PlanDropBehavior onDrop, {
+    required CancelToken cancelToken,
+    required bool inEnsureCleanup,
+    required _PlanErrorSlot errorSlot,
+    required bool suppressAbortTap,
+  }) {
+    if (cancelToken.isCancelled) {
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+      }
+      return PlanOutcome.cancelled;
+    }
+    _tapPlanStepStarted(machine, parentJob.runId, 'dispatch', _nextStepIndex());
+    final unwrapped = machine._safeUnwrap(event);
+    final resolved = machine._resolveRunner(event, unwrapped);
+    if (resolved == null) {
+      errorSlot.set(
+        StateError('No command for ${event.runtimeType}.'),
+        StackTrace.current,
+        reported: false,
+      );
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'failed');
+      }
+      return PlanOutcome.failed;
+    }
+    final (slot, matchedEvent) = resolved;
+    final childJob = slot.addChild(
+      matchedEvent,
+      ancestorRunIds: childAncestors,
+      inEnsureCleanup: inEnsureCleanup,
+      parentPlanToken: cancelToken,
+    );
+
+    PlanOutcome interpret() {
+      if (childJob.temporalViolation != null) {
+        Error.throwWithStackTrace(
+          childJob.temporalViolation!,
+          childJob.temporalViolationStack ?? StackTrace.current,
+        );
+      }
+      if (childJob.wasDropped) {
+        if (onDrop == PlanDropBehavior.continuePlan) {
+          return PlanOutcome.completed;
+        }
+        if (!suppressAbortTap) {
+          _tapPlanAborted(machine, parentJob.runId, 'dropped');
+        }
+        return PlanOutcome.dropped;
+      }
+      if (childJob.failedError != null) {
+        errorSlot.set(
+          childJob.failedError!,
+          childJob.failedStack ?? StackTrace.current,
+          reported: childJob.failedErrorReported,
+        );
+        if (!suppressAbortTap) {
+          _tapPlanAborted(machine, parentJob.runId, 'failed');
+        }
+        return PlanOutcome.failed;
+      }
+      if (childJob.wasCancelled || cancelToken.isCancelled) {
+        if (!suppressAbortTap) {
+          _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+        }
+        return PlanOutcome.cancelled;
+      }
+      return PlanOutcome.completed;
+    }
+
+    if (childJob._runSettled) return interpret();
+    final done = Completer<PlanOutcome>();
+    childJob.addRunSettledListener(() {
+      if (done.isCompleted) return;
+      try {
+        done.complete(interpret());
+      } catch (error, stack) {
+        done.completeError(error, stack);
+      }
+    });
+    return done.future;
+  }
+
+  FutureOr<PlanOutcome> _executeAwaitEffect<EffectR>(
+    AwaitEffectCommandPlan<S, E, EffectR> node, {
+    required CancelToken cancelToken,
+    required bool inEnsureCleanup,
+    required _PlanErrorSlot errorSlot,
+    required bool suppressAbortTap,
+  }) {
+    if (cancelToken.isCancelled) {
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+      }
+      return PlanOutcome.cancelled;
+    }
+    _tapPlanStepStarted(
+      machine,
+      parentJob.runId,
+      'awaitEffect',
+      _nextStepIndex(),
+    );
+
+    final planCtx = _PlanContext<S, E>(machine, cancelToken, inEnsureCleanup);
+    var cancelFired = false;
+    var finished = false;
+    Completer<PlanOutcome>? race;
+    VoidCallback? detachCancel;
+
+    void handleCancel() {
+      if (finished || cancelFired) return;
+      cancelFired = true;
+      detachCancel?.call();
+      detachCancel = null;
+      FutureOr<void> cancelRes;
+      try {
+        cancelRes = node.onCancel?.call();
+      } catch (error, stack) {
+        if (_isTemporalViolation(error)) {
+          final activeRace = race;
+          if (activeRace != null && !activeRace.isCompleted) {
+            activeRace.completeError(error, stack);
+            return;
+          }
+          rethrow;
+        }
+        machine._reportError(error, stack);
+        cancelRes = null;
+      }
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+      }
+      if (cancelRes is Future<void>) {
+        unawaited(
+          cancelRes.then<void>(
+            (_) {
+              final activeRace = race;
+              if (activeRace != null && !activeRace.isCompleted) {
+                activeRace.complete(PlanOutcome.cancelled);
+              }
+            },
+            onError: (Object error, StackTrace stack) {
+              final activeRace = race;
+              if (_isTemporalViolation(error)) {
+                if (activeRace != null && !activeRace.isCompleted) {
+                  activeRace.completeError(error, stack);
+                }
+                return;
+              }
+              machine._reportError(error, stack);
+              if (activeRace != null && !activeRace.isCompleted) {
+                activeRace.complete(PlanOutcome.cancelled);
+              }
+            },
+          ),
+        );
+      } else {
+        final activeRace = race;
+        if (activeRace != null && !activeRace.isCompleted) {
+          activeRace.complete(PlanOutcome.cancelled);
+        }
+      }
+    }
+
+    PlanOutcome continueWith(EffectR value) {
+      return PlanOutcome.completed;
+    }
+
+    FutureOr<PlanOutcome> afterValue(EffectR value) {
+      if (cancelFired || cancelToken.isCancelled) {
+        if (!suppressAbortTap && !cancelFired) {
+          _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+        }
+        return PlanOutcome.cancelled;
+      }
+      final next = node.next;
+      if (next == null) return continueWith(value);
+      final CommandPlan<S, E> nextPlan;
+      try {
+        nextPlan = next(value, planCtx);
+      } catch (error, stack) {
+        if (_isTemporalViolation(error)) rethrow;
+        errorSlot.set(error, stack, reported: false);
+        if (!suppressAbortTap) {
+          _tapPlanAborted(machine, parentJob.runId, 'failed');
+        }
+        return PlanOutcome.failed;
+      }
+      return execute(
+        nextPlan,
+        cancelToken: cancelToken,
+        inEnsureCleanup: inEnsureCleanup,
+        errorSlot: errorSlot,
+        suppressAbortTap: suppressAbortTap,
+      );
+    }
+
+    FutureOr<EffectR> effectResult;
+    try {
+      effectResult = node.run(planCtx);
+    } catch (error, stack) {
+      finished = true;
+      if (_isTemporalViolation(error)) rethrow;
+      if (error is CancelledException && cancelToken.isCancelled) {
+        if (!suppressAbortTap) {
+          _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+        }
+        return PlanOutcome.cancelled;
+      }
+      errorSlot.set(error, stack, reported: false);
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'failed');
+      }
+      return PlanOutcome.failed;
+    }
+
+    if (effectResult is Future<EffectR>) {
+      final activeRace = Completer<PlanOutcome>();
+      race = activeRace;
+      detachCancel = cancelToken.addListener(handleCancel);
+      effectResult.then<void>(
+        (value) {
+          if (finished || cancelFired) return;
+          finished = true;
+          detachCancel?.call();
+          detachCancel = null;
+          try {
+            final nextOutcome = afterValue(value);
+            if (nextOutcome is Future<PlanOutcome>) {
+              unawaited(
+                nextOutcome.then<void>(
+                  (o) {
+                    if (!activeRace.isCompleted) activeRace.complete(o);
+                  },
+                  onError: (Object error, StackTrace stack) {
+                    if (!activeRace.isCompleted) {
+                      activeRace.completeError(error, stack);
+                    }
+                  },
+                ),
+              );
+            } else if (!activeRace.isCompleted) {
+              activeRace.complete(nextOutcome);
+            }
+          } catch (error, stack) {
+            if (!activeRace.isCompleted) activeRace.completeError(error, stack);
+          }
+        },
+        onError: (Object error, StackTrace stack) {
+          if (finished || cancelFired) return;
+          finished = true;
+          detachCancel?.call();
+          detachCancel = null;
+          if (_isTemporalViolation(error)) {
+            if (!activeRace.isCompleted) activeRace.completeError(error, stack);
+            return;
+          }
+          if (error is CancelledException && cancelToken.isCancelled) {
+            if (!suppressAbortTap) {
+              _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+            }
+            if (!activeRace.isCompleted) {
+              activeRace.complete(PlanOutcome.cancelled);
+            }
+            return;
+          }
+          errorSlot.set(error, stack, reported: false);
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'failed');
+          }
+          if (!activeRace.isCompleted) {
+            activeRace.complete(PlanOutcome.failed);
+          }
+        },
+      );
+      return activeRace.future;
+    }
+
+    finished = true;
+    return afterValue(effectResult);
+  }
+
+  FutureOr<PlanOutcome> _executeRecover(
+    CommandPlan<S, E> body,
+    CommandPlan<S, E> Function(
+      Object error,
+      StackTrace stackTrace,
+      CommandPlanContext<S, E> context,
+    )
+    onError, {
+    required CancelToken cancelToken,
+    required bool inEnsureCleanup,
+    required _PlanErrorSlot errorSlot,
+    required bool suppressAbortTap,
+  }) {
+    if (cancelToken.isCancelled) {
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+      }
+      return PlanOutcome.cancelled;
+    }
+    final bodyErrors = _PlanErrorSlot();
+    final bodyResult = execute(
+      body,
+      cancelToken: cancelToken,
+      inEnsureCleanup: inEnsureCleanup,
+      errorSlot: bodyErrors,
+      suppressAbortTap: true,
+    );
+
+    FutureOr<PlanOutcome> handleOutcome(PlanOutcome outcome) {
+      if (outcome == PlanOutcome.failed) {
+        if (cancelToken.isCancelled) {
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+          }
+          return PlanOutcome.cancelled;
+        }
+        _tapRecoverStarted(machine, parentJob.runId);
+        final err = bodyErrors.error ?? StateError('Plan step failed.');
+        final stack = bodyErrors.stackTrace ?? StackTrace.current;
+        final CommandPlan<S, E> fallback;
+        try {
+          fallback = onError(
+            err,
+            stack,
+            _PlanContext<S, E>(machine, cancelToken, inEnsureCleanup),
+          );
+        } catch (fallbackErr, fallbackStack) {
+          if (_isTemporalViolation(fallbackErr)) rethrow;
+          errorSlot.set(fallbackErr, fallbackStack, reported: false);
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'failed');
+          }
+          return PlanOutcome.failed;
+        }
+        return execute(
+          fallback,
+          cancelToken: cancelToken,
+          inEnsureCleanup: inEnsureCleanup,
+          errorSlot: errorSlot,
+          suppressAbortTap: suppressAbortTap,
+        );
+      }
+      if (outcome != PlanOutcome.completed && !suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, outcome.name);
+      }
+      return outcome;
+    }
+
+    if (bodyResult is Future<PlanOutcome>) {
+      return bodyResult.then(handleOutcome);
+    }
+    return handleOutcome(bodyResult);
+  }
+
+  FutureOr<PlanOutcome> _executeEnsure(
+    CommandPlan<S, E> body,
+    CommandPlan<S, E> cleanup, {
+    required CancelToken cancelToken,
+    required bool inEnsureCleanup,
+    required _PlanErrorSlot errorSlot,
+    required bool suppressAbortTap,
+  }) {
+    if (cancelToken.isCancelled) {
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+      }
+      return PlanOutcome.cancelled;
+    }
+    final ensureCompleter = Completer<void>();
+    final ensureFuture = ensureCompleter.future;
+    machine._activeEnsures.add(ensureFuture);
+
+    void releaseEnsureHandle() {
+      machine._activeEnsures.remove(ensureFuture);
+      if (!ensureCompleter.isCompleted) {
+        ensureCompleter.complete();
+      }
+    }
+
+    FutureOr<PlanOutcome> runCleanup(PlanOutcome bodyOutcome) {
+      _tapEnsureStarted(machine, parentJob.runId, lane);
+      final cleanupErrors = _PlanErrorSlot();
+      void finishCleanupTap() {
+        _tapEnsureCompleted(machine, parentJob.runId, lane);
+        releaseEnsureHandle();
+      }
+
+      PlanOutcome combine(PlanOutcome cleanupOutcome) {
+        if (cleanupOutcome == PlanOutcome.failed &&
+            cleanupErrors.error != null) {
+          if (!cleanupErrors.reported) {
+            cleanupErrors.reported = true;
+            machine._reportError(
+              cleanupErrors.error!,
+              cleanupErrors.stackTrace ?? StackTrace.current,
+            );
+          }
+          if (bodyOutcome == PlanOutcome.completed) {
+            errorSlot.set(
+              cleanupErrors.error!,
+              cleanupErrors.stackTrace ?? StackTrace.current,
+              reported: true,
+            );
+            return PlanOutcome.failed;
+          }
+        }
+        return bodyOutcome;
+      }
+
+      FutureOr<PlanOutcome> cleanupResult;
+      try {
+        cleanupResult = execute(
+          cleanup,
+          cancelToken: CancelToken.never,
+          inEnsureCleanup: true,
+          errorSlot: cleanupErrors,
+          suppressAbortTap: false,
+        );
+      } catch (error, stack) {
+        finishCleanupTap();
+        if (_isTemporalViolation(error)) rethrow;
+        machine._reportError(error, stack);
+        if (bodyOutcome == PlanOutcome.completed) {
+          errorSlot.set(error, stack, reported: true);
+          return PlanOutcome.failed;
+        }
+        return bodyOutcome;
+      }
+      if (cleanupResult is Future<PlanOutcome>) {
+        return cleanupResult.then(
+          (outcome) {
+            finishCleanupTap();
+            return combine(outcome);
+          },
+          onError: (Object error, StackTrace stack) {
+            finishCleanupTap();
+            if (_isTemporalViolation(error)) {
+              Error.throwWithStackTrace(error, stack);
+            }
+            machine._reportError(error, stack);
+            if (bodyOutcome == PlanOutcome.completed) {
+              errorSlot.set(error, stack, reported: true);
+              return PlanOutcome.failed;
+            }
+            return bodyOutcome;
+          },
+        );
+      }
+      finishCleanupTap();
+      return combine(cleanupResult);
+    }
+
+    FutureOr<PlanOutcome> bodyResult;
+    try {
+      bodyResult = execute(
+        body,
+        cancelToken: cancelToken,
+        inEnsureCleanup: inEnsureCleanup,
+        errorSlot: errorSlot,
+        suppressAbortTap: suppressAbortTap,
+      );
+    } catch (error, stack) {
+      if (_isTemporalViolation(error)) {
+        releaseEnsureHandle();
+        rethrow;
+      }
+      errorSlot.set(error, stack, reported: false);
+      return runCleanup(PlanOutcome.failed);
+    }
+    if (bodyResult is Future<PlanOutcome>) {
+      return bodyResult.then(
+        runCleanup,
+        onError: (Object error, StackTrace stack) {
+          if (_isTemporalViolation(error)) {
+            releaseEnsureHandle();
+            Error.throwWithStackTrace(error, stack);
+          }
+          errorSlot.set(error, stack, reported: false);
+          return runCleanup(PlanOutcome.failed);
+        },
+      );
+    }
+    return runCleanup(bodyResult);
+  }
+}
+
 final class _Context<S, E> implements CommandContext<S, Object?> {
-  _Context(this.machine, this.event, this.cancelToken) {
-    emitter = _Emitter(cancelToken, machine._emit);
+  _Context(
+    this.machine,
+    this.event,
+    this.cancelToken, {
+    void Function(S)? emitFn,
+  }) {
+    emitter = _Emitter(cancelToken, emitFn ?? machine._emit);
   }
   final CommandStateMachine<S, E> machine;
   late final _Emitter<S> emitter;
@@ -1859,6 +3236,228 @@ final class _MachineChannelTap {
 }
 
 void _noopChannelTap() {}
+
+/// Package-internal tap callback bundle emitted by coordination scheduling
+/// and `CommandPlan` execution.
+final class CoordinationTap {
+  /// Creates a [CoordinationTap].
+  const CoordinationTap({
+    this.onRunWaiting,
+    this.onLaneAcquired,
+    this.onRunStarted,
+    this.onRunAfterCompleted,
+    this.onEnsureStarted,
+    this.onEnsureCompleted,
+    this.onLaneReleased,
+    this.onPlanStepStarted,
+    this.onRecoverStarted,
+    this.onPlanAborted,
+  });
+
+  /// Invoked when a run enters `WaitingBarriers`.
+  final void Function(
+    int runId,
+    Set<int> ancestorRunIds,
+    ExecutionLane? lane,
+    Set<int> waitOnRunIds,
+    Set<CancelGroup> waitOnGroups,
+  )?
+  onRunWaiting;
+
+  /// Invoked when a run acquires a lane lock.
+  final void Function(int runId, ExecutionLane lane, Set<int> ancestorRunIds)?
+  onLaneAcquired;
+
+  /// Invoked immediately before a command or plan run begins.
+  final void Function(
+    int runId,
+    Object? event,
+    ExecutionLane? lane,
+    Set<int> ancestorRunIds,
+    Set<int> replacedRunIds,
+    bool inEnsureCleanup,
+  )?
+  onRunStarted;
+
+  /// Invoked once a run's `after()` or `ensure` cleanup completes.
+  final void Function(int runId, ExecutionLane? lane)? onRunAfterCompleted;
+
+  /// Invoked when an `ensure` cleanup window starts.
+  final void Function(int runId, ExecutionLane? lane)? onEnsureStarted;
+
+  /// Invoked when an `ensure` cleanup window finishes.
+  final void Function(int runId, ExecutionLane? lane)? onEnsureCompleted;
+
+  /// Invoked when a run releases its lane lock.
+  final void Function(int runId, ExecutionLane lane)? onLaneReleased;
+
+  /// Invoked when a `CommandPlan` executes a step node.
+  final void Function(int runId, String stepKind, int stepIndex)?
+  onPlanStepStarted;
+
+  /// Invoked when a `CommandPlan.recover` fallback begins.
+  final void Function(int runId)? onRecoverStarted;
+
+  /// Invoked when a `CommandPlan` aborts with a non-completed outcome.
+  final void Function(int runId, String outcome)? onPlanAborted;
+}
+
+/// Package-internal hook attaching coordination trace taps to [machine] for
+/// external temporal observers.
+VoidCallback attachCoordinationTap(
+  CommandStateMachine<dynamic, dynamic> machine,
+  CoordinationTap tap,
+) {
+  if (machine._isClosing) return _noopChannelTap;
+  (machine._coordinationTaps ??= <CoordinationTap>[]).add(tap);
+  return () {
+    final taps = machine._coordinationTaps;
+    if (taps != null && taps.remove(tap) && taps.isEmpty) {
+      machine._coordinationTaps = null;
+    }
+  };
+}
+
+void _tapRunWaiting(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  Set<int> ancestorRunIds,
+  ExecutionLane? lane,
+  Set<int> waitOnRunIds,
+  Set<CancelGroup> waitOnGroups,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onRunWaiting?.call(
+      runId,
+      ancestorRunIds,
+      lane,
+      waitOnRunIds,
+      waitOnGroups,
+    );
+  }
+}
+
+void _tapLaneAcquired(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  ExecutionLane lane,
+  Set<int> ancestorRunIds,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onLaneAcquired?.call(runId, lane, ancestorRunIds);
+  }
+}
+
+void _tapRunStarted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  Object? event,
+  ExecutionLane? lane,
+  Set<int> ancestorRunIds,
+  Set<int> replacedRunIds,
+  bool inEnsureCleanup,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onRunStarted?.call(
+      runId,
+      event,
+      lane,
+      ancestorRunIds,
+      replacedRunIds,
+      inEnsureCleanup,
+    );
+  }
+}
+
+void _tapRunAfterCompleted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  ExecutionLane? lane,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onRunAfterCompleted?.call(runId, lane);
+  }
+}
+
+void _tapEnsureStarted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  ExecutionLane? lane,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onEnsureStarted?.call(runId, lane);
+  }
+}
+
+void _tapEnsureCompleted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  ExecutionLane? lane,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onEnsureCompleted?.call(runId, lane);
+  }
+}
+
+void _tapLaneReleased(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  ExecutionLane lane,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onLaneReleased?.call(runId, lane);
+  }
+}
+
+void _tapPlanStepStarted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  String stepKind,
+  int stepIndex,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onPlanStepStarted?.call(runId, stepKind, stepIndex);
+  }
+}
+
+void _tapRecoverStarted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onRecoverStarted?.call(runId);
+  }
+}
+
+void _tapPlanAborted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  String outcome,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onPlanAborted?.call(runId, outcome);
+  }
+}
 
 /// Package-internal hook attaching synchronous transition and notification
 /// channel taps to [machine] for external observers and Track A exploration.
