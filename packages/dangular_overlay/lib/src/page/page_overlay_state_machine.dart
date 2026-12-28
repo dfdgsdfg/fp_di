@@ -26,6 +26,27 @@ class PageOverlayStateMachine
   }
   @override
   bool get isAlive => isInitialized && !isDisposing && !isDisposed;
+
+  @override
+  void add(PageOverlayEvent event) {
+    if (isDisposing || isDisposed) {
+      if (event is PushPageOverlayEvent) {
+        event.route.onDismiss(null);
+      }
+    }
+    super.add(event);
+  }
+
+  @override
+  Future<void> addCompletable(PageOverlayEvent event) {
+    if (isDisposing || isDisposed) {
+      if (event is PushPageOverlayEvent) {
+        event.route.onDismiss(null);
+      }
+    }
+    return super.addCompletable(event);
+  }
+
   @override
   void pushPageOverlay(PageOverlayRoute<dynamic> route) {
     if (!isAlive) {

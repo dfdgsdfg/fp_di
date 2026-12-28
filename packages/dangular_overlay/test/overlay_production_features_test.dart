@@ -567,4 +567,324 @@ void main() {
       );
     },
   );
+
+  group('V-T-NV-OVL-006 critique regression coverage', () {
+    test(
+      'disposed navigators settle PushOverlayEvent, SetStackOverlayEvent, '
+      'and PushPageOverlayEvent via add/addCompletable without hanging',
+      () async {
+        final nav = OverlayNavigatorStateMachine();
+        await nav.init();
+        await nav.dispose();
+
+        final r1 = DialogOverlayRoute<void>(
+          key: _k('r1'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        final r2 = DialogOverlayRoute<void>(
+          key: _k('r2'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        final r3 = DialogOverlayRoute<void>(
+          key: _k('r3'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        nav.add(PushOverlayEvent(r1));
+        await nav.addCompletable(SetStackOverlayEvent([r2, r3]));
+        await expectLater(r1.future, completes);
+        await expectLater(r2.future, completes);
+        await expectLater(r3.future, completes);
+
+        final live = OverlayNavigatorStateMachine();
+        await live.init();
+        final switching = SwitchingOverlayNavigator(initialNavigator: live);
+        await switching.dispose();
+        await live.dispose();
+
+        final s1 = DialogOverlayRoute<void>(
+          key: _k('s1'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        final s2 = DialogOverlayRoute<void>(
+          key: _k('s2'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        switching.add(PushOverlayEvent(s1));
+        await switching.addCompletable(SetStackOverlayEvent([s2]));
+        await expectLater(s1.future, completes);
+        await expectLater(s2.future, completes);
+
+        final page = PageOverlayStateMachine();
+        await page.init();
+        await page.dispose();
+        final p1 = PageOverlayRoute<void>(
+          key: _k('p1'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        page.add(PushPageOverlayEvent(p1));
+        await expectLater(p1.future, completes);
+      },
+    );
+
+    test('SwitchingOverlayNavigator syncs stale non-null currentPatternPath '
+        'when returning to base navigator with a single emission', () async {
+      final base = OverlayNavigatorStateMachine();
+      final session = OverlayNavigatorStateMachine();
+      await base.init();
+      await session.init();
+      addTearDown(base.dispose);
+      addTearDown(session.dispose);
+
+      final loginPath = PatternPath.root / 'login';
+      final clubPath = PatternPath.root / 'clubs';
+      await base.setCurrentPatternPath(loginPath);
+      final switching = SwitchingOverlayNavigator(initialNavigator: base);
+      addTearDown(switching.dispose);
+
+      switching.switchNavigator(session);
+      await switching.setCurrentPatternPath(clubPath);
+      expect(session.currentState.currentPatternPath, clubPath);
+      expect(base.currentState.currentPatternPath, loginPath);
+
+      final emissions = <OverlayNavigatorState>[];
+      final unlisten = switching.state.listen(emissions.add);
+      addTearDown(unlisten);
+
+      // Returning to base syncs stale /login -> /clubs in one emission.
+      switching.switchNavigator(base);
+      expect(base.currentState.currentPatternPath, clubPath);
+      expect(switching.currentState.currentPatternPath, clubPath);
+      expect(emissions, hasLength(1));
+    });
+
+    testWidgets(
+      'OverlayHostView asserts routeViewBuilder when retainExitingRoutes is '
+      'true, paints exiting below active with IgnorePointer, skips non-modal '
+      'lanes by default, and clears exiting on scope switch',
+      (tester) async {
+        final navA = OverlayNavigatorStateMachine();
+        final navB = OverlayNavigatorStateMachine();
+        await navA.init();
+        await navB.init();
+        addTearDown(navA.dispose);
+        addTearDown(navB.dispose);
+        final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+        addTearDown(switching.dispose);
+
+        expect(
+          () => OverlayHostView(
+            overlayNavigator: switching,
+            retainExitingRoutes: true,
+            child: const SizedBox.expand(),
+          ),
+          throwsAssertionError,
+        );
+
+        final taps = <String>[];
+        final exitCompletes = <IdentityKey, VoidCallback>{};
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: OverlayHostView(
+              overlayNavigator: switching,
+              retainExitingRoutes: true,
+              routeViewBuilder: (_, vc) {
+                if (vc.isExiting) {
+                  exitCompletes[vc.route.key] = vc.onExitComplete;
+                }
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => taps.add('barrier:${vc.route.key}'),
+                      ),
+                    ),
+                    Center(child: vc.child),
+                  ],
+                );
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+
+        final persistent = PersistentOverlayRoute(
+          key: _k('bar'),
+          builder: (_) => const Text('Bar'),
+        );
+        await switching.push(persistent);
+        await tester.pump();
+        await switching.popAll(includePersistent: true);
+        await tester.pump();
+        // Persistent lane is NOT retained by default.
+        expect(find.text('Bar'), findsNothing);
+        expect(exitCompletes.containsKey(_k('bar')), isFalse);
+
+        final first = DialogOverlayRoute<void>(
+          key: _k('first'),
+          builder: (_) => GestureDetector(
+            onTap: () => taps.add('first'),
+            child: const SizedBox(
+              width: 100,
+              height: 100,
+              child: Text('First'),
+            ),
+          ),
+        );
+        final second = DialogOverlayRoute<void>(
+          key: _k('second'),
+          builder: (_) => GestureDetector(
+            onTap: () => taps.add('second'),
+            child: const SizedBox(
+              width: 100,
+              height: 100,
+              child: Text('Second'),
+            ),
+          ),
+        );
+        await switching.push(first);
+        await tester.pump();
+        // Pop first and immediately push second (same lane & priority).
+        await switching.pop(first.key);
+        await switching.push(second);
+        await tester.pump();
+
+        expect(find.text('First'), findsOneWidget);
+        expect(find.text('Second'), findsOneWidget);
+        // Tap hits Second (active), NOT exiting First's barrier.
+        await tester.tap(find.text('Second'));
+        expect(taps, ['second']);
+
+        // Switching scope immediately clears exiting routes.
+        switching.switchNavigator(navB);
+        await tester.pump();
+        expect(find.text('First'), findsNothing);
+        expect(find.text('Second'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'PageOverlayHost toggling useOverlayPortal true -> false hides cleanly '
+      'without build-phase assertions',
+      (tester) async {
+        final page = PageOverlayStateMachine();
+        await page.init();
+        addTearDown(page.dispose);
+        page.pushPageOverlay(
+          PageOverlayRoute<void>(
+            key: _k('tip'),
+            builder: (_) => const Text('Portal Tip'),
+          ),
+        );
+
+        Widget buildTree({required bool usePortal}) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => PageOverlayHost(
+                  pageOverlay: page,
+                  useOverlayPortal: usePortal,
+                  child: const Text('Page Body'),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(buildTree(usePortal: true));
+        await tester.pump();
+        expect(find.text('Portal Tip'), findsOneWidget);
+
+        await tester.pumpWidget(buildTree(usePortal: false));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Portal Tip'), findsOneWidget);
+      },
+    );
+
+    test('RouterOverlayMediator.snapshots streams reactive updates and '
+        'unregisterPageTarget guards uninitialized targets', () async {
+      final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
+      final nav = OverlayNavigatorStateMachine();
+      final scheduler = PriorityOverlayScheduler();
+      final uninitializedPage = PageOverlayStateMachine();
+      await router.init();
+      await nav.init();
+      final mediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: nav,
+        scheduler: scheduler,
+      );
+      addTearDown(router.dispose);
+      addTearDown(nav.dispose);
+      addTearDown(scheduler.dispose);
+      addTearDown(uninitializedPage.dispose);
+
+      final seen = <OverlayMediatorSnapshot>[];
+      final unlisten = mediator.snapshots.listen(seen.add);
+      addTearDown(unlisten);
+
+      // Registering and unregistering an uninitialized target never throws.
+      mediator.registerPageTarget(uninitializedPage);
+      expect(
+        () => mediator.unregisterPageTarget(uninitializedPage),
+        returnsNormally,
+      );
+      mediator.initialize();
+
+      final modal = DialogOverlayRoute<void>(
+        key: _k('obs-modal'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      await nav.push(modal);
+      expect(mediator.snapshots.value.topVisibleKey, _k('obs-modal'));
+      expect(seen.any((s) => s.topVisibleKey == _k('obs-modal')), isTrue);
+
+      mediator.dispose();
+      expect(mediator.snapshots.value.isDisposed, isTrue);
+    });
+
+    test('OverlayNavigatorStateMachine.onDispose settles all route futures '
+        'even when an observer throws during didPop', () async {
+      final throwingObserver = _ThrowingPopObserver();
+      final nav = OverlayNavigatorStateMachine(observers: [throwingObserver]);
+      await nav.init();
+
+      final first = DialogOverlayRoute<void>(
+        key: _k('first'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      final second = DialogOverlayRoute<void>(
+        key: _k('second'),
+        builder: (_) => const SizedBox.shrink(),
+      );
+      await nav.push(first);
+      await nav.push(second);
+
+      // Even though observer throws on first didPop, both futures settle.
+      try {
+        await nav.dispose();
+      } catch (_) {}
+      await expectLater(first.future, completes);
+      await expectLater(second.future, completes);
+    });
+  });
+}
+
+final class _ThrowingPopObserver implements OverlayNavigatorObserver {
+  @override
+  void didPush(OverlayRoute<dynamic> route) {}
+
+  @override
+  void didReplace({
+    required OverlayRoute<dynamic> previousRoute,
+    required OverlayRoute<dynamic> newRoute,
+  }) {}
+
+  @override
+  void didPop(OverlayRoute<dynamic> route, Object? result) {
+    throw StateError('observer boom');
+  }
 }

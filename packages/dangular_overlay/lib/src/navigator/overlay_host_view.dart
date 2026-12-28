@@ -5,6 +5,7 @@ import 'package:fp_key_flutter/fp_key_flutter.dart';
 import '../route/contract.dart';
 import '../route/overlay_routes.dart';
 import 'contract.dart';
+import 'switching_overlay_navigator.dart';
 
 /// Route-local dismissal. Lookup with the result type of the current route.
 class OverlayRouteNavigator<T> extends InheritedWidget {
@@ -99,6 +100,10 @@ final class OverlayRouteViewContext {
 typedef OverlayRouteViewBuilder =
     Widget Function(BuildContext context, OverlayRouteViewContext viewContext);
 
+/// Predicate selecting which removed routes remain mounted for exit animations
+/// when [OverlayHostView.retainExitingRoutes] is `true`.
+typedef OverlayExitRetainPredicate = bool Function(OverlayRoute<dynamic> route);
+
 /// Rebuilds safely when synchronous state listeners fire during a build.
 /// Shared by both hosts; callbacks are invalidated when the host unmounts.
 mixin HostRebuild<W extends StatefulWidget> on State<W> {
@@ -124,13 +129,21 @@ mixin HostRebuild<W extends StatefulWidget> on State<W> {
 /// Renders app-level overlay routes from an [OverlayNavigator] above [child].
 class OverlayHostView extends StatefulWidget {
   /// Creates an [OverlayHostView] listening to [overlayNavigator].
+  ///
+  /// Setting [retainExitingRoutes] to `true` requires a custom
+  /// [routeViewBuilder] that invokes [OverlayRouteViewContext.onExitComplete].
   const OverlayHostView({
     super.key,
     required this.overlayNavigator,
     required this.child,
     this.routeViewBuilder,
     this.retainExitingRoutes = false,
-  });
+    this.retainExitFilter,
+  }) : assert(
+         !retainExitingRoutes || routeViewBuilder != null,
+         'retainExitingRoutes requires a routeViewBuilder that calls '
+         'onExitComplete.',
+       );
 
   /// Navigator whose visible stack is rendered above [child].
   final OverlayNavigator overlayNavigator;
@@ -146,6 +159,13 @@ class OverlayHostView extends StatefulWidget {
   /// [OverlayRouteViewContext.onExitComplete] is called.
   final bool retainExitingRoutes;
 
+  /// Optional filter deciding which removed routes are retained when
+  /// [retainExitingRoutes] is `true`.
+  ///
+  /// Defaults to modal layers ([OverlayLayer.dialog] and
+  /// [OverlayLayer.bottomSheet]).
+  final OverlayExitRetainPredicate? retainExitFilter;
+
   @override
   State<OverlayHostView> createState() => _OverlayHostViewState();
 }
@@ -155,9 +175,20 @@ class _OverlayHostViewState extends State<OverlayHostView>
   VoidCallback? _unsubscribe;
   List<OverlayRoute<dynamic>> _lastVisible = const [];
   final List<OverlayRoute<dynamic>> _exitingRoutes = <OverlayRoute<dynamic>>[];
+  int? _lastScopeGeneration;
+
+  static bool _isModalLayer(OverlayRoute<dynamic> route) =>
+      route.layer == OverlayLayer.dialog ||
+      route.layer == OverlayLayer.bottomSheet;
+
+  int? _currentScopeGeneration() {
+    final nav = widget.overlayNavigator;
+    return nav is SwitchingOverlayNavigator ? nav.scopeGeneration : null;
+  }
 
   void _subscribe() {
     _exitingRoutes.clear();
+    _lastScopeGeneration = _currentScopeGeneration();
     _lastVisible = List<OverlayRoute<dynamic>>.of(
       widget.overlayNavigator.state.value.paintStack,
     );
@@ -169,20 +200,30 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
   void _syncExitingRoutes() {
     final nextVisible = widget.overlayNavigator.state.value.paintStack;
-    if (widget.retainExitingRoutes) {
-      for (final previous in _lastVisible) {
-        final stillVisible = nextVisible.any((r) => identical(r, previous));
-        if (!stillVisible &&
-            !_exitingRoutes.any((r) => identical(r, previous))) {
-          _exitingRoutes.add(previous);
-        }
-      }
-      _exitingRoutes.removeWhere(
-        (exiting) => nextVisible.any((r) => identical(r, exiting)),
-      );
-    } else {
+    final nextGeneration = _currentScopeGeneration();
+    final scopeSwitched = nextGeneration != _lastScopeGeneration;
+    _lastScopeGeneration = nextGeneration;
+
+    final canRetain =
+        widget.retainExitingRoutes && widget.routeViewBuilder != null;
+    if (!canRetain || scopeSwitched) {
       _exitingRoutes.clear();
+      _lastVisible = List<OverlayRoute<dynamic>>.of(nextVisible);
+      return;
     }
+
+    final filter = widget.retainExitFilter ?? _isModalLayer;
+    for (final previous in _lastVisible) {
+      final stillVisible = nextVisible.any((r) => identical(r, previous));
+      if (!stillVisible &&
+          filter(previous) &&
+          !_exitingRoutes.any((r) => identical(r, previous))) {
+        _exitingRoutes.add(previous);
+      }
+    }
+    _exitingRoutes.removeWhere(
+      (exiting) => nextVisible.any((r) => identical(r, exiting)),
+    );
     _lastVisible = List<OverlayRoute<dynamic>>.of(nextVisible);
   }
 
@@ -205,7 +246,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
     if (oldWidget.overlayNavigator != widget.overlayNavigator) {
       _unsubscribe?.call();
       _subscribe();
-    } else if (oldWidget.retainExitingRoutes && !widget.retainExitingRoutes) {
+    } else if (!widget.retainExitingRoutes || widget.routeViewBuilder == null) {
       _exitingRoutes.clear();
     }
   }
@@ -220,15 +261,17 @@ class _OverlayHostViewState extends State<OverlayHostView>
   @override
   Widget build(BuildContext context) {
     final active = widget.overlayNavigator.state.value.paintStack;
+    // Place exiting routes before active routes so incoming modals of the same
+    // lane and priority paint above exiting transitions.
     final entries =
         <({OverlayRoute<dynamic> route, bool isExiting, int order})>[
-          for (var i = 0; i < active.length; i++)
-            (route: active[i], isExiting: false, order: i),
           for (var i = 0; i < _exitingRoutes.length; i++)
+            (route: _exitingRoutes[i], isExiting: true, order: i),
+          for (var i = 0; i < active.length; i++)
             (
-              route: _exitingRoutes[i],
-              isExiting: true,
-              order: active.length + i,
+              route: active[i],
+              isExiting: false,
+              order: _exitingRoutes.length + i,
             ),
         ];
     if (_exitingRoutes.isNotEmpty) {
@@ -277,18 +320,19 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
     final customBuilder = widget.routeViewBuilder;
     if (customBuilder != null) {
+      final rendered = customBuilder(
+        context,
+        OverlayRouteViewContext(
+          route: route,
+          child: content,
+          isExiting: isExiting,
+          onUserDismiss: onUserDismiss,
+          onExitComplete: onExitComplete,
+        ),
+      );
       return Positioned.fill(
         key: widgetKey,
-        child: customBuilder(
-          context,
-          OverlayRouteViewContext(
-            route: route,
-            child: content,
-            isExiting: isExiting,
-            onUserDismiss: onUserDismiss,
-            onExitComplete: onExitComplete,
-          ),
-        ),
+        child: IgnorePointer(ignoring: isExiting, child: rendered),
       );
     }
 

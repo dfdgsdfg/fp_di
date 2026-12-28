@@ -40,6 +40,35 @@ class OverlayNavigatorStateMachine
   @override
   OverlayNavigatorState get currentState => state.value;
 
+  static void _settleDroppedEvent(OverlayNavigatorEvent event) {
+    switch (event) {
+      case PushOverlayEvent(:final route):
+        route.onDismiss(null);
+      case SetStackOverlayEvent(:final routes):
+        for (final route in routes) {
+          route.onDismiss(null);
+        }
+      default:
+        break;
+    }
+  }
+
+  @override
+  void add(OverlayNavigatorEvent event) {
+    if (isDisposing || isDisposed) {
+      _settleDroppedEvent(event);
+    }
+    super.add(event);
+  }
+
+  @override
+  Future<void> addCompletable(OverlayNavigatorEvent event) {
+    if (isDisposing || isDisposed) {
+      _settleDroppedEvent(event);
+    }
+    return super.addCompletable(event);
+  }
+
   @override
   Future<void> push(OverlayRoute<dynamic> route) =>
       addCompletable(PushOverlayEvent(route));
@@ -185,7 +214,6 @@ class OverlayNavigatorStateMachine
           acceptedOrder.add(candidate.key);
         }
         final incoming = [for (final key in acceptedOrder) acceptedByKey[key]!];
-        final incomingKeys = acceptedByKey.keys.toSet();
         final preserved = <OverlayRoute<dynamic>>[];
         final existingByKey = <IdentityKey, OverlayRoute<dynamic>>{};
         for (final current in stack) {
@@ -211,8 +239,7 @@ class OverlayNavigatorStateMachine
           }
         }
         for (final route in incoming) {
-          if (!existingByKey.containsKey(route.key) &&
-              incomingKeys.contains(route.key)) {
+          if (!existingByKey.containsKey(route.key)) {
             pushed.add(route);
           }
         }
@@ -259,10 +286,16 @@ class OverlayNavigatorStateMachine
   @override
   void onDispose() {
     final remaining = state.value.stack;
+    // Settle all open route futures first so observer exceptions cannot stall
+    // linear settlement of remaining routes.
     for (final route in remaining) {
       route.onDismiss(null);
-      for (final observer in _navigatorObservers) {
-        observer.didPop(route, null);
+    }
+    if (_navigatorObservers.isNotEmpty) {
+      for (final route in remaining) {
+        for (final observer in _navigatorObservers) {
+          observer.didPop(route, null);
+        }
       }
     }
   }

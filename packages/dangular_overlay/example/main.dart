@@ -187,11 +187,6 @@ Widget buildAnimatedOverlayRoute(
 ) {
   final route = viewContext.route;
   if (route is PersistentOverlayRoute || route is DebugOverlayRoute) {
-    if (viewContext.isExiting) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => viewContext.onExitComplete(),
-      );
-    }
     return Stack(children: <Widget>[viewContext.child]);
   }
   final dismissible = switch (route) {

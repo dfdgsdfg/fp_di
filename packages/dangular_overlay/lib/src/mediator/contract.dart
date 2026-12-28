@@ -1,3 +1,4 @@
+import 'package:dangular_state_machine/contract.dart';
 import 'package:fp_path/fp_path.dart';
 
 import '../page/contract.dart';
@@ -44,12 +45,50 @@ final class OverlayMediatorSnapshot {
 
   /// Number of currently registered [PageOverlayTarget] instances.
   final int registeredPageTargetCount;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OverlayMediatorSnapshot &&
+          other.isInitialized == isInitialized &&
+          other.isDisposed == isDisposed &&
+          other.currentPatternPath == currentPatternPath &&
+          other.overlayStackLength == overlayStackLength &&
+          other.visibleOverlayCount == visibleOverlayCount &&
+          other.topVisibleKey == topVisibleKey &&
+          other.schedulerActiveKey == schedulerActiveKey &&
+          other.schedulerPendingCount == schedulerPendingCount &&
+          other.registeredPageTargetCount == registeredPageTargetCount;
+
+  @override
+  int get hashCode => Object.hash(
+    isInitialized,
+    isDisposed,
+    currentPatternPath,
+    overlayStackLength,
+    visibleOverlayCount,
+    topVisibleKey,
+    schedulerActiveKey,
+    schedulerPendingCount,
+    registeredPageTargetCount,
+  );
+
+  @override
+  String toString() =>
+      'OverlayMediatorSnapshot(initialized=$isInitialized, '
+      'disposed=$isDisposed, path=$currentPatternPath, '
+      'stack=$overlayStackLength, visible=$visibleOverlayCount, '
+      'top=$topVisibleKey, active=$schedulerActiveKey, '
+      'pending=$schedulerPendingCount, targets=$registeredPageTargetCount)';
 }
 
 /// Coordinates router transitions, overlay navigation, and scheduled queues.
 abstract interface class OverlayMediator {
   /// Current diagnostic snapshot of mediator and attached subsystem state.
   OverlayMediatorSnapshot get snapshot;
+
+  /// Reactive stream of deduplicated [OverlayMediatorSnapshot] updates.
+  StateSource<OverlayMediatorSnapshot> get snapshots;
 
   /// Registers [target] to receive scheduled page overlays and route clears.
   void registerPageTarget(PageOverlayTarget target);

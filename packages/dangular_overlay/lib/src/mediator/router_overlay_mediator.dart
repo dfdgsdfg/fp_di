@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:dangular_router/contract.dart';
-import 'package:dangular_state_machine/contract.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 
 import '../navigator/contract.dart';
 import '../page/contract.dart';
@@ -18,7 +18,11 @@ class RouterOverlayMediator implements OverlayMediator {
     required this.router,
     required this.overlayNavigator,
     this.scheduler,
-  });
+  }) {
+    _snapshotEmitter = SeededStateEmitter<OverlayMediatorSnapshot>(
+      initialState: _buildSnapshot(),
+    );
+  }
 
   /// Router whose route stack and system-back callbacks are observed.
   final NavigationRouter router;
@@ -28,16 +32,19 @@ class RouterOverlayMediator implements OverlayMediator {
 
   /// Optional queue coordinating sequential app and page overlay routes.
   final OverlayScheduler? scheduler;
+
   final _targets = HashSet<PageOverlayTarget>.identity();
+  late final SeededStateEmitter<OverlayMediatorSnapshot> _snapshotEmitter;
   void Function()? _unlistenRouter;
+  void Function()? _unlistenOverlay;
   void Function()? _unlistenScheduler;
   bool _initialized = false;
   bool _disposed = false;
+  bool _snapshotClosed = false;
   OverlaySchedulerRoute? _dispatched;
   int _generation = 0;
 
-  @override
-  OverlayMediatorSnapshot get snapshot {
+  OverlayMediatorSnapshot _buildSnapshot() {
     final overlayState = overlayNavigator.state.value;
     final visible = overlayState.paintStack;
     final schedulerState = scheduler?.state.value;
@@ -54,15 +61,37 @@ class RouterOverlayMediator implements OverlayMediator {
     );
   }
 
+  void _emitSnapshot() {
+    if (_snapshotClosed) return;
+    final next = _buildSnapshot();
+    if (next != _snapshotEmitter.value) {
+      _snapshotEmitter.emit(next);
+    }
+  }
+
+  @override
+  OverlayMediatorSnapshot get snapshot => _buildSnapshot();
+
+  @override
+  StateSource<OverlayMediatorSnapshot> get snapshots => _snapshotEmitter;
+
   @override
   void registerPageTarget(PageOverlayTarget target) {
-    if (!_disposed) _targets.add(target);
+    if (_disposed) return;
+    if (_targets.add(target)) {
+      _emitSnapshot();
+    }
   }
 
   @override
   void unregisterPageTarget(PageOverlayTarget target) {
-    _targets.remove(target);
-    target.popAllPageOverlays();
+    final removed = _targets.remove(target);
+    if (target.isAlive) {
+      target.popAllPageOverlays();
+    }
+    if (removed) {
+      _emitSnapshot();
+    }
   }
 
   /// The overlay navigator must be initialized before this method runs.
@@ -72,6 +101,7 @@ class RouterOverlayMediator implements OverlayMediator {
     _initialized = true;
     var previous = router.state.value;
     overlayNavigator.add(RouteChangedOverlayEvent(previous.currentPatternPath));
+    _unlistenOverlay = overlayNavigator.state.listen((_) => _emitSnapshot());
     _unlistenRouter = router.state.listen((next) {
       final changed =
           previous.stack.length != next.stack.length ||
@@ -83,9 +113,12 @@ class RouterOverlayMediator implements OverlayMediator {
       overlayNavigator.add(RouteChangedOverlayEvent(next.currentPatternPath));
       if (changed) {
         for (final target in _targets.toList()) {
-          target.popAllPageOverlays();
+          if (target.isAlive) {
+            target.popAllPageOverlays();
+          }
         }
       }
+      _emitSnapshot();
     });
     final backRouter = router;
     if (backRouter is SystemBackHandleable) {
@@ -93,11 +126,13 @@ class RouterOverlayMediator implements OverlayMediator {
     }
     final queue = scheduler;
     if (queue != null) {
-      _unlistenScheduler = queue.state.listen(
-        (state) => _dispatch(state.active),
-      );
+      _unlistenScheduler = queue.state.listen((state) {
+        _dispatch(state.active);
+        _emitSnapshot();
+      });
       _dispatch(queue.state.value.active);
     }
+    _emitSnapshot();
   }
 
   void _dispatch(OverlaySchedulerRoute? entry) {
@@ -187,10 +222,14 @@ class RouterOverlayMediator implements OverlayMediator {
       (backRouter as SystemBackHandleable).onSystemBack = null;
     }
     _unlistenRouter?.call();
+    _unlistenOverlay?.call();
     _unlistenScheduler?.call();
     _withdraw(_dispatched);
     scheduler?.clear();
     _targets.clear();
     _dispatched = null;
+    _emitSnapshot();
+    _snapshotClosed = true;
+    _snapshotEmitter.close();
   }
 }

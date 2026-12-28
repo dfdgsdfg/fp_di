@@ -66,17 +66,19 @@ class _PageOverlayHostState extends State<PageOverlayHost>
   }
 
   void _syncPortalNow() {
-    if (!mounted || !widget.useOverlayPortal) return;
-    final hasOverlays = widget.pageOverlay.state.value.stack.isNotEmpty;
-    if (hasOverlays && !_portalController.isShowing) {
+    if (!mounted) return;
+    final shouldShow =
+        widget.useOverlayPortal &&
+        widget.pageOverlay.state.value.stack.isNotEmpty;
+    if (shouldShow && !_portalController.isShowing) {
       _portalController.show();
-    } else if (!hasOverlays && _portalController.isShowing) {
+    } else if (!shouldShow && _portalController.isShowing) {
       _portalController.hide();
     }
   }
 
   void _schedulePortalSync() {
-    if (!widget.useOverlayPortal) return;
+    if (!widget.useOverlayPortal && !_portalController.isShowing) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       if (_portalSyncPending) return;
@@ -111,11 +113,7 @@ class _PageOverlayHostState extends State<PageOverlayHost>
       }
       _subscribe();
     }
-    if (widget.useOverlayPortal) {
-      _schedulePortalSync();
-    } else if (_portalController.isShowing) {
-      _portalController.hide();
-    }
+    _schedulePortalSync();
   }
 
   @override

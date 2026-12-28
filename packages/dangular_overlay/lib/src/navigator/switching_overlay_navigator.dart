@@ -56,8 +56,14 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
     _navigatorSignal?.addListener(_onSignalChanged);
   }
 
+  static bool _isInactive(OverlayNavigator? navigator) {
+    if (navigator == null || navigator.isDisposed) return true;
+    return navigator is LifecycleManageable &&
+        (navigator as LifecycleManageable).isDisposing;
+  }
+
   static OverlayNavigator _requireLiveNavigator(OverlayNavigator navigator) {
-    if (navigator.isDisposed) {
+    if (_isInactive(navigator)) {
       throw StateError(
         'Cannot attach a disposed OverlayNavigator to '
         'SwitchingOverlayNavigator.',
@@ -123,14 +129,15 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
     _unlistenActive = null;
     _generation++;
     _activeNavigator = nextNavigator;
+    // Sync path before subscribing so synchronous updates emit once cleanly.
+    if (_syncCurrentPatternPath &&
+        previousPath != null &&
+        nextNavigator.currentState.currentPatternPath != previousPath) {
+      nextNavigator.add(RouteChangedOverlayEvent(previousPath));
+    }
     _unlistenActive = nextNavigator.state.listen(
       (next) => _onActiveState(nextNavigator, next),
     );
-    if (_syncCurrentPatternPath &&
-        previousPath != null &&
-        nextNavigator.currentState.currentPatternPath == null) {
-      nextNavigator.add(RouteChangedOverlayEvent(previousPath));
-    }
     _emitter.emit(nextNavigator.currentState);
   }
 
@@ -139,111 +146,91 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
     _emitter.emit(next);
   }
 
-  void _settleEvent(Object event) {
-    if (event is CompletableEvent && !event.completer.isCompleted) {
-      event.completer.complete();
+  void _settleDroppedEvent(OverlayNavigatorEvent event) {
+    switch (event) {
+      case PushOverlayEvent(:final route):
+        route.onDismiss(null);
+      case SetStackOverlayEvent(:final routes):
+        for (final route in routes) {
+          route.onDismiss(null);
+        }
+      default:
+        break;
+    }
+    final Object raw = event;
+    if (raw is CompletableEvent && !raw.completer.isCompleted) {
+      raw.completer.complete();
     }
   }
 
   @override
   void add(OverlayNavigatorEvent event) {
     final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      _settleEvent(event);
+    if (_disposed || _isInactive(active)) {
+      _settleDroppedEvent(event);
       return;
     }
-    active.add(event);
+    active!.add(event);
   }
 
   @override
   Future<void> addCompletable(OverlayNavigatorEvent event) {
     final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      _settleEvent(event);
+    if (_disposed || _isInactive(active)) {
+      _settleDroppedEvent(event);
       return Future<void>.value();
     }
-    return active.addCompletable(event);
+    return active!.addCompletable(event);
   }
 
   @override
-  Future<void> push(OverlayRoute<dynamic> route) {
-    final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      route.onDismiss(null);
-      return Future<void>.value();
-    }
-    return active.push(route);
-  }
+  Future<void> push(OverlayRoute<dynamic> route) =>
+      addCompletable(PushOverlayEvent(route));
 
   @override
-  Future<void> pop(IdentityKey key, [Object? result]) {
-    final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      return Future<void>.value();
-    }
-    return active.pop(key, result);
-  }
+  Future<void> pop(IdentityKey key, [Object? result]) =>
+      addCompletable(PopOverlayEvent(key: key, result: result));
 
   @override
   Future<void> popByPrefix(
     IdentityKey prefix, {
     bool includePinned = false,
     bool includePersistent = false,
-  }) {
-    final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      return Future<void>.value();
-    }
-    return active.popByPrefix(
-      prefix,
+  }) => addCompletable(
+    PopOverlayByPrefixEvent(
+      prefix: prefix,
       includePinned: includePinned,
       includePersistent: includePersistent,
-    );
-  }
+    ),
+  );
 
   @override
   Future<void> popAll({
     bool includePinned = false,
     bool includePersistent = false,
-  }) {
-    final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      return Future<void>.value();
-    }
-    return active.popAll(
+  }) => addCompletable(
+    PopAllOverlayEvent(
       includePinned: includePinned,
       includePersistent: includePersistent,
-    );
-  }
+    ),
+  );
 
   @override
   Future<void> setStack(
     List<OverlayRoute<dynamic>> routes, {
     bool preservePinned = true,
     bool preservePersistent = true,
-  }) {
-    final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      for (final route in routes) {
-        route.onDismiss(null);
-      }
-      return Future<void>.value();
-    }
-    return active.setStack(
+  }) => addCompletable(
+    SetStackOverlayEvent(
       routes,
       preservePinned: preservePinned,
       preservePersistent: preservePersistent,
-    );
-  }
+    ),
+  );
 
   @override
-  Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath) {
-    final active = _activeNavigator;
-    if (_disposed || active == null || active.isDisposed) {
-      return Future<void>.value();
-    }
-    return active.setCurrentPatternPath(patternPath);
-  }
+  Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath) =>
+      addCompletable(RouteChangedOverlayEvent(patternPath));
 
   /// Detaches subscriptions and closes this proxy's state emitter.
   Future<void> dispose() => _disposeFuture ??= _performDispose();

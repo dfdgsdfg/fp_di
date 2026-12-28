@@ -116,12 +116,15 @@ flowchart LR
   `OverlayHostView`, exposing `OverlayRouteNavigator.of<T>(context).pop([T? result])`
   and `OverlayRouteNavigator.maybeOf(context)`.
 - `OverlayHostView`: accepts `OverlayNavigator overlayNavigator`, optional
-  `OverlayRouteViewBuilder? routeViewBuilder`, and `bool retainExitingRoutes = false`,
-  keying each route via `(route.key / ObjectIdentityKey(route)).toLocalKey()`
-  (`fp_key_flutter`), delivering `route.userDismissResult` on barrier tap or
-  `OverlayRouteViewContext.onUserDismiss`, and keeping exiting routes mounted
-  with `isExiting: true` until `onExitComplete` runs when `retainExitingRoutes`
-  is enabled.
+  `OverlayRouteViewBuilder? routeViewBuilder`, `bool retainExitingRoutes = false`
+  (asserting `routeViewBuilder != null`), and optional
+  `OverlayExitRetainPredicate? retainExitFilter` (defaulting to modal lanes
+  `dialog` and `bottomSheet`), keying each route via
+  `(route.key / ObjectIdentityKey(route)).toLocalKey()` (`fp_key_flutter`),
+  delivering `route.userDismissResult` on barrier tap or
+  `OverlayRouteViewContext.onUserDismiss`, painting exiting routes below newly
+  active routes under `IgnorePointer`, and clearing exiting routes on
+  `SwitchingOverlayNavigator` scope generation changes.
 
 ### 3. `OverlayScheduler` (`lib/src/scheduler/`)
 
@@ -177,7 +180,8 @@ flowchart LR
     - `DialogOverlayRoute`: if `barrierDismissible`, pops with `route.userDismissResult`; returns `true`.
     - `BottomSheetOverlayRoute`: if `isDismissible`, pops with `route.userDismissResult`; returns `true`.
     - `PersistentOverlayRoute`, `DebugOverlayRoute`, or `null`: returns `false`.
-- `snapshot`: returns an immutable `OverlayMediatorSnapshot` summarizing
+- `snapshot` & `snapshots`: returns an immutable `OverlayMediatorSnapshot` (with
+  value equality) and reactive `StateSource<OverlayMediatorSnapshot>` summarizing
   initialization/disposal flags, active `PatternPath`, stack/visible counts,
   top visible key, scheduler active/pending state, and registered target count.
 - `dispose()`: clears `router.onSystemBack`, unsubscribes listeners, clears

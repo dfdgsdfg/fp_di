@@ -18,6 +18,12 @@ class PageOverlayRoute<T> extends OverlayRoute<T> {
   final WidgetBuilder builder;
   @override
   final int priority;
+
+  /// Optional result for user-initiated dismissals of this page overlay.
+  ///
+  /// [PageOverlayHost] does not render a default barrier or intercept system
+  /// back; custom page overlay widgets read this value when dismissing via
+  /// `OverlayRouteNavigator.of<T>(context).pop(route.userDismissResult)`.
   @override
   final T? userDismissResult;
   @override
