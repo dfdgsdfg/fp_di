@@ -7,7 +7,7 @@ tags: [state-machine, view-model, concurrency, ordering, cancel, temporal]
 
 # State Machine Cross-Command Coordination — Spec
 
-[Requirements](requirements.md) · [Decisions](log.md) · [Known gaps](gap.md)
+[Requirements](requirements.md) · [Decisions](log.md)
 
 ## Overview
 
@@ -485,22 +485,22 @@ sequenceDiagram
   - **Covers:** `R-US-SM-ORD-002`, `R-US-SM-ORD-003`, `R-UC-SM-ORD-004`
   - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
   - **Assertion:** `init()` throws `StateError` for self-lane `afterLanes` and cyclic `afterLanes` graphs; distinct `ExecutionLane('x')` instances remain isolated; core machine runs register zero `TemporalRegistry` entries; and `CoordinationTemporalObserver` from `testing.dart` catches injected lane overlap and barrier defects inside `TemporalTestZone`.
-  - **Evidence:** missing — not yet implemented
+  - **Evidence:** present
 - <a id="v-t-sm-ord-005"></a>**V-T-SM-ORD-005** `[test]` `CommandPlan` monoid, Selective `when`, `recover`/`ensure`, `TemporalViolation` isolation, and re-entrancy laws
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-005`
   - **Artifact:** `packages/dangular_state_machine/test/command_plan_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
   - **Assertion:** `CommandPlan` satisfies identity (`empty`), associativity (`then`/`sequence`), Left-Zero short-circuiting, and cancellation distribution laws; `recover` intercepts only `PlanOutcome.failed` without catching `TemporalViolation` or running after `cancelled`/`dropped`; `ensure` completes uninterruptible cleanup before `onDispose()` and `cancelAndAwaitGroups` replacements without absorbing `TemporalViolation`; `CommandPlan.when` exposes both `thenPlan` and `elsePlan` subtrees statically while evaluating only the chosen branch; `guard == false`, child errors, `PlanDropBehavior.abort`, and mid-flight cancellation skip all tail steps; `PlanDropBehavior.continuePlan` advances safely; nested child `dispatch` sharing the parent `ExecutionLane` runs without deadlock or `dropWhileLanes` self-drop; and `buildCoordinationTemporalSpec` verifies plan tail safety, absorbing cancellation, and ensure-before-replacement under PBT.
-  - **Evidence:** missing — not yet implemented
+  - **Evidence:** present
 - <a id="v-t-sm-ord-006"></a>**V-T-SM-ORD-006** `[test]` `OverlayPlanSteps` sequential bridging, capability lookup, and cancellation cleanup
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-006`
   - **Artifact:** `packages/dangular_overlay/test/overlay_plan_steps_test.dart`
   - **Assertion:** `OverlayPlanSteps.show` and `OverlayPlanSteps.schedule` push or enqueue typed `OverlayRoute<R>` instances inside `CommandPlan` (with explicit `navigator` or `capability<OverlayNavigator>()`), forward dismissal values `R?` to downstream `branch` builders, invoke `OverlayScheduler.cancel(entry)` synchronously inside `onCancel` to remove pending queued entries cleanly before promotion (avoiding 1-frame flicker), and fall back to popping the active overlay via `navigator` only when `cancel` returns `false`, leaving tail steps unexecuted on `CancelGroup` or `dispose()`.
-  - **Evidence:** missing — not yet implemented
+  - **Evidence:** present
 - <a id="v-l-sm-ord-001"></a>**V-L-SM-ORD-001** `[lint]` Package boundaries and static analysis compliance
   - **Covers:** `R-US-SM-ORD-001`, `R-US-SM-ORD-003`, `R-US-SM-ORD-004`
   - **Artifact:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/lib/dangular_state_machine.dart`, `packages/dangular_state_machine/lib/contract.dart`
   - **Assertion:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` report zero errors, core runtime barrels import zero `temporal_prop*` packages, `temporal.dart` imports only `temporal_prop_core/contract.dart` with explicit `show`, `testing.dart` avoids `temporal_prop`, and core packages exclude Flutter, `dangular_overlay`, `fp_di`, or `rxdart`.
-  - **Evidence:** missing — not yet implemented
+  - **Evidence:** present
 
 ## Trade-offs & Future Alignment
 

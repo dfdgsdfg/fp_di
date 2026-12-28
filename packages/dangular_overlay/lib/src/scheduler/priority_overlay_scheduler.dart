@@ -76,6 +76,19 @@ class PriorityOverlayScheduler implements OverlayScheduler {
   }
 
   @override
+  bool cancel(OverlaySchedulerRoute entry) {
+    if (_disposed) return false;
+    final index = _pending.indexWhere((queued) => identical(queued, entry));
+    if (index == -1) return false;
+    final removed = _pending.removeAt(index);
+    _emitter.emit(
+      OverlaySchedulerState(active: _active, pendingCount: _pending.length),
+    );
+    removed.route.onDismiss(null);
+    return true;
+  }
+
+  @override
   void notifyActiveDismissed() {
     if (_disposed) return;
     _active = null;

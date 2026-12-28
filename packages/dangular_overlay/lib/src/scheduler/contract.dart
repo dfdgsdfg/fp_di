@@ -73,6 +73,13 @@ abstract interface class OverlayScheduler {
   /// Enqueues [route] for activation according to its priority.
   void enqueue(OverlaySchedulerRoute route);
 
+  /// Removes [entry] synchronously if it is still pending without promoting
+  /// another entry, settles `entry.route.onDismiss(null)`, and returns `true`.
+  ///
+  /// Returns `false` when [entry] is active, absent, or this scheduler is
+  /// disposed.
+  bool cancel(OverlaySchedulerRoute entry);
+
   /// Marks the active entry as dismissed and promotes the next pending entry.
   void notifyActiveDismissed();
 

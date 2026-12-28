@@ -3,6 +3,7 @@
 library;
 
 export 'contract.dart';
+export 'src/coordination/overlay_plan_steps.dart';
 export 'src/mediator/router_overlay_mediator.dart';
 export 'src/navigator/overlay_host_view.dart';
 export 'src/navigator/overlay_navigator_state_machine.dart';

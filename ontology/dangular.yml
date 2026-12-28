@@ -232,7 +232,7 @@ nodes:
   overlay_orchestration:
     kind: concept
     term: Overlay orchestration
-    identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color, user, preserve, retain, portal, owned, exiting, deduplicate, snapshot]
+    identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color, user, preserve, retain, portal, owned, exiting, deduplicate, snapshot, show]
     definition: >-
       A declarative Flutter overlay stack (`OverlayNavigator`, `SwitchingOverlayNavigator`,
       `OverlayNavigatorObserver`, `OverlayRoute`), z-order `OverlayLayer` lanes,

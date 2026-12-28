@@ -217,6 +217,8 @@ class CustomOverlayScheduler implements OverlayScheduler {
   void enqueue(OverlaySchedulerRoute route) =>
       _emitter.emit(OverlaySchedulerState(active: route));
   @override
+  bool cancel(OverlaySchedulerRoute entry) => false;
+  @override
   void notifyActiveDismissed() {
     dismissals++;
     _emitter.emit(const OverlaySchedulerState());
