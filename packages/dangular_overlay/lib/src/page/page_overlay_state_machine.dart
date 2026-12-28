@@ -27,12 +27,26 @@ class PageOverlayStateMachine
   @override
   bool get isAlive => isInitialized && !isDisposing && !isDisposed;
 
+  static void _settleDroppedEvent(Object? event) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      if (cursor is PushPageOverlayEvent) {
+        cursor.route.onDismiss(null);
+      }
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
+        break;
+      }
+    }
+  }
+
   @override
   void add(PageOverlayEvent event) {
     if (isDisposing || isDisposed) {
-      if (event is PushPageOverlayEvent) {
-        event.route.onDismiss(null);
-      }
+      _settleDroppedEvent(event);
     }
     super.add(event);
   }
@@ -40,9 +54,7 @@ class PageOverlayStateMachine
   @override
   Future<void> addCompletable(PageOverlayEvent event) {
     if (isDisposing || isDisposed) {
-      if (event is PushPageOverlayEvent) {
-        event.route.onDismiss(null);
-      }
+      _settleDroppedEvent(event);
     }
     return super.addCompletable(event);
   }

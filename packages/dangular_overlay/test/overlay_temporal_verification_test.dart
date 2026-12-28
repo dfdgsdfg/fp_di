@@ -429,6 +429,8 @@ final class _OverlayPbtHarness
 
   final List<OverlayRoute<dynamic>> _allCreated = <OverlayRoute<dynamic>>[];
   final List<OverlayRoute<dynamic>> _droppedRoutes = <OverlayRoute<dynamic>>[];
+  final List<OverlaySchedulerRoute> _scheduledEntries =
+      <OverlaySchedulerRoute>[];
   final Set<OverlayRoute<dynamic>> _scheduledOrigins =
       Set<OverlayRoute<dynamic>>.identity();
   final Map<OverlayRoute<dynamic>, int> _settleCounts =
@@ -919,16 +921,17 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
         final keyName = 'q${ctx.rng.nextInt(2)}';
         final route = h.createDialog(keyName, priority: ctx.rng.nextInt(3));
         h._scheduledOrigins.add(route);
-        if (h._switchingDisposed ||
-            h._schedulerDisposed ||
-            h._mediatorDisposed) {
-          if (h._switchingDisposed || h._schedulerDisposed) {
-            h._droppedRoutes.add(route);
-          }
-        }
         final beforeActive = h.scheduler.currentState.active;
         final beforePending = h.scheduler.currentState.pendingCount;
-        h.scheduler.enqueue(AppOverlaySchedulerRoute(route));
+        if (h._schedulerDisposed ||
+            (h._switchingDisposed &&
+                !h._mediatorDisposed &&
+                beforeActive == null)) {
+          h._droppedRoutes.add(route);
+        }
+        final entry = AppOverlaySchedulerRoute(route);
+        h._scheduledEntries.add(entry);
+        h.scheduler.enqueue(entry);
         final afterActive = h.scheduler.currentState.active;
         final afterPending = h.scheduler.currentState.pendingCount;
         final accepted =
@@ -987,6 +990,27 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
         }
         await h.flush();
         h._record('push_or_enqueue_page_overlay');
+      },
+    ),
+    PbtAction.guided(
+      name: 'cancel_pending_scheduled',
+      weight: 2,
+      run: (h, ctx) async {
+        await h.ensureInit();
+        final active = h.scheduler.currentState.active;
+        final candidates = h._scheduledEntries
+            .where((e) => !e.route.isDismissed && !identical(e, active))
+            .toList();
+        if (candidates.isNotEmpty) {
+          final pick = candidates[ctx.rng.nextInt(candidates.length)];
+          final cancelled = h.scheduler.cancel(pick);
+          if (cancelled) {
+            expect(pick.route.isDismissed, isTrue);
+            expect(h.scheduler.currentState.active, same(active));
+          }
+        }
+        await h.flush();
+        h._record('cancel_pending_scheduled');
       },
     ),
     PbtAction.guided(

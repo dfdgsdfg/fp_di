@@ -212,9 +212,19 @@ final class SwitchingRouter
   RouterState _wrapState(RouterState raw) =>
       raw.withScope(scopeId: _activeScopeId, scopeGeneration: _generation);
 
-  void _settleEvent(Object event) {
-    if (event is CompletableEvent && !event.completer.isCompleted) {
-      event.completer.complete();
+  void _settleEvent(Object? event) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      if (cursor is CompletableEvent && !cursor.completer.isCompleted) {
+        cursor.completer.complete();
+      }
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
+        break;
+      }
     }
   }
 

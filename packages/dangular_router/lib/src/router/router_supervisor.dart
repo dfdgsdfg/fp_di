@@ -338,6 +338,68 @@ final class RouterSupervisor<K>
     });
   }
 
+  /// Re-synchronizes a `fromSignal` supervisor to the current `keySignal`
+  /// value, bypassing single-edge checks from a diverged [currentKey].
+  ///
+  /// Throws [StateError] if this supervisor was not created with
+  /// [RouterSupervisor.fromSignal] or is disposed or cancelled, and throws
+  /// [ArgumentError] if the signal value is not declared in [plan].
+  Future<void> resync() {
+    if (_isDisposed || _isDisposing) {
+      return Future<void>.error(
+        StateError('RouterSupervisor has been disposed.'),
+      );
+    }
+    if (_rootCancel.isCancelled) {
+      return Future<void>.error(
+        StateError('RouterSupervisor has been cancelled.'),
+      );
+    }
+    final signal = _keySignal;
+    if (signal == null) {
+      return Future<void>.error(
+        StateError(
+          'resync() requires a RouterSupervisor created with fromSignal.',
+        ),
+      );
+    }
+    final initialTarget = signal.value;
+    if (!_plan.transitions.containsKey(initialTarget)) {
+      return Future<void>.error(
+        ArgumentError.value(
+          initialTarget,
+          'keySignal',
+          'Key is not declared in supervisor plan.',
+        ),
+      );
+    }
+    _pendingIncomingCancel?.cancel(SupersededCancelReason(initialTarget));
+    return _enqueueOp(() async {
+      if (_isDisposed || _isDisposing) {
+        throw StateError('RouterSupervisor has been disposed.');
+      }
+      if (_rootCancel.isCancelled) {
+        throw StateError('RouterSupervisor has been cancelled.');
+      }
+      final desired = signal.value;
+      if (!_plan.transitions.containsKey(desired)) {
+        throw ArgumentError.value(
+          desired,
+          'keySignal',
+          'Key is not declared in supervisor plan.',
+        );
+      }
+      await _swapTo(desired, isReboot: true);
+      if (!_isDisposed && !_isDisposing && !_rootCancel.isCancelled) {
+        _isInitialized = true;
+        if (!_signalListenerAttached) {
+          signal.addListener(_onSignalChanged);
+          _signalListenerAttached = true;
+        }
+      }
+    });
+  }
+
   void _requireReadyForOp() {
     if (_isDisposed || _isDisposing) {
       throw StateError('RouterSupervisor has been disposed.');
@@ -520,10 +582,19 @@ final class RouterSupervisor<K>
     return event;
   }
 
-  void _completeDroppedEvent(RouterEvent event) {
-    final Object candidate = event;
-    if (candidate is CompletableEvent && !candidate.completer.isCompleted) {
-      candidate.completer.complete();
+  void _completeDroppedEvent(Object? event) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      if (cursor is CompletableEvent && !cursor.completer.isCompleted) {
+        cursor.completer.complete();
+      }
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
+        break;
+      }
     }
   }
 

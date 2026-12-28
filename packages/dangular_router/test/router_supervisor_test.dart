@@ -1121,7 +1121,113 @@ void main() {
       expect(rootBackCalled, isFalse);
       expect(router.currentState.length, 2);
     });
+
+    test('RouterSupervisor.resync recovers diverged fromSignal supervisors and '
+        'validates non-signal, disposed, and cancelled states', () async {
+      // Non-signal supervisor rejects resync().
+      final imperative = RouterSupervisor<_Phase>(
+        plan: _phasePlan(),
+        initialRoutes: [_TestRoute('pre')],
+        factory: (phase, _) => SupervisedRouteScope(
+          router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+        ),
+      );
+      await imperative.init();
+      await expectLater(imperative.resync(), throwsStateError);
+      await imperative.dispose();
+
+      // Restricted plan where splash -> member is NOT a direct edge:
+      // signal jumps splash -> member directly, so automatic listener ignores
+      // the illegal single edge; resync() recovers cleanly to member.
+      final restrictedPlan = SupervisorPlan<_Phase>(
+        initial: _Phase.splash,
+        transitions: const {
+          _Phase.splash: {_Phase.guest},
+          _Phase.guest: {_Phase.member},
+          _Phase.member: {_Phase.guest},
+        },
+      );
+      final signal = MutableSignal<_Phase>(_Phase.splash);
+      final sup = RouterSupervisor<_Phase>.fromSignal(
+        plan: restrictedPlan,
+        keySignal: signal,
+        initialRoutes: [_TestRoute('pre')],
+        factory: (phase, _) => SupervisedRouteScope(
+          router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+        ),
+      );
+      addTearDown(() async {
+        await sup.dispose();
+        signal.dispose();
+      });
+
+      await sup.init();
+      expect(sup.currentKey, _Phase.splash);
+
+      signal.value = _Phase.member;
+      await Future<void>.value();
+      expect(sup.currentKey, _Phase.splash);
+
+      await sup.resync();
+      expect(sup.currentKey, _Phase.member);
+      expect(
+        sup.currentState.currentRoute.key,
+        const ValueIdentityKey<String>('member'),
+      );
+
+      await sup.dispose();
+      await expectLater(sup.resync(), throwsStateError);
+    });
+
+    test(
+      'RouterSupervisor, SwitchingRouter, and SessionRouterProxy settle '
+      'inner CompletableEvent wrapped inside DelegatableEvent when dropped',
+      () async {
+        final base = RouterStateMachine(initialRoutes: [_TestRoute('home')]);
+        await base.init();
+
+        final proxy = SessionRouterProxy(base);
+        proxy.detach();
+        final proxyInner = _CompletableInnerPush(_TestRoute('p1'));
+        proxy.add(_DelegatedRouterEvent(proxyInner));
+        expect(proxyInner.completer.isCompleted, isTrue);
+
+        final switching = SwitchingRouter(initialRouter: base);
+        await switching.dispose();
+        final switchInner = _CompletableInnerPush(_TestRoute('s1'));
+        switching.add(_DelegatedRouterEvent(switchInner));
+        expect(switchInner.completer.isCompleted, isTrue);
+
+        final sup = RouterSupervisor<_Phase>(
+          plan: _phasePlan(),
+          initialRoutes: [_TestRoute('pre')],
+          factory: (phase, _) => SupervisedRouteScope(
+            router: RouterStateMachine(initialRoutes: [_TestRoute(phase.name)]),
+          ),
+        );
+        await sup.init();
+        await sup.dispose();
+        final supInner = _CompletableInnerPush(_TestRoute('sup1'));
+        sup.add(_DelegatedRouterEvent(supInner));
+        expect(supInner.completer.isCompleted, isTrue);
+
+        await base.dispose();
+      },
+    );
   });
+}
+
+final class _CompletableInnerPush extends PushRouterEvent
+    with CompletableEventMixin {
+  _CompletableInnerPush(super.route);
+}
+
+final class _DelegatedRouterEvent extends RouterEvent
+    implements DelegatableEvent<Object> {
+  const _DelegatedRouterEvent(this.event);
+
+  @override
+  final Object event;
 }
 
 final class _CompletablePopForPage extends PopRouterEvent

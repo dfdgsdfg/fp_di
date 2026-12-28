@@ -40,16 +40,26 @@ class OverlayNavigatorStateMachine
   @override
   OverlayNavigatorState get currentState => state.value;
 
-  static void _settleDroppedEvent(OverlayNavigatorEvent event) {
-    switch (event) {
-      case PushOverlayEvent(:final route):
-        route.onDismiss(null);
-      case SetStackOverlayEvent(:final routes):
-        for (final route in routes) {
+  static void _settleDroppedEvent(Object? event) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      switch (cursor) {
+        case PushOverlayEvent(:final route):
           route.onDismiss(null);
-        }
-      default:
+        case SetStackOverlayEvent(:final routes):
+          for (final route in routes) {
+            route.onDismiss(null);
+          }
+        default:
+          break;
+      }
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
         break;
+      }
     }
   }
 

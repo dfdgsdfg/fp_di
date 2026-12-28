@@ -204,17 +204,24 @@ flowchart LR
     navigation, accepting either imperative transitions (`RouterSupervisor(...)`)
     or a reactive `Signal<K>` (`RouterSupervisor.fromSignal(...)`).
   - Requires a non-empty `initialRoutes` placeholder before `init()`, serializes
-    `init`, `transitionTo`, `tryTransitionTo`, and `reboot` operations through an
-    async queue, and initializes any uninitialized `LifecycleManageable` router.
+    `init`, `transitionTo`, `tryTransitionTo`, `reboot`, and `resync` (for
+    `fromSignal` divergence recovery) operations through an async queue, and
+    initializes any uninitialized `LifecycleManageable` router.
   - Commits the incoming scope atomically under the next `scopeGeneration`,
     cancels superseded async factories with `SupersededCancelReason`, rolls back
     failed incoming scopes without disturbing an active previous scope, waits for
     outgoing-generation routes via an optional `RouteExitTracker`, disposes the
     outgoing router (when `disposeRouter` is `true`), and runs `onDispose`.
   - Translates active-generation `PopRouterEvent.forPage(IdentityKey)` pops
-    scoped by `RouterState.scopePrefix(generation)` (`stripPrefix`), drops
-    expired-generation pops, and chains global `onSystemBack` ahead of the
-    active router's `onSystemBack`.
+    scoped by `RouterState.pageIdentityPrefix` (`stripPrefix`, preserving nested
+    switching prefixes), drops expired-generation pops, settles dropped
+    `CompletableEvent`s (including `DelegatableEvent`-wrapped events across
+    `RouterSupervisor`, `SwitchingRouter`, and `SessionRouterProxy`), and chains
+    global `onSystemBack` ahead of the active router's `onSystemBack`.
+- `abstract final class RouterPlanSteps` (`lib/src/coordination/router_plan_steps.dart`):
+  - Stateless vertical `CommandPlan` adapter (`push`, `pop`, `popUntil`,
+    `replaceTop`, `setStack`) resolving an explicit `NavigationRouter` or
+    `context.capability<NavigationRouter>()` and awaiting route settlement.
 - `NavigationRouterDelegate` root-back & cold-start hooks:
   - `onRootBack`: tier-4 back callback invoked in `popRoute()` when tiers 1-3
     (`onSystemBack`, `PopScope` / `maybePop`, and `RouterState.canPop`) do not

@@ -145,20 +145,33 @@ final class SwitchingOverlayNavigator implements OverlayNavigator {
     _emitter.emit(next);
   }
 
-  void _settleDroppedEvent(OverlayNavigatorEvent event) {
-    switch (event) {
-      case PushOverlayEvent(:final route):
-        route.onDismiss(null);
-      case SetStackOverlayEvent(:final routes):
-        for (final route in routes) {
-          route.onDismiss(null);
-        }
-      default:
-        break;
+  static void _completeIfCompletable(Object? candidate) {
+    if (candidate is CompletableEvent && !candidate.completer.isCompleted) {
+      candidate.completer.complete();
     }
-    final Object raw = event;
-    if (raw is CompletableEvent && !raw.completer.isCompleted) {
-      raw.completer.complete();
+  }
+
+  void _settleDroppedEvent(Object? event) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      switch (cursor) {
+        case PushOverlayEvent(:final route):
+          route.onDismiss(null);
+        case SetStackOverlayEvent(:final routes):
+          for (final route in routes) {
+            route.onDismiss(null);
+          }
+        default:
+          break;
+      }
+      _completeIfCompletable(cursor);
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
+        break;
+      }
     }
   }
 

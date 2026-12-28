@@ -105,4 +105,99 @@ void main() {
       await scope.dispose();
     },
   );
+
+  test(
+    'umbrella re-exports coordination, CommandPlan, ViewCommandContextAlgebra, '
+    'OverlayPlanSteps, RouterPlanSteps, and CoordinationTemporalObserver',
+    () async {
+      final lane = dangular.ExecutionLane('flow');
+      final coord = dangular.CommandCoordination.onLane(lane);
+      expect(coord.lane, same(lane));
+
+      final router = dangular.RouterStateMachine(
+        initialRoutes: [_UmbrellaRoute('home')],
+      );
+      final overlays = dangular.OverlayNavigatorStateMachine();
+      await router.init();
+      await overlays.init();
+
+      final vm = _UmbrellaVm()
+        ..registerCapability<dangular.NavigationRouter>(router)
+        ..registerCapability<dangular.OverlayNavigator>(overlays);
+      await vm.init();
+      addTearDown(() async {
+        await vm.dispose();
+        await overlays.dispose();
+        await router.dispose();
+      });
+
+      // Verify temporal + testing umbrella exports alongside full CommandPlan
+      // chaining OverlayPlanSteps.show -> RouterPlanSteps.push.
+      final spec = dangular_temporal.buildCoordinationTemporalSpec(vm);
+      expect(spec, isNotNull);
+
+      final captured = await dangular_testing.TemporalTestZone.capture(
+        () async {
+          final observer = dangular_testing.CoordinationTemporalObserver.attach(
+            vm,
+          );
+          addTearDown(observer.dispose);
+
+          late dangular.OverlayRoute<bool> confirmRoute;
+          final plan = dangular.OverlayPlanSteps.show<int, _CounterEvent, bool>(
+            buildRoute: (_) => confirmRoute = dangular.DialogOverlayRoute<bool>(
+              key: const dangular.ValueIdentityKey<String>('confirm'),
+              builder: (_) => const SizedBox.shrink(),
+            ),
+            next: (accepted, _) => accepted == true
+                ? dangular.RouterPlanSteps.push<int, _CounterEvent>(
+                    buildRoute: (_) => _UmbrellaRoute('done'),
+                    next: (_) =>
+                        const dangular.CommandPlan.dispatch(_CounterEvent()),
+                  )
+                : const dangular.CommandPlan.empty(),
+          );
+
+          final outcomeFuture = vm.runPlan(plan, coordination: coord);
+          await Future<void>.value();
+          await overlays.pop(confirmRoute.key, true);
+          expect(await outcomeFuture, dangular.PlanOutcome.completed);
+          expect(
+            router.currentState.currentRoute.key,
+            const dangular.ValueIdentityKey<String>('done'),
+          );
+          expect(vm.state.value, 1);
+        },
+      );
+      expect(captured, isEmpty);
+    },
+  );
+}
+
+final class _UmbrellaRoute extends dangular.NavigationRoute {
+  _UmbrellaRoute(this.name);
+  final String name;
+
+  @override
+  dangular.IdentityKey get key => dangular.ValueIdentityKey<String>(name);
+
+  @override
+  dangular.CanonicalPath<Object?> get path =>
+      (dangular.PatternPath.root / name).toCanonical();
+
+  @override
+  dangular.PatternPath<Object?> get patternPath => path.toPattern();
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => _UmbrellaPage(key: pageKey);
+}
+
+final class _UmbrellaPage extends Page<void> {
+  const _UmbrellaPage({required super.key});
+
+  @override
+  Route<void> createRoute(BuildContext context) => PageRouteBuilder<void>(
+    settings: this,
+    pageBuilder: (_, _, _) => const SizedBox.shrink(),
+  );
 }

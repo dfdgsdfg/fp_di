@@ -2,6 +2,7 @@
 library;
 
 export 'contract.dart';
+export 'src/coordination/router_plan_steps.dart';
 export 'src/delegate/popup_route_classifier.dart';
 export 'src/delegate/route_exit_tracker.dart';
 export 'src/delegate/route_transition.dart';

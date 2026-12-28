@@ -1,14 +1,52 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/contract.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart'
+    show StateMachine;
 
 import '../navigator/contract.dart';
+import '../navigator/switching_overlay_navigator.dart';
+import '../page/contract.dart';
 import '../route/contract.dart';
 import '../scheduler/contract.dart';
 
 /// Overlay bridge translating [OverlayNavigator] and [OverlayScheduler]
 /// lifecycles into stateless, reusable [CommandPlan] steps.
 abstract final class OverlayPlanSteps {
+  static OverlayNavigator _resolveConcreteNavigator(
+    OverlayNavigator navigator,
+  ) {
+    var current = navigator;
+    while (current is SwitchingOverlayNavigator) {
+      final active = current.activeNavigator;
+      if (active == null) break;
+      current = active;
+    }
+    return current;
+  }
+
+  static void _popExactAppRoute(
+    OverlayRoute<dynamic> route, {
+    OverlayNavigator? originNavigator,
+    OverlayNavigator? proxyNavigator,
+  }) {
+    if (route.isDismissed) return;
+    if (originNavigator != null &&
+        !originNavigator.isDisposed &&
+        originNavigator.state.value.stack.any((r) => identical(r, route))) {
+      unawaited(originNavigator.pop(route.key));
+      return;
+    }
+    if (proxyNavigator != null &&
+        !identical(proxyNavigator, originNavigator) &&
+        !proxyNavigator.isDisposed &&
+        proxyNavigator.state.value.stack.any((r) => identical(r, route))) {
+      unawaited(proxyNavigator.pop(route.key));
+      return;
+    }
+    route.onDismiss(null);
+  }
+
   /// Builds a [CommandPlan] step that pushes an [OverlayRoute] onto [navigator]
   /// (or `context.capability<OverlayNavigator>()`), awaits dismissal, and
   /// forwards the nullable result to [next].
@@ -20,6 +58,7 @@ abstract final class OverlayPlanSteps {
     next,
   }) => CommandPlan<S, E>.branch((_) {
     OverlayNavigator? activeNav;
+    OverlayNavigator? originNav;
     OverlayRoute<R>? activeRoute;
     return CommandPlan.awaitEffect<S, E, R?>(
       (context) {
@@ -32,19 +71,19 @@ abstract final class OverlayPlanSteps {
         }
         final route = buildRoute(context);
         activeNav = resolved;
+        originNav = _resolveConcreteNavigator(resolved);
         activeRoute = route;
         unawaited(resolved.push(route));
         return route.future;
       },
       onCancel: () {
         final route = activeRoute;
-        final nav = activeNav;
         if (route == null || route.isDismissed) return;
-        if (nav != null && !nav.isDisposed) {
-          unawaited(nav.pop(route.key));
-        } else {
-          route.onDismiss(null);
-        }
+        _popExactAppRoute(
+          route,
+          originNavigator: originNav,
+          proxyNavigator: activeNav,
+        );
       },
       next: next,
     );
@@ -52,8 +91,8 @@ abstract final class OverlayPlanSteps {
 
   /// Builds a [CommandPlan] step that enqueues an [OverlaySchedulerRoute] on
   /// [scheduler], awaits dismissal, and removes pending entries synchronously
-  /// via [OverlayScheduler.cancel] before falling back to navigator or page
-  /// popping when already active.
+  /// via [OverlayScheduler.cancel] before withdrawing active entries safely
+  /// across `SwitchingOverlayNavigator` and `PageOverlayTarget` boundaries.
   static CommandPlan<S, E> schedule<S, E, R>({
     required OverlayScheduler scheduler,
     OverlayNavigator? navigator,
@@ -64,6 +103,7 @@ abstract final class OverlayPlanSteps {
     next,
   }) => CommandPlan<S, E>.branch((_) {
     OverlayNavigator? activeNav;
+    OverlayNavigator? originNav;
     OverlaySchedulerRoute? activeEntry;
     OverlayRoute<R>? activeRoute;
     return CommandPlan.awaitEffect<S, E, R?>(
@@ -81,6 +121,9 @@ abstract final class OverlayPlanSteps {
           }
         }
         activeNav = resolved;
+        originNav = resolved == null
+            ? null
+            : _resolveConcreteNavigator(resolved);
         activeEntry = entry;
         activeRoute = route;
         scheduler.enqueue(entry);
@@ -91,20 +134,32 @@ abstract final class OverlayPlanSteps {
         final route = activeRoute;
         if (entry == null || route == null || route.isDismissed) return;
         if (scheduler.cancel(entry)) return;
+        if (identical(scheduler.currentState.active, entry)) {
+          scheduler.removeWhere(
+            (candidate) => identical(candidate, entry),
+            includeActive: true,
+          );
+          if (route.isDismissed) return;
+        }
         switch (entry) {
           case PageOverlaySchedulerRoute(:final target):
+            final Object candidate = target;
+            if (candidate is StateMachine<PageOverlayState, dynamic> &&
+                !candidate.state.value.stack.any((r) => identical(r, route))) {
+              route.onDismiss(null);
+              return;
+            }
             if (target.isAlive) {
               target.popPageOverlay(route.key);
             } else {
               route.onDismiss(null);
             }
           case AppOverlaySchedulerRoute():
-            final nav = activeNav;
-            if (nav != null && !nav.isDisposed) {
-              unawaited(nav.pop(route.key));
-            } else {
-              route.onDismiss(null);
-            }
+            _popExactAppRoute(
+              route,
+              originNavigator: originNav,
+              proxyNavigator: activeNav,
+            );
         }
       },
       next: next,

@@ -63,10 +63,19 @@ final class SessionRouterProxy implements NavigationRouter {
   @override
   bool get isDisposed => isDetached || (_router?.isDisposed ?? true);
 
-  void _settle(RouterEvent event) {
-    final Object candidate = event;
-    if (candidate is CompletableEvent && !candidate.completer.isCompleted) {
-      candidate.completer.complete();
+  void _settle(Object? event) {
+    Object? cursor = event;
+    for (var depth = 0; cursor != null && depth < 16; depth++) {
+      if (cursor is CompletableEvent && !cursor.completer.isCompleted) {
+        cursor.completer.complete();
+      }
+      if (cursor is DelegatableEvent) {
+        final next = cursor.event;
+        if (identical(next, cursor)) break;
+        cursor = next;
+      } else {
+        break;
+      }
     }
   }
 

@@ -131,9 +131,17 @@ flowchart LR
 - `abstract interface class OverlayScheduler`:
   - Exposes `StateSource<OverlaySchedulerState> get state`,
     `OverlaySchedulerState get currentState`, `bool get isDisposed`,
-    `void enqueue(OverlaySchedulerRoute route)`, `void notifyActiveDismissed()`,
+    `void enqueue(OverlaySchedulerRoute route)`,
+    `bool cancel(OverlaySchedulerRoute entry)`, `void notifyActiveDismissed()`,
     `void removeWhere(bool Function(OverlaySchedulerRoute entry) predicate, {bool includeActive = false})`,
     `void clear()`, and `void dispose()`.
+- `abstract final class OverlayPlanSteps` (`lib/src/coordination/overlay_plan_steps.dart`):
+  - Stateless vertical `CommandPlan` adapter (`show`, `schedule`) resolving an
+    explicit `OverlayNavigator` or `context.capability<OverlayNavigator>()`,
+    tracking the concrete origin navigator across `SwitchingOverlayNavigator`,
+    cancelling pending entries via `OverlayScheduler.cancel`, and withdrawing
+    only the exact `identical` active route on cancellation without disturbing
+    unrelated same-key routes.
 - `class PriorityOverlayScheduler implements OverlayScheduler`:
   - Open `class` enforcing strictly one active entry at a time (lowest integer
     `priority` first, FIFO among equal priorities) with `deduplicateByKey = true`

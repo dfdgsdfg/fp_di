@@ -1,6 +1,7 @@
 import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -334,5 +335,133 @@ void main() {
       await machine.dispose();
       await nav.dispose();
     });
+
+    test('show and schedule onCancel withdraw exact route from origin '
+        'navigator across SwitchingOverlayNavigator switches without popping '
+        'same-key routes on the new navigator', () async {
+      final router = RouterStateMachine(initialRoutes: [TestAppRoute('home')]);
+      final navA = OverlayNavigatorStateMachine();
+      final navB = OverlayNavigatorStateMachine();
+      await router.init();
+      await navA.init();
+      await navB.init();
+      final switching = SwitchingOverlayNavigator(initialNavigator: navA);
+      final scheduler = PriorityOverlayScheduler();
+      final mediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: switching,
+        scheduler: scheduler,
+        dropActiveSchedulerOverlayOnNavigatorSwitch: false,
+      )..initialize();
+      final machine = _FlowMachine(navigator: switching);
+      await machine.init();
+      addTearDown(() async {
+        mediator.dispose();
+        scheduler.dispose();
+        await machine.dispose();
+        await switching.dispose();
+        await navA.dispose();
+        await navB.dispose();
+        await router.dispose();
+      });
+
+      final captured = await TemporalTestZone.capture(() async {
+        final observer = CoordinationTemporalObserver.attach(machine);
+        addTearDown(observer.dispose);
+
+        // 1. OverlayPlanSteps.show across switchNavigator: same-key modal on
+        // navB must NOT be popped when plan on navA cancels.
+        final cancelShow = CancelSource();
+        late OverlayRoute<bool> routeOnA;
+        final showFuture = machine.runPlan(
+          OverlayPlanSteps.show<String, Object, bool>(
+            buildRoute: (_) => routeOnA = _dialog('shared-key'),
+            next: (_, _) => CommandPlan.dispatch(_FlowEvent('show-tail')),
+          ),
+          cancelToken: cancelShow.token,
+        );
+        await Future<void>.value();
+        expect(navA.currentState.stack, [routeOnA]);
+
+        switching.switchNavigator(navB);
+        final routeOnB = _dialog('shared-key');
+        await navB.push(routeOnB);
+        expect(navB.currentState.stack, [routeOnB]);
+
+        cancelShow.cancel(const ExternalCancelReason('abort-a'));
+        expect(await showFuture, PlanOutcome.cancelled);
+        await Future<void>.value();
+        expect(routeOnA.isDismissed, isTrue);
+        expect(navA.currentState.stack, isEmpty);
+        expect(routeOnB.isDismissed, isFalse);
+        expect(navB.currentState.stack, [routeOnB]);
+
+        await navB.pop(routeOnB.key);
+        switching.switchNavigator(navA);
+
+        // 2. OverlayPlanSteps.schedule across switchNavigator (opt-out retention):
+        // cancelling active entry withdraws from origin navA via removeWhere
+        // and promotes next queued entry onto navB.
+        final cancelSched = CancelSource();
+        late OverlayRoute<bool> schedA;
+        final schedB = _dialog('next-on-b');
+        final schedFuture = machine.runPlan(
+          OverlayPlanSteps.schedule<String, Object, bool>(
+            scheduler: scheduler,
+            buildEntry: (_) =>
+                AppOverlaySchedulerRoute(schedA = _dialog('shared-sched')),
+            extractRoute: (e) => e.route as OverlayRoute<bool>,
+          ),
+          cancelToken: cancelSched.token,
+        );
+        await Future<void>.value();
+        scheduler.enqueue(AppOverlaySchedulerRoute(schedB));
+        expect(navA.currentState.stack, [schedA]);
+
+        switching.switchNavigator(navB);
+        final unrelatedOnB = _dialog('shared-sched');
+        await navB.push(unrelatedOnB);
+
+        cancelSched.cancel(const ExternalCancelReason('abort-sched-a'));
+        expect(await schedFuture, PlanOutcome.cancelled);
+        await Future<void>.value();
+        expect(schedA.isDismissed, isTrue);
+        expect(navA.currentState.stack, isEmpty);
+        expect(unrelatedOnB.isDismissed, isFalse);
+        expect(navB.currentState.stack, containsAll([unrelatedOnB, schedB]));
+      });
+      expect(captured, isEmpty);
+    });
+
+    test('SwitchingOverlayNavigator settles DelegatableEvent inner '
+        'CompletableEvent when disposed', () async {
+      final nav = OverlayNavigatorStateMachine();
+      await nav.init();
+      final switching = SwitchingOverlayNavigator(initialNavigator: nav);
+      await switching.dispose();
+      await nav.dispose();
+
+      final inner = _CompletableOverlayEvent();
+      final wrapped = _DelegatedOverlayEvent(inner);
+      switching.add(wrapped);
+      expect(inner.completer.isCompleted, isTrue);
+
+      final pushInner = PushOverlayEvent(_dialog('wrapped-push'));
+      switching.add(_DelegatedOverlayEvent(pushInner));
+      expect(pushInner.route.isDismissed, isTrue);
+    });
   });
+}
+
+final class _CompletableOverlayEvent extends OverlayNavigatorEvent
+    with CompletableEventMixin {
+  _CompletableOverlayEvent();
+}
+
+final class _DelegatedOverlayEvent extends OverlayNavigatorEvent
+    implements DelegatableEvent<Object> {
+  const _DelegatedOverlayEvent(this.event);
+
+  @override
+  final Object event;
 }
