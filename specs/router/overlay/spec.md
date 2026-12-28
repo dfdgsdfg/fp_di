@@ -208,11 +208,14 @@ flowchart LR
   - Does not intercept system back for `PageOverlayTarget` entries; back falls
     through to `PopScope` and router pop, which clears page overlays on route
     change.
-  - Checks `overlayNavigator.state.value.topVisible` strictly via the
-    `OverlayRoute` contract (no concrete UI-subtype switching):
-    - `route != null && route.hasBarrier`: if `route.isUserDismissible`, pops
-      with `route.userDismissResult`; returns `true`.
-    - Otherwise (`null` or `!route.hasBarrier`): returns `false`.
+  - Scans `overlayNavigator.state.value.paintStack` from top down strictly via
+    the `OverlayRoute` contract (no concrete UI-subtype switching) for the
+    topmost route where `route.hasBarrier` is `true`:
+    - When found: if `route.isUserDismissible`, pops with
+      `route.userDismissResult`; returns `true` (so non-barrier floating
+      overlays painted above a modal never cause system back to bypass the
+      modal).
+    - When no visible route has `hasBarrier == true`: returns `false`.
 - `snapshot` & `snapshots`: returns an immutable `OverlayMediatorSnapshot` (with
   value equality) and reactive `StateSource<OverlayMediatorSnapshot>` summarizing
   initialization/disposal flags, active `PatternPath`, stack/visible counts,

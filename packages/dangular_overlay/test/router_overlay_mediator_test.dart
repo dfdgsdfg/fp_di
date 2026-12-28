@@ -222,6 +222,77 @@ void main() {
       expect(nav.state.value.topVisible?.key, _k('sheet'));
     },
   );
+
+  testWidgets(
+    'V-T-NV-OVL-003 non-barrier floating overlay above modal does not bypass '
+    'modal system back',
+    (tester) async {
+      final router = RouterStateMachine(
+        initialRoutes: [TestAppRoute('root'), TestAppRoute('detail')],
+      );
+      final nav = OverlayNavigatorStateMachine();
+      await router.init();
+      await nav.init();
+      addTearDown(router.dispose);
+      addTearDown(nav.dispose);
+      final mediator = RouterOverlayMediator(
+        router: router,
+        overlayNavigator: nav,
+      )..initialize();
+      addTearDown(mediator.dispose);
+
+      final modal = DialogOverlayRoute<String>(
+        key: _k('under-fab-modal'),
+        priority: 0,
+        builder: content,
+        userDismissResult: 'modal-dismissed',
+      );
+      final floatingFab = _FloatingNonBarrierOverlayRoute(
+        key: _k('floating-fab'),
+        priority: -100,
+        builder: content,
+      );
+      await nav.push(modal);
+      await nav.push(floatingFab);
+      expect(nav.currentState.topVisible, same(floatingFab));
+
+      // System back must target the topmost barrier modal beneath the FAB,
+      // never popping the router while the modal is open.
+      expect(await mediator.handleSystemBack(), isTrue);
+      expect(await modal.future, 'modal-dismissed');
+      expect(router.currentState.length, 2);
+      expect(floatingFab.isDismissed, isFalse);
+
+      // Once no barrier modal remains, back falls through to the router.
+      expect(await mediator.handleSystemBack(), isFalse);
+    },
+  );
+}
+
+final class _FloatingNonBarrierOverlayRoute extends OverlayRoute<void> {
+  _FloatingNonBarrierOverlayRoute({
+    required this.key,
+    required this.builder,
+    this.priority = -100,
+  });
+
+  @override
+  final IdentityKey key;
+
+  @override
+  final WidgetBuilder builder;
+
+  @override
+  final int priority;
+
+  @override
+  OverlayLayer get layer => OverlayLayer.dialog;
+
+  @override
+  bool get isPinned => true;
+
+  @override
+  bool get hasBarrier => false;
 }
 
 final class _CustomModalOverlayRoute extends OverlayRoute<String> {

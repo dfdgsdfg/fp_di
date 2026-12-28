@@ -306,11 +306,21 @@ class RouterOverlayMediator implements OverlayMediator {
   @override
   Future<bool> handleSystemBack() async {
     if (_disposed || overlayNavigator.isDisposed) return false;
-    final route = overlayNavigator.state.value.topVisible;
-    if (route == null || !route.hasBarrier) return false;
-    if (route.isUserDismissible) {
+    final paintStack = overlayNavigator.state.value.paintStack;
+    OverlayRoute<dynamic>? topBarrier;
+    for (var i = paintStack.length - 1; i >= 0; i--) {
+      if (paintStack[i].hasBarrier) {
+        topBarrier = paintStack[i];
+        break;
+      }
+    }
+    if (topBarrier == null) return false;
+    if (topBarrier.isUserDismissible) {
       overlayNavigator.add(
-        PopOverlayEvent(key: route.key, result: route.userDismissResult),
+        PopOverlayEvent(
+          key: topBarrier.key,
+          result: topBarrier.userDismissResult,
+        ),
       );
     }
     return true;

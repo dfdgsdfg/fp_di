@@ -1100,7 +1100,16 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
       run: (h, _) async {
         await h.ensureInit();
         final navWasDisposed = h._switchingDisposed || h._mediatorDisposed;
-        final top = navWasDisposed ? null : h.switching.currentState.topVisible;
+        final paintStack = navWasDisposed
+            ? const <OverlayRoute<dynamic>>[]
+            : h.switching.currentState.paintStack;
+        OverlayRoute<dynamic>? topBarrier;
+        for (var i = paintStack.length - 1; i >= 0; i--) {
+          if (paintStack[i].hasBarrier) {
+            topBarrier = paintStack[i];
+            break;
+          }
+        }
         final handled = await h.mediator.handleSystemBack();
         await h.flush();
         if (navWasDisposed) {
@@ -1111,20 +1120,15 @@ TemporalGenerator<_OverlayPbtHarness> _buildOverlayGenerator({
           return;
         }
         var matched = true;
-        if (top is DialogOverlayRoute<String>) {
-          if (top.barrierDismissible) {
-            final result = await top.future;
-            matched = handled && result == top.userDismissResult;
+        if (topBarrier != null) {
+          if (topBarrier.isUserDismissible) {
+            final result = await topBarrier.future;
+            matched = handled && result == topBarrier.userDismissResult;
           } else {
-            matched = handled && !top.isDismissed;
+            matched = handled && !topBarrier.isDismissed;
           }
-        } else if (top is BottomSheetOverlayRoute<String>) {
-          if (top.isDismissible) {
-            final result = await top.future;
-            matched = handled && result == top.userDismissResult;
-          } else {
-            matched = handled && !top.isDismissed;
-          }
+        } else {
+          matched = !handled;
         }
         h._record('system_back', userDismissMatched: matched);
       },
