@@ -1,7 +1,8 @@
 # dangular_overlay
 
 Declarative app and page overlays with typed results, priority scheduling,
-and router coordination. See the [canonical spec](../../specs/overlay/spec.md).
+session switching, and router coordination. See the
+[canonical spec](../../specs/router/overlay/spec.md).
 
 Initialize state machines before dispatching events or initializing a mediator:
 
@@ -18,11 +19,13 @@ mediator.initialize();
 ```
 
 Mount `OverlayHostView(overlayNavigator: overlays, child: pageContent)` above
-the page subtree. Push a typed route and await its result:
+the page subtree. Push a typed route with an optional `userDismissResult` and
+await its result:
 
 ```dart
 final route = DialogOverlayRoute<String>(
-  id: 'choice',
+  key: const ValueIdentityKey<String>('choice'),
+  userDismissResult: 'dismissed',
   builder: (context) => GestureDetector(
     onTap: () => OverlayRouteNavigator.of<String>(context).pop('accepted'),
     child: const Text('Accept'),
@@ -37,20 +40,32 @@ The host uses `paintStack` to paint smaller priorities above larger priorities
 within each lane. Newer entries paint above older entries with equal priority.
 `topVisible` reports the last painted route.
 
-Persistent and debug routes have no barrier. Their uncovered regions allow
-pointer events to reach the page. Dialogs and bottom sheets block these events.
-Debug routes are ignored when assertions are disabled. `debugModeOverride`
-can disable them in tests; the override cannot enable them in release builds.
+- **User vs programmatic dismissal:** Barrier taps, system back presses, and
+  custom `routeViewBuilder` `onUserDismiss` callbacks settle `route.future` with
+  `route.userDismissResult` (default `null`). Programmatic `popAll`, `setStack`,
+  duplicate replacement, scheduler deduplication, and disposal settle with `null`.
+- **Atomic stack replacement & session switching:** Use `SetStackOverlayEvent`
+  (`setStack`) to replace non-preserved routes atomically while preserving
+  pinned/persistent overlays. Wrap base and session navigators behind
+  `SwitchingOverlayNavigator` (imperative or `.fromSignal`) so `OverlayHostView`
+  and `RouterOverlayMediator` observe one stable handle.
+- **Custom renderers, exit transitions, and observers:** Supply
+  `OverlayHostView(routeViewBuilder: ..., retainExitingRoutes: true)` for custom
+  animations, sheet drag gestures, and reverse-before-unmount transitions, and
+  pass `OverlayNavigatorObserver`s to `OverlayNavigatorStateMachine`.
+- **Page-scoped overlays:** `PageOverlayHost` is caller-owned by default
+  (`disposeOnUnmount: false`); use `PageOverlayHost.owned` when the host should
+  dispose its `PageOverlayStateMachine` on unmount or swap. Set
+  `useOverlayPortal: true` to render page overlays into the nearest ancestor
+  `Overlay` above `AppBar` or clipped boxes.
+- **Scheduler deduplication & diagnostics:** `PriorityOverlayScheduler` drops
+  duplicate-key enqueues while matching entries remain active or pending
+  (settling dropped futures with `null`), and `RouterOverlayMediator.snapshot`
+  exposes an immutable diagnostic snapshot.
 
-Initialize a `PageOverlayStateMachine` before mounting its `PageOverlayHost`.
-The host disposes its machine on unmount or replacement. Register the machine
-with the mediator to receive scheduled page overlays and clear on navigation.
-Place page hosts inside the global host to preserve app overlay precedence.
+## Examples
 
-The scheduler activates the first idle enqueue immediately. It sorts subsequent
-candidates by priority, preserving FIFO order for ties. The mediator advances
-the queue when an active route completes. `clear()` cancels active and pending
-candidates and removes the scheduled active route through the mediator.
-
-Dispose the mediator before disposing the app overlay navigator and scheduler.
-Dispose unhosted page machines explicitly. Disposal completes open route futures.
+| Example | Focus | Test |
+|---|---|---|
+| `example/main.dart` | `userDismissResult`, animated `routeViewBuilder` + `retainExitingRoutes`, `OverlayNavigatorObserver`, persistent chrome back fall-through, `PriorityOverlayScheduler` dedup | `flutter test packages/dangular_overlay/test/example_test.dart` |
+| `example/session_and_page_portal.dart` | `SwitchingOverlayNavigator`, atomic `SetStackOverlayEvent` (preserving `isPinned`), caller-owned `PageOverlayHost(useOverlayPortal: true)`, `RouterOverlayMediator.snapshot` | `flutter test packages/dangular_overlay/test/example_test.dart` |

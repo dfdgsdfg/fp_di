@@ -1,5 +1,6 @@
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
+import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 import '../route/contract.dart';
 import '../route/overlay_routes.dart';
@@ -64,6 +65,40 @@ class _RoutePopScope extends InheritedWidget {
   bool updateShouldNotify(_RoutePopScope oldWidget) => onPop != oldWidget.onPop;
 }
 
+/// Context passed to a custom [OverlayRouteViewBuilder] for rendering and
+/// animating an [OverlayRoute].
+final class OverlayRouteViewContext {
+  /// Creates an [OverlayRouteViewContext].
+  const OverlayRouteViewContext({
+    required this.route,
+    required this.child,
+    required this.isExiting,
+    required this.onUserDismiss,
+    required this.onExitComplete,
+  });
+
+  /// Overlay route being rendered.
+  final OverlayRoute<dynamic> route;
+
+  /// Route widget wrapped with [OverlayRouteNavigator].
+  final Widget child;
+
+  /// Whether [route] has left the visible stack and is playing an exit
+  /// transition.
+  final bool isExiting;
+
+  /// Dismisses [route] with [OverlayRoute.userDismissResult].
+  final VoidCallback onUserDismiss;
+
+  /// Marks the exit transition complete and unmounts [route] from the host.
+  final VoidCallback onExitComplete;
+}
+
+/// Custom builder for rendering modal barriers, transitions, sheet drag
+/// gestures, or chrome around an [OverlayRoute].
+typedef OverlayRouteViewBuilder =
+    Widget Function(BuildContext context, OverlayRouteViewContext viewContext);
+
 /// Rebuilds safely when synchronous state listeners fire during a build.
 /// Shared by both hosts; callbacks are invalidated when the host unmounts.
 mixin HostRebuild<W extends StatefulWidget> on State<W> {
@@ -93,6 +128,8 @@ class OverlayHostView extends StatefulWidget {
     super.key,
     required this.overlayNavigator,
     required this.child,
+    this.routeViewBuilder,
+    this.retainExitingRoutes = false,
   });
 
   /// Navigator whose visible stack is rendered above [child].
@@ -100,6 +137,15 @@ class OverlayHostView extends StatefulWidget {
 
   /// Underlying widget tree rendered beneath all overlays.
   final Widget child;
+
+  /// Optional custom renderer wrapping each visible (and exiting) route.
+  final OverlayRouteViewBuilder? routeViewBuilder;
+
+  /// Whether removed routes remain mounted with
+  /// [OverlayRouteViewContext.isExiting] set to `true` until
+  /// [OverlayRouteViewContext.onExitComplete] is called.
+  final bool retainExitingRoutes;
+
   @override
   State<OverlayHostView> createState() => _OverlayHostViewState();
 }
@@ -107,10 +153,44 @@ class OverlayHostView extends StatefulWidget {
 class _OverlayHostViewState extends State<OverlayHostView>
     with HostRebuild<OverlayHostView> {
   VoidCallback? _unsubscribe;
+  List<OverlayRoute<dynamic>> _lastVisible = const [];
+  final List<OverlayRoute<dynamic>> _exitingRoutes = <OverlayRoute<dynamic>>[];
+
   void _subscribe() {
-    _unsubscribe = widget.overlayNavigator.state.listen(
-      (_) => requestHostRebuild(),
+    _exitingRoutes.clear();
+    _lastVisible = List<OverlayRoute<dynamic>>.of(
+      widget.overlayNavigator.state.value.paintStack,
     );
+    _unsubscribe = widget.overlayNavigator.state.listen((_) {
+      _syncExitingRoutes();
+      requestHostRebuild();
+    });
+  }
+
+  void _syncExitingRoutes() {
+    final nextVisible = widget.overlayNavigator.state.value.paintStack;
+    if (widget.retainExitingRoutes) {
+      for (final previous in _lastVisible) {
+        final stillVisible = nextVisible.any((r) => identical(r, previous));
+        if (!stillVisible &&
+            !_exitingRoutes.any((r) => identical(r, previous))) {
+          _exitingRoutes.add(previous);
+        }
+      }
+      _exitingRoutes.removeWhere(
+        (exiting) => nextVisible.any((r) => identical(r, exiting)),
+      );
+    } else {
+      _exitingRoutes.clear();
+    }
+    _lastVisible = List<OverlayRoute<dynamic>>.of(nextVisible);
+  }
+
+  void _completeExit(OverlayRoute<dynamic> route) {
+    final removed = _exitingRoutes.any((r) => identical(r, route));
+    if (!removed) return;
+    _exitingRoutes.removeWhere((r) => identical(r, route));
+    requestHostRebuild();
   }
 
   @override
@@ -125,34 +205,93 @@ class _OverlayHostViewState extends State<OverlayHostView>
     if (oldWidget.overlayNavigator != widget.overlayNavigator) {
       _unsubscribe?.call();
       _subscribe();
+    } else if (oldWidget.retainExitingRoutes && !widget.retainExitingRoutes) {
+      _exitingRoutes.clear();
     }
   }
 
   @override
   void dispose() {
     _unsubscribe?.call();
+    _exitingRoutes.clear();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      widget.child,
-      for (final route in widget.overlayNavigator.state.value.paintStack)
-        _render(route),
-    ],
-  );
-
-  Widget _render(OverlayRoute<dynamic> route) {
-    void pop(Object? result) => widget.overlayNavigator.add(
-      PopOverlayEvent(key: route.key, result: result),
+  Widget build(BuildContext context) {
+    final active = widget.overlayNavigator.state.value.paintStack;
+    final entries =
+        <({OverlayRoute<dynamic> route, bool isExiting, int order})>[
+          for (var i = 0; i < active.length; i++)
+            (route: active[i], isExiting: false, order: i),
+          for (var i = 0; i < _exitingRoutes.length; i++)
+            (
+              route: _exitingRoutes[i],
+              isExiting: true,
+              order: active.length + i,
+            ),
+        ];
+    if (_exitingRoutes.isNotEmpty) {
+      entries.sort((a, b) {
+        final lane = a.route.layer.index.compareTo(b.route.layer.index);
+        if (lane != 0) return lane;
+        final priority = b.route.priority.compareTo(a.route.priority);
+        if (priority != 0) return priority;
+        return a.order.compareTo(b.order);
+      });
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        for (final entry in entries)
+          _render(context, entry.route, isExiting: entry.isExiting),
+      ],
     );
+  }
+
+  LocalKey _widgetKeyFor(OverlayRoute<dynamic> route) =>
+      (route.key / ObjectIdentityKey(route)).toLocalKey();
+
+  Widget _render(
+    BuildContext context,
+    OverlayRoute<dynamic> route, {
+    required bool isExiting,
+  }) {
+    final widgetKey = _widgetKeyFor(route);
+    void pop(Object? result) {
+      if (isExiting) return;
+      widget.overlayNavigator.add(
+        PopOverlayEvent(key: route.key, result: result),
+      );
+    }
+
+    void onUserDismiss() => pop(route.userDismissResult);
+    void onExitComplete() => _completeExit(route);
+
     final content = OverlayRouteNavigator.scope(
-      key: ObjectKey(route),
+      key: widgetKey,
       onPop: pop,
       builder: route.builder,
     );
+
+    final customBuilder = widget.routeViewBuilder;
+    if (customBuilder != null) {
+      return Positioned.fill(
+        key: widgetKey,
+        child: customBuilder(
+          context,
+          OverlayRouteViewContext(
+            route: route,
+            child: content,
+            isExiting: isExiting,
+            onUserDismiss: onUserDismiss,
+            onExitComplete: onExitComplete,
+          ),
+        ),
+      );
+    }
+
     final bool dismissible;
     final Color? color;
     final Alignment alignment;
@@ -168,19 +307,19 @@ class _OverlayHostViewState extends State<OverlayHostView>
       default:
         // A Stack does not hit-test its uncovered area. Avoid an opaque box.
         return Positioned.fill(
-          key: ObjectKey(route),
+          key: widgetKey,
           child: Stack(children: [content]),
         );
     }
     return Positioned.fill(
-      key: ObjectKey(route),
+      key: widgetKey,
       child: Stack(
         children: [
           Positioned.fill(
             child: ModalBarrier(
               color: color ?? const Color(0x80000000),
               dismissible: dismissible,
-              onDismiss: dismissible ? () => pop(null) : null,
+              onDismiss: dismissible ? onUserDismiss : null,
             ),
           ),
           Align(alignment: alignment, child: content),

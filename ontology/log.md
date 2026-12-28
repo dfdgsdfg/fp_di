@@ -488,3 +488,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add `navigation` to `queued_router.identifiers` and update `queued_router` definition and symbol bindings (`NavigationRoute`, `NavigationRouter`, `NavigationRouterDelegate`) in [dangular.yml](dangular.yml).
 - Consequences: Ontology bindings and vocabulary checks match the renamed `dangular_router` public contract surface.
 - References: [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [router core log](../specs/router/core/log.md).
+
+## [2026-12-24] decision | Register production overlay contracts and bindings in ontology/dangular.yml
+
+- Context: Adding `OverlayRoute.userDismissResult`, `SetStackOverlayEvent`, `OverlayNavigatorObserver`, `SwitchingOverlayNavigator`, `OverlayHostView` renderer/exiting hooks, `PageOverlayHost.owned` / `useOverlayPortal`, `PriorityOverlayScheduler` deduplication, and `OverlayMediatorSnapshot` introduced new public symbols and identifier words under `overlay_orchestration`.
+- Decision: Bind `OverlayNavigatorObserver`, `SwitchingOverlayNavigator`, and `OverlayMediatorSnapshot` and add `user`, `preserve`, `retain`, `portal`, `owned`, `exiting`, `deduplicate`, and `snapshot` to `overlay_orchestration.identifiers` in [dangular.yml](dangular.yml).
+- Consequences: Public API vocabulary checks and concept bindings accurately cover the complete `dangular_overlay` production surface.
+- References: [dangular.yml](dangular.yml), [overlay spec](../specs/router/overlay/spec.md), [overlay log](../specs/router/overlay/log.md).

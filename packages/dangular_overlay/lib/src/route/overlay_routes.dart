@@ -14,6 +14,7 @@ class DialogOverlayRoute<T> extends OverlayRoute<T> {
     this.isPinned = false,
     this.barrierDismissible = true,
     this.barrierColor,
+    this.userDismissResult,
   });
   @override
   final IdentityKey key;
@@ -32,6 +33,8 @@ class DialogOverlayRoute<T> extends OverlayRoute<T> {
   /// Custom color for the modal barrier behind this dialog.
   final Color? barrierColor;
   @override
+  final T? userDismissResult;
+  @override
   OverlayLayer get layer => OverlayLayer.dialog;
 }
 
@@ -46,6 +49,7 @@ class BottomSheetOverlayRoute<T> extends OverlayRoute<T> {
     this.isPinned = false,
     this.isDismissible = true,
     this.barrierColor,
+    this.userDismissResult,
   });
   @override
   final IdentityKey key;
@@ -63,6 +67,8 @@ class BottomSheetOverlayRoute<T> extends OverlayRoute<T> {
 
   /// Custom color for the modal barrier behind this bottom sheet.
   final Color? barrierColor;
+  @override
+  final T? userDismissResult;
   @override
   OverlayLayer get layer => OverlayLayer.bottomSheet;
 }

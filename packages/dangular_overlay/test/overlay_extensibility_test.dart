@@ -110,6 +110,32 @@ class FakeOverlayNavigator implements OverlayNavigator {
             currentPatternPath: currentState.currentPatternPath,
           ),
         );
+      case SetStackOverlayEvent(
+        :final routes,
+        :final preservePinned,
+        :final preservePersistent,
+      ):
+        bool preserve(OverlayRoute<dynamic> r) =>
+            r.layer == OverlayLayer.persistent
+            ? preservePersistent
+            : r.isPinned && preservePinned;
+        final incomingKeys = routes.map((r) => r.key).toSet();
+        for (final route in currentState.stack) {
+          if (!preserve(route) || incomingKeys.contains(route.key)) {
+            if (!routes.any((r) => identical(r, route))) {
+              route.onDismiss(null);
+            }
+          }
+        }
+        final kept = currentState.stack
+            .where((r) => preserve(r) && !incomingKeys.contains(r.key))
+            .toList();
+        _emitter.emit(
+          OverlayNavigatorState(
+            stack: [...kept, ...routes],
+            currentPatternPath: currentState.currentPatternPath,
+          ),
+        );
       case RouteChangedOverlayEvent(:final patternPath):
         _emitter.emit(
           OverlayNavigatorState(
@@ -155,6 +181,19 @@ class FakeOverlayNavigator implements OverlayNavigator {
       }
     }
   }
+
+  @override
+  Future<void> setStack(
+    List<OverlayRoute<dynamic>> routes, {
+    bool preservePinned = true,
+    bool preservePersistent = true,
+  }) => addCompletable(
+    SetStackOverlayEvent(
+      routes,
+      preservePinned: preservePinned,
+      preservePersistent: preservePersistent,
+    ),
+  );
 
   @override
   Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath) =>

@@ -58,6 +58,7 @@ flowchart LR
   - `int get priority => 0;` (smaller promotes/renders higher within a layer)
   - `Set<PatternPath<Object?>>? get allowedRoutes => null;` (`null` = all routes; `{}` = none; exact `PatternPath` match)
   - `bool get isPinned => false;`
+  - `T? get userDismissResult => null;` (delivered on barrier tap, system back, and `routeViewBuilder` `onUserDismiss`; programmatic dismissals deliver `null`)
   - `WidgetBuilder get builder;`
   - Lazy internal `Completer<T?>` exposed as `Future<T?> get future;`
   - `void onDismiss(T? result)` — completes the internal completer once (safe
@@ -84,26 +85,43 @@ flowchart LR
   - `Future<void> pop(IdentityKey key, [Object? result]);`
   - `Future<void> popByPrefix(IdentityKey prefix, {bool includePinned = false, bool includePersistent = false});`
   - `Future<void> popAll({bool includePinned = false, bool includePersistent = false});`
+  - `Future<void> setStack(List<OverlayRoute<dynamic>> routes, {bool preservePinned = true, bool preservePersistent = true});`
   - `Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);`
+- `abstract interface class OverlayNavigatorObserver`: optional lifecycle hook
+  (`didPush`, `didReplace`, `didPop`) passed to `OverlayNavigatorStateMachine`.
 - `abstract class OverlayNavigatorEvent`: open base event class so external
   applications can declare custom overlay events handled via `extraCommands`.
   Built-in subtypes: `PushOverlayEvent`, `PopOverlayEvent(key:, result:)`,
   `PopOverlayByPrefixEvent(prefix:, includePinned: false, includePersistent: false)`,
   `PopAllOverlayEvent({includePinned: false, includePersistent: false})`,
+  `SetStackOverlayEvent(routes, {preservePinned: true, preservePersistent: true})`,
   `RouteChangedOverlayEvent(PatternPath<Object?>?)`.
+- `final class SwitchingOverlayNavigator implements OverlayNavigator`:
+  - Imperative (`switchNavigator`) and reactive (`.fromSignal(Signal<OverlayNavigator>)`)
+    stable proxy across guest/session overlay scopes, incrementing
+    `scopeGeneration`, syncing `currentPatternPath`, and suppressing emissions
+    from detached navigators.
 - `class OverlayNavigatorStateMachine extends CommandStateMachine<OverlayNavigatorState, OverlayNavigatorEvent> implements OverlayNavigator`:
   - Open `class` (not `base`) accepting optional
+    `List<OverlayNavigatorObserver> observers = const []` and
     `List<Command<OverlayNavigatorState, dynamic>> extraCommands = const []`.
   - Duplicate `key` push replaces the existing entry and calls
     `previous.onDismiss(null)`.
+  - `SetStackOverlayEvent` atomically replaces non-preserved routes, filters
+    release-mode debug routes, deduplicates incoming keys (keeping last), and
+    preserves retained identical route instances without dismissing them.
   - `onDispose()` calls `onDismiss(null)` on all remaining routes so no caller
     hangs on `route.future`.
 - `OverlayRouteNavigator` (`InheritedWidget`): injected per rendered route by
   `OverlayHostView`, exposing `OverlayRouteNavigator.of<T>(context).pop([T? result])`
   and `OverlayRouteNavigator.maybeOf(context)`.
-- `OverlayHostView`: accepts `OverlayNavigator overlayNavigator`, renders
-  `child` beneath the sorted `visibleStack` lanes inside a `Stack`, wrapping
-  modal lanes with scrim/barrier tap-to-dismiss and `OverlayRouteNavigator`.
+- `OverlayHostView`: accepts `OverlayNavigator overlayNavigator`, optional
+  `OverlayRouteViewBuilder? routeViewBuilder`, and `bool retainExitingRoutes = false`,
+  keying each route via `(route.key / ObjectIdentityKey(route)).toLocalKey()`
+  (`fp_key_flutter`), delivering `route.userDismissResult` on barrier tap or
+  `OverlayRouteViewContext.onUserDismiss`, and keeping exiting routes mounted
+  with `isExiting: true` until `onExitComplete` runs when `retainExitingRoutes`
+  is enabled.
 
 ### 3. `OverlayScheduler` (`lib/src/scheduler/`)
 
@@ -113,9 +131,10 @@ flowchart LR
     `void enqueue(OverlaySchedulerRoute route)`, `void notifyActiveDismissed()`,
     `void clear()`, and `void dispose()`.
 - `class PriorityOverlayScheduler implements OverlayScheduler`:
-  - Open `class` backed by a pure-Dart priority queue (`SplayTreeMap<int, Queue<OverlaySchedulerRoute>>`),
-    enforcing strictly one active entry at a time (lowest integer `priority`
-    first, FIFO among equal priorities).
+  - Open `class` enforcing strictly one active entry at a time (lowest integer
+    `priority` first, FIFO among equal priorities) with `deduplicateByKey = true`
+    by default (dropping duplicate active or pending entries for the same target
+    and `route.key` while immediately calling `entry.route.onDismiss(null)`).
 - `sealed class OverlaySchedulerRoute`:
   - `AppOverlaySchedulerRoute(OverlayRoute<dynamic> route, {int? priority})`
   - `PageOverlaySchedulerRoute({required PageOverlayTarget target, required PageOverlayRoute<dynamic> route, int? priority})`
@@ -133,8 +152,11 @@ flowchart LR
 - `class PageOverlayStateMachine extends CommandStateMachine<PageOverlayState, PageOverlayEvent> implements PageOverlayTarget`:
   open `class` (not `base`) accepting optional `extraCommands` and completing
   all open page overlay futures on `onDispose()`.
-- `PageOverlayHost`: renders page content beneath its local `PageOverlayStateMachine`
-  stack, automatically below app-global `OverlayHostView` lanes.
+- `PageOverlayHost`: caller-owned by default (`disposeOnUnmount = false`), with
+  explicit `PageOverlayHost.owned` opt-in for host-managed disposal, optional
+  `useOverlayPortal = false` mode teleporting overlays into the nearest ancestor
+  `Overlay` above `AppBar`/`ClipRect`, and `fp_key_flutter` `toLocalKey()`
+  widget keys.
 
 ### 5. `OverlayMediator` & `RouterOverlayMediator` (`lib/src/mediator/`)
 
@@ -152,9 +174,12 @@ flowchart LR
     `scheduler.notifyActiveDismissed()`.
 - `handleSystemBack()`:
   - Checks `overlayNavigator.state.value.topVisible`:
-    - `DialogOverlayRoute`: if `barrierDismissible`, pops with `null`; returns `true`.
-    - `BottomSheetOverlayRoute`: if `isDismissible`, pops with `null`; returns `true`.
+    - `DialogOverlayRoute`: if `barrierDismissible`, pops with `route.userDismissResult`; returns `true`.
+    - `BottomSheetOverlayRoute`: if `isDismissible`, pops with `route.userDismissResult`; returns `true`.
     - `PersistentOverlayRoute`, `DebugOverlayRoute`, or `null`: returns `false`.
+- `snapshot`: returns an immutable `OverlayMediatorSnapshot` summarizing
+  initialization/disposal flags, active `PatternPath`, stack/visible counts,
+  top visible key, scheduler active/pending state, and registered target count.
 - `dispose()`: clears `router.onSystemBack`, unsubscribes listeners, clears
   scheduler, and clears page registries.
 
@@ -229,6 +254,24 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - **Files:** `packages/dangular_overlay/test/overlay_extensibility_test.dart`
 - **Fakes / Fixtures:** external plain `class` custom events, `extraCommands`, and custom `implements OverlayNavigator` / `implements OverlayScheduler` fakes
 - **Pass:** custom external overlay/page events run via `extraCommands`; custom `OverlayNavigator` and `OverlayScheduler` implementations work directly in `OverlayHostView` and `RouterOverlayMediator`; plain `class` subclasses compile without `base` or `final`.
+- **Evidence:** present
+
+#### <a id="v-t-nv-ovl-006"></a>V-T-NV-OVL-006 — `[test]` Production overlay contracts, switching, portal, and examples
+
+- **Layer:** unit / widget (`flutter test`)
+- **Target:** `OverlayRoute.userDismissResult`, `SetStackOverlayEvent`, `SwitchingOverlayNavigator`, `OverlayHostView` (`routeViewBuilder`, `retainExitingRoutes`), `OverlayNavigatorObserver`, `PageOverlayHost` (caller-owned vs `.owned`, `useOverlayPortal`), `PriorityOverlayScheduler` dedup, `OverlayMediatorSnapshot`, `example/*`
+- **Files:** `packages/dangular_overlay/test/overlay_production_features_test.dart`, `packages/dangular_overlay/test/page_overlay_test.dart`, `packages/dangular_overlay/test/example_test.dart`
+- **Fakes / Fixtures:** animated modal shell, session switching overlay navigators, portal coachmark page, recording observer
+- **Pass:** user dismissal delivers `userDismissResult`; programmatic dismissal delivers `null`; atomic `setStack` preserves pinned/persistent entries; `SwitchingOverlayNavigator` isolates detached navigators and syncs `currentPatternPath`; exiting routes stay mounted until `onExitComplete`; `PageOverlayHost` preserves caller-owned machines unless `.owned`; `OverlayPortal` teleports above `AppBar`; scheduler deduplicates active/pending keys with linear settlement; examples pass end to end.
+- **Evidence:** present
+
+#### <a id="v-t-nv-ovl-007"></a>V-T-NV-OVL-007 — `[test]` Exhaustive `ModelChecker` and stateful `TemporalGenerator` overlay verification
+
+- **Layer:** formal model check + stateful PBT (`flutter test`)
+- **Target:** `OverlayNavigatorStateMachine`, `SwitchingOverlayNavigator`, `PriorityOverlayScheduler`, `RouterOverlayMediator`, `PageOverlayStateMachine`
+- **Files:** `packages/dangular_overlay/test/overlay_temporal_verification_test.dart`
+- **Fakes / Fixtures:** finite `TemporalModel` for BFS/Tarjan-SCC checking and seeded `TemporalGenerator` harness with mutation regression test
+- **Pass:** `ModelChecker` verifies zero duplicate keys, linear unsettled counts, pinned survival under `setStack`, user-dismiss fidelity, and fairness liveness (`leadsTo` queue drain); `TemporalGenerator` passes with zero vacuous properties and shrinks disabled-dedup mutation failures.
 - **Evidence:** present
 
 #### <a id="v-l-nv-ovl-001"></a>V-L-NV-OVL-001 — `[lint]` Overlay boundary and static analysis

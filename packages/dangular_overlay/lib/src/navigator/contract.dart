@@ -79,8 +79,30 @@ abstract interface class OverlayNavigator
     bool includePersistent = false,
   });
 
+  /// Atomically replaces non-preserved overlays with [routes].
+  Future<void> setStack(
+    List<OverlayRoute<dynamic>> routes, {
+    bool preservePinned = true,
+    bool preservePersistent = true,
+  });
+
   /// Updates the active route pattern path for route-filtered overlays.
   Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);
+}
+
+/// Observer notified when overlay routes are pushed, replaced, or dismissed.
+abstract interface class OverlayNavigatorObserver {
+  /// Called after [route] is pushed onto the overlay stack.
+  void didPush(OverlayRoute<dynamic> route) {}
+
+  /// Called after [previousRoute] is replaced by [newRoute] under the same key.
+  void didReplace({
+    required OverlayRoute<dynamic> previousRoute,
+    required OverlayRoute<dynamic> newRoute,
+  }) {}
+
+  /// Called after [route] is removed from the overlay stack with [result].
+  void didPop(OverlayRoute<dynamic> route, Object? result) {}
 }
 
 /// Base class for events dispatched to an [OverlayNavigator].
@@ -120,6 +142,9 @@ final class PopOverlayByPrefixEvent extends OverlayNavigatorEvent {
   });
 
   /// Hierarchical [IdentityKey] prefix matched via [IdentityKey.hasPrefix].
+  ///
+  /// Matches outer `/` segments (compose scoped overlay keys as `prefix / key`,
+  /// not via `TypedIdentityKey.under(prefix)`).
   final IdentityKey prefix;
 
   /// Whether pinned overlays matching [prefix] are also removed.
@@ -142,6 +167,26 @@ final class PopAllOverlayEvent extends OverlayNavigatorEvent {
 
   /// Whether persistent overlays are also removed.
   final bool includePersistent;
+}
+
+/// Event that atomically replaces non-preserved overlays with [routes].
+final class SetStackOverlayEvent extends OverlayNavigatorEvent {
+  /// Creates a [SetStackOverlayEvent] with an unmodifiable [routes] list.
+  SetStackOverlayEvent(
+    List<OverlayRoute<dynamic>> routes, {
+    this.preservePinned = true,
+    this.preservePersistent = true,
+  }) : routes = List.unmodifiable(routes);
+
+  /// Replacement overlay routes applied atomically.
+  final List<OverlayRoute<dynamic>> routes;
+
+  /// Whether existing pinned (non-persistent) routes are preserved unless
+  /// replaced by key.
+  final bool preservePinned;
+
+  /// Whether existing persistent routes are preserved unless replaced by key.
+  final bool preservePersistent;
 }
 
 /// Event notifying the navigator of the active [patternPath].

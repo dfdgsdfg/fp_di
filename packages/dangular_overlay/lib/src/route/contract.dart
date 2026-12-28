@@ -35,6 +35,13 @@ abstract class OverlayRoute<T> {
   /// Whether this overlay is preserved during default `popAll` calls.
   bool get isPinned => false;
 
+  /// Result delivered to [future] when dismissed by a user interaction
+  /// (barrier tap, system back, or sheet drag).
+  ///
+  /// Programmatic dismissals (`popAll`, `setStack`, duplicate replacement,
+  /// disposal) settle with `null`.
+  T? get userDismissResult => null;
+
   /// Widget builder for the overlay content.
   WidgetBuilder get builder;
 

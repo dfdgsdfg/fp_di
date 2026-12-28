@@ -1,6 +1,7 @@
 import 'package:dangular_overlay/dangular_overlay.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fp_key_flutter/fp_key_flutter.dart';
 
 IdentityKey _k(String value) => ValueIdentityKey<String>(value);
 
@@ -10,12 +11,24 @@ Widget content(String id, {VoidCallback? onTap}) => GestureDetector(
   child: SizedBox(width: 80, height: 80, child: Text(id)),
 );
 
-Widget host(PageOverlayStateMachine page, {Widget? child}) => Directionality(
+Widget host(
+  PageOverlayStateMachine page, {
+  Widget? child,
+  bool owned = false,
+  bool useOverlayPortal = false,
+}) => Directionality(
   textDirection: TextDirection.ltr,
-  child: PageOverlayHost(
-    pageOverlay: page,
-    child: child ?? const SizedBox.expand(),
-  ),
+  child: owned
+      ? PageOverlayHost.owned(
+          pageOverlay: page,
+          useOverlayPortal: useOverlayPortal,
+          child: child ?? const SizedBox.expand(),
+        )
+      : PageOverlayHost(
+          pageOverlay: page,
+          useOverlayPortal: useOverlayPortal,
+          child: child ?? const SizedBox.expand(),
+        ),
 );
 
 void main() {
@@ -66,7 +79,8 @@ void main() {
   );
 
   testWidgets(
-    'V-T-NV-OVL-004 route navigator closes local overlay with typed result',
+    'V-T-NV-OVL-004 route navigator closes local overlay with typed result '
+    'and keys widgets via fp_key_flutter',
     (tester) async {
       final page = PageOverlayStateMachine();
       await page.init();
@@ -82,6 +96,15 @@ void main() {
       page.pushPageOverlay(local);
       await tester.pumpWidget(host(page));
       expect(find.text('local'), findsOneWidget);
+
+      final navWidget = tester.widget<OverlayRouteNavigator<dynamic>>(
+        find.byType(OverlayRouteNavigator<dynamic>),
+      );
+      final localKey = navWidget.key! as LocalKey;
+      final identityKey = localKey.tryToIdentityKey();
+      expect(identityKey, isNotNull);
+      expect(identityKey!.hasPrefix(_k('local')), isTrue);
+
       await tester.tap(find.text('local'));
       await tester.pump();
       expect(await local.future, 'local-result');
@@ -149,8 +172,45 @@ void main() {
   );
 
   testWidgets(
-    'V-T-NV-OVL-004 page unmount resolves open futures and makes target '
-    'unavailable',
+    'V-T-NV-OVL-004 default PageOverlayHost preserves caller-owned machine on '
+    'unmount and replacement',
+    (tester) async {
+      final first = PageOverlayStateMachine();
+      final next = PageOverlayStateMachine();
+      await first.init();
+      await next.init();
+      addTearDown(() => first.isDisposed ? null : first.dispose());
+      addTearDown(() => next.isDisposed ? null : next.dispose());
+
+      final open = PageOverlayRoute<void>(
+        key: _k('open'),
+        builder: (_) => content('open'),
+      );
+      first.pushPageOverlay(open);
+
+      await tester.pumpWidget(host(first));
+      expect(find.text('open'), findsOneWidget);
+
+      // Swapping to another machine does not dispose caller-owned `first`.
+      await tester.pumpWidget(host(next));
+      expect(first.isAlive, isTrue);
+      expect(first.isDisposed, isFalse);
+
+      // Unmounting default host does not dispose caller-owned `next`.
+      await tester.pumpWidget(const SizedBox());
+      expect(next.isAlive, isTrue);
+      expect(next.isDisposed, isFalse);
+
+      // Caller explicitly disposes `first`, completing open future with null.
+      await first.dispose();
+      await expectLater(open.future, completion(isNull));
+      expect(first.isAlive, isFalse);
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-OVL-004 PageOverlayHost.owned disposes machine on unmount and '
+    'resolves open futures',
     (tester) async {
       final page = PageOverlayStateMachine();
       await page.init();
@@ -160,7 +220,7 @@ void main() {
         builder: (_) => content('open'),
       );
       page.pushPageOverlay(open);
-      await tester.pumpWidget(host(page));
+      await tester.pumpWidget(host(page, owned: true));
       await tester.pumpWidget(const SizedBox());
       await expectLater(open.future, completion(isNull));
       expect(page.isAlive, isFalse);
@@ -175,7 +235,8 @@ void main() {
   );
 
   testWidgets(
-    'V-T-NV-OVL-004 page host resubscribes and defers build-time mutations',
+    'V-T-NV-OVL-004 PageOverlayHost.owned resubscribes, disposes replaced '
+    'machine, and defers build-time mutations',
     (tester) async {
       final first = PageOverlayStateMachine();
       final next = PageOverlayStateMachine();
@@ -188,10 +249,11 @@ void main() {
         builder: (_) => content('old'),
       );
       first.pushPageOverlay(old);
-      await tester.pumpWidget(host(first));
+      await tester.pumpWidget(host(first, owned: true));
       await tester.pumpWidget(
         host(
           next,
+          owned: true,
           child: Builder(
             builder: (_) {
               if (next.state.value.stack.isEmpty) {
@@ -209,9 +271,93 @@ void main() {
       );
       await tester.pump();
       await expectLater(old.future, completion(isNull));
+      expect(first.isDisposed, isTrue);
       expect(find.text('old'), findsNothing);
       expect(find.text('build'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'V-T-NV-OVL-006 PageOverlayHost useOverlayPortal teleports above AppBar '
+    'and ClipRect while staying below OverlayHostView',
+    (tester) async {
+      final page = PageOverlayStateMachine();
+      final nav = OverlayNavigatorStateMachine();
+      await page.init();
+      await nav.init();
+      addTearDown(() => page.isDisposed ? null : page.dispose());
+      addTearDown(nav.dispose);
+
+      final taps = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OverlayHostView(
+            overlayNavigator: nav,
+            child: Navigator(
+              pages: [
+                MaterialPage<void>(
+                  child: Scaffold(
+                    appBar: AppBar(title: const Text('Clipped AppBar')),
+                    body: ClipRect(
+                      child: PageOverlayHost(
+                        pageOverlay: page,
+                        useOverlayPortal: true,
+                        child: const Center(child: Text('Body')),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              onDidRemovePage: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      final coachmark = PageOverlayRoute<String>(
+        key: _k('coachmark'),
+        builder: (context) => Align(
+          alignment: Alignment.topCenter,
+          child: GestureDetector(
+            onTap: () {
+              taps.add('coachmark');
+              OverlayRouteNavigator.of<String>(context).pop('done');
+            },
+            child: const SizedBox(
+              width: 160,
+              height: 48,
+              child: Text('Portal Coachmark'),
+            ),
+          ),
+        ),
+      );
+      page.pushPageOverlay(coachmark);
+      await tester.pump();
+
+      expect(find.text('Portal Coachmark'), findsOneWidget);
+      // Coachmark sits at the top (overlapping the AppBar region, y=20)
+      // because OverlayPortal teleports out of Scaffold.body / ClipRect.
+      final topLeft = tester.getTopLeft(find.text('Portal Coachmark'));
+      expect(topLeft.dy, lessThan(40));
+
+      // An app-global dialog still intercepts above the portal coachmark.
+      final appDialog = DialogOverlayRoute<void>(
+        key: _k('global-dialog'),
+        builder: (_) => const Text('Global Modal'),
+      );
+      await nav.push(appDialog);
+      await tester.pump();
+      expect(find.text('Global Modal'), findsOneWidget);
+
+      await nav.pop(appDialog.key);
+      await tester.pump();
+
+      await tester.tap(find.text('Portal Coachmark'));
+      await tester.pump();
+      expect(await coachmark.future, 'done');
+      expect(taps, ['coachmark']);
+      expect(find.text('Portal Coachmark'), findsNothing);
     },
   );
 

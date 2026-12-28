@@ -2,10 +2,19 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 
 import 'contract.dart';
 
-/// Priority-ordered single-active [OverlayScheduler] with FIFO ties.
+/// Priority-ordered single-active [OverlayScheduler] with FIFO ties and
+/// optional duplicate-key deduplication.
 class PriorityOverlayScheduler implements OverlayScheduler {
   /// Creates a [PriorityOverlayScheduler].
-  PriorityOverlayScheduler();
+  ///
+  /// When [deduplicateByKey] is `true` (default), enqueuing an entry whose
+  /// target and `route.key` already match the active or a pending entry drops
+  /// the duplicate and settles its `route.future` with `null`.
+  PriorityOverlayScheduler({this.deduplicateByKey = true});
+
+  /// Whether duplicate-key enqueues are dropped while matching entries remain
+  /// active or pending.
+  final bool deduplicateByKey;
 
   final _emitter = SeededStateEmitter<OverlaySchedulerState>(
     initialState: const OverlaySchedulerState(),
@@ -13,16 +22,39 @@ class PriorityOverlayScheduler implements OverlayScheduler {
   final _pending = <OverlaySchedulerRoute>[];
   OverlaySchedulerRoute? _active;
   bool _disposed = false;
+
   @override
   StateSource<OverlaySchedulerState> get state => _emitter;
+
   @override
   OverlaySchedulerState get currentState => _emitter.value;
+
   @override
   bool get isDisposed => _disposed;
+
+  bool _sameCandidateKey(OverlaySchedulerRoute a, OverlaySchedulerRoute b) =>
+      switch ((a, b)) {
+        (AppOverlaySchedulerRoute(), AppOverlaySchedulerRoute()) =>
+          a.route.key == b.route.key,
+        (PageOverlaySchedulerRoute aPage, PageOverlaySchedulerRoute bPage) =>
+          identical(aPage.target, bPage.target) &&
+              aPage.route.key == bPage.route.key,
+        _ => false,
+      };
+
+  bool _containsCandidate(OverlaySchedulerRoute entry) {
+    final active = _active;
+    if (active != null && _sameCandidateKey(active, entry)) return true;
+    return _pending.any((queued) => _sameCandidateKey(queued, entry));
+  }
 
   @override
   void enqueue(OverlaySchedulerRoute entry) {
     if (_disposed) {
+      entry.route.onDismiss(null);
+      return;
+    }
+    if (deduplicateByKey && _containsCandidate(entry)) {
       entry.route.onDismiss(null);
       return;
     }

@@ -37,6 +37,24 @@ class RouterOverlayMediator implements OverlayMediator {
   int _generation = 0;
 
   @override
+  OverlayMediatorSnapshot get snapshot {
+    final overlayState = overlayNavigator.state.value;
+    final visible = overlayState.paintStack;
+    final schedulerState = scheduler?.state.value;
+    return OverlayMediatorSnapshot(
+      isInitialized: _initialized,
+      isDisposed: _disposed,
+      currentPatternPath: overlayState.currentPatternPath,
+      overlayStackLength: overlayState.stack.length,
+      visibleOverlayCount: visible.length,
+      topVisibleKey: visible.isEmpty ? null : visible.last.key,
+      schedulerActiveKey: schedulerState?.active?.route.key,
+      schedulerPendingCount: schedulerState?.pendingCount ?? 0,
+      registeredPageTargetCount: _targets.length,
+    );
+  }
+
+  @override
   void registerPageTarget(PageOverlayTarget target) {
     if (!_disposed) _targets.add(target);
   }
@@ -142,12 +160,16 @@ class RouterOverlayMediator implements OverlayMediator {
     switch (route) {
       case DialogOverlayRoute<dynamic>():
         if (route.barrierDismissible) {
-          overlayNavigator.add(PopOverlayEvent(key: route.key));
+          overlayNavigator.add(
+            PopOverlayEvent(key: route.key, result: route.userDismissResult),
+          );
         }
         return true;
       case BottomSheetOverlayRoute<dynamic>():
         if (route.isDismissible) {
-          overlayNavigator.add(PopOverlayEvent(key: route.key));
+          overlayNavigator.add(
+            PopOverlayEvent(key: route.key, result: route.userDismissResult),
+          );
         }
         return true;
       default:

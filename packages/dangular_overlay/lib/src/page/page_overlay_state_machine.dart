@@ -2,8 +2,9 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 
 import 'contract.dart';
 
-/// Initialize before dispatch or host mounting. The host disposes this machine
-/// when its page lifecycle ends. Unhosted machines require explicit disposal.
+/// Initialize before dispatch or host mounting. Caller-owned hosts do not
+/// dispose this machine automatically; use `PageOverlayHost.owned` or dispose
+/// explicitly when the page lifecycle ends.
 class PageOverlayStateMachine
     extends CommandStateMachine<PageOverlayState, PageOverlayEvent>
     implements PageOverlayTarget {

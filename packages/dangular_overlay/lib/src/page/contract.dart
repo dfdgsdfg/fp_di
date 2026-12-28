@@ -10,6 +10,7 @@ class PageOverlayRoute<T> extends OverlayRoute<T> {
     required this.key,
     required this.builder,
     this.priority = 0,
+    this.userDismissResult,
   });
   @override
   final IdentityKey key;
@@ -17,6 +18,8 @@ class PageOverlayRoute<T> extends OverlayRoute<T> {
   final WidgetBuilder builder;
   @override
   final int priority;
+  @override
+  final T? userDismissResult;
   @override
   OverlayLayer get layer => OverlayLayer.dialog;
 }
@@ -83,6 +86,9 @@ final class PopPageOverlaysByPrefixEvent extends PageOverlayEvent {
   const PopPageOverlaysByPrefixEvent(this.prefix);
 
   /// Hierarchical [IdentityKey] prefix matched via [IdentityKey.hasPrefix].
+  ///
+  /// Matches outer `/` segments (compose scoped overlay keys as `prefix / key`,
+  /// not via `TypedIdentityKey.under(prefix)`).
   final IdentityKey prefix;
 }
 

@@ -232,11 +232,12 @@ nodes:
   overlay_orchestration:
     kind: concept
     term: Overlay orchestration
-    identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color]
+    identifiers: [overlay, overlays, layer, scheduler, mediator, priority, barrier, dialog, bottom, sheet, persistent, page, modal, dismiss, dismissed, dismissible, surface, color, user, preserve, retain, portal, owned, exiting, deduplicate, snapshot]
     definition: >-
-      A declarative Flutter overlay stack (`OverlayNavigator`, `OverlayRoute`), z-order `OverlayLayer`
-      lanes, `PriorityOverlayScheduler`, `OverlayMediator` (`RouterOverlayMediator`), and
-      `PageOverlayStateMachine`.
+      A declarative Flutter overlay stack (`OverlayNavigator`, `SwitchingOverlayNavigator`,
+      `OverlayNavigatorObserver`, `OverlayRoute`), z-order `OverlayLayer` lanes,
+      `PriorityOverlayScheduler`, `OverlayMediator` (`RouterOverlayMediator`,
+      `OverlayMediatorSnapshot`), and `PageOverlayStateMachine`.
     domain: router
     bindings:
       - type: spec
@@ -244,6 +245,12 @@ nodes:
       - type: file
         path: packages/dangular_overlay/lib/src/navigator/contract.dart
         symbol: OverlayNavigator
+      - type: file
+        path: packages/dangular_overlay/lib/src/navigator/contract.dart
+        symbol: OverlayNavigatorObserver
+      - type: file
+        path: packages/dangular_overlay/lib/src/navigator/switching_overlay_navigator.dart
+        symbol: SwitchingOverlayNavigator
       - type: file
         path: packages/dangular_overlay/lib/src/route/contract.dart
         symbol: OverlayRoute
@@ -256,6 +263,9 @@ nodes:
       - type: file
         path: packages/dangular_overlay/lib/src/mediator/contract.dart
         symbol: OverlayMediator
+      - type: file
+        path: packages/dangular_overlay/lib/src/mediator/contract.dart
+        symbol: OverlayMediatorSnapshot
       - type: file
         path: packages/dangular_overlay/lib/src/mediator/router_overlay_mediator.dart
         symbol: RouterOverlayMediator

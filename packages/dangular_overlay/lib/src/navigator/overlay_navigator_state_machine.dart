@@ -12,14 +12,17 @@ class OverlayNavigatorStateMachine
   /// Creates an [OverlayNavigatorStateMachine].
   OverlayNavigatorStateMachine({
     bool? debugModeOverride,
+    List<OverlayNavigatorObserver> observers = const [],
     List<Command<OverlayNavigatorState, dynamic>> extraCommands = const [],
   }) : debugMode = _debugEnabled(debugModeOverride),
+       _navigatorObservers = List.unmodifiable(observers),
        super(initialState: OverlayNavigatorState()) {
     for (final type in const [
       PushOverlayEvent,
       PopOverlayEvent,
       PopOverlayByPrefixEvent,
       PopAllOverlayEvent,
+      SetStackOverlayEvent,
       RouteChangedOverlayEvent,
     ]) {
       if (!extraCommands.any((command) => command.eventType == type)) {
@@ -32,14 +35,19 @@ class OverlayNavigatorStateMachine
   /// Whether debug-only overlay routes are accepted when pushed.
   final bool debugMode;
 
+  final List<OverlayNavigatorObserver> _navigatorObservers;
+
   @override
   OverlayNavigatorState get currentState => state.value;
+
   @override
   Future<void> push(OverlayRoute<dynamic> route) =>
       addCompletable(PushOverlayEvent(route));
+
   @override
   Future<void> pop(IdentityKey key, [Object? result]) =>
       addCompletable(PopOverlayEvent(key: key, result: result));
+
   @override
   Future<void> popByPrefix(
     IdentityKey prefix, {
@@ -52,6 +60,7 @@ class OverlayNavigatorStateMachine
       includePersistent: includePersistent,
     ),
   );
+
   @override
   Future<void> popAll({
     bool includePinned = false,
@@ -62,6 +71,20 @@ class OverlayNavigatorStateMachine
       includePersistent: includePersistent,
     ),
   );
+
+  @override
+  Future<void> setStack(
+    List<OverlayRoute<dynamic>> routes, {
+    bool preservePinned = true,
+    bool preservePersistent = true,
+  }) => addCompletable(
+    SetStackOverlayEvent(
+      routes,
+      preservePinned: preservePinned,
+      preservePersistent: preservePersistent,
+    ),
+  );
+
   @override
   Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath) =>
       addCompletable(RouteChangedOverlayEvent(patternPath));
@@ -81,19 +104,33 @@ class OverlayNavigatorStateMachine
     var stack = old.stack;
     var path = old.currentPatternPath;
     final removed = <OverlayRoute<dynamic>>[];
+    final pushed = <OverlayRoute<dynamic>>[];
+    final replaced = <(OverlayRoute<dynamic>, OverlayRoute<dynamic>)>[];
+    final popped = <(OverlayRoute<dynamic>, Object?)>[];
+
     switch (c.event) {
       case PushOverlayEvent(:final route):
         if (route is DebugOverlayRoute && !debugMode) {
           route.onDismiss(null);
           return;
         }
-        removed.addAll(stack.where((r) => r.key == route.key));
+        final existing = stack.where((r) => r.key == route.key).toList();
+        for (final previous in existing) {
+          if (!identical(previous, route)) {
+            removed.add(previous);
+            replaced.add((previous, route));
+          }
+        }
+        if (existing.isEmpty) {
+          pushed.add(route);
+        }
         stack = [...stack.where((r) => r.key != route.key), route];
       case PopOverlayEvent(:final key, :final result):
         final matches = stack.where((r) => r.key == key).toList();
         // Validate the result before removing the route.
         for (final route in matches) {
           route.dismissDynamic(result);
+          popped.add((route, result));
         }
         stack = stack.where((r) => r.key != key).toList();
       case PopOverlayByPrefixEvent(
@@ -108,7 +145,10 @@ class OverlayNavigatorStateMachine
               includePinned: includePinned,
               includePersistent: includePersistent,
             );
-        removed.addAll(stack.where((r) => !preserve(r)));
+        for (final route in stack.where((r) => !preserve(r))) {
+          removed.add(route);
+          popped.add((route, null));
+        }
         stack = stack.where(preserve).toList();
       case PopAllOverlayEvent(:final includePinned, :final includePersistent):
         bool preserve(OverlayRoute<dynamic> r) => _preserveByLayer(
@@ -116,8 +156,67 @@ class OverlayNavigatorStateMachine
           includePinned: includePinned,
           includePersistent: includePersistent,
         );
-        removed.addAll(stack.where((r) => !preserve(r)));
+        for (final route in stack.where((r) => !preserve(r))) {
+          removed.add(route);
+          popped.add((route, null));
+        }
         stack = stack.where(preserve).toList();
+      case SetStackOverlayEvent(
+        :final routes,
+        :final preservePinned,
+        :final preservePersistent,
+      ):
+        // Filter debug routes and keep the last incoming route per key.
+        final acceptedByKey = <IdentityKey, OverlayRoute<dynamic>>{};
+        final acceptedOrder = <IdentityKey>[];
+        for (final candidate in routes) {
+          if (candidate is DebugOverlayRoute && !debugMode) {
+            removed.add(candidate);
+            continue;
+          }
+          final priorIncoming = acceptedByKey[candidate.key];
+          if (priorIncoming != null) {
+            if (!identical(priorIncoming, candidate)) {
+              removed.add(priorIncoming);
+            }
+            acceptedOrder.remove(candidate.key);
+          }
+          acceptedByKey[candidate.key] = candidate;
+          acceptedOrder.add(candidate.key);
+        }
+        final incoming = [for (final key in acceptedOrder) acceptedByKey[key]!];
+        final incomingKeys = acceptedByKey.keys.toSet();
+        final preserved = <OverlayRoute<dynamic>>[];
+        final existingByKey = <IdentityKey, OverlayRoute<dynamic>>{};
+        for (final current in stack) {
+          existingByKey[current.key] = current;
+          final incomingReplacement = acceptedByKey[current.key];
+          if (incomingReplacement != null) {
+            if (!identical(current, incomingReplacement)) {
+              removed.add(current);
+              replaced.add((current, incomingReplacement));
+            }
+            continue;
+          }
+          final keep = _preserveByLayer(
+            current,
+            includePinned: !preservePinned,
+            includePersistent: !preservePersistent,
+          );
+          if (keep) {
+            preserved.add(current);
+          } else {
+            removed.add(current);
+            popped.add((current, null));
+          }
+        }
+        for (final route in incoming) {
+          if (!existingByKey.containsKey(route.key) &&
+              incomingKeys.contains(route.key)) {
+            pushed.add(route);
+          }
+        }
+        stack = [...preserved, ...incoming];
       case RouteChangedOverlayEvent(:final patternPath):
         path = patternPath;
       default:
@@ -125,9 +224,27 @@ class OverlayNavigatorStateMachine
           "Unsupported overlay event: ${c.event.runtimeType}",
         );
     }
+
     c.emit(OverlayNavigatorState(stack: stack, currentPatternPath: path));
     for (final route in removed) {
       route.onDismiss(null);
+    }
+    if (_navigatorObservers.isNotEmpty) {
+      for (final route in pushed) {
+        for (final observer in _navigatorObservers) {
+          observer.didPush(route);
+        }
+      }
+      for (final (previousRoute, newRoute) in replaced) {
+        for (final observer in _navigatorObservers) {
+          observer.didReplace(previousRoute: previousRoute, newRoute: newRoute);
+        }
+      }
+      for (final (route, result) in popped) {
+        for (final observer in _navigatorObservers) {
+          observer.didPop(route, result);
+        }
+      }
     }
   }
 
@@ -141,8 +258,12 @@ class OverlayNavigatorStateMachine
 
   @override
   void onDispose() {
-    for (final route in state.value.stack) {
+    final remaining = state.value.stack;
+    for (final route in remaining) {
       route.onDismiss(null);
+      for (final observer in _navigatorObservers) {
+        observer.didPop(route, null);
+      }
     }
   }
 }
