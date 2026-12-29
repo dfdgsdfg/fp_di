@@ -17,9 +17,13 @@ nodes:
         path: specs/di/architecture/spec.md
       - type: spec
         path: specs/di/lifecycle/spec.md
+      - type: spec
+        path: specs/di/temporal/spec.md
     evidence:
       - pubspec.yaml
+      - packages/fp_di/pubspec.yaml
       - specs/di/architecture/spec.md
+      - specs/di/temporal/spec.md
   fp_di_flutter:
     kind: component
     definition: >-
@@ -311,6 +315,27 @@ relations:
     evidence:
       - packages/fp_di/pubspec.yaml
       - packages/fp_di/lib/src/model/key.dart
+  - from: fp_di_core
+    type: depends_on
+    to: fp_cancel
+    description: fp_di builds activation and failure-region cancellation on fp_cancel.
+    evidence:
+      - packages/fp_di/pubspec.yaml
+      - packages/fp_di/lib/src/runtime/scope.dart
+  - from: fp_di_core
+    type: depends_on
+    to: temporal_prop_core
+    description: fp_di declares contract-only temporal specs and assert-guarded TemporalScope observation on temporal_prop_core.
+    evidence:
+      - packages/fp_di/pubspec.yaml
+      - specs/di/temporal/spec.md
+  - from: fp_di_core
+    type: depends_on
+    to: temporal_prop
+    description: fp_di exposes isolated TemporalGenerator atomic PBT action builders via lib/verification.dart.
+    evidence:
+      - packages/fp_di/pubspec.yaml
+      - packages/fp_di/lib/verification.dart
   - from: fp_di_flutter
     type: depends_on
     to: fp_key_flutter

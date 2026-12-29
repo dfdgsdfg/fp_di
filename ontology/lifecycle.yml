@@ -35,13 +35,16 @@ nodes:
       - type: file
         path: packages/fp_di/lib/src/runtime/model/component_node.dart
         symbol: ComponentNode
+      - type: file
+        path: packages/fp_di/lib/src/runtime/model/component_node.dart
+        symbol: ComponentNodeBase
     evidence:
       - specs/di/lifecycle/spec.md
       - packages/fp_di/lib/src/runtime/model/component_node.dart
   scope:
     kind: concept
     term: Scope
-    identifiers: [scope, child, ancestor, initialize, initialized]
+    identifiers: [scope, child, ancestor, initialize, initialized, lookup]
     definition: >-
       A visibility and ownership level of the runtime. The term does not name failure handling; that is a
       failure region.
@@ -49,12 +52,41 @@ nodes:
     bindings:
       - type: spec
         path: specs/di/lifecycle/spec.md
+      - type: spec
+        path: specs/di/temporal/spec.md
       - type: file
         path: packages/fp_di/lib/src/runtime/scope.dart
         symbol: Scope
+      - type: file
+        path: packages/fp_di/lib/src/runtime/scope_base.dart
+        symbol: ScopeBase
+      - type: file
+        path: packages/fp_di/lib/src/temporal/di_temporal_spec.dart
+        symbol: DiTemporalSpecifiable
+      - type: file
+        path: packages/fp_di/lib/src/temporal/di_temporal_spec.dart
+        symbol: DiTemporalSpecs
+      - type: file
+        path: packages/fp_di/lib/src/temporal/scope_temporal_event.dart
+        symbol: ScopeTemporalEvent
+      - type: file
+        path: packages/fp_di/lib/src/testing/temporal_scope.dart
+        symbol: TemporalScope
+      - type: file
+        path: packages/fp_di/lib/src/verification/atomic_pbt_actions.dart
+        symbol: ScopePbtActions
+      - type: file
+        path: packages/fp_di/lib/src/verification/atomic_pbt_actions.dart
+        symbol: DiFuzzPbtActions
     evidence:
       - specs/di/lifecycle/spec.md
+      - specs/di/temporal/spec.md
       - packages/fp_di/lib/src/runtime/model/context.dart
+      - packages/fp_di/lib/src/runtime/scope_base.dart
+      - packages/fp_di/lib/src/temporal/di_temporal_spec.dart
+      - packages/fp_di/lib/src/temporal/scope_temporal_event.dart
+      - packages/fp_di/lib/src/testing/temporal_scope.dart
+      - packages/fp_di/lib/src/verification/atomic_pbt_actions.dart
   dependency_key:
     kind: concept
     term: Dependency key

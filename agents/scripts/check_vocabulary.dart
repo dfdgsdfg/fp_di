@@ -37,6 +37,10 @@ import 'package:yaml/yaml.dart';
 /// The public libraries whose export namespaces form the public API.
 const _publicLibraries = <String>[
   'packages/fp_di/lib/fp_di.dart',
+  'packages/fp_di/lib/contract.dart',
+  'packages/fp_di/lib/temporal.dart',
+  'packages/fp_di/lib/testing.dart',
+  'packages/fp_di/lib/verification.dart',
   'packages/fp_di/lib/tooling.dart',
   'packages/fp_di_flutter/lib/fp_di_flutter.dart',
   'packages/fp_signal/lib/fp_signal.dart',

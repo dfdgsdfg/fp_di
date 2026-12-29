@@ -41,6 +41,7 @@ nodes:
       - compare
       - complete
       - completed
+      - completion
       - contains
       - copy
       - current
@@ -161,6 +162,7 @@ nodes:
       - registered
       - rejected
       - remove
+      - repeat
       - replace
       - required
       - reset
@@ -249,6 +251,7 @@ nodes:
       - dirty
       - down
       - element
+      - enter
       - fixed
       - flutter
       - focus
@@ -285,6 +288,7 @@ nodes:
       - repaint
       - reparent
       - screenshot
+      - settle
       - snapshot
       - snapshotting
       - stopped
