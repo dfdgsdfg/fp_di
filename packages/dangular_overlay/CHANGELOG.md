@@ -3,7 +3,7 @@
 ## 0.1.0
 
 - Initial public release of `dangular_overlay` over `dangular_router: ^0.1.0`,
-  `dangular_state_machine: ^0.1.0`, `fp_key: ^0.1.1`, `fp_key_flutter: ^0.2.0`,
+  `dangular_state_machine: ^0.1.0`, `fp_key: ^0.1.2`, `fp_key_flutter: ^0.2.0`,
   and `fp_path: ^0.2.0`.
 - Added `OverlayNavigatorStateMachine`, `OverlayRoute` (`DialogOverlayRoute`,
   `BottomSheetOverlayRoute`, `PersistentOverlayRoute`), z-order `OverlayLayer`
