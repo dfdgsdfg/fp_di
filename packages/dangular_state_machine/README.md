@@ -94,7 +94,7 @@ Future<void> main() async {
 - **Vertical sequential workflows.** Compose `CommandPlan` sequences, guards,
   branches, `awaitEffect`, `recover`, and uninterruptible `ensure` cleanup.
 - **Composable commands.** Transform reusable commands with `focusState`,
-  `contramapEvent`, `filterEvent`, and `withTimeout`.
+  `contramapEvent`, `withPolicy`, and `withTimeout`.
 - **Cooperative cancellation.** Propagate `CancelToken` across parent tokens,
   disposal, `CancelGroup` rotation, and `onEach` / `forEach` streams.
 - **Supervised lifecycles.** Manage keyed child state machines with

@@ -103,10 +103,22 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
       ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     >(<S1, N1, E1, ExtE1, ExtN1>(reifiedSpec) {
       late final TemporalMonitor<S1, N1, E1, ExtE1, ExtN1> reifiedMonitor;
-      if (registerInRegistry &&
-          TemporalRegistry.enabled &&
-          !viewModel.isDisposing &&
-          !viewModel.isDisposed) {
+      if (viewModel.isDisposing || viewModel.isDisposed) {
+        reifiedMonitor = reifiedSpec.createMonitor(name: resolvedName)
+          ..disposeMonitor();
+        final dispatch = _buildVmDispatch<S1, N1, E1, ExtE1, ExtN1>(
+          reifiedMonitor,
+        );
+        return ViewModelTemporalObserver<S, N, E, ExtE, ExtN>._(
+          null,
+          reifiedMonitor as TemporalMonitor<S, N, E, ExtE, ExtN>,
+          dispatch,
+          captureInitial,
+          false,
+          onTemporalViolation,
+        ).._disposed = true;
+      }
+      if (registerInRegistry && TemporalRegistry.enabled) {
         TemporalRegistry.attach<S1, N1, E1, ExtE1, ExtN1>(
           viewModel,
           build: () {
@@ -147,6 +159,10 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
   /// [StateMachineTemporalSpecifiable] with a non-null
   /// [StateMachineTemporalSpecifiable.temporalSpec], or returns `null`
   /// otherwise.
+  ///
+  /// Throws [ArgumentError] if [viewModel] implements
+  /// [StateMachineTemporalSpecifiable] with incompatible channel type
+  /// arguments for `<S, N, E, ExtE, ExtN>`.
   static ViewModelTemporalObserver<S, N, E, ExtE, ExtN>?
   attachHost<S, N, E, ExtE, ExtN>(
     ViewModel<S, N, E> viewModel, {
@@ -156,8 +172,21 @@ final class ViewModelTemporalObserver<S, N, E, ExtE, ExtN>
     ViewModelTemporalViolationHandler? onTemporalViolation,
   }) {
     final Object host = viewModel;
-    if (host is! StateMachineTemporalSpecifiable<S, N, E, ExtE, ExtN>) {
+    if (host
+        is! StateMachineTemporalSpecifiable<
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic
+        >) {
       return null;
+    }
+    if (host is! StateMachineTemporalSpecifiable<S, N, E, ExtE, ExtN>) {
+      throw ArgumentError(
+        '${viewModel.runtimeType} implements StateMachineTemporalSpecifiable '
+        'with channel types incompatible with <$S, $N, $E, $ExtE, $ExtN>.',
+      );
     }
     final spec = host.temporalSpec;
     if (spec == null) return null;

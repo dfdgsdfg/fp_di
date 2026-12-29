@@ -379,8 +379,9 @@ typedef CoordinationTemporalSnapshot =
 /// Pure contract-only [TemporalSpec] verifying the six coordination safety
 /// invariants for [machine].
 ///
-/// When [includeLiveness] is `true`, adds `lane_releases` and
-/// `ensure_completes` `leadsTo` obligations (`allowDispose: false`).
+/// When [includeLiveness] is `true`, adds `lane_releases`
+/// (`allowDispose: true`) and `ensure_completes` (`allowDispose: false`)
+/// `leadsTo` obligations.
 TemporalSpec<
   CoordinationTraceState,
   Never,

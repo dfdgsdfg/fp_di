@@ -240,7 +240,9 @@ base class ViewModelSupervisor<K, S, N, E>
   /// Subclasses overriding this hook MUST invoke `super.onTransitionFailed`.
   @override
   void onTransitionFailed(K target, Object error, StackTrace stackTrace) {
-    _emitTransition(TransitionStatus.failure);
+    if (!isDisposing && !isDisposed) {
+      _transition.emit(TransitionStatus.failure);
+    }
   }
 
   /// Subclasses overriding this hook MUST invoke

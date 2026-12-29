@@ -178,7 +178,7 @@ final class StateMachineVerifier<
       binding ?? (_cachedBinding ??= _bindingFactory?.call());
 
   /// Optional external [TemporalSpec] factory overriding
-  /// `VM.buildTemporalSpec`.
+  /// `StateMachineTemporalSpecifiable.temporalSpec`.
   final TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec;
 
   /// Optional Track A finite exploration configuration.
@@ -345,7 +345,7 @@ final class StateMachineVerifier<
   }
 
   /// Stage 1: Runs Track A or Track B `ModelChecker` exploration with an
-  /// explicit `spec:` or the machine's own `buildTemporalSpec()`.
+  /// explicit `spec:` or `StateMachineTemporalSpecifiable.temporalSpec`.
   ModelCheckResult<M> checkModel() {
     final b = _resolveBinding();
     if (b == null) {

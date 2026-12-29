@@ -134,6 +134,24 @@ void main() {
       await inner.completer.future.timeout(const Duration(seconds: 1));
     },
   );
+
+  test('FakeViewModel.add enforces init by default with requireInit opt-out '
+      '(M11)', () async {
+    final strictVm = FakeViewModel<int, String, String>(initialState: 0);
+    expect(() => strictVm.add('before-init'), throwsStateError);
+    strictVm.init();
+    strictVm.add('after-init');
+    expect(strictVm.events, ['after-init']);
+    await strictVm.dispose();
+
+    final lenientVm = FakeViewModel<int, String, String>(
+      initialState: 0,
+      requireInit: false,
+    );
+    lenientVm.add('allowed');
+    expect(lenientVm.events, ['allowed']);
+    await lenientVm.dispose();
+  });
 }
 
 final class _InnerCompletable with CompletableEventMixin {}

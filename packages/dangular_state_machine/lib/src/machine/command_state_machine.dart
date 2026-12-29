@@ -97,7 +97,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     Iterable<CancelGroup> cancelsGroups = const [],
     CommandCoordination coordination = const CommandCoordination.none(),
   }) {
-    if (_initialized || _disposing || _disposed) {
+    if (_initialized || _slotsCompiled || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
     }
     _registeredCommands.add(
@@ -118,7 +118,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     Iterable<CancelGroup> cancelsGroups = const [],
     CommandCoordination coordination = const CommandCoordination.none(),
   }) {
-    if (_initialized || _disposing || _disposed) {
+    if (_initialized || _slotsCompiled || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
     }
     _registeredDelegatedCommands.add(
@@ -144,7 +144,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     CommandCoordination coordination = const CommandCoordination.none(),
     Iterable<ExecutionLane> childLanes = const [],
   }) {
-    if (_initialized || _disposing || _disposed) {
+    if (_initialized || _slotsCompiled || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
     }
     _registeredCommands.add(
@@ -460,7 +460,13 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         () => _consume(onDispose),
       ];
       _disposers.clear();
-      final result = _steps(steps);
+      final FutureOr<void> result;
+      try {
+        result = _steps(steps);
+      } catch (_) {
+        finish();
+        rethrow;
+      }
       if (result is Future<void>) {
         return result.whenComplete(finish);
       }
@@ -778,6 +784,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     if (rethrowTemporalViolation && _isTemporalViolation(error)) {
       Error.throwWithStackTrace(error, stack);
     }
+    if (_disposed) return;
     // Error reporting must not interrupt cleanup or settlement.
     if (_observers.isNotEmpty) {
       for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -802,6 +809,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     Object? event,
     FutureOr<void> Function() callback, {
     required void Function() onThrown,
+    void Function(Object error, StackTrace stack)? onErrorRecorded,
   }) {
     try {
       final result = callback();
@@ -813,6 +821,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
               Error.throwWithStackTrace(error, stack);
             }
             onThrown();
+            onErrorRecorded?.call(error, stack);
             _reportCommandError(command, event, error, stack);
           },
         );
@@ -820,6 +829,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     } catch (error, stack) {
       if (_isTemporalViolation(error)) rethrow;
       onThrown();
+      onErrorRecorded?.call(error, stack);
       _reportCommandError(command, event, error, stack);
     }
   }
@@ -1997,6 +2007,14 @@ final class _CoordinationScheduler<S, E> {
       job.failedErrorReported = true;
     }
 
+    void recordAfterFailure(Object error, StackTrace stack) {
+      if (job.failedError == null) {
+        job.failedError = error;
+        job.failedStack = stack;
+        job.failedErrorReported = true;
+      }
+    }
+
     try {
       if (!context.cancelToken.isCancelled) {
         final beforeResult = command.before(context);
@@ -2009,6 +2027,7 @@ final class _CoordinationScheduler<S, E> {
               job,
               markError,
               recordFailure,
+              recordAfterFailure,
               finish,
             ),
           );
@@ -2025,6 +2044,7 @@ final class _CoordinationScheduler<S, E> {
                 job,
                 markError,
                 recordFailure,
+                recordAfterFailure,
                 finish,
               ),
             );
@@ -2036,26 +2056,69 @@ final class _CoordinationScheduler<S, E> {
       if (_isTemporalViolation(error)) {
         job.temporalViolation = error;
         job.temporalViolationStack = stack;
+        try {
+          final afterResult = _runAfter(
+            command,
+            context,
+            job.event,
+            markError,
+            onErrorRecorded: recordAfterFailure,
+          );
+          if (afterResult is Future<void>) {
+            unawaited(afterResult.whenComplete(finish));
+          } else {
+            finish();
+          }
+        } catch (_) {
+          finish();
+        }
+        rethrow;
+      }
+      final FutureOr<void> recovery;
+      try {
+        recovery = _handleCommandFailure(
+          command,
+          context,
+          job.event,
+          error,
+          stack,
+          markError: markError,
+          recordFailure: recordFailure,
+        );
+      } catch (innerError, innerStack) {
+        if (_isTemporalViolation(innerError)) {
+          job.temporalViolation = innerError;
+          job.temporalViolationStack = innerStack;
+          try {
+            final afterResult = _runAfter(
+              command,
+              context,
+              job.event,
+              markError,
+              onErrorRecorded: recordAfterFailure,
+            );
+            if (afterResult is Future<void>) {
+              unawaited(afterResult.whenComplete(finish));
+            } else {
+              finish();
+            }
+          } catch (_) {
+            finish();
+          }
+          rethrow;
+        }
         finish();
         rethrow;
       }
-      final recovery = _handleCommandFailure(
-        command,
-        context,
-        job.event,
-        error,
-        stack,
-        markError: markError,
-        recordFailure: recordFailure,
-      );
       if (recovery is Future<void>) {
         unawaited(
           _awaitRecoveryAfterAndFinish(
             recovery,
             command,
             context,
-            job.event,
+            job,
             markError,
+            recordAfterFailure,
             finish,
           ),
         );
@@ -2063,9 +2126,37 @@ final class _CoordinationScheduler<S, E> {
       }
     }
 
-    final afterResult = _runAfter(command, context, job.event, markError);
+    final FutureOr<void> afterResult;
+    try {
+      afterResult = _runAfter(
+        command,
+        context,
+        job.event,
+        markError,
+        onErrorRecorded: recordAfterFailure,
+      );
+    } catch (error, stack) {
+      if (_isTemporalViolation(error)) {
+        job.temporalViolation = error;
+        job.temporalViolationStack = stack;
+      }
+      finish();
+      rethrow;
+    }
     if (afterResult is Future<void>) {
-      unawaited(afterResult.whenComplete(finish));
+      unawaited(
+        afterResult.then<void>(
+          (_) => finish(),
+          onError: (Object error, StackTrace stack) {
+            if (_isTemporalViolation(error)) {
+              job.temporalViolation = error;
+              job.temporalViolationStack = stack;
+            }
+            finish();
+            Error.throwWithStackTrace(error, stack);
+          },
+        ),
+      );
     } else {
       finish();
     }
@@ -2252,12 +2343,14 @@ final class _CoordinationScheduler<S, E> {
     Command<dynamic, dynamic> command,
     CommandContext<dynamic, dynamic> context,
     Object? event,
-    void Function() markError,
-  ) => machine._consumeCommand(
+    void Function() markError, {
+    void Function(Object error, StackTrace stack)? onErrorRecorded,
+  }) => machine._consumeCommand(
     command,
     event,
     () => command.after(context),
     onThrown: markError,
+    onErrorRecorded: onErrorRecorded,
   );
 
   Future<void> _awaitBeforeExecuteAndFinish(
@@ -2267,8 +2360,11 @@ final class _CoordinationScheduler<S, E> {
     _CoordinatedJob<S, E> job,
     void Function() markError,
     void Function(Object error, StackTrace stack) recordFailure,
+    void Function(Object error, StackTrace stack) recordAfterFailure,
     VoidCallback finish,
   ) async {
+    Object? violation;
+    StackTrace? violationStack;
     try {
       try {
         await pendingBefore;
@@ -2280,26 +2376,58 @@ final class _CoordinationScheduler<S, E> {
         }
       } catch (error, stack) {
         if (_isTemporalViolation(error)) {
+          violation = error;
+          violationStack = stack;
           job.temporalViolation = error;
           job.temporalViolationStack = stack;
-          rethrow;
+        } else {
+          try {
+            final recovery = _handleCommandFailure(
+              command,
+              context,
+              job.event,
+              error,
+              stack,
+              markError: markError,
+              recordFailure: recordFailure,
+            );
+            if (recovery is Future<void>) {
+              await recovery;
+            }
+          } catch (innerError, innerStack) {
+            if (_isTemporalViolation(innerError)) {
+              violation = innerError;
+              violationStack = innerStack;
+              job.temporalViolation = innerError;
+              job.temporalViolationStack = innerStack;
+            } else {
+              rethrow;
+            }
+          }
         }
-        final recovery = _handleCommandFailure(
+      }
+      try {
+        final afterResult = _runAfter(
           command,
           context,
           job.event,
-          error,
-          stack,
-          markError: markError,
-          recordFailure: recordFailure,
+          markError,
+          onErrorRecorded: recordAfterFailure,
         );
-        if (recovery is Future<void>) {
-          await recovery;
+        if (afterResult is Future<void>) {
+          await afterResult;
+        }
+      } catch (error, stack) {
+        if (violation == null) {
+          if (_isTemporalViolation(error)) {
+            job.temporalViolation = error;
+            job.temporalViolationStack = stack;
+          }
+          rethrow;
         }
       }
-      final afterResult = _runAfter(command, context, job.event, markError);
-      if (afterResult is Future<void>) {
-        await afterResult;
+      if (violation != null) {
+        Error.throwWithStackTrace(violation, violationStack!);
       }
     } finally {
       finish();
@@ -2313,33 +2441,68 @@ final class _CoordinationScheduler<S, E> {
     _CoordinatedJob<S, E> job,
     void Function() markError,
     void Function(Object error, StackTrace stack) recordFailure,
+    void Function(Object error, StackTrace stack) recordAfterFailure,
     VoidCallback finish,
   ) async {
+    Object? violation;
+    StackTrace? violationStack;
     try {
       try {
         await pendingExecute;
       } catch (error, stack) {
         if (_isTemporalViolation(error)) {
+          violation = error;
+          violationStack = stack;
           job.temporalViolation = error;
           job.temporalViolationStack = stack;
-          rethrow;
+        } else {
+          try {
+            final recovery = _handleCommandFailure(
+              command,
+              context,
+              job.event,
+              error,
+              stack,
+              markError: markError,
+              recordFailure: recordFailure,
+            );
+            if (recovery is Future<void>) {
+              await recovery;
+            }
+          } catch (innerError, innerStack) {
+            if (_isTemporalViolation(innerError)) {
+              violation = innerError;
+              violationStack = innerStack;
+              job.temporalViolation = innerError;
+              job.temporalViolationStack = innerStack;
+            } else {
+              rethrow;
+            }
+          }
         }
-        final recovery = _handleCommandFailure(
+      }
+      try {
+        final afterResult = _runAfter(
           command,
           context,
           job.event,
-          error,
-          stack,
-          markError: markError,
-          recordFailure: recordFailure,
+          markError,
+          onErrorRecorded: recordAfterFailure,
         );
-        if (recovery is Future<void>) {
-          await recovery;
+        if (afterResult is Future<void>) {
+          await afterResult;
+        }
+      } catch (error, stack) {
+        if (violation == null) {
+          if (_isTemporalViolation(error)) {
+            job.temporalViolation = error;
+            job.temporalViolationStack = stack;
+          }
+          rethrow;
         }
       }
-      final afterResult = _runAfter(command, context, job.event, markError);
-      if (afterResult is Future<void>) {
-        await afterResult;
+      if (violation != null) {
+        Error.throwWithStackTrace(violation, violationStack!);
       }
     } finally {
       finish();
@@ -2350,15 +2513,48 @@ final class _CoordinationScheduler<S, E> {
     Future<void> pendingRecovery,
     Command<dynamic, dynamic> command,
     CommandContext<dynamic, dynamic> context,
-    Object? event,
+    _CoordinatedJob<S, E> job,
     void Function() markError,
+    void Function(Object error, StackTrace stack) recordAfterFailure,
     VoidCallback finish,
   ) async {
+    Object? violation;
+    StackTrace? violationStack;
     try {
-      await pendingRecovery;
-      final afterResult = _runAfter(command, context, event, markError);
-      if (afterResult is Future<void>) {
-        await afterResult;
+      try {
+        await pendingRecovery;
+      } catch (error, stack) {
+        if (_isTemporalViolation(error)) {
+          violation = error;
+          violationStack = stack;
+          job.temporalViolation = error;
+          job.temporalViolationStack = stack;
+        } else {
+          rethrow;
+        }
+      }
+      try {
+        final afterResult = _runAfter(
+          command,
+          context,
+          job.event,
+          markError,
+          onErrorRecorded: recordAfterFailure,
+        );
+        if (afterResult is Future<void>) {
+          await afterResult;
+        }
+      } catch (error, stack) {
+        if (violation == null) {
+          if (_isTemporalViolation(error)) {
+            job.temporalViolation = error;
+            job.temporalViolationStack = stack;
+          }
+          rethrow;
+        }
+      }
+      if (violation != null) {
+        Error.throwWithStackTrace(violation, violationStack!);
       }
     } finally {
       finish();
@@ -2774,6 +2970,15 @@ final class _PlanRunner<S, E> {
       if (childJob.wasDropped) {
         if (onDrop == PlanDropBehavior.continuePlan) {
           return PlanOutcome.completed;
+        }
+        if (inEnsureCleanup) {
+          machine._reportError(
+            StateError(
+              'CommandPlan.ensure cleanup dispatch ${event.runtimeType} was '
+              'dropped.',
+            ),
+            StackTrace.current,
+          );
         }
         if (!suppressAbortTap) {
           _tapPlanAborted(machine, parentJob.runId, 'dropped');

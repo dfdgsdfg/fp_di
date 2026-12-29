@@ -78,15 +78,18 @@ flowchart LR
   - `bool get isBusy;`
   - `void emitTransition(TransitionStatus status);`
   - `void emitNotification(N notification);`
+  - `bool resetBusyIfOwned([TransitionStatus status = TransitionStatus.idle]);`
 - `abstract interface class ViewChannels<N>`: public capability interface exposing `SeededListenableStateSource<TransitionStatus> get transition`, `emitTransition`, and `emitNotification`.
+- `abstract interface class EpochViewChannels<N> implements ViewChannels<N>`: optional extension exposing `transitionEpoch` and `emitTransitionIfEpoch(expectedEpoch, status)` so cancelled commands reset only their own `busy` transition.
 - `abstract class ViewCommand<S, N, E> extends Command<S, E>`:
   - Overrides `ViewCommandContext<S, N, E> bindContext(CommandContext<dynamic, dynamic> context)` once per run by adapting state/event via `super.bindContext(context)` and resolving `context.capability<ViewChannels<N>>()` (supporting both exact `N` and supertype `BaseN` via subtype-compatible fallback when emitted values are runtime-compatible, or an explicit `registerCapability<ViewChannels<BaseN>>` adapter otherwise, throwing `StateError` inside the runner's cleanup boundary if absent).
   - Narrows `before`, `execute` (abstract), `onError`, and `after` directly to `covariant ViewCommandContext<S, N, E> context` without duplicate `*View` forwarding methods.
+  - Exposes `TransitionStatus? get cancelledTransition => null;` and resets owned `busy` status in default `after` when cancelled.
   - Host subclasses (such as `AppViewCommand` -> feature command) **MAY** override `bindContext` to wrap `super.bindContext(context)` into a richer context subtype and narrow parameters via `covariant` across all four view hooks without duplicating registers or adding `contextEnricher` callbacks.
 - `abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E> implements ViewModel<S, N, E>`:
   - Single concrete ViewModel engine with unconstrained `<S, N, E>` generics over `fp_listenable`; registers `ViewCommand`s in constructor bodies via `on(...)` / `onDelegated(...)`.
   - Accepts `super.initialState`, `super.parentCancelToken`, `super.stateEmitter`, `super.selectorOverrides`, `super.observers`, `MutableSeededStateSource<TransitionStatus>? transitionEmitter`, `List<StateSelectorOverride<TransitionStatus, Object?>> transitionSelectorOverrides = const []`, and `Sink<N>? notificationSink`.
-  - Wraps `super.state` with `ListenableStateEmitter<S>`, owns a `SeededListenableStateEmitter<TransitionStatus>` for `transition`, and owns a broadcast `StreamController<N>.broadcast(sync: false)`.
+  - Wraps `super.state` with `ListenableStateSourceView<S>`, owns a `SeededListenableStateEmitter<TransitionStatus>` for `transition`, and owns a broadcast `StreamController<N>.broadcast(sync: false)`.
   - Exposes protected `overrideTransitionSelector<R>(StateSelector<TransitionStatus, R> selector, Signal<R> replacement)`
     alongside inherited `overrideSelector<R>` for `onInit()` overrides.
   - Exposes protected `BatchValueNotifier<T> registerNotifier<T>(T initialValue, {ValueEquals<T>? equals, String? debugLabel})`

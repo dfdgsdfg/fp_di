@@ -104,7 +104,7 @@ Widget buildCounter() => ViewModelScope<CounterViewModel>(
 | `FakeViewModel<S, N, E>` | Deterministic test double supporting `ListenableBatch.run` and inner `CompletableEvent` settlement |
 | `ViewModelSupervisor<K, S, N, E>` | Supervisor keeping stable state, transition, and notification streams across child swaps |
 | `ListenableStateEmitter<S>` | `StateEmitter` exposing cached `ValueListenable` views via `fp_listenable` |
-| `ViewCommandContextAlgebra` | `ViewCommand` lifts (`focusState`, `contramapEvent`, `withTimeout`) preserving `ViewCommandContext` |
+| `ViewCommandContextAlgebra` | `ViewCommandContext` projections (`withCancel`, `withEvent`, `withCapability`, `focus`) preserving view channels |
 | `ViewModelScope<VM>` | Inherited scope providing `context.vmOf<VM>()` and `context.readVm<VM>()` |
 | `ViewModelNotificationListener<N>` | Widget subscribing to one-shot notifications without rebuilding children |
 | `ViewEventTransformBuilder<T>` | Debounce and distinct event transformer paired with `CommandViewModel` |

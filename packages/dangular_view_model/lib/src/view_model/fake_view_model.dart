@@ -17,7 +17,9 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     List<StateSelectorOverride<TransitionStatus, Object?>>
         transitionSelectorOverrides =
         const [],
-  }) : _state = ListenableStateEmitter<S>(
+    bool requireInit = true,
+  }) : _requireInit = requireInit,
+       _state = ListenableStateEmitter<S>(
          initialState: initialState,
          overrides: selectorOverrides,
        ),
@@ -33,6 +35,7 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     }
   }
 
+  final bool _requireInit;
   final ListenableStateEmitter<S> _state;
   final SeededListenableStateEmitter<TransitionStatus> _transition;
   final _notifications = StreamController<N>.broadcast();
@@ -107,6 +110,9 @@ class FakeViewModel<S, N, E> implements ViewModel<S, N, E> {
     if (_inactive) {
       _settleCompletable(event);
       return;
+    }
+    if (_requireInit && !_initialized) {
+      throw StateError('Initialize the state machine before adding events.');
     }
     events.add(event);
     if (event != null) {

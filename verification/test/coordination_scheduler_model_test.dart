@@ -30,6 +30,7 @@ final class _CoordSchedulerModelState {
     required this.childActive,
     required this.laneAHolder,
     required this.lifecycle,
+    required this.j1Failed,
     required this.j1Cancelled,
     required this.j1RecoveredAfterCancel,
     required this.j1TailAfterAbort,
@@ -45,6 +46,7 @@ final class _CoordSchedulerModelState {
       childActive = false,
       laneAHolder = 0,
       lifecycle = _Lifecycle.running,
+      j1Failed = false,
       j1Cancelled = false,
       j1RecoveredAfterCancel = false,
       j1TailAfterAbort = false,
@@ -58,6 +60,7 @@ final class _CoordSchedulerModelState {
   final bool childActive;
   final int laneAHolder; // 0 = none, 1 = j1, 2 = j2
   final _Lifecycle lifecycle;
+  final bool j1Failed;
   final bool j1Cancelled;
   final bool j1RecoveredAfterCancel;
   final bool j1TailAfterAbort;
@@ -72,6 +75,7 @@ final class _CoordSchedulerModelState {
     bool? childActive,
     int? laneAHolder,
     _Lifecycle? lifecycle,
+    bool? j1Failed,
     bool? j1Cancelled,
     bool? j1RecoveredAfterCancel,
     bool? j1TailAfterAbort,
@@ -85,6 +89,7 @@ final class _CoordSchedulerModelState {
     childActive: childActive ?? this.childActive,
     laneAHolder: laneAHolder ?? this.laneAHolder,
     lifecycle: lifecycle ?? this.lifecycle,
+    j1Failed: j1Failed ?? this.j1Failed,
     j1Cancelled: j1Cancelled ?? this.j1Cancelled,
     j1RecoveredAfterCancel:
         j1RecoveredAfterCancel ?? this.j1RecoveredAfterCancel,
@@ -106,6 +111,7 @@ final class _CoordSchedulerModelState {
           other.childActive == childActive &&
           other.laneAHolder == laneAHolder &&
           other.lifecycle == lifecycle &&
+          other.j1Failed == j1Failed &&
           other.j1Cancelled == j1Cancelled &&
           other.j1RecoveredAfterCancel == j1RecoveredAfterCancel &&
           other.j1TailAfterAbort == j1TailAfterAbort &&
@@ -122,6 +128,7 @@ final class _CoordSchedulerModelState {
     childActive,
     laneAHolder,
     lifecycle,
+    j1Failed,
     j1Cancelled,
     j1RecoveredAfterCancel,
     j1TailAfterAbort,
@@ -141,6 +148,8 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
   bool injectLaneOverlap = false,
   bool injectEarlyReplacement = false,
   bool injectDisposeBeforeEnsure = false,
+  bool injectTailAfterAbort = false,
+  bool injectRecoverAfterCancel = false,
 }) => TemporalModel<_CoordSchedulerModelState>(
   name: 'TwoAxisCoordinationSchedulerModel',
   initialStates: const [_CoordSchedulerModelState.initial()],
@@ -203,6 +212,34 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
       step: (s) => s.copyWith(childActive: false),
     ),
     ModelAction.deterministic(
+      name: 'failJ1',
+      guard: (s) =>
+          s.j1Phase == _JobPhase.running && !s.j1Failed && !s.childActive,
+      step: (s) => s.copyWith(j1Failed: true),
+    ),
+    ModelAction.deterministic(
+      name: 'runJ1TailStep',
+      guard: (s) =>
+          s.j1Phase == _JobPhase.running &&
+          (injectTailAfterAbort
+              ? (s.j1Cancelled || s.j1Failed)
+              : (!s.j1Cancelled && !s.j1Failed)),
+      step: (s) => s.copyWith(
+        j1TailAfterAbort: s.j1TailAfterAbort || s.j1Cancelled || s.j1Failed,
+      ),
+    ),
+    ModelAction.deterministic(
+      name: 'runJ1Recover',
+      guard: (s) =>
+          s.j1Phase == _JobPhase.running &&
+          s.j1Failed &&
+          (injectRecoverAfterCancel ? s.j1Cancelled : !s.j1Cancelled),
+      step: (s) => s.copyWith(
+        j1Failed: false,
+        j1RecoveredAfterCancel: s.j1RecoveredAfterCancel || s.j1Cancelled,
+      ),
+    ),
+    ModelAction.deterministic(
       name: 'enterJ1Ensure',
       guard: (s) => s.j1Phase == _JobPhase.running && !s.childActive,
       step: (s) => s.copyWith(j1Phase: _JobPhase.ensureCleanup),
@@ -253,18 +290,22 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
             j1Cancelled: true,
             j2Phase:
                 s.j2Phase == _JobPhase.waitingBarriers ||
-                    s.j2Phase == _JobPhase.queuedInLane
+                    s.j2Phase == _JobPhase.queuedInLane ||
+                    s.j2Phase == _JobPhase.running
                 ? _JobPhase.settled
                 : s.j2Phase,
+            laneAHolder: s.laneAHolder == 2 ? 0 : s.laneAHolder,
           );
         }
         return s.copyWith(
           lifecycle: _Lifecycle.disposing,
           j2Phase:
               s.j2Phase == _JobPhase.waitingBarriers ||
-                  s.j2Phase == _JobPhase.queuedInLane
+                  s.j2Phase == _JobPhase.queuedInLane ||
+                  s.j2Phase == _JobPhase.running
               ? _JobPhase.settled
               : s.j2Phase,
+          laneAHolder: s.laneAHolder == 2 ? 0 : s.laneAHolder,
         );
       },
     ),
@@ -275,7 +316,6 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
           (injectDisposeBeforeEnsure ||
               (s.j1Phase != _JobPhase.ensureCleanup &&
                   s.j1Phase != _JobPhase.running &&
-                  s.j2Phase != _JobPhase.running &&
                   !s.childActive)),
       step: (s) {
         final earlyEnsure =
@@ -444,12 +484,27 @@ void main() {
       expect(earlyDispose.passed, isFalse);
       expect(earlyDispose.violatedProperty, 'dispose_after_ensure');
       expect(earlyDispose.counterexample, isNotEmpty);
+
+      final tailAfterAbort = const ModelChecker().verify(
+        _buildCoordinationModel(injectTailAfterAbort: true),
+      );
+      expect(tailAfterAbort.passed, isFalse);
+      expect(tailAfterAbort.violatedProperty, 'plan_tail_safety');
+      expect(tailAfterAbort.counterexample, isNotEmpty);
+
+      final recoverAfterCancel = const ModelChecker().verify(
+        _buildCoordinationModel(injectRecoverAfterCancel: true),
+      );
+      expect(recoverAfterCancel.passed, isFalse);
+      expect(recoverAfterCancel.violatedProperty, 'absorbing_cancellation');
+      expect(recoverAfterCancel.counterexample, isNotEmpty);
     });
 
     test('live CommandStateMachine conforms to coordination model under '
         'CoordinationTemporalObserver with liveness enabled', () async {
       final captured = await TemporalTestZone.capture(() async {
-        final machine = _ConformanceMachine()..init();
+        final machine = _ConformanceMachine();
+        await machine.init();
         final observer = CoordinationTemporalObserver.attach(
           machine,
           includeLiveness: true,

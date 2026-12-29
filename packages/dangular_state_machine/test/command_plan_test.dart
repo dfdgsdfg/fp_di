@@ -869,7 +869,79 @@ void main() {
       );
       expect(host.isDisposed, isTrue);
     });
+
+    test('after()-only failure fails CommandPlan.dispatch and dropped ensure '
+        'cleanup reports StateError (L5)', () async {
+      final errors = <Object>[];
+      final gate = Completer<void>();
+      final host = CommandStateMachineTestHost(
+        configure: (self) {
+          self.on(_AfterFailCmd());
+          self.on(_DroppableCleanupCmd(gate));
+          self.registerObserver(_ErrorCollectorObserver(errors.add));
+        },
+      );
+      await host.init();
+
+      final afterFailOutcome = await host.runPlan(
+        CommandPlan<String, Object>.dispatch(_AfterFailEv()),
+      );
+      expect(afterFailOutcome, PlanOutcome.failed);
+
+      // Start the droppable command so ensure cleanup dispatch gets dropped.
+      final runningDrop = host.addCompletable(_DroppableCleanupEv());
+      await Future<void>.delayed(Duration.zero);
+      errors.clear();
+      final ensureDropOutcome = await host.runPlan(
+        const CommandPlan<String, Object>.empty().ensure(
+          CommandPlan<String, Object>.dispatch(_DroppableCleanupEv()),
+        ),
+      );
+      expect(ensureDropOutcome, PlanOutcome.completed);
+      expect(errors.whereType<StateError>(), isNotEmpty);
+
+      gate.complete();
+      await runningDrop;
+      await host.dispose();
+    });
   });
+}
+
+final class _AfterFailEv {}
+
+final class _AfterFailCmd extends Command<String, _AfterFailEv> {
+  @override
+  Type get eventType => _AfterFailEv;
+  @override
+  void execute(CommandContext<String, _AfterFailEv> context) {}
+  @override
+  void after(CommandContext<String, _AfterFailEv> context) =>
+      throw StateError('after-only-boom');
+}
+
+final class _DroppableCleanupEv with CompletableEventMixin {}
+
+final class _DroppableCleanupCmd extends Command<String, _DroppableCleanupEv> {
+  _DroppableCleanupCmd(this.gate);
+  final Completer<void> gate;
+  @override
+  Type get eventType => _DroppableCleanupEv;
+  @override
+  EventPolicy get policy => const EventPolicy.droppable();
+  @override
+  Future<void> execute(CommandContext<String, _DroppableCleanupEv> context) =>
+      gate.future;
+}
+
+final class _ErrorCollectorObserver with StateMachineObserver {
+  _ErrorCollectorObserver(this.onErr);
+  final void Function(Object error) onErr;
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) => onErr(error);
 }
 
 final class _RestartEnsureEv with CompletableEventMixin {

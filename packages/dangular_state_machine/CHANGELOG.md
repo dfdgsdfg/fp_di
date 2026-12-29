@@ -13,7 +13,7 @@
   `CommandCoordination` barriers, `dropWhile*`, and `cancelAndAwaitGroups`),
   `CommandPlan` vertical sequential orchestration with `recover` and `ensure`,
   and cooperative `CancelToken` propagation with `cancelTokenWhen`.
-- Added `CommandAlgebra` (`focusState`, `contramapEvent`, `filterEvent`,
+- Added `CommandAlgebra` (`focusState`, `contramapEvent`, `withPolicy`,
   `withTimeout`) with scope-boundary local-cancel routing and unseeded focus
   guards, plus capability mixins (`ExternalChannelMixin`, `PeriodicEventMixin`,
   `ShadowStateMixin`).

@@ -384,5 +384,67 @@ void main() {
         await parentB.dispose();
       },
     );
+
+    testWidgets(
+      'reports childScope and node activation errors via FlutterError when '
+      'errorBuilder is omitted (M9)',
+      (tester) async {
+        final reported = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        final parent = Scope();
+        await parent.initialize();
+        final builderFailure = StateError('silent-builder');
+        FlutterError.onError = reported.add;
+        try {
+          await tester.pumpWidget(
+            _host(
+              parent,
+              DiViewModelScope<_Vm>.childScope(
+                moduleBuilder: (_) => throw builderFailure,
+                child: _reader(),
+              ),
+            ),
+          );
+        } finally {
+          FlutterError.onError = prevOnError;
+        }
+        expect(
+          reported.any((d) => identical(d.exception, builderFailure)),
+          isTrue,
+        );
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        reported.clear();
+        final initFailure = StateError('silent-child-init');
+        final vm = _Vm(0, failure: initFailure);
+        FlutterError.onError = reported.add;
+        try {
+          await tester.pumpWidget(
+            _host(
+              parent,
+              DiViewModelScope<_Vm>.childScope(
+                moduleBuilder: (_) => Module(
+                  components: [
+                    viewModelComponent<_Vm>(
+                      dependency: Dependency(create: () => vm),
+                    ),
+                  ],
+                ),
+                child: _reader(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        } finally {
+          FlutterError.onError = prevOnError;
+        }
+        expect(reported, isNotEmpty);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        await parent.dispose();
+      },
+    );
   });
 }

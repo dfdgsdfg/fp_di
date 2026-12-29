@@ -275,4 +275,31 @@ void main() {
       greaterThan(0),
     );
   });
+
+  test('attachHost rejects mismatched channel types and attach on disposed VM '
+      'stays inert (L8/F-15)', () async {
+    final vm = _SpecVm();
+    await vm.init();
+    expect(
+      () =>
+          ViewModelTemporalObserver.attachHost<
+            int,
+            String,
+            String,
+            Never,
+            Never
+          >(vm),
+      throwsArgumentError,
+    );
+    await vm.dispose();
+
+    final deadObs =
+        ViewModelTemporalObserver.attach<int, String, String, int, bool>(
+          vm,
+          spec: vm.temporalSpec,
+          registerInRegistry: true,
+        );
+    expect(deadObs.isDisposed, isTrue);
+    expect(deadObs.monitor.trace, isEmpty);
+  });
 }

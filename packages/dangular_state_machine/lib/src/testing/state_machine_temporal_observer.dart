@@ -115,10 +115,23 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
       StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     >(<S1, N1, E1, ExtE1, ExtN1>(reifiedSpec) {
       late final TemporalMonitor<S1, N1, E1, ExtE1, ExtN1> reifiedMonitor;
-      if (registerInRegistry &&
-          TemporalRegistry.enabled &&
-          !machine.isDisposing &&
-          !machine.isDisposed) {
+      final isClosing = machine.isDisposing || machine.isDisposed;
+      if (isClosing) {
+        reifiedMonitor = reifiedSpec.createMonitor(name: resolvedName)
+          ..disposeMonitor();
+        final dispatch = _buildSmDispatch<S1, N1, E1, ExtE1, ExtN1>(
+          reifiedMonitor,
+        );
+        return StateMachineTemporalObserver<S, N, E, ExtE, ExtN>._(
+          null,
+          reifiedMonitor as TemporalMonitor<S, N, E, ExtE, ExtN>,
+          dispatch,
+          captureInitial,
+          false,
+          onTemporalViolation,
+        ).._disposed = true;
+      }
+      if (registerInRegistry && TemporalRegistry.enabled) {
         TemporalRegistry.attach<S1, N1, E1, ExtE1, ExtN1>(
           machine,
           build: () {
@@ -143,9 +156,7 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
         onTemporalViolation,
       );
       try {
-        if (machine is CommandStateMachine<S, E> &&
-            !machine.isDisposing &&
-            !machine.isDisposed) {
+        if (machine is CommandStateMachine<S, E>) {
           observer._detachChannelTap = attachMachineChannelTap(
             machine,
             onTransition: (statusTag) => observer._guard(
@@ -174,6 +185,10 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
   /// [StateMachineTemporalSpecifiable] with a non-null
   /// [StateMachineTemporalSpecifiable.temporalSpec], or returns `null`
   /// otherwise.
+  ///
+  /// Throws [ArgumentError] if [machine] implements
+  /// [StateMachineTemporalSpecifiable] with incompatible channel type
+  /// arguments for `<S, N, E, ExtE, ExtN>`.
   static StateMachineTemporalObserver<S, N, E, ExtE, ExtN>?
   attachHost<S, N, E, ExtE, ExtN>(
     StateMachine<S, E> machine, {
@@ -183,8 +198,21 @@ final class StateMachineTemporalObserver<S, N, E, ExtE, ExtN>
     StateMachineTemporalViolationHandler? onTemporalViolation,
   }) {
     final Object host = machine;
-    if (host is! StateMachineTemporalSpecifiable<S, N, E, ExtE, ExtN>) {
+    if (host
+        is! StateMachineTemporalSpecifiable<
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic,
+          dynamic
+        >) {
       return null;
+    }
+    if (host is! StateMachineTemporalSpecifiable<S, N, E, ExtE, ExtN>) {
+      throw ArgumentError(
+        '${machine.runtimeType} implements StateMachineTemporalSpecifiable '
+        'with channel types incompatible with <$S, $N, $E, $ExtE, $ExtN>.',
+      );
     }
     final spec = host.temporalSpec;
     if (spec == null) return null;

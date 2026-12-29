@@ -20,7 +20,7 @@ Because `CommandViewModel` inherits `CommandStateMachine`, Flutter view models a
 
 ## Context & Boundaries
 
-C4 component view within a pure-Dart `dangular_state_machine` isolate boundary and optional Flutter consumers. Core `CommandCoordination`, `CommandPlan`, and `_CoordinationCoordinator` depend strictly on `fp_cancel` and `fp_signal` (zero `temporal_prop*` imports), contract-only `temporal.dart` imports `temporal_prop_core/contract.dart`, `testing.dart` attaches `CoordinationTemporalObserver` via `temporal_prop_core/runtime.dart`, `dangular_view_model` inherits both axes, `dangular_overlay` provides `OverlayPlanSteps` one-way over `awaitEffect`, and `lib/verification.dart` hosts `temporal_prop` exploration harnesses.
+C4 component view within a pure-Dart `dangular_state_machine` isolate boundary and optional Flutter consumers. Core `CommandCoordination`, `CommandPlan`, and `_CoordinationScheduler` depend strictly on `fp_cancel` and `fp_signal` (zero `temporal_prop*` imports), contract-only `temporal.dart` imports `temporal_prop_core/contract.dart`, `testing.dart` attaches `CoordinationTemporalObserver` via `temporal_prop_core/runtime.dart`, `dangular_view_model` inherits both axes, `dangular_overlay` provides `OverlayPlanSteps` one-way over `awaitEffect`, and `lib/verification.dart` hosts `temporal_prop` exploration harnesses.
 
 ```mermaid
 flowchart LR
@@ -31,7 +31,7 @@ flowchart LR
   fptmp["temporal_prop (Verification Harness)"]
   subgraph smPkg["dangular_state_machine (Pure Dart)"]
     coordVal["coordination/contract.dart: ExecutionLane and CommandCoordination"]
-    planVal["coordination/command_plan.dart: CommandPlan and PlanOutcome"]
+    planVal["coordination/contract.dart: CommandPlan and PlanOutcome"]
     coordSched["CoordinationScheduler: Lanes, Barriers, PlanRunner, and Pure Tap"]
     smCore["CommandStateMachine: on, onPlan, runPlan, init"]
     coordSpec["temporal.dart: CoordinationTraceEvent and buildCoordinationTemporalSpec"]
@@ -74,7 +74,7 @@ flowchart LR
    - Subsequent arrivals into those lanes or groups after admission never extend the waiting set, eliminating starvation and livelock under continuous load.
 4. **Zero-Allocation Synchronous Fast Path & Gated Trace Recording**:
    - An `EventPolicy.inline` command using `CommandCoordination.none()`, or targeting an idle `lane` with zero active barriers or busy groups, executes synchronously without allocating a `Future`, timer, or waiter list.
-   - Core `_CoordinationCoordinator` carries zero `temporal_prop_core` references and emits `CoordinationTraceEvent` steps only when an external `CoordinationTemporalObserver` tap is registered by `testing.dart` or `verification.dart`.
+   - Core `_CoordinationScheduler` carries zero `temporal_prop_core` references and emits `CoordinationTraceEvent` steps only when an external `CoordinationTemporalObserver` tap is registered by `testing.dart` or `verification.dart`.
 5. **Static `init()` Validation & Three-Barrel `temporal_prop_core` Monitoring**:
    - `CommandStateMachine.init()` inspects registered `CommandCoordination` metadata to reject self-lane waits and `afterLanes` cycles before any event runs.
    - `package:dangular_state_machine/temporal.dart` provides contract-only `buildCoordinationTemporalSpec` (`temporal_prop_core/contract.dart`), while `testing.dart` attaches `CoordinationTemporalObserver` externally so live debug apps and `TemporalTestZone` PBT verify ordering invariants cleanly.
@@ -100,8 +100,8 @@ flowchart LR
 | File | Symbol | Responsibility |
 |---|---|---|
 | `packages/dangular_state_machine/lib/src/coordination/contract.dart` | `ExecutionLane`, `CommandCoordination` | Identity lane handle and immutable, composable horizontal coordination value exported via `contract.dart` and `dangular_state_machine.dart` |
-| `packages/dangular_state_machine/lib/src/coordination/command_plan.dart` | `CommandPlan`, `CommandPlanContext`, `PlanDropBehavior`, `PlanOutcome` | Immutable vertical Selective-first AST (`empty`, `dispatch`, `sequence`, `when`, `branch`, `guard`, `awaitEffect`, `recover`, `ensure`) and execution outcome exported via `contract.dart` and `dangular_state_machine.dart` |
-| `packages/dangular_state_machine/lib/src/machine/command_state_machine.dart` | `on`, `onDelegated`, `onPlan`, `runPlan`, `init`, `_CoordinationCoordinator` | Registers commands and plans, validates static lane graphs in `init()`, runs barriers, lane FIFO queues, and sequential plan execution |
+| `packages/dangular_state_machine/lib/src/coordination/contract.dart` | `CommandPlan`, `CommandPlanContext`, `PlanDropBehavior`, `PlanOutcome` | Immutable vertical Selective-first AST (`empty`, `dispatch`, `sequence`, `when`, `branch`, `guard`, `awaitEffect`, `recover`, `ensure`) and execution outcome exported via `contract.dart` and `dangular_state_machine.dart` |
+| `packages/dangular_state_machine/lib/src/machine/command_state_machine.dart` | `on`, `onDelegated`, `onPlan`, `runPlan`, `init`, `_CoordinationScheduler` | Registers commands and plans, validates static lane graphs in `init()`, runs barriers, lane FIFO queues, and sequential plan execution |
 | `packages/dangular_overlay/lib/src/coordination/overlay_plan_steps.dart` | `OverlayPlanSteps`, `OverlayScheduler.cancel` | Pure adapter (`show`, `schedule`) translating `OverlayNavigator` and `OverlayScheduler` prompts into `CommandPlan.awaitEffect` steps, removing pending queue entries via `OverlayScheduler.cancel` before promotion on abort, exported via `dangular_overlay.dart` |
 | `packages/dangular_state_machine/lib/src/temporal/coordination_spec.dart` | `CoordinationTraceState`, `CoordinationTraceEvent`, `buildCoordinationTemporalSpec` | Pure `temporal_prop_core/contract.dart` coordination trace contract and `TemporalSpec` builder exported via `temporal.dart` |
 | `packages/dangular_state_machine/lib/src/testing/coordination_temporal_observer.dart` | `CoordinationTemporalObserver` | External `temporal_prop_core/runtime.dart` observer subscribing to pure-Dart coordination taps, exported via `testing.dart` |
@@ -377,7 +377,7 @@ Every event dispatched through `add` or `addCompletable` advances through the fo
 
 1. **Schedule Event**: Drop silently (and settle `CompletableEvent`) if the machine is inactive or unregistered.
 2. **EventPolicy Front-End**: Apply debounce delay if configured; for per-command `droppable`, drop while the command runner is busy; for per-command `restartable`, cancel prior command runs (including any run in `WaitingBarriers` or `QueuedInLane`) and await any active `ensure` cleanup before starting the replacement run.
-3. **Cross-Command Busy Drop (`dropWhileLanes` / `dropWhileGroups`)**: At admission after debounce, if any target `ExecutionLane` or `CancelGroup` currently has at least one active or lane-queued run, drop the incoming event immediately and settle `CompletableEvent`.
+3. **Cross-Command Busy Drop (`dropWhileLanes` / `dropWhileGroups`)**: At admission after debounce, if any target `ExecutionLane` has an active holder or lane-queued run (excluding pre-lane `WaitingBarriers` jobs), or if any target `CancelGroup` has an active run, drop the incoming event immediately and settle `CompletableEvent`.
 4. **Cancel & Snapshot Target Groups (`cancelAndAwaitGroups`)**: Synchronously cancel active, queued, and debounced work in each target `CancelGroup` (excluding the starting job), rotate each group to a fresh generation, and collect settlement handles for currently active runs in those groups.
 5. **Admission Barrier Snapshot (`afterLanes` / `afterGroups`)**: Collect settlement handles for all currently active and already lane-queued runs in `afterLanes` and `afterGroups` (deduplicated against step 4 handles).
 6. **Wait Barriers (`WaitingBarriers`)**: If the barrier handle set is non-empty, attach cancellation listeners and wait until all snapshotted handles settle.
@@ -504,7 +504,7 @@ sequenceDiagram
 
 ## Trade-offs & Future Alignment
 
-- **Single Lane per Command vs Nested Plan Lanes**: Limiting each plain command to one `ExecutionLane?` eliminates direct multi-lock deadlocks. When a lane-bound `CommandPlan` dispatches child commands onto a **different** lane (either statically or dynamically via `branch`/`awaitEffect.next`), nested locking (`planLane -> childLane`) arises; callers crossing distinct lanes MUST either keep the enclosing `onPlan` lane-free (`lane: null`) or enforce a strict global lane order (covered by `init()` cycle detection for static declarations).
+- **Single Lane per Command vs Nested Plan Lanes**: Limiting each plain command to one `ExecutionLane?` eliminates direct multi-lock deadlocks. When a lane-bound `CommandPlan` dispatches child commands onto a **different** lane (either statically or dynamically via `branch`/`awaitEffect.next`), nested locking (`planLane -> childLane`) arises; callers crossing distinct lanes MUST either keep the enclosing `onPlan` lane-free (`lane: null`) or enforce a strict global lane order (covered by `init()` cycle detection for static declarations). Dynamic barrier crossings also stay caller-owned: a plan holding lane `L` MUST NOT dispatch a lane-free child with `afterLanes: {L}` while external waiters queue on `L`.
 - **Admission Snapshot vs Continuous Quiescence**: Snapshotting active handles at admission means `afterLanes` guarantees ordering relative to already-running or queued work rather than requiring an empty stream pause under continuous bursts. Callers needing strict busy-rejection combine `afterLanes` with `dropWhileLanes` or debounce policies.
 - **Selective-First Split (`CommandPlan.when` vs Dynamic `branch`)**: `CommandPlan.when` keeps non-payload state branches statically visible inside the AST for inspection and verification coverage, reserving dynamic `branch` and `awaitEffect.next` closures strictly for flows that bind runtime values (such as dismissed `OverlayRoute<R>` results) into downstream event payloads.
 - **Alignment with `dangular_overlay`**: `OverlayScheduler` in `dangular_overlay` coordinates single-active modal transitions using an equivalent priority-and-lane concept. `OverlayPlanSteps` bridges overlays into `CommandPlan` through `CommandPlan.awaitEffect` while keeping `dangular_state_machine` completely decoupled from Flutter.

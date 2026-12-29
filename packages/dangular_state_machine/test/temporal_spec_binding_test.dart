@@ -300,6 +300,68 @@ void main() {
     });
     expect(violations, isEmpty);
   });
+
+  test('CoordinationTemporalObserver.dispose preserves co-located SM monitor, '
+      'pre-disposed attach stays inert, and attachHost rejects mismatched '
+      'channel types (L8/F-14/F-15)', () async {
+    await TemporalTestZone.capture(() async {
+      final vm = _FullChannelVm();
+      await vm.init();
+      final smObs =
+          StateMachineTemporalObserver.attachHost<
+            int,
+            String,
+            String,
+            int,
+            bool
+          >(vm, registerInRegistry: true)!;
+      final coordObs = CoordinationTemporalObserver.attach(
+        vm,
+        registerInRegistry: true,
+      );
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, int, bool>(vm),
+        same(smObs.monitor),
+      );
+      coordObs.dispose();
+      expect(
+        TemporalRegistry.monitorOf<int, String, String, int, bool>(vm),
+        same(smObs.monitor),
+      );
+
+      // Mismatched type arguments on StateMachineTemporalSpecifiable throw.
+      expect(
+        () =>
+            StateMachineTemporalObserver.attachHost<
+              int,
+              Never,
+              String,
+              Never,
+              Never
+            >(vm),
+        throwsArgumentError,
+      );
+
+      smObs.dispose();
+      await vm.dispose();
+
+      // Attaching to a pre-disposed machine stays inert and pre-disposed.
+      final deadSmObs =
+          StateMachineTemporalObserver.attach<int, String, String, int, bool>(
+            vm,
+            spec: vm.temporalSpec!,
+            registerInRegistry: true,
+          );
+      expect(deadSmObs.isDisposed, isTrue);
+      expect(deadSmObs.monitor.trace, isEmpty);
+      final deadCoordObs = CoordinationTemporalObserver.attach(
+        vm,
+        registerInRegistry: true,
+      );
+      expect(deadCoordObs.isDisposed, isTrue);
+      expect(deadCoordObs.monitor.trace, isEmpty);
+    });
+  });
 }
 
 final class _NullableSeededMachine extends CommandStateMachine<int?, String> {

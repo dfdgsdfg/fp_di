@@ -103,17 +103,18 @@ CoordinationTap _buildCoordinationTap(
 /// externally to a [CommandStateMachine] via `attachCoordinationTap`.
 final class CoordinationTemporalObserver {
   CoordinationTemporalObserver._(
-    this._machine,
     this._runner,
     this._detachTap,
     this._registerInRegistry,
-  );
+    this._registryHost, {
+    bool disposed = false,
+  }) : _disposed = disposed;
 
-  CommandStateMachine<dynamic, dynamic>? _machine;
   final _CoordinationTapRunner _runner;
   VoidCallback? _detachTap;
   final bool _registerInRegistry;
-  bool _disposed = false;
+  final Object? _registryHost;
+  bool _disposed;
 
   /// Attaches a coordination temporal monitor to [machine].
   static CoordinationTemporalObserver attach(
@@ -128,6 +129,18 @@ final class CoordinationTemporalObserver {
       includeLiveness: includeLiveness,
     );
     final resolvedName = name ?? spec.debugLabel ?? '${machine.runtimeType}';
+    if (machine.isDisposing || machine.isDisposed) {
+      final monitor = spec.createMonitor(name: resolvedName)..disposeMonitor();
+      final runner = _CoordinationTapRunner(monitor, onTemporalViolation)
+        ..disposed = true;
+      return CoordinationTemporalObserver._(
+        runner,
+        null,
+        false,
+        null,
+        disposed: true,
+      );
+    }
     late final TemporalMonitor<
       CoordinationTraceState,
       Never,
@@ -136,10 +149,9 @@ final class CoordinationTemporalObserver {
       Never
     >
     monitor;
-    if (registerInRegistry &&
-        TemporalRegistry.enabled &&
-        !machine.isDisposing &&
-        !machine.isDisposed) {
+    Object? registryHost;
+    if (registerInRegistry && TemporalRegistry.enabled) {
+      registryHost = Object();
       TemporalRegistry.attach<
         CoordinationTraceState,
         Never,
@@ -147,7 +159,7 @@ final class CoordinationTemporalObserver {
         Never,
         Never
       >(
-        machine,
+        registryHost,
         build: () {
           monitor = spec.createMonitor(name: resolvedName);
           return monitor;
@@ -174,10 +186,10 @@ final class CoordinationTemporalObserver {
       _buildCoordinationTap(runner),
     );
     return CoordinationTemporalObserver._(
-      machine,
       runner,
       detach,
       registerInRegistry,
+      registryHost,
     );
   }
 
@@ -205,8 +217,7 @@ final class CoordinationTemporalObserver {
     final detach = _detachTap;
     _detachTap = null;
     detach?.call();
-    final machine = _machine;
-    _machine = null;
+    final registryHost = _registryHost;
     try {
       _runner.monitor.onDispose();
     } on TemporalViolation catch (violation, stackTrace) {
@@ -217,8 +228,8 @@ final class CoordinationTemporalObserver {
         Zone.current.handleUncaughtError(violation, stackTrace);
       }
     } finally {
-      if (_registerInRegistry && machine != null) {
-        TemporalRegistry.detach(machine);
+      if (_registerInRegistry && registryHost != null) {
+        TemporalRegistry.detach(registryHost);
       }
     }
   }

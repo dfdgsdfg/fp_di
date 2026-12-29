@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/temporal.dart' show TemporalViolation;
 import 'package:test/test.dart';
 
 final class _Set extends Command<int, int> {
@@ -311,6 +312,105 @@ void main() {
       expect(machine.isDisposed, isTrue);
     },
   );
+
+  test('registration rejected after failed init, reportError suppressed after '
+      'dispose, and TemporalViolation still runs after()/dispose() finish '
+      '(L1/L3/L4/F-13/F-19)', () async {
+    // L1: cannot register commands after slots compiled even if init failed.
+    final flaky = _FlakyInitMachine(failSync: true);
+    expect(flaky.init, throwsStateError);
+    expect(flaky.isInitialized, isFalse);
+    expect(() => flaky.on(_Set()), throwsStateError);
+    await flaky.dispose();
+
+    // L4: reportError after dispose does not invoke onError.
+    var postDisposeErrors = 0;
+    final errMachine = _PostDisposeErrorMachine(() => postDisposeErrors++);
+    await errMachine.init();
+    await errMachine.dispose();
+    errMachine.reportError(StateError('late'));
+    expect(postDisposeErrors, 0);
+
+    // L3/F-13: sync TemporalViolation in execute still runs after() and
+    // releases the sequential lane.
+    final trace = <String>[];
+    final violationMachine = _SyncViolationCmdMachine(trace);
+    await violationMachine.init();
+    expect(
+      () => violationMachine.add('violate'),
+      throwsA(isA<TemporalViolation>()),
+    );
+    expect(trace, ['execute:violate', 'after:violate']);
+    await violationMachine.addCompletable('ok');
+    expect(trace, [
+      'execute:violate',
+      'after:violate',
+      'execute:ok',
+      'after:ok',
+    ]);
+    await violationMachine.dispose();
+
+    // F-19: sync TemporalViolation in disposer still completes dispose().
+    final disposeViolationMachine = _DisposerViolationMachine();
+    await disposeViolationMachine.init();
+    expect(disposeViolationMachine.dispose, throwsA(isA<TemporalViolation>()));
+    expect(disposeViolationMachine.isDisposed, isTrue);
+  });
+}
+
+final class _PostDisposeErrorMachine extends CommandStateMachine<int, int> {
+  _PostDisposeErrorMachine(this.onErr);
+  final VoidCallback onErr;
+  @override
+  void onError(Object error, StackTrace stackTrace) => onErr();
+}
+
+final class _SyncViolationCmd extends Command<int, String> {
+  _SyncViolationCmd(this.trace);
+  final List<String> trace;
+  @override
+  EventPolicy get policy => const EventPolicy.sequential();
+  @override
+  void execute(CommandContext<int, String> context) {
+    trace.add('execute:${context.event}');
+    if (context.event == 'violate') {
+      throw TemporalViolation(
+        monitorName: 'm',
+        propertyName: 'p',
+        propertyKind: 'Always',
+        formulaDescription: 'false',
+        reason: 'boom',
+        stepIndex: 0,
+        formattedTrace: const [],
+      );
+    }
+  }
+
+  @override
+  void after(CommandContext<int, String> context) =>
+      trace.add('after:${context.event}');
+}
+
+final class _SyncViolationCmdMachine extends CommandStateMachine<int, String> {
+  _SyncViolationCmdMachine(List<String> trace) : super(initialState: 0) {
+    on(_SyncViolationCmd(trace));
+  }
+}
+
+final class _DisposerViolationMachine extends CommandStateMachine<int, int> {
+  _DisposerViolationMachine() {
+    registerDisposer(() {
+      throw TemporalViolation(
+        monitorName: 'm',
+        propertyName: 'p',
+        propertyKind: 'Always',
+        formulaDescription: 'false',
+        reason: 'dispose-boom',
+        stepIndex: 0,
+        formattedTrace: const [],
+      );
+    });
+  }
 }
 
 final class _FlakyInitMachine extends CommandStateMachine<int, int> {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,15 +32,20 @@ final class _ChildVm extends CommandViewModel<String, String, _VmEv> {
   _ChildVm({
     required String label,
     this.failInit = false,
+    this.initGate,
     super.parentCancelToken,
   }) : super(initialState: '$label:init') {
     on(_VmCmd());
   }
 
   final bool failInit;
+  final Completer<void>? initGate;
 
   @override
   Future<void> onInit() async {
+    if (initGate != null) {
+      await initGate!.future;
+    }
     if (failInit) {
       throw StateError('child init failed');
     }
@@ -322,6 +329,32 @@ void main() {
       await supervisor.init();
       expect(obs.transitions, 0);
       await supervisor.dispose();
+    });
+
+    test('parentCancelToken cancelling mid-transition exits busy to failure '
+        '(L7)', () async {
+      final parent = CancelSource();
+      final initGate = Completer<void>();
+      final supervisor = ViewModelSupervisor<_ScreenKey, String, String, _VmEv>(
+        plan: plan,
+        parentCancelToken: parent.token,
+        create: (key, token) => _ChildVm(
+          label: key.name,
+          parentCancelToken: token,
+          initGate: key == _ScreenKey.session ? initGate : null,
+        ),
+      );
+      await supervisor.init();
+      final swap = supervisor.transitionTo(_ScreenKey.session);
+      await Future<void>.delayed(Duration.zero);
+      expect(supervisor.isBusy, isTrue);
+      parent.cancel(const ExternalCancelReason('stop-mid-swap'));
+      initGate.complete();
+      await expectLater(swap, throwsStateError);
+      expect(supervisor.isBusy, isFalse);
+      expect(supervisor.transition.value, TransitionStatus.failure);
+      await supervisor.dispose();
+      parent.dispose();
     });
   });
 }

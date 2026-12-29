@@ -65,6 +65,7 @@ class _DiViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
   Scope? _ambientScope;
   Scope? _childScope;
   Object? _error;
+  Object? _reportedNodeFailure;
   bool _started = false;
   bool _ready = false;
 
@@ -89,8 +90,20 @@ class _DiViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
       final scope = ambient.child(module: builder(context));
       _childScope = scope;
       unawaited(_initialize(scope));
-    } catch (error) {
+    } catch (error, stackTrace) {
       _error = error;
+      if (widget.errorBuilder == null) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'dangular',
+            context: ErrorDescription(
+              'while activating DiViewModelScope<$VM> child scope',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -120,9 +133,21 @@ class _DiViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
       if (mounted && identical(_childScope, scope)) {
         setState(() => _ready = true);
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (mounted && identical(_childScope, scope)) {
         setState(() => _error = error);
+        if (widget.errorBuilder == null) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stackTrace,
+              library: 'dangular',
+              context: ErrorDescription(
+                'while initializing DiViewModelScope<$VM> child scope',
+              ),
+            ),
+          );
+        }
       }
     }
   }
@@ -162,9 +187,24 @@ class _DiViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
         child: widget.child,
       );
     }
-    if (node?.state.phase == NodePhase.activationFailed &&
-        widget.errorBuilder != null) {
-      return widget.errorBuilder!(context, node!.activationException!.cause);
+    if (node?.state.phase == NodePhase.activationFailed) {
+      final failure = node!.activationException!;
+      if (widget.errorBuilder != null) {
+        return widget.errorBuilder!(context, failure.cause);
+      }
+      if (!identical(_reportedNodeFailure, failure)) {
+        _reportedNodeFailure = failure;
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: failure.cause,
+            stack: failure.stackTrace,
+            library: 'dangular',
+            context: ErrorDescription(
+              'while activating DiViewModelScope<$VM> node',
+            ),
+          ),
+        );
+      }
     }
     return _placeholder(context);
   }
