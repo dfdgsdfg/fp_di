@@ -3,7 +3,8 @@
 /// Exports `dangular_state_machine/verification.dart`,
 /// `dangular_view_model/testing.dart`, `fp_di/testing.dart`, `FakeViewModel`,
 /// `TemporalViewModelScope`, `TemporalViewModelObserver`,
-/// `TemporalRouterVisibilityObserver`, `temporal_prop`, and
+/// `TemporalRouterVisibilityObserver`, `ViewModelPbtActions`,
+/// `ViewModelWidgetPbtActions`, `temporal_prop`, and
 /// `temporal_prop_flutter` test helpers/matchers.
 library;
 
@@ -19,4 +20,5 @@ export 'src/temporal/temporal_router_visibility_observer.dart';
 export 'src/temporal/temporal_view_model_observer.dart';
 export 'src/temporal/temporal_view_model_scope.dart';
 export 'src/temporal/view_model_pbt_actions.dart';
+export 'src/temporal/view_model_widget_pbt_actions.dart';
 export 'temporal.dart';
