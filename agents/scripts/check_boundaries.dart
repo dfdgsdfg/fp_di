@@ -507,6 +507,7 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
     final unexpected = deps.difference(const {
       'fp_cancel',
       'fp_key',
+      'temporal_prop',
       'temporal_prop_core',
     });
     if (unexpected.isNotEmpty) {
@@ -533,20 +534,32 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
       final isTemporal =
           rel == 'packages/fp_di/lib/temporal.dart' ||
           rel.startsWith('packages/fp_di/lib/src/temporal/');
+      final isVerification =
+          rel == 'packages/fp_di/lib/verification.dart' ||
+          rel.startsWith('packages/fp_di/lib/src/verification/');
       for (final match in _importOrExportPattern.allMatches(text)) {
         final uri = match.group(1)!;
         if (uri.startsWith('package:flutter/') ||
             uri == 'dart:ui' ||
-            uri.startsWith('package:temporal_prop/') ||
             uri.startsWith('package:temporal_prop_flutter/')) {
           errors.add('$rel: fp_di MUST NOT import/export $uri');
+        }
+        if (!isVerification &&
+            (uri.startsWith('package:temporal_prop/') ||
+                uri.contains('verification.dart') ||
+                uri.contains('src/verification/'))) {
+          errors.add(
+            '$rel: non-verification fp_di file MUST NOT import/export $uri',
+          );
         }
         if (isCore &&
             (uri.startsWith('package:temporal_prop_core/') ||
                 uri.contains('temporal.dart') ||
                 uri.contains('testing.dart') ||
+                uri.contains('verification.dart') ||
                 uri.contains('src/temporal/') ||
-                uri.contains('src/testing/'))) {
+                uri.contains('src/testing/') ||
+                uri.contains('src/verification/'))) {
           errors.add('$rel: core fp_di barrel MUST NOT import/export $uri');
         }
         if (isTemporal &&
@@ -554,7 +567,9 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
                 uri == 'package:temporal_prop_core/temporal_prop_core.dart' ||
                 uri.contains('runtime/') ||
                 uri.contains('testing.dart') ||
-                uri.contains('src/testing/'))) {
+                uri.contains('verification.dart') ||
+                uri.contains('src/testing/') ||
+                uri.contains('src/verification/'))) {
           errors.add(
             '$rel: fp_di temporal contract MUST NOT import/export $uri',
           );

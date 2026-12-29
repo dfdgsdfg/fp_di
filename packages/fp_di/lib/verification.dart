@@ -1,0 +1,41 @@
+/// Pure-Dart temporal verification engine for `fp_di`.
+///
+/// Kept isolated from runtime barrels so production apps incur zero
+/// `ModelChecker` or `TemporalGenerator` overhead.
+library;
+
+export 'package:temporal_prop/temporal_prop.dart'
+    show
+        AsyncFuzzController,
+        AsyncInterleavingMode,
+        CounterexampleReplayResult,
+        DisposalLeakTracker,
+        FairnessConstraint,
+        ModelAction,
+        ModelCheckResult,
+        ModelChecker,
+        ModelPathContext,
+        ModelStepContext,
+        ModelTraceStep,
+        PbtAction,
+        PbtActionStats,
+        PbtContext,
+        RefinementCheckResult,
+        RefinementFailureKind,
+        ReplayOutcome,
+        SnapshotProjector,
+        TemporalGenerator,
+        TemporalGeneratorRunResult,
+        TemporalModel,
+        TemporalRefinement,
+        TemporalSnapshot,
+        TemporalSpec,
+        TemporalStepKind,
+        TemporalTestZone,
+        TemporalTransitionStatus,
+        TemporalViolation,
+        runTemporalGenerator;
+
+export 'src/verification/atomic_pbt_actions.dart';
+export 'temporal.dart';
+export 'testing.dart';
