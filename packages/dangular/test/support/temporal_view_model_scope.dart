@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:temporal_prop_core/runtime.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
-import 'temporal_view_model_observer.dart';
+import 'package:dangular/testing.dart';
 
 /// Binds a [ViewModel] and attaches temporal widget/VM monitoring in debug.
 final class TemporalViewModelScope<

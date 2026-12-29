@@ -1,7 +1,8 @@
 // Pure-Dart CommandStateMachine verified against an external TemporalSpec
 // without embedding specification code in the production machine class.
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:dangular_state_machine/verification.dart';
+import 'package:dangular_state_machine/testing.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Base event for [CheckoutStepperMachine].
 sealed class CheckoutEvent {
@@ -99,53 +100,101 @@ checkoutStepperSpec() => TemporalSpec.all(
   ],
 );
 
-Future<void> main() async {
-  // Exhaustive Track A model checking + Stateful PBT with external spec.
-  final verifier =
-      StateMachineVerifier.direct<
-        CheckoutStepperMachine,
-        int,
-        dynamic,
-        CheckoutEvent,
-        dynamic,
-        dynamic
-      >(
-        spec: checkoutStepperSpec,
-        config:
-            DirectFiniteModelConfig<
-              CheckoutStepperMachine,
-              int,
-              dynamic,
-              CheckoutEvent,
-              dynamic,
-              dynamic
-            >(
-              create: CheckoutStepperMachine.new,
-              probes: <EventProbe<CheckoutStepperMachine, CheckoutEvent>>[
-                EventProbe.finite(
-                  name: 'dispatch',
-                  values: const <CheckoutEvent>[
-                    NextStep(),
-                    PrevStep(),
-                    ResetCheckout(),
-                  ],
-                ),
-              ],
-              fairness: <FairnessConstraint>[
-                FairnessConstraint.weakFair('dispatch(reset)'),
-              ],
-            ),
-        pbtConfig: const StateMachinePbtConfig(
-          runs: 25,
-          maxSteps: 15,
-          seed: 42,
-          checkQuiescence: false,
-        ),
-      );
+typedef _ObservedStepper = (
+  CheckoutStepperMachine,
+  StateMachineTemporalObserver<int, dynamic, CheckoutEvent, dynamic, dynamic>,
+);
 
-  final report = await verifier.verifyAll();
-  print(report.formatSummary());
-  if (!report.passed) {
-    throw StateError('Verification failed:\n${report.formatSummary()}');
+Future<void> main() async {
+  // 1. Exhaustive finite-state model check of the checkout stepper transition
+  //    system (bounded invariant + weak-fair reset liveness).
+  final model = TemporalModel<int>(
+    name: 'CheckoutStepperModel',
+    initialStates: const <int>[0],
+    actions: <ModelAction<int>>[
+      ModelAction<int>.deterministic(
+        name: 'dispatch(next)',
+        step: (int s) => s < 2 ? s + 1 : s,
+      ),
+      ModelAction<int>.deterministic(
+        name: 'dispatch(prev)',
+        step: (int s) => s > 0 ? s - 1 : s,
+      ),
+      ModelAction<int>.deterministic(
+        name: 'dispatch(reset)',
+        step: (int _) => 0,
+      ),
+    ],
+    fairness: <FairnessConstraint>[
+      FairnessConstraint.weakFair('dispatch(reset)'),
+    ],
+    invariants: <AlwaysProperty<int>>[
+      TemporalProperty.always(
+        'bounded-step',
+        prop<int>((int s) => s >= 0 && s <= 2, label: '0 <= step <= 2'),
+      ),
+    ],
+    liveness: <TemporalProperty<int>>[
+      TemporalProperty.leadsTo(
+        'can-reset-from-complete',
+        prop<int>((int s) => s == 2, label: 'step == 2'),
+        prop<int>((int s) => s == 0, label: 'step == 0'),
+      ),
+    ],
+  );
+
+  final modelResult = const ModelChecker().verify(model);
+  if (!modelResult.passed) {
+    throw StateError('ModelCheck failed:\n${modelResult.formatReport()}');
   }
+
+  // 2. Stateful PBT over the live CheckoutStepperMachine + external observer.
+  final generator = TemporalGenerator<_ObservedStepper>(
+    name: 'checkout_stepper_pbt',
+    create: (_, _) {
+      final machine = CheckoutStepperMachine();
+      final observer =
+          StateMachineTemporalObserver.attach<
+            int,
+            dynamic,
+            CheckoutEvent,
+            dynamic,
+            dynamic
+          >(machine, spec: checkoutStepperSpec());
+      return (machine, observer);
+    },
+    actions: <PbtAction<_ObservedStepper>>[
+      PbtAction.withInput<_ObservedStepper, CheckoutEvent>(
+        name: 'dispatch',
+        input: Gen.constantFrom(const <CheckoutEvent>[
+          NextStep(),
+          PrevStep(),
+          ResetCheckout(),
+        ]),
+        run: (pair, event, _) async {
+          if (!pair.$1.isInitialized) {
+            await pair.$1.init();
+          }
+          pair.$1.add(event);
+        },
+      ),
+    ],
+    dispose: (pair) async {
+      pair.$2.dispose();
+      await pair.$1.dispose();
+    },
+    defaultRuns: 25,
+    defaultMaxSteps: 15,
+    checkQuiescence: false,
+  );
+
+  final pbtResult = await runTemporalGenerator(generator, seed: 42);
+  if (!pbtResult.passed) {
+    throw StateError('PBT failed:\n${pbtResult.failure}');
+  }
+  print(
+    'CheckoutStepperMachine verified: '
+    '${modelResult.statesExplored} model states, '
+    'PBT passed=${pbtResult.passed}.',
+  );
 }

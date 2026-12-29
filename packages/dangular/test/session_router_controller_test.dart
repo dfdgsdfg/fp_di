@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:dangular/dangular.dart';
-import 'package:dangular/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/integration_verification.dart';
 
 final class _Route extends NavigationRoute {
   _Route(this.name);

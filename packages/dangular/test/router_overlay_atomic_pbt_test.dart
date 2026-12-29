@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dangular/dangular.dart';
-import 'package:dangular/testing.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/integration_verification.dart';
 
 enum _SupPhase { a, b, c }
 
@@ -44,7 +46,7 @@ final class _GateRouterCommand extends Command<RouterState, _GateRouterEvent> {
 }
 
 // ============================================================================
-// Suite 1: RouterPbtActions + FuzzPbtActions (Nested Proxy + Supervisor + Guard)
+// Suite 1: RouterPbtActions + FuzzPbtActions (Nested Proxy + Supervisor)
 // ============================================================================
 
 final class _RouterAtomicTelemetry {
@@ -917,6 +919,266 @@ void main() {
           seed: 20261231,
         );
         expect(result.passed, isTrue, reason: result.toString());
+      },
+    );
+
+    test(
+      'extended atomic actions cover full 1:1 router, overlay, delegate, '
+      'exit tracker, history, observer, signal, and session proxy surface',
+      () async {
+        final rng = Random(42);
+        final ctx = PbtContext(
+          rng: rng,
+          fuzz: AsyncFuzzController(),
+          onClassify: (_) {},
+          onTag: (_, _) {},
+        );
+        final errors = <Object>[];
+
+        // --- Router extended atomic actions ---
+        final router = RouterStateMachine(
+          initialRoutes: [_AtomicRoute('home')],
+        );
+        final proxy = RouterProxy(initialRouter: router);
+        final history = RouterHistoryStore(proxy);
+        final exitTracker = RouteExitTracker();
+        final navObserver = RouterNavigatorObserver();
+        final delegate = NavigationRouterDelegate(
+          router: proxy,
+          bufferPlatformRoutePaths: true,
+        );
+        final hostToken = Object();
+        TemporalRegistry.enabled = true;
+        TemporalRegistry.attachSpec<int, String, String, int, bool>(
+          hostToken,
+          spec: () => const TemporalSpec.empty(),
+        );
+        final widgetObserver =
+            TemporalWidgetObserver<int, String, String, int, bool>(
+              host: hostToken,
+            )..attach();
+        final visObserver = TemporalRouterVisibilityObserver.forPattern(
+          router: proxy,
+          widgetObserver: widgetObserver,
+          patternPath: PatternPath.root / 'home',
+        );
+
+        await RouterPbtActions.initRouter<Object>(
+          routerOf: (_) => router,
+        ).execute(Object(), ctx);
+        expect(router.isInitialized, isTrue);
+
+        var listenerCalls = 0;
+        void Function()? detachRouterListener;
+        await RouterPbtActions.attachStateListener<Object>(
+          routerOf: (_) => proxy,
+          listener: (_, _) => listenerCalls++,
+          onAttach: (_, detach) => detachRouterListener = detach,
+        ).execute(Object(), ctx);
+
+        void Function()? detachThrowRouterListener;
+        await RouterPbtActions.attachThrowStateListener<Object>(
+          routerOf: (_) => proxy,
+          single: true,
+          onAttach: (_, detach) => detachThrowRouterListener = detach,
+        ).execute(Object(), ctx);
+
+        await RouterPbtActions.dispatch<Object>(
+          routerOf: (_) => proxy,
+          eventOf: (_, _) => PushRouterEvent(_AtomicRoute('detail')),
+        ).execute(Object(), ctx);
+        expect(listenerCalls, greaterThanOrEqualTo(1));
+        detachRouterListener?.call();
+        detachThrowRouterListener?.call();
+
+        Future<bool> backHandler() async => true;
+        await RouterPbtActions.setSystemBack<Object>(
+          targetOf: (_) => proxy,
+          handlerOf: (_, _) => backHandler,
+        ).execute(Object(), ctx);
+        var clearedBack = false;
+        await RouterPbtActions.clearSystemBack<Object>(
+          targetOf: (_) => proxy,
+          handlerOf: (_, _) => backHandler,
+          onAfter: (_, cleared) => clearedBack = cleared,
+        ).execute(Object(), ctx);
+        expect(clearedBack, isTrue);
+
+        final replayed = <String>[];
+        await RouterPbtActions.setInitialRoutePath<Object>(
+          delegateOf: (_) => delegate,
+          pathOf: (_, _) => '/init',
+        ).execute(Object(), ctx);
+        await RouterPbtActions.restoreRoutePath<Object>(
+          delegateOf: (_) => delegate,
+          pathOf: (_, _) => '/restored',
+        ).execute(Object(), ctx);
+        await RouterPbtActions.setNewRoutePath<Object>(
+          delegateOf: (_) => delegate,
+          pathOf: (_, _) => '/next',
+        ).execute(Object(), ctx);
+        await RouterPbtActions.setOnNewRoutePath<Object>(
+          delegateOf: (_) => delegate,
+          handlerOf: (_, _) => replayed.add,
+        ).execute(Object(), ctx);
+        expect(replayed, ['/init', '/restored', '/next']);
+
+        var exited = false;
+        await RouterPbtActions.waitForExit<Object>(
+          trackerOf: (_) => exitTracker,
+          predicateOf: (_, _) =>
+              (_) => false,
+          onResult: (_, r) => exited = r,
+        ).execute(Object(), ctx);
+        await Future<void>.delayed(Duration.zero);
+        expect(exited, isTrue);
+
+        await RouterPbtActions.clearHistory<Object>(
+          storeOf: (_) => history,
+        ).execute(Object(), ctx);
+        expect(history.current.isEmpty, isTrue);
+
+        // --- SessionRouterProxy extended atomic actions ---
+        final sessionProxy = SessionRouterProxy(proxy);
+        var stateMirrorSeen = 0;
+        void Function()? detachMirror;
+        await SessionRouterPbtActions.readStateSource<Object>(
+          proxyOf: (_) => sessionProxy,
+          listener: (_, _) => stateMirrorSeen++,
+          onAttach: (_, d) => detachMirror = d,
+        ).execute(Object(), ctx);
+        await SessionRouterPbtActions.replaceTop<Object>(
+          proxyOf: (_) => sessionProxy,
+          routeOf: (_, _) => _AtomicRoute('replaced'),
+        ).execute(Object(), ctx);
+        await SessionRouterPbtActions.setStack<Object>(
+          proxyOf: (_) => sessionProxy,
+          routesOf: (_, _) => [_AtomicRoute('home'), _AtomicRoute('step')],
+        ).execute(Object(), ctx);
+        await SessionRouterPbtActions.popUntil<Object>(
+          proxyOf: (_) => sessionProxy,
+          predicateOf: (_, _) =>
+              (r) => r.key == const ValueIdentityKey<String>('home'),
+        ).execute(Object(), ctx);
+        await SessionRouterPbtActions.dispatch<Object>(
+          proxyOf: (_) => sessionProxy,
+          eventOf: (_, _) => PushRouterEvent(_AtomicRoute('via-dispatch')),
+          useCompletable: false,
+        ).execute(Object(), ctx);
+        expect(stateMirrorSeen, greaterThan(0));
+        detachMirror?.call();
+        sessionProxy.detach();
+
+        // --- Overlay extended atomic actions ---
+        final nav1 = OverlayNavigatorStateMachine();
+        final nav2 = OverlayNavigatorStateMachine();
+        final pageTarget = PageOverlayStateMachine();
+        await OverlayPbtActions.initNavigator<Object>(
+          navigatorOf: (_) => nav1,
+        ).execute(Object(), ctx);
+        await OverlayPbtActions.initNavigator<Object>(
+          navigatorOf: (_) => nav2,
+        ).execute(Object(), ctx);
+        await OverlayPbtActions.initPageTarget<Object>(
+          targetOf: (_, _) => pageTarget,
+        ).execute(Object(), ctx);
+
+        final navSignal = MutableSignal<OverlayNavigator>(nav1);
+        final sigProxy = OverlayNavigatorProxy.fromSignal(navSignal);
+        var overlayListenerCalls = 0;
+        void Function()? detachOverlayListener;
+        await OverlayPbtActions.attachStateListener<Object>(
+          navigatorOf: (_) => sigProxy,
+          listener: (_, _) => overlayListenerCalls++,
+          onAttach: (_, d) => detachOverlayListener = d,
+        ).execute(Object(), ctx);
+        void Function()? detachThrowOverlayListener;
+        await OverlayPbtActions.attachThrowStateListener<Object>(
+          navigatorOf: (_) => sigProxy,
+          single: true,
+          onAttach: (_, d) => detachThrowOverlayListener = d,
+        ).execute(Object(), ctx);
+
+        final route = DialogOverlayRoute<String>(
+          key: const ValueIdentityKey<String>('ext'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        await OverlayPbtActions.dispatchNavigator<Object>(
+          navigatorOf: (_) => sigProxy,
+          eventOf: (_, _) => PushOverlayEvent(route),
+        ).execute(Object(), ctx);
+        expect(overlayListenerCalls, greaterThanOrEqualTo(1));
+        await OverlayPbtActions.dismissRoute<Object>(
+          routeOf: (_, _) => route,
+          resultOf: (_, _) => 'manual',
+          onError: (_, e, _) => errors.add(e),
+        ).execute(Object(), ctx);
+        expect(route.isDismissed, isTrue);
+
+        await OverlayPbtActions.updateNavigatorSignal<Object>(
+          signalOf: (_) => navSignal,
+          nextNavigatorOf: (_, _) => nav2,
+          useSignalBatch: true,
+        ).execute(Object(), ctx);
+        expect(sigProxy.activeNavigator, same(nav2));
+        detachOverlayListener?.call();
+        detachThrowOverlayListener?.call();
+
+        final pageRoute = PageOverlayRoute<void>(
+          key:
+              const ValueIdentityKey<String>('scope') /
+              const ValueIdentityKey<String>('p1'),
+          builder: (_) => const SizedBox.shrink(),
+        );
+        await OverlayPbtActions.dispatchPageTarget<Object>(
+          targetOf: (_, _) => pageTarget,
+          eventOf: (_, _) => PushPageOverlayEvent(pageRoute),
+        ).execute(Object(), ctx);
+        await OverlayPbtActions.popPageOverlaysByPrefix<Object>(
+          targetOf: (_, _) => pageTarget,
+          prefixOf: (_, _) => const ValueIdentityKey<String>('scope'),
+        ).execute(Object(), ctx);
+        expect(pageTarget.state.value.stack, isEmpty);
+        await OverlayPbtActions.popAllPageOverlays<Object>(
+          targetOf: (_, _) => pageTarget,
+        ).execute(Object(), ctx);
+
+        final sched = PriorityOverlayScheduler();
+        await OverlayPbtActions.setDispatchFilter<Object>(
+          schedulerOf: (_) => sched,
+          filterOf: (_, _) =>
+              (_) => false,
+        ).execute(Object(), ctx);
+        sched.dispose();
+
+        // Clean up auxiliary resources via atomic dispose actions.
+        await RouterPbtActions.disposeDelegate<Object>(
+          delegateOf: (_) => delegate,
+        ).execute(Object(), ctx);
+        await RouterPbtActions.disposeExitTracker<Object>(
+          trackerOf: (_) => exitTracker,
+        ).execute(Object(), ctx);
+        await RouterPbtActions.disposeHistory<Object>(
+          storeOf: (_) => history,
+        ).execute(Object(), ctx);
+        await RouterPbtActions.disposeNavigatorObserver<Object>(
+          observerOf: (_) => navObserver,
+        ).execute(Object(), ctx);
+        await RouterPbtActions.disposeVisibilityObserver<Object>(
+          observerOf: (_) => visObserver,
+        ).execute(Object(), ctx);
+        widgetObserver.detach();
+        TemporalRegistry.detach(hostToken);
+        TemporalRegistry.enabled = false;
+
+        await sigProxy.dispose();
+        navSignal.dispose();
+        await nav1.dispose();
+        await nav2.dispose();
+        await pageTarget.dispose();
+        await proxy.dispose();
+        await router.dispose();
+        expect(errors, isEmpty);
       },
     );
   });

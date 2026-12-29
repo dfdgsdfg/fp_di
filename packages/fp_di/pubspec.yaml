@@ -14,9 +14,9 @@ environment:
 dependencies:
   fp_cancel: ^0.2.0
   fp_key: ^0.1.1
-  temporal_prop: ^0.1.4
   temporal_prop_core: ^0.1.2
 
 dev_dependencies:
   lints: ^6.0.0
+  temporal_prop: ^0.1.4
   test: ^1.25.0

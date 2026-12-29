@@ -1,29 +1,18 @@
-/// Verification, runtime monitoring, and testing barrel for `dangular`.
+/// Test and debug-time runtime monitoring barrel for `dangular`.
 ///
-/// Exports `dangular_state_machine/verification.dart`,
-/// `dangular_view_model/testing.dart`, `fp_di/testing.dart`, `FakeViewModel`,
-/// `TemporalViewModelScope`, `TemporalViewModelObserver`,
-/// `TemporalRouterVisibilityObserver`, `ViewModelPbtActions`,
-/// `ViewModelWidgetPbtActions`, `RouterPbtActions`, `OverlayPbtActions`,
-/// `SessionRouterPbtActions`, `RouterOverlayWidgetPbtActions`,
-/// `temporal_prop`, and `temporal_prop_flutter` test helpers/matchers.
+/// Exports pure runtime observers and fakes backed only by
+/// `temporal_prop_core/runtime.dart`, with zero `temporal_prop` or
+/// `temporal_prop_flutter` verification engine dependencies.
 library;
 
-export 'package:dangular_state_machine/verification.dart';
+export 'package:dangular_state_machine/testing.dart';
 export 'package:dangular_view_model/dangular_view_model.dart'
     show FakeViewModel;
 export 'package:dangular_view_model/testing.dart';
 export 'package:fp_di/testing.dart';
-export 'package:temporal_prop/temporal_prop.dart';
-export 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
+export 'package:fp_di_flutter/testing.dart';
+export 'package:fp_listenable/testing.dart';
+export 'package:fp_signal/testing.dart';
 
-export 'src/temporal/overlay_pbt_actions.dart';
-export 'src/temporal/router_overlay_widget_pbt_actions.dart';
-export 'src/temporal/router_pbt_actions.dart';
-export 'src/temporal/session_router_pbt_actions.dart';
-export 'src/temporal/temporal_router_visibility_observer.dart';
-export 'src/temporal/temporal_view_model_observer.dart';
-export 'src/temporal/temporal_view_model_scope.dart';
-export 'src/temporal/view_model_pbt_actions.dart';
-export 'src/temporal/view_model_widget_pbt_actions.dart';
+export 'src/testing/temporal_view_model_observer.dart';
 export 'temporal.dart';

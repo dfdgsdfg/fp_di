@@ -1,8 +1,7 @@
 import 'dart:async';
 
+import 'package:fp_di/contract.dart';
 import 'package:temporal_prop/temporal_prop.dart';
-
-import '../../contract.dart';
 
 Future<void> _yieldTurn<H>(
   H host,

@@ -5,7 +5,76 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
-import 'package:fp_di_flutter/verification.dart';
+import 'package:fp_di_flutter/testing.dart';
+import 'package:temporal_prop/temporal_prop.dart';
+import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
+
+import 'support/scope_widget_pbt_actions.dart';
+
+PbtAction<_WidgetDiHarness> _initScopeAction({
+  required String name,
+  required Scope Function(_WidgetDiHarness h) scopeOf,
+}) => PbtAction<_WidgetDiHarness>.guided(
+  name: name,
+  weight: 2,
+  guard: (h) {
+    final s = scopeOf(h);
+    final phase = s.state.phase;
+    return !s.isInitialized &&
+        !s.isDisposed &&
+        phase != ScopePhase.initializing &&
+        phase != ScopePhase.disposing &&
+        phase != ScopePhase.disposed;
+  },
+  run: (h, ctx) {
+    ctx.classify(name);
+    h.pending.add(
+      scopeOf(h).initialize().then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stack) {
+          if (error is TemporalViolation) {
+            Error.throwWithStackTrace(error, stack);
+          }
+          h.errorCount++;
+        },
+      ),
+    );
+  },
+);
+
+PbtAction<_WidgetDiHarness> _disposeScopeAction({
+  required String name,
+  required Scope Function(_WidgetDiHarness h) scopeOf,
+  bool ignoreHolds = false,
+}) => PbtAction<_WidgetDiHarness>.guided(
+  name: name,
+  weight: 1,
+  guard: (h) {
+    final s = scopeOf(h);
+    final phase = s.state.phase;
+    if (phase == ScopePhase.disposed) return false;
+    if (!ignoreHolds && (phase == ScopePhase.disposing || s.isDisposed)) {
+      return false;
+    }
+    return true;
+  },
+  run: (h, ctx) {
+    ctx.classify(name);
+    h.pending.add(
+      scopeOf(h)
+          .dispose(ignoreHolds: ignoreHolds)
+          .then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              if (error is TemporalViolation) {
+                Error.throwWithStackTrace(error, stack);
+              }
+              h.errorCount++;
+            },
+          ),
+    );
+  },
+);
 
 const _kAppVal = TypedIdentityKey<int>.named('appVal');
 const _kSessionVal = TypedIdentityKey<int>.named('sessionVal');
@@ -410,34 +479,13 @@ void main() {
         },
       ),
       ScopeWidgetPbtActions.fromPbtAction<_WidgetDiHarness>(
-        ScopePbtActions.initialize<_WidgetDiHarness>(
-          name: 'init_app',
-          weight: 2,
-          classification: 'init_app',
-          scopeOf: (h) => h.app,
-          onPending: (h, f) => h.pending.add(f),
-          onError: (h, _, _) => h.errorCount++,
-        ),
+        _initScopeAction(name: 'init_app', scopeOf: (h) => h.app),
       ),
       ScopeWidgetPbtActions.fromPbtAction<_WidgetDiHarness>(
-        ScopePbtActions.initialize<_WidgetDiHarness>(
-          name: 'init_session_a',
-          weight: 2,
-          classification: 'init_session_a',
-          scopeOf: (h) => h.sessionA,
-          onPending: (h, f) => h.pending.add(f),
-          onError: (h, _, _) => h.errorCount++,
-        ),
+        _initScopeAction(name: 'init_session_a', scopeOf: (h) => h.sessionA),
       ),
       ScopeWidgetPbtActions.fromPbtAction<_WidgetDiHarness>(
-        ScopePbtActions.initialize<_WidgetDiHarness>(
-          name: 'init_session_b',
-          weight: 2,
-          classification: 'init_session_b',
-          scopeOf: (h) => h.sessionB,
-          onPending: (h, f) => h.pending.add(f),
-          onError: (h, _, _) => h.errorCount++,
-        ),
+        _initScopeAction(name: 'init_session_b', scopeOf: (h) => h.sessionB),
       ),
       ScopeWidgetPbtActions.mountScopeBuilder<_WidgetDiHarness>(
         name: 'mount_scope_builder',
@@ -563,23 +611,16 @@ void main() {
         afterTap: (h) => h.tester.pump(),
       ),
       ScopeWidgetPbtActions.fromPbtAction<_WidgetDiHarness>(
-        ScopePbtActions.dispose<_WidgetDiHarness>(
+        _disposeScopeAction(
           name: 'dispose_session_a',
-          weight: 1,
-          classification: 'dispose_session_a',
           scopeOf: (h) => h.sessionA,
-          onPending: (h, f) => h.pending.add(f),
-          onError: (h, _, _) => h.errorCount++,
         ),
       ),
       ScopeWidgetPbtActions.fromPbtAction<_WidgetDiHarness>(
-        ScopePbtActions.disposeIgnoreHolds<_WidgetDiHarness>(
+        _disposeScopeAction(
           name: 'dispose_session_a_force',
-          weight: 1,
-          classification: 'dispose_session_a_force',
           scopeOf: (h) => h.sessionA,
-          onPending: (h, f) => h.pending.add(f),
-          onError: (h, _, _) => h.errorCount++,
+          ignoreHolds: true,
         ),
       ),
       ScopeWidgetPbtActions.pump<_WidgetDiHarness>(
@@ -603,20 +644,32 @@ void main() {
         apply: (h, state, _) => h.lastLifecycleState = state,
       ),
       ScopeWidgetPbtActions.fromPbtAction<_WidgetDiHarness>(
-        DiFuzzPbtActions.completeOne<_WidgetDiHarness>(
+        PbtAction<_WidgetDiHarness>.guided(
           name: 'complete_one_fuzz',
           weight: 4,
-          fuzzOf: (h) => h.fuzz,
-          errorProbability: 0.1,
+          guard: (h) => h.fuzz.hasPending,
+          run: (h, ctx) async {
+            await h.fuzz.completeRandom(ctx.rng, errorProbability: 0.1);
+          },
         ),
       ),
       ScopeWidgetPbtActions.fromPbtAction<_WidgetDiHarness>(
-        DiFuzzPbtActions.completeAllPending<_WidgetDiHarness>(
+        PbtAction<_WidgetDiHarness>.guided(
           name: 'drain_fuzz',
           weight: 2,
-          fuzzOf: (h) => h.fuzz,
-          errorProbability: 0.0,
-          flush: (h) => h.tester.pump(),
+          run: (h, ctx) async {
+            for (var turn = 0; turn < 40; turn++) {
+              var drained = false;
+              var inner = 0;
+              while (h.fuzz.hasPending && inner < 400) {
+                await h.fuzz.completeRandom(ctx.rng, errorProbability: 0.0);
+                drained = true;
+                inner++;
+              }
+              await h.tester.pump();
+              if (!drained && !h.fuzz.hasPending) break;
+            }
+          },
         ),
       ),
     ];

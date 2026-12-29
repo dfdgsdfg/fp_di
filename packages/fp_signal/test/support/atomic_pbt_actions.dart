@@ -1,7 +1,6 @@
+import 'package:fp_signal/fp_signal.dart';
+import 'package:fp_signal/testing.dart';
 import 'package:temporal_prop/temporal_prop.dart';
-
-import '../../fp_signal.dart';
-import '../../testing.dart';
 
 /// Reusable one-operation [PbtAction] builders for [Signal], [MutableSignal],
 /// [SignalBatch], and [SignalTemporalObserver] harnesses under

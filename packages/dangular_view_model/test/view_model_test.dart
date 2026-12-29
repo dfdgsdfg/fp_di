@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:dangular_state_machine/verification.dart';
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:dangular_view_model/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 class TestVm extends CommandViewModel<int, String, Object> {
   TestVm({
@@ -304,44 +304,66 @@ void main() {
     },
   );
 
-  test('CommandViewModel verifies Track A status and notification channels via '
-      'StateMachineVerifier', () async {
-    final verifier =
-        StateMachineVerifier.direct<
-          _BoundedVm,
-          int,
-          String,
-          String,
-          dynamic,
-          dynamic
+  test('CommandViewModel verifies status and notification channels via '
+      'ViewModelTemporalObserver + TemporalGenerator', () async {
+    final spec = TemporalSpec<int, String, String, dynamic, dynamic>.all([
+      TemporalSpec.invariant(
+        'bounded-one',
+        holds: (s) => s.hasState && s.state! >= 0 && s.state! <= 1,
+      ),
+      TemporalSpec.leadsTo(
+        'settles-idle',
+        trigger: (s) => s.event != null,
+        target: (s) =>
+            s.status == TemporalTransitionStatus.idle &&
+            s.notification == 'stepped',
+      ),
+    ]);
+
+    final generator =
+        TemporalGenerator<
+          (
+            _BoundedVm,
+            ViewModelTemporalObserver<int, String, String, dynamic, dynamic>,
+          )
         >(
-          spec: () => TemporalSpec.all([
-            TemporalSpec.invariant(
-              'bounded-one',
-              holds: (s) => s.hasState && s.state! >= 0 && s.state! <= 1,
+          name: 'BoundedVmTemporalPbt',
+          create: (_, _) {
+            final vm = _BoundedVm();
+            final obs =
+                ViewModelTemporalObserver.attach<
+                  int,
+                  String,
+                  String,
+                  dynamic,
+                  dynamic
+                >(vm, spec: spec);
+            return (vm, obs);
+          },
+          actions: [
+            PbtAction.guided(
+              name: 'step',
+              run: (pair, _) async {
+                if (!pair.$1.isInitialized) {
+                  await pair.$1.init();
+                }
+                await pair.$1.addCompletable('go');
+              },
             ),
-            TemporalSpec.leadsTo(
-              'settles-idle',
-              trigger: (s) => s.event != null,
-              target: (s) =>
-                  s.status == TemporalTransitionStatus.idle &&
-                  s.notification == 'stepped',
-            ),
-          ]),
-          config: DirectFiniteModelConfig(
-            create: _BoundedVm.new,
-            probes: [
-              EventProbe.finite(name: 'step', values: const ['go']),
-            ],
-          ),
-          pbtConfig: const StateMachinePbtConfig(
-            runs: 10,
-            maxSteps: 5,
-            seed: 9,
-          ),
+          ],
+          dispose: (pair) async {
+            pair.$2.dispose();
+            await pair.$1.dispose();
+          },
         );
-    final report = await verifier.verifyAll();
-    expect(report.passed, isTrue, reason: report.formatSummary());
+
+    final result = await runTemporalGenerator(
+      generator,
+      runs: 10,
+      maxSteps: 5,
+      seed: 9,
+    );
+    expect(result.passed, isTrue, reason: '${result.failure}');
   });
 
   test('shared channels survive child disposal and bubble', () async {

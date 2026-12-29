@@ -1,8 +1,9 @@
 import 'package:dangular/dangular.dart';
-import 'package:dangular/testing.dart';
-import 'package:flutter/material.dart' hide OverlayRoute;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/integration_verification.dart';
 
 final class _WidgetRoute extends NavigationRoute {
   _WidgetRoute(this.name, {required this.onButtonPressed, this.focusNode})
@@ -27,14 +28,19 @@ final class _WidgetRoute extends NavigationRoute {
     name: path.toString(),
     path: path,
     patternPath: patternPath,
-    child: Scaffold(
-      body: Center(
-        child: ElevatedButton(
-          focusNode: focusNode,
-          autofocus: true,
-          onPressed: onButtonPressed,
-          child: Text('Btn:$name'),
-        ),
+    child: Center(
+      child: Focus(
+        focusNode: focusNode,
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.enter) {
+            onButtonPressed();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Text('Btn:$name'),
       ),
     ),
   );
@@ -70,8 +76,11 @@ final class _RouterOverlayWidgetHarness {
 
   bool initialized = false;
   bool mounted = false;
+  bool useOverlayPortal = false;
   int buttonPresses = 0;
   int seq = 0;
+  final List<VoidCallback> pendingExitCompleters = <VoidCallback>[];
+  final List<String> receivedPlatformPaths = <String>[];
 
   Future<void> init() async {
     if (initialized) return;
@@ -102,13 +111,35 @@ final class _RouterOverlayWidgetHarness {
 
   Widget buildTree() {
     if (!mounted) return const SizedBox.shrink();
-    return MaterialApp.router(
+    return WidgetsApp.router(
+      color: const Color(0xFFFFFFFF),
       debugShowCheckedModeBanner: false,
       routerDelegate: delegate,
       builder: (context, child) => OverlayHostView(
         overlayNavigator: overlayProxy,
+        retainExitingRoutes: true,
+        routeViewBuilder: (_, viewContext) {
+          if (viewContext.isExiting) {
+            pendingExitCompleters.add(viewContext.onExitComplete);
+          }
+          if (!viewContext.route.hasBarrier) return viewContext.child;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: ModalBarrier(
+                  dismissible:
+                      !viewContext.isExiting &&
+                      viewContext.route.isUserDismissible,
+                  onDismiss: viewContext.onUserDismiss,
+                ),
+              ),
+              Center(child: viewContext.child),
+            ],
+          );
+        },
         child: PageOverlayHost(
           pageOverlay: pageOverlay,
+          useOverlayPortal: useOverlayPortal,
           child: child ?? const SizedBox.shrink(),
         ),
       ),
@@ -178,7 +209,7 @@ void main() {
             routeOf: (h, ctx) => DialogOverlayRoute<void>(
               key: ValueIdentityKey<String>('modal-${ctx.rng.nextInt(3)}'),
               barrierDismissible: ctx.rng.nextBool(),
-              builder: (_) => Material(child: Text('Modal:${++h.seq}')),
+              builder: (_) => Text('Modal:${++h.seq}'),
             ),
           ),
           afterExecute: (h) => h.tester.pump(),
@@ -257,6 +288,69 @@ void main() {
             expect(await h.mediator.handleSystemBack(), isFalse);
           },
         ),
+        RouterOverlayWidgetPbtActions.completeOverlayExit<
+          _RouterOverlayWidgetHarness
+        >(
+          name: 'complete_overlay_exit',
+          weight: 2,
+          guard: (h) => h.mounted && h.pendingExitCompleters.isNotEmpty,
+          callbackOf: (h, _) => h.pendingExitCompleters.removeAt(0),
+          afterExecute: (h) => h.tester.pump(),
+        ),
+        RouterOverlayWidgetPbtActions.setOverlayPortal<
+          _RouterOverlayWidgetHarness
+        >(
+          name: 'set_overlay_portal',
+          weight: 2,
+          guard: (h) => h.mounted,
+          usePortalOf: (h, _) => !h.useOverlayPortal,
+          apply: (h, next) async {
+            h.useOverlayPortal = next;
+            await h.tester.pumpWidget(h.buildTree());
+            await h.tester.pump();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.setOnNewRoutePath<
+          _RouterOverlayWidgetHarness
+        >(
+          name: 'install_path_handler',
+          weight: 1,
+          guard: (h) => h.initialized && h.mounted,
+          delegateOf: (h) => h.delegate,
+          handlerOf: (h, _) =>
+              (path) => h.receivedPlatformPaths.add(path),
+          afterExecute: (h) => h.tester.pump(),
+        ),
+        RouterOverlayWidgetPbtActions.setInitialRoutePath<
+          _RouterOverlayWidgetHarness
+        >(
+          name: 'initial_platform_path',
+          weight: 1,
+          guard: (h) => h.initialized && h.mounted,
+          delegateOf: (h) => h.delegate,
+          pathOf: (_, _) => '/initial',
+          afterExecute: (h) => h.tester.pump(),
+        ),
+        RouterOverlayWidgetPbtActions.restoreRoutePath<
+          _RouterOverlayWidgetHarness
+        >(
+          name: 'restore_platform_path',
+          weight: 1,
+          guard: (h) => h.initialized && h.mounted,
+          delegateOf: (h) => h.delegate,
+          pathOf: (_, _) => '/restored',
+          afterExecute: (h) => h.tester.pump(),
+        ),
+        RouterOverlayWidgetPbtActions.setNewRoutePath<
+          _RouterOverlayWidgetHarness
+        >(
+          name: 'new_platform_path',
+          weight: 1,
+          guard: (h) => h.initialized && h.mounted,
+          delegateOf: (h) => h.delegate,
+          pathOf: (_, _) => '/deeplink',
+          afterExecute: (h) => h.tester.pump(),
+        ),
         RouterOverlayWidgetPbtActions.pump<_RouterOverlayWidgetHarness>(
           name: 'pump_frame',
           weight: 1,
@@ -284,11 +378,18 @@ void main() {
         initialPrefixes: const [
           [
             'mount_router_overlay_host',
+            'install_path_handler',
+            'initial_platform_path',
+            'restore_platform_path',
+            'new_platform_path',
             'push_route',
             'push_blocking_modal',
             'push_page_tip',
+            'set_overlay_portal',
+            'set_overlay_portal',
             'send_enter_key',
             'system_back',
+            'complete_overlay_exit',
             'switch_overlay_proxy',
             'pump_frame',
             'unmount_router_overlay_host',
@@ -302,7 +403,7 @@ void main() {
           ],
         ],
         runs: 8,
-        maxSteps: 14,
+        maxSteps: 16,
         seed: 20261229,
         throwOnFailure: true,
       );

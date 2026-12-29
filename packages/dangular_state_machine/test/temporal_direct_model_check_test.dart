@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:dangular_state_machine/verification.dart';
+import 'support/verification.dart';
 import 'package:test/test.dart';
 
 sealed class _CounterEvent {

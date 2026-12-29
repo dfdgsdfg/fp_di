@@ -67,6 +67,154 @@ bool _runOverlaySync<H>(
 /// [OverlayNavigatorProxy], [OverlayScheduler], [RouterOverlayMediator], and
 /// [PageOverlayTarget] harnesses under [TemporalGenerator].
 abstract final class OverlayPbtActions {
+  /// Builds an atomic action starting `navigator.init()` without blocking.
+  static PbtAction<H> initNavigator<H>({
+    String name = 'overlay_init_navigator',
+    int weight = 1,
+    required OverlayNavigatorStateMachine Function(H host) navigatorOf,
+    bool allowInitialized = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      final nav = navigatorOf(host);
+      return (allowInitialized || !nav.isInitialized) &&
+          (allowClosed || _isOverlayNavOpen(nav));
+    },
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final result = navigatorOf(host).init();
+      if (result is Future<void>) {
+        if (onPending != null) {
+          onPending(host, _guardOverlayVoidFuture(host, result, onError));
+        } else {
+          _handleOverlayAsyncFailure(host, result, onError);
+        }
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action starting `pageTarget.init()` without blocking.
+  static PbtAction<H> initPageTarget<H>({
+    String name = 'overlay_init_page_target',
+    int weight = 1,
+    required PageOverlayStateMachine Function(H host, PbtContext ctx) targetOf,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final result = targetOf(host, ctx).init();
+      if (result is Future<void>) {
+        if (onPending != null) {
+          onPending(host, _guardOverlayVoidFuture(host, result, onError));
+        } else {
+          _handleOverlayAsyncFailure(host, result, onError);
+        }
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action dispatching an arbitrary [OverlayNavigatorEvent]
+  /// via `add` or `addCompletable`.
+  static PbtAction<H> dispatchNavigator<H>({
+    String name = 'overlay_dispatch_navigator',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required OverlayNavigatorEvent Function(H host, PbtContext ctx) eventOf,
+    bool useCompletable = true,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, OverlayNavigatorEvent event, Future<void> future)?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, OverlayNavigatorEvent event)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final event = eventOf(host, ctx);
+      final nav = navigatorOf(host);
+      if (useCompletable) {
+        final future = nav.addCompletable(event);
+        if (onPending != null) {
+          onPending(
+            host,
+            event,
+            _guardOverlayVoidFuture(host, future, onError),
+          );
+        } else {
+          _handleOverlayAsyncFailure(host, future, onError);
+        }
+      } else {
+        final ok = _runOverlaySync(host, () => nav.add(event), onError);
+        if (!ok) return;
+      }
+      onAfter?.call(host, event);
+    },
+  );
+
+  /// Builds an atomic action dispatching an arbitrary [PageOverlayEvent] via
+  /// `add` or `addCompletable`.
+  static PbtAction<H> dispatchPageTarget<H>({
+    String name = 'overlay_dispatch_page_target',
+    int weight = 1,
+    required PageOverlayStateMachine Function(H host, PbtContext ctx) targetOf,
+    required PageOverlayEvent Function(H host, PbtContext ctx) eventOf,
+    bool useCompletable = true,
+    bool Function(H host)? guard,
+    void Function(H host, PageOverlayEvent event, Future<void> future)?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, PageOverlayEvent event)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final target = targetOf(host, ctx);
+      final event = eventOf(host, ctx);
+      if (useCompletable) {
+        final future = target.addCompletable(event);
+        if (onPending != null) {
+          onPending(
+            host,
+            event,
+            _guardOverlayVoidFuture(host, future, onError),
+          );
+        } else {
+          _handleOverlayAsyncFailure(host, future, onError);
+        }
+      } else {
+        final ok = _runOverlaySync(host, () => target.add(event), onError);
+        if (!ok) return;
+      }
+      onAfter?.call(host, event);
+    },
+  );
+
   /// Builds an atomic action pushing an [OverlayRoute] onto [navigatorOf].
   static PbtAction<H> push<H>({
     String name = 'overlay_push',
@@ -778,6 +926,196 @@ abstract final class OverlayPbtActions {
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
       mediatorOf(host).dispose();
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action popping page overlays matching [prefixOf].
+  static PbtAction<H> popPageOverlaysByPrefix<H>({
+    String name = 'overlay_pop_page_by_prefix',
+    int weight = 1,
+    required PageOverlayTarget Function(H host, PbtContext ctx) targetOf,
+    required IdentityKey Function(H host, PbtContext ctx) prefixOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, IdentityKey prefix)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final prefix = prefixOf(host, ctx);
+      targetOf(host, ctx).popPageOverlaysByPrefix(prefix);
+      onAfter?.call(host, prefix);
+    },
+  );
+
+  /// Builds an atomic action popping all page overlays on [targetOf].
+  static PbtAction<H> popAllPageOverlays<H>({
+    String name = 'overlay_pop_all_page',
+    int weight = 1,
+    required PageOverlayTarget Function(H host, PbtContext ctx) targetOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      targetOf(host, ctx).popAllPageOverlays();
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action updating `setDispatchFilter` on a
+  /// [PriorityOverlayScheduler].
+  static PbtAction<H> setDispatchFilter<H>({
+    String name = 'overlay_scheduler_set_filter',
+    int weight = 1,
+    required PriorityOverlayScheduler Function(H host) schedulerOf,
+    required bool Function(OverlaySchedulerRoute entry)? Function(
+      H host,
+      PbtContext ctx,
+    )
+    filterOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      schedulerOf(host).setDispatchFilter(filterOf(host, ctx));
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action updating a [MutableSignal] driving an
+  /// `OverlayNavigatorProxy.fromSignal`.
+  static PbtAction<H> updateNavigatorSignal<H>({
+    String name = 'overlay_update_navigator_signal',
+    int weight = 1,
+    required MutableSignal<OverlayNavigator> Function(H host) signalOf,
+    required OverlayNavigator Function(H host, PbtContext ctx) nextNavigatorOf,
+    bool useSignalBatch = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, OverlayNavigator next)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final next = nextNavigatorOf(host, ctx);
+      final ok = _runOverlaySync(host, () {
+        if (useSignalBatch) {
+          SignalBatch.run(() => signalOf(host).value = next);
+        } else {
+          signalOf(host).value = next;
+        }
+      }, onError);
+      if (!ok) return;
+      onAfter?.call(host, next);
+    },
+  );
+
+  /// Builds a fault-injection action externally dismissing an [OverlayRoute]
+  /// via `dismissDynamic(result)` (for pending-dismiss skip and stale-pop
+  /// testing).
+  static PbtAction<H> dismissRoute<H>({
+    String name = 'overlay_dismiss_route',
+    int weight = 1,
+    required OverlayRoute<dynamic> Function(H host, PbtContext ctx) routeOf,
+    Object? Function(H host, PbtContext ctx)? resultOf,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, OverlayRoute<dynamic> route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      final ok = _runOverlaySync(
+        host,
+        () => route.dismissDynamic(resultOf?.call(host, ctx)),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action attaching a state listener to `navigator.state`.
+  static PbtAction<H> attachStateListener<H>({
+    String name = 'overlay_attach_state_listener',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required void Function(H host, OverlayNavigatorState state) listener,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, void Function() detach)? onAttach,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final detach = navigatorOf(
+        host,
+      ).state.listen((next) => listener(host, next));
+      onAttach?.call(host, detach);
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds a fault-injection action attaching a throwing state listener to
+  /// `navigator.state`.
+  static PbtAction<H> attachThrowStateListener<H>({
+    String name = 'overlay_attach_throw_state_listener',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    bool single = true,
+    Object Function(H host, PbtContext ctx)? buildError,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, void Function() detach)? onAttach,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final error =
+          buildError?.call(host, ctx) ??
+          StateError('pbt_throw_overlay_state_listener:$name');
+      var fired = false;
+      final detach = navigatorOf(host).state.listen((_) {
+        if (single && fired) return;
+        fired = true;
+        Error.throwWithStackTrace(error, StackTrace.current);
+      });
+      onAttach?.call(host, detach);
       onAfter?.call(host);
     },
   );

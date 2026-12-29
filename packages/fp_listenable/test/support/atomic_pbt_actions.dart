@@ -1,8 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:fp_signal/verification.dart';
-
-import '../runtime/adapter.dart';
-import '../testing/listenable_temporal_observer.dart';
+import 'package:fp_listenable/fp_listenable.dart';
+import 'package:fp_listenable/testing.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 /// Reusable one-operation [PbtAction] builders for [BatchValueNotifier],
 /// [ValueNotifier], [ListenableBatch], and [ListenableTemporalObserver]

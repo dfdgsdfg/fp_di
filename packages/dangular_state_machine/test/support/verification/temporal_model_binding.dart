@@ -1,7 +1,6 @@
+import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
-import '../machine/command_state_machine.dart';
-import '../mixins/contract.dart';
 import 'event_probe.dart';
 
 /// Track B binding pairing an abstract [TemporalModel] with a concrete [VM].

@@ -1,7 +1,8 @@
 import 'package:dangular/dangular.dart';
-import 'package:dangular/testing.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/integration_verification.dart';
 
 enum _CombinedPhase { guest, member }
 

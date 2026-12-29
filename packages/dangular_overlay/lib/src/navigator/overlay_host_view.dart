@@ -220,6 +220,17 @@ class _OverlayHostViewState extends State<OverlayHostView>
     (OverlayNavigator?, String) next,
   ) => !identical(previous.$1, next.$1) || previous.$2 != next.$2;
 
+  bool _isNavigatorInactive() {
+    var current = widget.overlayNavigator;
+    if (current.isDisposed) return true;
+    while (current is OverlayNavigatorProxy) {
+      final active = current.activeNavigator;
+      if (active == null || active.isDisposed) return true;
+      current = active;
+    }
+    return false;
+  }
+
   List<OverlayRoute<dynamic>> _liveVisibleRoutes() => widget
       .overlayNavigator
       .currentState
@@ -245,7 +256,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
     final canRetain =
         widget.retainExitingRoutes && widget.routeViewBuilder != null;
-    if (!canRetain || scopeSwitched) {
+    if (!canRetain || scopeSwitched || _isNavigatorInactive()) {
       _exitingRoutes.clear();
       _lastVisible = List<OverlayRoute<dynamic>>.of(nextVisible);
       return;
@@ -299,6 +310,10 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
   @override
   Widget build(BuildContext context) {
+    if (_isNavigatorInactive() && _exitingRoutes.isNotEmpty) {
+      _exitingRoutes.clear();
+      _lastVisible = const [];
+    }
     final active = _liveVisibleRoutes();
     // Place exiting routes before active routes so incoming modals of the same
     // lane and priority paint above exiting transitions.

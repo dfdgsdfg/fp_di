@@ -1,10 +1,9 @@
 import 'dart:async';
 
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/src/machine/command_state_machine.dart'
+    show stateMachineHasPendingWork;
 import 'package:temporal_prop/temporal_prop.dart';
-
-import '../machine/command_state_machine.dart';
-import '../machine/contract.dart';
-import '../mixins/contract.dart';
 
 /// Event probe used by `verification.dart` for model checking and Stateful PBT.
 final class EventProbe<VM, E> {

@@ -1,13 +1,13 @@
 // Widget and temporal verification tests executing `packages/dangular/example/`
 // while keeping TemporalSpec definitions in test code rather than production.
 import 'package:dangular/dangular.dart';
-import 'package:dangular/testing.dart';
 import 'package:flutter/material.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../example/main.dart' as workspace_example;
 import '../example/session_scope.dart' as session_example;
 import '../example/supervisor_session_router.dart' as supervisor_example;
+import 'support/integration_verification.dart';
 
 TemporalSpec<int, String, workspace_example.WorkspaceEvent, dynamic, dynamic>
 _workspaceSpec() => TemporalSpec.all(<

@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:math' show Random;
 
 import 'package:fp_di/fp_di.dart';
-import 'package:fp_di/verification.dart';
+import 'package:fp_di/testing.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
+
+import 'support/atomic_pbt_actions.dart';
 
 const _kRoot = TypedIdentityKey<String>.named('root');
 const _kOpt = TypedIdentityKey<String>.named('opt');

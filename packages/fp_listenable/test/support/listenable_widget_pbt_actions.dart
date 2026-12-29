@@ -1,10 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
-import 'package:fp_signal/verification.dart';
+import 'package:fp_listenable/fp_listenable.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
-
-import '../runtime/adapter.dart';
 
 /// Reusable one-operation [WidgetPbtAction] builders for
 /// `ValueListenableSelector`, [BatchValueNotifier], and [ListenableBatch]

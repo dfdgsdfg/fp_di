@@ -4,6 +4,8 @@ import 'package:dangular/testing.dart' as dangular_testing;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/integration_verification.dart' as integration_verification;
+
 final class _CounterEvent {
   const _CounterEvent();
 }
@@ -64,7 +66,7 @@ void main() {
       await scope.initialize();
 
       final verifier =
-          dangular_testing.StateMachineVerifier.direct<
+          integration_verification.StateMachineVerifier.direct<
             _UmbrellaVm,
             int,
             String,
@@ -72,10 +74,10 @@ void main() {
             dynamic,
             dynamic
           >(
-            config: dangular_testing.DirectFiniteModelConfig(
+            config: integration_verification.DirectFiniteModelConfig(
               create: _UmbrellaVm.new,
               probes: [
-                dangular_testing.EventProbe.finite(
+                integration_verification.EventProbe.finite(
                   name: 'inc',
                   values: const [_CounterEvent()],
                   guard: (vm) => vm.state.value < 2,

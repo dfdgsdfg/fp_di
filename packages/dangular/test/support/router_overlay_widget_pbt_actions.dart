@@ -183,4 +183,145 @@ abstract final class RouterOverlayWidgetPbtActions {
       onAfter?.call(host);
     },
   );
+
+  /// Builds a widget action invoking `delegate.setInitialRoutePath(path)`.
+  static WidgetPbtAction<H> setInitialRoutePath<H>({
+    String name = 'router_overlay_initial_path',
+    int weight = 1,
+    required NavigationRouterDelegate Function(H host) delegateOf,
+    required String Function(H host, WidgetPbtContext ctx) pathOf,
+    FutureOr<void> Function(H host)? afterExecute,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, String path)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (label != null) ctx.classify(label);
+      final path = pathOf(host, ctx);
+      await delegateOf(host).setInitialRoutePath(path);
+      if (afterExecute != null) await afterExecute(host);
+      onAfter?.call(host, path);
+    },
+  );
+
+  /// Builds a widget action invoking `delegate.setRestoredRoutePath(path)`.
+  static WidgetPbtAction<H> restoreRoutePath<H>({
+    String name = 'router_overlay_restore_path',
+    int weight = 1,
+    required NavigationRouterDelegate Function(H host) delegateOf,
+    required String Function(H host, WidgetPbtContext ctx) pathOf,
+    FutureOr<void> Function(H host)? afterExecute,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, String path)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (label != null) ctx.classify(label);
+      final path = pathOf(host, ctx);
+      await delegateOf(host).setRestoredRoutePath(path);
+      if (afterExecute != null) await afterExecute(host);
+      onAfter?.call(host, path);
+    },
+  );
+
+  /// Builds a widget action invoking `delegate.setNewRoutePath(path)`.
+  static WidgetPbtAction<H> setNewRoutePath<H>({
+    String name = 'router_overlay_new_path',
+    int weight = 1,
+    required NavigationRouterDelegate Function(H host) delegateOf,
+    required String Function(H host, WidgetPbtContext ctx) pathOf,
+    FutureOr<void> Function(H host)? afterExecute,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, String path)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (label != null) ctx.classify(label);
+      final path = pathOf(host, ctx);
+      await delegateOf(host).setNewRoutePath(path);
+      if (afterExecute != null) await afterExecute(host);
+      onAfter?.call(host, path);
+    },
+  );
+
+  /// Builds a widget action installing or clearing `delegate.onNewRoutePath`.
+  static WidgetPbtAction<H> setOnNewRoutePath<H>({
+    String name = 'router_overlay_set_path_handler',
+    int weight = 1,
+    required NavigationRouterDelegate Function(H host) delegateOf,
+    required FutureOr<void> Function(String path)? Function(
+      H host,
+      WidgetPbtContext ctx,
+    )
+    handlerOf,
+    FutureOr<void> Function(H host)? afterExecute,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (label != null) ctx.classify(label);
+      delegateOf(host).onNewRoutePath = handlerOf(host, ctx);
+      if (afterExecute != null) await afterExecute(host);
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds a widget action completing a retained exiting overlay transition
+  /// (invoking `OverlayRouteViewContext.onExitComplete`).
+  static WidgetPbtAction<H> completeOverlayExit<H>({
+    String name = 'router_overlay_complete_exit',
+    int weight = 1,
+    required void Function()? Function(H host, WidgetPbtContext ctx) callbackOf,
+    FutureOr<void> Function(H host)? afterExecute,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) async {
+      if (label != null) ctx.classify(label);
+      final callback = callbackOf(host, ctx);
+      if (callback == null) return;
+      callback();
+      if (afterExecute != null) await afterExecute(host);
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds a widget action switching `PageOverlayHost.useOverlayPortal`
+  /// between `true` and `false` and re-pumping the widget tree.
+  static WidgetPbtAction<H> setOverlayPortal<H>({
+    String name = 'router_overlay_set_portal',
+    int weight = 1,
+    required bool Function(H host, WidgetPbtContext ctx) usePortalOf,
+    required FutureOr<void> Function(H host, bool usePortal) apply,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, bool usePortal)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (label != null) ctx.classify(label);
+      final next = usePortalOf(host, ctx);
+      await apply(host, next);
+      onAfter?.call(host, next);
+    },
+  );
 }

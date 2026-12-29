@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:dangular_state_machine/verification.dart';
+import 'support/verification.dart';
 import 'package:temporal_prop/temporal_prop.dart' show runTemporalGenerator;
 import 'package:test/test.dart';
 

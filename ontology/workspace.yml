@@ -329,13 +329,6 @@ relations:
     evidence:
       - packages/fp_di/pubspec.yaml
       - specs/di/temporal/spec.md
-  - from: fp_di_core
-    type: depends_on
-    to: temporal_prop
-    description: fp_di exposes isolated TemporalGenerator atomic PBT action builders via lib/verification.dart.
-    evidence:
-      - packages/fp_di/pubspec.yaml
-      - packages/fp_di/lib/verification.dart
   - from: fp_di_flutter
     type: depends_on
     to: fp_key_flutter
@@ -350,13 +343,6 @@ relations:
     evidence:
       - packages/fp_di_flutter/pubspec.yaml
       - specs/di/architecture/spec.md
-  - from: fp_di_flutter
-    type: depends_on
-    to: temporal_prop_flutter
-    description: fp_di_flutter exposes isolated widget temporal verification actions via lib/verification.dart.
-    evidence:
-      - packages/fp_di_flutter/pubspec.yaml
-      - packages/fp_di_flutter/lib/verification.dart
   - from: fp_di_flutter
     type: depends_on
     to: flutter_sdk
@@ -496,13 +482,6 @@ relations:
     type: depends_on
     to: temporal_prop_core
     description: dangular_state_machine builds temporal contracts and assert-guarded observers on temporal_prop_core.
-    evidence:
-      - packages/dangular_state_machine/pubspec.yaml
-      - specs/state_machine/temporal/spec.md
-  - from: dangular_state_machine
-    type: depends_on
-    to: temporal_prop
-    description: dangular_state_machine binds TemporalSpec oracles and exports lib/verification.dart over temporal_prop.
     evidence:
       - packages/dangular_state_machine/pubspec.yaml
       - specs/state_machine/temporal/spec.md
@@ -684,14 +663,8 @@ relations:
       - packages/dangular/pubspec.yaml
   - from: dangular
     type: depends_on
-    to: temporal_prop
-    description: dangular exports temporal specs, monitors, and verification drivers.
-    evidence:
-      - packages/dangular/pubspec.yaml
-  - from: dangular
-    type: depends_on
-    to: temporal_prop_flutter
-    description: dangular delegates widget observers and test matchers to temporal_prop_flutter.
+    to: temporal_prop_core
+    description: dangular exports contract-only temporal specs and runtime observers over temporal_prop_core.
     evidence:
       - packages/dangular/pubspec.yaml
   - from: dangular

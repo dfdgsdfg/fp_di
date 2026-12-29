@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/src/machine/command_state_machine.dart'
+    show attachMachineChannelTap, stateMachineHasPendingWork;
+import 'package:dangular_state_machine/src/mixins/external_channel_mixin.dart'
+    show attachExternalNotificationTap;
+import 'package:dangular_state_machine/testing.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
-import '../machine/command_state_machine.dart';
-import '../machine/contract.dart';
-import '../mixins/contract.dart';
-import '../mixins/external_channel_mixin.dart';
-import '../testing/state_machine_temporal_observer.dart';
 import 'event_probe.dart';
 import 'state_machine_verifier.dart';
 import 'temporal_model_binding.dart';

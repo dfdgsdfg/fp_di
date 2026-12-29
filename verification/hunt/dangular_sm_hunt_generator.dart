@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:dangular_state_machine/verification.dart';
-import 'package:temporal_prop/temporal_prop.dart';
+import '../../packages/dangular_state_machine/test/support/verification.dart';
 
 /// Immutable observation snapshot of [DangularSmHuntHost] for [TemporalSpec].
 final class DangularSmHuntObs {

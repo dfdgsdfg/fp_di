@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/temporal.dart';
+import 'package:dangular_state_machine/testing.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
-import '../machine/command_state_machine.dart';
-import '../mixins/contract.dart';
-import '../temporal/state_machine_temporal.dart';
-import '../testing/state_machine_temporal_observer.dart';
 import 'direct_finite_model.dart';
 import 'event_probe.dart';
 import 'state_machine_pbt_config.dart';

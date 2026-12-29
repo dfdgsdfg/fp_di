@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:dangular/dangular.dart';
-import 'package:dangular/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/integration_verification.dart';
 
 final class _PlainVm extends CommandViewModel<int, String, String> {
   _PlainVm() : super(initialState: 0) {

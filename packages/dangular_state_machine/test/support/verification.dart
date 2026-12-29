@@ -1,5 +1,4 @@
-/// Pure-Dart temporal verification engine and [SignalPbtActions] for
-/// `fp_signal`.
+/// Pure-Dart temporal verification engine for `dangular_state_machine`.
 ///
 /// Kept isolated from runtime barrels so production apps incur zero
 /// `ModelChecker` or `TemporalGenerator` overhead.
@@ -10,9 +9,7 @@ export 'package:temporal_prop/temporal_prop.dart'
         AsyncFuzzController,
         AsyncInterleavingMode,
         CounterexampleReplayResult,
-        DisposalLeakTracker,
         FairnessConstraint,
-        Gen,
         ModelAction,
         ModelCheckResult,
         ModelChecker,
@@ -26,21 +23,22 @@ export 'package:temporal_prop/temporal_prop.dart'
         RefinementFailureKind,
         ReplayOutcome,
         SnapshotProjector,
-        TemporalCounterexampleRecord,
         TemporalGenerator,
         TemporalGeneratorRunResult,
         TemporalModel,
         TemporalRefinement,
         TemporalSnapshot,
         TemporalSpec,
-        TemporalSpecRuntime,
         TemporalStepKind,
         TemporalTestZone,
         TemporalTransitionStatus,
-        TemporalViolation,
-        replayCounterexample,
-        runTemporalGenerator;
+        TemporalViolation;
 
-export 'src/verification/atomic_pbt_actions.dart';
-export 'temporal.dart';
-export 'testing.dart';
+export 'package:dangular_state_machine/temporal.dart';
+export 'package:dangular_state_machine/testing.dart';
+export 'verification/atomic_pbt_actions.dart';
+export 'verification/direct_finite_model.dart';
+export 'verification/event_probe.dart';
+export 'verification/state_machine_pbt_config.dart';
+export 'verification/state_machine_verifier.dart';
+export 'verification/temporal_model_binding.dart';

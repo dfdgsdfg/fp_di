@@ -56,18 +56,6 @@ nodes:
         path: packages/dangular_state_machine/lib/src/testing/coordination_temporal_observer.dart
         symbol: CoordinationTemporalObserver
       - type: file
-        path: packages/dangular_state_machine/lib/src/verification/state_machine_verifier.dart
-        symbol: StateMachineVerifier
-      - type: file
-        path: packages/dangular_state_machine/lib/src/verification/atomic_pbt_actions.dart
-        symbol: StateMachinePbtActions
-      - type: file
-        path: packages/dangular_state_machine/lib/src/verification/supervisor_pbt_actions.dart
-        symbol: SupervisorPbtActions
-      - type: file
-        path: packages/dangular_state_machine/lib/src/verification/fuzz_pbt_actions.dart
-        symbol: FuzzPbtActions
-      - type: file
         path: packages/dangular_state_machine/lib/src/command/contract.dart
         symbol: Command
       - type: file
@@ -325,23 +313,11 @@ nodes:
         path: packages/dangular/lib/src/session/fp_di_session_router_controller.dart
         symbol: FpDiSessionRouterController
       - type: file
-        path: packages/dangular/lib/src/temporal/temporal_view_model_observer.dart
+        path: packages/dangular/lib/src/testing/temporal_view_model_observer.dart
         symbol: TemporalViewModelObserver
-      - type: file
-        path: packages/dangular/lib/src/temporal/temporal_router_visibility_observer.dart
-        symbol: TemporalRouterVisibilityObserver
       - type: file
         path: packages/dangular/lib/src/scope/di_view_model_scope.dart
         symbol: DiViewModelScope
-      - type: file
-        path: packages/dangular/lib/src/temporal/temporal_view_model_scope.dart
-        symbol: TemporalViewModelScope
-      - type: file
-        path: packages/dangular/lib/src/temporal/view_model_pbt_actions.dart
-        symbol: ViewModelPbtActions
-      - type: file
-        path: packages/dangular/lib/src/temporal/view_model_widget_pbt_actions.dart
-        symbol: ViewModelWidgetPbtActions
     evidence:
       - specs/dangular/architecture/spec.md
       - specs/dangular/fp_di_binding/spec.md

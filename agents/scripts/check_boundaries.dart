@@ -179,21 +179,29 @@ void main() {
         'fp_key',
         'fp_signal',
         'temporal_prop_core',
-        'temporal_prop',
       };
       final unexpected = runtimeDeps.difference(allowed);
-      final missing = {
-        'fp_cancel',
-        'fp_key',
-        'fp_signal',
-        'temporal_prop_core',
-      }.difference(runtimeDeps);
+      final missing = allowed.difference(runtimeDeps);
       if (unexpected.isNotEmpty || missing.isNotEmpty) {
         errors.add(
           'packages/$pkg/pubspec.yaml: expected runtime dependencies '
-          'fp_cancel, fp_key, fp_signal, temporal_prop_core '
-          '(+ optional temporal_prop), found ${runtimeDeps.join(', ')}',
+          'fp_cancel, fp_key, fp_signal, temporal_prop_core only, '
+          'found ${runtimeDeps.join(', ')}',
         );
+      }
+    }
+
+    if (pkg == 'dangular') {
+      for (final forbidden in const [
+        'temporal_prop',
+        'temporal_prop_flutter',
+      ]) {
+        if (runtimeDeps.contains(forbidden)) {
+          errors.add(
+            'packages/$pkg/pubspec.yaml: runtime dependencies MUST NOT '
+            'include $forbidden (keep in dev_dependencies)',
+          );
+        }
       }
     }
 
@@ -257,9 +265,8 @@ void main() {
             for (final forbidden in [
               'fp_di',
               'fp_di_flutter',
-              if (sub != 'test' && pkg != 'dangular_state_machine')
-                'temporal_prop',
-              'temporal_prop_flutter',
+              if (sub != 'test') 'temporal_prop',
+              if (sub != 'test') 'temporal_prop_flutter',
               'dangular_fp_di',
               'dangular',
             ]) {
@@ -330,6 +337,14 @@ void _checkStateMachineBarrelIsolation(Directory root, List<String> errors) {
 
     for (final match in _importOrExportPattern.allMatches(text)) {
       final uri = match.group(1)!;
+      if (uri.startsWith('package:temporal_prop/') ||
+          uri.startsWith('package:temporal_prop_flutter/') ||
+          uri.contains('verification.dart') ||
+          uri.contains('src/verification/')) {
+        errors.add(
+          '$rel: dangular_state_machine lib MUST NOT import/export $uri',
+        );
+      }
       if (isCore &&
           (uri.startsWith('package:temporal_prop') ||
               uri.contains('temporal.dart') ||
@@ -478,6 +493,24 @@ void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
     }
   }
 
+  final dangularLib = Directory('${root.path}/packages/dangular/lib');
+  if (dangularLib.existsSync()) {
+    for (final entity in dangularLib.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final rel = entity.path.substring(root.path.length + 1);
+      final text = entity.readAsStringSync();
+      for (final match in _importOrExportPattern.allMatches(text)) {
+        final uri = match.group(1)!;
+        if (uri.startsWith('package:temporal_prop/') ||
+            uri.startsWith('package:temporal_prop_flutter/') ||
+            uri.contains('verification.dart') ||
+            uri.contains('src/verification/')) {
+          errors.add('$rel: dangular lib MUST NOT import/export $uri');
+        }
+      }
+    }
+  }
+
   final dangularTemporal = File(
     '${root.path}/packages/dangular/lib/temporal.dart',
   );
@@ -507,7 +540,6 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
     final unexpected = deps.difference(const {
       'fp_cancel',
       'fp_key',
-      'temporal_prop',
       'temporal_prop_core',
     });
     if (unexpected.isNotEmpty) {
@@ -540,12 +572,6 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
       final isTesting =
           rel == 'packages/fp_di/lib/testing.dart' ||
           rel.startsWith('packages/fp_di/lib/src/testing/');
-      final isVerification =
-          rel == 'packages/fp_di/lib/verification.dart' ||
-          rel.startsWith('packages/fp_di/lib/src/verification/');
-      final isVerificationSrc = rel.startsWith(
-        'packages/fp_di/lib/src/verification/',
-      );
       // Note: src/runtime/scope.dart imports ../model/shape_graph.dart for its
       // assert-guarded runtime_inspector.dart part.
       for (final match in _importOrExportPattern.allMatches(text)) {
@@ -572,20 +598,10 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
                 uri.startsWith('src/core/'))) {
           errors.add('$rel: fp_di contract MUST NOT expose runtime/core $uri');
         }
-        if (!isVerification &&
-            (uri.startsWith('package:temporal_prop/') ||
-                uri.contains('verification.dart') ||
-                uri.contains('src/verification/'))) {
-          errors.add(
-            '$rel: non-verification fp_di file MUST NOT import/export $uri',
-          );
-        }
-        if (isVerificationSrc &&
-            (uri.contains('src/runtime/') || uri.endsWith('/fp_di.dart'))) {
-          errors.add(
-            '$rel: fp_di verification implementation MUST depend on '
-            'contract.dart, not $uri',
-          );
+        if (uri.startsWith('package:temporal_prop/') ||
+            uri.contains('verification.dart') ||
+            uri.contains('src/verification/')) {
+          errors.add('$rel: fp_di lib MUST NOT import/export $uri');
         }
         if (isCore &&
             (uri.startsWith('package:temporal_prop_core/') ||
@@ -651,7 +667,6 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
       'flutter',
       'fp_di',
       'fp_key_flutter',
-      'temporal_prop_flutter',
     });
     if (unexpected.isNotEmpty) {
       errors.add(
@@ -678,12 +693,6 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
       final isTesting =
           rel == 'packages/fp_di_flutter/lib/testing.dart' ||
           rel.startsWith('packages/fp_di_flutter/lib/src/testing/');
-      final isVerification =
-          rel == 'packages/fp_di_flutter/lib/verification.dart' ||
-          rel.startsWith('packages/fp_di_flutter/lib/src/verification/');
-      final isVerificationSrc = rel.startsWith(
-        'packages/fp_di_flutter/lib/src/verification/',
-      );
       for (final match in _importOrExportPattern.allMatches(text)) {
         final uri = match.group(1)!;
         if (uri.startsWith('package:fp_di/src/')) {
@@ -696,26 +705,13 @@ void _checkFpDiTemporalBoundaries(Directory root, List<String> errors) {
                 uri == 'package:fp_di/fp_di.dart')) {
           errors.add('$rel: fp_di_flutter runtime MUST NOT import $uri');
         }
-        if (!isVerification &&
-            (uri.startsWith('package:temporal_prop_flutter/') ||
-                uri.startsWith('package:temporal_prop/') ||
-                uri.startsWith('package:temporal_prop_core/') ||
-                uri == 'package:fp_di/verification.dart' ||
-                uri.contains('verification.dart') ||
-                uri.contains('src/verification/'))) {
-          errors.add(
-            '$rel: non-verification fp_di_flutter file MUST NOT '
-            'import/export $uri',
-          );
-        }
-        if (isVerificationSrc &&
-            (uri == 'package:fp_di/fp_di.dart' ||
-                uri.contains('src/runtime/') ||
-                uri.contains('src/widget/'))) {
-          errors.add(
-            '$rel: fp_di_flutter verification implementation MUST depend on '
-            'contract.dart, not $uri',
-          );
+        if (uri.startsWith('package:temporal_prop_flutter/') ||
+            uri.startsWith('package:temporal_prop/') ||
+            uri.startsWith('package:temporal_prop_core/') ||
+            uri == 'package:fp_di/verification.dart' ||
+            uri.contains('verification.dart') ||
+            uri.contains('src/verification/')) {
+          errors.add('$rel: fp_di_flutter lib MUST NOT import/export $uri');
         }
         if (isCore &&
             (uri == 'package:fp_di/temporal.dart' ||
@@ -757,11 +753,7 @@ void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
   final signalPubspec = File('${root.path}/packages/fp_signal/pubspec.yaml');
   if (signalPubspec.existsSync()) {
     final deps = _parseRuntimeDependencies(signalPubspec.readAsStringSync());
-    final unexpected = deps.difference(const {
-      'fp_key',
-      'temporal_prop',
-      'temporal_prop_core',
-    });
+    final unexpected = deps.difference(const {'fp_key', 'temporal_prop_core'});
     if (unexpected.isNotEmpty) {
       errors.add(
         'packages/fp_signal/pubspec.yaml: unexpected runtime dependencies '
@@ -782,7 +774,6 @@ void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
       'fp_key',
       'fp_key_flutter',
       'fp_signal',
-      'temporal_prop_flutter',
     });
     if (unexpected.isNotEmpty) {
       errors.add(
@@ -812,9 +803,6 @@ void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
       final isTesting =
           rel == 'packages/fp_signal/lib/testing.dart' ||
           rel.startsWith('packages/fp_signal/lib/src/testing/');
-      final isVerification =
-          rel == 'packages/fp_signal/lib/verification.dart' ||
-          rel.startsWith('packages/fp_signal/lib/src/verification/');
       for (final match in _importOrExportPattern.allMatches(text)) {
         final uri = match.group(1)!;
         if (uri.startsWith('package:flutter/') ||
@@ -822,13 +810,10 @@ void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
             uri.startsWith('package:temporal_prop_flutter/')) {
           errors.add('$rel: fp_signal MUST NOT import/export $uri');
         }
-        if (!isVerification &&
-            (uri.startsWith('package:temporal_prop/') ||
-                uri.contains('verification.dart') ||
-                uri.contains('src/verification/'))) {
-          errors.add(
-            '$rel: non-verification fp_signal file MUST NOT import/export $uri',
-          );
+        if (uri.startsWith('package:temporal_prop/') ||
+            uri.contains('verification.dart') ||
+            uri.contains('src/verification/')) {
+          errors.add('$rel: fp_signal lib MUST NOT import/export $uri');
         }
         if (isCore &&
             (uri.startsWith('package:temporal_prop_core/') ||
@@ -905,27 +890,18 @@ void _checkSignalTemporalBoundaries(Directory root, List<String> errors) {
       final isTesting =
           rel == 'packages/fp_listenable/lib/testing.dart' ||
           rel.startsWith('packages/fp_listenable/lib/src/testing/');
-      final isVerification =
-          rel == 'packages/fp_listenable/lib/verification.dart' ||
-          rel.startsWith('packages/fp_listenable/lib/src/verification/');
       for (final match in _importOrExportPattern.allMatches(text)) {
         final uri = match.group(1)!;
         if (uri.startsWith('package:fp_signal/src/')) {
           errors.add('$rel: cross-package src/ import forbidden: $uri');
         }
-        if (!isVerification &&
-            (uri.startsWith('package:temporal_prop/') ||
-                uri.startsWith('package:temporal_prop_flutter/') ||
-                uri == 'package:fp_signal/verification.dart' ||
-                uri.contains('verification.dart') ||
-                uri.contains('src/verification/'))) {
-          errors.add(
-            '$rel: non-verification fp_listenable file MUST NOT '
-            'import/export $uri',
-          );
-        }
-        if (!isVerification && uri.startsWith('package:temporal_prop_core/')) {
-          errors.add('$rel: fp_listenable MUST NOT import/export $uri');
+        if (uri.startsWith('package:temporal_prop/') ||
+            uri.startsWith('package:temporal_prop_flutter/') ||
+            uri.startsWith('package:temporal_prop_core/') ||
+            uri == 'package:fp_signal/verification.dart' ||
+            uri.contains('verification.dart') ||
+            uri.contains('src/verification/')) {
+          errors.add('$rel: fp_listenable lib MUST NOT import/export $uri');
         }
         if (isContract &&
             (uri.contains('src/runtime/') ||
