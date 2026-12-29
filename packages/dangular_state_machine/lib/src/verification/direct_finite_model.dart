@@ -242,10 +242,11 @@ _exploreToBinding<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
       final stepMachine = config.create();
       final recorder = _DirectStepRecorder<N, ExtN>();
       stepMachine.registerObserver(recorder);
-      final removeExtTap = stepMachine is ExternalChannelMixin
+      final Object stepObj = stepMachine;
+      final removeExtTap =
+          stepObj is ExternalChannelMixin<dynamic, ExtN, dynamic, dynamic>
           ? attachExternalNotificationTap<ExtN>(
-              stepMachine
-                  as ExternalChannelMixin<dynamic, ExtN, dynamic, dynamic>,
+              stepObj,
               (n) => recorder.extNotification = n,
             )
           : null;

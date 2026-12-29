@@ -619,6 +619,94 @@ void main() {
       expect(verifier.checkModel, throwsStateError);
     },
   );
+
+  test(
+    'Track A checkModel handles inferred Never-channel specs and '
+    'ExternalChannelMixin with ExtN=Never without TypeError (F-01, F-09)',
+    () {
+      final verifier = StateMachineVerifier.direct(
+        config:
+            DirectFiniteModelConfig<
+              _NarrowSpecMachine,
+              int,
+              dynamic,
+              String,
+              dynamic,
+              dynamic
+            >(
+              create: _NarrowSpecMachine.new,
+              probes: [
+                EventProbe.finite(name: 'inc', values: const ['inc']),
+              ],
+            ),
+      );
+      final result = verifier.checkModel();
+      expect(result.passed, isTrue);
+
+      final extVerifier =
+          StateMachineVerifier.direct<
+            _ExtMixinNeverMachine,
+            int,
+            Never,
+            String,
+            Never,
+            Never
+          >(
+            config: DirectFiniteModelConfig(
+              create: _ExtMixinNeverMachine.new,
+              probes: [
+                EventProbe.finite(name: 'inc', values: const ['inc']),
+              ],
+            ),
+          );
+      expect(extVerifier.checkModel().passed, isTrue);
+    },
+  );
+}
+
+final class _SimpleIncCmd extends Command<int, String> {
+  @override
+  Type get eventType => String;
+  @override
+  void execute(CommandContext<int, String> context) {
+    if (context.currentState < 2) {
+      context.emit(context.currentState + 1);
+    }
+  }
+}
+
+final class _NarrowSpecMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+  _NarrowSpecMachine() : super(initialState: 0) {
+    on(_SimpleIncCmd());
+  }
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'bounded',
+        holds: (s) => !s.hasState || (s.state! >= 0 && s.state! <= 2),
+      );
+}
+
+final class _ExtMixinNeverMachine extends CommandStateMachine<int, String>
+    with ExternalChannelMixin<int, String, int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+  _ExtMixinNeverMachine() : super(initialState: 0) {
+    on(_SimpleIncCmd());
+  }
+
+  @override
+  void handleExternalEvent(int event) => emitExternalNotification('$event');
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'ext-bounded',
+        holds: (s) => !s.hasState || (s.state! >= 0 && s.state! <= 2),
+      );
 }
 
 final class _MicrotaskCmd extends Command<int, String> {

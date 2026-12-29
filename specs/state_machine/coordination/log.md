@@ -65,3 +65,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Add optional `Iterable<ExecutionLane> childLanes = const []` to `onPlan` for static `init()` DAG validation without calling event closures, require `EventPolicy.restartable` to await active `ensure` finalization before starting the replacement, unwind nested `ensure` blocks innermost-first with local `recover` catching only inner cleanup errors, and restrict `PlanDropBehavior` strictly to `droppable` / `dropWhile*` drops.
 - Consequences: Static DAG checks in `init()` stay pure and type-safe, `restartable` and `cancelAndAwaitGroups` share uniform overlap-free cleanup guarantees, and `PlanOutcome` remains unambiguous across drop, cancel, and error paths.
 - References: [Coordination spec](spec.md), [Workspace algebraic architecture](../../algebra/spec.md#4-sm--vm-three-axis-concurrency--commandalgebra--commandplan-laws).
+
+## [2026-12-29] decision | Settle cancelled awaitEffect on onCancel completion rather than awaiting uncooperative effect futures
+
+- Context: `R-UC-SM-ORD-005` previously required `awaitEffect` cancellation to await effect settlement before marking a plan run settled. However, external effect futures may ignore cancellation and wedge `cancelAndAwaitGroups` or `dispose()`. The runtime and tests already settle immediately after synchronous `onCancel` and await only a `Future` returned by `onCancel`.
+- Decision: Keep runtime settlement tied to `onCancel` completion. Invoke `onCancel` synchronously on cancellation and await its returned `Future` before settling. Require callers that need effect draining to return a draining `Future` from `onCancel`.
+- Consequences: Uncooperative external futures cannot block `dispose()` or `cancelAndAwaitGroups` indefinitely, and callers needing strict drain ordering explicitly opt in by returning a `Future` from `onCancel`.
+- References: [Coordination requirements](requirements.md#r-uc-sm-ord-005), [Coordination spec](spec.md).

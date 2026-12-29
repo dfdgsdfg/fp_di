@@ -1,4 +1,6 @@
 import 'package:dangular_state_machine/temporal.dart';
+import 'package:temporal_prop_core/contract.dart'
+    show AlwaysProperty, AtomExpr, PreviouslyExpr, TransitionProperty, allHold;
 
 import '../view_model/contract.dart';
 
@@ -185,23 +187,80 @@ abstract final class ViewModelTemporalSpecs {
   }) => spec.liftTo<S, N, E, Never, Never>(project, debugLabel: debugLabel);
 
   /// Lifts a 1-channel [SignalTemporalSpec] governing [TransitionStatus] onto
-  /// a [ViewModelTemporalSpec] evaluating snapshot `status`.
+  /// a [ViewModelTemporalSpec] evaluating snapshot `status` and consecutive
+  /// `(prev, next)` status pairs on [TemporalStepKind.transitionStatus] steps.
   static ViewModelTemporalSpec<S, N, E> fromTransitionSignal<S, N, E>(
     SignalTemporalSpec<TransitionStatus> spec, {
     String? debugLabel,
-  }) => spec.contramapSnapshot<S, N, E, Never, Never>(
-    (s) => SignalTemporalSnapshot<TransitionStatus>(
+  }) {
+    SignalTemporalSnapshot<TransitionStatus> project(
+      ViewModelTemporalSnapshot<S, N, E> s, {
+      TransitionStatus? prevStatus,
+    }) => SignalTemporalSnapshot<TransitionStatus>(
       stepIndex: s.stepIndex,
       kind: s.kind == TemporalStepKind.transitionStatus
           ? TemporalStepKind.stateChange
           : s.kind,
+      prevState: prevStatus,
+      hasPrevState: prevStatus != null,
       state: _toTransitionStatus(s.status),
       hasState: true,
       disposed: s.disposed,
       failure: s.failure,
-    ),
-    debugLabel: debugLabel ?? spec.debugLabel,
-  );
+    );
+
+    final lifted = <SnapshotProperty<S, N, E, Never, Never>>[
+      for (final p in spec.properties)
+        switch (p) {
+          TransitionProperty<SignalTemporalSnapshot<TransitionStatus>>(
+            :final name,
+            :final expr,
+            :final isTransition,
+          ) =>
+            AlwaysProperty<ViewModelTemporalSnapshot<S, N, E>>(
+              name,
+              allHold<ViewModelTemporalSnapshot<S, N, E>>([
+                for (final prev in TransitionStatus.values)
+                  PreviouslyExpr<ViewModelTemporalSnapshot<S, N, E>>(
+                        AtomExpr<ViewModelTemporalSnapshot<S, N, E>>(
+                          (outer) => _toTransitionStatus(outer.status) == prev,
+                          label: 'prevStatus==${prev.name}',
+                        ),
+                      )
+                      .and(
+                        AtomExpr<ViewModelTemporalSnapshot<S, N, E>>((outer) {
+                          if (outer.kind != TemporalStepKind.transitionStatus) {
+                            return false;
+                          }
+                          final inner = project(outer, prevStatus: prev);
+                          return isTransition != null
+                              ? isTransition(inner)
+                              : inner.isStateTransition;
+                        }, label: 'isTransition(${prev.name})'),
+                      )
+                      .implies(
+                        expr.contramap<ViewModelTemporalSnapshot<S, N, E>>(
+                          (outer) => project(outer, prevStatus: prev),
+                        ),
+                      ),
+              ]),
+              when: AtomExpr<ViewModelTemporalSnapshot<S, N, E>>(
+                (outer) => outer.kind == TemporalStepKind.transitionStatus,
+                label: 'isTransitionStatus',
+              ),
+            ),
+          final other => other.contramap<ViewModelTemporalSnapshot<S, N, E>>(
+            project,
+          ),
+        },
+    ];
+
+    return ViewModelTemporalSpec<S, N, E>(
+      properties: lifted,
+      debugLabel: debugLabel ?? spec.debugLabel,
+      maxTraceHistory: spec.maxTraceHistory,
+    );
+  }
 }
 
 TransitionStatus _toTransitionStatus(TemporalTransitionStatus status) =>

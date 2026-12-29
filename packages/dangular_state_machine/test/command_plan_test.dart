@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:dangular_state_machine/temporal.dart' show TemporalViolation;
+import 'package:dangular_state_machine/testing.dart';
 import 'package:test/test.dart';
 
 final class _StepEvent with CompletableEventMixin {
@@ -698,5 +698,249 @@ void main() {
         await machine.dispose();
       },
     );
+
+    test('restartable lane-free onPlan awaits active ensure cleanup including '
+        'nested child ensure and triple burst (H2/F-03)', () async {
+      final log = <String>[];
+      final bodyGates = <int, Completer<void>>{};
+      final cleanupGates = <int, Completer<void>>{};
+      final host = CommandStateMachineTestHost(
+        configure: (self) {
+          self.onPlan<_RestartEnsureEv>(
+            (ev) =>
+                CommandPlan.awaitEffect<String, Object, void>(
+                  (_) async {
+                    log.add('body-start:${ev.id}');
+                    await bodyGates[ev.id]!.future;
+                    log.add('body-end:${ev.id}');
+                  },
+                  onCancel: () {
+                    log.add('cancel:${ev.id}');
+                    if (!bodyGates[ev.id]!.isCompleted) {
+                      bodyGates[ev.id]!.complete();
+                    }
+                  },
+                ).ensure(
+                  CommandPlan.awaitEffect<String, Object, void>((_) async {
+                    log.add('cleanup-start:${ev.id}');
+                    await cleanupGates[ev.id]!.future;
+                    log.add('cleanup-end:${ev.id}');
+                  }),
+                ),
+            policy: const EventPolicy.restartable(),
+          );
+        },
+      );
+      final observer = CoordinationTemporalObserver.attach(host);
+      await host.init();
+
+      bodyGates[1] = Completer<void>();
+      cleanupGates[1] = Completer<void>();
+      bodyGates[2] = Completer<void>();
+      cleanupGates[2] = Completer<void>();
+      bodyGates[3] = Completer<void>();
+      cleanupGates[3] = Completer<void>();
+
+      final f1 = host.addCompletable(_RestartEnsureEv(1));
+      await Future<void>.delayed(Duration.zero);
+      expect(log, ['body-start:1']);
+
+      final f2 = host.addCompletable(_RestartEnsureEv(2));
+      final f3 = host.addCompletable(_RestartEnsureEv(3));
+      await Future<void>.delayed(Duration.zero);
+      // Run 2 was superseded by Run 3 while waiting on Run 1's ensure;
+      // Run 3 must not start until Run 1's cleanup finishes.
+      expect(log, contains('cleanup-start:1'));
+      expect(log, isNot(contains('body-start:2')));
+      expect(log, isNot(contains('body-start:3')));
+
+      cleanupGates[1]!.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        log.indexOf('cleanup-end:1'),
+        lessThan(log.indexOf('body-start:3')),
+      );
+      expect(log, isNot(contains('body-start:2')));
+
+      bodyGates[3]!.complete();
+      cleanupGates[3]!.complete();
+      await Future.wait([f1, f2, f3]);
+
+      expect(observer.traceState.cleanupBeforeStartViolated, isFalse);
+      expect(observer.traceState.ensureBeforeReplacementViolated, isFalse);
+      observer.dispose();
+      await host.dispose();
+    });
+
+    test('debounced CommandPlan.dispatch returns cancelled when superseded and '
+        'cancels timer on parentPlanToken cancel (H3/M4/F-07)', () async {
+      final log = <String>[];
+      final searchStarted = Completer<void>();
+      final searchGate = Completer<void>();
+      final host = CommandStateMachineTestHost(
+        configure: (self) {
+          self.on(_DebouncedRestartableCmd(log, searchStarted, searchGate));
+        },
+      );
+      await host.init();
+
+      // Part A: external add() supersedes debounced child -> cancelled, tail
+      // skipped.
+      var tailRan = false;
+      final planA = host.runPlan(
+        const CommandPlan<String, Object>.dispatch(_DebouncedEv('a')).then(
+          CommandPlan.branch((_) {
+            tailRan = true;
+            return const CommandPlan.empty();
+          }),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      host.add(_DebouncedEv('b'));
+      expect(await planA, PlanOutcome.cancelled);
+      expect(tailRan, isFalse);
+
+      // Wait for 'b' to start running.
+      await searchStarted.future.timeout(const Duration(seconds: 2));
+      expect(log, ['start:b']);
+
+      // Part B: cancelling parent plan during debounce does not supersede 'b'.
+      final cancelSource = CancelSource();
+      final planB = host.runPlan(
+        const CommandPlan<String, Object>.dispatch(_DebouncedEv('c')),
+        cancelToken: cancelSource.token,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      cancelSource.cancel(const ExternalCancelReason('abort-debounce'));
+      expect(
+        await planB.timeout(const Duration(milliseconds: 200)),
+        PlanOutcome.cancelled,
+      );
+      // Wait past debounce window to ensure late timer cannot cancel 'b'.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(log, ['start:b']);
+
+      searchGate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(log, ['start:b', 'done:b']);
+      cancelSource.dispose();
+      await host.dispose();
+    });
+
+    test('re-entrant dispose in onCommandComplete settles deferred barrier '
+        'runPlan without hanging (F-06)', () async {
+      final lane1 = ExecutionLane('l1');
+      final lane2 = ExecutionLane('l2');
+      final gateA = Completer<void>();
+      var disposeOnce = false;
+      late final CommandStateMachineTestHost host;
+      host = CommandStateMachineTestHost(
+        configure: (self) {
+          self.on(
+            _AsyncBarrierTriggerCmd(gateA),
+            coordination: CommandCoordination.onLane(lane1),
+          );
+          self.registerObserver(
+            _DisposeOnCompleteObserver(() {
+              if (!disposeOnce) {
+                disposeOnce = true;
+                final disposing = host.dispose();
+                if (disposing is Future<void>) unawaited(disposing);
+              }
+            }),
+          );
+        },
+      );
+      await host.init();
+
+      final runA = host.addCompletable(_BarrierTriggerEv());
+      final deferredPlan = host.runPlan(
+        const CommandPlan.empty(),
+        coordination:
+            CommandCoordination.onLane(lane2) +
+            CommandCoordination.afterLanes([lane1]),
+      );
+
+      gateA.complete();
+      await runA;
+      expect(
+        await deferredPlan.timeout(const Duration(seconds: 2)),
+        PlanOutcome.cancelled,
+      );
+      expect(host.isDisposed, isTrue);
+    });
   });
+}
+
+final class _RestartEnsureEv with CompletableEventMixin {
+  _RestartEnsureEv(this.id);
+  final int id;
+}
+
+final class _DebouncedEv {
+  const _DebouncedEv(this.tag);
+  final String tag;
+}
+
+final class _DebouncedRestartableCmd extends Command<String, _DebouncedEv> {
+  _DebouncedRestartableCmd(this.log, this.started, this.gate);
+  final List<String> log;
+  final Completer<void> started;
+  final Completer<void> gate;
+
+  @override
+  Type get eventType => _DebouncedEv;
+
+  @override
+  EventPolicy get policy =>
+      const EventPolicy.debounceRestartable(Duration(milliseconds: 80));
+
+  @override
+  Future<void> execute(CommandContext<String, _DebouncedEv> context) async {
+    log.add('start:${context.event.tag}');
+    if (!started.isCompleted) started.complete();
+    await gate.future;
+    if (!context.cancelToken.isCancelled) {
+      log.add('done:${context.event.tag}');
+    }
+  }
+}
+
+final class _BarrierTriggerEv with CompletableEventMixin {}
+
+final class _AsyncBarrierTriggerCmd extends Command<String, _BarrierTriggerEv> {
+  _AsyncBarrierTriggerCmd(this.gate);
+  final Completer<void> gate;
+
+  @override
+  Type get eventType => _BarrierTriggerEv;
+
+  @override
+  Future<void> execute(
+    CommandContext<String, _BarrierTriggerEv> context,
+  ) async {
+    await gate.future;
+  }
+}
+
+final class _DisposeOnCompleteObserver
+    with StateMachineObserver, CommandObserver {
+  _DisposeOnCompleteObserver(this.onComplete);
+  final VoidCallback onComplete;
+
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) => onComplete();
+}
+
+final class CommandStateMachineTestHost
+    extends CommandStateMachine<String, Object> {
+  CommandStateMachineTestHost({
+    required void Function(CommandStateMachineTestHost self) configure,
+  }) : super(initialState: 'init') {
+    configure(this);
+  }
 }

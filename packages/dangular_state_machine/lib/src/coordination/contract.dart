@@ -269,6 +269,12 @@ sealed class CommandPlan<S, E> {
 
   /// Awaits an external effect, invoking [onCancel] synchronously if cancelled
   /// before completion, then optionally continuing through [next].
+  ///
+  /// When [onCancel] returns a [Future], the runner awaits that future before
+  /// marking the plan run settled. When [onCancel] is synchronous or omitted,
+  /// the plan run settles as cancelled without waiting on the effect future.
+  /// Callers that require effect draining before settlement must return a
+  /// [Future] from [onCancel].
   static CommandPlan<S, E> awaitEffect<S, E, R>(
     FutureOr<R> Function(CommandPlanContext<S, E> context) run, {
     FutureOr<void> Function()? onCancel,

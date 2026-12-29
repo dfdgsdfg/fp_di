@@ -220,4 +220,59 @@ void main() {
     });
     expect(violations, isEmpty);
   });
+
+  test('ViewModelTemporalSpecs.fromTransitionSignal checks consecutive status '
+      'pairs non-vacuously (F-02)', () async {
+    final spec =
+        ViewModelTemporalSpecs.fromTransitionSignal<int, String, String>(
+          SignalTemporalSpecs.transition<TransitionStatus>(
+            'no_init_to_failure',
+            (prev, next, _) => !(prev.isInit && next.isFailure),
+          ),
+        );
+
+    // Illegal direct init -> failure must fire a violation.
+    late ViewModelTemporalObserver<int, String, String, Never, Never> badObs;
+    final badViolations = await TemporalTestZone.capture(() async {
+      final vm = _SpecVm();
+      badObs =
+          ViewModelTemporalObserver.attach<int, String, String, Never, Never>(
+            vm,
+            spec: spec,
+          );
+      await vm.init();
+      vm.emitTransition(TransitionStatus.failure);
+      badObs.dispose();
+      await vm.dispose();
+    });
+    expect(
+      badViolations.map((v) => v.propertyName),
+      contains('no_init_to_failure'),
+    );
+    expect(
+      badObs.monitor.coverage['no_init_to_failure']?.triggers,
+      greaterThan(0),
+    );
+
+    // Legal init -> busy -> failure must pass with non-zero trigger coverage.
+    late ViewModelTemporalObserver<int, String, String, Never, Never> goodObs;
+    final goodViolations = await TemporalTestZone.capture(() async {
+      final vm = _SpecVm();
+      goodObs =
+          ViewModelTemporalObserver.attach<int, String, String, Never, Never>(
+            vm,
+            spec: spec,
+          );
+      await vm.init();
+      vm.emitTransition(TransitionStatus.busy);
+      vm.emitTransition(TransitionStatus.failure);
+      goodObs.dispose();
+      await vm.dispose();
+    });
+    expect(goodViolations, isEmpty);
+    expect(
+      goodObs.monitor.coverage['no_init_to_failure']?.triggers,
+      greaterThan(0),
+    );
+  });
 }

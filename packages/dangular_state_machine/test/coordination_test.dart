@@ -1055,7 +1055,187 @@ void main() {
       );
       await machine.dispose();
     });
+
+    test('stale _LaneState removal during nested promote preserves lane mutual '
+        'exclusion (H1)', () async {
+      final laneL = ExecutionLane('L');
+      final groupN = CancelGroup('GN');
+      final groupB = CancelGroup('GB');
+      var activeOnL = 0;
+      var maxOverlapOnL = 0;
+      final gateC = Completer<void>();
+      final gateD = Completer<void>();
+      final log = <String>[];
+
+      void track(int delta) {
+        activeOnL += delta;
+        if (activeOnL > maxOverlapOnL) maxOverlapOnL = activeOnL;
+      }
+
+      final machine = CommandStateMachineTestHost(
+        configure: (self) {
+          self.on(
+            _RecordedCmd<_LaneEventA>(log, onOverlapChange: track),
+            coordination: CommandCoordination.onLane(laneL),
+          );
+          self.on(
+            _SyncLaneBCmd(log, onOverlapChange: track),
+            cancelGroups: [groupN],
+            coordination: CommandCoordination.onLane(laneL),
+          );
+          self.on(
+            _RecordedCmd<_DropLaneEvent>(log, onOverlapChange: track),
+            cancelGroups: [groupB],
+            coordination: CommandCoordination.onLane(laneL),
+          );
+          self.on(
+            _RecordedCmd<_DropGroupEvent>(log, onOverlapChange: track),
+            coordination: CommandCoordination.onLane(laneL),
+          );
+          self.on(
+            _CancelBAndAddCCmd(self, log, groupB, gateC),
+            coordination: CommandCoordination.afterGroups([groupN]),
+          );
+        },
+      );
+      await machine.init();
+
+      final a = _LaneEventA('A');
+      final fa = machine.addCompletable(a);
+      final fn = machine.addCompletable(
+        _LaneEventB('N', gate: Completer<void>()..complete()),
+      );
+      final fb = machine.addCompletable(_DropLaneEvent('B'));
+      final fw = machine.addCompletable(_CancelBAndAddCEv('W'));
+      await Future<void>.delayed(Duration.zero);
+
+      a.gate.complete();
+      // Wait for A->N->W to finish and launch C on lane L.
+      await Future.wait([fa, fn, fb, fw]);
+      final fd = machine.addCompletable(_DropGroupEvent('D', gate: gateD));
+      await Future<void>.delayed(Duration.zero);
+      expect(maxOverlapOnL, 1);
+
+      gateC.complete();
+      await Future<void>.delayed(Duration.zero);
+      gateD.complete();
+      await fd;
+      expect(maxOverlapOnL, 1);
+      expect(log.indexOf('after-exit:C'), lessThan(log.indexOf('start:D')));
+      await machine.dispose();
+    });
+
+    test('cancelAndAwaitGroups snapshots members before cancel so re-entrant '
+        'gen-2 job is neither settled early nor awaited (M3/F-05)', () async {
+      final group = CancelGroup('G');
+      final log = <String>[];
+      final a = _GroupBarrierEvent('A');
+      final gen2 = _GroupBarrierEvent('GEN2');
+      var gen2Added = false;
+      var gen2SettledEarly = false;
+      Future<void>? gen2Future;
+
+      late final CommandStateMachineTestHost machine;
+      machine = CommandStateMachineTestHost(
+        configure: (self) {
+          self.on(_RecordedCmd<_GroupBarrierEvent>(log), cancelGroups: [group]);
+          self.on(
+            _RecordedCmd<_ReplacementEvent>(log),
+            coordination: CommandCoordination.cancelAndAwaitGroups([group]),
+          );
+          self.registerObserver(
+            _CancelSpawnObserver(
+              onCancel: (ev) {
+                if (ev is _GroupBarrierEvent && ev.tag == 'A' && !gen2Added) {
+                  gen2Added = true;
+                  gen2Future = machine.addCompletable(gen2);
+                  unawaited(
+                    gen2Future!.then((_) {
+                      if (!gen2.gate.isCompleted) {
+                        gen2SettledEarly = true;
+                      }
+                    }),
+                  );
+                }
+              },
+            ),
+          );
+        },
+      );
+      await machine.init();
+
+      final fa = machine.addCompletable(a);
+      await Future<void>.delayed(Duration.zero);
+      final repl = machine.addCompletable(
+        _ReplacementEvent('R', gate: Completer<void>()..complete()),
+      );
+      await Future<void>.delayed(Duration.zero);
+      // Replacement R must not wait for GEN2 and must not settle GEN2.
+      expect(gen2Added, isTrue);
+      expect(gen2SettledEarly, isFalse);
+
+      a.gate.complete();
+      await Future.wait([fa, repl]);
+      expect(log, contains('start:R'));
+      expect(gen2SettledEarly, isFalse);
+
+      gen2.gate.complete();
+      await gen2Future!;
+      await machine.dispose();
+    });
   });
+}
+
+final class _SyncLaneBCmd extends Command<String, _LaneEventB> {
+  _SyncLaneBCmd(this.log, {required this.onOverlapChange});
+  final List<String> log;
+  final void Function(int delta) onOverlapChange;
+
+  @override
+  Type get eventType => _LaneEventB;
+
+  @override
+  void execute(CommandContext<String, _LaneEventB> context) {
+    onOverlapChange(1);
+    log.add('exec:${context.event.tag}');
+    onOverlapChange(-1);
+  }
+}
+
+final class _CancelBAndAddCEv with CompletableEventMixin {
+  _CancelBAndAddCEv(this.tag);
+  final String tag;
+}
+
+final class _CancelBAndAddCCmd extends Command<String, _CancelBAndAddCEv> {
+  _CancelBAndAddCCmd(this.machine, this.log, this.groupB, this.gateC);
+  final CommandStateMachineTestHost machine;
+  final List<String> log;
+  final CancelGroup groupB;
+  final Completer<void> gateC;
+
+  @override
+  Type get eventType => _CancelBAndAddCEv;
+
+  @override
+  void execute(CommandContext<String, _CancelBAndAddCEv> context) {
+    log.add('exec:${context.event.tag}');
+    machine.cancelGroup(groupB);
+    machine.add(_DropGroupEvent('C', gate: gateC));
+  }
+}
+
+final class _CancelSpawnObserver with StateMachineObserver, CommandObserver {
+  _CancelSpawnObserver({required this.onCancel});
+  final void Function(Object? event) onCancel;
+
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) => onCancel(event);
 }
 
 final class _CompleteDispatchObserver implements CommandObserver {

@@ -355,28 +355,32 @@ final class StateMachineVerifier<
       );
     }
     final rawSpec = _extractSpecForModel();
-    final TemporalModel<M> lifted;
-    if (rawSpec is TemporalSpec<S, N, E, ExtE, ExtN>) {
-      lifted = TemporalSpecBridge.lift<M, S, N, E, ExtE, ExtN>(
-        b.model,
-        rawSpec,
-        project: b.project,
-      );
-    } else {
-      lifted = TemporalSpecBridge.lift<M, S, dynamic, E, dynamic, dynamic>(
-        b.model,
-        rawSpec,
-        project: (state, {prevState, actionName}) => b
-            .project(state, prevState: prevState, actionName: actionName)
-            .mapChannels<S, dynamic, E, dynamic, dynamic>(
-              state: (s) => s,
-              notification: (n) => n,
-              event: (e) => e,
-              externalEvent: (ee) => ee,
-              externalNotification: (en) => en,
-            ),
-      );
-    }
+    final TemporalModel<M> lifted = rawSpec.withReifiedTypes<TemporalModel<M>>(
+      <S1, N1, E1, ExtE1, ExtN1>(reifiedSpec) =>
+          TemporalSpecBridge.lift<M, S1, N1, E1, ExtE1, ExtN1>(
+            b.model,
+            reifiedSpec,
+            project: (state, {prevState, actionName}) {
+              final Object base = b.project(
+                state,
+                prevState: prevState,
+                actionName: actionName,
+              );
+              if (base is TemporalSnapshot<S1, N1, E1, ExtE1, ExtN1>) {
+                return base;
+              }
+              return (base as TemporalSnapshot<S, N, E, ExtE, ExtN>)
+                  .mapChannels<S1, N1, E1, ExtE1, ExtN1>(
+                    state: (s) => s is S1 ? s as S1 : null,
+                    notification: (n) => n is N1 ? n as N1 : null,
+                    event: (e) => e is E1 ? e as E1 : null,
+                    externalEvent: (ee) => ee is ExtE1 ? ee as ExtE1 : null,
+                    externalNotification: (en) =>
+                        en is ExtN1 ? en as ExtN1 : null,
+                  );
+            },
+          ),
+    );
     return b.checker.verify<M>(lifted);
   }
 
