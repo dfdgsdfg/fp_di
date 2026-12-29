@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/testing.dart'
     show StateMachineTemporalObserver, StateMachineTemporalSpecs;
+import 'package:dangular_state_machine/verification.dart'
+    show FuzzPbtActions, StateMachinePbtActions, SupervisorPbtActions;
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
@@ -670,6 +672,8 @@ final class _AsyncInitChildMachine extends CommandStateMachine<int, Object> {
     required this.fuzz,
     required this.failOnInit,
     required this.onInitDone,
+    required this.onInitSucceeded,
+    required this.onInitFailed,
     super.parentCancelToken,
   }) : super(initialState: genId);
 
@@ -677,13 +681,19 @@ final class _AsyncInitChildMachine extends CommandStateMachine<int, Object> {
   final AsyncFuzzController fuzz;
   final bool failOnInit;
   final void Function(_AsyncInitChildMachine child) onInitDone;
+  final VoidCallback onInitSucceeded;
+  final VoidCallback onInitFailed;
 
   @override
   Future<void> onInit() async {
     try {
       await fuzz.schedule<void>('async-init:$genId', () {
-        if (failOnInit) throw StateError('async-init-fail-$genId');
+        if (failOnInit) {
+          onInitFailed();
+          throw StateError('async-init-fail-$genId');
+        }
       });
+      onInitSucceeded();
     } finally {
       onInitDone(this);
     }
@@ -730,6 +740,11 @@ final class _AsyncFromSignalHarness
           fuzz: fuzz,
           failOnInit: shouldFail,
           onInitDone: (done) => initializing.remove(done),
+          onInitSucceeded: () => lastOpFailed = false,
+          onInitFailed: () {
+            lastOpFailed = true;
+            if (supervisor.isInitialized) divergedAfterRollback = true;
+          },
           parentCancelToken: token,
         );
         initializing.add(child);
@@ -757,6 +772,7 @@ final class _AsyncFromSignalHarness
   bool initialBootFailed = false;
   bool recoveryRequested = false;
   bool lastOpFailed = false;
+  bool divergedAfterRollback = false;
   bool disposed = false;
 
   @override
@@ -794,12 +810,17 @@ final class _AsyncFromSignalHarness
         initialBootFailed &&
         !recoveryRequested &&
         (supervisor.isInitialized || supervisor.activeMachine != null);
+    if (supervisor.isInitialized &&
+        supervisor.currentKey == keySource.currentKey) {
+      divergedAfterRollback = false;
+    }
     final expectConverged =
         verifySettled &&
         supervisor.isInitialized &&
         !supervisor.isDisposed &&
         !parentCancel.token.isCancelled &&
         !lastOpFailed &&
+        !divergedAfterRollback &&
         _isLegalFromCurrentOrSource();
     final converged =
         !expectConverged || supervisor.currentKey == keySource.currentKey;
@@ -889,64 +910,114 @@ final class _AsyncFromSignalHarness
 }
 
 TemporalGenerator<_AsyncFromSignalHarness>
-_buildSupervisorAsyncFromSignalGenerator() =>
-    TemporalGenerator<_AsyncFromSignalHarness>(
-      name: 'SupervisorAsyncFromSignalPbt',
-      create: (rng, fuzz) =>
-          _AsyncFromSignalHarness(fuzz, disposeBeforeCreate: rng.nextBool()),
-      dispose: (h) => h.dispose(),
-      actions: [
-        PbtAction.guided(
-          name: 'start_init_or_reboot',
-          weight: 3,
-          guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-          run: (h, ctx) async {
-            h.startBoot(injectFail: ctx.rng.nextBool());
-            await Future<void>.delayed(Duration.zero);
-            h.record('start_init_or_reboot');
-          },
-        ),
-        PbtAction.guided(
-          name: 'mutate_key_signal_mid_flight',
-          weight: 3,
-          guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-          run: (h, ctx) async {
-            final choices = h.plan.targetsOf(h.keySource.currentKey).toList();
-            h.keySource.transitionTo(choices[ctx.rng.nextInt(choices.length)]);
-            await Future<void>.delayed(Duration.zero);
-            h.record('mutate_key_signal_mid_flight');
-          },
-        ),
-        PbtAction.guided(
-          name: 'complete_init_fuzz',
-          weight: 3,
-          guard: (h) => h.fuzz.hasPending,
-          run: (h, ctx) async {
-            unawaited(h.fuzz.completeRandom(ctx.rng));
-            await Future<void>.delayed(Duration.zero);
-            h.record('complete_init_fuzz');
-          },
-        ),
-        PbtAction.guided(
-          name: 'drain_and_verify_convergence',
-          weight: 2,
-          guard: (h) => !h.disposed,
-          run: (h, _) async {
-            await h.drainAndSettle();
-            h.record('drain_and_verify_convergence', verifySettled: true);
-          },
-        ),
-        PbtAction.guided(
-          name: 'cancel_parent_mid_flight',
-          weight: 1,
-          guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-          run: (h, _) async {
-            h.parentCancel.cancel(
-              const ExternalCancelReason('async-sup-parent-cancel'),
-            );
-            await h.drainAndSettle();
-            h.record('cancel_parent_mid_flight');
-          },
-        ),
-      ],
-    );
+_buildSupervisorAsyncFromSignalGenerator() {
+  final actions = <PbtAction<_AsyncFromSignalHarness>>[
+    FuzzPbtActions.armToggle<_AsyncFromSignalHarness, bool>(
+      name: 'arm_fail_next_init',
+      weight: 2,
+      modeOf: (_, _) => true,
+      apply: (h, value) => h.failNextInit = value,
+      guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+      onAfter: (h, _) => h.record('arm_fail_next_init'),
+    ),
+    SupervisorPbtActions.init<_AsyncFromSignalHarness, _AuthKey, int, Object>(
+      name: 'supervisor_init',
+      weight: 3,
+      supervisorOf: (h) => h.supervisor,
+      guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+      onPending: (h, future) {
+        if (h.initialBootFailed) h.recoveryRequested = true;
+        h.pending.add(future);
+      },
+      onError: (h, error, _) {
+        if (error is StateError) {
+          h.lastOpFailed = true;
+          if (!h.recoveryRequested && !h.supervisor.isInitialized) {
+            h.initialBootFailed = true;
+          }
+        }
+      },
+      onAfter: (h) => h.record('supervisor_init'),
+    ),
+    SupervisorPbtActions.reboot<_AsyncFromSignalHarness, _AuthKey, int, Object>(
+      name: 'supervisor_reboot',
+      weight: 2,
+      supervisorOf: (h) => h.supervisor,
+      guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+      onPending: (h, future) {
+        if (h.initialBootFailed || h.supervisor.isInitialized) {
+          h.recoveryRequested = true;
+        }
+        h.pending.add(
+          future.whenComplete(() {
+            if (!h.lastOpFailed) h.lastOpFailed = false;
+          }),
+        );
+      },
+      onError: (h, error, _) {
+        if (error is StateError) h.lastOpFailed = true;
+      },
+      onAfter: (h) => h.record('supervisor_reboot'),
+    ),
+    SupervisorPbtActions.mutateKeySource<_AsyncFromSignalHarness, _AuthKey>(
+      name: 'mutate_key_signal',
+      weight: 3,
+      sourceOf: (h) => h.keySource,
+      guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+      onAfter: (h, _) => h.record('mutate_key_signal'),
+    ),
+    FuzzPbtActions.completeOne<_AsyncFromSignalHarness>(
+      name: 'complete_init_fuzz',
+      weight: 4,
+      fuzzOf: (h) => h.fuzz,
+      onAfter: (h) => h.record('complete_init_fuzz'),
+    ),
+    FuzzPbtActions.completeAllPending<_AsyncFromSignalHarness>(
+      name: 'drain_and_verify_convergence',
+      weight: 2,
+      fuzzOf: (h) => h.fuzz,
+      guard: (h) => !h.disposed,
+      onAfterDrain: (h) async {
+        await h.drainAndSettle();
+        h.record('drain_and_verify_convergence', verifySettled: true);
+      },
+    ),
+    StateMachinePbtActions.cancelToken<_AsyncFromSignalHarness>(
+      name: 'cancel_parent',
+      weight: 1,
+      guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+      selectSource: (h, _) => h.parentCancel,
+      reasonOf: (_, _) => const ExternalCancelReason('async-sup-parent-cancel'),
+      onAfter: (h, _) => h.record('cancel_parent'),
+    ),
+  ];
+  List<int> prefix(List<String> names) => [
+    for (final name in names) actions.indexWhere((a) => a.name == name),
+  ];
+  return TemporalGenerator<_AsyncFromSignalHarness>(
+    name: 'SupervisorAsyncFromSignalPbt',
+    create: (rng, fuzz) =>
+        _AsyncFromSignalHarness(fuzz, disposeBeforeCreate: rng.nextBool()),
+    dispose: (h) => h.dispose(),
+    actions: actions,
+    initialPrefixes: [
+      prefix([
+        'arm_fail_next_init',
+        'supervisor_init',
+        'complete_init_fuzz',
+        'drain_and_verify_convergence',
+      ]),
+      prefix([
+        'supervisor_init',
+        'mutate_key_signal',
+        'complete_init_fuzz',
+        'drain_and_verify_convergence',
+      ]),
+      prefix([
+        'supervisor_init',
+        'cancel_parent',
+        'drain_and_verify_convergence',
+      ]),
+    ],
+  );
+}

@@ -34,6 +34,7 @@ export 'package:temporal_prop/temporal_prop.dart'
         TemporalTransitionStatus,
         TemporalViolation;
 
+export 'src/verification/atomic_pbt_actions.dart';
 export 'src/verification/direct_finite_model.dart';
 export 'src/verification/event_probe.dart';
 export 'src/verification/state_machine_pbt_config.dart';

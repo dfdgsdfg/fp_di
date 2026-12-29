@@ -2685,6 +2685,18 @@ final class _CoordinationScheduler<S, E> {
     _groupControllers.clear();
     _groupRuns.clear();
     _laneRuns.clear();
+    if (_laneQueues.isNotEmpty) {
+      for (final entry in List<MapEntry<ExecutionLane, _LaneState<S, E>>>.of(
+        _laneQueues.entries,
+      )) {
+        final holder = entry.value.holder;
+        if (holder != null && holder.ownsLaneHolder) {
+          entry.value.holder = null;
+          holder.ownsLaneHolder = false;
+          _tapLaneReleased(machine, holder.runId, entry.key);
+        }
+      }
+    }
     _laneQueues.clear();
     _promotingLanes.clear();
     _activeRunPlanJobs.clear();

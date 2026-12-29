@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:dangular_state_machine/testing.dart';
+import 'package:dangular_state_machine/verification.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
 /// Immutable observation snapshot of [DangularSmHuntHost] for [TemporalSpec].
@@ -14,6 +14,10 @@ final class DangularSmHuntObs {
     required this.reentrantGroupPreservedOk,
     required this.recoverInEnsureCleanOk,
     required this.allPendingSettled,
+    required this.restartableSupersededObserved,
+    required this.debouncedSupersededOrCancelledObserved,
+    required this.reentrantGroupObserved,
+    required this.ensureRecoverObserved,
   });
 
   final bool laneMutualExclusionOk;
@@ -22,6 +26,10 @@ final class DangularSmHuntObs {
   final bool reentrantGroupPreservedOk;
   final bool recoverInEnsureCleanOk;
   final bool allPendingSettled;
+  final bool restartableSupersededObserved;
+  final bool debouncedSupersededOrCancelledObserved;
+  final bool reentrantGroupObserved;
+  final bool ensureRecoverObserved;
 }
 
 /// First-class temporal contract governing adversarial `dangular_state_machine`
@@ -35,22 +43,22 @@ dangularSmHuntSpec =
       ),
       TemporalSpec.invariant(
         'RestartableEnsureSerialized',
-        when: (s) => s.event == 'restartable_ensure',
+        when: (s) => s.state!.restartableSupersededObserved,
         holds: (s) => s.state!.restartEnsureSerializedOk,
       ),
       TemporalSpec.invariant(
         'DebouncedPlanOutcomeConsistent',
-        when: (s) => s.event == 'debounced_plan_supersede',
+        when: (s) => s.state!.debouncedSupersededOrCancelledObserved,
         holds: (s) => s.state!.debouncedOutcomeOk,
       ),
       TemporalSpec.invariant(
         'ReentrantGroupPreserved',
-        when: (s) => s.event == 'reenter_group_cancel',
+        when: (s) => s.state!.reentrantGroupObserved,
         holds: (s) => s.state!.reentrantGroupPreservedOk,
       ),
       TemporalSpec.invariant(
         'RecoverInEnsureClean',
-        when: (s) => s.event == 'ensure_recover',
+        when: (s) => s.state!.ensureRecoverObserved,
         holds: (s) => s.state!.recoverInEnsureCleanOk,
       ),
       TemporalSpec.invariant(
@@ -59,6 +67,10 @@ dangularSmHuntSpec =
         holds: (s) => s.state!.allPendingSettled,
       ),
     ], debugLabel: 'DangularSmHunt');
+
+List<int> _prefixByName<H>(List<PbtAction<H>> actions, List<String> names) => [
+  for (final name in names) actions.indexWhere((a) => a.name == name),
+];
 
 final class _LaneWorkEv with CompletableEventMixin {
   _LaneWorkEv(this.id);
@@ -81,8 +93,8 @@ final class _TailCheckEv with CompletableEventMixin {
 }
 
 final class _GroupEv with CompletableEventMixin {
-  _GroupEv(this.gate, {this.isReentered = false});
-  final Completer<void> gate;
+  _GroupEv(this.tag, {this.isReentered = false});
+  final String tag;
   final bool isReentered;
   bool executed = false;
   bool cancelled = false;
@@ -125,7 +137,7 @@ final class _DebouncedChildCmd extends Command<int, _DebouncedChildEv> {
   Type get eventType => _DebouncedChildEv;
   @override
   EventPolicy get policy =>
-      const EventPolicy.debounceRestartable(Duration.zero);
+      const EventPolicy.debounceRestartable(Duration(milliseconds: 10));
   @override
   void execute(CommandContext<int, _DebouncedChildEv> context) {
     executedIds.add(context.event.id);
@@ -144,18 +156,36 @@ final class _TailCheckCmd extends Command<int, _TailCheckEv> {
 }
 
 final class _GroupCmd extends Command<int, _GroupEv> {
+  _GroupCmd(this.fuzz);
+  final AsyncFuzzController fuzz;
   @override
   Type get eventType => _GroupEv;
   @override
   Future<void> execute(CommandContext<int, _GroupEv> context) async {
     final ev = context.event;
     ev.executed = true;
+    final task = fuzz.schedule<void>(
+      'group:${ev.tag}',
+      () {},
+      onError: () => StateError('group-err'),
+    );
+    final race = Completer<void>();
     final detach = context.cancelToken.addListener(() {
       ev.cancelled = true;
-      if (!ev.gate.isCompleted) ev.gate.complete();
+      if (!race.isCompleted) race.complete();
     });
+    unawaited(
+      task.then(
+        (_) {
+          if (!race.isCompleted) race.complete();
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!race.isCompleted) race.completeError(error, stack);
+        },
+      ),
+    );
     try {
-      await ev.gate.future;
+      await race.future;
     } finally {
       detach();
     }
@@ -163,6 +193,7 @@ final class _GroupCmd extends Command<int, _GroupEv> {
 }
 
 final class _ReplaceGroupCmd extends Command<int, _ReplaceGroupEv> {
+  _ReplaceGroupCmd();
   @override
   Type get eventType => _ReplaceGroupEv;
   @override
@@ -179,10 +210,14 @@ final class _FailEnsureCmd extends Command<int, _FailEnsureEv> {
 }
 
 final class _RecoverEnsureCmd extends Command<int, _RecoverEnsureEv> {
+  _RecoverEnsureCmd(this.onRecover);
+  final VoidCallback onRecover;
   @override
   Type get eventType => _RecoverEnsureEv;
   @override
-  void execute(CommandContext<int, _RecoverEnsureEv> context) {}
+  void execute(CommandContext<int, _RecoverEnsureEv> context) {
+    onRecover();
+  }
 }
 
 final class _HuntReentrantObserver implements CommandObserver {
@@ -190,6 +225,7 @@ final class _HuntReentrantObserver implements CommandObserver {
   final _HuntMachine Function() machineOf;
   final void Function(_GroupEv ev, Future<void> done) onSpawned;
   bool armed = false;
+  int _spawnSeq = 0;
 
   @override
   void onCreate(StateMachine<dynamic, dynamic> sm) {}
@@ -240,7 +276,7 @@ final class _HuntReentrantObserver implements CommandObserver {
     armed = false;
     final m = machineOf();
     if (m.isDisposing || m.isDisposed || !m.isInitialized) return;
-    final reentered = _GroupEv(Completer<void>(), isReentered: true);
+    final reentered = _GroupEv('re-${++_spawnSeq}', isReentered: true);
     onSpawned(reentered, m.addCompletable(reentered));
   }
 }
@@ -252,6 +288,7 @@ final class _HuntMachine extends CommandStateMachine<int, Object> {
     required this.executedDebounceIds,
     required this.executedTailIds,
     required this.onRestartOverlap,
+    required this.onRecoverExecuted,
   }) : super(initialState: 0, observers: [observer]) {
     on(_LaneWorkCmd(fuzz), coordination: CommandCoordination.onLane(lane));
     onPlan<_RestartEnsureEv>(
@@ -279,15 +316,15 @@ final class _HuntMachine extends CommandStateMachine<int, Object> {
           ),
       policy: const EventPolicy.restartable(),
     );
-    on(_DebouncedChildCmd(executedDebounceIds));
+    on(_DebouncedChildCmd(executedDebounceIds), cancelGroups: [debounceGroup]);
     on(_TailCheckCmd(executedTailIds));
-    on(_GroupCmd(), cancelGroups: [group]);
+    on(_GroupCmd(fuzz), cancelGroups: [group]);
     on(
       _ReplaceGroupCmd(),
       coordination: CommandCoordination(cancelAndAwaitGroups: {group}),
     );
     on(_FailEnsureCmd());
-    on(_RecoverEnsureCmd());
+    on(_RecoverEnsureCmd(onRecoverExecuted));
   }
 
   final AsyncFuzzController fuzz;
@@ -295,26 +332,36 @@ final class _HuntMachine extends CommandStateMachine<int, Object> {
   final Set<int> executedDebounceIds;
   final Set<int> executedTailIds;
   final VoidCallback onRestartOverlap;
+  final VoidCallback onRecoverExecuted;
   final lane = ExecutionLane('huntLane');
   final group = CancelGroup('huntGroup');
+  final debounceGroup = CancelGroup('huntDebounce');
   int activeRestartEnsure = 0;
 }
 
-/// Live `dangular_state_machine` host driven by shallow vs. guided generators.
+/// Live `dangular_state_machine` host driven by atomic [PbtAction]s.
 final class DangularSmHuntHost {
   DangularSmHuntHost(this.fuzz) {
     _reentrantObserver = _HuntReentrantObserver(() => _machine, (ev, done) {
       _lastReentered = ev;
-      pending.add(done);
+      _reentrantGroupObserved = true;
+      if (ev.completer.isCompleted && !ev.cancelled && !ev.executed) {
+        _reentrantGroupViolated = true;
+      }
+      _pending.add(done);
     });
     _machine = _HuntMachine(
       fuzz: fuzz,
       observer: _reentrantObserver,
-      executedDebounceIds: executedDebounceIds,
-      executedTailIds: executedTailIds,
+      executedDebounceIds: _executedDebounceIds,
+      executedTailIds: _executedTailIds,
       onRestartOverlap: () => _restartOverlapViolated = true,
+      onRecoverExecuted: () {
+        _ensureRecoverObserved = true;
+        _record('recover_executed');
+      },
     )..init();
-    coordObserver = CoordinationTemporalObserver.attach(
+    _coordObserver = CoordinationTemporalObserver.attach(
       _machine,
       includeLiveness: true,
       onTemporalViolation: (_, _) => _coordViolated = true,
@@ -326,37 +373,48 @@ final class DangularSmHuntHost {
   final AsyncFuzzController fuzz;
   late final _HuntReentrantObserver _reentrantObserver;
   late final _HuntMachine _machine;
-  late final CoordinationTemporalObserver coordObserver;
+  late final CoordinationTemporalObserver _coordObserver;
   late final TemporalMonitor<DangularSmHuntObs, void, String, void, void>
   _monitor;
 
-  final executedDebounceIds = <int>{};
-  final executedTailIds = <int>{};
-  final pending = <Future<Object?>>[];
-  final openGates = <Completer<void>>[];
+  final _executedDebounceIds = <int>{};
+  final _executedTailIds = <int>{};
+  final _pending = <Future<Object?>>[];
+  final _activePlanSources = <CancelSource>[];
   _GroupEv? _lastReentered;
   int _nextId = 0;
+  int _activeRestartableDispatches = 0;
+  int _pendingPlanId = 0;
   bool _restartOverlapViolated = false;
   bool _debouncedOutcomeViolated = false;
   bool _reentrantGroupViolated = false;
   bool _coordViolated = false;
   bool _allSettled = true;
+  bool _restartableSupersededObserved = false;
+  bool _debouncedSupersededOrCancelledObserved = false;
+  bool _reentrantGroupObserved = false;
+  bool _ensureRecoverObserved = false;
   bool _disposed = false;
 
   DangularSmHuntObs _observe() => DangularSmHuntObs(
     laneMutualExclusionOk:
         !_coordViolated &&
-        !coordObserver.traceState.laneMutualExclusionViolated,
+        !_coordObserver.traceState.laneMutualExclusionViolated,
     restartEnsureSerializedOk:
         !_restartOverlapViolated &&
-        !coordObserver.traceState.ensureBeforeReplacementViolated,
+        !_coordObserver.traceState.ensureBeforeReplacementViolated,
     debouncedOutcomeOk: !_debouncedOutcomeViolated,
     reentrantGroupPreservedOk: !_reentrantGroupViolated,
     recoverInEnsureCleanOk:
         !_coordViolated &&
-        !coordObserver.traceState.absorbingCancellationViolated &&
-        !coordObserver.traceState.planTailSafetyViolated,
+        !_coordObserver.traceState.absorbingCancellationViolated &&
+        !_coordObserver.traceState.planTailSafetyViolated,
     allPendingSettled: _allSettled,
+    restartableSupersededObserved: _restartableSupersededObserved,
+    debouncedSupersededOrCancelledObserved:
+        _debouncedSupersededOrCancelledObserved,
+    reentrantGroupObserved: _reentrantGroupObserved,
+    ensureRecoverObserved: _ensureRecoverObserved,
   );
 
   void _record(String eventName) {
@@ -365,104 +423,38 @@ final class DangularSmHuntHost {
     _monitor.onStateChange(_observe(), label: eventName);
   }
 
-  void _drainFuzz() {
-    final rng = Random(0);
-    var guard = 0;
-    while (fuzz.hasPending && guard < 400) {
-      fuzz.completeRandom(rng);
-      guard++;
-    }
-  }
-
-  Future<void> dispatchLaneWork() async {
-    pending.add(_machine.addCompletable(_LaneWorkEv(_nextId++)));
-    await Future<void>.delayed(Duration.zero);
-    _record('lane_work');
-  }
-
-  Future<void> dispatchRestartableEnsurePair() async {
-    final id1 = _nextId++;
-    final id2 = _nextId++;
-    pending.add(_machine.addCompletable(_RestartEnsureEv(id1)));
-    await Future<void>.delayed(Duration.zero);
-    pending.add(_machine.addCompletable(_RestartEnsureEv(id2)));
-    await Future<void>.delayed(Duration.zero);
-    _record('restartable_ensure');
-  }
-
-  Future<void> runDebouncedPlanSupersede() async {
-    final id = _nextId++;
-    final planFuture = _machine.runPlan(
-      CommandPlan<int, Object>.dispatch(
-        _DebouncedChildEv(id),
-      ).then(CommandPlan.dispatch(_TailCheckEv(id))),
-    );
-    pending.add(_machine.addCompletable(_DebouncedChildEv(_nextId++)));
-    final outcome = await planFuture.timeout(const Duration(seconds: 2));
-    if (!executedDebounceIds.contains(id) &&
-        (outcome == PlanOutcome.completed || executedTailIds.contains(id))) {
-      _debouncedOutcomeViolated = true;
-    }
-    _record('debounced_plan_supersede');
-  }
-
-  Future<void> triggerReentrantGroupCancel() async {
-    final oldGate = Completer<void>();
-    openGates.add(oldGate);
-    _lastReentered = null;
-    pending.add(_machine.addCompletable(_GroupEv(oldGate)));
-    await Future<void>.delayed(Duration.zero);
-    _reentrantObserver.armed = true;
-    final replaceFuture = _machine.addCompletable(_ReplaceGroupEv());
+  void _checkLastReentered() {
     final reentered = _lastReentered;
-    if (reentered != null) {
-      openGates.add(reentered.gate);
-      if (reentered.completer.isCompleted &&
-          !reentered.cancelled &&
-          !reentered.executed) {
-        _reentrantGroupViolated = true;
+    _lastReentered = null;
+    if (reentered != null &&
+        reentered.completer.isCompleted &&
+        !reentered.cancelled &&
+        !reentered.executed) {
+      _reentrantGroupViolated = true;
+    }
+  }
+
+  CancelSource? _pickActivePlanSource() {
+    for (var i = _activePlanSources.length - 1; i >= 0; i--) {
+      if (!_activePlanSources[i].token.isCancelled) {
+        return _activePlanSources[i];
       }
-      if (!reentered.gate.isCompleted) reentered.gate.complete();
     }
-    pending.add(replaceFuture);
-    await Future<void>.delayed(Duration.zero);
-    _record('reenter_group_cancel');
+    return null;
   }
 
-  Future<void> runEnsureRecover() async {
-    final id = _nextId++;
-    pending.add(
-      _machine.runPlan(
-        CommandPlan.awaitEffect<int, Object, void>(
-          (_) => fuzz.schedule<void>(
-            'er:$id',
-            () {},
-            onError: () => StateError('er-err'),
-          ),
-        ).ensure(
-          CommandPlan<int, Object>.dispatch(
-            _FailEnsureEv(),
-          ).recover((_, _, _) => CommandPlan.dispatch(_RecoverEnsureEv())),
-        ),
-      ),
-    );
-    await Future<void>.delayed(Duration.zero);
-    _record('ensure_recover');
-  }
-
-  Future<void> drainAll() async {
-    for (final gate in openGates) {
-      if (!gate.isCompleted) gate.complete();
-    }
-    openGates.clear();
-    _drainFuzz();
+  Future<void> _settlePending() async {
     final pendingFuture = Future.wait<Object?>(
-      pending,
+      _pending,
     ).catchError((_) => <Object?>[]);
     var done = false;
     unawaited(pendingFuture.whenComplete(() => done = true));
-    for (var i = 0; i < 60 && (!done || fuzz.hasPending); i++) {
-      _drainFuzz();
+    for (var turn = 0; turn < 60 && (!done || fuzz.hasPending); turn++) {
+      var inner = 0;
+      while (fuzz.hasPending && inner < 400) {
+        unawaited(fuzz.completeRandom(Random(0)));
+        inner++;
+      }
       await Future<void>.delayed(Duration.zero);
     }
     try {
@@ -471,83 +463,269 @@ final class DangularSmHuntHost {
     } on TimeoutException {
       _allSettled = false;
     }
-    pending.clear();
-    _record('drain');
+    _pending.clear();
   }
 
   Future<void> dispose() async {
     if (_disposed) return;
-    await drainAll();
+    for (final source in _activePlanSources) {
+      if (!source.token.isCancelled) {
+        source.cancel(const ExternalCancelReason('hunt_dispose'));
+      }
+      source.dispose();
+    }
+    _activePlanSources.clear();
+    for (var turn = 0; turn < 60 && fuzz.hasPending; turn++) {
+      var inner = 0;
+      while (fuzz.hasPending && inner < 400) {
+        unawaited(fuzz.completeRandom(Random(0)));
+        inner++;
+      }
+      await Future<void>.delayed(Duration.zero);
+    }
+    await _settlePending();
     _disposed = true;
     await Future<void>.sync(
       _machine.dispose,
     ).timeout(const Duration(seconds: 2));
-    coordObserver.dispose();
+    _coordObserver.dispose();
     _monitor.onDispose();
   }
 }
 
 /// Baseline shallow generator covering only basic lane work and drain.
-TemporalGenerator<DangularSmHuntHost> buildShallowDangularSmGenerator() =>
-    TemporalGenerator<DangularSmHuntHost>(
-      name: 'DangularSmHuntShallow',
-      create: (_, fuzz) => DangularSmHuntHost(fuzz),
-      dispose: (h) => h.dispose(),
-      actions: [
-        PbtAction.guided(
-          name: 'lane_work',
-          weight: 4,
-          run: (h, _) => h.dispatchLaneWork(),
-        ),
-        PbtAction.guided(name: 'drain', weight: 2, run: (h, _) => h.drainAll()),
-      ],
-    );
+TemporalGenerator<DangularSmHuntHost> buildShallowDangularSmGenerator() {
+  final actions = <PbtAction<DangularSmHuntHost>>[
+    StateMachinePbtActions.dispatch<DangularSmHuntHost, int, Object>(
+      name: 'lane_work',
+      weight: 4,
+      machineOf: (h) => h._machine,
+      buildEvent: (h, _) => _LaneWorkEv(h._nextId++),
+      onPending: (h, _, future) => h._pending.add(future),
+      onAfter: (h, _) => h._record('lane_work'),
+    ),
+    FuzzPbtActions.completeOne<DangularSmHuntHost>(
+      name: 'complete_one_fuzz',
+      weight: 3,
+      fuzzOf: (h) => h.fuzz,
+      yieldMicrotask: false,
+      onAfter: (h) => h._record('complete_one_fuzz'),
+    ),
+    FuzzPbtActions.completeAllPending<DangularSmHuntHost>(
+      name: 'drain',
+      weight: 2,
+      fuzzOf: (h) => h.fuzz,
+      onAfterDrain: (h) async {
+        await h._settlePending();
+        h._record('drain');
+      },
+    ),
+  ];
+  return TemporalGenerator<DangularSmHuntHost>(
+    name: 'DangularSmHuntShallow',
+    create: (_, fuzz) => DangularSmHuntHost(fuzz),
+    actions: actions,
+    dispose: (h) => h.dispose(),
+  );
+}
 
-/// Guided generator exercising adversarial coordination paths and resolving
-/// every vacuous property in [dangularSmHuntSpec].
-TemporalGenerator<DangularSmHuntHost> buildGuidedDangularSmGenerator() =>
-    TemporalGenerator<DangularSmHuntHost>(
-      name: 'DangularSmHuntGuided',
-      create: (_, fuzz) => DangularSmHuntHost(fuzz),
-      dispose: (h) => h.dispose(),
-      actions: [
-        PbtAction.guided(
-          name: 'lane_work',
-          weight: 2,
-          run: (h, _) => h.dispatchLaneWork(),
-        ),
-        PbtAction.guided(
-          name: 'restartable_ensure',
-          weight: 3,
-          run: (h, ctx) async {
-            ctx.classify('restartable_ensure');
-            await h.dispatchRestartableEnsurePair();
-          },
-        ),
-        PbtAction.guided(
-          name: 'debounced_plan_supersede',
-          weight: 3,
-          run: (h, ctx) async {
-            ctx.classify('debounced_plan_supersede');
-            await h.runDebouncedPlanSupersede();
-          },
-        ),
-        PbtAction.guided(
-          name: 'reenter_group_cancel',
-          weight: 3,
-          run: (h, ctx) async {
-            ctx.classify('reenter_group_cancel');
-            await h.triggerReentrantGroupCancel();
-          },
-        ),
-        PbtAction.guided(
-          name: 'ensure_recover',
-          weight: 3,
-          run: (h, ctx) async {
-            ctx.classify('ensure_recover');
-            await h.runEnsureRecover();
-          },
-        ),
-        PbtAction.guided(name: 'drain', weight: 2, run: (h, _) => h.drainAll()),
-      ],
-    );
+/// Guided generator exercising pure 1-operation atomic coordination actions
+/// and resolving every vacuous property in [dangularSmHuntSpec].
+TemporalGenerator<DangularSmHuntHost> buildGuidedDangularSmGenerator() {
+  final actions = <PbtAction<DangularSmHuntHost>>[
+    StateMachinePbtActions.dispatch<DangularSmHuntHost, int, Object>(
+      name: 'lane_work',
+      weight: 2,
+      machineOf: (h) => h._machine,
+      buildEvent: (h, _) => _LaneWorkEv(h._nextId++),
+      onPending: (h, _, future) => h._pending.add(future),
+      onAfter: (h, _) => h._record('lane_work'),
+    ),
+    StateMachinePbtActions.dispatch<DangularSmHuntHost, int, Object>(
+      name: 'dispatch_restartable_ensure',
+      weight: 3,
+      classification: 'restartable_ensure',
+      machineOf: (h) => h._machine,
+      buildEvent: (h, _) => _RestartEnsureEv(h._nextId++),
+      onPending: (h, _, future) {
+        if (h._activeRestartableDispatches > 0) {
+          h._restartableSupersededObserved = true;
+        }
+        h._activeRestartableDispatches++;
+        h._pending.add(
+          future.whenComplete(() {
+            if (h._activeRestartableDispatches > 0) {
+              h._activeRestartableDispatches--;
+            }
+          }),
+        );
+      },
+      onAfter: (h, _) => h._record('dispatch_restartable_ensure'),
+    ),
+    StateMachinePbtActions.runPlan<DangularSmHuntHost, int, Object>(
+      name: 'start_debounced_plan',
+      weight: 3,
+      classification: 'debounced_plan',
+      machineOf: (h) => h._machine,
+      createCancelSource: (h, _) {
+        final source = CancelSource();
+        h._activePlanSources.add(source);
+        return source;
+      },
+      buildPlan: (h, _) {
+        final id = h._nextId++;
+        h._pendingPlanId = id;
+        return CommandPlan<int, Object>.dispatch(
+          _DebouncedChildEv(id),
+        ).then(CommandPlan.dispatch(_TailCheckEv(id)));
+      },
+      onStarted: (h, future, source) {
+        final id = h._pendingPlanId;
+        h._pending.add(
+          future.then((outcome) {
+            if (outcome != PlanOutcome.completed) {
+              h._debouncedSupersededOrCancelledObserved = true;
+            }
+            if (!h._executedDebounceIds.contains(id) &&
+                (outcome == PlanOutcome.completed ||
+                    h._executedTailIds.contains(id))) {
+              h._debouncedOutcomeViolated = true;
+            }
+            if (source != null) {
+              h._activePlanSources.remove(source);
+              source.dispose();
+            }
+            h._record('debounced_plan_settled');
+            return outcome;
+          }),
+        );
+      },
+      onAfter: (h) => h._record('start_debounced_plan'),
+    ),
+    StateMachinePbtActions.dispatch<DangularSmHuntHost, int, Object>(
+      name: 'dispatch_debounced_external',
+      weight: 2,
+      classification: 'debounced_supersede',
+      machineOf: (h) => h._machine,
+      buildEvent: (h, _) => _DebouncedChildEv(h._nextId++),
+      onPending: (h, _, future) => h._pending.add(future),
+      onAfter: (h, _) => h._record('dispatch_debounced_external'),
+    ),
+    StateMachinePbtActions.cancelToken<DangularSmHuntHost>(
+      name: 'cancel_plan_token',
+      weight: 2,
+      classification: 'cancel_plan_token',
+      guard: (h) => h._pickActivePlanSource() != null,
+      selectSource: (h, _) => h._pickActivePlanSource(),
+      onAfter: (h, _) => h._record('cancel_plan_token'),
+    ),
+    StateMachinePbtActions.dispatch<DangularSmHuntHost, int, Object>(
+      name: 'dispatch_group_member',
+      weight: 3,
+      machineOf: (h) => h._machine,
+      buildEvent: (h, _) => _GroupEv('m-${h._nextId++}'),
+      onPending: (h, _, future) => h._pending.add(future),
+      onAfter: (h, _) => h._record('dispatch_group_member'),
+    ),
+    FuzzPbtActions.armToggle<DangularSmHuntHost, bool>(
+      name: 'arm_reenter_on_cancel',
+      weight: 2,
+      modeOf: (_, _) => true,
+      apply: (h, value) => h._reentrantObserver.armed = value,
+      onAfter: (h, _) => h._record('arm_reenter_on_cancel'),
+    ),
+    StateMachinePbtActions.dispatch<DangularSmHuntHost, int, Object>(
+      name: 'dispatch_replace_group',
+      weight: 3,
+      classification: 'reenter_group_cancel',
+      machineOf: (h) => h._machine,
+      buildEvent: (_, _) => _ReplaceGroupEv(),
+      onPending: (h, _, future) => h._pending.add(future),
+      onAfter: (h, _) {
+        h._checkLastReentered();
+        h._record('dispatch_replace_group');
+      },
+    ),
+    StateMachinePbtActions.runPlan<DangularSmHuntHost, int, Object>(
+      name: 'start_ensure_recover_plan',
+      weight: 3,
+      classification: 'ensure_recover',
+      machineOf: (h) => h._machine,
+      buildPlan: (h, _) {
+        final id = h._nextId++;
+        return CommandPlan.awaitEffect<int, Object, void>(
+          (_) => h.fuzz.schedule<void>(
+            'er:$id',
+            () {},
+            onError: () => StateError('er-err'),
+          ),
+        ).ensure(
+          CommandPlan<int, Object>.dispatch(
+            _FailEnsureEv(),
+          ).recover((_, _, _) => CommandPlan.dispatch(_RecoverEnsureEv())),
+        );
+      },
+      onStarted: (h, future, _) => h._pending.add(future),
+      onAfter: (h) => h._record('start_ensure_recover_plan'),
+    ),
+    FuzzPbtActions.completeOne<DangularSmHuntHost>(
+      name: 'complete_one_fuzz',
+      weight: 4,
+      fuzzOf: (h) => h.fuzz,
+      yieldMicrotask: false,
+      onAfter: (h) => h._record('complete_one_fuzz'),
+    ),
+    FuzzPbtActions.completeAllPending<DangularSmHuntHost>(
+      name: 'drain',
+      weight: 2,
+      fuzzOf: (h) => h.fuzz,
+      onBeforeDrain: (h) {
+        for (final source in List<CancelSource>.of(h._activePlanSources)) {
+          if (!source.token.isCancelled) {
+            source.cancel(const ExternalCancelReason('hunt_drain'));
+          }
+        }
+        h._machine.cancelGroup(h._machine.debounceGroup);
+      },
+      onAfterDrain: (h) async {
+        await h._settlePending();
+        h._record('drain');
+      },
+    ),
+  ];
+
+  return TemporalGenerator<DangularSmHuntHost>(
+    name: 'DangularSmHuntGuided',
+    create: (_, fuzz) => DangularSmHuntHost(fuzz),
+    actions: actions,
+    dispose: (h) => h.dispose(),
+    initialPrefixes: [
+      _prefixByName(actions, [
+        'dispatch_restartable_ensure',
+        'dispatch_restartable_ensure',
+        'complete_one_fuzz',
+      ]),
+      _prefixByName(actions, [
+        'start_debounced_plan',
+        'dispatch_debounced_external',
+        'drain',
+      ]),
+      _prefixByName(actions, [
+        'start_debounced_plan',
+        'cancel_plan_token',
+        'drain',
+      ]),
+      _prefixByName(actions, [
+        'dispatch_group_member',
+        'arm_reenter_on_cancel',
+        'dispatch_replace_group',
+        'drain',
+      ]),
+      _prefixByName(actions, [
+        'start_ensure_recover_plan',
+        'complete_one_fuzz',
+        'drain',
+      ]),
+    ],
+  );
+}

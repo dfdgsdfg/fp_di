@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:dangular_state_machine/verification.dart'
+    show FuzzPbtActions, StateMachinePbtActions, SupervisorPbtActions;
 import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:dangular_view_model/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -312,7 +314,6 @@ final class _ChildVm extends CommandViewModel<int, String, Object> {
     required this.failOnInit,
     required this.initFuzz,
     required this.disposeDelay,
-    required this.onDisposeFinished,
     super.parentCancelToken,
   }) : super(initialState: id) {
     on(_ChildEmitCmd());
@@ -322,7 +323,6 @@ final class _ChildVm extends CommandViewModel<int, String, Object> {
   final bool failOnInit;
   final AsyncFuzzController? initFuzz;
   final Completer<void>? disposeDelay;
-  final void Function(int id) onDisposeFinished;
 
   @override
   FutureOr<void> onInit() async {
@@ -340,7 +340,6 @@ final class _ChildVm extends CommandViewModel<int, String, Object> {
   Future<void> onDispose() async {
     final gate = disposeDelay;
     if (gate != null) await gate.future;
-    onDisposeFinished(id);
   }
 }
 
@@ -426,6 +425,32 @@ final class _VmSupSnapshot {
   final bool busyStuckAfterCancel;
 }
 
+final class _TrackingVmSupervisor
+    extends ViewModelSupervisor<_SupKey, int, String, Object> {
+  _TrackingVmSupervisor.fromSignal({
+    required this.onRetired,
+    required super.keySignal,
+    required super.plan,
+    required super.create,
+    super.disposeBeforeCreate,
+    super.parentCancelToken,
+    super.observers,
+  }) : super.fromSignal();
+
+  final void Function(_ChildVm child) onRetired;
+
+  @override
+  void onActiveMachineChanged(
+    StateMachine<int, Object>? previous,
+    StateMachine<int, Object>? incoming,
+  ) {
+    super.onActiveMachineChanged(previous, incoming);
+    if (previous is _ChildVm) {
+      onRetired(previous);
+    }
+  }
+}
+
 final class _VmSupPbtHarness
     with TemporalHostMixin<_VmSupSnapshot, String, String, String, String> {
   _VmSupPbtHarness({
@@ -442,11 +467,12 @@ final class _VmSupPbtHarness
     );
     keySource = StateMachinePlanKeySource<_SupKey>(plan: plan);
     observer = _VmSupObserver(() {
-      if (!disposeBeforeCreate && undisposedOutgoing.isNotEmpty) {
+      if (!disposeBeforeCreate && retiredOutgoing.any((c) => !c.isDisposed)) {
         idleBeforeOldDisposed = true;
       }
     }, () => supervisor.isDisposing);
-    supervisor = ViewModelSupervisor<_SupKey, int, String, Object>.fromSignal(
+    supervisor = _TrackingVmSupervisor.fromSignal(
+      onRetired: retiredOutgoing.add,
       keySignal: keySource.keySignal,
       plan: plan,
       disposeBeforeCreate: disposeBeforeCreate,
@@ -459,9 +485,6 @@ final class _VmSupPbtHarness
           failOnInit: failNextInit,
           initFuzz: useAsyncInitFuzz ? initFuzz : null,
           disposeDelay: null,
-          onDisposeFinished: (finishedId) {
-            undisposedOutgoing.remove(finishedId);
-          },
           parentCancelToken: token,
         );
         failNextInit = false;
@@ -490,7 +513,7 @@ final class _VmSupPbtHarness
   late final ViewModelSupervisor<_SupKey, int, String, Object> supervisor;
   late final StreamSubscription<String> noticeSub;
   final allChildren = <_ChildVm>[];
-  final undisposedOutgoing = <int>{};
+  final retiredOutgoing = <_ChildVm>{};
   int nextChildId = 0;
   int prevGeneration = 0;
   int currentGeneration = 0;
@@ -587,75 +610,71 @@ void main() {
           create: (_, fuzz) => _FourChannelHarness(fuzz),
           dispose: (h) => h.dispose(),
           actions: [
-            PbtAction.guided(
+            StateMachinePbtActions.dispatch<_FourChannelHarness, int, Object>(
               name: 'dispatch_batch',
               weight: 3,
-              guard: (h) => !h.disposed,
-              run: (h, _) async {
-                h.pending.add(
-                  h.vm.addCompletable(_VmEvent('batch', h.nextId++)),
-                );
-                await h.yieldOnce();
-              },
+              machineOf: (h) => h.vm,
+              buildEvent: (h, _) => _VmEvent('batch', h.nextId++),
+              yieldMicrotask: true,
+              onPending: (h, _, future) => h.pending.add(future),
             ),
-            PbtAction.guided(
+            StateMachinePbtActions.dispatch<_FourChannelHarness, int, Object>(
               name: 'dispatch_async',
               weight: 3,
-              guard: (h) => !h.disposed,
-              run: (h, _) async {
-                h.pending.add(
-                  h.vm.addCompletable(_VmEvent('async', h.nextId++)),
-                );
-                await h.yieldOnce();
-              },
+              machineOf: (h) => h.vm,
+              buildEvent: (h, _) => _VmEvent('async', h.nextId++),
+              yieldMicrotask: true,
+              onPending: (h, _, future) => h.pending.add(future),
             ),
-            PbtAction.guided(
+            StateMachinePbtActions.dispatch<_FourChannelHarness, int, Object>(
               name: 'dispatch_scoped_algebra',
               weight: 2,
-              guard: (h) => !h.disposed,
-              run: (h, _) async {
-                h.pending.add(
-                  h.vm.addCompletable(_VmEvent('scoped', h.nextId++)),
-                );
-                await h.yieldOnce();
-              },
+              machineOf: (h) => h.vm,
+              buildEvent: (h, _) => _VmEvent('scoped', h.nextId++),
+              yieldMicrotask: true,
+              onPending: (h, _, future) => h.pending.add(future),
             ),
-            PbtAction.guided(
+            StateMachinePbtActions.dispatch<_FourChannelHarness, int, Object>(
               name: 'dispatch_fail',
               weight: 2,
-              guard: (h) => !h.disposed,
-              run: (h, _) async {
-                h.pending.add(
-                  h.vm.addCompletable(_VmEvent('fail', h.nextId++)),
-                );
-                await h.yieldOnce();
-              },
+              machineOf: (h) => h.vm,
+              buildEvent: (h, _) => _VmEvent('fail', h.nextId++),
+              yieldMicrotask: true,
+              onPending: (h, _, future) => h.pending.add(future),
             ),
-            PbtAction.guided(
+            StateMachinePbtActions.cancelGroup<
+              _FourChannelHarness,
+              int,
+              Object
+            >(
               name: 'cancel_group',
               weight: 2,
-              guard: (h) => !h.disposed,
-              run: (h, _) async {
-                h.vm.cancelGroup(h.group);
-                await h.yieldOnce();
-              },
+              machineOf: (h) => h.vm,
+              groupOf: (h, _) => h.group,
             ),
-            PbtAction.guided(
+            StateMachinePbtActions.pauseSubscription<_FourChannelHarness>(
+              name: 'pause_notice_sub',
+              weight: 1,
+              guard: (h) => !h.disposed,
+              subscriptionOf: (h) => h.awaitForSub,
+            ),
+            StateMachinePbtActions.resumeSubscription<_FourChannelHarness>(
+              name: 'resume_notice_sub',
+              weight: 1,
+              guard: (h) => !h.disposed,
+              subscriptionOf: (h) => h.awaitForSub,
+            ),
+            FuzzPbtActions.completeOne<_FourChannelHarness>(
               name: 'complete_fuzz',
               weight: 4,
-              guard: (h) => h.fuzz.hasPending,
-              run: (h, ctx) async {
-                unawaited(h.fuzz.completeRandom(ctx.rng));
-                await h.yieldOnce();
-              },
+              fuzzOf: (h) => h.fuzz,
             ),
-            PbtAction.guided(
+            StateMachinePbtActions.dispose<_FourChannelHarness>(
               name: 'mid_flight_dispose',
               weight: 1,
               guard: (h) => !h.disposed,
-              run: (h, _) async {
-                await h.dispose();
-              },
+              targetOf: (h) => h.vm,
+              customDispose: (h) => h.dispose(),
             ),
           ],
         );
@@ -787,111 +806,155 @@ void main() {
       test(
         'disposeBeforeCreate=$mode satisfies supervisor invariants',
         () async {
+          final actions = <PbtAction<_VmSupPbtHarness>>[
+            SupervisorPbtActions.init<_VmSupPbtHarness, _SupKey, int, Object>(
+              name: 'supervisor_init',
+              weight: 3,
+              supervisorOf: (h) => h.supervisor,
+              guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+              onAfter: (h) => h.record('supervisor_init'),
+            ),
+            FuzzPbtActions.armToggle<_VmSupPbtHarness, bool>(
+              name: 'arm_fail_next_init',
+              weight: 2,
+              modeOf: (_, _) => true,
+              apply: (h, value) => h.failNextInit = value,
+              guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+              onAfter: (h, _) => h.record('arm_fail_next_init'),
+            ),
+            FuzzPbtActions.armToggle<_VmSupPbtHarness, bool>(
+              name: 'arm_async_init_fuzz',
+              weight: 2,
+              modeOf: (_, _) => true,
+              apply: (h, value) => h.useAsyncInitFuzz = value,
+              guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+              onAfter: (h, _) => h.record('arm_async_init_fuzz'),
+            ),
+            SupervisorPbtActions.mutateKeySource<_VmSupPbtHarness, _SupKey>(
+              name: 'mutate_key_signal',
+              weight: 3,
+              sourceOf: (h) => h.keySource,
+              guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+              onAfter: (h, _) {
+                h.record('mutate_key_signal');
+              },
+            ),
+            SupervisorPbtActions.batchCoalesceKeySource<
+              _VmSupPbtHarness,
+              _SupKey
+            >(
+              name: 'batch_coalesce_key_signal',
+              weight: 2,
+              sourceOf: (h) => h.keySource,
+              guard: (h) =>
+                  !h.disposed &&
+                  !h.parentCancel.token.isCancelled &&
+                  h.keySource.currentKey == _SupKey.a,
+              stepsOf: (_, _) => const [_SupKey.b, _SupKey.c],
+              onAfter: (h, _) => h.record('batch_coalesce_key_signal'),
+            ),
+            SupervisorPbtActions.resync<_VmSupPbtHarness, _SupKey, int, Object>(
+              name: 'supervisor_resync',
+              weight: 2,
+              supervisorOf: (h) => h.supervisor,
+              guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+              onAfter: (h) => h.record('supervisor_resync'),
+            ),
+            SupervisorPbtActions.reboot<_VmSupPbtHarness, _SupKey, int, Object>(
+              name: 'supervisor_reboot',
+              weight: 2,
+              supervisorOf: (h) => h.supervisor,
+              guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+              onAfter: (h) => h.record('supervisor_reboot'),
+            ),
+            PbtAction.guided(
+              name: 'emit_child_channels',
+              weight: 2,
+              guard: (h) =>
+                  !h.disposed &&
+                  !h.parentCancel.token.isCancelled &&
+                  h.supervisor.activeMachine is _ChildVm,
+              run: (h, ctx) async {
+                final active = h.supervisor.activeMachine;
+                if (active is _ChildVm && !active.isDisposed) {
+                  await active.addCompletable(
+                    _ChildEmitEvent(
+                      ctx.rng.nextInt(100),
+                      TransitionStatus.idle,
+                      'child:${active.id}',
+                    ),
+                  );
+                }
+                h.record('emit_child_channels');
+              },
+            ),
+            StateMachinePbtActions.cancelToken<_VmSupPbtHarness>(
+              name: 'cancel_parent',
+              weight: 2,
+              guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+              selectSource: (h, _) => h.parentCancel,
+              reasonOf: (_, _) =>
+                  const ExternalCancelReason('vm-sup-parent-cancel'),
+              onAfter: (h, _) => h.record('cancel_parent'),
+            ),
+            FuzzPbtActions.completeOne<_VmSupPbtHarness>(
+              name: 'complete_init_fuzz',
+              weight: 3,
+              fuzzOf: (h) => h.initFuzz,
+              onAfter: (h) => h.record('complete_init_fuzz'),
+            ),
+            FuzzPbtActions.completeAllPending<_VmSupPbtHarness>(
+              name: 'drain_and_verify',
+              weight: 2,
+              fuzzOf: (h) => h.initFuzz,
+              guard: (h) => !h.disposed,
+              onAfterDrain: (h) async {
+                h.useAsyncInitFuzz = false;
+                await h.supervisor.settled;
+                if (h.parentCancel.token.isCancelled && h.supervisor.isBusy) {
+                  h.busyStuckAfterCancel = true;
+                }
+                h.record('drain_and_verify');
+              },
+            ),
+          ];
+          List<int> prefix(List<String> names) => [
+            for (final name in names) actions.indexWhere((a) => a.name == name),
+          ];
           final generator = TemporalGenerator<_VmSupPbtHarness>(
             name: 'ViewModelSupervisorPbt_$mode',
             create: (_, fuzz) =>
                 _VmSupPbtHarness(disposeBeforeCreate: mode, initFuzz: fuzz),
             dispose: (h) => h.dispose(),
-            actions: [
-              PbtAction.guided(
-                name: 'transition_via_signal',
-                weight: 3,
-                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-                run: (h, ctx) async {
-                  await h.ensureInit();
-                  final prev = h.supervisor.activeMachine;
-                  final targets = h.plan
-                      .targetsOf(h.keySource.currentKey)
-                      .toList();
-                  final target = targets[ctx.rng.nextInt(targets.length)];
-                  if (prev is _ChildVm) h.undisposedOutgoing.add(prev.id);
-                  h.keySource.transitionTo(target);
-                  await h.supervisor.settled;
-                  h.record('transition_via_signal');
-                },
-              ),
-              PbtAction.guided(
-                name: 'batch_coalesce_and_resync',
-                weight: 2,
-                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-                run: (h, _) async {
-                  await h.ensureInit();
-                  if (h.keySource.currentKey == _SupKey.a) {
-                    SignalBatch.run(() {
-                      h.keySource.transitionTo(_SupKey.b);
-                      h.keySource.transitionTo(_SupKey.c);
-                    });
-                    await h.supervisor.settled;
-                    await h.supervisor.resync();
-                  }
-                  h.record('batch_coalesce_and_resync');
-                },
-              ),
-              PbtAction.guided(
-                name: 'fail_init_and_reboot',
-                weight: 2,
-                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-                run: (h, _) async {
-                  await h.ensureInit();
-                  h.failNextInit = true;
-                  try {
-                    await h.supervisor.reboot();
-                  } on StateError {
-                    /* Expected rollback. */
-                  }
-                  await h.supervisor.reboot();
-                  h.record('fail_init_and_reboot');
-                },
-              ),
-              PbtAction.guided(
-                name: 'emit_child_channels',
-                weight: 2,
-                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-                run: (h, ctx) async {
-                  await h.ensureInit();
-                  final active = h.supervisor.activeMachine;
-                  if (active is _ChildVm && !active.isDisposed) {
-                    await active.addCompletable(
-                      _ChildEmitEvent(
-                        ctx.rng.nextInt(100),
-                        TransitionStatus.idle,
-                        'child:${active.id}',
-                      ),
-                    );
-                  }
-                  h.record('emit_child_channels');
-                },
-              ),
-              PbtAction.guided(
-                name: 'cancel_parent_while_busy',
-                weight: 2,
-                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
-                run: (h, ctx) async {
-                  await h.ensureInit();
-                  final targets = h.plan
-                      .targetsOf(h.keySource.currentKey)
-                      .toList();
-                  final target = targets[ctx.rng.nextInt(targets.length)];
-                  h.useAsyncInitFuzz = true;
-                  final prev = h.supervisor.activeMachine;
-                  if (prev is _ChildVm) h.undisposedOutgoing.add(prev.id);
-                  h.keySource.transitionTo(target);
-                  await Future<void>.delayed(Duration.zero);
-                  h.parentCancel.cancel(
-                    const ExternalCancelReason('vm-sup-parent-cancel'),
-                  );
-                  for (var i = 0; i < 20 && h.initFuzz.hasPending; i++) {
-                    h.drainInitFuzz();
-                    await Future<void>.delayed(Duration.zero);
-                  }
-                  h.useAsyncInitFuzz = false;
-                  await h.supervisor.settled;
-                  if (h.supervisor.isBusy) {
-                    h.busyStuckAfterCancel = true;
-                  }
-                  h.record('cancel_parent_while_busy');
-                },
-              ),
+            actions: actions,
+            initialPrefixes: [
+              prefix([
+                'supervisor_init',
+                'arm_async_init_fuzz',
+                'mutate_key_signal',
+                'complete_init_fuzz',
+                'drain_and_verify',
+              ]),
+              prefix([
+                'supervisor_init',
+                'arm_async_init_fuzz',
+                'mutate_key_signal',
+                'cancel_parent',
+                'drain_and_verify',
+              ]),
+              prefix([
+                'supervisor_init',
+                'batch_coalesce_key_signal',
+                'supervisor_resync',
+                'drain_and_verify',
+              ]),
+              prefix([
+                'supervisor_init',
+                'arm_fail_next_init',
+                'supervisor_reboot',
+                'supervisor_reboot',
+                'drain_and_verify',
+              ]),
             ],
           );
 
