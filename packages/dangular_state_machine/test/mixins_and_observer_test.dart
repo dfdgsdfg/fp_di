@@ -488,12 +488,15 @@ void main() {
       final machine = _EnsureMixinMachine();
       await machine.init();
       machine.shadowState = 42;
+      final receivedExt = <String>[];
+      final extSub = machine.externalNotifications.listen(receivedExt.add);
       final gate = Completer<void>();
       Object? externalShadowDuringDispose;
       Object? externalEmitterDuringDispose;
       ShadowStateAccess<int>? ensureShadow;
       ExternalNotificationEmitter<String>? ensureEmitter;
       int? shadowSeenInEnsure;
+      int? shadowAfterCmdWrite;
 
       final run = machine.runPlan(
         CommandPlan.awaitEffect<int, Object, void>((_) => gate.future).ensure(
@@ -506,7 +509,9 @@ void main() {
             ensureEmitter = ctx
                 .capability<ExternalNotificationEmitter<String>>();
             shadowSeenInEnsure = ensureShadow?.shadowState;
-          }),
+          }).then(
+            const CommandPlan<int, Object>.dispatch(_EnsureCleanupCmdEvent()),
+          ),
         ),
       );
       await Future<void>.delayed(Duration.zero);
@@ -514,12 +519,17 @@ void main() {
       gate.complete();
       expect(await run, PlanOutcome.cancelled);
       await disposing;
+      await Future<void>.delayed(Duration.zero);
+      shadowAfterCmdWrite = machine.shadowState;
 
       expect(externalShadowDuringDispose, isNull);
       expect(externalEmitterDuringDispose, isNull);
       expect(ensureShadow, isNotNull);
       expect(ensureEmitter, isNotNull);
       expect(shadowSeenInEnsure, 42);
+      expect(shadowAfterCmdWrite, 99);
+      expect(receivedExt, ['bye']);
+      await extSub.cancel();
     },
   );
 
@@ -626,12 +636,30 @@ final class _SubSmWithCommandObserver extends _ExtendingSmObserver
   ) => starts.add(event);
 }
 
+final class _EnsureCleanupCmdEvent {
+  const _EnsureCleanupCmdEvent();
+}
+
+final class _EnsureCleanupCmd extends Command<int, _EnsureCleanupCmdEvent> {
+  @override
+  Type get eventType => _EnsureCleanupCmdEvent;
+
+  @override
+  void execute(CommandContext<int, _EnsureCleanupCmdEvent> context) {
+    final shadow = context.capability<ShadowStateAccess<int>>();
+    final ext = context.capability<ExternalNotificationEmitter<String>>();
+    shadow?.shadowState = 99;
+    ext?.emitExternalNotification('bye');
+  }
+}
+
 final class _EnsureMixinMachine extends CommandStateMachine<int, Object>
     with
         ShadowStateMixin<int, int, Object>,
         ExternalChannelMixin<String, String, int, Object> {
   _EnsureMixinMachine() : super(initialState: 0) {
     shadowState = 0;
+    on(_EnsureCleanupCmd());
   }
 
   @override

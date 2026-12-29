@@ -1183,6 +1183,54 @@ void main() {
       await gen2Future!;
       await machine.dispose();
     });
+
+    test('cancelsSelfGroups preserves concurrent cancellation from non-self '
+        'group H (M2)', () async {
+      final groupG = CancelGroup('G');
+      final groupH = CancelGroup('H');
+      final log = <String>[];
+      final a = _GroupBarrierEvent('A');
+      var cancelledH = false;
+
+      late final CommandStateMachineTestHost machine;
+      machine = CommandStateMachineTestHost(
+        configure: (self) {
+          self.on(
+            _RecordedCmd<_GroupBarrierEvent>(log),
+            cancelGroups: [groupG],
+          );
+          self.on(
+            _RecordedCmd<_ReplacementEvent>(log),
+            cancelGroups: [groupG, groupH],
+            cancelsGroups: [groupG],
+          );
+          self.registerObserver(
+            _CancelSpawnObserver(
+              onCancel: (ev) {
+                if (ev is _GroupBarrierEvent && ev.tag == 'A' && !cancelledH) {
+                  cancelledH = true;
+                  machine.cancelGroup(groupH);
+                }
+              },
+            ),
+          );
+        },
+      );
+      await machine.init();
+
+      final fa = machine.addCompletable(a);
+      await Future<void>.delayed(Duration.zero);
+      final fb = machine.addCompletable(
+        _ReplacementEvent('B', gate: Completer<void>()..complete()),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(cancelledH, isTrue);
+      expect(log, isNot(contains('start:B')));
+
+      a.gate.complete();
+      await Future.wait([fa, fb]);
+      await machine.dispose();
+    });
   });
 }
 

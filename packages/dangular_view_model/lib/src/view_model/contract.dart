@@ -114,6 +114,17 @@ abstract interface class ViewChannels<N> {
   void emitNotification(N notification);
 }
 
+/// Optional [ViewChannels] extension tracking transition epochs so cancelled
+/// commands can reset `busy` status without clobbering newer transitions.
+abstract interface class EpochViewChannels<N> implements ViewChannels<N> {
+  /// Monotonically incremented whenever a transition emission is accepted.
+  int get transitionEpoch;
+
+  /// Emits [status] only if [expectedEpoch] matches [transitionEpoch] and the
+  /// current transition is still [TransitionStatus.busy].
+  bool emitTransitionIfEpoch(int expectedEpoch, TransitionStatus status);
+}
+
 /// Execution context passed to [ViewCommand.execute].
 abstract interface class ViewCommandContext<S, N, E>
     implements CommandContext<S, E> {
@@ -128,12 +139,23 @@ abstract interface class ViewCommandContext<S, N, E>
 
   /// Emits a [notification] if the command is still active.
   void emitNotification(N notification);
+
+  /// Resets [TransitionStatus.busy] to [status] if this context emitted the
+  /// currently active busy transition.
+  ///
+  /// Returns `true` if [status] was emitted, or `false` if another transition
+  /// superseded it or this context never emitted `busy`.
+  bool resetBusyIfOwned([TransitionStatus status = TransitionStatus.idle]);
 }
 
 /// Base class for commands that emit view transitions and notifications.
 abstract class ViewCommand<S, N, E> extends Command<S, E> {
   /// Creates a [ViewCommand].
   const ViewCommand();
+
+  /// Optional transition status emitted in [after] when this command cancels
+  /// while still owning [TransitionStatus.busy].
+  TransitionStatus? get cancelledTransition => null;
 
   @override
   ViewCommandContext<S, N, E> bindContext(
@@ -163,14 +185,20 @@ abstract class ViewCommand<S, N, E> extends Command<S, E> {
   ) {}
 
   @override
-  FutureOr<void> after(covariant ViewCommandContext<S, N, E> context) {}
+  FutureOr<void> after(covariant ViewCommandContext<S, N, E> context) {
+    final status = cancelledTransition;
+    if (status != null && context.cancelToken.isCancelled) {
+      context.resetBusyIfOwned(status);
+    }
+  }
 }
 
 final class _ViewContext<S, N, E> implements ViewCommandContext<S, N, E> {
-  const _ViewContext(this.source, this.channels);
+  _ViewContext(this.source, this.channels);
 
   final CommandContext<S, E> source;
   final ViewChannels<N> channels;
+  int? _busyEpoch;
 
   @override
   E get event => source.event;
@@ -207,6 +235,14 @@ final class _ViewContext<S, N, E> implements ViewCommandContext<S, N, E> {
   void emitTransition(TransitionStatus status) {
     if (!emit.isDone && !cancelToken.isCancelled) {
       channels.emitTransition(status);
+      if (status.isBusy) {
+        final activeChannels = channels;
+        _busyEpoch = activeChannels is EpochViewChannels<N>
+            ? activeChannels.transitionEpoch
+            : -1;
+      } else {
+        _busyEpoch = null;
+      }
     }
   }
 
@@ -215,5 +251,21 @@ final class _ViewContext<S, N, E> implements ViewCommandContext<S, N, E> {
     if (!emit.isDone && !cancelToken.isCancelled) {
       channels.emitNotification(notification);
     }
+  }
+
+  @override
+  bool resetBusyIfOwned([TransitionStatus status = TransitionStatus.idle]) {
+    final epoch = _busyEpoch;
+    _busyEpoch = null;
+    if (epoch == null) return false;
+    final activeChannels = channels;
+    if (activeChannels is EpochViewChannels<N>) {
+      return activeChannels.emitTransitionIfEpoch(epoch, status);
+    }
+    if (activeChannels.transition.value.isBusy) {
+      activeChannels.emitTransition(status);
+      return true;
+    }
+    return false;
   }
 }

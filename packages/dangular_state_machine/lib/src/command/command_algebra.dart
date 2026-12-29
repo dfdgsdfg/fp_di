@@ -169,25 +169,34 @@ final class _ScopedCommandEmitter<S> implements CommandEmitter<S> {
           cleanup();
           return;
         }
-        sourceSub = stream.listen(
-          (data) {
-            if (!cleaned && !isDone && !proxy.isClosed) {
-              proxy.add(data);
+        try {
+          sourceSub = stream.listen(
+            (data) {
+              if (!cleaned && !isDone && !proxy.isClosed) {
+                proxy.add(data);
+              }
+            },
+            onError: (Object error, StackTrace stack) {
+              if (!cleaned && !isDone && !proxy.isClosed) {
+                proxy.addError(error, stack);
+              }
+            },
+            onDone: cleanup,
+          );
+          if (cleaned) {
+            final sub = sourceSub;
+            sourceSub = null;
+            if (sub != null) {
+              unawaited(
+                sub.cancel().then<void>((_) {}, onError: (Object _) {}),
+              );
             }
-          },
-          onError: (Object error, StackTrace stack) {
-            if (!cleaned && !isDone && !proxy.isClosed) {
-              proxy.addError(error, stack);
-            }
-          },
-          onDone: cleanup,
-        );
-        if (cleaned) {
-          final sub = sourceSub;
-          sourceSub = null;
-          if (sub != null) {
-            unawaited(sub.cancel().then<void>((_) {}, onError: (Object _) {}));
           }
+        } catch (error, stack) {
+          if (!cleaned && !isDone && !proxy.isClosed) {
+            proxy.addError(error, stack);
+          }
+          cleanup();
         }
       }
       ..onPause = () {

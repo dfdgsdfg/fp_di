@@ -7,20 +7,31 @@ import 'package:fp_listenable/fp_listenable.dart';
 import 'contract.dart';
 import 'listenable_state_emitter.dart';
 
-final class _ViewChannels<N> implements ViewChannels<N> {
+final class _ViewChannels<N> implements EpochViewChannels<N> {
   const _ViewChannels(
     this.transition,
     this._emitTransition,
     this._emitNotification,
+    this._getEpoch,
+    this._emitIfEpoch,
   );
 
   @override
   final SeededListenableStateSource<TransitionStatus> transition;
   final void Function(TransitionStatus) _emitTransition;
   final void Function(N) _emitNotification;
+  final int Function() _getEpoch;
+  final bool Function(int, TransitionStatus) _emitIfEpoch;
+
+  @override
+  int get transitionEpoch => _getEpoch();
 
   @override
   void emitTransition(TransitionStatus status) => _emitTransition(status);
+
+  @override
+  bool emitTransitionIfEpoch(int expectedEpoch, TransitionStatus status) =>
+      _emitIfEpoch(expectedEpoch, status);
 
   @override
   void emitNotification(N notification) => _emitNotification(notification);
@@ -55,12 +66,19 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
        _ownsTransition = transitionEmitter == null,
        _notificationSink = notificationSink,
        super(observers: observers) {
+    _viewWired = true;
     if (isDisposing || isDisposed) {
+      _removedDuringConstruct.clear();
       if (_ownsTransition) _transition.close();
       if (!_notifications.isClosed) unawaited(_notifications.close());
       return;
     }
-    _viewObservers.addAll(observers.whereType<ViewModelObserver>());
+    for (final observer in observers.whereType<ViewModelObserver>()) {
+      if (!_removedDuringConstruct.contains(observer)) {
+        _viewObservers.add(observer);
+      }
+    }
+    _removedDuringConstruct.clear();
     _detachTransitionCommit = _transition.listen(_onCommittedTransition);
     if (_ownsTransition) registerDisposer(_transition.close);
     registerDisposer(() {
@@ -69,7 +87,13 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
       }
     });
     registerCapability<ViewChannels<N>>(
-      _ViewChannels<N>(_transition, emitTransition, emitNotification),
+      _ViewChannels<N>(
+        _transition,
+        emitTransition,
+        emitNotification,
+        () => _transitionEpoch,
+        _emitTransitionIfEpoch,
+      ),
     );
   }
 
@@ -78,6 +102,9 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   final Sink<N>? _notificationSink;
   final _notifications = StreamController<N>.broadcast();
   final _viewObservers = LinkedHashSet<ViewModelObserver>.identity();
+  final _removedDuringConstruct = LinkedHashSet<ViewModelObserver>.identity();
+  bool _viewWired = false;
+  int _transitionEpoch = 0;
   VoidCallback? _detachTransitionCommit;
   late final ListenableStateSource<S> _state = ListenableStateSourceView<S>(
     super.state,
@@ -124,7 +151,17 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   /// Emits a new transition [status] and notifies view observers upon commit.
   void emitTransition(TransitionStatus status) {
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
+    _transitionEpoch++;
     _transition.emit(status);
+  }
+
+  bool _emitTransitionIfEpoch(int expectedEpoch, TransitionStatus status) {
+    if (isDisposing || isDisposed || cancelToken.isCancelled) return false;
+    if (_transitionEpoch != expectedEpoch || !_transition.value.isBusy) {
+      return false;
+    }
+    emitTransition(status);
+    return true;
   }
 
   void _onCommittedTransition(TransitionStatus status) {
@@ -170,13 +207,19 @@ abstract class CommandViewModel<S, N, E> extends CommandStateMachine<S, E>
   @override
   void registerObserver(StateMachineObserver observer) {
     if (isDisposing || isDisposed) return;
-    if (observer is ViewModelObserver) _viewObservers.add(observer);
+    if (observer is ViewModelObserver) {
+      _removedDuringConstruct.remove(observer);
+      _viewObservers.add(observer);
+    }
     super.registerObserver(observer);
   }
 
   @override
   void unregisterObserver(StateMachineObserver observer) {
     _viewObservers.remove(observer);
+    if (!_viewWired && observer is ViewModelObserver) {
+      _removedDuringConstruct.add(observer);
+    }
     super.unregisterObserver(observer);
   }
 

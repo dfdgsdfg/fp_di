@@ -58,8 +58,8 @@ final class ViewModelScope<VM extends ViewModel<dynamic, dynamic, dynamic>>
 
 class _ViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
     extends State<ViewModelScope<VM>> {
-  late VM _vm;
-  late bool _owned;
+  VM? _vm;
+  bool _owned = false;
 
   @override
   void initState() {
@@ -68,38 +68,48 @@ class _ViewModelScopeState<VM extends ViewModel<dynamic, dynamic, dynamic>>
   }
 
   void _create() {
-    _owned = widget._create != null;
-    _vm = widget._value ?? widget._create!(context);
-    if (_owned && widget.autoInit) {
+    final isOwned = widget._create != null;
+    final vm = widget._value ?? widget._create!(context);
+    if (isOwned && widget.autoInit) {
       try {
-        _ignore(_vm.init());
+        _ignore(vm.init());
       } catch (_) {
-        _ignore(_vm.dispose());
+        _ignore(vm.dispose());
         rethrow;
       }
     }
+    _vm = vm;
+    _owned = isOwned;
+  }
+
+  void _release() {
+    final vm = _vm;
+    final owned = _owned;
+    _vm = null;
+    _owned = false;
+    if (owned && vm != null) _ignore(vm.dispose());
   }
 
   @override
   void didUpdateWidget(ViewModelScope<VM> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if ((oldWidget._create == null) != (widget._create == null)) {
-      if (_owned) _ignore(_vm.dispose());
+      _release();
       _create();
     } else if (!_owned) {
-      _vm = widget._value!;
+      _vm = widget._value;
     }
   }
 
   @override
   void dispose() {
-    if (_owned) _ignore(_vm.dispose());
+    _release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) =>
-      _VmInherited<VM>(vm: _vm, child: widget.child);
+      _VmInherited<VM>(vm: _vm!, child: widget.child);
 }
 
 void _ignore(FutureOr<void> result) {

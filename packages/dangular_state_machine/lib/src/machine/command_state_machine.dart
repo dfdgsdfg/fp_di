@@ -1261,6 +1261,7 @@ final class _CoordinatedJob<S, E> {
   List<VoidCallback>? _runSettledListeners;
   CancelSource? jobCancel;
   CancelToken? waitToken;
+  CancelToken? nonSelfWaitToken;
   CancelToken? effectiveToken;
   VoidCallback? detachWaitCancel;
 
@@ -1631,6 +1632,31 @@ final class _CoordinationScheduler<S, E> {
     final jobCancel = job.jobCancel;
     final external = job.externalCancelToken;
     final parentPlan = job.parentPlanToken;
+    if (slot.cancelsSelfGroups) {
+      final nonSelfGroups = <CancelGroup>[
+        for (final group in slot.cancelGroups)
+          if (!slot.cancelsGroups.contains(group)) group,
+      ];
+      final nonSelf =
+          nonSelfGroups.isEmpty &&
+              external == null &&
+              parentPlan == null &&
+              jobCancel == null
+          ? machine.cancelToken
+          : CancelToken.any(<CancelToken>[
+              machine.cancelToken,
+              if (jobCancel != null) jobCancel.token,
+              ?external,
+              ?parentPlan,
+              for (final group in nonSelfGroups) groupToken(group),
+            ], onListenerError: machine._reportError);
+      job.nonSelfWaitToken = nonSelf;
+      return CancelToken.any(<CancelToken>[
+        nonSelf,
+        for (final group in slot.cancelGroups)
+          if (slot.cancelsGroups.contains(group)) groupToken(group),
+      ], onListenerError: machine._reportError);
+    }
     if (slot.cancelGroups.isEmpty && external == null && parentPlan == null) {
       if (jobCancel == null) return machine.cancelToken;
       return CancelToken.any(<CancelToken>[
@@ -1822,9 +1848,23 @@ final class _CoordinationScheduler<S, E> {
     for (final group in slot.cancelsGroups) {
       cancelGroup(group, GroupCancelReason(group, job.event), excludeJob: job);
     }
-    final effectiveToken = job.inEnsureCleanup
-        ? CancelToken.never
-        : (slot.cancelsSelfGroups ? _buildJobToken(slot, job) : job.waitToken!);
+    final CancelToken effectiveToken;
+    if (job.inEnsureCleanup) {
+      effectiveToken = CancelToken.never;
+    } else if (slot.cancelsSelfGroups) {
+      final nonSelf = job.nonSelfWaitToken;
+      if (nonSelf != null && nonSelf.isCancelled) {
+        _abortBeforeCommand(job, lane);
+        return;
+      }
+      effectiveToken = CancelToken.any(<CancelToken>[
+        nonSelf ?? machine.cancelToken,
+        for (final group in slot.cancelGroups)
+          if (slot.cancelsGroups.contains(group)) groupToken(group),
+      ], onListenerError: machine._reportError);
+    } else {
+      effectiveToken = job.waitToken!;
+    }
     job.effectiveToken = effectiveToken;
     if (!_acceptsJob(job) || effectiveToken.isCancelled) {
       _abortBeforeCommand(job, lane);
@@ -1841,6 +1881,7 @@ final class _CoordinationScheduler<S, E> {
       job.event,
       effectiveToken,
       emitFn: job.inEnsureCleanup ? machine._emitForCleanup : machine._emit,
+      inEnsureCleanup: job.inEnsureCleanup,
     );
     var activeToken = effectiveToken;
     var cancelled = false;
@@ -3099,6 +3140,9 @@ final class _PlanRunner<S, E> {
               cleanupErrors.stackTrace ?? StackTrace.current,
               reported: true,
             );
+            if (!suppressAbortTap) {
+              _tapPlanAborted(machine, parentJob.runId, 'failed');
+            }
             return PlanOutcome.failed;
           }
         }
@@ -3112,7 +3156,7 @@ final class _PlanRunner<S, E> {
           cancelToken: CancelToken.never,
           inEnsureCleanup: true,
           errorSlot: cleanupErrors,
-          suppressAbortTap: false,
+          suppressAbortTap: true,
         );
       } catch (error, stack) {
         finishCleanupTap();
@@ -3120,6 +3164,9 @@ final class _PlanRunner<S, E> {
         machine._reportError(error, stack);
         if (bodyOutcome == PlanOutcome.completed) {
           errorSlot.set(error, stack, reported: true);
+          if (!suppressAbortTap) {
+            _tapPlanAborted(machine, parentJob.runId, 'failed');
+          }
           return PlanOutcome.failed;
         }
         return bodyOutcome;
@@ -3138,6 +3185,9 @@ final class _PlanRunner<S, E> {
             machine._reportError(error, stack);
             if (bodyOutcome == PlanOutcome.completed) {
               errorSlot.set(error, stack, reported: true);
+              if (!suppressAbortTap) {
+                _tapPlanAborted(machine, parentJob.runId, 'failed');
+              }
               return PlanOutcome.failed;
             }
             return bodyOutcome;
@@ -3188,10 +3238,12 @@ final class _Context<S, E> implements CommandContext<S, Object?> {
     this.event,
     this.cancelToken, {
     void Function(S)? emitFn,
+    this.inEnsureCleanup = false,
   }) {
     emitter = _Emitter(cancelToken, emitFn ?? machine._emit);
   }
   final CommandStateMachine<S, E> machine;
+  final bool inEnsureCleanup;
   late final _Emitter<S> emitter;
   @override
   final Object? event;
@@ -3206,7 +3258,9 @@ final class _Context<S, E> implements CommandContext<S, Object?> {
   @override
   bool get hasState => machine.state.hasValue;
   @override
-  T? capability<T extends Object>() => machine.capability<T>();
+  T? capability<T extends Object>() => inEnsureCleanup
+      ? machine._capabilityForCleanup<T>()
+      : machine.capability<T>();
   @override
   void reportError(Object error, [StackTrace? stackTrace]) =>
       machine._reportError(error, stackTrace ?? StackTrace.current);

@@ -92,4 +92,8 @@ final class _ProjectedViewCommandContext<S, N, E>
       _viewSource.emitNotification(notification);
     }
   }
+
+  @override
+  bool resetBusyIfOwned([TransitionStatus status = TransitionStatus.idle]) =>
+      _viewSource.resetBusyIfOwned(status);
 }

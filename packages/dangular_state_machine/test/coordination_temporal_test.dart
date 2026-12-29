@@ -290,6 +290,58 @@ void main() {
       expect(v6.single.propertyName, 'ensure_before_replacement');
     });
 
+    test('legal ensure with guarded cleanup and cancelled recover inside '
+        'ensure produce zero false-positive violations (F-10)', () async {
+      final violations = await TemporalTestZone.capture(() async {
+        final machine = _CoordMachine();
+        await machine.init();
+        final observer = CoordinationTemporalObserver.attach(machine);
+
+        // Case A: guarded cleanup followed by a tail step.
+        var tailRan = false;
+        final outA = await machine.runPlan(
+          const CommandPlan<int, Object>.empty()
+              .ensure(CommandPlan<int, Object>.guard((_) => false))
+              .then(
+                CommandPlan.branch((_) {
+                  tailRan = true;
+                  return const CommandPlan.empty();
+                }),
+              ),
+        );
+        expect(outA, PlanOutcome.completed);
+        expect(tailRan, isTrue);
+
+        // Case B: cancelled body with failing cleanup handled by recover.
+        final cancelSource = CancelSource();
+        final gate = Completer<void>();
+        var recovered = false;
+        final planB = machine.runPlan(
+          CommandPlan.awaitEffect<int, Object, void>((_) => gate.future).ensure(
+            CommandPlan.awaitEffect<int, Object, void>(
+              (_) => throw StateError('cleanup-fail'),
+            ).recover((_, _, _) {
+              recovered = true;
+              return const CommandPlan.empty();
+            }),
+          ),
+          cancelToken: cancelSource.token,
+        );
+        await Future<void>.delayed(Duration.zero);
+        cancelSource.cancel(const ExternalCancelReason('stop'));
+        expect(await planB, PlanOutcome.cancelled);
+        expect(recovered, isTrue);
+        gate.complete();
+
+        expect(observer.traceState.planTailSafetyViolated, isFalse);
+        expect(observer.traceState.absorbingCancellationViolated, isFalse);
+        observer.dispose();
+        cancelSource.dispose();
+        await machine.dispose();
+      });
+      expect(violations, isEmpty);
+    });
+
     test(
       'randomized interleavings satisfy all six coordination invariants',
       () async {

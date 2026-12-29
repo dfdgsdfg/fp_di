@@ -14,6 +14,8 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
   bool _externalDisposerRegistered = false;
   late final _ExternalEmitterAdapter<EN> _emitterAdapter =
       _ExternalEmitterAdapter<EN>(this);
+  late final _ExternalEmitterAdapter<EN> _cleanupEmitterAdapter =
+      _ExternalEmitterAdapter<EN>(this, forCleanup: true);
 
   void _ensureExternalDisposer() {
     if (_externalDisposerRegistered) return;
@@ -76,13 +78,33 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     }
   }
 
+  void _emitExternalNotificationForCleanup(EN notification) {
+    if (isDisposed) return;
+    // Do not call externalNotifications here because registerDisposer invokes
+    // disposers immediately while disposing.
+    final controller = _externalController;
+    if (controller != null && !controller.isClosed) {
+      controller.add(notification);
+    }
+    final taps = _externalNotificationTaps;
+    if (taps != null && taps.isNotEmpty) {
+      for (final tap in List<_ExternalNotificationTap<EN>>.of(taps)) {
+        tap.onNotification(notification);
+      }
+    }
+    if (notification != null) {
+      notifyExternalNotification(this, notification as Object);
+    }
+  }
+
   @override
   T? capability<T extends Object>() {
     if (isCapabilityLookupClosed(this)) return null;
     final registered = super.capability<T>();
     if (registered != null) return registered;
-    if (T != Object && _emitterAdapter is T) {
-      return _emitterAdapter as T;
+    final adapter = isDisposing ? _cleanupEmitterAdapter : _emitterAdapter;
+    if (T != Object && adapter is T) {
+      return adapter as T;
     }
     return null;
   }
@@ -90,12 +112,18 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
 
 final class _ExternalEmitterAdapter<EN>
     implements ExternalNotificationEmitter<EN> {
-  _ExternalEmitterAdapter(this._host);
-  final ExternalNotificationEmitter<EN> _host;
+  _ExternalEmitterAdapter(this._host, {this.forCleanup = false});
+  final ExternalChannelMixin<dynamic, EN, dynamic, dynamic> _host;
+  final bool forCleanup;
 
   @override
-  void emitExternalNotification(EN notification) =>
+  void emitExternalNotification(EN notification) {
+    if (forCleanup) {
+      _host._emitExternalNotificationForCleanup(notification);
+    } else {
       _host.emitExternalNotification(notification);
+    }
+  }
 }
 
 final class _ExternalNotificationTap<EN> {

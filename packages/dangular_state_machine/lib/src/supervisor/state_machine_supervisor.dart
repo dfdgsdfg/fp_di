@@ -267,22 +267,20 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
         ? _requireValidKey(plan, _keySignal.value)
         : _currentKey;
     _currentKey = startKey;
-    _attachKeySignal();
-    try {
-      await _swapTo(startKey);
-    } catch (_) {
-      _detachKeySignal();
-      rethrow;
-    }
+    await _swapTo(startKey);
   }
 
-  void _attachKeySignal() {
+  void _attachKeySignalAndSync() {
     final signal = _keySignal;
-    if (signal == null || _keyListenerAttached || _disposing || _disposed) {
+    if (signal == null || _keyListenerAttached || _isClosedOrCancelled) {
       return;
     }
     signal.addListener(_onKeySignalChanged);
     _keyListenerAttached = true;
+    final latestKey = signal.value;
+    if (latestKey != _currentKey) {
+      unawaited(_enqueueOp(() => _signalTransition(latestKey)));
+    }
   }
 
   void _detachKeySignal() {
@@ -298,7 +296,7 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   }
 
   Future<void> _signalTransition(K nextKey) async {
-    if (_isClosedOrCancelled) return;
+    if (_isClosedOrCancelled || !_initialized) return;
     if (_activeMachine != null && _currentKey == nextKey) return;
     if (_currentKey != nextKey && !plan.canTransition(_currentKey, nextKey)) {
       _reportError(
@@ -309,7 +307,10 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     }
     try {
       await _swapTo(nextKey);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      if (_isSupervisorTemporalViolation(error)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       /* _swapTo already reported error and rolled back incoming child. */
     }
   }
@@ -428,7 +429,7 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     _initialized = true;
     _activeMachine = incoming;
     _activeChildCancel = nextCancel;
-    _attachKeySignal();
+    _attachKeySignalAndSync();
     _attachChild(incoming);
     _invokeHook(() => onActiveMachineChanged(previous, incoming));
     if (incoming.state.hasValue) {
@@ -623,7 +624,10 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   void _notify(void Function() callback) {
     try {
       callback();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      if (_isSupervisorTemporalViolation(error)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       /* Isolate observers cleanly. */
     }
   }
@@ -632,6 +636,9 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     try {
       callback();
     } catch (error, stackTrace) {
+      if (_isSupervisorTemporalViolation(error)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       _reportError(error, stackTrace);
     }
   }
@@ -639,7 +646,13 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   void _reportError(Object error, StackTrace stackTrace) {
     if (_observers.isNotEmpty) {
       for (final observer in List<StateMachineObserver>.of(_observers)) {
-        _notify(() => observer.onError(this, error, stackTrace));
+        try {
+          observer.onError(this, error, stackTrace);
+        } catch (innerError, innerStack) {
+          if (_isSupervisorTemporalViolation(innerError)) {
+            Error.throwWithStackTrace(innerError, innerStack);
+          }
+        }
       }
     }
   }
@@ -679,3 +692,7 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   /// Exceptions thrown by overrides are isolated through error reporting.
   void onSupervisorDisposeComplete() {}
 }
+
+bool _isSupervisorTemporalViolation(Object error) =>
+    error is AssertionError &&
+    error.runtimeType.toString() == 'TemporalViolation';

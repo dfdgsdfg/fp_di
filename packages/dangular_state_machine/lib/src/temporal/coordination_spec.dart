@@ -313,7 +313,10 @@ final class CoordinationTraceState {
         return _copy(planTailSafetyViolated: true);
 
       case CoordinationRecoverStarted(:final runId):
-        if (!cancelledRuns.contains(runId)) return this;
+        if (!cancelledRuns.contains(runId) ||
+            (activeEnsureDepth[runId] ?? 0) > 0) {
+          return this;
+        }
         return _copy(absorbingCancellationViolated: true);
 
       case CoordinationPlanAborted(:final runId, :final outcome):

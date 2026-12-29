@@ -1,5 +1,7 @@
 // Widget tests executing every example under `packages/dangular_view_model/example/`
 // to guarantee the documented Flutter ViewModel flows work end-to-end.
+import 'dart:async';
+
 import 'package:dangular_view_model/dangular_view_model.dart';
 // Kept for Flutter >=3.38.1 compatibility.
 // ignore: deprecated_member_use
@@ -134,15 +136,23 @@ void main() {
       expect(find.text('Downloads: 1'), findsOneWidget);
 
       // 4. Reboot cancels active Load Track B, runs after() cleanup, drops
-      //    mid-reboot seek, and emits RebootCompletedNotice.
+      //    mid-reboot seek, and emits PlaybackCleanedNotice before
+      //    RebootCompletedNotice.
+      final rebootNotices = <media_example.MediaNotice>[];
+      final noticeSub = vm.notification.listen(rebootNotices.add);
       await tester.tap(find.text('Load Track B'));
       await tester.pump(const Duration(milliseconds: 15));
       await tester.tap(find.text('Reboot'));
       await tester.pump();
       await tester.tap(find.text('Seek 120s'));
       await tester.pump(const Duration(milliseconds: 45));
+      unawaited(noticeSub.cancel());
 
       expect(vm.cleanedCancelledLoads, 1);
+      expect(
+        rebootNotices.map((n) => n.message),
+        containsAllInOrder(['Cleaned: Track B', 'Reboot #1 ready']),
+      );
       expect(find.text('Track: None'), findsOneWidget);
       expect(find.text('Position: 0s'), findsOneWidget);
       expect(find.text('Reboots: 1'), findsOneWidget);

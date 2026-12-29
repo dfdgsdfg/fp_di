@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/temporal.dart' show TemporalViolation;
 import 'package:test/test.dart';
 
 enum _Phase { idle, loading, playing, error }
@@ -926,7 +927,109 @@ void main() {
         await sup2.dispose();
       },
     );
+
+    test('fromSignal does not boot on mid-init signal change after failed init '
+        'and syncs on mid-reboot change (M7/F-11)', () async {
+      final keySignal = MutableSignal<_Phase>(_Phase.idle);
+      final failGate = Completer<void>();
+      final rebootGate = Completer<void>();
+      var failFirst = true;
+      var gateReboot = true;
+      final created = <_Phase>[];
+      final sup =
+          StateMachineSupervisor<_Phase, String, _ChildEvent>.fromSignal(
+            keySignal: keySignal,
+            plan: plan,
+            create: (key, token) {
+              created.add(key);
+              final shouldFail = failFirst && key == _Phase.idle;
+              if (shouldFail) {
+                failFirst = false;
+                return _ScriptedMachine(
+                  keyLabel: key.name,
+                  cancelTokenObserved: token,
+                  eventsLog: <String>[],
+                  initGate: failGate,
+                  failInit: true,
+                  parentCancelToken: token,
+                );
+              }
+              final waitReboot = gateReboot && key == _Phase.loading;
+              if (waitReboot) gateReboot = false;
+              return _ScriptedMachine(
+                keyLabel: key.name,
+                cancelTokenObserved: token,
+                eventsLog: <String>[],
+                initGate: waitReboot ? rebootGate : null,
+                parentCancelToken: token,
+              );
+            },
+          );
+
+      final initFuture = sup.init();
+      await Future<void>.delayed(Duration.zero);
+      // Signal moves while initial boot is failing.
+      keySignal.value = _Phase.loading;
+      failGate.complete();
+      await expectLater(initFuture, throwsStateError);
+      await sup.settled;
+      expect(sup.isInitialized, isFalse);
+      expect(sup.activeMachine, isNull);
+
+      // Reboot reads latest signal value (loading); mutate signal to playing
+      // while reboot's child init is suspended.
+      final rebootFuture = sup.reboot();
+      await Future<void>.delayed(Duration.zero);
+      keySignal.value = _Phase.playing;
+      rebootGate.complete();
+      await rebootFuture;
+      await sup.settled;
+      expect(sup.isInitialized, isTrue);
+      expect(sup.currentKey, _Phase.playing);
+
+      // Further signal changes now drive transitions.
+      keySignal.value = _Phase.idle;
+      await Future<void>.delayed(Duration.zero);
+      await sup.settled;
+      expect(sup.currentKey, _Phase.idle);
+
+      await sup.dispose();
+    });
+
+    test('supervisor rethrows TemporalViolation from observer instead of '
+        'swallowing (L6/F-16)', () async {
+      final sup = StateMachineSupervisor<_Phase, String, _ChildEvent>(
+        plan: plan,
+        create: (key, token) => _ScriptedMachine(
+          keyLabel: key.name,
+          cancelTokenObserved: token,
+          eventsLog: <String>[],
+          parentCancelToken: token,
+        ),
+      );
+      await sup.init();
+      expect(
+        () => sup.registerObserver(_ThrowingTemporalViolationObserver()),
+        throwsA(isA<TemporalViolation>()),
+      );
+      await sup.dispose();
+    });
   });
+}
+
+final class _ThrowingTemporalViolationObserver with StateMachineObserver {
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> machine) {
+    throw TemporalViolation(
+      monitorName: 'sup',
+      propertyName: 'p',
+      propertyKind: 'Always',
+      formulaDescription: 'false',
+      reason: 'boom',
+      stepIndex: 0,
+      formattedTrace: const [],
+    );
+  }
 }
 
 final class _CompletableChildEvent extends _ChildEvent

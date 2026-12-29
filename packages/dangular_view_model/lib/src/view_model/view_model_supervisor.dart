@@ -38,13 +38,7 @@ base class ViewModelSupervisor<K, S, N, E>
              ),
        _ownsTransition = transitionEmitter == null,
        super(create: create, observers: observers) {
-    if (isDisposing || isDisposed) {
-      if (_ownsTransition) _transition.close();
-      if (!_notifications.isClosed) unawaited(_notifications.close());
-      return;
-    }
-    _viewObservers.addAll(observers.whereType<ViewModelObserver>());
-    _detachTransitionCommit = _transition.listen(_onCommittedTransition);
+    _wireViewSupervisor(observers);
   }
 
   /// Creates a [ViewModelSupervisor] synchronized with [keySignal].
@@ -73,12 +67,23 @@ base class ViewModelSupervisor<K, S, N, E>
              ),
        _ownsTransition = transitionEmitter == null,
        super.fromSignal(create: create, observers: observers) {
+    _wireViewSupervisor(observers);
+  }
+
+  void _wireViewSupervisor(Iterable<StateMachineObserver> observers) {
+    _viewWired = true;
     if (isDisposing || isDisposed) {
+      _removedDuringConstruct.clear();
       if (_ownsTransition) _transition.close();
       if (!_notifications.isClosed) unawaited(_notifications.close());
       return;
     }
-    _viewObservers.addAll(observers.whereType<ViewModelObserver>());
+    for (final observer in observers.whereType<ViewModelObserver>()) {
+      if (!_removedDuringConstruct.contains(observer)) {
+        _viewObservers.add(observer);
+      }
+    }
+    _removedDuringConstruct.clear();
     _detachTransitionCommit = _transition.listen(_onCommittedTransition);
   }
 
@@ -86,6 +91,8 @@ base class ViewModelSupervisor<K, S, N, E>
   final bool _ownsTransition;
   final _notifications = StreamController<N>.broadcast();
   final _viewObservers = LinkedHashSet<ViewModelObserver>.identity();
+  final _removedDuringConstruct = LinkedHashSet<ViewModelObserver>.identity();
+  bool _viewWired = false;
 
   late final ListenableStateSource<S> _state = ListenableStateSourceView<S>(
     super.state,
@@ -115,6 +122,7 @@ base class ViewModelSupervisor<K, S, N, E>
   void registerObserver(StateMachineObserver observer) {
     if (isDisposing || isDisposed) return;
     if (observer is ViewModelObserver) {
+      _removedDuringConstruct.remove(observer);
       _viewObservers.add(observer);
     }
     super.registerObserver(observer);
@@ -125,6 +133,9 @@ base class ViewModelSupervisor<K, S, N, E>
     super.unregisterObserver(observer);
     if (observer is ViewModelObserver) {
       _viewObservers.remove(observer);
+      if (!_viewWired) {
+        _removedDuringConstruct.add(observer);
+      }
     }
   }
 
@@ -155,7 +166,10 @@ base class ViewModelSupervisor<K, S, N, E>
       for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
         try {
           observer.onNotification(this, boxed);
-        } catch (_) {
+        } catch (error, stackTrace) {
+          if (_isViewSupervisorTemporalViolation(error)) {
+            Error.throwWithStackTrace(error, stackTrace);
+          }
           /* Isolate view observers cleanly. */
         }
       }
@@ -167,7 +181,10 @@ base class ViewModelSupervisor<K, S, N, E>
     for (final observer in List<ViewModelObserver>.of(_viewObservers)) {
       try {
         observer.onTransition(this, status);
-      } catch (_) {
+      } catch (error, stackTrace) {
+        if (_isViewSupervisorTemporalViolation(error)) {
+          Error.throwWithStackTrace(error, stackTrace);
+        }
         /* Isolate view observers cleanly. */
       }
     }
@@ -251,3 +268,7 @@ base class ViewModelSupervisor<K, S, N, E>
     _viewObservers.clear();
   }
 }
+
+bool _isViewSupervisorTemporalViolation(Object error) =>
+    error is AssertionError &&
+    error.runtimeType.toString() == 'TemporalViolation';

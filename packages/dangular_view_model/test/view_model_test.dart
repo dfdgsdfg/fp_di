@@ -608,6 +608,65 @@ void main() {
       expect(observer.notifications, ['ping']);
       expect(observer.started, isNotEmpty);
     });
+
+    test(
+      'cancelledTransition resets busy safely, onCreate unregister is not '
+      'resurrected, and ViewCommand runs in dispose ensure (M8/F-04/F-12)',
+      () async {
+        // 1. cancelledTransition resets owned busy -> idle on cancel.
+        final group = CancelGroup('g');
+        final resetVm = _CancelResetVm(group);
+        await resetVm.init();
+        final gate1 = Completer<void>();
+        final f1 = resetVm.addCompletable(_StartBusyEv(gate1));
+        await Future<void>.delayed(Duration.zero);
+        expect(resetVm.isBusy, isTrue);
+        resetVm.cancelGroup(group);
+        gate1.complete();
+        await f1;
+        await Future<void>.delayed(Duration.zero);
+        expect(resetVm.transition.value, TransitionStatus.idle);
+
+        // 2. Newer busy supersedes epoch so cancelled after() keeps it.
+        final gate2 = Completer<void>();
+        final f2 = resetVm.addCompletable(_StartBusyEv(gate2));
+        await Future<void>.delayed(Duration.zero);
+        expect(resetVm.isBusy, isTrue);
+        await resetVm.addCompletable(const _NewBusyEv());
+        resetVm.cancelGroup(group);
+        gate2.complete();
+        await f2;
+        await Future<void>.delayed(Duration.zero);
+        expect(resetVm.isBusy, isTrue);
+        await resetVm.dispose();
+
+        // 3. ViewModelObserver unregistered inside onCreate is not resurrected.
+        final unregObs = _SelfUnregisterVmObserver();
+        final unregVm = _UnregTestVm(observers: [unregObs]);
+        await unregVm.init();
+        unregVm.emitTransition(TransitionStatus.busy);
+        expect(unregObs.transitions, 0);
+        await unregVm.dispose();
+
+        // 4. ViewCommand dispatched inside dispose() CommandPlan.ensure runs
+        //    without StateError on missing ViewChannels<N>.
+        var cleanupRan = false;
+        final disposeVm = _DisposeEnsureVm(() => cleanupRan = true);
+        await disposeVm.init();
+        final holdGate = Completer<void>();
+        final planRun = disposeVm.runPlan(
+          CommandPlan.awaitEffect<int, int, void>(
+            (_) => holdGate.future,
+          ).ensure(const CommandPlan<int, int>.dispatch(1)),
+        );
+        await Future<void>.delayed(Duration.zero);
+        final disposing = disposeVm.dispose();
+        holdGate.complete();
+        expect(await planRun, PlanOutcome.cancelled);
+        await disposing;
+        expect(cleanupRan, isTrue);
+      },
+    );
   });
 }
 
@@ -803,6 +862,9 @@ final class _AppViewContext
   @override
   void emitNotification(Object notification) =>
       inner.emitNotification(notification);
+  @override
+  bool resetBusyIfOwned([TransitionStatus status = TransitionStatus.idle]) =>
+      inner.resetBusyIfOwned(status);
 }
 
 final class _DelegatedViewCommand
@@ -993,4 +1055,81 @@ final class _ProjectedViewCommand
     ctx.emitTransition(TransitionStatus.idle);
     ctx.emitNotification('outer-after');
   }
+}
+
+final class _CancelResetVm
+    extends CommandViewModel<int, String, _CancelResetEv> {
+  _CancelResetVm(this.group) : super(initialState: 0) {
+    on(_CancelResetCmd(), cancelGroups: [group]);
+    on(_NewBusyCmd());
+  }
+  final CancelGroup group;
+}
+
+sealed class _CancelResetEv {
+  const _CancelResetEv();
+}
+
+final class _StartBusyEv extends _CancelResetEv {
+  const _StartBusyEv(this.gate);
+  final Completer<void> gate;
+}
+
+final class _NewBusyEv extends _CancelResetEv {
+  const _NewBusyEv();
+}
+
+final class _CancelResetCmd extends ViewCommand<int, String, _StartBusyEv> {
+  @override
+  TransitionStatus? get cancelledTransition => TransitionStatus.idle;
+
+  @override
+  Future<void> execute(
+    ViewCommandContext<int, String, _StartBusyEv> context,
+  ) async {
+    context.emitTransition(TransitionStatus.busy);
+    await context.event.gate.future;
+  }
+}
+
+final class _NewBusyCmd extends ViewCommand<int, String, _NewBusyEv> {
+  @override
+  void execute(ViewCommandContext<int, String, _NewBusyEv> context) {
+    context.emitTransition(TransitionStatus.busy);
+  }
+}
+
+final class _SelfUnregisterVmObserver
+    with StateMachineObserver, ViewModelObserver {
+  int transitions = 0;
+
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> machine) {
+    machine.unregisterObserver(this);
+  }
+
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) => transitions++;
+}
+
+final class _UnregTestVm extends CommandViewModel<int, String, int> {
+  _UnregTestVm({super.observers}) : super(initialState: 0);
+}
+
+final class _DisposeEnsureViewCmd extends ViewCommand<int, String, int> {
+  _DisposeEnsureViewCmd(this.onRan);
+  final VoidCallback onRan;
+
+  @override
+  void execute(ViewCommandContext<int, String, int> context) => onRan();
+}
+
+final class _DisposeEnsureVm extends CommandViewModel<int, String, int> {
+  _DisposeEnsureVm(this.onRan) : super(initialState: 0) {
+    on(_DisposeEnsureViewCmd(onRan));
+  }
+  final VoidCallback onRan;
 }

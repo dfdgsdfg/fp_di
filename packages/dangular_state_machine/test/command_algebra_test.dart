@@ -408,6 +408,31 @@ void main() {
     });
 
     test(
+      'scoped onEach rejects cleanly when stream.listen throws (M6)',
+      () async {
+        final singleSub = StreamController<int>();
+        final preSub = singleSub.stream.listen((_) {});
+        final localCancel = CancelSource();
+        Object? caught;
+        final cmd = _ScopedListenErrorCmd(
+          singleSub.stream,
+          localCancel.token,
+          (err) => caught = err,
+        );
+        final machine = _IntStringMachine(cmd);
+        await machine.init();
+
+        await machine.addCompletable('go').timeout(const Duration(seconds: 2));
+        expect(caught, isA<StateError>());
+
+        await machine.dispose();
+        await preSub.cancel();
+        await singleSub.close();
+        localCancel.dispose();
+      },
+    );
+
+    test(
       'withEvent, withCapability, update, read, and focus lenses work cleanly',
       () async {
         final cmd = _CapabilityFocusCmd();
@@ -1000,5 +1025,21 @@ final class _SubStepTimeoutCommand extends Command<int, int> {
   ) {
     // Outer emit must remain live when a sub-step times out.
     context.emit(42);
+  }
+}
+
+final class _ScopedListenErrorCmd extends Command<int, String> {
+  _ScopedListenErrorCmd(this.stream, this.token, this.onCaught);
+  final Stream<int> stream;
+  final CancelToken token;
+  final void Function(Object error) onCaught;
+
+  @override
+  Future<void> execute(CommandContext<int, String> context) async {
+    try {
+      await context.withCancel(token).emit.onEach<int>(stream, onData: (_) {});
+    } catch (error) {
+      onCaught(error);
+    }
   }
 }

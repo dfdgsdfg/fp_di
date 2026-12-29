@@ -309,7 +309,34 @@ void main() {
       expect(lateObserver.transitions, isEmpty);
       sharedTransition.close();
     });
+
+    test('ViewModelObserver unregistered inside onCreate is not resurrected '
+        '(F-12)', () async {
+      final obs = _SelfUnregisterSupObserver();
+      final supervisor = ViewModelSupervisor<_ScreenKey, String, String, _VmEv>(
+        plan: plan,
+        observers: [obs],
+        create: (key, token) =>
+            _ChildVm(label: key.name, parentCancelToken: token),
+      );
+      await supervisor.init();
+      expect(obs.transitions, 0);
+      await supervisor.dispose();
+    });
   });
+}
+
+final class _SelfUnregisterSupObserver
+    with StateMachineObserver, ViewModelObserver {
+  int transitions = 0;
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) =>
+      sm.unregisterObserver(this);
+  @override
+  void onTransition(
+    ViewModel<dynamic, dynamic, dynamic> vm,
+    TransitionStatus status,
+  ) => transitions++;
 }
 
 final class _CreateCountingVmObserver implements ViewModelObserver {

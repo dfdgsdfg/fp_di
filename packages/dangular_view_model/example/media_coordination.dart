@@ -201,7 +201,8 @@ final class _LoadTrackCommand
     final vm = context.capability<MediaPlayerViewModel>();
     if (vm != null && context.cancelToken.isCancelled) {
       vm.cleanedCancelledLoads++;
-      context.emitNotification(PlaybackCleanedNotice(context.event.track));
+      context.resetBusyIfOwned();
+      vm.emitNotification(PlaybackCleanedNotice(context.event.track));
     }
   }
 }

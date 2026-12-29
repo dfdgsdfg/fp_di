@@ -82,8 +82,8 @@ class _TemporalViewModelScopeState<
   ExtN
 >
     extends State<TemporalViewModelScope<VM, S, N, E, ExtE, ExtN>> {
-  late VM _vm;
-  late bool _owned;
+  VM? _vm;
+  bool _owned = false;
   TemporalViewModelObserver<S, N, E, ExtE, ExtN>? _observer;
 
   @override
@@ -93,37 +93,52 @@ class _TemporalViewModelScopeState<
   }
 
   void _create() {
-    _owned = widget._create != null;
-    _vm = widget._value ?? widget._create!(context);
-    assert(() {
-      if (!TemporalRegistry.enabled) return true;
-      final Object host = _vm;
-      if (TemporalRegistry.monitorOf<
-            dynamic,
-            dynamic,
-            dynamic,
-            dynamic,
-            dynamic
-          >(host) !=
-          null) {
-        _observer = null;
+    final isOwned = widget._create != null;
+    final vm = widget._value ?? widget._create!(context);
+    TemporalViewModelObserver<S, N, E, ExtE, ExtN>? observer;
+    try {
+      assert(() {
+        if (!TemporalRegistry.enabled) return true;
+        final Object host = vm;
+        if (TemporalRegistry.monitorOf<
+              dynamic,
+              dynamic,
+              dynamic,
+              dynamic,
+              dynamic
+            >(host) !=
+            null) {
+          return true;
+        }
+        final fallbackSpec = widget.spec ?? _resolveHostSpec(vm);
+        if (fallbackSpec == null) {
+          throw StateError(
+            'TemporalViewModelScope requires spec: when ${vm.runtimeType} does '
+            'not expose a non-null '
+            'StateMachineTemporalSpecifiable.temporalSpec.',
+          );
+        }
+        observer = TemporalViewModelObserver<S, N, E, ExtE, ExtN>(
+          spec: fallbackSpec,
+          name: widget.monitorName,
+          onViolation: widget.onViolation,
+        )..attachTo(vm);
         return true;
+      }());
+      if (isOwned && widget.autoInit) _ignore(vm.init());
+    } catch (_) {
+      if (isOwned) {
+        _ignore(vm.dispose());
       }
-      final fallbackSpec = widget.spec ?? _resolveHostSpec(_vm);
-      if (fallbackSpec == null) {
-        throw StateError(
-          'TemporalViewModelScope requires spec: when ${_vm.runtimeType} does '
-          'not expose a non-null StateMachineTemporalSpecifiable.temporalSpec.',
-        );
-      }
-      _observer = TemporalViewModelObserver<S, N, E, ExtE, ExtN>(
-        spec: fallbackSpec,
-        name: widget.monitorName,
-        onViolation: widget.onViolation,
-      )..attachTo(_vm);
-      return true;
-    }());
-    if (_owned && widget.autoInit) _ignore(_vm.init());
+      assert(() {
+        observer?.detachFrom(vm);
+        return true;
+      }());
+      rethrow;
+    }
+    _vm = vm;
+    _owned = isOwned;
+    _observer = observer;
   }
 
   TemporalSpec<S, N, E, ExtE, ExtN> Function()? _resolveHostSpec(VM vm) {
@@ -144,18 +159,21 @@ class _TemporalViewModelScopeState<
   }
 
   void _release() {
-    if (_owned) {
-      _ignore(_vm.dispose());
+    final vm = _vm;
+    final owned = _owned;
+    final observer = _observer;
+    _vm = null;
+    _owned = false;
+    _observer = null;
+    if (vm == null) return;
+    if (owned) {
+      _ignore(vm.dispose());
     } else {
       assert(() {
-        _observer?.detachFrom(_vm);
+        observer?.detachFrom(vm);
         return true;
       }());
     }
-    assert(() {
-      _observer = null;
-      return true;
-    }());
   }
 
   @override
@@ -172,16 +190,17 @@ class _TemporalViewModelScopeState<
 
   @override
   Widget build(BuildContext context) {
+    final vm = _vm!;
     Widget child = widget.child;
     assert(() {
       child = TemporalWidgetScope<dynamic, dynamic, dynamic, dynamic, dynamic>(
-        host: _vm,
+        host: vm,
         paramKey: widget.paramKey,
         builder: (_) => widget.child,
       );
       return true;
     }());
-    return ViewModelScope<VM>.value(viewModel: _vm, child: child);
+    return ViewModelScope<VM>.value(viewModel: vm, child: child);
   }
 
   @override

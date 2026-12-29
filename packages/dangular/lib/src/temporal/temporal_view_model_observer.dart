@@ -144,13 +144,17 @@ final class TemporalViewModelObserver<S, N, E, ExtE, ExtN>
               return monitor;
             },
           );
-          if (sm.state.hasValue && sm.state.value is S1) {
-            monitor.onCreate(
-              initialState: sm.state.value as S1,
-              hasInitialState: true,
-            );
-          } else {
-            monitor.onCreate();
+          try {
+            if (sm.state.hasValue && sm.state.value is S1) {
+              monitor.onCreate(
+                initialState: sm.state.value as S1,
+                hasInitialState: true,
+              );
+            } else {
+              monitor.onCreate();
+            }
+          } on TemporalViolation catch (error, stack) {
+            onError(sm, error, stack);
           }
           _dispatchers[sm] = _buildHostDispatch<S1, N1, E1, ExtE1, ExtN1>(
             monitor,

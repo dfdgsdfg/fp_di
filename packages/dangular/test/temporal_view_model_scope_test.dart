@@ -299,8 +299,10 @@ void main() {
     'V-T-SM-TMP-006: .value scope with omitted spec: preserves caller-attached '
     'monitor on unmount and swap',
     (tester) async {
-      final first = SpecBoundVm()..init();
-      final second = SpecBoundVm()..init();
+      final first = SpecBoundVm();
+      await first.init();
+      final second = SpecBoundVm();
+      await second.init();
       final firstObs =
           ViewModelTemporalObserver.attachHost<int, String, String, int, bool>(
             first,
@@ -345,4 +347,74 @@ void main() {
       expect(tester.takeException(), isA<StateError>());
     },
   );
+
+  testWidgets(
+    'throwing create, .value->create failure, and sync init failure clean up '
+    'safely without LateInitializationError (M10/F-08)',
+    (tester) async {
+      await tester.pumpWidget(
+        SpecScope(
+          create: (_) => throw StateError('temporal-create-boom'),
+          child: const SizedBox(),
+        ),
+      );
+      expect(tester.takeException(), isA<StateError>());
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+
+      final external = SpecBoundVm();
+      await external.init();
+      await tester.pumpWidget(
+        SpecScope.value(viewModel: external, child: const SizedBox()),
+      );
+      await tester.pumpWidget(
+        SpecScope(
+          create: (_) => throw StateError('temporal-swap-create-boom'),
+          child: const SizedBox(),
+        ),
+      );
+      expect(tester.takeException(), isA<StateError>());
+      await tester.pumpWidget(const SizedBox());
+      expect(external.disposals, 0);
+      await external.dispose();
+
+      final throwingInit = _ThrowingInitSpecVm();
+      await tester.pumpWidget(
+        TemporalViewModelScope<
+          _ThrowingInitSpecVm,
+          int,
+          String,
+          String,
+          int,
+          bool
+        >(create: (_) => throwingInit, child: const SizedBox()),
+      );
+      expect(tester.takeException(), isA<StateError>());
+      expect(throwingInit.isDisposed, isTrue);
+      expect(
+        TemporalRegistry.monitorOf<dynamic, dynamic, dynamic, dynamic, dynamic>(
+          throwingInit,
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test('TemporalViewModelObserver.onCreate routes initial-state '
+      'TemporalViolation via onViolation (F-16)', () {
+    final seen = <TemporalViolation>[];
+    final vm = SpecBoundVm();
+    final observer = TemporalViewModelObserver<int, String, String, int, bool>(
+      spec: () => TemporalSpec.invariant('always-false', holds: (_) => false),
+      onViolation: seen.add,
+    );
+    observer.attachTo(vm);
+    expect(seen.map((v) => v.propertyName), ['always-false']);
+    observer.detachFrom(vm);
+  });
+}
+
+final class _ThrowingInitSpecVm extends SpecBoundVm {
+  @override
+  void onInit() => throw StateError('temporal-sync-init-boom');
 }

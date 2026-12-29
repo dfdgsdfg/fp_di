@@ -186,6 +186,48 @@ void main() {
     expect(tester.takeException(), isA<StateError>());
     expect(vm.isDisposed, isTrue);
   });
+
+  testWidgets('throwing create on mount and .value->create never disposes '
+      'caller-owned VM or throws LateInitializationError (M10/F-08)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ViewModelScope<TrackingVm>(
+          create: (_) => throw StateError('create-boom'),
+          child: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isA<StateError>());
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+
+    final external = TrackingVm();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ViewModelScope<TrackingVm>.value(
+          viewModel: external,
+          child: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ViewModelScope<TrackingVm>(
+          create: (_) => throw StateError('swap-create-boom'),
+          child: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isA<StateError>());
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(external.isDisposed, isFalse);
+    await external.dispose();
+  });
 }
 
 final class _ThrowingInitVm extends CommandViewModel<int, String, int> {
