@@ -1,5 +1,5 @@
 name: dangular_state_machine
-description: Pure-Dart command-driven state machine engine over fp_signal with concurrency policies, cooperative cancellation, supervisors, CommandPlan, and temporal verification.
+description: Pure-Dart command-driven state machine engine over fp_signal with concurrency policies, cooperative cancellation, supervisors, CommandPlan, and temporal contracts.
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_state_machine
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues

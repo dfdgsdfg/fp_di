@@ -5,7 +5,7 @@
 `dangular_state_machine` executes typed commands against an immutable state
 machine with explicit concurrency policies, two-axis coordination barriers,
 cooperative cancellation, vertical `CommandPlan` workflows, supervised child
-lifecycles, and isolated temporal verification.
+lifecycles, and opt-in temporal contracts.
 
 The package has zero Flutter dependencies. Use
 [`dangular_view_model`](https://pub.dev/packages/dangular_view_model) to bind
@@ -99,8 +99,8 @@ Future<void> main() async {
   disposal, `CancelGroup` rotation, and `onEach` / `forEach` streams.
 - **Supervised lifecycles.** Manage keyed child state machines with
   `SupervisorPlan`, atomic rollback, `reboot`, and `fromSignal` transitions.
-- **Isolated temporal verification.** Keep production barrels free of
-  `ModelChecker` and `TemporalGenerator` overhead.
+- **Isolated temporal contracts.** Keep production barrels free of
+  temporal specs and observers so release AOT builds tree-shake unused code.
 
 ## Core constructs
 
@@ -123,12 +123,9 @@ Future<void> main() async {
 | `package:dangular_state_machine/contract.dart` | Zero-implementation contracts and `CommandPlan` AST |
 | `package:dangular_state_machine/temporal.dart` | `StateMachineTemporalSpecifiable`, `StateMachineTemporalSpecs`, and `buildCoordinationTemporalSpec` |
 | `package:dangular_state_machine/testing.dart` | `StateMachineTemporalObserver` and `CoordinationTemporalObserver` |
-| `package:dangular_state_machine/verification.dart` | `StateMachineVerifier`, `ModelChecker`, and `TemporalGenerator` helpers |
 
-`dangular_state_machine` declares `temporal_prop` as a pure-Dart dependency
-so applications and test suites can import `verification.dart`. Core barrels
-never import `temporal_prop`, and release AOT builds tree-shake unreferenced
-temporal specs and observers.
+Core runtime barrels never import `temporal_prop_core`, and release AOT builds
+tree-shake unreferenced temporal specs and observers.
 
 ## Runtime semantics notes
 
@@ -149,7 +146,6 @@ temporal specs and observers.
 | [`state_machine_lanes_and_coordination.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart` | `ExecutionLane`, `CancelGroup`, barriers, `CommandObserver` |
 | [`state_machine_cancellation_and_algebra.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_cancellation_and_algebra.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_cancellation_and_algebra.dart` | `CommandAlgebra`, `cancelTokenWhen`, `parentCancelToken`, mixins |
 | [`state_machine_supervisor.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_supervisor.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_supervisor.dart` | `SupervisorPlan`, `StateMachineSupervisor`, rollback, `reboot`, `fromSignal` |
-| [`state_machine_temporal_verification.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_temporal_verification.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_temporal_verification.dart` | External `TemporalSpec` and `StateMachineVerifier` |
 
 ## Specifications
 
