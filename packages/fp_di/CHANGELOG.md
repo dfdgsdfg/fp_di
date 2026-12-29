@@ -1,3 +1,15 @@
+## 0.8.1
+
+- Hardened runtime lifecycle, selective/lazy activation, cancellation
+  propagation, DevTools inspector serialization, and `TemporalScope` observation
+  edge cases across the adversarial review fixes, with dedicated regression
+  coverage.
+- Extracted pure `ComponentNode`, `ComponentNodeBase`, `DisposeHold`, and
+  `CancelControllerFactory` contracts into `src/model/` with strict
+  unidirectional layer boundary checks, and expanded reusable
+  `TemporalGenerator` atomic PBT actions under `test/support/`.
+- Updated dependency to `fp_cancel: ^0.2.1`.
+
 ## 0.8.0
 
 - Breaking (`fp_key` `^0.1.1` integration): replaced `DiKey<T>` and `DiKeyBase`

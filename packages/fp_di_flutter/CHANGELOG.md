@@ -1,3 +1,13 @@
+## 0.8.1
+
+- Requires `fp_di` `^0.8.1`.
+- Fixed `ScopeBuilder` and `ScopeProvider` lifecycle edge cases (including
+  mounting under held `disposeRequested` parents and lookup/watch boundaries).
+- Added pure temporal contract and testing entrypoints
+  (`package:fp_di_flutter/temporal.dart`, `package:fp_di_flutter/testing.dart`),
+  organized `lib/src/` into unidirectional `runtime/` and `widget/` layers, and
+  added widget PBT coverage under `test/support/`.
+
 ## 0.8.0
 
 - Breaking: requires `fp_di` `^0.8.0` and adopts `fp_key_flutter` `^0.2.0`.
