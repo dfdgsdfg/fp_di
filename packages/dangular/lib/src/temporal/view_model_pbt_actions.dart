@@ -4,6 +4,8 @@ import 'package:dangular_view_model/dangular_view_model.dart';
 import 'package:flutter/foundation.dart' show Listenable;
 import 'package:temporal_prop/temporal_prop.dart';
 
+import 'temporal_view_model_observer.dart';
+
 bool _runVmWithOptionalError<H>(
   H host,
   void Function() action,
@@ -460,6 +462,167 @@ abstract final class ViewModelPbtActions {
       if (!ok) return;
       onRegistered?.call(host, observer);
       onAfter?.call(host, observer);
+    },
+  );
+
+  /// Builds an atomic action dynamically registering a [BatchValueNotifier] on
+  /// a [CommandViewModel].
+  static PbtAction<H> registerNotifier<H, T>({
+    String name = 'register_notifier',
+    int weight = 1,
+    required CommandViewModel<dynamic, dynamic, dynamic> Function(H host)
+    viewModelOf,
+    required T Function(H host, PbtContext ctx) initialValueOf,
+    ValueEquals<T>? equals,
+    String? debugLabel,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, BatchValueNotifier<T> notifier)? onRegistered,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, BatchValueNotifier<T> notifier)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final vm = viewModelOf(host);
+      return (allowClosed || (!vm.isDisposing && !vm.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      if (classification != null) ctx.classify(classification);
+      final vm = viewModelOf(host);
+      final initialValue = initialValueOf(host, ctx);
+      BatchValueNotifier<T> notifier;
+      try {
+        notifier = vm.registerNotifier<T>(
+          initialValue,
+          equals: equals,
+          debugLabel: debugLabel,
+        );
+      } catch (error, stack) {
+        if (error is TemporalViolation || onError == null) rethrow;
+        onError(host, error, stack);
+        return;
+      }
+      onRegistered?.call(host, notifier);
+      onAfter?.call(host, notifier);
+    },
+  );
+
+  /// Builds an atomic action disposing a [BatchValueNotifier].
+  static PbtAction<H> disposeNotifier<H, T>({
+    String name = 'dispose_notifier',
+    int weight = 1,
+    BatchValueNotifier<T>? Function(H host, PbtContext ctx)? selectNotifier,
+    Iterable<BatchValueNotifier<T>> Function(H host)? notifiersOf,
+    bool allowDisposed = false,
+    bool Function(H host)? guard,
+    void Function(H host, BatchValueNotifier<T> notifier)? onDisposed,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, BatchValueNotifier<T> notifier)? onAfter,
+  }) {
+    assert(
+      selectNotifier != null || notifiersOf != null,
+      'Provide selectNotifier or notifiersOf.',
+    );
+    return PbtAction<H>.guided(
+      name: name,
+      weight: weight,
+      guard: (host) {
+        if (!(guard?.call(host) ?? true)) return false;
+        if (notifiersOf != null) {
+          return notifiersOf(
+            host,
+          ).any((notifier) => allowDisposed || !notifier.isDisposed);
+        }
+        return true;
+      },
+      run: (host, ctx) {
+        BatchValueNotifier<T>? notifier;
+        if (selectNotifier != null) {
+          notifier = selectNotifier(host, ctx);
+        } else if (notifiersOf != null) {
+          final candidates = [
+            for (final candidate in notifiersOf(host))
+              if (allowDisposed || !candidate.isDisposed) candidate,
+          ];
+          if (candidates.isNotEmpty) {
+            notifier = candidates[ctx.rng.nextInt(candidates.length)];
+          }
+        }
+        if (notifier == null || (!allowDisposed && notifier.isDisposed)) return;
+        if (classification != null) ctx.classify(classification);
+        final ok = _runVmWithOptionalError(host, notifier.dispose, onError);
+        if (!ok) return;
+        onDisposed?.call(host, notifier);
+        onAfter?.call(host, notifier);
+      },
+    );
+  }
+
+  /// Builds an atomic action attaching a [TemporalViewModelObserver] to a
+  /// [StateMachine].
+  static PbtAction<H> attachTemporalObserver<H, S, N, E, ExtE, ExtN>({
+    String name = 'attach_temporal_observer',
+    int weight = 1,
+    required TemporalViewModelObserver<S, N, E, ExtE, ExtN> Function(H host)
+    observerOf,
+    required StateMachine<S, E> Function(H host) machineOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      if (classification != null) ctx.classify(classification);
+      final ok = _runVmWithOptionalError(
+        host,
+        () => observerOf(host).attachTo(machineOf(host)),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action detaching a [TemporalViewModelObserver] from a
+  /// [StateMachine].
+  static PbtAction<H> detachTemporalObserver<H, S, N, E, ExtE, ExtN>({
+    String name = 'detach_temporal_observer',
+    int weight = 1,
+    required TemporalViewModelObserver<S, N, E, ExtE, ExtN> Function(H host)
+    observerOf,
+    required StateMachine<S, E> Function(H host) machineOf,
+    bool recordDispose = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) {
+      if (classification != null) ctx.classify(classification);
+      final ok = _runVmWithOptionalError(
+        host,
+        () => observerOf(
+          host,
+        ).detachFrom(machineOf(host), recordDispose: recordDispose),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host);
     },
   );
 }

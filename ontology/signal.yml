@@ -235,7 +235,7 @@ nodes:
   batch_value_notifier:
     kind: concept
     term: Batch value notifier
-    identifiers: [notifier]
+    identifiers: [notifier, notifiers]
     definition: A mutable signal that is also a Flutter `ValueNotifier`. `BatchValueNotifier` denotes it.
     domain: signal
     bindings:

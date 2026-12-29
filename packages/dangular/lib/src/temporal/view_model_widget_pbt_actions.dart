@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
@@ -189,6 +190,106 @@ abstract final class ViewModelWidgetPbtActions {
       final nextScope = scopeOf(host, ctx);
       await apply(host, nextScope, ctx);
       onAfter?.call(host, nextScope);
+    },
+  );
+
+  /// Builds a widget action pumping frames until animations and scheduled
+  /// frames settle.
+  static WidgetPbtAction<H> pumpAndSettle<H>({
+    String name = 'pump_and_settle',
+    int weight = 1,
+    required FutureOr<void> Function(H host, WidgetPbtContext ctx)
+    pumpAndSettle,
+    bool Function(H host)? guard,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (classification != null) ctx.classify(classification);
+      await pumpAndSettle(host, ctx);
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds a widget action tapping a mounted widget.
+  static WidgetPbtAction<H> tapWidget<H>({
+    String name = 'tap_widget',
+    int weight = 2,
+    required FutureOr<void> Function(H host, WidgetPbtContext ctx) tap,
+    FutureOr<void> Function(H host)? afterTap,
+    bool Function(H host)? guard,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (classification != null) ctx.classify(classification);
+      await tap(host, ctx);
+      if (afterTap != null) {
+        await afterTap(host);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds a widget action entering generated text into a mounted input.
+  static WidgetPbtAction<H> enterText<H>({
+    String name = 'enter_text',
+    int weight = 2,
+    required String Function(H host, WidgetPbtContext ctx) textOf,
+    required FutureOr<void> Function(H host, String text, WidgetPbtContext ctx)
+    enterText,
+    FutureOr<void> Function(H host, String text)? afterEnter,
+    bool Function(H host)? guard,
+    String? classification,
+    void Function(H host, String text)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (classification != null) ctx.classify(classification);
+      final text = textOf(host, ctx);
+      await enterText(host, text, ctx);
+      if (afterEnter != null) {
+        await afterEnter(host, text);
+      }
+      onAfter?.call(host, text);
+    },
+  );
+
+  /// Builds a widget action transitioning [AppLifecycleState].
+  static WidgetPbtAction<H> setAppLifecycleState<H>({
+    String name = 'set_app_lifecycle_state',
+    int weight = 1,
+    AppLifecycleState Function(H host, WidgetPbtContext ctx)? stateOf,
+    required FutureOr<void> Function(
+      H host,
+      AppLifecycleState state,
+      WidgetPbtContext ctx,
+    )
+    apply,
+    bool Function(H host)? guard,
+    String? classification,
+    void Function(H host, AppLifecycleState state)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) async {
+      if (classification != null) ctx.classify(classification);
+      final state =
+          stateOf?.call(host, ctx) ??
+          AppLifecycleState.values[ctx.rng.nextInt(
+            AppLifecycleState.values.length,
+          )];
+      await apply(host, state, ctx);
+      onAfter?.call(host, state);
     },
   );
 }

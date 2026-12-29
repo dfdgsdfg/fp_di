@@ -80,10 +80,20 @@ final class _RealVmHarness {
   _RealVmHarness() {
     vm = _RealTestVm();
     overrideBusy = MutableSignal<bool>(false);
+    temporalObserver =
+        TemporalViewModelObserver<int, String, _VmEvent, Never, Never>(
+          spec: () => TemporalSpec.invariant(
+            'non-negative',
+            holds: (s) => !s.hasState || s.state! >= 0,
+          ),
+        );
   }
 
   late final _RealTestVm vm;
   late final MutableSignal<bool> overrideBusy;
+  late final TemporalViewModelObserver<int, String, _VmEvent, Never, Never>
+  temporalObserver;
+  final extraNotifiers = <BatchValueNotifier<int>>[];
   final dynamicSubs = <StreamSubscription<String>>[];
   final listeners = <VoidCallback>[];
   final observers = <StateMachineObserver>[];
@@ -91,12 +101,17 @@ final class _RealVmHarness {
   int listenerHits = 0;
   int expectedErrors = 0;
   bool selectorOverridden = false;
+  bool temporalAttached = false;
 
   Future<void> dispose() async {
     for (final listener in listeners) {
       vm.transition.listenable.removeListener(listener);
     }
     listeners.clear();
+    if (temporalAttached) {
+      temporalAttached = false;
+      temporalObserver.detachFrom(vm);
+    }
     await vm.dispose();
     for (final sub in dynamicSubs) {
       await sub.cancel();
@@ -255,6 +270,44 @@ void main() {
         weight: 3,
         machineOf: (h) => h.vm,
       ),
+      ViewModelPbtActions.attachTemporalObserver<
+        _RealVmHarness,
+        int,
+        String,
+        _VmEvent,
+        Never,
+        Never
+      >(
+        weight: 2,
+        observerOf: (h) => h.temporalObserver,
+        machineOf: (h) => h.vm,
+        guard: (h) => !h.temporalAttached,
+        onAfter: (h) => h.temporalAttached = true,
+      ),
+      ViewModelPbtActions.registerNotifier<_RealVmHarness, int>(
+        weight: 2,
+        viewModelOf: (h) => h.vm,
+        initialValueOf: (_, ctx) => ctx.rng.nextInt(10),
+        onRegistered: (h, notifier) => h.extraNotifiers.add(notifier),
+      ),
+      ViewModelPbtActions.disposeNotifier<_RealVmHarness, int>(
+        weight: 2,
+        notifiersOf: (h) => h.extraNotifiers,
+      ),
+      ViewModelPbtActions.detachTemporalObserver<
+        _RealVmHarness,
+        int,
+        String,
+        _VmEvent,
+        Never,
+        Never
+      >(
+        weight: 2,
+        observerOf: (h) => h.temporalObserver,
+        machineOf: (h) => h.vm,
+        guard: (h) => h.temporalAttached,
+        onAfter: (h) => h.temporalAttached = false,
+      ),
       ViewModelPbtActions.registerThrowingViewObserver<_RealVmHarness>(
         weight: 2,
         targetOf: (h) => h.vm,
@@ -313,11 +366,15 @@ void main() {
         prefix([
           'override_transition_selector',
           'init',
+          'attach_temporal_observer',
           'register_throwing_view_observer',
+          'register_notifier',
           'subscribe_notification',
           'attach_listenable_listener',
           'mutate_notifier',
           'dispatch_real_vm',
+          'dispose_notifier',
+          'detach_temporal_observer',
           'detach_listenable_listener',
           'dispose',
         ]),
@@ -327,7 +384,7 @@ void main() {
     final result = await runTemporalGenerator(
       generator,
       runs: 10,
-      maxSteps: 12,
+      maxSteps: 16,
       seed: 99,
       throwOnFailure: true,
     );

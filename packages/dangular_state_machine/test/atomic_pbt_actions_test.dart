@@ -10,6 +10,68 @@ final class _AtomicEvent with CompletableEventMixin {
   final String tag;
 }
 
+final class _ExtraCmdEvent {
+  const _ExtraCmdEvent();
+}
+
+final class _ExtraDelegatedEvent {
+  const _ExtraDelegatedEvent();
+}
+
+final class _ExtraPlanEvent {
+  const _ExtraPlanEvent();
+}
+
+final class _DummyCap {
+  const _DummyCap(this.value);
+  final int value;
+}
+
+final class _NoopExtraCmd extends Command<int, _ExtraCmdEvent> {
+  @override
+  Type get eventType => _ExtraCmdEvent;
+
+  @override
+  void execute(CommandContext<int, _ExtraCmdEvent> context) {}
+}
+
+final class _NoopDelegatedCmd extends Command<int, _ExtraDelegatedEvent> {
+  @override
+  Type get eventType => _ExtraDelegatedEvent;
+
+  @override
+  void execute(CommandContext<int, _ExtraDelegatedEvent> context) {}
+}
+
+final class _StreamFeedEvent {
+  const _StreamFeedEvent();
+}
+
+final class _StreamFeedCmd extends Command<int, _StreamFeedEvent> {
+  _StreamFeedCmd(this.stream);
+  final Stream<int> stream;
+
+  @override
+  Type get eventType => _StreamFeedEvent;
+
+  @override
+  Future<void> execute(CommandContext<int, _StreamFeedEvent> context) async {
+    await context.emit.onEach<int>(
+      stream,
+      onData: context.emit.call,
+      onError: (_, _) {},
+    );
+  }
+}
+
+final class _StreamMachine extends CommandStateMachine<int, Object> {
+  _StreamMachine(Stream<int> stream) : super(initialState: 0) {
+    on(_StreamFeedCmd(stream), cancelGroups: [group]);
+  }
+
+  final group = CancelGroup('stream_group');
+}
+
 final class _WrappedAtomicEvent implements DelegatableEvent<_AtomicEvent> {
   _WrappedAtomicEvent(this.event);
   @override
@@ -53,6 +115,10 @@ final class _AtomicCmd extends Command<int, _AtomicEvent> {
 
 final _doubledSelector = StateSelector<int?, int>(
   (source) => source.map((value) => (value ?? 0) * 2),
+);
+
+final _tripledSeededSelector = StateSelector<int, int>(
+  (source) => source.map((value) => value * 3),
 );
 
 final class _AtomicMachine extends CommandStateMachine<int, Object>
@@ -104,6 +170,16 @@ final class _AtomicSmHarness {
     tokenSignal = derivedToken.asSignal();
     overrideSignal = MutableSignal<int>(100);
     valueSignal = MutableSignal<int>(0);
+    seededEmitter = SeededStateEmitter<int>(initialState: 1);
+    seededOverride = MutableSignal<int>(42);
+    temporalObserver =
+        StateMachineTemporalObserver.attach<int, Never, Object, int, int>(
+          machine,
+          spec: TemporalSpec.invariant(
+            'non-negative',
+            holds: (s) => !s.hasState || s.state! >= 0,
+          ),
+        );
   }
 
   final AsyncFuzzController fuzz;
@@ -114,6 +190,10 @@ final class _AtomicSmHarness {
   late final Signal<bool> tokenSignal;
   late final MutableSignal<int> overrideSignal;
   late final MutableSignal<int> valueSignal;
+  late final SeededStateEmitter<int> seededEmitter;
+  late final MutableSignal<int> seededOverride;
+  late final StateMachineTemporalObserver<int, Never, Object, int, int>
+  temporalObserver;
   final subscriptions = <StreamSubscription<dynamic>>[];
   final observers = <StateMachineObserver>[];
   final stateDetaches = <VoidCallback>[];
@@ -128,9 +208,16 @@ final class _AtomicSmHarness {
   int shadowReads = 0;
   int signalChanges = 0;
   int tokenChanges = 0;
+  int capReads = 0;
+  int quiescenceChecks = 0;
   bool selectorOverridden = false;
   bool selectorRead = false;
+  bool seededOverridden = false;
   bool boolDisposerRegistered = false;
+  bool extraCmdRegistered = false;
+  bool delegatedCmdRegistered = false;
+  bool planCmdRegistered = false;
+  bool temporalDisposed = false;
   bool armed = false;
 
   CancelSource? activeSource() {
@@ -173,6 +260,12 @@ final class _AtomicSmHarness {
     overrideSignal.dispose();
     valueSignal.dispose();
     cancelSignal.dispose();
+    seededEmitter.close();
+    seededOverride.dispose();
+    if (!temporalDisposed) {
+      temporalDisposed = true;
+      temporalObserver.dispose();
+    }
   }
 }
 
@@ -180,9 +273,10 @@ enum _SupPhase { a, b, c }
 
 final class _SupChild extends CommandStateMachine<int, Object> {
   _SupChild(this.id, {super.parentCancelToken}) : super(initialState: id) {
-    on(_SupNoopCmd());
+    on(_SupNoopCmd(), cancelGroups: [group]);
   }
   final int id;
+  final group = CancelGroup('sup_child');
 }
 
 final class _SupNoopCmd extends Command<int, _AtomicEvent> {
@@ -233,15 +327,22 @@ final class _AtomicSupHarness {
 }
 
 final class _FuzzHarness {
-  _FuzzHarness(this.fuzz);
+  _FuzzHarness(this.fuzz) {
+    streamController = StreamController<int>.broadcast(sync: true);
+    streamMachine = _StreamMachine(streamController.stream);
+  }
 
   final AsyncFuzzController fuzz;
+  late final StreamController<int> streamController;
+  late final _StreamMachine streamMachine;
   final pending = <Future<void>>[];
   int nextId = 0;
+  int nextStreamValue = 1;
   int succeeded = 0;
   int failed = 0;
   int flushes = 0;
   int yields = 0;
+  int streamErrors = 0;
   Duration elapsed = Duration.zero;
   bool armed = false;
   final completedLabels = <String>[];
@@ -271,6 +372,10 @@ final class _FuzzHarness {
   Future<void> dispose() async {
     await fuzz.drainAll();
     await Future.wait(pending);
+    await Future<void>.sync(streamMachine.dispose);
+    if (!streamController.isClosed) {
+      await streamController.close();
+    }
   }
 }
 
@@ -305,6 +410,110 @@ void main() {
           h.selectorOverridden = true;
         },
         onError: (h, _, _) => h.expectedErrors++,
+      ),
+      StateMachinePbtActions.overrideSelectorSeeded<_AtomicSmHarness, int, int>(
+        name: 'override_selector_seeded',
+        weight: 2,
+        guard: (h) => !h.seededOverridden,
+        selectorOf: (_, _) => _tripledSeededSelector,
+        replacementOf: (h, _) => h.seededOverride,
+        apply: (h, selector, replacement) {
+          h.seededEmitter.overrideSelectorSeeded(selector, replacement);
+          h.seededOverridden = true;
+        },
+        onError: (h, _, _) => h.expectedErrors++,
+      ),
+      StateMachinePbtActions.registerCommand<
+        _AtomicSmHarness,
+        int,
+        Object,
+        _ExtraCmdEvent
+      >(
+        name: 'register_extra_command',
+        weight: 2,
+        machineOf: (h) => h.machine,
+        guard: (h) => !h.extraCmdRegistered,
+        buildCommand: (_, _) => _NoopExtraCmd(),
+        onAfter: (h, _) => h.extraCmdRegistered = true,
+      ),
+      StateMachinePbtActions.registerDelegatedCommand<
+        _AtomicSmHarness,
+        int,
+        Object
+      >(
+        name: 'register_extra_delegated',
+        weight: 2,
+        machineOf: (h) => h.machine,
+        guard: (h) => !h.delegatedCmdRegistered,
+        buildCommand: (_, _) => _NoopDelegatedCmd(),
+        onAfter: (h, _) => h.delegatedCmdRegistered = true,
+      ),
+      StateMachinePbtActions.registerPlanCommand<
+        _AtomicSmHarness,
+        int,
+        Object,
+        _ExtraPlanEvent
+      >(
+        name: 'register_extra_plan',
+        weight: 2,
+        machineOf: (h) => h.machine,
+        guard: (h) => !h.planCmdRegistered,
+        buildPlanFactory: (_, _) =>
+            (_) => const CommandPlan<int, Object>.empty(),
+        onAfter: (h) => h.planCmdRegistered = true,
+      ),
+      StateMachinePbtActions.registerCapability<
+        _AtomicSmHarness,
+        int,
+        Object,
+        _DummyCap
+      >(
+        name: 'register_capability',
+        weight: 2,
+        machineOf: (h) => h.machine,
+        buildCapability: (_, ctx) => _DummyCap(ctx.rng.nextInt(100)),
+      ),
+      StateMachinePbtActions.readCapability<
+        _AtomicSmHarness,
+        int,
+        Object,
+        _DummyCap
+      >(
+        name: 'read_capability',
+        weight: 2,
+        machineOf: (h) => h.machine,
+        onRead: (h, _) => h.capReads++,
+      ),
+      StateMachinePbtActions.reportError<_AtomicSmHarness, int, Object>(
+        name: 'report_error',
+        weight: 2,
+        allowClosed: true,
+        machineOf: (h) => h.machine,
+      ),
+      StateMachinePbtActions.checkTemporalQuiescence<_AtomicSmHarness>(
+        name: 'check_quiescence',
+        weight: 1,
+        guard: (h) => !h.temporalDisposed,
+        check: (h) {
+          h.quiescenceChecks++;
+          h.temporalObserver.checkQuiescence();
+        },
+      ),
+      StateMachinePbtActions.disposeTemporalObserver<_AtomicSmHarness>(
+        name: 'dispose_temporal_observer',
+        weight: 1,
+        guard: (h) => !h.temporalDisposed,
+        disposeObserver: (h, _) {
+          h.temporalDisposed = true;
+          h.temporalObserver.dispose();
+        },
+      ),
+      StateMachinePbtActions.disposeCancelSource<_AtomicSmHarness>(
+        name: 'dispose_cancel_source',
+        weight: 2,
+        guard: (h) => h.sources.isNotEmpty,
+        selectSource: (h, _) =>
+            h.sources.isEmpty ? null : h.sources.removeLast(),
       ),
       StateMachinePbtActions.registerDisposer<_AtomicSmHarness, int, Object>(
         name: 'register_bool_failing_disposer',
@@ -524,6 +733,23 @@ void main() {
         signalOf: (h) => h.cancelSignal,
       ),
       StateMachinePbtActions.pauseSubscription<_AtomicSmHarness>(
+        name: 'pause_pool_subscription',
+        weight: 2,
+        subscriptionsOf: (h) => h.subscriptions,
+      ),
+      StateMachinePbtActions.resumeSubscription<_AtomicSmHarness>(
+        name: 'resume_pool_subscription',
+        weight: 2,
+        subscriptionsOf: (h) => h.subscriptions,
+      ),
+      StateMachinePbtActions.cancelSubscription<_AtomicSmHarness>(
+        name: 'cancel_pool_subscription',
+        weight: 2,
+        guard: (h) => h.subscriptions.isNotEmpty,
+        selectSubscription: (h, _) =>
+            h.subscriptions.isEmpty ? null : h.subscriptions.removeLast(),
+      ),
+      StateMachinePbtActions.pauseSubscription<_AtomicSmHarness>(
         weight: 2,
         subscriptionOf: (h) => h.sub,
       ),
@@ -573,6 +799,12 @@ void main() {
           'dispatch_uninit_or_closed',
           'read_shadow',
           'override_selector',
+          'override_selector_seeded',
+          'register_extra_command',
+          'register_extra_delegated',
+          'register_extra_plan',
+          'register_capability',
+          'read_capability',
           'register_bool_failing_disposer',
           'init',
           'init_repeat_allowed',
@@ -581,6 +813,9 @@ void main() {
           'attach_state_listener',
           'attach_throwing_state_listener',
           'subscribe_ext_stream',
+          'pause_pool_subscription',
+          'resume_pool_subscription',
+          'cancel_pool_subscription',
           'attach_select_signal_listener',
           'attach_token_signal_listener',
           'mutate_signal',
@@ -596,7 +831,11 @@ void main() {
           'pause_subscription',
           'resume_subscription',
           'cancel_token',
+          'dispose_cancel_source',
           'cancel_group',
+          'report_error',
+          'check_quiescence',
+          'dispose_temporal_observer',
           'ext_event',
           'emit_ext_notice',
           'complete_one_fuzz',
@@ -615,7 +854,7 @@ void main() {
     final result = await runTemporalGenerator(
       generator,
       runs: 10,
-      maxSteps: 40,
+      maxSteps: 54,
       seed: 42,
       throwOnFailure: true,
     );
@@ -781,6 +1020,23 @@ void main() {
           guard: (h) => h.source.currentKey == _SupPhase.a,
           stepsOf: (_, _) => const [_SupPhase.b, _SupPhase.c],
         ),
+        SupervisorPbtActions.cancelActiveChildGroup<
+          _AtomicSupHarness,
+          _SupPhase,
+          int,
+          Object
+        >(
+          weight: 2,
+          supervisorOf: (h) => h.supervisor,
+          groupOf: (h, _) => (h.supervisor.activeMachine! as _SupChild).group,
+        ),
+        StateMachinePbtActions.cancelGroup<_AtomicSupHarness, int, Object>(
+          name: 'nullable_cancel_child_group',
+          weight: 2,
+          machineOf: (h) =>
+              h.supervisor.activeMachine as CommandStateMachine<int, Object>?,
+          groupOf: (h, _) => (h.supervisor.activeMachine! as _SupChild).group,
+        ),
         SupervisorPbtActions.awaitSettled<
           _AtomicSupHarness,
           _SupPhase,
@@ -822,6 +1078,8 @@ void main() {
             'batch_coalesce_key_signal',
             'supervisor_resync',
             'mutate_key_signal',
+            'supervisor_cancel_child_group',
+            'nullable_cancel_child_group',
             'supervisor_await_settled',
             'supervisor_unregister_observer',
             'dispose_key_source',
@@ -834,7 +1092,7 @@ void main() {
       final result = await runTemporalGenerator(
         generator,
         runs: 10,
-        maxSteps: 20,
+        maxSteps: 22,
         seed: 7,
         throwOnFailure: true,
       );
@@ -860,6 +1118,32 @@ void main() {
     final observedLabels = <String>[];
 
     final actions = <PbtAction<_FuzzHarness>>[
+      StateMachinePbtActions.init<_FuzzHarness, int, Object>(
+        name: 'stream_init',
+        weight: 2,
+        machineOf: (h) => h.streamMachine,
+      ),
+      StateMachinePbtActions.dispatch<_FuzzHarness, int, Object>(
+        name: 'stream_dispatch',
+        weight: 2,
+        useCompletable: false,
+        machineOf: (h) => h.streamMachine,
+        buildEvent: (_, _) => const _StreamFeedEvent(),
+      ),
+      FuzzPbtActions.addStreamData<_FuzzHarness, int>(
+        weight: 3,
+        controllerOf: (h) => h.streamController,
+        buildData: (h, _) => h.nextStreamValue++,
+      ),
+      FuzzPbtActions.addStreamError<_FuzzHarness, int>(
+        weight: 2,
+        controllerOf: (h) => h.streamController,
+        onAfter: (h, _) => h.streamErrors++,
+      ),
+      FuzzPbtActions.closeStream<_FuzzHarness, int>(
+        weight: 1,
+        controllerOf: (h) => h.streamController,
+      ),
       PbtAction<_FuzzHarness>.sync(
         'schedule_alpha',
         (h) => h.scheduleTask('alpha'),
@@ -949,6 +1233,11 @@ void main() {
       actions: actions,
       initialPrefixes: [
         prefix([
+          'stream_init',
+          'stream_dispatch',
+          'add_stream_data',
+          'add_stream_error',
+          'close_stream',
           'schedule_alpha',
           'schedule_alpha',
           'schedule_alpha',
@@ -974,7 +1263,7 @@ void main() {
     final result = await runTemporalGenerator(
       generator,
       runs: 10,
-      maxSteps: 20,
+      maxSteps: 26,
       seed: 19,
       throwOnFailure: true,
     );

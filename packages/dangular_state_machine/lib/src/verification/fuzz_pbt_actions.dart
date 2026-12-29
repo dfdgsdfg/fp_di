@@ -294,6 +294,142 @@ abstract final class FuzzPbtActions {
     },
   );
 
+  /// Builds an atomic action adding one data event to a [StreamController].
+  static PbtAction<H> addStreamData<H, T>({
+    String name = 'add_stream_data',
+    int weight = 2,
+    required StreamController<T>? Function(H host) controllerOf,
+    required T Function(H host, PbtContext ctx) buildData,
+    bool allowClosed = false,
+    bool yieldMicrotask = false,
+    FutureOr<void> Function(H host)? flush,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, T value)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final controller = controllerOf(host);
+      return controller != null &&
+          (allowClosed || !controller.isClosed) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) async {
+      final controller = controllerOf(host);
+      if (controller == null) return;
+      if (classification != null) ctx.classify(classification);
+      final value = buildData(host, ctx);
+      final ok = _runWithOptionalError(
+        host,
+        () => controller.add(value),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, value);
+      if (yieldMicrotask) {
+        await _yieldTurn(host, flush);
+      }
+    },
+  );
+
+  /// Builds an atomic action adding one error event to a [StreamController].
+  static PbtAction<H> addStreamError<H, T>({
+    String name = 'add_stream_error',
+    int weight = 1,
+    required StreamController<T>? Function(H host) controllerOf,
+    Object Function(H host, PbtContext ctx)? buildError,
+    bool allowClosed = false,
+    bool yieldMicrotask = false,
+    FutureOr<void> Function(H host)? flush,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, Object error)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final controller = controllerOf(host);
+      return controller != null &&
+          (allowClosed || !controller.isClosed) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) async {
+      final controller = controllerOf(host);
+      if (controller == null) return;
+      if (classification != null) ctx.classify(classification);
+      final error =
+          buildError?.call(host, ctx) ?? StateError('pbt_stream_error:$name');
+      final ok = _runWithOptionalError(
+        host,
+        () => controller.addError(error, StackTrace.current),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, error);
+      if (yieldMicrotask) {
+        await _yieldTurn(host, flush);
+      }
+    },
+  );
+
+  /// Builds an atomic action closing a [StreamController].
+  static PbtAction<H> closeStream<H, T>({
+    String name = 'close_stream',
+    int weight = 1,
+    required StreamController<T>? Function(H host) controllerOf,
+    bool allowClosed = false,
+    bool awaitClose = false,
+    bool yieldMicrotask = false,
+    FutureOr<void> Function(H host)? flush,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final controller = controllerOf(host);
+      return controller != null &&
+          (allowClosed || !controller.isClosed) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) async {
+      final controller = controllerOf(host);
+      if (controller == null) return;
+      if (classification != null) ctx.classify(classification);
+      Future<void> future;
+      try {
+        future = controller.close().then<void>((_) {});
+      } catch (error, stack) {
+        if (error is TemporalViolation || onError == null) rethrow;
+        onError(host, error, stack);
+        return;
+      }
+      if (awaitClose) {
+        try {
+          await future;
+        } catch (error, stack) {
+          if (error is TemporalViolation || onError == null) rethrow;
+          onError(host, error, stack);
+          return;
+        }
+      } else if (onPending != null) {
+        onPending(host, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+      if (yieldMicrotask) {
+        await _yieldTurn(host, flush);
+      }
+    },
+  );
+
   /// Builds an atomic action arming a one-shot test hook without firing it.
   static PbtAction<H> armToggle<H, M>({
     required String name,

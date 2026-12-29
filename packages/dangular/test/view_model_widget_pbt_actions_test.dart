@@ -66,12 +66,16 @@ final class _WidgetVmHarness {
   late final _WidgetVm externalVm;
   late final Scope scopeA;
   late final Scope scopeB;
+  final FocusNode focusNode = FocusNode();
+  final TextEditingController textController = TextEditingController();
   Scope? activeScope;
   bool mounted = false;
   _BindingMode mode = _BindingMode.valueScope;
   void Function(int event)? emitTransform;
   final transformedEvents = <int>[];
   final seenNotifications = <String>[];
+  final lifecycleStates = <AppLifecycleState>[];
+  int tapCount = 0;
 
   Future<void> initScopes() async {
     await scopeA.initialize();
@@ -92,7 +96,31 @@ final class _WidgetVmHarness {
         },
         builder: (_, emit) {
           emitTransform = emit;
-          return const SizedBox.shrink();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                key: const Key('tap_target'),
+                onTap: () {
+                  tapCount++;
+                  externalVm.add(const _WidgetVmEvent());
+                },
+                child: const SizedBox(width: 40, height: 40),
+              ),
+              SizedBox(
+                width: 120,
+                height: 30,
+                child: EditableText(
+                  key: const Key('text_input'),
+                  controller: textController,
+                  focusNode: focusNode,
+                  style: const TextStyle(),
+                  cursorColor: const Color(0xFF000000),
+                  backgroundCursorColor: const Color(0xFF000000),
+                ),
+              ),
+            ],
+          );
         },
       ),
     );
@@ -135,7 +163,10 @@ final class _WidgetVmHarness {
         ),
       ),
     };
-    return Directionality(textDirection: TextDirection.ltr, child: body);
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(data: const MediaQueryData(), child: body),
+    );
   }
 
   Future<void> render() => tester.pumpWidget(_buildTree());
@@ -147,7 +178,10 @@ final class _WidgetVmHarness {
   }
 
   Future<void> dispose() async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await unmount();
+    focusNode.dispose();
+    textController.dispose();
     await externalVm.dispose();
     await scopeA.dispose();
     await scopeB.dispose();
@@ -226,6 +260,29 @@ void main() {
         durationOf: (_, _) => const Duration(milliseconds: 25),
         pump: (h, duration) => h.tester.pump(duration),
       ),
+      ViewModelWidgetPbtActions.pumpAndSettle<_WidgetVmHarness>(
+        weight: 2,
+        pumpAndSettle: (h, _) => h.tester.pumpAndSettle(),
+      ),
+      ViewModelWidgetPbtActions.tapWidget<_WidgetVmHarness>(
+        weight: 2,
+        guard: (h) => h.mounted,
+        tap: (h, _) => h.tester.tap(find.byKey(const Key('tap_target'))),
+      ),
+      ViewModelWidgetPbtActions.enterText<_WidgetVmHarness>(
+        weight: 2,
+        guard: (h) => h.mounted,
+        textOf: (_, ctx) => 'txt-${ctx.rng.nextInt(100)}',
+        enterText: (h, text, _) =>
+            h.tester.enterText(find.byKey(const Key('text_input')), text),
+      ),
+      ViewModelWidgetPbtActions.setAppLifecycleState<_WidgetVmHarness>(
+        weight: 2,
+        apply: (h, state, _) {
+          h.lifecycleStates.add(state);
+          h.tester.binding.handleAppLifecycleStateChanged(state);
+        },
+      ),
       ViewModelWidgetPbtActions.pumpWidget<_WidgetVmHarness>(
         weight: 2,
         pumpWidget: (h, _) => h.render(),
@@ -256,7 +313,11 @@ void main() {
           'lifted_emit_notice',
           'lifted_mutate_notifier',
           'emit_transform_event',
+          'tap_widget',
+          'enter_text',
+          'set_app_lifecycle_state',
           'pump_frame',
+          'pump_and_settle',
           'swap_scope_binding',
           'update_ambient_scope',
           'pump_widget',
@@ -264,7 +325,7 @@ void main() {
         ]),
       ],
       runs: 6,
-      maxSteps: 12,
+      maxSteps: 16,
       seed: 77,
       throwOnFailure: true,
     );

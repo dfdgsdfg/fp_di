@@ -4,6 +4,7 @@ import 'package:fp_signal/fp_signal.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
 import '../cancel/contract.dart';
+import '../command/contract.dart';
 import '../coordination/contract.dart';
 import '../machine/command_state_machine.dart';
 import '../machine/contract.dart';
@@ -93,6 +94,34 @@ bool _isLifecycleOpen(Object target) {
     return !target.isDisposing && !target.isDisposed;
   }
   return true;
+}
+
+StreamSubscription<dynamic>? _resolveSubscription<H>(
+  H host,
+  PbtContext ctx, {
+  required StreamSubscription<dynamic>? Function(H host)? subscriptionOf,
+  required Iterable<StreamSubscription<dynamic>> Function(H host)?
+  subscriptionsOf,
+  required StreamSubscription<dynamic>? Function(H host, PbtContext ctx)?
+  selectSubscription,
+  required bool Function(StreamSubscription<dynamic> sub) matches,
+}) {
+  if (selectSubscription != null) {
+    final selected = selectSubscription(host, ctx);
+    if (selected == null || !matches(selected)) return null;
+    return selected;
+  }
+  if (subscriptionsOf != null) {
+    final candidates = [
+      for (final sub in subscriptionsOf(host))
+        if (matches(sub)) sub,
+    ];
+    if (candidates.isEmpty) return null;
+    return candidates[ctx.rng.nextInt(candidates.length)];
+  }
+  final sub = subscriptionOf?.call(host);
+  if (sub == null || !matches(sub)) return null;
+  return sub;
 }
 
 final class _ThrowingStateMachineObserver extends StateMachineObserver {
@@ -427,7 +456,7 @@ abstract final class StateMachinePbtActions {
   static PbtAction<H> cancelGroup<H, S, E>({
     String name = 'cancel_group',
     int weight = 1,
-    required CommandStateMachine<S, E> Function(H host) machineOf,
+    required CommandStateMachine<S, E>? Function(H host) machineOf,
     required CancelGroup Function(H host, PbtContext ctx) groupOf,
     CancelReason Function(H host, PbtContext ctx)? reasonOf,
     bool allowClosed = false,
@@ -440,21 +469,381 @@ abstract final class StateMachinePbtActions {
     weight: weight,
     guard: (host) {
       final machine = machineOf(host);
-      return (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+      return machine != null &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
           (guard?.call(host) ?? true);
     },
     run: (host, ctx) {
+      final machine = machineOf(host);
+      if (machine == null) return;
       if (classification != null) ctx.classify(classification);
       final group = groupOf(host, ctx);
       final ok = _runWithOptionalError(
         host,
-        () => machineOf(
-          host,
-        ).cancelGroup(group, reason: reasonOf?.call(host, ctx)),
+        () => machine.cancelGroup(group, reason: reasonOf?.call(host, ctx)),
         onError,
       );
       if (!ok) return;
       onAfter?.call(host, group);
+    },
+  );
+
+  /// Builds an atomic action reporting an error via
+  /// [CommandStateMachine.reportError].
+  static PbtAction<H> reportError<H, S, E>({
+    String name = 'report_error',
+    int weight = 1,
+    required CommandStateMachine<S, E>? Function(H host) machineOf,
+    Object Function(H host, PbtContext ctx)? buildError,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, Object error)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return machine != null &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      final machine = machineOf(host);
+      if (machine == null) return;
+      if (classification != null) ctx.classify(classification);
+      final error =
+          buildError?.call(host, ctx) ?? StateError('pbt_reported_error:$name');
+      final ok = _runWithOptionalError(
+        host,
+        () => machine.reportError(error, StackTrace.current),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, error);
+    },
+  );
+
+  /// Builds an atomic action registering a capability on a
+  /// [CommandStateMachine].
+  static PbtAction<H> registerCapability<H, S, E, T extends Object>({
+    String name = 'register_capability',
+    int weight = 1,
+    required CommandStateMachine<S, E>? Function(H host) machineOf,
+    required T Function(H host, PbtContext ctx) buildCapability,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, T capability)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return machine != null &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      final machine = machineOf(host);
+      if (machine == null) return;
+      if (classification != null) ctx.classify(classification);
+      final capability = buildCapability(host, ctx);
+      final ok = _runWithOptionalError(
+        host,
+        () => machine.registerCapability<T>(capability),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, capability);
+    },
+  );
+
+  /// Builds an atomic action reading a capability from a [CommandStateMachine].
+  static PbtAction<H> readCapability<H, S, E, T extends Object>({
+    String name = 'read_capability',
+    int weight = 1,
+    required CommandStateMachine<S, E>? Function(H host) machineOf,
+    bool allowClosed = true,
+    void Function(H host, T? capability)? onRead,
+    bool Function(H host)? guard,
+    String? classification,
+    void Function(H host, T? capability)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return machine != null &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      final machine = machineOf(host);
+      if (machine == null) return;
+      if (classification != null) ctx.classify(classification);
+      final capability = machine.capability<T>();
+      onRead?.call(host, capability);
+      onAfter?.call(host, capability);
+    },
+  );
+
+  /// Builds an atomic action registering a [Command] handler via `on`.
+  static PbtAction<H> registerCommand<H, S, E, Ev extends E>({
+    String name = 'register_command',
+    int weight = 1,
+    required CommandStateMachine<S, E>? Function(H host) machineOf,
+    required Command<S, Ev> Function(H host, PbtContext ctx) buildCommand,
+    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelGroupsOf,
+    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelsGroupsOf,
+    CommandCoordination Function(H host, PbtContext ctx)? coordinationOf,
+    bool allowInitialized = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, Command<S, Ev> command)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return machine != null &&
+          (allowInitialized || !machine.isInitialized) &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      final machine = machineOf(host);
+      if (machine == null) return;
+      if (classification != null) ctx.classify(classification);
+      final command = buildCommand(host, ctx);
+      final ok = _runWithOptionalError(
+        host,
+        () => machine.on<Ev>(
+          command,
+          cancelGroups: cancelGroupsOf?.call(host, ctx) ?? const [],
+          cancelsGroups: cancelsGroupsOf?.call(host, ctx) ?? const [],
+          coordination:
+              coordinationOf?.call(host, ctx) ??
+              const CommandCoordination.none(),
+        ),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, command);
+    },
+  );
+
+  /// Builds an atomic action registering a delegated [Command] handler via
+  /// `onDelegated`.
+  static PbtAction<H> registerDelegatedCommand<H, S, E>({
+    String name = 'register_delegated_command',
+    int weight = 1,
+    required CommandStateMachine<S, E>? Function(H host) machineOf,
+    required Command<dynamic, dynamic> Function(H host, PbtContext ctx)
+    buildCommand,
+    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelGroupsOf,
+    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelsGroupsOf,
+    CommandCoordination Function(H host, PbtContext ctx)? coordinationOf,
+    bool allowInitialized = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, Command<dynamic, dynamic> command)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return machine != null &&
+          (allowInitialized || !machine.isInitialized) &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      final machine = machineOf(host);
+      if (machine == null) return;
+      if (classification != null) ctx.classify(classification);
+      final command = buildCommand(host, ctx);
+      final ok = _runWithOptionalError(
+        host,
+        () => machine.onDelegated(
+          command,
+          cancelGroups: cancelGroupsOf?.call(host, ctx) ?? const [],
+          cancelsGroups: cancelsGroupsOf?.call(host, ctx) ?? const [],
+          coordination:
+              coordinationOf?.call(host, ctx) ??
+              const CommandCoordination.none(),
+        ),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, command);
+    },
+  );
+
+  /// Builds an atomic action registering a [CommandPlan] handler via `onPlan`.
+  static PbtAction<H> registerPlanCommand<H, S, E, Ev extends E>({
+    String name = 'register_plan_command',
+    int weight = 1,
+    required CommandStateMachine<S, E>? Function(H host) machineOf,
+    required CommandPlan<S, E> Function(Ev event) Function(
+      H host,
+      PbtContext ctx,
+    )
+    buildPlanFactory,
+    EventPolicy policy = const EventPolicy.concurrent(),
+    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelGroupsOf,
+    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelsGroupsOf,
+    CommandCoordination Function(H host, PbtContext ctx)? coordinationOf,
+    Iterable<ExecutionLane> Function(H host, PbtContext ctx)? childLanesOf,
+    bool allowInitialized = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return machine != null &&
+          (allowInitialized || !machine.isInitialized) &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      final machine = machineOf(host);
+      if (machine == null) return;
+      if (classification != null) ctx.classify(classification);
+      final factory = buildPlanFactory(host, ctx);
+      final ok = _runWithOptionalError(
+        host,
+        () => machine.onPlan<Ev>(
+          factory,
+          policy: policy,
+          cancelGroups: cancelGroupsOf?.call(host, ctx) ?? const [],
+          cancelsGroups: cancelsGroupsOf?.call(host, ctx) ?? const [],
+          coordination:
+              coordinationOf?.call(host, ctx) ??
+              const CommandCoordination.none(),
+          childLanes: childLanesOf?.call(host, ctx) ?? const [],
+        ),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action registering a replacement [Signal] for a seeded
+  /// [StateSelector].
+  static PbtAction<H> overrideSelectorSeeded<H, S, R>({
+    String name = 'override_selector_seeded',
+    int weight = 1,
+    required StateSelector<S, R> Function(H host, PbtContext ctx) selectorOf,
+    required Signal<R> Function(H host, PbtContext ctx) replacementOf,
+    required void Function(
+      H host,
+      StateSelector<S, R> selector,
+      Signal<R> replacement,
+    )
+    apply,
+    LifecycleManageable Function(H host)? targetOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, StateSelector<S, R> selector, Signal<R> replacement)?
+    onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final target = targetOf?.call(host);
+      if (target != null && !allowClosed && !_isLifecycleOpen(target)) {
+        return false;
+      }
+      return guard?.call(host) ?? true;
+    },
+    run: (host, ctx) {
+      if (classification != null) ctx.classify(classification);
+      final selector = selectorOf(host, ctx);
+      final replacement = replacementOf(host, ctx);
+      final ok = _runWithOptionalError(
+        host,
+        () => apply(host, selector, replacement),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, selector, replacement);
+    },
+  );
+
+  /// Builds an atomic action disposing a [CancelSource].
+  static PbtAction<H> disposeCancelSource<H>({
+    String name = 'dispose_cancel_source',
+    int weight = 1,
+    required CancelSource? Function(H host, PbtContext ctx) selectSource,
+    bool Function(H host)? guard,
+    void Function(H host, CancelSource source)? onDisposed,
+    String? classification,
+    void Function(H host, CancelSource source)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) {
+      final source = selectSource(host, ctx);
+      if (source == null) return;
+      if (classification != null) ctx.classify(classification);
+      source.dispose();
+      onDisposed?.call(host, source);
+      onAfter?.call(host, source);
+    },
+  );
+
+  /// Builds an atomic action invoking a temporal quiescence check mid-trace
+  /// without swallowing [TemporalViolation].
+  static PbtAction<H> checkTemporalQuiescence<H>({
+    String name = 'check_temporal_quiescence',
+    int weight = 1,
+    required void Function(H host) check,
+    bool Function(H host)? guard,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) {
+      if (classification != null) ctx.classify(classification);
+      check(host);
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action disposing a temporal observer mid-flight.
+  static PbtAction<H> disposeTemporalObserver<H>({
+    String name = 'dispose_temporal_observer',
+    int weight = 1,
+    required void Function(H host, PbtContext ctx) disposeObserver,
+    bool Function(H host)? guard,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) {
+      if (classification != null) ctx.classify(classification);
+      disposeObserver(host, ctx);
+      onAfter?.call(host);
     },
   );
 
@@ -1116,69 +1505,149 @@ abstract final class StateMachinePbtActions {
   static PbtAction<H> pauseSubscription<H>({
     String name = 'pause_subscription',
     int weight = 1,
-    required StreamSubscription<dynamic>? Function(H host) subscriptionOf,
+    StreamSubscription<dynamic>? Function(H host)? subscriptionOf,
+    Iterable<StreamSubscription<dynamic>> Function(H host)? subscriptionsOf,
+    StreamSubscription<dynamic>? Function(H host, PbtContext ctx)?
+    selectSubscription,
     bool Function(H host)? guard,
+    void Function(H host, StreamSubscription<dynamic> subscription)? onPaused,
     String? classification,
     void Function(H host)? onAfter,
-  }) => PbtAction<H>.guided(
-    name: name,
-    weight: weight,
-    guard: (host) {
-      // ignore: cancel_subscriptions
-      final sub = subscriptionOf(host);
-      return sub != null && !sub.isPaused && (guard?.call(host) ?? true);
-    },
-    run: (host, ctx) {
-      if (classification != null) ctx.classify(classification);
-      subscriptionOf(host)?.pause();
-      onAfter?.call(host);
-    },
-  );
+  }) {
+    assert(
+      subscriptionOf != null ||
+          subscriptionsOf != null ||
+          selectSubscription != null,
+      'Provide subscriptionOf, subscriptionsOf, or selectSubscription.',
+    );
+    return PbtAction<H>.guided(
+      name: name,
+      weight: weight,
+      guard: (host) {
+        if (!(guard?.call(host) ?? true)) return false;
+        if (selectSubscription != null) return true;
+        if (subscriptionsOf != null) {
+          return subscriptionsOf(host).any((sub) => !sub.isPaused);
+        }
+        // ignore: cancel_subscriptions
+        final sub = subscriptionOf?.call(host);
+        return sub != null && !sub.isPaused;
+      },
+      run: (host, ctx) {
+        final sub = _resolveSubscription(
+          host,
+          ctx,
+          subscriptionOf: subscriptionOf,
+          subscriptionsOf: subscriptionsOf,
+          selectSubscription: selectSubscription,
+          matches: (candidate) => !candidate.isPaused,
+        );
+        if (sub == null) return;
+        if (classification != null) ctx.classify(classification);
+        sub.pause();
+        onPaused?.call(host, sub);
+        onAfter?.call(host);
+      },
+    );
+  }
 
   /// Builds an atomic action resuming one paused [StreamSubscription].
   static PbtAction<H> resumeSubscription<H>({
     String name = 'resume_subscription',
     int weight = 1,
-    required StreamSubscription<dynamic>? Function(H host) subscriptionOf,
+    StreamSubscription<dynamic>? Function(H host)? subscriptionOf,
+    Iterable<StreamSubscription<dynamic>> Function(H host)? subscriptionsOf,
+    StreamSubscription<dynamic>? Function(H host, PbtContext ctx)?
+    selectSubscription,
     bool Function(H host)? guard,
+    void Function(H host, StreamSubscription<dynamic> subscription)? onResumed,
     String? classification,
     void Function(H host)? onAfter,
-  }) => PbtAction<H>.guided(
-    name: name,
-    weight: weight,
-    guard: (host) {
-      // ignore: cancel_subscriptions
-      final sub = subscriptionOf(host);
-      return sub != null && sub.isPaused && (guard?.call(host) ?? true);
-    },
-    run: (host, ctx) {
-      if (classification != null) ctx.classify(classification);
-      subscriptionOf(host)?.resume();
-      onAfter?.call(host);
-    },
-  );
+  }) {
+    assert(
+      subscriptionOf != null ||
+          subscriptionsOf != null ||
+          selectSubscription != null,
+      'Provide subscriptionOf, subscriptionsOf, or selectSubscription.',
+    );
+    return PbtAction<H>.guided(
+      name: name,
+      weight: weight,
+      guard: (host) {
+        if (!(guard?.call(host) ?? true)) return false;
+        if (selectSubscription != null) return true;
+        if (subscriptionsOf != null) {
+          return subscriptionsOf(host).any((sub) => sub.isPaused);
+        }
+        // ignore: cancel_subscriptions
+        final sub = subscriptionOf?.call(host);
+        return sub != null && sub.isPaused;
+      },
+      run: (host, ctx) {
+        final sub = _resolveSubscription(
+          host,
+          ctx,
+          subscriptionOf: subscriptionOf,
+          subscriptionsOf: subscriptionsOf,
+          selectSubscription: selectSubscription,
+          matches: (candidate) => candidate.isPaused,
+        );
+        if (sub == null) return;
+        if (classification != null) ctx.classify(classification);
+        sub.resume();
+        onResumed?.call(host, sub);
+        onAfter?.call(host);
+      },
+    );
+  }
 
   /// Builds an atomic action cancelling one [StreamSubscription] without
   /// blocking on paused streams.
   static PbtAction<H> cancelSubscription<H>({
     String name = 'cancel_subscription',
     int weight = 1,
-    required StreamSubscription<dynamic>? Function(H host) subscriptionOf,
+    StreamSubscription<dynamic>? Function(H host)? subscriptionOf,
+    Iterable<StreamSubscription<dynamic>> Function(H host)? subscriptionsOf,
+    StreamSubscription<dynamic>? Function(H host, PbtContext ctx)?
+    selectSubscription,
     bool Function(H host)? guard,
+    void Function(H host, StreamSubscription<dynamic> subscription)?
+    onCancelled,
     String? classification,
     void Function(H host)? onAfter,
-  }) => PbtAction<H>.guided(
-    name: name,
-    weight: weight,
-    guard: (host) =>
-        subscriptionOf(host) != null && (guard?.call(host) ?? true),
-    run: (host, ctx) {
-      if (classification != null) ctx.classify(classification);
-      final sub = subscriptionOf(host);
-      if (sub != null) {
+  }) {
+    assert(
+      subscriptionOf != null ||
+          subscriptionsOf != null ||
+          selectSubscription != null,
+      'Provide subscriptionOf, subscriptionsOf, or selectSubscription.',
+    );
+    return PbtAction<H>.guided(
+      name: name,
+      weight: weight,
+      guard: (host) {
+        if (!(guard?.call(host) ?? true)) return false;
+        if (selectSubscription != null) return true;
+        if (subscriptionsOf != null) {
+          return subscriptionsOf(host).isNotEmpty;
+        }
+        return subscriptionOf?.call(host) != null;
+      },
+      run: (host, ctx) {
+        final sub = _resolveSubscription(
+          host,
+          ctx,
+          subscriptionOf: subscriptionOf,
+          subscriptionsOf: subscriptionsOf,
+          selectSubscription: selectSubscription,
+          matches: (_) => true,
+        );
+        if (sub == null) return;
+        if (classification != null) ctx.classify(classification);
         unawaited(sub.cancel());
-      }
-      onAfter?.call(host);
-    },
-  );
+        onCancelled?.call(host, sub);
+        onAfter?.call(host);
+      },
+    );
+  }
 }

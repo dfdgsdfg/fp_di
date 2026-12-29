@@ -333,6 +333,43 @@ abstract final class SupervisorPbtActions {
     },
   );
 
+  /// Builds an atomic action cancelling a [CancelGroup] on the supervisor's
+  /// active [CommandStateMachine] child when one exists.
+  static PbtAction<H> cancelActiveChildGroup<H, K, S, E>({
+    String name = 'supervisor_cancel_child_group',
+    int weight = 1,
+    required StateMachineSupervisor<K, S, E> Function(H host) supervisorOf,
+    required CancelGroup Function(H host, PbtContext ctx) groupOf,
+    CancelReason Function(H host, PbtContext ctx)? reasonOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, CancelGroup group)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final active = supervisorOf(host).activeMachine;
+      return active is CommandStateMachine<S, E> &&
+          (allowClosed || (!active.isDisposing && !active.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      final active = supervisorOf(host).activeMachine;
+      if (active is! CommandStateMachine<S, E>) return;
+      if (classification != null) ctx.classify(classification);
+      final group = groupOf(host, ctx);
+      final ok = _runWithOptionalError(
+        host,
+        () => active.cancelGroup(group, reason: reasonOf?.call(host, ctx)),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, group);
+    },
+  );
+
   /// Builds an atomic action disposing a [StateMachinePlanKeySource].
   static PbtAction<H> disposeKeySource<H, K>({
     String name = 'dispose_key_source',

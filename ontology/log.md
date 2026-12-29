@@ -519,10 +519,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 
 ## [2026-12-29] decision | Add flutter vocabulary words for widget PBT actions
 
-- Context: Adding `ViewModelWidgetPbtActions.enterText` and `ViewModelWidgetPbtActions.pumpAndSettle` introduced the Flutter test-driver identifier words `enter` and `settle`.
-- Decision: Add `enter` and `settle` to `flutter_words.identifiers` in [vocabulary.yml](vocabulary.yml).
-- Consequences: `check_vocabulary.dart --prose` covers the expanded `StateMachinePbtActions`, `SupervisorPbtActions`, `FuzzPbtActions`, `ViewModelPbtActions`, and `ViewModelWidgetPbtActions` builders with zero unknown words.
-- References: [vocabulary.yml](vocabulary.yml), [check_vocabulary.dart](../agents/scripts/check_vocabulary.dart).
+- Context: Adding `ViewModelWidgetPbtActions.enterText`, `ViewModelWidgetPbtActions.pumpAndSettle`, and `ViewModelPbtActions.disposeNotifier(notifiersOf)` introduced the identifier words `enter`, `settle`, and `notifiers`.
+- Decision: Add `enter` and `settle` to `flutter_words.identifiers` in [vocabulary.yml](vocabulary.yml) and `notifiers` to `batch_value_notifier.identifiers` in [signal.yml](signal.yml).
+- Consequences: `check_vocabulary.dart --prose` covers the expanded `StateMachinePbtActions`, `SupervisorPbtActions`, `FuzzPbtActions`, `ViewModelPbtActions`, and `ViewModelWidgetPbtActions` builders with zero unknown words in SM/VM/dangular.
+- References: [vocabulary.yml](vocabulary.yml), [signal.yml](signal.yml), [check_vocabulary.dart](../agents/scripts/check_vocabulary.dart).
 
 
 ## [2026-12-29] decision | Align fp_di public barrels, temporal/PBT vocabulary, symbol bindings, and workspace edges
