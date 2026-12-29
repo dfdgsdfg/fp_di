@@ -412,6 +412,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
       final node = pending.removeLast();
       final rt = node._runtime;
       rt?.pendingNotify = false;
+      rt?.deferredBranchDirty = false;
       if (node is _SelectiveSignal<Object?>) {
         if (rt != null) {
           node._clearInactiveExternalSnapshots(rt, rt.cachedBranchSlot);
@@ -649,13 +650,62 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   bool _recomputeFromSingleParent(Object? parentValue, int parentVersion) =>
       throw UnsupportedError('_recomputeFromSingleParent not supported');
 
+  bool _tryDeferForSelectiveBranches() {
+    final rt = _runtime;
+    if (rt == null || rt.listeners.isNotEmpty || rt.derivedChildren.isEmpty) {
+      return false;
+    }
+    final visited = Set<_DerivedSignal<Object?>>.identity();
+    final stack = <_DerivedSignal<Object?>>[this];
+    final owningSelectives = <_SelectiveSignal<Object?>>[];
+    while (stack.isNotEmpty) {
+      final cur = stack.removeLast();
+      if (!visited.add(cur)) continue;
+      final curRt = cur._runtime;
+      if (curRt == null ||
+          curRt.listeners.isNotEmpty ||
+          curRt.derivedChildren.isEmpty) {
+        return false;
+      }
+      final children = curRt.derivedChildren;
+      final multi = children._multi;
+      final len = multi != null
+          ? multi.length
+          : (children._single != null ? 1 : 0);
+      for (var i = 0; i < len; i++) {
+        final child = multi != null ? multi[i] : children._single!;
+        if (child is _SelectiveSignal<Object?> &&
+            identical(child._runtime?.attachedBranch, cur) &&
+            !identical(
+              _backingIdentity(child._inputs[0]),
+              _backingIdentity(cur),
+            )) {
+          owningSelectives.add(child);
+        } else {
+          stack.add(child);
+        }
+      }
+    }
+    if (owningSelectives.isEmpty) return false;
+    for (var i = 0; i < owningSelectives.length; i++) {
+      final sel = owningSelectives[i];
+      final selRt = sel._ensureRuntime();
+      selRt.deferredBranchDirty = true;
+      selRt.settledCommitEpoch = 0;
+      _Scheduler._dirtyQueue.enqueue(sel);
+    }
+    return true;
+  }
+
   void _flushEvaluateWithChain() {
     _DerivedSignal<Object?> current = this;
     _DerivedRuntime<Object?>? rt = current._runtime;
     if (rt == null || !rt.isAttached) return;
-    if (rt.settledCommitEpoch != _Scheduler.flushCommitEpoch &&
-        current._recomputeIfStale()) {
-      rt.pendingNotify = true;
+    if (rt.settledCommitEpoch != _Scheduler.flushCommitEpoch) {
+      if (current._tryDeferForSelectiveBranches()) return;
+      if (current._recomputeIfStale()) {
+        rt.pendingNotify = true;
+      }
     }
     if (!rt.pendingNotify) return;
 

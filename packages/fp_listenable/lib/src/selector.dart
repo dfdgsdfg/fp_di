@@ -46,29 +46,70 @@ class ValueListenableSelector<T, R> extends StatefulWidget {
 
 class _ValueListenableSelectorState<T, R>
     extends State<ValueListenableSelector<T, R>> {
-  late R _selected;
+  ValueListenable<T>? _subscribedListenable;
+  R? _selected;
 
   @override
   void initState() {
     super.initState();
-    _selected = widget.selector(widget.valueListenable.value);
-    widget.valueListenable.addListener(_onValueChanged);
+    final listenable = widget.valueListenable;
+    listenable.addListener(_onValueChanged);
+    _subscribedListenable = listenable;
+    try {
+      _selected = widget.selector(listenable.value);
+    } catch (_) {
+      _subscribedListenable = null;
+      try {
+        listenable.removeListener(_onValueChanged);
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   @override
   void didUpdateWidget(covariant ValueListenableSelector<T, R> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.valueListenable, widget.valueListenable)) {
-      oldWidget.valueListenable.removeListener(_onValueChanged);
-      widget.valueListenable.addListener(_onValueChanged);
+    final previous = _subscribedListenable;
+    final next = widget.valueListenable;
+    final swapped = !identical(previous, next);
+    var addedNext = false;
+    try {
+      if (swapped) {
+        next.addListener(_onValueChanged);
+        addedNext = true;
+      }
+      _selected = widget.selector(next.value);
+    } catch (_) {
+      _subscribedListenable = null;
+      _selected = null;
+      if (addedNext) {
+        try {
+          next.removeListener(_onValueChanged);
+        } catch (_) {}
+      }
+      if (previous != null) {
+        try {
+          previous.removeListener(_onValueChanged);
+        } catch (_) {}
+      }
+      rethrow;
     }
-    _selected = widget.selector(widget.valueListenable.value);
+    if (swapped) {
+      _subscribedListenable = next;
+      previous?.removeListener(_onValueChanged);
+    }
   }
 
   @override
   void dispose() {
-    widget.valueListenable.removeListener(_onValueChanged);
-    super.dispose();
+    final subscribed = _subscribedListenable;
+    _subscribedListenable = null;
+    _selected = null;
+    try {
+      subscribed?.removeListener(_onValueChanged);
+    } finally {
+      super.dispose();
+    }
   }
 
   @pragma('vm:prefer-inline')
@@ -79,8 +120,11 @@ class _ValueListenableSelectorState<T, R>
   }
 
   void _onValueChanged() {
-    final next = widget.selector(widget.valueListenable.value);
-    if (_same(_selected, next)) return;
+    if (!mounted) return;
+    final listenable = _subscribedListenable;
+    if (listenable == null) return;
+    final next = widget.selector(listenable.value);
+    if (!mounted || _same(_selected as R, next)) return;
     setState(() {
       _selected = next;
     });
@@ -88,5 +132,5 @@ class _ValueListenableSelectorState<T, R>
 
   @override
   Widget build(BuildContext context) =>
-      widget.builder(context, _selected, widget.child);
+      widget.builder(context, _selected as R, widget.child);
 }

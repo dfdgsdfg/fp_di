@@ -136,7 +136,7 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
       }
       rt.settledCommitEpoch = 0;
       rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
-      _Scheduler.enqueueDerived(this);
+      _Scheduler.enqueueOnBatchAttach(this);
       return;
     }
     // Stamp attached input versions so subsequent attached checks match.
@@ -293,6 +293,17 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
     if (_Scheduler.isBatching) {
       for (var i = 0; i < rt.lastVersions.length; i++) {
         rt.lastVersions[i] = -1;
+      }
+      if (externalReads != null) {
+        for (var i = 0; i < _inputs.length; i++) {
+          final input = _inputs[i];
+          if (input is! ConstantSignal<Object?> &&
+              input is! _DerivedSignal<Object?> &&
+              input is! ReadOnlySignal<Object?> &&
+              input is! BatchSignalNotifiable<Object?>) {
+            rt.lastExternalSnapshots[i] = externalReads[i];
+          }
+        }
       }
       rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
     } else {

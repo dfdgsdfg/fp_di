@@ -104,7 +104,7 @@ abstract final class _Scheduler {
   static bool _detachedStackInUse = false;
 
   static bool get isBatching => _batchDepth > 0;
-  static bool get canPullMidFlush => _canPullMidFlush;
+  static bool get canPullMidFlush => _canPullMidFlush && _batchDepth == 0;
   static int get flushCommitEpoch => _flushCommitEpoch;
   static int get activeDetachedReadEpoch => _activeDetachedReadEpoch;
   static int get minDirtyRank => _dirtyQueue.minRank;
@@ -163,15 +163,16 @@ abstract final class _Scheduler {
     }
   }
 
+  static bool _rejectedAsyncInBatch = false;
+
   static R run<R>(R Function() fn) {
     _batchDepth++;
     _cleanGlobalVersion = _kDirtyGlobalVersion;
     var failed = false;
-    var rejectedAsync = false;
     try {
       final result = fn();
       if (result is Future) {
-        rejectedAsync = true;
+        _rejectedAsyncInBatch = true;
         throw ArgumentError(
           'SignalBatch.run requires a synchronous callback; async/Future '
           'callbacks break batch boundaries.',
@@ -183,21 +184,25 @@ abstract final class _Scheduler {
       rethrow;
     } finally {
       _batchDepth--;
-      if (_batchDepth == 0 && !_isFlushing) {
-        if (rejectedAsync) {
-          // Do not commit the writes staged before the first `await`. Still
-          // flush, so nodes queued by external changes or attaches settle.
-          _discardPendingSources();
-        }
-        if (failed) {
-          // The flush resets scheduler state in its own `finally`. A listener
-          // error from the flush must not mask the callback error, which
-          // propagates when this `finally` completes normally.
-          try {
+      if (_batchDepth == 0) {
+        final rejectedAsync = _rejectedAsyncInBatch;
+        _rejectedAsyncInBatch = false;
+        if (!_isFlushing) {
+          if (rejectedAsync) {
+            // Do not commit the writes staged before the first `await`. Still
+            // flush, so nodes queued by external changes or attaches settle.
+            _discardPendingSources();
+          }
+          if (failed) {
+            // The flush resets scheduler state in its own `finally`. A listener
+            // error from the flush must not mask the callback error, which
+            // propagates when this `finally` completes normally.
+            try {
+              _flushAllWaves();
+            } catch (_) {}
+          } else {
             _flushAllWaves();
-          } catch (_) {}
-        } else {
-          _flushAllWaves();
+          }
         }
       }
       _syncCleanGlobalVersion();
@@ -264,10 +269,21 @@ abstract final class _Scheduler {
     flushIfNeeded();
   }
 
+  static void enqueueOnBatchAttach(_DerivedSignal<Object?> node) {
+    if (_isFlushing) {
+      final rt = node._ensureRuntime();
+      if (!rt.enqueuedNextWave) {
+        rt.enqueuedNextWave = true;
+        _nextWaveDerived.add(node);
+      }
+      return;
+    }
+    enqueueDerived(node);
+  }
+
   static void enqueueFromExternal(
     Iterable<_DerivedSignal<Object?>> dependents,
   ) {
-    _flushCommitEpoch++;
     if (_inPhase2) {
       for (final node in dependents) {
         final rt = node._ensureRuntime();
@@ -278,6 +294,7 @@ abstract final class _Scheduler {
       }
       return;
     }
+    _flushCommitEpoch++;
     for (final node in dependents) {
       _dirtyQueue.enqueue(node);
     }

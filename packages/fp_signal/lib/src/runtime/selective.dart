@@ -77,8 +77,11 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
   @override
   bool _recomputeIfStale() {
     final rt = _ensureRuntime();
+    final hadDeferredBranch = rt.deferredBranchDirty;
+    rt.deferredBranchDirty = false;
     final activeSlot = rt.cachedBranchSlot;
-    if (rt.hasValue &&
+    if (!hadDeferredBranch &&
+        rt.hasValue &&
         activeSlot >= 0 &&
         !_isAttachedInputStale(rt, 0) &&
         (activeSlot == 0 || !_isAttachedInputStale(rt, activeSlot))) {
@@ -104,6 +107,11 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
 
     if (newlyAttachedTarget) {
       _attachSingleParent(targetBranch);
+    } else if (hadDeferredBranch &&
+        sameBackingAsOld &&
+        targetBranch is _DerivedSignal<Object?> &&
+        targetBranch._isAttached) {
+      targetBranch._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
     }
 
     final Object? branchVal;
@@ -173,7 +181,7 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
       }
       rt.settledCommitEpoch = 0;
       rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
-      _Scheduler.enqueueDerived(this);
+      _Scheduler.enqueueOnBatchAttach(this);
       return;
     }
     final sel = _inputs[0];
@@ -291,6 +299,12 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
     if (_Scheduler.isBatching) {
       for (var i = 0; i < rt.lastVersions.length; i++) {
         rt.lastVersions[i] = -1;
+      }
+      if (hasExternalSelRead) {
+        rt.lastExternalSnapshots[0] = externalSelRead;
+      }
+      if (targetSlot > 0 && hasExternalBranchRead) {
+        rt.lastExternalSnapshots[targetSlot] = externalBranchRead;
       }
       rt.cachedBranchSlot = targetSlot;
       _clearInactiveExternalSnapshots(rt, targetSlot);

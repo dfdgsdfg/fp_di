@@ -174,5 +174,126 @@ void main() {
         s2.dispose();
       },
     );
+
+    testWidgets(
+      'ValueListenableSelector guards unmounted _onValueChanged, preserves '
+      'shared upstream on swap, and rolls back selector throws',
+      (WidgetTester tester) async {
+        // 1. Unmount from sibling listener on a snapshot-iterating notifier.
+        final snapshotSource = _SnapshotValueNotifier<int>(0);
+        final showSelector = ValueNotifier<bool>(true);
+        late VoidCallback unmounter;
+        unmounter = () {
+          showSelector.value = false;
+          snapshotSource.removeListener(unmounter);
+        };
+        snapshotSource.addListener(unmounter);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: showSelector,
+              builder: (_, bool show, _) => show
+                  ? ValueListenableSelector<int, int>(
+                      valueListenable: snapshotSource,
+                      selector: (int v) => v,
+                      builder: (_, int v, _) => Text('snap:$v'),
+                    )
+                  : const Text('hidden'),
+            ),
+          ),
+        );
+        snapshotSource.value = 1;
+        await tester.pump();
+        expect(find.text('hidden'), findsOneWidget);
+        expect(snapshotSource.hasListeners, isFalse);
+
+        // 2. Swapping between two branches over a shared upstream keeps it
+        // attached without 1 -> 0 -> 1 thrash.
+        var drops = 0;
+        final shared = _DropCountingNotifier<int>(1, onDrop: () => drops++);
+        final left = shared.map((int x) => x + 1);
+        final right = shared.map((int x) => x + 2);
+
+        Widget buildWith(ValueListenable<int> src, int Function(int) sel) =>
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: ValueListenableSelector<int, int>(
+                valueListenable: src,
+                selector: sel,
+                builder: (_, int v, _) => Text('v:$v'),
+              ),
+            );
+
+        await tester.pumpWidget(buildWith(left, (int x) => x));
+        expect(drops, 0);
+        await tester.pumpWidget(buildWith(right, (int x) => x));
+        expect(drops, 0);
+        expect(find.text('v:3'), findsOneWidget);
+
+        // 3. Throwing selector on didUpdateWidget detaches both sources cleanly
+        // even if Flutter drops the root element without calling dispose().
+        await tester.pumpWidget(
+          buildWith(left, (int _) => throw StateError('bad selector')),
+        );
+        expect(tester.takeException(), isStateError);
+        expect(shared.isListened, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(shared.isListened, isFalse);
+
+        // 4. Throwing selector in initState detaches before dispose runs.
+        await tester.pumpWidget(
+          buildWith(left, (int _) => throw StateError('init selector fail')),
+        );
+        expect(tester.takeException(), isStateError);
+        expect(shared.isListened, isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(shared.isListened, isFalse);
+
+        showSelector.dispose();
+        snapshotSource.dispose();
+        shared.dispose();
+      },
+    );
   });
+}
+
+final class _SnapshotValueNotifier<T> extends ValueNotifier<T> {
+  _SnapshotValueNotifier(super.value);
+
+  final List<VoidCallback> _raw = <VoidCallback>[];
+
+  @override
+  bool get hasListeners => _raw.isNotEmpty;
+
+  @override
+  void addListener(VoidCallback listener) => _raw.add(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _raw.remove(listener);
+
+  @override
+  void notifyListeners() {
+    for (final fn in List<VoidCallback>.of(_raw)) {
+      fn();
+    }
+  }
+}
+
+final class _DropCountingNotifier<T> extends ValueNotifier<T> {
+  _DropCountingNotifier(super.value, {required this.onDrop});
+
+  final VoidCallback onDrop;
+
+  bool get isListened => hasListeners;
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      onDrop();
+    }
+  }
 }

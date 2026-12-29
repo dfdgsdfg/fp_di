@@ -1278,4 +1278,269 @@ void main() {
       source.dispose();
     });
   });
+
+  group('Adversarial P0 scheduler, selective, and async batch regressions', () {
+    test('C1: nested SignalBatch.run inside flush listener never pulls '
+        'Wave-2 staged values and defers batch attaches to Wave 2', () {
+      final trigger = MutableSignal<int>(1);
+      final a = MutableSignal<int>(10);
+      final a2 = MutableSignal<int>(10);
+      final b = MutableSignal<int>(5);
+      final lowRank = trigger.map((int x) => x * 2);
+      final highRank = (lowRank, a).zip.mapN((int l, int av) => l + av);
+      final lateAttached = (b, a2).zip.mapN((int bv, int av) => bv + av);
+
+      final seenHigh = <int>[];
+      final seenLate = <int>[];
+      void onHigh() => seenHigh.add(highRank.value);
+      void onLate() => seenLate.add(lateAttached.value);
+      highRank.addListener(onHigh);
+
+      void onLow() {
+        if (lowRank.value == 4) {
+          SignalBatch.run(() {
+            a.value = 999;
+            // Inside nested batch while flushing: attached reads keep the
+            // Wave-1 / committed snapshot instead of pulling Wave-2 staged 999.
+            expect(highRank.value, 12);
+            a2.value = 20;
+            lateAttached.addListener(onLate);
+            a.value = 10;
+          });
+        }
+      }
+
+      lowRank.addListener(onLow);
+      trigger.value = 2;
+
+      expect(highRank.value, 14);
+      expect(seenHigh, <int>[14]);
+      expect(lateAttached.value, 25);
+      // Enqueued to Wave 2 (not Wave 1), so no 25 -> 15 -> 25 oscillation.
+      expect(seenLate, isEmpty);
+
+      lowRank.removeListener(onLow);
+      highRank.removeListener(onHigh);
+      lateAttached.removeListener(onLate);
+      trigger.dispose();
+      a.dispose();
+      a2.dispose();
+      b.dispose();
+    });
+
+    test('H1: Phase-2 re-entrant write to plain external Signal keeps '
+        'downstream synced and settled rank-1 at most once per wave', () {
+      // Case A: Re-entrant write + downstream read in Phase-2 listener.
+      final extA = _FlakyExternal(1)..failNextAdd = false;
+      final a = extA.map((int x) => x * 10);
+      final b = a.map((int x) => x + 1);
+      final bSeen = <int>[];
+      var once = true;
+      void onA() {
+        final _ = b.value;
+        if (once) {
+          once = false;
+          extA.value = 3;
+        }
+      }
+
+      void onB() {
+        final _ = a.value;
+        bSeen.add(b.value);
+      }
+
+      a.addListener(onA);
+      b.addListener(onB);
+      extA.value = 2;
+      expect(a.value, 30);
+      expect(b.value, 31);
+      expect(bSeen.last, 31);
+      a.removeListener(onA);
+      b.removeListener(onB);
+
+      // Case B: Mid-flush pull after Phase-2 external write does not evaluate
+      // already-settled rank-1 twice in Wave 1.
+      final src = MutableSignal<int>(1);
+      final extB = _FlakyExternal(10)..failNextAdd = false;
+      var d1Evals = 0;
+      final d1 = (src, extB).zip.mapN((int x, int e) {
+        d1Evals++;
+        return x + e;
+      });
+      final dOther = src.map((int x) => x * 2);
+      // Attach dOther first so LIFO rank-1 bucket pops d1 before dOther.
+      final d2 = (dOther, d1).zip.mapN((int x, int y) => x + y);
+
+      int? evalsDuringWave1Pull;
+      void onD2() {}
+      void onDOther() {
+        if (dOther.value == 4) {
+          extB.value = 20;
+          final _ = d2.value;
+          evalsDuringWave1Pull = d1Evals;
+        }
+      }
+
+      d2.addListener(onD2);
+      dOther.addListener(onDOther);
+      d1Evals = 0;
+      src.value = 2;
+      expect(evalsDuringWave1Pull, 1);
+      expect(d1Evals, 2); // 1 for Wave 1 (src=2), 1 for Wave 2 (extB=20).
+      expect(d2.value, 26);
+
+      dOther.removeListener(onDOther);
+      d2.removeListener(onD2);
+      src.dispose();
+    });
+
+    test('O1: Phase-2 flush defers branch-only subgraphs so guarded '
+        'selectives never evaluate switched-off branches', () {
+      // 1-hop and 2-hop guarded choose.
+      final opt = MutableSignal<String?>('abc');
+      var branchEvals = 0;
+      final len1 = opt.map((String? v) {
+        branchEvals++;
+        return v!.length;
+      });
+      final len2 = len1.map((int n) => n * 10);
+      final chosen = opt
+          .map((String? v) => v != null)
+          .choose(onTrue: len2, onFalse: Signals.constant(-1));
+
+      final seen = <int>[];
+      void onChosen() => seen.add(chosen.value);
+      chosen.addListener(onChosen);
+      expect(chosen.value, 30);
+      expect(branchEvals, 1);
+
+      // Update while remaining on active branch -> deferred branch still pulls.
+      opt.value = 'abcd';
+      expect(chosen.value, 40);
+      expect(branchEvals, 2);
+      expect(seen, <int>[40]);
+
+      // Switch off guarded branch -> must not throw on null.
+      opt.value = null;
+      expect(chosen.value, -1);
+      expect(branchEvals, 2);
+      expect(seen, <int>[40, -1]);
+
+      // Nested selective: outer switches off inner whose inner branch guards.
+      final gate = MutableSignal<bool>(true);
+      final nestedInner = opt
+          .map((String? v) => v != null)
+          .choose(
+            onTrue: opt.map((String? v) => v!.length),
+            onFalse: Signals.constant(0),
+          );
+      final outer = gate.choose(
+        onTrue: nestedInner,
+        onFalse: Signals.constant(-99),
+      );
+      void noop() {}
+      outer.addListener(noop);
+
+      SignalBatch.run(() {
+        gate.value = true;
+        opt.value = 'hi';
+      });
+      expect(outer.value, 2);
+      SignalBatch.run(() {
+        gate.value = false;
+        opt.value = null;
+      });
+      expect(outer.value, -99);
+
+      // Guarded orElse over nullable shared source.
+      final fallback = opt.map((String? v) => v ?? 'fallback');
+      final nonNullStr = opt.orElse(
+        opt.map(
+          (String? v) =>
+              throw StateError('must not evaluate when non-null: $v'),
+        ),
+      );
+      final safeOrElse = opt.orElse(fallback);
+      safeOrElse.addListener(noop);
+      opt.value = null;
+      expect(safeOrElse.value, 'fallback');
+      expect(() => nonNullStr.hashCode, returnsNormally);
+
+      chosen.removeListener(onChosen);
+      outer.removeListener(noop);
+      safeOrElse.removeListener(noop);
+      opt.dispose();
+      gate.dispose();
+    });
+
+    test('O3: attach and detach inside SignalBatch.run updates external '
+        'snapshots cleanly for plain external sources and selectives', () {
+      final ext = _FlakyExternal(1)..failNextAdd = false;
+      final derived = ext.map((int x) => x * 10);
+      void noop() {}
+
+      expect(derived.value, 10);
+      SignalBatch.run(() {
+        ext.value = 2;
+        derived.addListener(noop);
+        derived.removeListener(noop);
+      });
+      ext.value = 1;
+      expect(derived.value, 10);
+
+      // Same check on a Selective over external selector and external branch.
+      final extSel = _FlakyExternal(1)..failNextAdd = false;
+      final extBranch = _FlakyExternal(1)..failNextAdd = false;
+      final selDerived = extSel
+          .map((int s) => s > 0)
+          .choose(
+            onTrue: extBranch.map((int b) => b * 10),
+            onFalse: Signals.constant(-1),
+          );
+      expect(selDerived.value, 10);
+      SignalBatch.run(() {
+        extSel.value = 1;
+        extBranch.value = 2;
+        selDerived.addListener(noop);
+        selDerived.removeListener(noop);
+      });
+      extBranch.value = 1;
+      expect(selDerived.value, 10);
+    });
+
+    test('N1: nested async SignalBatch.run inside synchronous batch discards '
+        'staged writes (both unhandled and caught)', () {
+      final s = MutableSignal<int>(1);
+      var notifications = 0;
+      void onS() => notifications++;
+      s.addListener(onS);
+
+      expect(
+        () => SignalBatch.run(() {
+          return SignalBatch.run(() async {
+            s.value = 2;
+          });
+        }),
+        throwsArgumentError,
+      );
+      expect(s.value, 1);
+      expect(notifications, 0);
+
+      // Caught inside outer synchronous batch.
+      SignalBatch.run(() {
+        try {
+          SignalBatch.run(() async {
+            s.value = 3;
+          });
+        } on ArgumentError {
+          // Outer batch should also discard the async-tainted pending writes.
+        }
+      });
+      expect(s.value, 1);
+      expect(notifications, 0);
+
+      s.removeListener(onS);
+      s.dispose();
+    });
+  });
 }

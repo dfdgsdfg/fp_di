@@ -400,4 +400,77 @@ void main() {
       labelled.dispose();
     });
   });
+
+  group('Adversarial P0 adapter regressions', () {
+    test('H1: Phase-2 re-entrant write to plain ValueNotifier keeps '
+        'downstream derived listenable synced', () {
+      final vn = ValueNotifier<int>(1);
+      final a = vn.map((int x) => x * 10);
+      final b = a.map((int x) => x + 1);
+      final bSeen = <int>[];
+      var once = true;
+
+      void onA() {
+        final _ = b.value;
+        if (once) {
+          once = false;
+          vn.value = 3;
+        }
+      }
+
+      void onB() {
+        final _ = a.value;
+        bSeen.add(b.value);
+      }
+
+      a.addListener(onA);
+      b.addListener(onB);
+      vn.value = 2;
+      expect(a.value, 30);
+      expect(b.value, 31);
+      expect(bSeen.last, 31);
+
+      a.removeListener(onA);
+      b.removeListener(onB);
+      vn.dispose();
+    });
+
+    test('O1: guarded selective ValueListenable skips switched-off branch on '
+        'batch transition', () {
+      final opt = BatchValueNotifier<String?>('abc');
+      final chosen = opt
+          .map((String? s) => s != null)
+          .choose(
+            onTrue: opt.map((String? s) => s!.length),
+            onFalse: ValueListenables.constant(-1),
+          );
+      void noop() {}
+      chosen.addListener(noop);
+      expect(chosen.value, 3);
+
+      opt.value = null;
+      expect(chosen.value, -1);
+
+      chosen.removeListener(noop);
+      opt.dispose();
+    });
+
+    test('O3: attach/detach in ListenableBatch.run over plain ValueNotifier '
+        'does not leave stale external snapshots', () {
+      final vn = ValueNotifier<int>(1);
+      final derived = vn.map((int x) => x * 10);
+      void noop() {}
+
+      expect(derived.value, 10);
+      ListenableBatch.run(() {
+        vn.value = 2;
+        derived.addListener(noop);
+        derived.removeListener(noop);
+      });
+      vn.value = 1;
+      expect(derived.value, 10);
+
+      vn.dispose();
+    });
+  });
 }

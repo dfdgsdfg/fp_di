@@ -188,12 +188,15 @@ final class _DerivedChildList {
     if (multi == null) {
       final single = _single;
       if (single != null) {
+        single._runtime?.settledCommitEpoch = 0;
         _Scheduler.enqueueDerived(single);
       }
       return;
     }
     for (var i = 0; i < multi.length; i++) {
-      _Scheduler._dirtyQueue.enqueue(multi[i]);
+      final child = multi[i];
+      child._runtime?.settledCommitEpoch = 0;
+      _Scheduler._dirtyQueue.enqueue(child);
     }
     _Scheduler.flushIfNeeded();
   }

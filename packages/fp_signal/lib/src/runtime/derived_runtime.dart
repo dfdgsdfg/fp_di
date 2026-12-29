@@ -23,6 +23,7 @@ final class _DerivedRuntime<TOut> {
   bool pendingNotify = false;
   bool enqueued = false;
   bool enqueuedNextWave = false;
+  bool deferredBranchDirty = false;
   int settledCommitEpoch = 0;
   int lastPullVisitEpoch = 0;
   int lastDetachedVisitEpoch = 0;

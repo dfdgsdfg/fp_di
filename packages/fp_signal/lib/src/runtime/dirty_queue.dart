@@ -82,6 +82,7 @@ final class _DirtyQueue {
           if (rt != null) {
             rt.enqueued = false;
             rt.pendingNotify = false;
+            rt.deferredBranchDirty = false;
             node._releaseRuntimeIfIdle();
           }
         }
@@ -96,6 +97,7 @@ final class _DirtyQueue {
         if (rt != null) {
           rt.enqueued = false;
           rt.pendingNotify = false;
+          rt.deferredBranchDirty = false;
           node._releaseRuntimeIfIdle();
         }
       }
