@@ -2,6 +2,11 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.1.2
+
+- Optimized `IdentityKey.hasPrefix` and `IdentityKey.stripPrefix` with single-segment and fast-path prefix checks.
+- Upgraded `fp_key` property-based tests to `temporal_prop` `forAll` generators with shrinking, prefix oracle checks, and species disjointness verification.
+
 ## 0.1.1
 
 - Added `IdentityKey.fromSegments(Iterable<IdentityKey>)` factory for single-allocation O(n) multi-segment canonical key construction (`RootIdentityKey` elision and `ScopedIdentityKey` flattening).

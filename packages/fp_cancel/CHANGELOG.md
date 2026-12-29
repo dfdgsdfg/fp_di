@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.2.1
+
+- Isolated exceptions thrown from `CancelControllerBase.onDispose()` during `dispose()` through `onListenerError` or `Zone.current` instead of leaking synchronously.
+- Added 1:1 atomic `CancelPbtActions` and `TemporalGenerator` property-based test suite covering `CancelSource`, `CancelToken`, `CancelTokenBase`, `CancelScope`, and `CancelTask`.
+- Expanded `doc/fpdart_interop.md` with `contract.dart`, `CancelTokenBase`, and `CancelScope.withController` examples.
+
 ## 0.2.0
 
 - Added pure contract entrypoint `package:fp_cancel/contract.dart`, write-side `CancelController` interface, reusable `CancelControllerBase` (`CancelSource extends CancelControllerBase`) and lazy ref-counted `CancelTokenBase`, and `CancelScope.withController`.
