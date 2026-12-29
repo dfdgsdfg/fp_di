@@ -67,7 +67,8 @@ abstract base class CancelControllerBase implements CancelController {
   /// are isolated through `onListenerError` or `Zone.current`.
   void onCancel(CancelReason reason) {}
 
-  /// Invoked at most once when [dispose] detaches upstream links.
+  /// Invoked at most once when [dispose] detaches upstream links. Errors thrown
+  /// here are isolated through `onListenerError` or `Zone.current`.
   void onDispose() {}
 
   @override
@@ -104,7 +105,11 @@ abstract base class CancelControllerBase implements CancelController {
     _detach = null;
     if (_disposed) return;
     _disposed = true;
-    onDispose();
+    try {
+      onDispose();
+    } on Object catch (error, stackTrace) {
+      reportCancelListenerError(error, stackTrace, _onListenerError);
+    }
   }
 }
 

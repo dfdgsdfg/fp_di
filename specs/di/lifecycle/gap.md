@@ -26,7 +26,13 @@ tags: [runtime, lifecycle, gap]
 ## <a id="g-rt-lc-014"></a>G-RT-LC-014 — No order exploration for tests
 
 - Spec: [`spec.md#order-exploration`](spec.md#order-exploration) and R-UC-RT-LC-033 require `exploreOrders` in `package:fp_di/testing.dart`, and pumps that start one chosen ready item at a time during an exploration.
-- Implementation: `packages/fp_di/lib` has no `testing.dart` and no `exploreOrders` symbol. The pump of `activateMembers` in [`runtime.dart`](../../../packages/fp_di/lib/src/runtime/runtime.dart) and the pump of `releaseAlongReads` in [`runtime_teardown.dart`](../../../packages/fp_di/lib/src/runtime/runtime_teardown.dart) start every ready item and read no choice function.
+- Implementation: `packages/fp_di/lib/testing.dart` exports `TemporalScope`,
+  while the symbol `exploreOrders` is still missing. The pump of
+  `activateMembers` in [`runtime.dart`](../../../packages/fp_di/lib/src/runtime/runtime.dart)
+  and the pump of `releaseAlongReads` in [`runtime_teardown.dart`](../../../packages/fp_di/lib/src/runtime/runtime_teardown.dart)
+  start every ready item and read no choice function.
 - Impact: An author who follows the lifecycle notes and tests a module in more than one completion order writes the gates by hand. An order dependence between overlapping effects shows only in a run whose completion order happens to expose it.
 - Resolution condition: The implementation satisfies the linked design and V-T-RT-LC-039 and V-T-RT-LC-040 pass, or the accepted spec is revised.
-- Evidence: Inspected `packages/fp_di/lib`: the libraries are `fp_di.dart` and `tooling.dart`. Inspected the two pumps, which call `start` for each ready item while items remain.
+- Evidence: Inspected `packages/fp_di/lib`: no `exploreOrders` symbol exists.
+  Inspected the two pumps, which call `start` for each ready item while items
+  remain.

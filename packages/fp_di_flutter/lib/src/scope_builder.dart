@@ -92,7 +92,11 @@ final class ScopeSnapshot {
 /// `watchMaybeDi` or `watchMaybeDiNode`.
 ///
 /// In the phase [ScopePhase.disposeRequested] the lookups answer, so the
-/// widget calls [builder]. In [ScopePhase.disposing] and
+/// widget calls [builder]. If a parent is already in
+/// [ScopePhase.disposeRequested], [create] receives a new child in that phase
+/// and its `initialize` fails with [DisposedScopeError] in
+/// [ScopeSnapshot.error].
+/// In [ScopePhase.disposing] and
 /// [ScopePhase.disposed] the lookups throw, so the widget calls no builder
 /// and keeps no widget below it: it builds an empty widget, also for a
 /// rebuild from above.
@@ -305,13 +309,15 @@ class _ScopeBuilderState extends State<ScopeBuilder>
     super.didChangeDependencies();
     final parent = ScopeProvider.of(context, listenToScope: true);
     if (identical(parent, _parent)) return;
-    _parent = parent;
     final scope = widget.create(parent);
     assert(
-      scope.state.phase == ScopePhase.declared,
+      scope.state.phase == ScopePhase.declared ||
+          (scope.state.phase == ScopePhase.disposeRequested &&
+              !scope.isInitialized),
       'The create function of a ScopeBuilder must return a new scope that '
       'no code initialized.',
     );
+    _parent = parent;
     final old = _scope;
     _show(scope);
     if (old != null) _release(old);

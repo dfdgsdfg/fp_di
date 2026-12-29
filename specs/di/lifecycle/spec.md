@@ -570,7 +570,8 @@ sequenceDiagram
 A reader's release can use the values its `Dependency` read, because the
 publisher releases only after its dependents. Publisher release MUST wait for
 dependent release attempts. Cleanup failure MUST NOT skip other dispose
-functions; only a node's own cleanup failure blocks its automatic reacquisition.
+functions; only a node's own cleanup failure (including a rollback cleanup
+failure during a failed activation) blocks its automatic reacquisition.
 Permanent disposal disposes the owner even if cleanup reports failure.
 
 ### Reconciliation and stability
@@ -1335,6 +1336,11 @@ disposal and never prevents it:
 - The request of an ancestor joins the holds of its descendants. Its disposal
   waits for every hold of the subtree, and a waiting call of a descendant
   completes with the disposal that releases the nodes of that descendant.
+- A descendant `dispose(ignoreHolds: true)` ignores only holds in its own subtree
+  and does not unpark an ancestor that waits on holds outside that subtree.
+- An ancestor commit of a new publisher does not deactivate an active node of a
+  held `disposeRequested` scope; only a withdrawal of a publisher it read
+  does.
 - `disposeHold` throws `DisposedScopeError` once the disposal of the scope or
   of an ancestor is requested. `close` does nothing after the first call or
   after the disposal started.

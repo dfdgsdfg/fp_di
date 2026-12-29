@@ -56,6 +56,10 @@ abstract interface class DiContext {
   /// `Lazy` holder takes no new creation from then on.
   bool get ownerDisposalRequested;
 
+  /// Whether the owning node of this activation started releasing or canceled
+  /// its episode, so an in-flight `Lazy` creation cannot commit its value.
+  bool get ownerReleasing;
+
   /// Throws `ActivationCanceledException` when the activation is canceled.
   void checkpoint();
 

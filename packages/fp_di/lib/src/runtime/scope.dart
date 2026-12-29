@@ -546,25 +546,31 @@ final class _RuntimeScopeHandle implements Scope {
       );
     }
     // A repeated call, or a call while an ancestor disposes this scope,
-    // completes with the disposal that is in progress.
+    // completes with the disposal that is in progress. A child calling with
+    // `ignoreHolds: true` while an ancestor waits on holds ignores only its own
+    // subtree and does not force-unpark the ancestor.
     if (owner != null) {
-      // A call that ignores the holds ends the wait of the disposal it joins.
       final parked = owner.parked;
-      if (ignoreHolds && parked != null) {
+      final sameOwner = identical(owner, _scope);
+      if (sameOwner && ignoreHolds && parked != null) {
         // The disposal reports the ignored holds after its start transition.
         parked.queue(_runtime.holdStatesOf(owner));
       }
-      // The defect `SecondCallerOk` hides the result from a joining call.
-      if (RuntimeFaults.injects(RuntimeDefect.secondCallerOk)) {
-        return owner.disposal!.result.then<void>(
-          (_) {},
-          onError: (Object _) {},
-        );
+      if (sameOwner || !ignoreHolds || parked == null) {
+        // The defect `SecondCallerOk` hides the result from a joining call.
+        if (RuntimeFaults.injects(RuntimeDefect.secondCallerOk)) {
+          return owner.disposal!.result.then<void>(
+            (_) {},
+            onError: (Object _) {},
+          );
+        }
+        return owner.disposal!.result;
       }
-      return owner.disposal!.result;
     }
-    // Cancel the setup in flight now, before the disposal waits in the queue.
-    _runtime.requestScopeDisposal(_scope);
+    // Mark disposal requested and record the disposal (and parked wait, if any)
+    // before canceling in-flight activations so synchronous token listeners
+    // join this disposal rather than starting a second one.
+    _scope.requestDisposal();
     final result = Completer<void>();
     // This call runs outside a mutation of the runtime, so its zone can
     // queue the disposal when a hold closes inside a mutation.
@@ -619,20 +625,23 @@ final class _RuntimeScopeHandle implements Scope {
 
     final disposal = result.future;
     _scope.disposal = _RuntimeDisposal(disposal);
-    final ignored = ignoreHolds
-        ? _runtime.holdStatesOf(_scope)
-        : const <HoldState>[];
-    // The defect `queueWithHolds` queues the disposal while a hold is open.
-    if (ignoreHolds ||
-        RuntimeFaults.injects(RuntimeDefect.queueWithHolds) ||
-        _runtime.subtreeHolds(_scope) == 0) {
-      queue(ignored);
-    } else {
+    final shouldWait =
+        !ignoreHolds &&
+        !RuntimeFaults.injects(RuntimeDefect.queueWithHolds) &&
+        _runtime.subtreeHolds(_scope) > 0;
+    if (shouldWait) {
       _scope.parked = _RuntimeParkedDisposal(
         queue: queue,
         result: result,
         timer: _watchHolds(callerZone),
       );
+    }
+    _runtime.cancelScopeActivations(_scope);
+    if (!shouldWait && !queued) {
+      final ignored = ignoreHolds
+          ? _runtime.holdStatesOf(_scope)
+          : const <HoldState>[];
+      queue(ignored);
     }
     // The call is accepted: the disposal is recorded, and queued or waiting
     // for holds. A listener of this transition that calls `dispose` joins
@@ -677,8 +686,9 @@ final class _RuntimeScopeHandle implements Scope {
   }
 
   @override
-  List<HoldState> get openHolds =>
-      List.unmodifiable(_runtime.holdStatesOf(_scope));
+  List<HoldState> get openHolds => _scope.disposed
+      ? const <HoldState>[]
+      : List.unmodifiable(_runtime.holdStatesOf(_scope));
 
   @override
   bool get isInitialized => _scope.initialized;
@@ -893,19 +903,24 @@ final class _RuntimeScopeHandle implements Scope {
       );
     }
     if (pending != null) return pending.result;
-    _runtime.requestNodeDisposal(node);
-    final disposal = _runtime.mutate('ComponentNode.dispose', () async {
-      if (node.removed) {
-        _runtime.finishWithdrawal(node);
-        return;
-      }
-      final released = await _runtime.deactivate(node, permanent: true);
-      // The readers that this withdrawal canceled may activate again now.
-      _runtime.finishWithdrawal(node);
-      await _runtime.reconcile();
-      released.throwDisposeError();
-    });
+    final result = Completer<void>();
+    final disposal = result.future;
     node.disposal = _RuntimeDisposal(disposal);
+    _runtime.requestNodeDisposal(node);
+    result.complete(
+      _runtime.mutate('ComponentNode.dispose', () async {
+        if (node.removed) {
+          _runtime.finishWithdrawal(node);
+          await _runtime.reconcile();
+          return;
+        }
+        final released = await _runtime.deactivate(node, permanent: true);
+        // The readers that this withdrawal canceled may activate again now.
+        _runtime.finishWithdrawal(node);
+        await _runtime.reconcile();
+        released.throwDisposeError();
+      }),
+    );
     return disposal;
   }
 }

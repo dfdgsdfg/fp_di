@@ -922,6 +922,9 @@ final class _Runtime {
       _clearDynamicWaitTarget(node);
       node.reactivationBlocked = true;
       if (identical(node.inFlight, activation)) node.inFlight = null;
+      if (identical(node.activationContext, activation)) {
+        node.activationContext = null;
+      }
       nodeTransition(node);
       changes.reportCause(rollback);
       return const CoreBranchUnsatisfied();
@@ -940,6 +943,9 @@ final class _Runtime {
     _setDynamicWaitTarget(node, target);
     _dirtyDormant.remove(node);
     if (identical(node.inFlight, activation)) node.inFlight = null;
+    if (identical(node.activationContext, activation)) {
+      node.activationContext = null;
+    }
     nodeTransition(node);
     return const CoreBranchUnsatisfied();
   }
@@ -1016,8 +1022,12 @@ final class _Runtime {
     _RuntimeNode node,
     _RuntimeActivation activation,
   ) {
-    final canceledBy = activation.cancelReason;
-    if (canceledBy == null) activation.cancel(RuntimeCancelReason.failure);
+    var canceledBy = activation.cancelReason;
+    if (canceledBy == null) {
+      final externallyCanceled = activation.isCanceled;
+      activation.cancel(RuntimeCancelReason.failure);
+      if (externallyCanceled) canceledBy = RuntimeCancelReason.owner;
+    }
     for (final dependency in activation.dependencies) {
       dependency.dependents.remove(node);
     }
@@ -1098,6 +1108,7 @@ final class _Runtime {
     }
     final failure = ActivationException(error, stackTrace, rollbackFailures);
     node.activationException = failure;
+    if (rollbackFailures.isNotEmpty) node.reactivationBlocked = true;
     _endActivation(node, activation, failed: true);
     return CoreFailed(CoreFail(failure, StackTrace.current));
   }
@@ -1112,6 +1123,9 @@ final class _Runtime {
   }) {
     activation.disposeController();
     if (identical(node.inFlight, activation)) node.inFlight = null;
+    if (identical(node.activationContext, activation)) {
+      node.activationContext = null;
+    }
     if (failed && !node.scope.initialized) node.doomed = true;
     nodeTransition(node);
   }
@@ -1120,6 +1134,12 @@ final class _Runtime {
   /// the `dispose` call and before its mutation reaches the queue.
   void requestScopeDisposal(_RuntimeScope scope) {
     scope.requestDisposal();
+    cancelScopeActivations(scope);
+  }
+
+  /// Cancels every activation in flight inside scopes whose disposal was
+  /// requested.
+  void cancelScopeActivations(_RuntimeScope scope) {
     for (final node in nodes) {
       if (node.scope.disposalRequested) {
         node.inFlight?.cancel(RuntimeCancelReason.owner);
@@ -1139,17 +1159,21 @@ final class _Runtime {
   /// [scope] as `describe` of its root names it.
   String pathOf(_RuntimeScope scope) => corePathOf(scope);
 
-  /// A hold of [scope] closed. Queues each waiting disposal of [scope] or of
-  /// an ancestor whose subtree has no open hold any more.
+  /// A hold of [scope] closed. Queues the highest waiting disposal of [scope]
+  /// or an ancestor whose subtree has no open hold any more so it absorbs
+  /// co-parked descendants into one disposal mutation.
   void holdClosed(_RuntimeScope scope) {
+    _RuntimeScope? ready;
     for (
       _RuntimeScope? current = scope;
       current != null;
       current = current.parent
     ) {
-      final parked = current.parked;
-      if (parked != null && subtreeHolds(current) == 0) parked.queue();
+      if (current.parked != null && subtreeHolds(current) == 0) {
+        ready = current;
+      }
     }
+    ready?.parked?.queue();
   }
 
   /// Cancels the activation of [node] in flight, at the `dispose` call.
@@ -1476,7 +1500,11 @@ final class _Runtime {
           ? const <_RuntimeNode>[]
           : [
               for (final node in _dirtyActive)
-                if (!node.removed && node.active && _targetChanged(node)) node,
+                if (!node.removed &&
+                    node.active &&
+                    !_setupRefused(node) &&
+                    _targetChanged(node))
+                  node,
             ];
       if (stale.isEmpty) {
         for (final node in failed) {
@@ -1487,7 +1515,7 @@ final class _Runtime {
           for (final node in nodes) {
             if (node.removed) continue;
             if (node.active) {
-              if (_targetChanged(node)) {
+              if (!_setupRefused(node) && _targetChanged(node)) {
                 throw AssertionError(
                   'DirtyWorklist: active node ${node.label} has stale target '
                   'after reconcile()',
@@ -1546,7 +1574,7 @@ final class _Runtime {
       active.sort((left, right) => right.id.compareTo(left.id));
     }
     for (final node in active) {
-      if (_targetChanged(node)) {
+      if (!_setupRefused(node) && _targetChanged(node)) {
         changes.reportCause(await deactivate(node, permanent: false));
       }
     }
@@ -1675,12 +1703,14 @@ final class _Runtime {
       Error.throwWithStackTrace(thrown.error, thrown.stackTrace);
     }
 
+    final detachedParent = scope.parent;
     for (final current in subtree.reversed) {
       if (current.bindings.isNotEmpty) {
         bindingVersion++;
         current.bindings.clear();
       }
       current._resolveCache = null;
+      current.holds.clear();
       current.markDisposed();
       current.parent?.children.remove(current);
       final public = current.public;
@@ -1689,7 +1719,8 @@ final class _Runtime {
       // leave.
       scopeTransition([current], disposed: current);
     }
-    if (scope.parent == null) await changes.errors.close();
+    if (detachedParent != null) holdClosed(detachedParent);
+    if (scope.parent == null) unawaited(changes.errors.close());
     assert(() {
       if (scope.parent == null) _RuntimeInspector.rootDisposed(this);
       return true;

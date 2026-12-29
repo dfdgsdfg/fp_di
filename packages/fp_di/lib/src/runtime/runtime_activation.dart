@@ -66,7 +66,13 @@ final class _RuntimeActivation implements DiContext {
   void cancel(RuntimeCancelReason reason) {
     if (_cancelReason != null) return;
     _cancelReason = reason;
-    _controller?.cancel(reason.toCancelReason());
+    final controller = _controller;
+    if (controller == null) return;
+    try {
+      controller.cancel(reason.toCancelReason());
+    } on Object catch (error, stackTrace) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
   }
 
   /// Disposes the lazily allocated controller at most once when the episode
@@ -74,7 +80,13 @@ final class _RuntimeActivation implements DiContext {
   void disposeController() {
     if (_controllerDisposed) return;
     _controllerDisposed = true;
-    _controller?.dispose();
+    final controller = _controller;
+    if (controller == null) return;
+    try {
+      controller.dispose();
+    } on Object catch (error, stackTrace) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
   }
 
   /// Lazily creates the [CancelToken] read-only view only when requested by
@@ -85,7 +97,13 @@ final class _RuntimeActivation implements DiContext {
     if (existing != null) return existing.token;
     final created = runtime.createCancelController();
     final why = _cancelReason;
-    if (why != null) created.cancel(why.toCancelReason());
+    if (why != null) {
+      try {
+        created.cancel(why.toCancelReason());
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
     _controller = created;
     return created.token;
   }
@@ -95,7 +113,11 @@ final class _RuntimeActivation implements DiContext {
       runtime.createCancelController(parent: parent);
 
   @override
-  bool get ownerDisposalRequested => node.disposalRequested;
+  bool get ownerDisposalRequested =>
+      node.disposalRequested || node.deactivating || isCanceled;
+
+  @override
+  bool get ownerReleasing => node.deactivating || isCanceled;
 
   @override
   @pragma('vm:prefer-inline')

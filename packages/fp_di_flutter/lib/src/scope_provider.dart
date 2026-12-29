@@ -200,6 +200,11 @@ class _ScopeProviderState extends State<ScopeProvider> implements WatchedKeys {
   /// Whether a callback after the frame moves this state to the new scope.
   bool _retargetScheduled = false;
 
+  /// Whether the listenable changed while `setState` was disallowed, so even
+  /// a reverted A-B-A value notifies dependents that observed the intermediate
+  /// scope.
+  bool _deferredSwap = false;
+
   /// The scope whose transitions this state listens to. It is the scope that
   /// the inherited widgets compare, so a replacement notifies the dependents.
   late Scope _subscribed;
@@ -262,11 +267,14 @@ class _ScopeProviderState extends State<ScopeProvider> implements WatchedKeys {
   /// A lookup already reads the new scope. The widgets that listen rebuild in
   /// the frame after the callback.
   void _retargetAfterFrame() {
+    _deferredSwap = true;
     if (_retargetScheduled) return;
     _retargetScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _retargetScheduled = false;
-      if (mounted) setState(_retarget);
+      if (!mounted) return;
+      if (!_deferredSwap && identical(current, _subscribed)) return;
+      setState(_retarget);
     });
     // A build outside a frame has no frame that runs the callback.
     SchedulerBinding.instance.ensureVisualUpdate();
@@ -280,13 +288,18 @@ class _ScopeProviderState extends State<ScopeProvider> implements WatchedKeys {
 
   /// Moves the subscription to [current] when the scope was replaced.
   void _retarget() {
+    final deferred = _deferredSwap;
+    _deferredSwap = false;
     final next = current;
-    if (identical(next, _subscribed)) return;
-    _subscribed.removeListener(_onTransition);
-    _subscribed = next;
+    final same = identical(next, _subscribed);
+    if (same && !deferred) return;
+    if (!same) {
+      _subscribed.removeListener(_onTransition);
+      _subscribed = next;
+    }
     _version++;
     _notifyAll = true;
-    _listen();
+    if (!same) _listen();
     for (final key in _watched.keys.toList()) {
       _watched[key] = _read(key);
     }

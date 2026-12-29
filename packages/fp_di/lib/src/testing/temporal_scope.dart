@@ -123,6 +123,9 @@ final class TemporalScope extends ScopeBase {
   late ScopeState _lastState;
   int _openHoldCount = 0;
   bool _inExplicitDispose = false;
+  bool _pendingDisposalRequest = false;
+  bool _pendingIgnoreHolds = false;
+  TemporalViolation? _pendingRequestViolation;
   bool _observerDisposed = false;
 
   /// The live runtime monitor attached to this scope.
@@ -135,9 +138,15 @@ final class TemporalScope extends ScopeBase {
   @override
   Future<Scope> initialize() async {
     if (!_observerDisposed) {
-      _monitor
-        ..onEvent(const ScopeInitializeRequested())
-        ..onTransitionStatus(TemporalTransitionStatus.busy);
+      try {
+        _monitor
+          ..onEvent(const ScopeInitializeRequested())
+          ..onTransitionStatus(TemporalTransitionStatus.busy);
+      } on TemporalViolation catch (violation, stackTrace) {
+        final handler = _onTemporalViolation;
+        if (handler == null) rethrow;
+        handler(violation, stackTrace);
+      }
     }
     try {
       await delegate.initialize();
@@ -160,9 +169,15 @@ final class TemporalScope extends ScopeBase {
     if (!_observerDisposed) {
       final settled = delegate.state;
       _lastState = settled;
-      _monitor
-        ..onStateChange(settled, event: const ScopeInitialized())
-        ..onTransitionStatus(TemporalTransitionStatus.idle);
+      try {
+        _monitor
+          ..onStateChange(settled, event: const ScopeInitialized())
+          ..onTransitionStatus(TemporalTransitionStatus.idle);
+      } on TemporalViolation catch (violation, stackTrace) {
+        final handler = _onTemporalViolation;
+        if (handler == null) rethrow;
+        handler(violation, stackTrace);
+      }
     }
     return this;
   }
@@ -222,16 +237,19 @@ final class TemporalScope extends ScopeBase {
   @override
   Future<void> dispose({bool ignoreHolds = false}) async {
     var hasPendingError = false;
+    TemporalViolation? requestViolation;
     TemporalViolation? finalizeViolation;
     if (!_observerDisposed) {
-      _monitor
-        ..onEvent(ScopeDisposalRequested(ignoreHolds))
-        ..onTransitionStatus(TemporalTransitionStatus.busy);
+      _pendingDisposalRequest = true;
+      _pendingIgnoreHolds = ignoreHolds;
+      _pendingRequestViolation = null;
       _inExplicitDispose = true;
     }
     try {
       await delegate.dispose(ignoreHolds: ignoreHolds);
+      _flushPendingDisposalRequest();
     } catch (error) {
+      _pendingDisposalRequest = false;
       hasPendingError = true;
       if (!_observerDisposed && error is! TemporalViolation) {
         try {
@@ -244,18 +262,46 @@ final class TemporalScope extends ScopeBase {
       }
       rethrow;
     } finally {
-      finalizeViolation = _finalizeObserver(
-        preservePendingError: hasPendingError,
-      );
+      _pendingDisposalRequest = false;
+      if (delegate.state.phase == ScopePhase.disposed) {
+        finalizeViolation = _finalizeObserver(
+          preservePendingError: hasPendingError,
+        );
+      }
+      requestViolation = _pendingRequestViolation;
+      _pendingRequestViolation = null;
       _inExplicitDispose = false;
     }
     if (finalizeViolation != null) {
       throw finalizeViolation;
     }
+    if (requestViolation != null) {
+      throw requestViolation;
+    }
+  }
+
+  void _flushPendingDisposalRequest() {
+    if (!_pendingDisposalRequest || _observerDisposed) return;
+    _pendingDisposalRequest = false;
+    try {
+      _monitor
+        ..onEvent(ScopeDisposalRequested(_pendingIgnoreHolds))
+        ..onTransitionStatus(TemporalTransitionStatus.busy);
+    } on TemporalViolation catch (violation, stackTrace) {
+      final handler = _onTemporalViolation;
+      if (handler != null) {
+        handler(violation, stackTrace);
+      } else {
+        _pendingRequestViolation ??= violation;
+      }
+    }
   }
 
   void _onDelegateChanged() {
     if (_observerDisposed) return;
+    if (_pendingDisposalRequest && delegate.isDisposed) {
+      _flushPendingDisposalRequest();
+    }
     final next = delegate.state;
     final diff = next.changedSince(_lastState);
     _lastState = next;
@@ -296,7 +342,9 @@ final class TemporalScope extends ScopeBase {
         ..onDispose();
       return null;
     } on TemporalViolation catch (violation, stackTrace) {
-      if (preservePendingError || !_inExplicitDispose) {
+      if (_onTemporalViolation != null ||
+          preservePendingError ||
+          !_inExplicitDispose) {
         _routeViolation(violation, stackTrace);
         return null;
       }
@@ -334,7 +382,10 @@ final class _TemporalDisposeHold implements DisposeHold {
     final inner = _inner;
     _onClose = null;
     _inner = null;
-    onClose?.call();
-    inner?.close();
+    try {
+      onClose?.call();
+    } finally {
+      inner?.close();
+    }
   }
 }

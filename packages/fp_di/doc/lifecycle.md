@@ -308,7 +308,9 @@ The check also finds a call that comes back through another root. When an
 activation of root A initializes root B, and an activation of root B calls
 `dispose` or `initialize` on a scope of root A, that call fails with
 `ReentrantMutationError`. A call from root A to root B alone is not reentrant,
-because root B has its own queue.
+because root B has its own queue. However, two independent roots concurrently
+awaiting each other's mutations form an undetected cross-root deadlock across
+separate queues (observable via `onSlowMutation`).
 
 A call does not depend on the zone of an earlier, finished call. A mutation
 waits for the gate of the last mutation only while that gate is open. Otherwise

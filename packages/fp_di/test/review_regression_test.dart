@@ -275,13 +275,15 @@ void main() {
   test('7. a second dispose shares the result while the first still runs '
       'after the scope is marked disposed', () async {
     var releases = 0;
+    final gate = Completer<void>();
     final scope = await Scope(
       module: Module(
         components: [
           Component<int>.effect(
             dependency: Dependency<int>(
               create: () => 1,
-              dispose: (_) {
+              dispose: (_) async {
+                await gate.future;
                 releases++;
                 throw StateError('cleanup failed');
               },
@@ -290,9 +292,6 @@ void main() {
         ],
       ),
     ).initialize();
-    // A paused listener keeps errors.close() pending after the scope is
-    // marked disposed, so the first dispose() has not completed yet.
-    final subscription = scope.errors.listen((_) {})..pause();
     var firstDone = false;
     final first = scope.dispose().whenComplete(() => firstDone = true);
     final firstOutcome = expectLater(first, throwsA(isA<DisposeException>()));
@@ -305,10 +304,9 @@ void main() {
       throwsA(isA<DisposeException>()),
       reason: 'the second call shares the first one\'s failure',
     );
-    subscription.resume();
+    gate.complete();
     await firstOutcome;
     await second;
     expect(releases, 1);
-    await subscription.cancel();
   });
 }

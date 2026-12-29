@@ -91,6 +91,9 @@ final class _TraceContext implements DiContext {
   bool get ownerDisposalRequested => false;
 
   @override
+  bool get ownerReleasing => source.isCancelled;
+
+  @override
   void checkpoint() {
     _log('checkpoint');
     if (source.isCancelled) throw ActivationCanceledException();

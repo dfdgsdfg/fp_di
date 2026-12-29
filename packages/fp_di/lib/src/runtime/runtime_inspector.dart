@@ -438,12 +438,21 @@ final class _RuntimeInspector {
     return [
       for (final key in node.declaredRequires)
         _read(runtime, key, 'require', node),
-      for (final key in node.declaredPlainReads)
+      for (final key in node.conditionalRequires)
         if (!node.declaredRequires.contains(key))
+          _read(runtime, key, 'conditionalRequire', node),
+      for (final key in node.declaredOptional)
+        if (!node.declaredRequires.contains(key) &&
+            !node.conditionalRequires.contains(key))
           _read(runtime, key, 'optional', node),
       for (final key in node.collectionKeys) collection(key, 'collection'),
+      for (final key in node.conditionalCollectionKeys)
+        if (!node.collectionKeys.contains(key))
+          collection(key, 'conditionalCollection'),
       for (final key in node.optionalCollectionKeys)
-        collection(key, 'optionalCollection'),
+        if (!node.collectionKeys.contains(key) &&
+            !node.conditionalCollectionKeys.contains(key))
+          collection(key, 'optionalCollection'),
     ];
   }
 

@@ -44,9 +44,11 @@ final class _CustomController extends CancelControllerBase {
     super.parent,
     super.onListenerError,
     this.throwInOnCancel = false,
+    this.throwInOnDispose = false,
   });
 
   final bool throwInOnCancel;
+  final bool throwInOnDispose;
   int onCancelCalls = 0;
   bool wasCancelledInsideHook = false;
   CancelReason? hookReason;
@@ -65,6 +67,9 @@ final class _CustomController extends CancelControllerBase {
   @override
   void onDispose() {
     onDisposeCalls++;
+    if (throwInOnDispose) {
+      throw StateError('onDispose-hook-error');
+    }
   }
 }
 
@@ -216,6 +221,17 @@ void main() {
       expect(c2.isCancelled, isFalse);
       expect(c2.onCancelCalls, 0);
       expect(c2.onDisposeCalls, 1);
+
+      // onDispose errors are isolated like onCancel and run at most once.
+      final disposeErrors = <Object>[];
+      final c3 = _CustomController(
+        onListenerError: (err, _) => disposeErrors.add(err),
+        throwInOnDispose: true,
+      );
+      c3.dispose();
+      c3.dispose();
+      expect(c3.onDisposeCalls, 1);
+      expect(disposeErrors, [isA<StateError>()]);
     });
 
     test(

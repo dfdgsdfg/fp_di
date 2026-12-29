@@ -42,13 +42,17 @@ FutureOr<Lease<A>> createLease<A>(
 /// Runtime holder backing a [Lazy] value created by `Dependency.lazy`.
 final class LazyHolder<A> implements Lazy<A> {
   /// Creates a holder whose first [force] invokes [create].
-  LazyHolder(this._create, this._ownerDisposalRequested);
+  LazyHolder(this._create, this._ownerDisposalRequested, this._ownerReleasing);
 
   Future<Lease<A>> Function()? _create;
 
   /// Whether the disposal of the owner was requested. A hold can delay the
   /// release long after the request.
   bool Function()? _ownerDisposalRequested;
+
+  /// Whether the owning activation started releasing or was canceled, which
+  /// aborts any in-flight acquisition settlement.
+  bool Function()? _ownerReleasing;
   Lease<A>? _lease;
 
   /// The result that concurrent callers of [force] share while [_acquiring].
@@ -64,12 +68,17 @@ final class LazyHolder<A> implements Lazy<A> {
   /// Rollback failures of a creation that settled after the release began.
   final List<DisposeFailure> _releaseFailures = <DisposeFailure>[];
 
+  bool get _ownerClosed =>
+      _released || (_ownerDisposalRequested?.call() ?? true);
+
+  bool get _isReleasing => _released || (_ownerReleasing?.call() ?? true);
+
   @override
   bool get isCreated => _lease != null;
 
   @override
   Future<A> force() {
-    if (_released || (_ownerDisposalRequested?.call() ?? true)) {
+    if (_ownerClosed) {
       return Future<A>.error(const DisposedLazyException());
     }
     if (_acquiring) return _pending!;
@@ -90,7 +99,7 @@ final class LazyHolder<A> implements Lazy<A> {
       _acquiring = false;
       // A creation in flight when the owner was released reports that to
       // the caller; its rollback failures go to the release instead.
-      if (_released) {
+      if (_isReleasing) {
         if (error is ActivationException) {
           _releaseFailures.addAll(error.rollbackFailures);
         } else if (error is ActivationCanceledException) {
@@ -104,7 +113,7 @@ final class LazyHolder<A> implements Lazy<A> {
     _lease = lease;
     _create = null;
     _acquiring = false;
-    if (_released) throw const DisposedLazyException();
+    if (_isReleasing) throw const DisposedLazyException();
     return lease.value;
   }
 
@@ -125,6 +134,7 @@ final class LazyHolder<A> implements Lazy<A> {
     }
     _create = null;
     _ownerDisposalRequested = null;
+    _ownerReleasing = null;
     final disposeFailures = <DisposeFailure>[..._releaseFailures];
     _releaseFailures.clear();
     final lease = _lease;

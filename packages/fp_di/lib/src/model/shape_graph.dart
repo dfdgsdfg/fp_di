@@ -383,7 +383,7 @@ final class DiShapeGraph {
         >[];
     for (var i = 0; i < members.length; i++) {
       void connect(IdentityKey key, DiShapeEdgeKind kind) {
-        for (final (scope, to) in _ancestorTargets(key)) {
+        for (final (scope, to) in _ancestorTargets(key, i)) {
           answering[scope].add(to);
           crossing.add((from: i, scope: scope, to: to, key: key, kind: kind));
         }
@@ -529,7 +529,7 @@ final class DiShapeGraph {
   /// A plain key and each entry of a map key go to the nearest scope that
   /// declares a publisher, so the module itself comes first. A set key goes
   /// to its contributors in every ancestor.
-  Iterable<(int, int)> _ancestorTargets(IdentityKey key) sync* {
+  Iterable<(int, int)> _ancestorTargets(IdentityKey key, int from) sync* {
     if (key is DiSetKey<Object?>) {
       for (var scope = 0; scope < ancestorModules.length; scope++) {
         final members = ancestorModules[scope].components;
@@ -539,7 +539,11 @@ final class DiShapeGraph {
       }
       return;
     }
-    final declared = <IdentityKey>{...module.publishes};
+    final ownMembers = module.components;
+    final declared = <IdentityKey>{
+      for (var j = 0; j < ownMembers.length; j++)
+        if (j != from && ownMembers[j].key != null) ownMembers[j].key!,
+    };
     for (var scope = ancestorModules.length - 1; scope >= 0; scope--) {
       final members = ancestorModules[scope].components;
       final found = <IdentityKey>{};

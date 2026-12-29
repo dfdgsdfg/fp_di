@@ -418,10 +418,13 @@ FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
       context.createCancelController(parent: context.cancellation),
       context.createCancelController,
       () => context.ownerDisposalRequested,
+      () => context.ownerReleasing,
     );
     try {
+      snapshot.checkpoint();
       final result = _run<A>(source, snapshot);
       final value = result is Future<A> ? await result : result;
+      snapshot.checkpoint();
       return Lease<A>(value: value, dispose: snapshot.releaseAll);
     } on Object catch (error, stackTrace) {
       snapshot.cancel(RuntimeCancelReason.failure);
@@ -437,7 +440,11 @@ FutureOr<Lazy<A>> _startLazy<A>(DependencyStep<A> source, DiContext context) {
   }
 
   return context.acquire<Lazy<A>>(
-    () => LazyHolder<A>(createDeferred, () => context.ownerDisposalRequested),
+    () => LazyHolder<A>(
+      createDeferred,
+      () => context.ownerDisposalRequested,
+      () => context.ownerReleasing,
+    ),
     dispose: (holder) => (holder as LazyHolder<A>).release(),
   );
 }
@@ -463,12 +470,18 @@ final class _SnapshotContext implements DiContext {
     this._cancellationController,
     this._createCancelController,
     this._ownerClosed,
+    this._ownerReleasing,
   );
 
   final bool Function() _ownerClosed;
+  final bool Function() _ownerReleasing;
 
   @override
   bool get ownerDisposalRequested => _ownerClosed();
+
+  @override
+  bool get ownerReleasing =>
+      _cancellationController.isCancelled || _ownerReleasing();
 
   final Map<IdentityKey, Object?> _values;
   final Set<IdentityKey> _absentKeys;
