@@ -1,10 +1,7 @@
 import 'dart:async';
 
-import 'package:dangular_router/dangular_router.dart';
-import 'package:fp_di/fp_di.dart';
-import 'package:temporal_prop/temporal_prop.dart';
-
 import 'package:dangular/dangular.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 
 void _handleSessionAsyncFailure<H>(
   H host,
