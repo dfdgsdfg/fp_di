@@ -74,6 +74,11 @@ abstract interface class SignalBridge<T> implements Signal<T> {
 /// calls [commitBatch] on every scheduled participant of a wave. Then it calls
 /// [notifyBatchListeners] on each participant whose [commitBatch] returned
 /// `true`. A listener therefore never observes a half-committed wave.
+///
+/// The [value] getter should return the staged write while
+/// `SignalBatch.isBatching` is `true`, and must return the last committed value
+/// outside a batch so next-wave writes staged during a flush stay hidden from
+/// the current wave.
 abstract interface class BatchSignalNotifiable<T> implements Signal<T> {
   /// Monotonic revision incremented whenever a committed change alters the
   /// value.

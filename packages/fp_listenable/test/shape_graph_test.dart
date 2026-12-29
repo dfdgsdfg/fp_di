@@ -178,5 +178,35 @@ void main() {
 
       root.dispose();
     });
+
+    test(
+      'N6: disjoint when() branches and shared constants do not form diamonds',
+      () {
+        final a = BatchValueNotifier<bool>(true, debugLabel: 'a');
+        final b = BatchValueNotifier<bool>(false, debugLabel: 'b');
+        final x = BatchValueNotifier<int>(1, debugLabel: 'x');
+        final y = BatchValueNotifier<int>(2, debugLabel: 'y');
+
+        final combinedWhen = CombiningValueListenable2<int?, int?, String>(
+          source1: a.when(x),
+          source2: b.when(y),
+          combiner: (int? v1, int? v2) => '$v1:$v2',
+        );
+        expect(ValueShapeGraph.of(combinedWhen).hasDiamond, isFalse);
+
+        const sharedZero = ConstantValueListenable<int>(0);
+        final sharedConstantCombo = CombiningValueListenable2<int, int, int>(
+          source1: a.choose(onTrue: x, onFalse: sharedZero),
+          source2: b.choose(onTrue: y, onFalse: sharedZero),
+          combiner: (int l, int r) => l + r,
+        );
+        expect(ValueShapeGraph.of(sharedConstantCombo).hasDiamond, isFalse);
+
+        a.dispose();
+        b.dispose();
+        x.dispose();
+        y.dispose();
+      },
+    );
   });
 }

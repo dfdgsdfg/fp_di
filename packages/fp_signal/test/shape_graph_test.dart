@@ -171,5 +171,103 @@ void main() {
 
       root.dispose();
     });
+
+    test(
+      'M3: dual SignalBridge and BatchSignalNotifiable uses sourceIdentity',
+      () {
+        final raw = MutableSignal<int>(1, debugLabel: 'raw');
+        final sharedKey = UniqueIdentityKey('dualBridge');
+        final bridgeA = _DualBridgeNotifiable(
+          raw,
+          sourceIdentity: sharedKey,
+          label: 'bridgeA',
+        );
+        final bridgeB = _DualBridgeNotifiable(
+          raw,
+          sourceIdentity: sharedKey,
+          label: 'bridgeB',
+        );
+        final combined = CombiningSignal2<int, int, int>(
+          source1: bridgeA.map((int x) => x + 1),
+          source2: bridgeB.map((int x) => x + 2),
+          combiner: (int l, int r) => l + r,
+        );
+
+        final shape = SignalShapeGraph.of(combined);
+        expect(shape.hasDiamond, isTrue);
+        expect(shape.sources, hasLength(1));
+
+        raw.dispose();
+      },
+    );
+
+    test(
+      'N6: disjoint when() branches and shared constants do not form diamonds',
+      () {
+        final a = MutableSignal<bool>(true, debugLabel: 'a');
+        final b = MutableSignal<bool>(false, debugLabel: 'b');
+        final x = MutableSignal<int>(1, debugLabel: 'x');
+        final y = MutableSignal<int>(2, debugLabel: 'y');
+
+        final combinedWhen = CombiningSignal2<int?, int?, String>(
+          source1: a.when(x),
+          source2: b.when(y),
+          combiner: (int? v1, int? v2) => '$v1:$v2',
+        );
+        expect(SignalShapeGraph.of(combinedWhen).hasDiamond, isFalse);
+
+        const sharedZero = ConstantSignal<int>(0);
+        final sharedConstantCombo = CombiningSignal2<int, int, int>(
+          source1: a.choose(onTrue: x, onFalse: sharedZero),
+          source2: b.choose(onTrue: y, onFalse: sharedZero),
+          combiner: (int l, int r) => l + r,
+        );
+        expect(SignalShapeGraph.of(sharedConstantCombo).hasDiamond, isFalse);
+
+        a.dispose();
+        b.dispose();
+        x.dispose();
+        y.dispose();
+      },
+    );
   });
+}
+
+final class _DualBridgeNotifiable
+    implements SignalBridge<int>, BatchSignalNotifiable<int> {
+  _DualBridgeNotifiable(
+    this._backing, {
+    required this.sourceIdentity,
+    required String label,
+  }) : debugLabel = label;
+
+  final MutableSignal<int> _backing;
+
+  @override
+  final UniqueIdentityKey sourceIdentity;
+
+  @override
+  final String? debugLabel;
+
+  @override
+  int get version => _backing.version;
+
+  @override
+  int get value => _backing.value;
+
+  @override
+  void addListener(SignalListener listener) => _backing.addListener(listener);
+
+  @override
+  void removeListener(SignalListener listener) =>
+      _backing.removeListener(listener);
+
+  @override
+  bool commitBatch() => _backing.commitBatch();
+
+  @override
+  void notifyBatchListeners() => _backing.notifyBatchListeners();
+
+  @override
+  void discardStaged() => _backing.discardStaged();
 }

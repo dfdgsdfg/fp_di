@@ -19,7 +19,8 @@ final class _HostCounter implements BatchSignalNotifiable<int> {
   int get version => _version;
 
   @override
-  int get value => _hasStaged ? _staged! : _committed;
+  int get value =>
+      (_hasStaged && SignalBatch.isBatching) ? _staged! : _committed;
 
   @override
   void addListener(SignalListener listener) => _listeners.add(listener);

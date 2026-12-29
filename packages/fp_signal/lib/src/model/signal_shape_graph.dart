@@ -111,7 +111,9 @@ final class SignalShapeGraph {
 
       if (!info.isDerived) {
         leaves.add(current);
-        leafBackings.add(info.backing);
+        if (current is! ConstantSignal<Object?>) {
+          leafBackings.add(info.backing);
+        }
       }
       rawInputsByBacking[info.backing] = info.inputs;
       frames.add(
@@ -239,19 +241,19 @@ final class SignalShapeGraph {
         isDerived: false,
         isSelective: false,
       ),
-      final BatchSignalNotifiable<Object?> b => (
-        backing: b,
-        inputs: const <Signal<Object?>>[],
-        rank: 0,
-        label: b.debugLabel ?? '${b.runtimeType}',
-        isDerived: false,
-        isSelective: false,
-      ),
       final SignalBridge<Object?> bridge => (
         backing: bridge.sourceIdentity,
         inputs: const <Signal<Object?>>[],
         rank: 0,
         label: bridge.debugLabel ?? '${bridge.runtimeType}',
+        isDerived: false,
+        isSelective: false,
+      ),
+      final BatchSignalNotifiable<Object?> b => (
+        backing: b,
+        inputs: const <Signal<Object?>>[],
+        rank: 0,
+        label: b.debugLabel ?? '${b.runtimeType}',
         isDerived: false,
         isSelective: false,
       ),

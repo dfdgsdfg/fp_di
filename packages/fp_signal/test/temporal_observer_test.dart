@@ -241,5 +241,49 @@ void main() {
       expect(seen?.propertyName, 'stayZero');
       obs.dispose();
     });
+
+    test(
+      'M4: recordDispose and checkQuiescence route violations and freeze steps',
+      () {
+        final violations = <String>[];
+        final s1 = MutableSignal<int>(1);
+        final obs1 = SignalTemporalObserver.attach<int>(
+          s1,
+          spec: SignalTemporalSpecs.leadsTo<int>(
+            'mustFinish',
+            trigger: (v) => v == 1,
+            target: (v) => v == 2,
+            allowDispose: false,
+          ),
+          onTemporalViolation: (v, _) => violations.add(v.propertyName),
+        );
+        obs1.recordDispose();
+        expect(violations, <String>['mustFinish']);
+
+        // Subsequent updates or duplicate recordDispose calls are ignored.
+        s1.value = 3;
+        obs1.recordDispose();
+        expect(violations, hasLength(1));
+        obs1.dispose();
+        s1.dispose();
+
+        // checkQuiescence routes through onTemporalViolation too.
+        final qViolations = <String>[];
+        final s2 = MutableSignal<int>(1);
+        final obs2 = SignalTemporalObserver.attach<int>(
+          s2,
+          spec: SignalTemporalSpecs.leadsTo<int>(
+            'mustReachTwo',
+            trigger: (v) => v == 1,
+            target: (v) => v == 2,
+          ),
+          onTemporalViolation: (v, _) => qViolations.add(v.propertyName),
+        );
+        obs2.checkQuiescence();
+        expect(qViolations, <String>['mustReachTwo']);
+        obs2.dispose();
+        s2.dispose();
+      },
+    );
   });
 }

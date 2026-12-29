@@ -3,6 +3,12 @@ part of 'engine.dart';
 /// Mutable rank-0 source [Signal] that implements [BatchSignalNotifiable],
 /// skips equality checks while unobserved, supports custom [equals], and
 /// exposes a stable non-writable [readOnly] view.
+///
+/// Derived [Signal] nodes attach to a [MutableSignal] through its internal
+/// derived-child list rather than [addListener] and [removeListener].
+/// Subclasses MUST NOT override [addListener] or [removeListener] expecting to
+/// observe derived-node subscriptions; implement [BatchSignalNotifiable] or
+/// [Signal] directly when tracking all subscriber attachment transitions.
 base class MutableSignal<T>
     implements BatchSignalNotifiable<T>, WritableSignal<T> {
   /// Creates a mutable source initialized to [initialValue].

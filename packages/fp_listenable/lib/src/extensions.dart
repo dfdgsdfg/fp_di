@@ -694,7 +694,8 @@ extension ValueListenableBoolSelective on ValueListenable<bool> {
   }) => IfValueListenable<TOut?>(
     condition: this,
     onTrue: onTrue,
-    onFalse: const ConstantValueListenable<Null>(null),
+    // Fresh instance per `.when()` so disjoint calls stay separate leaves.
+    onFalse: ConstantValueListenable<Null>(null),
     equals: equals,
     debugLabel: debugLabel,
   );
@@ -727,7 +728,8 @@ extension SignalValueListenableBoolSelective on SignalValueListenable<bool> {
   }) => IfValueListenable<TOut?>(
     condition: this,
     onTrue: onTrue,
-    onFalse: const ConstantValueListenable<Null>(null),
+    // Fresh instance per `.when()` so disjoint calls stay separate leaves.
+    onFalse: ConstantValueListenable<Null>(null),
     equals: equals,
     debugLabel: debugLabel,
   );

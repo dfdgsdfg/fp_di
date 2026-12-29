@@ -1268,24 +1268,92 @@ final class _SelectiveCoverage {
   ];
 }
 
-final class _TrackedSharedNotifier<T> extends BatchValueNotifier<T> {
-  _TrackedSharedNotifier(super.initialValue) : super(debugLabel: 'sharedSrc');
+final class _TrackedSharedNotifier<T>
+    with ChangeNotifier
+    implements BatchValueNotifiable<T> {
+  _TrackedSharedNotifier(this._committed);
 
+  T _committed;
+  T? _staged;
+  bool _hasStaged = false;
+  int _version = 0;
+  bool _disposed = false;
+
+  int addCalls = 0;
   int dropsToZeroAfterAttach = 0;
   bool _wasEverListened = false;
 
   @override
+  T get value =>
+      (_hasStaged && ListenableBatch.isBatching) ? _staged as T : _committed;
+
+  set value(T next) {
+    if (_disposed) return;
+    if (!_hasStaged && identical(_committed, next)) return;
+    _staged = next;
+    _hasStaged = true;
+    ListenableBatch.schedule(this);
+  }
+
+  @override
+  int get version => _version;
+
+  @override
+  String? get debugLabel => 'sharedSrc';
+
+  @override
+  bool get hasListeners => !_disposed && super.hasListeners;
+
+  @override
   void addListener(VoidCallback listener) {
+    if (_disposed) return;
+    addCalls++;
     _wasEverListened = true;
     super.addListener(listener);
   }
 
   @override
   void removeListener(VoidCallback listener) {
+    if (_disposed) return;
     super.removeListener(listener);
     if (_wasEverListened && !hasListeners) {
       dropsToZeroAfterAttach++;
     }
+  }
+
+  @override
+  bool commitBatch() {
+    if (_disposed || !_hasStaged) return false;
+    final next = _staged as T;
+    _staged = null;
+    _hasStaged = false;
+    if (identical(_committed, next)) return false;
+    final listening = hasListeners;
+    if (listening && _committed == next) return false;
+    _committed = next;
+    _version++;
+    return listening;
+  }
+
+  @override
+  void notifyBatchListeners() {
+    if (_disposed || !hasListeners) return;
+    notifyListeners();
+  }
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _staged = null;
+    _hasStaged = false;
+    super.dispose();
   }
 }
 
@@ -1598,6 +1666,7 @@ List<PbtAction<_SelectiveVm>> _selectiveActions() {
         expect(deltaN, lessThanOrEqualTo(1));
         if (wasDirectFallbackToTrue) {
           vm.cov.sharedPreserved++;
+          expect(vm.sharedSrc.addCalls, greaterThan(0));
           expect(vm.sharedSrc.dropsToZeroAfterAttach, dropsBefore);
         }
         if (vm.nestedAttached && vm.checkBridgeClean()) {

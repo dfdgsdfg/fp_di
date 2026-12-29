@@ -92,6 +92,7 @@ final class _ListenerList {
     }
     Object? firstError;
     StackTrace? firstStackTrace;
+    Map<SignalListener, int>? dispatched;
     final startVersion = _mutationVersion;
     for (var i = 0; i < snapshot.length; i++) {
       final listener = snapshot[i];
@@ -100,10 +101,20 @@ final class _ListenerList {
           listener();
         } else {
           if (_count == 0) break;
+          if (dispatched == null) {
+            dispatched = <SignalListener, int>{};
+            for (var j = 0; j < i; j++) {
+              final prior = snapshot[j];
+              dispatched[prior] = (dispatched[prior] ?? 0) + 1;
+            }
+          }
           final currentMulti = _multi;
-          if (currentMulti != null
-              ? currentMulti.containsKey(listener)
-              : _single == listener) {
+          final currentCount = currentMulti != null
+              ? (currentMulti[listener] ?? 0)
+              : (_single == listener ? 1 : 0);
+          final alreadyDispatched = dispatched[listener] ?? 0;
+          if (alreadyDispatched < currentCount) {
+            dispatched[listener] = alreadyDispatched + 1;
             listener();
           }
         }

@@ -1400,7 +1400,7 @@ final class _SelectiveVm {
     true,
     debugLabel: 'cond',
   );
-  final MutableSignal<int> sharedSrc = _TrackedSharedMutable(1);
+  final _TrackedSharedMutable<int> sharedSrc = _TrackedSharedMutable<int>(1);
   final MutableSignal<int?> nullableSrc = MutableSignal<int?>(
     2,
     debugLabel: 'nullableSrc',
@@ -1543,24 +1543,92 @@ final class _SelectiveVm {
   }
 }
 
-final class _TrackedSharedMutable<T> extends MutableSignal<T> {
-  _TrackedSharedMutable(super.initialValue) : super(debugLabel: 'sharedSrc');
+final class _TrackedSharedMutable<T> implements BatchSignalNotifiable<T> {
+  _TrackedSharedMutable(this._committed);
 
+  T _committed;
+  T? _staged;
+  bool _hasStaged = false;
+  int _version = 0;
+  bool _disposed = false;
+  final List<SignalListener> _listeners = <SignalListener>[];
+
+  int addCalls = 0;
   int dropsToZeroAfterAttach = 0;
   bool _wasEverListened = false;
 
   @override
+  T get value =>
+      (_hasStaged && SignalBatch.isBatching) ? _staged as T : _committed;
+
+  set value(T next) {
+    if (_disposed) return;
+    if (!_hasStaged && identical(_committed, next)) return;
+    _staged = next;
+    _hasStaged = true;
+    SignalBatch.schedule(this);
+  }
+
+  @override
+  int get version => _version;
+
+  @override
+  String? get debugLabel => 'sharedSrc';
+
+  bool get hasListeners => !_disposed && _listeners.isNotEmpty;
+
+  @override
   void addListener(SignalListener listener) {
+    if (_disposed) return;
+    addCalls++;
     _wasEverListened = true;
-    super.addListener(listener);
+    _listeners.add(listener);
   }
 
   @override
   void removeListener(SignalListener listener) {
-    super.removeListener(listener);
-    if (_wasEverListened && !hasListeners) {
+    if (_disposed) return;
+    final removed = _listeners.remove(listener);
+    if (removed && _wasEverListened && _listeners.isEmpty) {
       dropsToZeroAfterAttach++;
     }
+  }
+
+  @override
+  bool commitBatch() {
+    if (_disposed || !_hasStaged) return false;
+    final next = _staged as T;
+    _staged = null;
+    _hasStaged = false;
+    if (identical(_committed, next)) return false;
+    final listening = _listeners.isNotEmpty;
+    if (listening && _committed == next) return false;
+    _committed = next;
+    _version++;
+    return listening;
+  }
+
+  @override
+  void notifyBatchListeners() {
+    if (_disposed || _listeners.isEmpty) return;
+    final snapshot = List<SignalListener>.of(_listeners);
+    for (var i = 0; i < snapshot.length; i++) {
+      snapshot[i]();
+    }
+  }
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _staged = null;
+    _hasStaged = false;
+    _listeners.clear();
   }
 }
 
@@ -1603,7 +1671,7 @@ List<PbtAction<_SelectiveVm>> _selectiveActions() {
       run: (vm, input, ctx) => _recordSelectiveStep(vm, 'SetCond', ctx, () {
         final (nextCond, nextNull) = input;
         vm.cov.switches++;
-        final sharedMutable = vm.sharedSrc as _TrackedSharedMutable<int>;
+        final sharedMutable = vm.sharedSrc;
         final wasDirectFallbackToTrue =
             vm.nestedAttached &&
             !vm.whenAttached &&
@@ -1625,6 +1693,7 @@ List<PbtAction<_SelectiveVm>> _selectiveActions() {
         expect(deltaN, lessThanOrEqualTo(1));
         if (wasDirectFallbackToTrue) {
           vm.cov.sharedPreserved++;
+          expect(sharedMutable.addCalls, greaterThan(0));
           expect(sharedMutable.dropsToZeroAfterAttach, dropsBefore);
         }
         if (vm.nestedAttached && vm.checkBridgeClean()) {

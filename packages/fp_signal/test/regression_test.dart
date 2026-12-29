@@ -1789,6 +1789,60 @@ void main() {
       },
     );
   });
+
+  group('Adversarial P2 runtime regressions', () {
+    test('N7: duplicate listener removal respects exact remaining count', () {
+      // [fn, fn]: removing 1 registration during dispatch skips second run.
+      final s1 = MutableSignal<int>(0);
+      var fn1Calls = 0;
+      late final void Function() fn1;
+      fn1 = () {
+        fn1Calls++;
+        if (fn1Calls == 1) {
+          s1.removeListener(fn1);
+        }
+      };
+      s1.addListener(fn1);
+      s1.addListener(fn1);
+      s1.value = 1;
+      expect(fn1Calls, 1);
+      s1.removeListener(fn1);
+      s1.dispose();
+
+      // [a, fn, fn]: removing 1 copy of fn skips its duplicate second call.
+      final s2 = MutableSignal<int>(0);
+      var fn2Calls = 0;
+      void fn2() => fn2Calls++;
+      void remFromA() => s2.removeListener(fn2);
+      s2.addListener(remFromA);
+      s2.addListener(fn2);
+      s2.addListener(fn2);
+      s2.value = 1;
+      expect(fn2Calls, 1);
+      s2.removeListener(remFromA);
+      s2.removeListener(fn2);
+      s2.dispose();
+
+      // [fn, fn, fn]: removing 1 copy still invokes remaining 2 copies.
+      final s3 = MutableSignal<int>(0);
+      var fn3Calls = 0;
+      late final void Function() fn3;
+      fn3 = () {
+        fn3Calls++;
+        if (fn3Calls == 1) {
+          s3.removeListener(fn3);
+        }
+      };
+      s3.addListener(fn3);
+      s3.addListener(fn3);
+      s3.addListener(fn3);
+      s3.value = 1;
+      expect(fn3Calls, 2);
+      s3.removeListener(fn3);
+      s3.removeListener(fn3);
+      s3.dispose();
+    });
+  });
 }
 
 final class _ThrowingDiscardSignal extends MutableSignal<int> {

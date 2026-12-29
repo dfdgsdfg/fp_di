@@ -21,6 +21,7 @@ final class SignalTemporalObserver<T> {
   final TemporalMonitor<T, Never, Never, Never, Never> _monitor;
   SignalTemporalViolationHandler? _onTemporalViolation;
   bool _disposed = false;
+  bool _recordedDispose = false;
 
   /// Attaches a [TemporalMonitor] built from [spec] to [signal].
   ///
@@ -85,11 +86,9 @@ final class SignalTemporalObserver<T> {
   /// Whether [dispose] has been called on this observer.
   bool get isDisposed => _disposed;
 
-  void _onNotify() {
-    final signal = _signal;
-    if (_disposed || signal == null) return;
+  void _runMonitored(void Function() action) {
     try {
-      _monitor.onStateChange(signal.value);
+      action();
     } on TemporalViolation catch (violation, stackTrace) {
       final handler = _onTemporalViolation;
       if (handler != null) {
@@ -100,17 +99,24 @@ final class SignalTemporalObserver<T> {
     }
   }
 
+  void _onNotify() {
+    final signal = _signal;
+    if (_disposed || _recordedDispose || signal == null) return;
+    _runMonitored(() => _monitor.onStateChange(signal.value));
+  }
+
   /// Records explicit disposal of an observed source signal and evaluates
   /// `allowDispose: false` liveness obligations.
   ///
-  /// Safe no-op after [dispose] has been called on this observer.
+  /// Safe no-op after [recordDispose] or [dispose] has been called.
   void recordDispose() {
-    if (_disposed) return;
-    _monitor.onDispose();
+    if (_disposed || _recordedDispose) return;
+    _recordedDispose = true;
+    _runMonitored(_monitor.onDispose);
   }
 
   /// Fails if any liveness obligation remains unresolved at quiescence.
-  void checkQuiescence() => _monitor.checkQuiescence();
+  void checkQuiescence() => _runMonitored(_monitor.checkQuiescence);
 
   /// Idempotently detaches from the observed signal and cancels monitor timers.
   void dispose() {

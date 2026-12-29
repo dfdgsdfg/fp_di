@@ -632,7 +632,8 @@ class CustomHostEmitter<T>
   @override
   int get version => _version;
   @override
-  T get value => _hasStaged ? _staged as T : _committed;
+  T get value =>
+      (_hasStaged && ListenableBatch.isBatching) ? _staged as T : _committed;
 
   void write(T next) {
     if (_disposed) return;

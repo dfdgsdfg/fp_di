@@ -406,7 +406,8 @@ extension SignalBoolSelective on Signal<bool> {
   }) => IfSignal<TOut?>(
     condition: this,
     onTrue: onTrue,
-    onFalse: const ConstantSignal<Null>(null),
+    // Fresh instance per `.when()` so disjoint calls stay separate leaves.
+    onFalse: ConstantSignal<Null>(null),
     equals: equals,
     debugLabel: debugLabel,
   );
