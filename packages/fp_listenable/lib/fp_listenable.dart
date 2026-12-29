@@ -19,5 +19,5 @@ export 'package:fp_signal/fp_signal.dart'
         SignalRight,
         WritableSignal;
 
-export 'src/adapter.dart' hide ValueShapeNode, ValueShapeGraph;
-export 'src/selector.dart';
+export 'src/runtime/adapter.dart' hide isSignalBackedValueListenable;
+export 'src/widget/selector.dart';

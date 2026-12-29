@@ -5,26 +5,7 @@ import 'package:fp_key/contract.dart';
 
 import 'signal.dart';
 import 'signal_identity.dart';
-
-/// Static inspection metadata returned by a registered runtime probe.
-/// Not part of the public API.
-typedef SignalShapeProbe =
-    ({
-      Object backing,
-      List<Signal<Object?>> inputs,
-      int rank,
-      String label,
-      bool isDerived,
-      bool isSelective,
-    })?
-    Function(Signal<Object?> node);
-
-SignalShapeProbe? _runtimeProbe;
-
-/// Registers runtime node inspection for [SignalShapeGraph]. Not public API.
-void registerSignalShapeProbe(SignalShapeProbe probe) {
-  _runtimeProbe = probe;
-}
+import 'signal_shape_probe.dart';
 
 /// Immutable static descriptor of one node in a composed [Signal] DAG.
 final class SignalShapeNode {
@@ -228,7 +209,7 @@ final class SignalShapeGraph {
     bool isSelective,
   })
   _probeOf(Signal<Object?> node) {
-    final probed = _runtimeProbe?.call(node);
+    final probed = signalShapeProbe?.call(node);
     if (probed != null) return probed;
     // Label the type only: the value may hold private data, be large, or
     // throw from `toString`.

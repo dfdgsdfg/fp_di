@@ -5,7 +5,7 @@
 library;
 
 export 'package:temporal_prop_core/runtime.dart'
-    show TemporalMonitor, TemporalTestZone;
+    show TemporalMonitor, TemporalSpecRuntime, TemporalTestZone;
 
 export 'src/testing/signal_temporal_observer.dart';
 export 'temporal.dart';

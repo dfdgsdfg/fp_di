@@ -2,7 +2,7 @@ import 'dart:collection';
 
 import '../model/signal.dart';
 import '../model/signal_identity.dart';
-import '../model/signal_shape_graph.dart';
+import '../model/signal_shape_probe.dart';
 
 part 'batch_scope.dart';
 part 'combinators.dart';

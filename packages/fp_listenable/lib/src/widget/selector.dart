@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'adapter.dart';
+import '../runtime/adapter.dart';
 
 /// Builder signature for [ValueListenableSelector].
 typedef ValueSelectorWidgetBuilder<R> =

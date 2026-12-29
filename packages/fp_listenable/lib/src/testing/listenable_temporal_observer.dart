@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:fp_signal/testing.dart';
 
-import '../../fp_listenable.dart';
+import '../runtime/adapter.dart' show ValueListenableSignalBridge;
 
 /// Test-only runtime observer attaching a [TemporalMonitor] to any
 /// [ValueListenable] (including [BatchValueNotifier], `readOnly` views, and

@@ -9,4 +9,4 @@ library;
 
 export 'package:fp_signal/contract.dart';
 
-export 'src/contract.dart';
+export 'src/contract/contract.dart';

@@ -1,4 +1,10 @@
-part of 'adapter.dart';
+import 'dart:collection';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:fp_signal/tooling.dart';
+
+import '../runtime/adapter.dart';
 
 /// Immutable static descriptor of one node in a composed [ValueListenable] DAG.
 typedef ValueShapeNode = SignalShapeNode;
@@ -28,8 +34,7 @@ final class ValueShapeGraph {
   factory ValueShapeGraph.of(ValueListenable<Object?> root) {
     // Plain external leaves stay un-adapted in ValueShapeGraph.of so
     // non-Signal roots do not allocate an adapter just for metadata.
-    if (root is! Signal<Object?> &&
-        root is! _SignalAsValueListenable<Object?>) {
+    if (!isSignalBackedValueListenable(root)) {
       final leaf = ValueShapeNode(
         label: '${root.runtimeType}',
         rank: 0,

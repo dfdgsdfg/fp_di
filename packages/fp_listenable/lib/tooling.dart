@@ -5,4 +5,5 @@
 /// structure without attaching listeners or evaluating transforms.
 library;
 
-export 'src/adapter.dart' show ValueShapeNode, ValueShapeGraph;
+export 'src/tooling/value_shape_graph.dart'
+    show ValueShapeNode, ValueShapeGraph;
