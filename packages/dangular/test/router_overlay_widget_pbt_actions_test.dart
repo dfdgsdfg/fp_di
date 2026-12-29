@@ -137,10 +137,12 @@ final class _RouterOverlayWidgetHarness {
             ],
           );
         },
-        child: PageOverlayHost(
-          pageOverlay: pageOverlay,
-          useOverlayPortal: useOverlayPortal,
-          child: child ?? const SizedBox.shrink(),
+        child: Overlay.wrap(
+          child: PageOverlayHost(
+            pageOverlay: pageOverlay,
+            useOverlayPortal: useOverlayPortal,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
@@ -288,6 +290,20 @@ void main() {
             expect(await h.mediator.handleSystemBack(), isFalse);
           },
         ),
+        RouterOverlayWidgetPbtActions.fromPbtAction(
+          OverlayPbtActions.pop<_RouterOverlayWidgetHarness>(
+            name: 'pop_top_modal',
+            weight: 2,
+            guard: (h) =>
+                h.initialized &&
+                h.mounted &&
+                !(h.overlayProxy.activeNavigator?.isDisposed ?? true) &&
+                h.overlayProxy.currentState.paintStack.isNotEmpty,
+            navigatorOf: (h) => h.overlayProxy,
+            keyOf: (h, _) => h.overlayProxy.currentState.paintStack.last.key,
+          ),
+          afterExecute: (h) => h.tester.pump(),
+        ),
         RouterOverlayWidgetPbtActions.completeOverlayExit<
           _RouterOverlayWidgetHarness
         >(
@@ -389,6 +405,7 @@ void main() {
             'set_overlay_portal',
             'send_enter_key',
             'system_back',
+            'pop_top_modal',
             'complete_overlay_exit',
             'switch_overlay_proxy',
             'pump_frame',
@@ -403,7 +420,7 @@ void main() {
           ],
         ],
         runs: 8,
-        maxSteps: 16,
+        maxSteps: 18,
         seed: 20261229,
         throwOnFailure: true,
       );

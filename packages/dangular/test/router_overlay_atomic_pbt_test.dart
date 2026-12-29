@@ -926,7 +926,9 @@ void main() {
       'extended atomic actions cover full 1:1 router, overlay, delegate, '
       'exit tracker, history, observer, signal, and session proxy surface',
       () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
         final rng = Random(42);
+        TestWidgetsFlutterBinding.ensureInitialized();
         final ctx = PbtContext(
           rng: rng,
           fuzz: AsyncFuzzController(),
@@ -983,11 +985,16 @@ void main() {
           onAttach: (_, detach) => detachThrowRouterListener = detach,
         ).execute(Object(), ctx);
 
-        await RouterPbtActions.dispatch<Object>(
-          routerOf: (_) => proxy,
-          eventOf: (_, _) => PushRouterEvent(_AtomicRoute('detail')),
-        ).execute(Object(), ctx);
+        final zoneErrors = <Object>[];
+        await runZonedGuarded(
+          () => RouterPbtActions.dispatch<Object>(
+            routerOf: (_) => proxy,
+            eventOf: (_, _) => PushRouterEvent(_AtomicRoute('detail')),
+          ).execute(Object(), ctx),
+          (e, _) => zoneErrors.add(e),
+        );
         expect(listenerCalls, greaterThanOrEqualTo(1));
+        expect(zoneErrors, isNotEmpty);
         detachRouterListener?.call();
         detachThrowRouterListener?.call();
 
@@ -1103,11 +1110,16 @@ void main() {
           key: const ValueIdentityKey<String>('ext'),
           builder: (_) => const SizedBox.shrink(),
         );
-        await OverlayPbtActions.dispatchNavigator<Object>(
-          navigatorOf: (_) => sigProxy,
-          eventOf: (_, _) => PushOverlayEvent(route),
-        ).execute(Object(), ctx);
+        final overlayZoneErrors = <Object>[];
+        await runZonedGuarded(
+          () => OverlayPbtActions.dispatchNavigator<Object>(
+            navigatorOf: (_) => sigProxy,
+            eventOf: (_, _) => PushOverlayEvent(route),
+          ).execute(Object(), ctx),
+          (e, _) => overlayZoneErrors.add(e),
+        );
         expect(overlayListenerCalls, greaterThanOrEqualTo(1));
+        expect(overlayZoneErrors, isNotEmpty);
         await OverlayPbtActions.dismissRoute<Object>(
           routeOf: (_, _) => route,
           resultOf: (_, _) => 'manual',

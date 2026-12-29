@@ -36,12 +36,12 @@ nodes:
         path: packages/fp_signal/lib/src/model/signal.dart
         symbol: ConstantSignal
       - type: file
-        path: packages/fp_listenable/lib/src/bridge.dart
+        path: packages/fp_listenable/lib/src/runtime/bridge.dart
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
       - packages/fp_signal/lib/src/model/signal.dart
-      - packages/fp_listenable/lib/src/bridge.dart
+      - packages/fp_listenable/lib/src/runtime/bridge.dart
   batch_participant:
     kind: concept
     term: Batch participant
@@ -57,13 +57,13 @@ nodes:
         path: packages/fp_signal/lib/src/model/signal.dart
         symbol: BatchSignalNotifiable
       - type: file
-        path: packages/fp_listenable/lib/src/contract.dart
+        path: packages/fp_listenable/lib/src/contract/contract.dart
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
       - packages/fp_signal/lib/src/runtime/batch_scope.dart
       - packages/fp_signal/lib/src/runtime/mutable_signal.dart
-      - packages/fp_listenable/lib/src/contract.dart
+      - packages/fp_listenable/lib/src/contract/contract.dart
   mutable_signal:
     kind: concept
     term: Mutable signal
@@ -84,7 +84,7 @@ nodes:
         path: packages/fp_signal/lib/src/runtime/mutable_signal.dart
         symbol: MutableSignal
       - type: file
-        path: packages/fp_listenable/lib/src/contract.dart
+        path: packages/fp_listenable/lib/src/contract/contract.dart
         symbol: WritableValueListenable
     evidence:
       - specs/signal/core/spec.md
@@ -127,8 +127,8 @@ nodes:
       - specs/signal/listenable/spec.md
       - packages/fp_signal/lib/src/runtime/combinators.dart
       - packages/fp_signal/lib/src/runtime/extensions.dart
-      - packages/fp_listenable/lib/src/combinators.dart
-      - packages/fp_listenable/lib/src/extensions.dart
+      - packages/fp_listenable/lib/src/runtime/combinators.dart
+      - packages/fp_listenable/lib/src/runtime/extensions.dart
   signal_combining:
     kind: concept
     term: Combining signal
@@ -173,13 +173,13 @@ nodes:
         path: packages/fp_signal/lib/src/runtime/batch_scope.dart
         symbol: SignalBatch
       - type: file
-        path: packages/fp_listenable/lib/src/bridge.dart
+        path: packages/fp_listenable/lib/src/runtime/bridge.dart
         symbol: ListenableBatch
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
       - packages/fp_signal/lib/src/runtime/batch_scope.dart
-      - packages/fp_listenable/lib/src/bridge.dart
+      - packages/fp_listenable/lib/src/runtime/bridge.dart
   signal_graph_shape:
     kind: concept
     term: Signal shape graph
@@ -198,16 +198,16 @@ nodes:
         path: packages/fp_signal/lib/src/model/signal_shape_graph.dart
         symbol: SignalShapeNode
       - type: file
-        path: packages/fp_listenable/lib/src/value_shape_graph.dart
+        path: packages/fp_listenable/lib/src/tooling/value_shape_graph.dart
         symbol: ValueShapeGraph
       - type: file
-        path: packages/fp_listenable/lib/src/value_shape_graph.dart
+        path: packages/fp_listenable/lib/src/tooling/value_shape_graph.dart
         symbol: ValueShapeNode
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
       - packages/fp_signal/lib/src/model/signal_shape_graph.dart
-      - packages/fp_listenable/lib/src/value_shape_graph.dart
+      - packages/fp_listenable/lib/src/tooling/value_shape_graph.dart
   listenable_bridge:
     kind: concept
     term: Bridge
@@ -226,12 +226,12 @@ nodes:
         path: packages/fp_signal/lib/src/model/signal.dart
         symbol: SignalBridge
       - type: file
-        path: packages/fp_listenable/lib/src/bridge.dart
+        path: packages/fp_listenable/lib/src/runtime/bridge.dart
     evidence:
       - specs/signal/listenable/spec.md
       - specs/signal/core/spec.md
       - packages/fp_signal/lib/src/model/signal.dart
-      - packages/fp_listenable/lib/src/bridge.dart
+      - packages/fp_listenable/lib/src/runtime/bridge.dart
   batch_value_notifier:
     kind: concept
     term: Batch value notifier
@@ -242,11 +242,11 @@ nodes:
       - type: spec
         path: specs/signal/listenable/spec.md
       - type: file
-        path: packages/fp_listenable/lib/src/batch_value_notifier.dart
+        path: packages/fp_listenable/lib/src/runtime/batch_value_notifier.dart
         symbol: BatchValueNotifier
     evidence:
       - specs/signal/listenable/spec.md
-      - packages/fp_listenable/lib/src/batch_value_notifier.dart
+      - packages/fp_listenable/lib/src/runtime/batch_value_notifier.dart
   value_listenable_selector:
     kind: concept
     term: Selector
@@ -259,11 +259,11 @@ nodes:
       - type: spec
         path: specs/signal/listenable/spec.md
       - type: file
-        path: packages/fp_listenable/lib/src/selector.dart
+        path: packages/fp_listenable/lib/src/widget/selector.dart
         symbol: ValueListenableSelector
     evidence:
       - specs/signal/listenable/spec.md
-      - packages/fp_listenable/lib/src/selector.dart
+      - packages/fp_listenable/lib/src/widget/selector.dart
   selective_signal:
     kind: concept
     term: Selective signal
@@ -298,22 +298,22 @@ nodes:
         path: packages/fp_signal/lib/src/runtime/selective.dart
         symbol: OrElseSignal
       - type: file
-        path: packages/fp_listenable/lib/src/combinators.dart
+        path: packages/fp_listenable/lib/src/runtime/combinators.dart
         symbol: SelectValueListenable
       - type: file
-        path: packages/fp_listenable/lib/src/combinators.dart
+        path: packages/fp_listenable/lib/src/runtime/combinators.dart
         symbol: BranchValueListenable
       - type: file
-        path: packages/fp_listenable/lib/src/combinators.dart
+        path: packages/fp_listenable/lib/src/runtime/combinators.dart
         symbol: IfValueListenable
       - type: file
-        path: packages/fp_listenable/lib/src/combinators.dart
+        path: packages/fp_listenable/lib/src/runtime/combinators.dart
         symbol: OrElseValueListenable
     evidence:
       - specs/signal/core/spec.md
       - specs/signal/listenable/spec.md
       - packages/fp_signal/lib/src/runtime/selective.dart
-      - packages/fp_listenable/lib/src/combinators.dart
+      - packages/fp_listenable/lib/src/runtime/combinators.dart
 relations:
   - from: constant_signal
     type: specializes
@@ -384,7 +384,7 @@ relations:
     description: A batch value notifier is a mutable signal.
     evidence:
       - specs/signal/listenable/spec.md
-      - packages/fp_listenable/lib/src/batch_value_notifier.dart
+      - packages/fp_listenable/lib/src/runtime/batch_value_notifier.dart
   - from: selective_signal
     type: specializes
     to: derived_signal

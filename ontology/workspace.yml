@@ -383,7 +383,7 @@ relations:
     description: Bridge identity caches allocate opaque UniqueIdentityKey tokens from fp_key.
     evidence:
       - packages/fp_listenable/pubspec.yaml
-      - packages/fp_listenable/lib/src/bridge.dart
+      - packages/fp_listenable/lib/src/runtime/bridge.dart
   - from: fp_listenable
     type: depends_on
     to: fp_key_flutter

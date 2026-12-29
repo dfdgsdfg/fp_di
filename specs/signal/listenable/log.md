@@ -77,7 +77,7 @@ Append accepted decisions only. Newest at the bottom.
 - Context: `fp_di`, `fp_signal`, and `fp_listenable` unify static shape tooling types on the `*ShapeGraph` / `*ShapeNode` naming convention, and `ValueGraphShape` did not expose the reachable node list.
 - Decision: rename `ValueGraphShape` to `ValueShapeGraph`, rename `ValueGraphNode` (`typedef` of `SignalShapeNode`) to `ValueShapeNode`, move the part file to `value_shape_graph.dart`, and expose `final List<ValueShapeNode> nodes`.
 - Consequences: `ValueShapeGraph` aligns with `DiShapeGraph` and `SignalShapeGraph`, and callers can read reachable nodes directly for both composed observables and plain external `ValueListenable` leaves.
-- References: [spec](spec.md#5-static-dag-shape-tooling-packagefp_listenabletoolingdart), [value_shape_graph.dart](../../../packages/fp_listenable/lib/src/value_shape_graph.dart).
+- References: [spec](spec.md#5-static-dag-shape-tooling-packagefp_listenabletoolingdart), [value_shape_graph.dart](../../../packages/fp_listenable/lib/src/tooling/value_shape_graph.dart).
 
 ## [2026-12-12] decision | Expose Selective ValueListenable combinators by subclassing fp_signal selective base classes
 

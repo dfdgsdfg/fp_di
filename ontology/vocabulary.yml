@@ -308,7 +308,7 @@ nodes:
       - packages/fp_di_flutter/lib/src/widget/di_extensions.dart
       - packages/fp_di_flutter/lib/src/widget/scope_builder.dart
       - packages/fp_di_flutter/lib/src/widget/scope_provider.dart
-      - packages/fp_listenable/lib/src/bridge.dart
+      - packages/fp_listenable/lib/src/runtime/bridge.dart
   observation_words:
     kind: vocabulary
     term: Observation vocabulary
