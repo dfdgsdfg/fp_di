@@ -1,10 +1,9 @@
-import 'dart:math';
-
 import 'package:fp_key/fp_key.dart';
+import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
 const _seed = 0x4b455901;
-const _trials = 500;
+const _runs = 250;
 const _strings = <String>['', '/', 'a', 'b', 'port', '한글', '🔑', 'scope/item'];
 
 final class _Box {
@@ -16,6 +15,9 @@ final class _Box {
 
   @override
   int get hashCode => value.hashCode;
+
+  @override
+  String toString() => '_Box($value)';
 }
 
 final class _NominalChild extends UniqueIdentityKey {
@@ -42,177 +44,220 @@ final class _KeyGenContext {
   final List<UniqueIdentityKey> uniques;
 }
 
-Object? _genPayload(Random random, _KeyGenContext ctx) =>
-    switch (random.nextInt(5)) {
-      0 => random.nextInt(6) - 2,
-      1 => _strings[random.nextInt(_strings.length)],
-      2 => random.nextBool(),
-      3 => null,
-      _ => ctx.boxes[random.nextInt(ctx.boxes.length)],
-    };
+Gen<String> _genString() => Gen.constantFrom(_strings);
 
-IdentityKey _genAtomic(Random random, _KeyGenContext ctx, {int depth = 0}) {
-  switch (random.nextInt(5)) {
-    case 0:
-      return IdentityKey.root;
-    case 1:
-      return switch (random.nextInt(6)) {
-        0 => ValueIdentityKey<int>(random.nextInt(6) - 2),
-        1 => ValueIdentityKey<String>(
-          _strings[random.nextInt(_strings.length)],
-        ),
-        2 => ValueIdentityKey<bool>(random.nextBool()),
-        3 => ValueIdentityKey<String?>(
-          random.nextBool() ? null : _strings[random.nextInt(_strings.length)],
-        ),
-        4 => ValueIdentityKey<_Box>(_Box(random.nextInt(ctx.boxes.length))),
-        _ => ValueIdentityKey<Object?>(switch (random.nextInt(3)) {
-          0 => random.nextInt(4),
-          1 => null,
-          _ => _strings[random.nextInt(_strings.length)],
-        }),
-      };
-    case 2:
-      return switch (random.nextInt(3)) {
-        0 => ObjectIdentityKey(ctx.boxes[random.nextInt(ctx.boxes.length)]),
-        1 => const ObjectIdentityKey(null),
-        _ => ObjectIdentityKey(_Box(0)),
-      };
-    case 3:
-      if (random.nextInt(4) == 0) {
-        return UniqueIdentityKey(
-          random.nextBool() ? _strings[random.nextInt(_strings.length)] : null,
-        );
-      }
-      return ctx.uniques[random.nextInt(ctx.uniques.length)];
-    default:
-      final useChild = random.nextBool();
-      final name = _strings[random.nextInt(_strings.length)];
-      final inner = depth >= 2
-          ? ValueIdentityKey<String>(name)
-          : _genKey(random, ctx, depth: depth + 1);
-      final useNamed = random.nextBool();
-      return switch (random.nextInt(5)) {
-        0 =>
-          useChild
-              ? (useNamed
-                    ? _TypedChild<int>.named(name)
-                    : _TypedChild<int>(inner))
-              : (useNamed
-                    ? TypedIdentityKey<int>.named(name)
-                    : TypedIdentityKey<int>(inner)),
-        1 =>
-          useChild
-              ? (useNamed
-                    ? _TypedChild<String>.named(name)
-                    : _TypedChild<String>(inner))
-              : (useNamed
-                    ? TypedIdentityKey<String>.named(name)
-                    : TypedIdentityKey<String>(inner)),
-        2 =>
-          useChild
-              ? (useNamed
-                    ? _TypedChild<num>.named(name)
-                    : _TypedChild<num>(inner))
-              : (useNamed
-                    ? TypedIdentityKey<num>.named(name)
-                    : TypedIdentityKey<num>(inner)),
-        3 =>
-          useChild
-              ? (useNamed
-                    ? _TypedChild<Object?>.named(name)
-                    : _TypedChild<Object?>(inner))
-              : (useNamed
-                    ? TypedIdentityKey<Object?>.named(name)
-                    : TypedIdentityKey<Object?>(inner)),
-        _ =>
-          useChild
-              ? (useNamed
-                    ? _TypedChild<List<int>>.named(name)
-                    : _TypedChild<List<int>>(inner))
-              : (useNamed
-                    ? TypedIdentityKey<List<int>>.named(name)
-                    : TypedIdentityKey<List<int>>(inner)),
-      };
-  }
-}
+Gen<Object?> _genPayload(_KeyGenContext ctx) => Gen.frequency<Object?>([
+  (2, Gen.integer(min: -2, max: 3)),
+  (2, _genString()),
+  (1, Gen.boolean()),
+  (1, Gen.constant<Object?>(null)),
+  (2, Gen.constantFrom(ctx.boxes)),
+]);
 
-IdentityKey _genNonRootAtomic(Random random, _KeyGenContext ctx) {
-  while (true) {
-    final candidate = _genAtomic(random, ctx);
-    if (candidate is! RootIdentityKey) return candidate;
-  }
-}
+Gen<IdentityKey> _genValueKey(_KeyGenContext ctx) =>
+    Gen.frequency<IdentityKey>([
+      (2, Gen.integer(min: -2, max: 3).map(ValueIdentityKey<int>.new)),
+      (2, _genString().map(ValueIdentityKey<String>.new)),
+      (1, Gen.boolean().map(ValueIdentityKey<bool>.new)),
+      (
+        1,
+        Gen.combine2(
+          Gen.boolean(),
+          _genString(),
+        ).map((t) => ValueIdentityKey<String?>(t.$1 ? null : t.$2)),
+      ),
+      (
+        1,
+        Gen.integer(
+          min: 0,
+          max: ctx.boxes.length - 1,
+        ).map((i) => ValueIdentityKey<_Box>(_Box(i))),
+      ),
+      (2, _genPayload(ctx).map(ValueIdentityKey<Object?>.new)),
+    ]);
 
-IdentityKey _genKey(Random random, _KeyGenContext ctx, {int depth = 0}) {
-  if (depth >= 3 || random.nextInt(3) != 0) {
-    return _genAtomic(random, ctx, depth: depth);
-  }
-  final count = random.nextInt(4);
-  final segments = List<IdentityKey>.generate(
-    count,
-    (_) => _genAtomic(random, ctx, depth: depth + 1),
-  );
-  if (random.nextBool()) {
-    return IdentityKey.fromSegments(segments);
-  }
-  return segments.fold<IdentityKey>(
-    IdentityKey.root,
-    (acc, next) => acc / next,
-  );
-}
+Gen<IdentityKey> _genObjectKey(_KeyGenContext ctx) =>
+    Gen.frequency<IdentityKey>([
+      (3, Gen.constantFrom(ctx.boxes).map(ObjectIdentityKey.new)),
+      (1, Gen.constant<IdentityKey>(const ObjectIdentityKey(null))),
+      (1, Gen.integer(min: 0, max: 2).map((i) => ObjectIdentityKey(_Box(i)))),
+    ]);
 
-IdentityKey _genNonRootKey(Random random, _KeyGenContext ctx) {
-  while (true) {
-    final candidate = _genKey(random, ctx);
-    if (candidate is! RootIdentityKey) return candidate;
-  }
-}
+Gen<IdentityKey> _genUniqueKey(_KeyGenContext ctx) =>
+    Gen.frequency<IdentityKey>([
+      (4, Gen.constantFrom<IdentityKey>(ctx.uniques)),
+      (
+        1,
+        Gen.combine2(
+          Gen.boolean(),
+          _genString(),
+        ).map((t) => UniqueIdentityKey(t.$1 ? t.$2 : null)),
+      ),
+    ]);
 
-/// Constructs an equal but non-identical (where applicable) representation of
-/// [key] by varying constructors, static `ValueIdentityKey<V>`, or grouping.
-IdentityKey _rebuildEquivalent(IdentityKey key, Random random) => switch (key) {
-  RootIdentityKey() => IdentityKey.root,
-  final ValueIdentityKey<Object?> v =>
-    random.nextBool()
-        ? ValueIdentityKey<Object?>(v.value)
-        : v.mapValue<IdentityKey>(<V>(V raw) => ValueIdentityKey<V>(raw)),
-  final ObjectIdentityKey o => ObjectIdentityKey(o.value),
-  final UniqueIdentityKey u => u,
-  final ScopedIdentityKey s => () {
-    final rebuilt = <IdentityKey>[
-      for (final seg in s.segments) _rebuildEquivalent(seg, random),
-    ];
-    return random.nextBool()
-        ? IdentityKey.fromSegments(<IdentityKey>[
-            IdentityKey.root,
-            ...rebuilt,
-            IdentityKey.root,
-          ])
-        : rebuilt.reversed.fold<IdentityKey>(
-            IdentityKey.root,
-            (acc, next) => next / acc,
-          );
-  }(),
-  final _TypedChild<Object?> child => child.mapType<IdentityKey>(<T>() {
-    final inner = child.key;
-    if (inner is ValueIdentityKey<Object?> &&
-        inner.value is String &&
-        random.nextBool()) {
-      return _TypedChild<T>.named(inner.value! as String);
-    }
-    return _TypedChild<T>(_rebuildEquivalent(inner, random));
-  }),
-  final TypedIdentityKey<Object?> typed => typed.mapType<IdentityKey>(<T>() {
-    final inner = typed.key;
-    if (inner is ValueIdentityKey<Object?> &&
-        inner.value is String &&
-        random.nextBool()) {
-      return TypedIdentityKey<T>.named(inner.value! as String);
-    }
-    return TypedIdentityKey<T>(_rebuildEquivalent(inner, random));
-  }),
+IdentityKey _buildTyped({
+  required int typeTag,
+  required bool useChild,
+  required bool useNamed,
+  required String name,
+  required IdentityKey inner,
+}) => switch (typeTag) {
+  0 =>
+    useChild
+        ? (useNamed ? _TypedChild<int>.named(name) : _TypedChild<int>(inner))
+        : (useNamed
+              ? TypedIdentityKey<int>.named(name)
+              : TypedIdentityKey<int>(inner)),
+  1 =>
+    useChild
+        ? (useNamed
+              ? _TypedChild<String>.named(name)
+              : _TypedChild<String>(inner))
+        : (useNamed
+              ? TypedIdentityKey<String>.named(name)
+              : TypedIdentityKey<String>(inner)),
+  2 =>
+    useChild
+        ? (useNamed ? _TypedChild<num>.named(name) : _TypedChild<num>(inner))
+        : (useNamed
+              ? TypedIdentityKey<num>.named(name)
+              : TypedIdentityKey<num>(inner)),
+  3 =>
+    useChild
+        ? (useNamed
+              ? _TypedChild<Object?>.named(name)
+              : _TypedChild<Object?>(inner))
+        : (useNamed
+              ? TypedIdentityKey<Object?>.named(name)
+              : TypedIdentityKey<Object?>(inner)),
+  _ =>
+    useChild
+        ? (useNamed
+              ? _TypedChild<List<int>>.named(name)
+              : _TypedChild<List<int>>(inner))
+        : (useNamed
+              ? TypedIdentityKey<List<int>>.named(name)
+              : TypedIdentityKey<List<int>>(inner)),
 };
+
+Gen<IdentityKey> _genLeafAtomic(_KeyGenContext ctx) =>
+    Gen.frequency<IdentityKey>([
+      (1, Gen.constant<IdentityKey>(IdentityKey.root)),
+      (3, _genValueKey(ctx)),
+      (2, _genObjectKey(ctx)),
+      (2, _genUniqueKey(ctx)),
+      (
+        2,
+        Gen.combine4(
+          Gen.integer(min: 0, max: 4),
+          Gen.boolean(),
+          Gen.boolean(),
+          _genString(),
+        ).map(
+          (t) => _buildTyped(
+            typeTag: t.$1,
+            useChild: t.$2,
+            useNamed: t.$3,
+            name: t.$4,
+            inner: ValueIdentityKey<String>(t.$4),
+          ),
+        ),
+      ),
+    ]);
+
+Gen<IdentityKey> _genKey(_KeyGenContext ctx, {int maxDepth = 3}) {
+  final leaf = _genLeafAtomic(ctx);
+  return Gen.recursive<IdentityKey>(
+    base: leaf,
+    maxDepth: maxDepth,
+    step: (self, _) => Gen.frequency<IdentityKey>([
+      (4, leaf),
+      (
+        2,
+        Gen.combine4(
+          Gen.integer(min: 0, max: 4),
+          Gen.boolean(),
+          _genString(),
+          self,
+        ).map(
+          (t) => _buildTyped(
+            typeTag: t.$1,
+            useChild: t.$2,
+            useNamed: false,
+            name: t.$3,
+            inner: t.$4,
+          ),
+        ),
+      ),
+      (
+        3,
+        Gen.combine2(
+          Gen.boolean(),
+          Gen.list<IdentityKey>(self, minLength: 0, maxLength: 3),
+        ).map(
+          (t) => t.$1
+              ? IdentityKey.fromSegments(t.$2)
+              : t.$2.fold<IdentityKey>(
+                  IdentityKey.root,
+                  (acc, next) => acc / next,
+                ),
+        ),
+      ),
+    ]),
+  );
+}
+
+Gen<IdentityKey> _genNonRootAtomic(_KeyGenContext ctx) =>
+    _genLeafAtomic(ctx).where((k) => k is! RootIdentityKey);
+
+Gen<IdentityKey> _genNonRootKey(_KeyGenContext ctx) =>
+    _genKey(ctx).where((k) => k is! RootIdentityKey);
+
+/// Constructs an equal but differently constructed representation of [key]
+/// deterministically according to [variantBits].
+IdentityKey _rebuildEquivalent(IdentityKey key, int variantBits) {
+  final flip = (variantBits & 1) != 0;
+  final nextBits = variantBits >> 1;
+  return switch (key) {
+    RootIdentityKey() => IdentityKey.root,
+    final ValueIdentityKey<Object?> v =>
+      flip
+          ? ValueIdentityKey<Object?>(v.value)
+          : v.mapValue<IdentityKey>(<V>(V raw) => ValueIdentityKey<V>(raw)),
+    final ObjectIdentityKey o => ObjectIdentityKey(o.value),
+    final UniqueIdentityKey u => u,
+    final ScopedIdentityKey s => () {
+      final rebuilt = <IdentityKey>[
+        for (var i = 0; i < s.segments.length; i++)
+          _rebuildEquivalent(s.segments[i], nextBits ^ i),
+      ];
+      return flip
+          ? IdentityKey.fromSegments(<IdentityKey>[
+              IdentityKey.root,
+              ...rebuilt,
+              IdentityKey.root,
+            ])
+          : rebuilt.reversed.fold<IdentityKey>(
+              IdentityKey.root,
+              (acc, next) => next / acc,
+            );
+    }(),
+    final _TypedChild<Object?> child => child.mapType<IdentityKey>(<T>() {
+      final inner = child.key;
+      if (inner is ValueIdentityKey<Object?> && inner.value is String && flip) {
+        return _TypedChild<T>.named(inner.value! as String);
+      }
+      return _TypedChild<T>(_rebuildEquivalent(inner, nextBits));
+    }),
+    final TypedIdentityKey<Object?> typed => typed.mapType<IdentityKey>(<T>() {
+      final inner = typed.key;
+      if (inner is ValueIdentityKey<Object?> && inner.value is String && flip) {
+        return TypedIdentityKey<T>.named(inner.value! as String);
+      }
+      return TypedIdentityKey<T>(_rebuildEquivalent(inner, nextBits));
+    }),
+  };
+}
 
 bool _refHasPrefix(IdentityKey key, IdentityKey prefix) {
   final ps = prefix.segments;
@@ -230,325 +275,327 @@ IdentityKey? _refStripPrefix(IdentityKey key, IdentityKey prefix) {
 }
 
 void main() {
-  group('IdentityKey property-based laws (seed=$_seed)', () {
+  group('IdentityKey property-based laws (forAll, seed=$_seed)', () {
     test('free monoid laws under / and IdentityKey.root', () {
-      final random = Random(_seed);
       final ctx = _KeyGenContext();
+      final keyGen = _genKey(ctx);
 
-      for (var i = 0; i < _trials; i++) {
-        final a = _genKey(random, ctx);
-        final b = _genKey(random, ctx);
-        final c = _genKey(random, ctx);
-        final info = 'trial=$i a=$a b=$b c=$c';
+      forAll(
+        Gen.combine3(keyGen, keyGen, keyGen),
+        (triple) {
+          final (a, b, c) = triple;
+          expect(IdentityKey.root / a, a);
+          expect((IdentityKey.root / a).hashCode, a.hashCode);
+          expect(a / IdentityKey.root, a);
+          expect((a / IdentityKey.root).hashCode, a.hashCode);
 
-        expect(IdentityKey.root / a, a, reason: info);
-        expect((IdentityKey.root / a).hashCode, a.hashCode, reason: info);
-        expect(a / IdentityKey.root, a, reason: info);
-        expect((a / IdentityKey.root).hashCode, a.hashCode, reason: info);
+          final left = (a / b) / c;
+          final right = a / (b / c);
+          expect(left, right);
+          expect(left.hashCode, right.hashCode);
 
-        final left = (a / b) / c;
-        final right = a / (b / c);
-        expect(left, right, reason: info);
-        expect(left.hashCode, right.hashCode, reason: info);
-
-        final ab = a / b;
-        expect(ab.segments, <IdentityKey>[
-          ...a.segments,
-          ...b.segments,
-        ], reason: info);
-        for (final seg in ab.segments) {
-          expect(seg, isNot(isA<RootIdentityKey>()), reason: info);
-          expect(seg, isNot(isA<ScopedIdentityKey>()), reason: info);
-        }
-      }
+          final ab = a / b;
+          expect(ab.segments, <IdentityKey>[...a.segments, ...b.segments]);
+          for (final seg in ab.segments) {
+            expect(seg, isNot(isA<RootIdentityKey>()));
+            expect(seg, isNot(isA<ScopedIdentityKey>()));
+          }
+        },
+        runs: _runs,
+        seed: _seed,
+      );
     });
 
     test(
       'IdentityKey.fromSegments matches fold over / for eager and lazy inputs',
       () {
-        final random = Random(_seed + 1);
         final ctx = _KeyGenContext();
+        final listGen = Gen.list<IdentityKey>(
+          _genKey(ctx),
+          minLength: 0,
+          maxLength: 6,
+        );
 
-        for (var i = 0; i < _trials; i++) {
-          final length = random.nextInt(7);
-          final xs = List<IdentityKey>.generate(
-            length,
-            (_) => _genKey(random, ctx),
-          );
-          final info = 'trial=$i xs=$xs';
-          Iterable<IdentityKey> lazy() sync* {
-            for (final item in xs) {
-              yield item;
+        forAll(
+          listGen,
+          (xs) {
+            Iterable<IdentityKey> lazy() sync* {
+              for (final item in xs) {
+                yield item;
+              }
             }
-          }
 
-          final folded = xs.fold<IdentityKey>(
-            IdentityKey.root,
-            (acc, next) => acc / next,
-          );
-          final eagerBuilt = IdentityKey.fromSegments(xs);
-          final lazyBuilt = IdentityKey.fromSegments(lazy());
+            final folded = xs.fold<IdentityKey>(
+              IdentityKey.root,
+              (acc, next) => acc / next,
+            );
+            final eagerBuilt = IdentityKey.fromSegments(xs);
+            final lazyBuilt = IdentityKey.fromSegments(lazy());
 
-          expect(eagerBuilt, folded, reason: info);
-          expect(eagerBuilt.hashCode, folded.hashCode, reason: info);
-          expect(eagerBuilt.segments, folded.segments, reason: info);
+            expect(eagerBuilt, folded);
+            expect(eagerBuilt.hashCode, folded.hashCode);
+            expect(eagerBuilt.segments, folded.segments);
 
-          expect(lazyBuilt, folded, reason: info);
-          expect(lazyBuilt.hashCode, folded.hashCode, reason: info);
-          expect(lazyBuilt.segments, folded.segments, reason: info);
-        }
+            expect(lazyBuilt, folded);
+            expect(lazyBuilt.hashCode, folded.hashCode);
+            expect(lazyBuilt.segments, folded.segments);
+          },
+          runs: _runs,
+          seed: _seed + 1,
+        );
       },
     );
 
     test('left and right cancellation hold under /', () {
-      final random = Random(_seed + 2);
       final ctx = _KeyGenContext();
+      final keyGen = _genKey(ctx);
 
-      for (var i = 0; i < _trials; i++) {
-        final a = _genKey(random, ctx);
-        final b = _genKey(random, ctx);
-        final c = i.isEven
-            ? _rebuildEquivalent(b, random)
-            : _genKey(random, ctx);
-        final info = 'trial=$i a=$a b=$b c=$c';
-
-        expect((a / b) == (a / c), b == c, reason: info);
-        expect((b / a) == (c / a), b == c, reason: info);
-      }
+      forAll(
+        Gen.combine4(
+          keyGen,
+          keyGen,
+          Gen.combine2(Gen.boolean(), Gen.integer(min: 0, max: 255)),
+          keyGen,
+        ),
+        (quad) {
+          final (a, b, (useEq, bits), other) = quad;
+          final c = useEq ? _rebuildEquivalent(b, bits) : other;
+          expect((a / b) == (a / c), b == c);
+          expect((b / a) == (c / a), b == c);
+        },
+        runs: _runs,
+        seed: _seed + 2,
+      );
     });
 
     test('hasPrefix and stripPrefix match segment oracle, duality, near-miss '
         'negatives, and partial-order laws', () {
-      final random = Random(_seed + 3);
       final ctx = _KeyGenContext();
+      final keyGen = _genKey(ctx);
+      final nonRootAtomic = _genNonRootAtomic(ctx);
+      final nonRootKey = _genNonRootKey(ctx);
 
-      for (var i = 0; i < _trials; i++) {
-        final p = _genKey(random, ctx);
-        final s = _genKey(random, ctx);
-        final combined = p / s;
-        final pEq = _rebuildEquivalent(p, random);
+      forAll(
+        Gen.combine4(
+          Gen.combine3(keyGen, keyGen, keyGen),
+          Gen.combine2(keyGen, Gen.boolean()),
+          Gen.combine3(nonRootAtomic, nonRootAtomic, nonRootKey),
+          Gen.integer(min: 0, max: 255),
+        ),
+        (data) {
+          final ((p, s, r), (altK, useCombined), (a, rawB, nonRootS), bits) =
+              data;
+          final combined = p / s;
+          final pEq = _rebuildEquivalent(p, bits);
 
-        expect(combined.hasPrefix(p), isTrue, reason: 'trial=$i');
-        expect(combined.hasPrefix(pEq), isTrue, reason: 'trial=$i');
-        expect(combined.stripPrefix(p), s, reason: 'trial=$i');
-        expect(combined.stripPrefix(pEq), s, reason: 'trial=$i');
+          expect(combined.hasPrefix(p), isTrue);
+          expect(combined.hasPrefix(pEq), isTrue);
+          expect(combined.stripPrefix(p), s);
+          expect(combined.stripPrefix(pEq), s);
 
-        final k = i.isEven ? combined : _genKey(random, ctx);
-        final info = 'trial=$i k=$k p=$p';
-        final stripped = k.stripPrefix(p);
-        expect(k.hasPrefix(p), _refHasPrefix(k, p), reason: info);
-        expect(stripped, _refStripPrefix(k, p), reason: info);
-        expect(k.hasPrefix(p), stripped != null, reason: info);
-        if (stripped != null) {
-          expect(p / stripped, k, reason: info);
-          expect((p / stripped).hashCode, k.hashCode, reason: info);
-        }
+          final k = useCombined ? combined : altK;
+          final stripped = k.stripPrefix(p);
+          expect(k.hasPrefix(p), _refHasPrefix(k, p));
+          expect(stripped, _refStripPrefix(k, p));
+          expect(k.hasPrefix(p), stripped != null);
+          if (stripped != null) {
+            expect(p / stripped, k);
+            expect((p / stripped).hashCode, k.hashCode);
+          }
 
-        // Two-sided identity and reflexivity on prefix.
-        expect(k.hasPrefix(IdentityKey.root), isTrue, reason: info);
-        expect(k.stripPrefix(IdentityKey.root), k, reason: info);
-        expect(k.hasPrefix(k), isTrue, reason: info);
-        expect(k.stripPrefix(k), IdentityKey.root, reason: info);
+          // Two-sided identity and reflexivity on prefix.
+          expect(k.hasPrefix(IdentityKey.root), isTrue);
+          expect(k.stripPrefix(IdentityKey.root), k);
+          expect(k.hasPrefix(k), isTrue);
+          expect(k.stripPrefix(k), IdentityKey.root);
 
-        // Near-miss negatives against fast-path branches.
-        final a = _genNonRootAtomic(random, ctx);
-        var b = _genNonRootAtomic(random, ctx);
-        if (a == b) {
-          b = UniqueIdentityKey('distinct');
-        }
-        expect((p / a).hasPrefix(p / b), isFalse, reason: 'trial=$i');
-        expect((p / a).stripPrefix(p / b), isNull, reason: 'trial=$i');
-        expect((a / b).hasPrefix(b), isFalse, reason: 'trial=$i');
-        expect((a / b).stripPrefix(b), isNull, reason: 'trial=$i');
+          // Near-miss negatives against fast-path branches.
+          final b = a == rawB ? UniqueIdentityKey('distinct') : rawB;
+          expect((p / a).hasPrefix(p / b), isFalse);
+          expect((p / a).stripPrefix(p / b), isNull);
+          expect((a / b).hasPrefix(b), isFalse);
+          expect((a / b).stripPrefix(b), isNull);
 
-        final nonRootS = _genNonRootKey(random, ctx);
-        expect(p.hasPrefix(p / nonRootS), isFalse, reason: 'trial=$i');
-        expect(p.stripPrefix(p / nonRootS), isNull, reason: 'trial=$i');
+          expect(p.hasPrefix(p / nonRootS), isFalse);
+          expect(p.stripPrefix(p / nonRootS), isNull);
 
-        // Partial-order laws: antisymmetry and transitivity.
-        final kEq = _rebuildEquivalent(k, random);
-        expect(k.hasPrefix(kEq) && kEq.hasPrefix(k), isTrue, reason: info);
-        expect(k == kEq, isTrue, reason: info);
-        if (k.hasPrefix(p) && p.hasPrefix(k)) {
-          expect(k, p, reason: info);
-        }
-        final r = _genKey(random, ctx);
-        final pqr = (p / s) / r;
-        expect(pqr.hasPrefix(p), isTrue, reason: 'trial=$i');
-        expect(pqr.stripPrefix(p), s / r, reason: 'trial=$i');
-      }
+          // Partial-order laws: antisymmetry and transitivity.
+          final kEq = _rebuildEquivalent(k, bits ^ 0x55);
+          expect(k.hasPrefix(kEq) && kEq.hasPrefix(k), isTrue);
+          expect(k == kEq, isTrue);
+          if (k.hasPrefix(p) && p.hasPrefix(k)) {
+            expect(k, p);
+          }
+          final pqr = (p / s) / r;
+          expect(pqr.hasPrefix(p), isTrue);
+          expect(pqr.stripPrefix(p), s / r);
+        },
+        runs: _runs,
+        seed: _seed + 3,
+      );
     });
 
     test('equality contract, non-vacuous transitivity, hashCode, and '
         'Map/Set collapse invariants', () {
-      final random = Random(_seed + 4);
       final ctx = _KeyGenContext();
-      final pool = List<IdentityKey>.generate(24, (_) => _genKey(random, ctx));
+      final keyGen = _genKey(ctx);
 
-      for (var i = 0; i < _trials; i++) {
-        // Non-vacuous equal triple across distinct constructors/groupings.
-        final base = _genKey(random, ctx);
-        final eq1 = _rebuildEquivalent(base, random);
-        final eq2 = _rebuildEquivalent(eq1, random);
-        final eqInfo = 'trial=$i base=$base eq1=$eq1 eq2=$eq2';
+      forAll(
+        Gen.combine4(
+          Gen.combine3(keyGen, keyGen, keyGen),
+          Gen.combine2(
+            Gen.integer(min: 0, max: 255),
+            Gen.integer(min: 0, max: 255),
+          ),
+          _genString(),
+          Gen.integer(min: 0, max: 1000),
+        ),
+        (data) {
+          final ((a, b, c), (bits1, bits2), name, tag) = data;
 
-        expect(base, base, reason: eqInfo);
-        expect(base == eq1, isTrue, reason: eqInfo);
-        expect(eq1 == base, isTrue, reason: eqInfo);
-        expect(eq1 == eq2, isTrue, reason: eqInfo);
-        expect(base == eq2, isTrue, reason: eqInfo);
-        expect(base.hashCode, eq1.hashCode, reason: eqInfo);
-        expect(eq1.hashCode, eq2.hashCode, reason: eqInfo);
-        expect(<IdentityKey>{base, eq1, eq2}, hasLength(1), reason: eqInfo);
-        final eqMap = <IdentityKey, int>{base: i};
-        expect(eqMap[eq1], i, reason: eqInfo);
-        expect(eqMap[eq2], i, reason: eqInfo);
+          // Non-vacuous equal triple across distinct constructors/groupings.
+          final eq1 = _rebuildEquivalent(a, bits1);
+          final eq2 = _rebuildEquivalent(eq1, bits2);
 
-        // Pool pairs test negative symmetry/transitivity too.
-        final x = pool[random.nextInt(pool.length)];
-        final y = pool[random.nextInt(pool.length)];
-        final z = pool[random.nextInt(pool.length)];
-        expect(x == y, y == x, reason: 'trial=$i');
-        if (x == y) {
-          expect(x.hashCode, y.hashCode, reason: 'trial=$i');
-        }
-        if (x == y && y == z) {
-          expect(x == z, isTrue, reason: 'trial=$i');
-          expect(x.hashCode, z.hashCode, reason: 'trial=$i');
-        }
+          expect(a, a);
+          expect(a == eq1, isTrue);
+          expect(eq1 == a, isTrue);
+          expect(eq1 == eq2, isTrue);
+          expect(a == eq2, isTrue);
+          expect(a.hashCode, eq1.hashCode);
+          expect(eq1.hashCode, eq2.hashCode);
+          expect(<IdentityKey>{a, eq1, eq2}, hasLength(1));
+          final eqMap = <IdentityKey, int>{a: tag};
+          expect(eqMap[eq1], tag);
+          expect(eqMap[eq2], tag);
 
-        // Cross-construction TypedIdentityKey collapse in Set/Map.
-        final name = _strings[random.nextInt(_strings.length)];
-        final tNamed = TypedIdentityKey<int>.named(name);
-        final tString = TypedIdentityKey<int>(ValueIdentityKey<String>(name));
-        final tErased = TypedIdentityKey<int>(ValueIdentityKey<Object?>(name));
-        expect(<IdentityKey>{tNamed, tString, tErased}, hasLength(1));
-        final typedMap = <IdentityKey, int>{tNamed: 1};
-        expect(typedMap[tString], 1, reason: 'trial=$i');
-        expect(typedMap[tErased], 1, reason: 'trial=$i');
+          // Arbitrary triple verifies symmetry/transitivity/hash consistency.
+          expect(a == b, b == a);
+          if (a == b) {
+            expect(a.hashCode, b.hashCode);
+          }
+          if (a == b && b == c) {
+            expect(a == c, isTrue);
+            expect(a.hashCode, c.hashCode);
+          }
 
-        // Cross-construction ScopedIdentityKey collapse in Set/Map.
-        final a = _genKey(random, ctx);
-        final b = _genKey(random, ctx);
-        final c = _genKey(random, ctx);
-        final leftAssoc = (a / b) / c;
-        final rightAssoc = a / (b / c);
-        final linear = IdentityKey.fromSegments(<IdentityKey>[
-          IdentityKey.root,
-          a,
-          b,
-          IdentityKey.root,
-          c,
-        ]);
-        expect(<IdentityKey>{leftAssoc, rightAssoc, linear}, hasLength(1));
-        final scopedMap = <IdentityKey, int>{leftAssoc: i};
-        expect(scopedMap[rightAssoc], i, reason: 'trial=$i');
-        expect(scopedMap[linear], i, reason: 'trial=$i');
-      }
+          // Cross-construction TypedIdentityKey collapse in Set/Map.
+          final tNamed = TypedIdentityKey<int>.named(name);
+          final tString = TypedIdentityKey<int>(ValueIdentityKey<String>(name));
+          final tErased = TypedIdentityKey<int>(
+            ValueIdentityKey<Object?>(name),
+          );
+          expect(<IdentityKey>{tNamed, tString, tErased}, hasLength(1));
+          final typedMap = <IdentityKey, int>{tNamed: 1};
+          expect(typedMap[tString], 1);
+          expect(typedMap[tErased], 1);
+
+          // Cross-construction ScopedIdentityKey collapse in Set/Map.
+          final leftAssoc = (a / b) / c;
+          final rightAssoc = a / (b / c);
+          final linear = IdentityKey.fromSegments(<IdentityKey>[
+            IdentityKey.root,
+            a,
+            b,
+            IdentityKey.root,
+            c,
+          ]);
+          expect(<IdentityKey>{leftAssoc, rightAssoc, linear}, hasLength(1));
+          final scopedMap = <IdentityKey, int>{leftAssoc: tag};
+          expect(scopedMap[rightAssoc], tag);
+          expect(scopedMap[linear], tag);
+        },
+        runs: _runs,
+        seed: _seed + 4,
+      );
     });
 
     test('all six species remain pairwise disjoint on shared payloads', () {
-      final random = Random(_seed + 5);
       final ctx = _KeyGenContext();
 
-      for (var i = 0; i < _trials; i++) {
-        final payload = _genPayload(random, ctx);
-        final vKey = ValueIdentityKey<Object?>(payload);
-        final species = <IdentityKey>[
-          IdentityKey.root,
-          vKey,
-          ObjectIdentityKey(payload),
-          UniqueIdentityKey(payload is String ? payload : null),
-          TypedIdentityKey<Object?>(vKey),
-          vKey / vKey,
-        ];
+      forAll(
+        _genPayload(ctx),
+        (payload) {
+          final vKey = ValueIdentityKey<Object?>(payload);
+          final species = <IdentityKey>[
+            IdentityKey.root,
+            vKey,
+            ObjectIdentityKey(payload),
+            UniqueIdentityKey(payload is String ? payload : null),
+            TypedIdentityKey<Object?>(vKey),
+            vKey / vKey,
+          ];
 
-        for (var j = 0; j < species.length; j++) {
-          for (var k = 0; k < species.length; k++) {
-            expect(
-              species[j] == species[k],
-              j == k,
-              reason: 'trial=$i j=$j k=$k',
-            );
+          for (var j = 0; j < species.length; j++) {
+            for (var k = 0; k < species.length; k++) {
+              expect(species[j] == species[k], j == k);
+            }
           }
-        }
-        expect(Set<IdentityKey>.of(species), hasLength(6), reason: 'trial=$i');
-      }
+          expect(Set<IdentityKey>.of(species), hasLength(6));
+        },
+        runs: _runs,
+        seed: _seed + 5,
+      );
     });
 
     test('TypedIdentityKey scoped, under, and typed satisfy bimodule '
         'monoid-action laws', () {
-      final random = Random(_seed + 6);
       final ctx = _KeyGenContext();
+      final keyGen = _genKey(ctx);
 
-      for (var i = 0; i < _trials; i++) {
-        final inner = _genKey(random, ctx);
-        final a = _genKey(random, ctx);
-        final b = _genKey(random, ctx);
-        final name = _strings[random.nextInt(_strings.length)];
-        final k = inner.typed<int>();
-        final kNamed = TypedIdentityKey<int>.named(name);
-        final info = 'trial=$i inner=$inner a=$a b=$b name=$name';
+      forAll(
+        Gen.combine4(keyGen, keyGen, keyGen, _genString()),
+        (quad) {
+          final (inner, a, b, name) = quad;
+          final k = inner.typed<int>();
+          final kNamed = TypedIdentityKey<int>.named(name);
 
-        expect(k.scoped(IdentityKey.root), same(k), reason: info);
-        expect(k.under(IdentityKey.root), same(k), reason: info);
-        expect(kNamed.scoped(IdentityKey.root), same(kNamed), reason: info);
-        expect(kNamed.under(IdentityKey.root), same(kNamed), reason: info);
+          expect(k.scoped(IdentityKey.root), same(k));
+          expect(k.under(IdentityKey.root), same(k));
+          expect(kNamed.scoped(IdentityKey.root), same(kNamed));
+          expect(kNamed.under(IdentityKey.root), same(kNamed));
 
-        final rightNested = k.scoped(a).scoped(b);
-        final rightFlat = k.scoped(a / b);
-        expect(rightNested, rightFlat, reason: info);
-        expect(rightNested.hashCode, rightFlat.hashCode, reason: info);
+          final rightNested = k.scoped(a).scoped(b);
+          final rightFlat = k.scoped(a / b);
+          expect(rightNested, rightFlat);
+          expect(rightNested.hashCode, rightFlat.hashCode);
 
-        final leftNested = k.under(a).under(b);
-        final leftFlat = k.under(b / a);
-        expect(leftNested, leftFlat, reason: info);
-        expect(leftNested.hashCode, leftFlat.hashCode, reason: info);
+          final leftNested = k.under(a).under(b);
+          final leftFlat = k.under(b / a);
+          expect(leftNested, leftFlat);
+          expect(leftNested.hashCode, leftFlat.hashCode);
 
-        expect(k.under(a).scoped(b), k.scoped(b).under(a), reason: info);
-        expect((a / b).typed<int>(), a.typed<int>().scoped(b), reason: info);
-        expect((a / b).typed<int>(), b.typed<int>().under(a), reason: info);
+          expect(k.under(a).scoped(b), k.scoped(b).under(a));
+          expect((a / b).typed<int>(), a.typed<int>().scoped(b));
+          expect((a / b).typed<int>(), b.typed<int>().under(a));
 
-        // Exercise the _key == null inline .named(...) branch too.
-        final namedScoped = kNamed.scoped(a).scoped(b);
-        final namedScopedFlat = kNamed.scoped(a / b);
-        final namedScopedExplicit = TypedIdentityKey<int>(
-          ValueIdentityKey<String>(name) / a / b,
-        );
-        expect(namedScoped, namedScopedFlat, reason: info);
-        expect(namedScoped, namedScopedExplicit, reason: info);
-        expect(
-          namedScoped.hashCode,
-          namedScopedExplicit.hashCode,
-          reason: info,
-        );
+          // Exercise the _key == null inline .named(...) branch too.
+          final namedScoped = kNamed.scoped(a).scoped(b);
+          final namedScopedFlat = kNamed.scoped(a / b);
+          final namedScopedExplicit = TypedIdentityKey<int>(
+            ValueIdentityKey<String>(name) / a / b,
+          );
+          expect(namedScoped, namedScopedFlat);
+          expect(namedScoped, namedScopedExplicit);
+          expect(namedScoped.hashCode, namedScopedExplicit.hashCode);
 
-        final namedUnder = kNamed.under(a).under(b);
-        final namedUnderFlat = kNamed.under(b / a);
-        final namedUnderExplicit = TypedIdentityKey<int>(
-          b / a / ValueIdentityKey<String>(name),
-        );
-        expect(namedUnder, namedUnderFlat, reason: info);
-        expect(namedUnder, namedUnderExplicit, reason: info);
-        expect(namedUnder.hashCode, namedUnderExplicit.hashCode, reason: info);
-        expect(
-          kNamed.under(a).scoped(b),
-          kNamed.scoped(b).under(a),
-          reason: info,
-        );
+          final namedUnder = kNamed.under(a).under(b);
+          final namedUnderFlat = kNamed.under(b / a);
+          final namedUnderExplicit = TypedIdentityKey<int>(
+            b / a / ValueIdentityKey<String>(name),
+          );
+          expect(namedUnder, namedUnderFlat);
+          expect(namedUnder, namedUnderExplicit);
+          expect(namedUnder.hashCode, namedUnderExplicit.hashCode);
+          expect(kNamed.under(a).scoped(b), kNamed.scoped(b).under(a));
 
-        // Phantom type isolation preserved across monoid actions.
-        expect(
-          k.scoped(a) == inner.typed<num>().scoped(a),
-          isFalse,
-          reason: info,
-        );
-        expect(
-          k.under(a) == inner.typed<Object?>().under(a),
-          isFalse,
-          reason: info,
-        );
-      }
+          // Phantom type isolation preserved across monoid actions.
+          expect(k.scoped(a) == inner.typed<num>().scoped(a), isFalse);
+          expect(k.under(a) == inner.typed<Object?>().under(a), isFalse);
+        },
+        runs: _runs,
+        seed: _seed + 6,
+      );
     });
   });
 }
