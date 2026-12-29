@@ -429,6 +429,7 @@ void main() {
           'toggleBranch': 0,
           'startPending': 0,
           'settlePending': 0,
+          'swapSelectorThrow': 0,
         };
         final multiStateTraces = <String, int>{
           'stateA': 0,
@@ -448,6 +449,7 @@ void main() {
                   ('batchWriteSelected', 4),
                   ('writeUnrelatedNoise', 3),
                   ('toggleBranch', 2),
+                  if (vm.mounted) ('swapSelectorThrow', 1),
                   if (vm.phase.value != _Phase.pending) ('startPending', 2),
                   if (vm.phase.value == _Phase.pending) ('settlePending', 3),
                 ];
@@ -546,6 +548,32 @@ void main() {
                     vm.phase.value = _Phase.pending;
                   case 'settlePending':
                     vm.phase.value = _Phase.settled;
+                  case 'swapSelectorThrow':
+                    final beforeRebuilds = vm.rebuilds;
+                    final errBefore = flutterErrors.length;
+                    await vm.pumpThrowingSwap();
+                    expect(flutterErrors.length, errBefore + 1);
+                    expect(
+                      flutterErrors.removeLast().exception,
+                      isA<StateError>(),
+                    );
+                    await vm.unmountWidget();
+                    final curA = vm.stateA.value;
+                    final curB = vm.stateB.value;
+                    vm.stateA.value = (
+                      selected: curA.selected + 1,
+                      altSelected: curA.altSelected,
+                      unrelated: curA.unrelated,
+                      useAlt: curA.useAlt,
+                    );
+                    vm.stateB.value = (
+                      selected: curB.selected + 1,
+                      altSelected: curB.altSelected,
+                      unrelated: curB.unrelated,
+                      useAlt: curB.useAlt,
+                    );
+                    await vm.tester.pump();
+                    expect(vm.rebuilds, beforeRebuilds);
                 }
               }
             } finally {
@@ -704,6 +732,22 @@ final class _WidgetSelectorHarness {
       ),
     );
     mounted = true;
+  }
+
+  Future<void> pumpThrowingSwap() async {
+    final nextSource = (useSourceB ? stateA : stateB).readOnly;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ValueListenableSelector<_SelectorState, int>(
+          valueListenable: nextSource,
+          selector: (_) => throw StateError('pbt selector swap throw'),
+          builder: (_, int value, _) => Text('$value'),
+        ),
+      ),
+    );
+    mounted = false;
+    renderedValue = null;
   }
 
   Future<void> unmountWidget() async {

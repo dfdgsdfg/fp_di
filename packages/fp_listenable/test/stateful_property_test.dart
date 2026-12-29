@@ -39,6 +39,10 @@ abstract final class _Coverage {
   static int equalSuppressions = 0;
   static int disposals = 0;
   static int shapeChecks = 0;
+  static int nestedFlushBatches = 0;
+  static int pullThenExternalWrites = 0;
+  static int errorIsolations = 0;
+  static int duplicateListenerRemovals = 0;
 
   static List<String> missing() => <String>[
     if (writes == 0) 'writes',
@@ -52,7 +56,15 @@ abstract final class _Coverage {
     if (equalSuppressions == 0) 'equalSuppressions',
     if (disposals == 0) 'disposals',
     if (shapeChecks == 0) 'shapeChecks',
+    if (nestedFlushBatches == 0) 'nestedFlushBatches',
+    if (pullThenExternalWrites == 0) 'pullThenExternalWrites',
+    if (errorIsolations == 0) 'errorIsolations',
+    if (duplicateListenerRemovals == 0) 'duplicateListenerRemovals',
   ];
+}
+
+final class _InjectedPbtError implements Exception {
+  const _InjectedPbtError();
 }
 
 enum _SourceKind { batchWritable, batchReadOnly, customNotifiable, external }
@@ -168,9 +180,31 @@ final class _GraphSpec {
     ];
 
     final derived = <_DerivedSpec>[];
-    final derivedCount = 6;
+    const derivedCount = 8;
     for (var i = 0; i < derivedCount; i++) {
       final totalAvailable = sourceCount + i;
+      if (i == 6) {
+        derived.add(
+          _DerivedSpec(
+            kind: _DerivedKind.map,
+            inputs: const <int>[3],
+            constantOffset: rng.nextInt(3) + 1,
+            parityEquals: false,
+          ),
+        );
+        continue;
+      }
+      if (i == 7) {
+        derived.add(
+          _DerivedSpec(
+            kind: _DerivedKind.map,
+            inputs: <int>[sourceCount + 6],
+            constantOffset: rng.nextInt(3) + 1,
+            parityEquals: false,
+          ),
+        );
+        continue;
+      }
       final kind = switch (i) {
         0 => _DerivedKind.map,
         1 => _DerivedKind.parityDistinct,
@@ -805,6 +839,155 @@ final class _Harness {
     );
   }
 
+  void nestedFlushBatch(int s1, int d, int s2, int? detachedD) {
+    _Coverage.nestedFlushBatches++;
+    _totalWrites += 2;
+    _lastWaveGlitchFree = true;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
+    final v1 = _sourceValues[s1] + 1;
+    final v2 = _sourceValues[s2] + (s2 == s1 ? 2 : 1);
+    var fired = false;
+    late VoidCallback hook;
+    hook = () {
+      if (!fired) {
+        fired = true;
+        _syncAllAttachedParity();
+        ListenableBatch.run(() {
+          _applyWriteToSource(s2, v2);
+          final _ = _derivedNodes[d].value;
+          if (detachedD != null && !_isAttached(detachedD)) {
+            void temp() {}
+            _derivedNodes[detachedD].addListener(temp);
+            _derivedNodes[detachedD].removeListener(temp);
+          }
+        });
+      }
+    };
+
+    final src = _sourceListenables[s1];
+    src.addListener(hook);
+    try {
+      _applyWriteToSource(s1, v1);
+    } finally {
+      src.removeListener(hook);
+    }
+
+    _syncAllAttachedParity();
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 2,
+    );
+  }
+
+  void pullThenExternalWrite(int extS, int dParent, int dChild) {
+    _Coverage.pullThenExternalWrites++;
+    _totalWrites += 2;
+    _lastWaveGlitchFree = true;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
+    final v1 = _sourceValues[extS] + 1;
+    final v2 = _sourceValues[extS] + 2;
+    var fired = false;
+    late VoidCallback hook;
+    hook = () {
+      if (!fired) {
+        fired = true;
+        _syncAllAttachedParity();
+        final _ = _derivedNodes[dChild].value;
+        _applyWriteToSource(extS, v2);
+      }
+    };
+
+    _derivedNodes[dParent].addListener(hook);
+    try {
+      _applyWriteToSource(extS, v1);
+    } finally {
+      _derivedNodes[dParent].removeListener(hook);
+    }
+
+    _syncAllAttachedParity();
+    expect(
+      _derivedNodes[dChild].value,
+      _expectedNodeValue(spec.sourceCount + dChild),
+    );
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 2,
+    );
+  }
+
+  void errorIsolationBatch(int s1, int s2) {
+    _Coverage.errorIsolations++;
+    _totalWrites += 2;
+    _lastWaveGlitchFree = true;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
+    final v1 = _sourceValues[s1] + 1;
+    final v2 = _sourceValues[s2] + 1;
+    void onThrow() => throw const _InjectedPbtError();
+
+    final src1 = _sourceListenables[s1];
+    src1.addListener(onThrow);
+    try {
+      expect(
+        () => ListenableBatch.run(() {
+          _applyWriteToSource(s1, v1);
+          _applyWriteToSource(s2, v2);
+        }),
+        throwsA(isA<_InjectedPbtError>()),
+      );
+    } finally {
+      src1.removeListener(onThrow);
+    }
+    expect(ListenableBatch.isBatching, isFalse);
+
+    _syncAllAttachedParity();
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 1,
+    );
+  }
+
+  void duplicateListenerDispatch(int s, {required bool triple}) {
+    _Coverage.duplicateListenerRemovals++;
+    _totalWrites++;
+    _lastWaveGlitchFree = true;
+    final evalsBefore = List<int>.of(_evalCounts);
+    final notifiesBefore = List<int>.of(_notifyCounts);
+    final src = _sourceListenables[s];
+    var calls = 0;
+    late final VoidCallback fn;
+    fn = () {
+      calls++;
+      if (calls == 1) {
+        src.removeListener(fn);
+      }
+    };
+    final registrations = triple ? 3 : 2;
+    for (var i = 0; i < registrations; i++) {
+      src.addListener(fn);
+    }
+    try {
+      _applyWriteToSource(s, _sourceValues[s] + 1);
+      expect(calls, triple ? 2 : 1);
+    } finally {
+      for (var i = 0; i < registrations - 1; i++) {
+        src.removeListener(fn);
+      }
+    }
+
+    _syncAllAttachedParity();
+    _verifyAttachedInvariants(
+      evalsBefore: evalsBefore,
+      notifiesBefore: notifiesBefore,
+      maxPerNode: 1,
+    );
+  }
+
   void disposeSource(int s) {
     _Coverage.disposals++;
     final n = _batchNotifiers[s]!;
@@ -974,6 +1157,25 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
     for (var d = 0; d < spec.derivedCount; d++)
       for (final s in spec.sourceDepsOf(d)) (s, d),
   ];
+  final extChainTriples = <(int, int, int)>[
+    for (var dChild = 0; dChild < spec.derivedCount; dChild++)
+      for (final inp in spec.derived[dChild].inputs)
+        if (inp >= spec.sourceCount)
+          for (final s in spec.sourceDepsOf(inp - spec.sourceCount))
+            if (spec.sourceKinds[s] == _SourceKind.external)
+              (s, inp - spec.sourceCount, dChild),
+  ];
+  final batchPairCandidates = <(int, int)>[
+    for (var s1 = 0; s1 < spec.sourceCount; s1++)
+      if (spec.sourceKinds[s1] == _SourceKind.batchWritable ||
+          spec.sourceKinds[s1] == _SourceKind.batchReadOnly)
+        for (var s2 = 0; s2 < spec.sourceCount; s2++)
+          if (s2 != s1) (s1, s2),
+  ];
+  final writableSources = <int>[
+    for (var s = 0; s < spec.sourceCount; s++)
+      if (spec.sourceKinds[s] == _SourceKind.batchWritable) s,
+  ];
 
   return <PbtAction<_ListenableVm>>[
     PbtAction.withInput<_ListenableVm, (int, int)>(
@@ -1139,6 +1341,87 @@ List<PbtAction<_ListenableVm>> _listenableActions(_GraphSpec spec) {
         () => vm.harness.inspectShape(d),
       ),
     ),
+    if (midFlushPairs.isNotEmpty)
+      PbtAction.withInput<_ListenableVm, ((int, int), int)>(
+        name: 'NestedFlushBatch',
+        input: Gen.combine2(Gen.constantFrom(midFlushPairs), sourceIdx),
+        guard: (vm) =>
+            vm.model.disposed.any((d) => !d) &&
+            midFlushPairs.any(
+              (p) =>
+                  !vm.model.disposed[p.$1] && vm.model.extListeners[p.$2] > 0,
+            ),
+        run: (vm, input, ctx) {
+          final ((s1, d), s2) = input;
+          if (vm.model.disposed[s1] ||
+              vm.model.disposed[s2] ||
+              vm.model.extListeners[d] <= 0) {
+            return;
+          }
+          final detachedIdx = [
+            for (final i in const <int>[0, 6, 7])
+              if (i < spec.derivedCount && vm.model.extListeners[i] == 0) i,
+          ].firstOrNull;
+          _guardViolation(
+            vm,
+            'NestedFlushBatch',
+            ctx,
+            () => vm.harness.nestedFlushBatch(s1, d, s2, detachedIdx),
+          );
+        },
+      ),
+    if (extChainTriples.isNotEmpty)
+      PbtAction.withInput<_ListenableVm, (int, int, int)>(
+        name: 'PullThenExternalWrite',
+        weight: 2,
+        input: Gen.constantFrom(extChainTriples),
+        guard: (vm) =>
+            extChainTriples.any((t) => vm.model.extListeners[t.$3] > 0),
+        run: (vm, triple, ctx) {
+          final (extS, dParent, dChild) = triple;
+          if (vm.model.extListeners[dChild] <= 0) return;
+          _guardViolation(
+            vm,
+            'PullThenExternalWrite',
+            ctx,
+            () => vm.harness.pullThenExternalWrite(extS, dParent, dChild),
+          );
+        },
+      ),
+    if (batchPairCandidates.isNotEmpty)
+      PbtAction.withInput<_ListenableVm, (int, int)>(
+        name: 'ErrorIsolationBatch',
+        input: Gen.constantFrom(batchPairCandidates),
+        guard: (vm) => batchPairCandidates.any(
+          (p) => !vm.model.disposed[p.$1] && !vm.model.disposed[p.$2],
+        ),
+        run: (vm, pair, ctx) {
+          final (s1, s2) = pair;
+          if (vm.model.disposed[s1] || vm.model.disposed[s2]) return;
+          _guardViolation(
+            vm,
+            'ErrorIsolationBatch',
+            ctx,
+            () => vm.harness.errorIsolationBatch(s1, s2),
+          );
+        },
+      ),
+    if (writableSources.isNotEmpty)
+      PbtAction.withInput<_ListenableVm, (int, bool)>(
+        name: 'DuplicateListenerDispatch',
+        input: Gen.combine2(Gen.constantFrom(writableSources), Gen.boolean()),
+        guard: (vm) => writableSources.any((s) => !vm.model.disposed[s]),
+        run: (vm, input, ctx) {
+          final (s, triple) = input;
+          if (vm.model.disposed[s]) return;
+          _guardViolation(
+            vm,
+            'DuplicateListenerDispatch',
+            ctx,
+            () => vm.harness.duplicateListenerDispatch(s, triple: triple),
+          );
+        },
+      ),
   ];
 }
 
@@ -1253,6 +1536,10 @@ final class _SelectiveCoverage {
   int asyncBatchRejections = 0;
   int switchRollbacks = 0;
   int shapeChecks = 0;
+  int sharedAddCallsSeen = 0;
+  int guardedDefers = 0;
+  int nestedAsyncRejects = 0;
+  int externalBatchAttachReverts = 0;
 
   List<String> missing() => <String>[
     if (switches == 0) 'switches',
@@ -1265,6 +1552,10 @@ final class _SelectiveCoverage {
     if (asyncBatchRejections == 0) 'asyncBatchRejections',
     if (switchRollbacks == 0) 'switchRollbacks',
     if (shapeChecks == 0) 'shapeChecks',
+    if (sharedAddCallsSeen == 0) 'sharedAddCallsSeen',
+    if (guardedDefers == 0) 'guardedDefers',
+    if (nestedAsyncRejects == 0) 'nestedAsyncRejects',
+    if (externalBatchAttachReverts == 0) 'externalBatchAttachReverts',
   ];
 }
 
@@ -1451,6 +1742,16 @@ final class _SelectiveVm {
                 (int k) => bias + k,
           ),
         );
+    guardedNode = optSrc
+        .map((String? s) => s != null)
+        .choose(
+          onTrue: optSrc.map((String? s) {
+            guardedTrueEvals++;
+            return s!.length;
+          }),
+          onFalse: const ConstantValueListenable<int>(-1),
+        );
+    extDerived = bridgeInt.map((int x) => x * 10);
     monitor = _listenableSelectiveSpec.createMonitor(
       name: 'FpListenableSelective',
     );
@@ -1486,6 +1787,12 @@ final class _SelectiveVm {
   final BatchValueNotifier<int> leftSrc = BatchValueNotifier<int>(4);
   final BatchValueNotifier<int> rightSrc = BatchValueNotifier<int>(5);
   final BatchValueNotifier<int> selectHandlerSrc = BatchValueNotifier<int>(6);
+  final BatchValueNotifier<String?> optSrc = BatchValueNotifier<String?>(
+    'seed',
+  );
+  int guardedTrueEvals = 0;
+  late final SignalValueListenable<int> guardedNode;
+  late final SignalValueListenable<int> extDerived;
   late final SignalValueListenable<int> choiceBranchNode;
   late final SignalValueListenable<int> selectNode;
 
@@ -1603,6 +1910,7 @@ final class _SelectiveVm {
     leftSrc.dispose();
     rightSrc.dispose();
     selectHandlerSrc.dispose();
+    optSrc.dispose();
   }
 }
 
@@ -1667,6 +1975,7 @@ List<PbtAction<_SelectiveVm>> _selectiveActions() {
         if (wasDirectFallbackToTrue) {
           vm.cov.sharedPreserved++;
           expect(vm.sharedSrc.addCalls, greaterThan(0));
+          vm.cov.sharedAddCallsSeen++;
           expect(vm.sharedSrc.dropsToZeroAfterAttach, dropsBefore);
         }
         if (vm.nestedAttached && vm.checkBridgeClean()) {
@@ -1903,6 +2212,73 @@ List<PbtAction<_SelectiveVm>> _selectiveActions() {
             expect(vm.sharedSrc.value, prevShared);
             expect(vm.cond.value, prevCond);
             expect(vm.nestedNode.value, vm.expectedNested());
+
+            // N1: nested async batch inside synchronous outer batch discards
+            // staged writes (both uncaught and caught).
+            vm.cov.nestedAsyncRejects++;
+            expect(
+              () => ListenableBatch.run(() {
+                return ListenableBatch.run(() async {
+                  vm.cond.value = !prevCond;
+                  vm.sharedSrc.value = prevShared + delta;
+                });
+              }),
+              throwsArgumentError,
+            );
+            expect(ListenableBatch.isBatching, isFalse);
+            expect(vm.sharedSrc.value, prevShared);
+            expect(vm.cond.value, prevCond);
+
+            ListenableBatch.run(() {
+              try {
+                ListenableBatch.run(() async {
+                  vm.cond.value = !prevCond;
+                  vm.sharedSrc.value = prevShared + delta;
+                });
+              } on ArgumentError {
+                // Caught by caller; outer synchronous batch still discards.
+              }
+            });
+            expect(ListenableBatch.isBatching, isFalse);
+            expect(vm.sharedSrc.value, prevShared);
+            expect(vm.cond.value, prevCond);
+            expect(vm.nestedNode.value, vm.expectedNested());
+          }),
+    ),
+    PbtAction<_SelectiveVm>.guided(
+      name: 'GuardedSwitchO1',
+      run: (vm, ctx) => _recordSelectiveStep(vm, 'GuardedSwitchO1', ctx, () {
+        vm.cov.guardedDefers++;
+        void noop() {}
+        vm.guardedNode.addListener(noop);
+        try {
+          vm.optSrc.value = 'abc';
+          expect(vm.guardedNode.value, 3);
+          final evalsBefore = vm.guardedTrueEvals;
+          vm.optSrc.value = null;
+          expect(vm.guardedNode.value, -1);
+          expect(vm.guardedTrueEvals, evalsBefore);
+        } finally {
+          vm.guardedNode.removeListener(noop);
+        }
+      }),
+    ),
+    PbtAction<_SelectiveVm>.guided(
+      name: 'ExternalBatchAttachRevert',
+      run: (vm, ctx) =>
+          _recordSelectiveStep(vm, 'ExternalBatchAttachRevert', ctx, () {
+            vm.cov.externalBatchAttachReverts++;
+            final prev = vm.bridgeExt.value;
+            expect(vm.extDerived.value, prev * 10);
+            void noop() {}
+            ListenableBatch.run(() {
+              vm.bridgeExt.value = prev + 1;
+              vm.extDerived.addListener(noop);
+              vm.extDerived.removeListener(noop);
+            });
+            vm.bridgeExt.value = prev;
+            expect(vm.extDerived.value, prev * 10);
+            expect(vm.checkBridgeClean(), isTrue);
           }),
     ),
     PbtAction<_SelectiveVm>.guided(

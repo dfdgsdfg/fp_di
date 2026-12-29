@@ -44,6 +44,8 @@ final class _ListenableState {
   final bool sawMidFlushPull;
   final bool sawNextWave;
   final bool sawDetachedMultiHop;
+  final bool sawNestedFlushBatch;
+  final bool pulledDuringNestedBatch;
   final int _k0;
   final int _k1;
   final int _k2;
@@ -76,6 +78,8 @@ final class _ListenableState {
     required this.sawMidFlushPull,
     required this.sawNextWave,
     required this.sawDetachedMultiHop,
+    this.sawNestedFlushBatch = false,
+    this.pulledDuringNestedBatch = false,
   }) : _k0 =
            srcVal[0] |
            (srcVal[1] << 2) |
@@ -122,7 +126,9 @@ final class _ListenableState {
            ((aborted ? 1 : 0) << 34) |
            ((sawMidFlushPull ? 1 : 0) << 35) |
            ((sawNextWave ? 1 : 0) << 36) |
-           ((sawDetachedMultiHop ? 1 : 0) << 37);
+           ((sawDetachedMultiHop ? 1 : 0) << 37) |
+           ((sawNestedFlushBatch ? 1 : 0) << 38) |
+           ((pulledDuringNestedBatch ? 1 : 0) << 39);
 
   @override
   bool operator ==(Object other) =>
@@ -243,6 +249,7 @@ TemporalModel<_ListenableState> _buildListenable({
   required int maxBatchDepth,
   required bool allowAbort,
   required String fault,
+  bool allowNestedFlushBatch = false,
   bool fair = false,
   Set<String>? onlyInvariants,
   bool includeProgress = false,
@@ -350,6 +357,14 @@ TemporalModel<_ListenableState> _buildListenable({
             s.pendingNotify == 0;
       }, label: 'SchedulerCleanWhenIdle'),
     ),
+    if (allowNestedFlushBatch)
+      TemporalProperty.always(
+        'NoMidFlushPullInNestedBatch',
+        prop<_ListenableState>(
+          (s) => !s.pulledDuringNestedBatch,
+          label: '~pulledDuringNestedBatch',
+        ),
+      ),
   ];
 
   final selectedInvariants = onlyInvariants == null
@@ -393,7 +408,14 @@ TemporalModel<_ListenableState> _buildListenable({
       ModelAction<_ListenableState>.deterministic(
         name: 'EnterBatch',
         guard: (s) =>
-            s.flushPhase == _LFlushPhase.idle && s.batchDepth < maxBatchDepth,
+            (allowNestedFlushBatch
+                ? (s.flushPhase == _LFlushPhase.idle ||
+                      (!s.sawNestedFlushBatch &&
+                          ((s.flushPhase == _LFlushPhase.phase1 &&
+                                  s.pendingSources == 0) ||
+                              s.flushPhase == _LFlushPhase.phase2)))
+                : s.flushPhase == _LFlushPhase.idle) &&
+            s.batchDepth < maxBatchDepth,
         step: (s) => _ListenableState(
           srcVal: s.srcVal,
           stagedVal: s.stagedVal,
@@ -422,15 +444,20 @@ TemporalModel<_ListenableState> _buildListenable({
           sawMidFlushPull: s.sawMidFlushPull,
           sawNextWave: s.sawNextWave,
           sawDetachedMultiHop: s.sawDetachedMultiHop,
+          sawNestedFlushBatch:
+              s.sawNestedFlushBatch || s.flushPhase != _LFlushPhase.idle,
+          pulledDuringNestedBatch: s.pulledDuringNestedBatch,
         ),
       ),
       ModelAction<_ListenableState>.deterministic(
         name: 'ExitBatch',
-        guard: (s) => s.flushPhase == _LFlushPhase.idle && s.batchDepth > 0,
+        guard: (s) =>
+            (allowNestedFlushBatch || s.flushPhase == _LFlushPhase.idle) &&
+            s.batchDepth > 0,
         step: (s) {
           final nextDepth = s.batchDepth - 1;
           var nextPhase = s.flushPhase;
-          if (nextDepth == 0) {
+          if (nextDepth == 0 && s.flushPhase == _LFlushPhase.idle) {
             if (s.pendingSources != 0) {
               nextPhase = _LFlushPhase.phase1;
             } else if (s.dirtyDerived != 0) {
@@ -465,6 +492,8 @@ TemporalModel<_ListenableState> _buildListenable({
             sawMidFlushPull: s.sawMidFlushPull,
             sawNextWave: s.sawNextWave,
             sawDetachedMultiHop: s.sawDetachedMultiHop,
+            sawNestedFlushBatch: s.sawNestedFlushBatch,
+            pulledDuringNestedBatch: s.pulledDuringNestedBatch,
           );
         },
       ),
@@ -658,6 +687,7 @@ TemporalModel<_ListenableState> _buildListenable({
       ModelAction<_ListenableState>.deterministic(
         name: 'StartPhase2',
         guard: (s) =>
+            (!allowNestedFlushBatch || s.batchDepth == 0) &&
             s.flushPhase == _LFlushPhase.phase1 &&
             s.pendingSources == 0 &&
             s.phase1ToNotify == 0,
@@ -695,6 +725,9 @@ TemporalModel<_ListenableState> _buildListenable({
         ModelAction<_ListenableState>.deterministic(
           name: 'MidFlushPullRead:$d',
           guard: (s) {
+            if (s.batchDepth != 0 && fault != 'PullDuringNestedBatch') {
+              return false;
+            }
             if (!((s.flushPhase == _LFlushPhase.phase1 &&
                         s.pendingSources == 0) ||
                     s.flushPhase == _LFlushPhase.phase2) ||
@@ -780,6 +813,10 @@ TemporalModel<_ListenableState> _buildListenable({
               sawMidFlushPull: true,
               sawNextWave: s.sawNextWave,
               sawDetachedMultiHop: s.sawDetachedMultiHop,
+              sawNestedFlushBatch: s.sawNestedFlushBatch,
+              pulledDuringNestedBatch:
+                  s.pulledDuringNestedBatch ||
+                  (s.batchDepth > 0 && fault == 'PullDuringNestedBatch'),
             );
           },
         ),
@@ -787,7 +824,8 @@ TemporalModel<_ListenableState> _buildListenable({
         ModelAction<_ListenableState>.deterministic(
           name: 'Phase2Eval:$d',
           guard: (s) {
-            if (s.flushPhase != _LFlushPhase.phase2 ||
+            if ((allowNestedFlushBatch && s.batchDepth != 0) ||
+                s.flushPhase != _LFlushPhase.phase2 ||
                 (s.dirtyDerived & (1 << d)) == 0) {
               return false;
             }
@@ -915,7 +953,9 @@ TemporalModel<_ListenableState> _buildListenable({
       ModelAction<_ListenableState>.deterministic(
         name: 'FinishWave',
         guard: (s) =>
-            s.flushPhase == _LFlushPhase.phase2 && s.dirtyDerived == 0,
+            (!allowNestedFlushBatch || s.batchDepth == 0) &&
+            s.flushPhase == _LFlushPhase.phase2 &&
+            s.dirtyDerived == 0,
         step: (s) {
           final promote =
               s.nextWaveSources != 0 && fault != 'NoPromoteNextWave';
@@ -1439,6 +1479,66 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('ListenableNestedFlushBatch — flush-nested batch safety (C1)', () async {
+    final scenarios = <ModelScenario<_ListenableState>>[
+      ModelScenario.pass(
+        name: 'ListenableNestedBatchConforming',
+        buildModel: () => _buildListenable(
+          name: 'ListenableNestedBatchConforming',
+          maxVal: 1,
+          maxWrites: 1,
+          maxBatchDepth: 1,
+          allowAbort: false,
+          allowNestedFlushBatch: true,
+          fault: 'none',
+        ),
+      ),
+      ModelScenario.witness(
+        name: 'ListenableNestedBatchWitness',
+        buildModel: () => _buildListenable(
+          name: 'ListenableNestedBatchWitness',
+          maxVal: 1,
+          maxWrites: 1,
+          maxBatchDepth: 1,
+          allowAbort: false,
+          allowNestedFlushBatch: true,
+          fault: 'none',
+          witnesses: [
+            ModelWitness<_ListenableState>(
+              name: 'WitnessNestedFlushBatch',
+              predicate: (s) => s.sawNestedFlushBatch,
+            ),
+          ],
+        ),
+        witnessName: 'WitnessNestedFlushBatch',
+      ),
+      ModelScenario.negative(
+        name: 'ListenableNestedBatchNegPull',
+        buildModel: () => _buildListenable(
+          name: 'ListenableNestedBatchNegPull',
+          maxVal: 1,
+          maxWrites: 1,
+          maxBatchDepth: 1,
+          allowAbort: false,
+          allowNestedFlushBatch: true,
+          fault: 'PullDuringNestedBatch',
+          onlyInvariants: const {'NoMidFlushPullInNestedBatch'},
+        ),
+        expectation: ModelExpectation.violatesInvariant(
+          'NoMidFlushPullInNestedBatch',
+        ),
+      ),
+    ];
+
+    const checker = ModelChecker(maxStates: 200000, maxDepth: 25);
+    final report = await checker.verifySuiteParallel(
+      'ListenableNestedFlushBatch',
+      scenarios,
+      workers: 2,
+    );
+    report.assertAllMatched();
+  });
+
   test('ListenableSelective — active-branch & glitch-free switch', () async {
     final scenarios = <ModelScenario<_SelState>>[
       ModelScenario.pass(
@@ -1457,6 +1557,19 @@ void main() {
           ],
         ),
         witnessName: 'WitnessAttachedSwitch',
+      ),
+      ModelScenario.witness(
+        name: 'ListenableSelectiveWitnessSharedSwitchDefer',
+        buildModel: () => _buildSelectiveModel(
+          name: 'SelectiveWitnessSharedSwitchDefer',
+          witnesses: [
+            ModelWitness<_SelState>(
+              name: 'WitnessSharedSwitchZeroOldBranchEval',
+              predicate: (s) => s.sawSharedSwitchZeroOldBranchEval,
+            ),
+          ],
+        ),
+        witnessName: 'WitnessSharedSwitchZeroOldBranchEval',
       ),
       ModelScenario.negative(
         name: 'ListenableSelectiveNegSubscribeBoth',
@@ -1478,6 +1591,17 @@ void main() {
         ),
         expectation: ModelExpectation.violatesInvariant(
           'SharedAncestorContinuity',
+        ),
+      ),
+      ModelScenario.negative(
+        name: 'ListenableSelectiveNegEvalSwitchingOffBranch',
+        buildModel: () => _buildSelectiveModel(
+          name: 'SelectiveNegEvalSwitchingOffBranch',
+          fault: 'EvalSwitchingOffBranch',
+          onlyInvariants: const {'NoEvalOfSwitchingOffBranch'},
+        ),
+        expectation: ModelExpectation.violatesInvariant(
+          'NoEvalOfSwitchingOffBranch',
         ),
       ),
     ];
@@ -1513,6 +1637,8 @@ final class _SelState {
     required this.glitch,
     required this.transientSharedZero,
     required this.sawSwitchPreservingShared,
+    this.evaluatedSwitchingOffBranch = false,
+    this.sawSharedSwitchZeroOldBranchEval = false,
   });
 
   final bool cond;
@@ -1534,6 +1660,8 @@ final class _SelState {
   final bool glitch;
   final bool transientSharedZero;
   final bool sawSwitchPreservingShared;
+  final bool evaluatedSwitchingOffBranch;
+  final bool sawSharedSwitchZeroOldBranchEval;
 
   int expectedValue(bool c, int s, int t, int f) =>
       c ? (s * 10 + t) : (s * 100 + f);
@@ -1559,6 +1687,8 @@ final class _SelState {
     bool? glitch,
     bool? transientSharedZero,
     bool? sawSwitchPreservingShared,
+    bool? evaluatedSwitchingOffBranch,
+    bool? sawSharedSwitchZeroOldBranchEval,
   }) => _SelState(
     cond: cond ?? this.cond,
     sharedVal: sharedVal ?? this.sharedVal,
@@ -1580,6 +1710,11 @@ final class _SelState {
     transientSharedZero: transientSharedZero ?? this.transientSharedZero,
     sawSwitchPreservingShared:
         sawSwitchPreservingShared ?? this.sawSwitchPreservingShared,
+    evaluatedSwitchingOffBranch:
+        evaluatedSwitchingOffBranch ?? this.evaluatedSwitchingOffBranch,
+    sawSharedSwitchZeroOldBranchEval:
+        sawSharedSwitchZeroOldBranchEval ??
+        this.sawSharedSwitchZeroOldBranchEval,
   );
 
   @override
@@ -1603,29 +1738,36 @@ final class _SelState {
       notifyCount == other.notifyCount &&
       glitch == other.glitch &&
       transientSharedZero == other.transientSharedZero &&
-      sawSwitchPreservingShared == other.sawSwitchPreservingShared;
+      sawSwitchPreservingShared == other.sawSwitchPreservingShared &&
+      evaluatedSwitchingOffBranch == other.evaluatedSwitchingOffBranch &&
+      sawSharedSwitchZeroOldBranchEval ==
+          other.sawSharedSwitchZeroOldBranchEval;
 
   @override
   int get hashCode => Object.hash(
-    cond,
-    sharedVal,
-    trueVal,
-    falseVal,
-    attached,
-    condSub,
-    trueSub,
-    falseSub,
-    sharedSubs,
-    cached,
-    batching,
-    stagedCond,
-    stagedShared,
-    stagedTrue,
-    stagedFalse,
-    notifyCount,
+    Object.hash(
+      cond,
+      sharedVal,
+      trueVal,
+      falseVal,
+      attached,
+      condSub,
+      trueSub,
+      falseSub,
+      sharedSubs,
+      cached,
+      batching,
+      stagedCond,
+      stagedShared,
+      stagedTrue,
+      stagedFalse,
+      notifyCount,
+    ),
     glitch,
     transientSharedZero,
     sawSwitchPreservingShared,
+    evaluatedSwitchingOffBranch,
+    sawSharedSwitchZeroOldBranchEval,
   );
 }
 
@@ -1662,6 +1804,13 @@ TemporalModel<_SelState> _buildSelectiveModel({
         label: 'NoGlitchBatchedSwitch',
       ),
     ),
+    TemporalProperty.always(
+      'NoEvalOfSwitchingOffBranch',
+      prop<_SelState>(
+        (s) => !s.evaluatedSwitchingOffBranch,
+        label: '~evaluatedSwitchingOffBranch',
+      ),
+    ),
   ];
 
   final selectedInvariants = onlyInvariants == null
@@ -1693,8 +1842,11 @@ TemporalModel<_SelState> _buildSelectiveModel({
       nextFalse,
     );
     final condChanged = nextCond != s.cond;
+    final sharedChanged = nextShared != s.sharedVal;
     final droppedToZero = condChanged && fault == 'DetachBeforeAttach';
     final subBoth = fault == 'SubscribeBothBranches';
+    final evalOldBranch =
+        condChanged && sharedChanged && fault == 'EvalSwitchingOffBranch';
     // Normal attach-new-before-detach-old keeps sharedSubs == 1 (1 -> 2 -> 1).
     return s.copyWith(
       cond: nextCond,
@@ -1711,6 +1863,11 @@ TemporalModel<_SelState> _buildSelectiveModel({
       transientSharedZero: s.transientSharedZero || droppedToZero,
       sawSwitchPreservingShared:
           s.sawSwitchPreservingShared || (condChanged && !droppedToZero),
+      evaluatedSwitchingOffBranch:
+          s.evaluatedSwitchingOffBranch || evalOldBranch,
+      sawSharedSwitchZeroOldBranchEval:
+          s.sawSharedSwitchZeroOldBranchEval ||
+          (condChanged && sharedChanged && fault != 'EvalSwitchingOffBranch'),
     );
   }
 
