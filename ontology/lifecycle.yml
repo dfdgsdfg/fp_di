@@ -78,6 +78,9 @@ nodes:
       - type: file
         path: packages/fp_di/lib/src/verification/atomic_pbt_actions.dart
         symbol: DiFuzzPbtActions
+      - type: file
+        path: packages/fp_di_flutter/lib/src/verification/scope_widget_pbt_actions.dart
+        symbol: ScopeWidgetPbtActions
     evidence:
       - specs/di/lifecycle/spec.md
       - specs/di/temporal/spec.md
@@ -87,6 +90,7 @@ nodes:
       - packages/fp_di/lib/src/temporal/scope_temporal_event.dart
       - packages/fp_di/lib/src/testing/temporal_scope.dart
       - packages/fp_di/lib/src/verification/atomic_pbt_actions.dart
+      - packages/fp_di_flutter/lib/src/verification/scope_widget_pbt_actions.dart
   dependency_key:
     kind: concept
     term: Dependency key

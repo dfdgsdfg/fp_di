@@ -352,6 +352,13 @@ relations:
       - specs/di/architecture/spec.md
   - from: fp_di_flutter
     type: depends_on
+    to: temporal_prop_flutter
+    description: fp_di_flutter exposes isolated widget temporal verification actions via lib/verification.dart.
+    evidence:
+      - packages/fp_di_flutter/pubspec.yaml
+      - packages/fp_di_flutter/lib/verification.dart
+  - from: fp_di_flutter
+    type: depends_on
     to: flutter_sdk
     description: The adapter requires the Flutter SDK to build and run.
     evidence:
