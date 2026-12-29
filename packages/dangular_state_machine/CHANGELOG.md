@@ -2,8 +2,8 @@
 
 ## 0.1.0
 
-- Initial public release of `dangular_state_machine` over `fp_cancel: ^0.2.0`,
-  `fp_key: ^0.1.1`, `fp_signal: ^0.5.0`, and `temporal_prop_core: ^0.1.2`.
+- Initial public release of `dangular_state_machine` over `fp_cancel: ^0.2.1`,
+  `fp_key: ^0.1.2`, `fp_signal: ^0.5.1`, and `temporal_prop_core: ^0.1.2`.
 - Added pure-Dart `CommandStateMachine`, `Command`, `StateEmitter`,
   `SeededStateEmitter`, `StateSelector`, `EventPolicy` (`inline`,
   `concurrent`, `sequential`, `restartable`, `droppable`, debounced policies),
