@@ -1,0 +1,717 @@
+import 'dart:async';
+
+import 'package:dangular_router/dangular_router.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:temporal_prop/temporal_prop.dart';
+
+bool _isRouterOpen(NavigationRouter router) =>
+    !router.isDisposing && !router.isDisposed;
+
+bool _isSupervisorOpen(RouterSupervisor<dynamic> supervisor) =>
+    !supervisor.isDisposing &&
+    !supervisor.isDisposed &&
+    !supervisor.isCancelled;
+
+void _handleAsyncFailure<H>(
+  H host,
+  Future<Object?> future,
+  void Function(H host, Object error, StackTrace stack)? onError,
+) {
+  unawaited(
+    future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        if (onError != null) {
+          onError(host, error, stack);
+          return;
+        }
+        Error.throwWithStackTrace(error, stack);
+      },
+    ),
+  );
+}
+
+Future<void> _guardVoidFuture<H>(
+  H host,
+  Future<void> future,
+  void Function(H host, Object error, StackTrace stack)? onError,
+) {
+  if (onError == null) return future;
+  return future.then<void>(
+    (_) {},
+    onError: (Object error, StackTrace stack) {
+      onError(host, error, stack);
+    },
+  );
+}
+
+Future<Object?> _guardObjectFuture<H>(
+  H host,
+  Future<Object?> future,
+  void Function(H host, Object error, StackTrace stack)? onError,
+) {
+  if (onError == null) return future;
+  return future.then<Object?>(
+    (value) => value,
+    onError: (Object error, StackTrace stack) {
+      onError(host, error, stack);
+      return null;
+    },
+  );
+}
+
+bool _runSyncWithOptionalError<H>(
+  H host,
+  void Function() action,
+  void Function(H host, Object error, StackTrace stack)? onError,
+) {
+  try {
+    action();
+    return true;
+  } catch (error, stack) {
+    if (onError != null) {
+      onError(host, error, stack);
+      return false;
+    }
+    rethrow;
+  }
+}
+
+/// Reusable one-operation [PbtAction] builders for [NavigationRouter],
+/// [RouterProxy], and [RouterSupervisor] harnesses under [TemporalGenerator].
+abstract final class RouterPbtActions {
+  /// Builds an atomic action pushing a single [NavigationRoute] without
+  /// blocking on queued router commands.
+  static PbtAction<H> push<H>({
+    String name = 'router_push',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    required NavigationRoute Function(H host, PbtContext ctx) routeOf,
+    bool allowDuplicate = false,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, NavigationRoute route, Future<void> future)?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, NavigationRoute route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      final future = routerOf(
+        host,
+      ).pushRoute(route, allowDuplicate: allowDuplicate, policy: policy);
+      if (onPending != null) {
+        onPending(host, route, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action popping the top route without blocking.
+  static PbtAction<H> pop<H>({
+    String name = 'router_pop',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = routerOf(host).pop(policy: policy);
+      if (onPending != null) {
+        onPending(host, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action dispatching [PopRouterEvent.forPage] for a live
+  /// or stale page [IdentityKey] without blocking.
+  static PbtAction<H> popForPage<H>({
+    String name = 'router_pop_for_page',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    required IdentityKey Function(H host, PbtContext ctx) pageIdentityOf,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, IdentityKey identity, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, IdentityKey identity)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final identity = pageIdentityOf(host, ctx);
+      final future = routerOf(
+        host,
+      ).addCompletable(PopRouterEvent.forPage(identity, policy: policy));
+      if (onPending != null) {
+        onPending(host, identity, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, identity);
+    },
+  );
+
+  /// Builds an atomic action popping routes until [predicateOf] matches.
+  static PbtAction<H> popUntil<H>({
+    String name = 'router_pop_until',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    required bool Function(NavigationRoute route) Function(
+      H host,
+      PbtContext ctx,
+    )
+    predicateOf,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = routerOf(
+        host,
+      ).popUntil(predicateOf(host, ctx), policy: policy);
+      if (onPending != null) {
+        onPending(host, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action replacing the top route without blocking.
+  static PbtAction<H> replaceTop<H>({
+    String name = 'router_replace_top',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    required NavigationRoute Function(H host, PbtContext ctx) routeOf,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, NavigationRoute route, Future<void> future)?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, NavigationRoute route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      final future = routerOf(host).replaceTop(route, policy: policy);
+      if (onPending != null) {
+        onPending(host, route, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action replacing the full stack without blocking.
+  static PbtAction<H> setStack<H>({
+    String name = 'router_set_stack',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    required List<NavigationRoute> Function(H host, PbtContext ctx) routesOf,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, List<NavigationRoute> routes, Future<void> future)?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, List<NavigationRoute> routes)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final routes = routesOf(host, ctx);
+      final future = routerOf(host).setStack(routes, policy: policy);
+      if (onPending != null) {
+        onPending(host, routes, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, routes);
+    },
+  );
+
+  /// Builds an atomic action dispatching a [CancelGuardedRouterEvent].
+  static PbtAction<H> dispatchGuarded<H>({
+    String name = 'router_dispatch_guarded',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    required RouterEvent Function(H host, PbtContext ctx) eventOf,
+    required CancelToken Function(H host, PbtContext ctx) cancelTokenOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, RouterEvent event, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, RouterEvent event)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final inner = eventOf(host, ctx);
+      final wrapped = CancelGuardedRouterEvent(
+        inner,
+        cancelToken: cancelTokenOf(host, ctx),
+      );
+      final future = routerOf(host).addCompletable(wrapped);
+      if (onPending != null) {
+        onPending(host, wrapped, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, wrapped);
+    },
+  );
+
+  /// Builds an atomic action dispatching [ResolveRawPathRouterEvent].
+  static PbtAction<H> resolveUri<H>({
+    String name = 'router_resolve_uri',
+    int weight = 1,
+    required NavigationRouter Function(H host) routerOf,
+    required Uri Function(H host, PbtContext ctx) uriOf,
+    Object? Function(H host, PbtContext ctx)? entryTypeOf,
+    RouteStackMutationType mutationType = RouteStackMutationType.setStack,
+    RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Uri uri, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, Uri uri)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final uri = uriOf(host, ctx);
+      final future = routerOf(host).addCompletable(
+        ResolveRawPathRouterEvent(
+          uri,
+          entryType: entryTypeOf?.call(host, ctx),
+          mutationType: mutationType,
+          policy: policy,
+        ),
+      );
+      if (onPending != null) {
+        onPending(host, uri, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, uri);
+    },
+  );
+
+  /// Builds an atomic action switching a [RouterProxy] to a target router.
+  static PbtAction<H> switchRouter<H>({
+    String name = 'router_proxy_switch',
+    int weight = 1,
+    required RouterProxy Function(H host) proxyOf,
+    required NavigationRouter Function(H host, PbtContext ctx) nextRouterOf,
+    String? Function(H host, PbtContext ctx)? scopeIdOf,
+    RoutePageDecorator? Function(H host, PbtContext ctx)? pageDecoratorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, NavigationRouter nextRouter)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(proxyOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final next = nextRouterOf(host, ctx);
+      final ok = _runSyncWithOptionalError(
+        host,
+        () => proxyOf(host).switchRouter(
+          next,
+          scopeId: scopeIdOf?.call(host, ctx),
+          pageDecorator: pageDecoratorOf?.call(host, ctx),
+        ),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, next);
+    },
+  );
+
+  /// Builds an atomic action disposing a [RouterProxy] without blocking.
+  static PbtAction<H> disposeProxy<H>({
+    String name = 'router_proxy_dispose',
+    int weight = 1,
+    required RouterProxy Function(H host) proxyOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(proxyOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final result = proxyOf(host).dispose();
+      if (result is Future<void>) {
+        if (onPending != null) {
+          onPending(host, _guardVoidFuture(host, result, onError));
+        } else {
+          _handleAsyncFailure(host, result, onError);
+        }
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action starting `supervisor.init()` without blocking.
+  static PbtAction<H> supervisorInit<H, K>({
+    String name = 'router_supervisor_init',
+    int weight = 1,
+    required RouterSupervisor<K> Function(H host) supervisorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      final sup = supervisorOf(host);
+      return !sup.isInitialized && (allowClosed || _isSupervisorOpen(sup));
+    },
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = supervisorOf(host).init();
+      if (onPending != null) {
+        onPending(host, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action calling `transitionTo` or `tryTransitionTo` on a
+  /// [RouterSupervisor] without blocking.
+  static PbtAction<H> supervisorTransitionTo<H, K>({
+    String name = 'router_supervisor_transition',
+    int weight = 1,
+    required RouterSupervisor<K> Function(H host) supervisorOf,
+    required K Function(H host, PbtContext ctx) targetOf,
+    bool useTry = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, K target, Future<Object?> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, K target)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      final sup = supervisorOf(host);
+      return allowClosed || _isSupervisorOpen(sup);
+    },
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final sup = supervisorOf(host);
+      final target = targetOf(host, ctx);
+      Future<Object?>? future;
+      final ok = _runSyncWithOptionalError(host, () {
+        future = useTry
+            ? sup.tryTransitionTo(target)
+            : sup.transitionTo(target);
+      }, onError);
+      if (!ok || future == null) return;
+      if (onPending != null) {
+        onPending(host, target, _guardObjectFuture(host, future!, onError));
+      } else {
+        _handleAsyncFailure(host, future!, onError);
+      }
+      onAfter?.call(host, target);
+    },
+  );
+
+  /// Builds an atomic action calling `supervisor.reboot()` without blocking.
+  static PbtAction<H> supervisorReboot<H, K>({
+    String name = 'router_supervisor_reboot',
+    int weight = 1,
+    required RouterSupervisor<K> Function(H host) supervisorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isSupervisorOpen(supervisorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      Future<void>? future;
+      final ok = _runSyncWithOptionalError(
+        host,
+        () => future = supervisorOf(host).reboot(),
+        onError,
+      );
+      if (!ok || future == null) return;
+      if (onPending != null) {
+        onPending(host, _guardVoidFuture(host, future!, onError));
+      } else {
+        _handleAsyncFailure(host, future!, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action calling `supervisor.resync()` without blocking.
+  static PbtAction<H> supervisorResync<H, K>({
+    String name = 'router_supervisor_resync',
+    int weight = 1,
+    required RouterSupervisor<K> Function(H host) supervisorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isSupervisorOpen(supervisorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = supervisorOf(host).resync();
+      if (onPending != null) {
+        onPending(host, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action updating a [MutableSignal] driving a
+  /// `RouterSupervisor.fromSignal` or `RouterProxy.fromSignal`.
+  static PbtAction<H> updateKeySignal<H, K>({
+    String name = 'router_update_key_signal',
+    int weight = 1,
+    required MutableSignal<K> Function(H host) signalOf,
+    required K Function(H host, PbtContext ctx) nextValueOf,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, K nextValue)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final next = nextValueOf(host, ctx);
+      final ok = _runSyncWithOptionalError(
+        host,
+        () => signalOf(host).value = next,
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, next);
+    },
+  );
+
+  /// Builds an atomic action writing a sequence of keys inside [SignalBatch]
+  /// (for multi-hop `A -> B -> C` or oscillation `A -> B -> A` stress tests).
+  static PbtAction<H> batchKeySignal<H, K>({
+    String name = 'router_batch_key_signal',
+    int weight = 1,
+    required MutableSignal<K> Function(H host) signalOf,
+    required List<K> Function(H host, PbtContext ctx) batchValuesOf,
+    bool useSignalBatch = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, List<K> values)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final values = batchValuesOf(host, ctx);
+      final signal = signalOf(host);
+      final ok = _runSyncWithOptionalError(host, () {
+        if (useSignalBatch) {
+          SignalBatch.run(() {
+            for (final value in values) {
+              signal.value = value;
+            }
+          });
+        } else {
+          for (final value in values) {
+            signal.value = value;
+          }
+        }
+      }, onError);
+      if (!ok) return;
+      onAfter?.call(host, values);
+    },
+  );
+
+  /// Builds an atomic action cancelling a supervisor's parent [CancelSource].
+  static PbtAction<H> cancelSupervisorParent<H>({
+    String name = 'router_supervisor_cancel_parent',
+    int weight = 1,
+    required CancelSource Function(H host) cancelSourceOf,
+    CancelReason reason = const ExternalCancelReason('pbt_parent_cancel'),
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) && !cancelSourceOf(host).isCancelled,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      cancelSourceOf(host).cancel(reason);
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action disposing a [RouterSupervisor] without blocking.
+  static PbtAction<H> disposeSupervisor<H, K>({
+    String name = 'router_supervisor_dispose',
+    int weight = 1,
+    required RouterSupervisor<K> Function(H host) supervisorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      final sup = supervisorOf(host);
+      return allowClosed || (!sup.isDisposing && !sup.isDisposed);
+    },
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = supervisorOf(host).dispose();
+      if (onPending != null) {
+        onPending(host, _guardVoidFuture(host, future, onError));
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action disposing a [RouterStateMachine] without blocking.
+  static PbtAction<H> disposeRouter<H>({
+    String name = 'router_dispose',
+    int weight = 1,
+    required RouterStateMachine Function(H host) routerOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isRouterOpen(routerOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final result = routerOf(host).dispose();
+      if (result is Future<void>) {
+        if (onPending != null) {
+          onPending(host, _guardVoidFuture(host, result, onError));
+        } else {
+          _handleAsyncFailure(host, result, onError);
+        }
+      }
+      onAfter?.call(host);
+    },
+  );
+}

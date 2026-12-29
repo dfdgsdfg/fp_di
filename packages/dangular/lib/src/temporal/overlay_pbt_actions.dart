@@ -1,0 +1,784 @@
+import 'dart:async';
+
+import 'package:dangular_overlay/dangular_overlay.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:fp_path/fp_path.dart';
+import 'package:temporal_prop/temporal_prop.dart';
+
+bool _isOverlayNavOpen(OverlayNavigator nav) {
+  if (nav.isDisposed) return false;
+  if (nav is LifecycleManageable) {
+    return !(nav as LifecycleManageable).isDisposing;
+  }
+  return true;
+}
+
+void _handleOverlayAsyncFailure<H>(
+  H host,
+  Future<Object?> future,
+  void Function(H host, Object error, StackTrace stack)? onError,
+) {
+  unawaited(
+    future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        if (onError != null) {
+          onError(host, error, stack);
+          return;
+        }
+        Error.throwWithStackTrace(error, stack);
+      },
+    ),
+  );
+}
+
+Future<void> _guardOverlayVoidFuture<H>(
+  H host,
+  Future<void> future,
+  void Function(H host, Object error, StackTrace stack)? onError,
+) {
+  if (onError == null) return future;
+  return future.then<void>(
+    (_) {},
+    onError: (Object error, StackTrace stack) {
+      onError(host, error, stack);
+    },
+  );
+}
+
+bool _runOverlaySync<H>(
+  H host,
+  void Function() action,
+  void Function(H host, Object error, StackTrace stack)? onError,
+) {
+  try {
+    action();
+    return true;
+  } catch (error, stack) {
+    if (onError != null) {
+      onError(host, error, stack);
+      return false;
+    }
+    rethrow;
+  }
+}
+
+/// Reusable one-operation [PbtAction] builders for [OverlayNavigator],
+/// [OverlayNavigatorProxy], [OverlayScheduler], [RouterOverlayMediator], and
+/// [PageOverlayTarget] harnesses under [TemporalGenerator].
+abstract final class OverlayPbtActions {
+  /// Builds an atomic action pushing an [OverlayRoute] onto [navigatorOf].
+  static PbtAction<H> push<H>({
+    String name = 'overlay_push',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required OverlayRoute<dynamic> Function(H host, PbtContext ctx) routeOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, OverlayRoute<dynamic> route, Future<void> future)?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, OverlayRoute<dynamic> route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      final future = navigatorOf(host).push(route);
+      if (onPending != null) {
+        onPending(host, route, _guardOverlayVoidFuture(host, future, onError));
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action popping an overlay by [keyOf] with optional
+  /// [resultOf].
+  static PbtAction<H> pop<H>({
+    String name = 'overlay_pop',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required IdentityKey Function(H host, PbtContext ctx) keyOf,
+    Object? Function(H host, PbtContext ctx)? resultOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, IdentityKey key, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, IdentityKey key)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final key = keyOf(host, ctx);
+      final future = navigatorOf(host).pop(key, resultOf?.call(host, ctx));
+      if (onPending != null) {
+        onPending(host, key, _guardOverlayVoidFuture(host, future, onError));
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, key);
+    },
+  );
+
+  /// Builds an atomic action popping overlays matching [prefixOf].
+  static PbtAction<H> popByPrefix<H>({
+    String name = 'overlay_pop_by_prefix',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required IdentityKey Function(H host, PbtContext ctx) prefixOf,
+    bool includePinned = false,
+    bool includePersistent = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, IdentityKey prefix, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, IdentityKey prefix)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final prefix = prefixOf(host, ctx);
+      final future = navigatorOf(host).popByPrefix(
+        prefix,
+        includePinned: includePinned,
+        includePersistent: includePersistent,
+      );
+      if (onPending != null) {
+        onPending(host, prefix, _guardOverlayVoidFuture(host, future, onError));
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, prefix);
+    },
+  );
+
+  /// Builds an atomic action popping all overlays on [navigatorOf].
+  static PbtAction<H> popAll<H>({
+    String name = 'overlay_pop_all',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    bool includePinned = false,
+    bool includePersistent = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = navigatorOf(host).popAll(
+        includePinned: includePinned,
+        includePersistent: includePersistent,
+      );
+      if (onPending != null) {
+        onPending(host, _guardOverlayVoidFuture(host, future, onError));
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action replacing the overlay stack via `setStack`.
+  static PbtAction<H> setStack<H>({
+    String name = 'overlay_set_stack',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required List<OverlayRoute<dynamic>> Function(H host, PbtContext ctx)
+    routesOf,
+    bool preservePinned = true,
+    bool preservePersistent = true,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(
+      H host,
+      List<OverlayRoute<dynamic>> routes,
+      Future<void> future,
+    )?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, List<OverlayRoute<dynamic>> routes)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final routes = routesOf(host, ctx);
+      final future = navigatorOf(host).setStack(
+        routes,
+        preservePinned: preservePinned,
+        preservePersistent: preservePersistent,
+      );
+      if (onPending != null) {
+        onPending(host, routes, _guardOverlayVoidFuture(host, future, onError));
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, routes);
+    },
+  );
+
+  /// Builds an atomic action updating `currentPatternPath` on [navigatorOf].
+  static PbtAction<H> routeChanged<H>({
+    String name = 'overlay_route_changed',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required PatternPath<Object?>? Function(H host, PbtContext ctx)
+    patternPathOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, PatternPath<Object?>? path, Future<void> future)?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, PatternPath<Object?>? path)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final path = patternPathOf(host, ctx);
+      final future = navigatorOf(host).setCurrentPatternPath(path);
+      if (onPending != null) {
+        onPending(host, path, _guardOverlayVoidFuture(host, future, onError));
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, path);
+    },
+  );
+
+  /// Builds an atomic action switching an [OverlayNavigatorProxy] to a target
+  /// navigator.
+  static PbtAction<H> switchNavigator<H>({
+    String name = 'overlay_proxy_switch',
+    int weight = 1,
+    required OverlayNavigatorProxy Function(H host) proxyOf,
+    required OverlayNavigator Function(H host, PbtContext ctx) nextNavigatorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, OverlayNavigator next)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !proxyOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final next = nextNavigatorOf(host, ctx);
+      final ok = _runOverlaySync(
+        host,
+        () => proxyOf(host).switchNavigator(next),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, next);
+    },
+  );
+
+  /// Builds an atomic action disposing an [OverlayNavigatorStateMachine]
+  /// (including externally disposing an inner navigator behind a proxy).
+  static PbtAction<H> disposeNavigator<H>({
+    String name = 'overlay_dispose_navigator',
+    int weight = 1,
+    required OverlayNavigatorStateMachine Function(H host) navigatorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final result = navigatorOf(host).dispose();
+      if (result is Future<void>) {
+        if (onPending != null) {
+          onPending(host, _guardOverlayVoidFuture(host, result, onError));
+        } else {
+          _handleOverlayAsyncFailure(host, result, onError);
+        }
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action disposing an [OverlayNavigatorProxy].
+  static PbtAction<H> disposeProxy<H>({
+    String name = 'overlay_proxy_dispose',
+    int weight = 1,
+    required OverlayNavigatorProxy Function(H host) proxyOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !proxyOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = proxyOf(host).dispose();
+      if (onPending != null) {
+        onPending(host, _guardOverlayVoidFuture(host, future, onError));
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action enqueuing an [AppOverlaySchedulerRoute].
+  static PbtAction<H> enqueueApp<H>({
+    String name = 'overlay_enqueue_app',
+    int weight = 1,
+    required OverlayScheduler Function(H host) schedulerOf,
+    required AppOverlaySchedulerRoute Function(H host, PbtContext ctx) entryOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, AppOverlaySchedulerRoute entry)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final entry = entryOf(host, ctx);
+      schedulerOf(host).enqueue(entry);
+      onAfter?.call(host, entry);
+    },
+  );
+
+  /// Builds an atomic action enqueuing a [PageOverlaySchedulerRoute].
+  static PbtAction<H> enqueuePage<H>({
+    String name = 'overlay_enqueue_page',
+    int weight = 1,
+    required OverlayScheduler Function(H host) schedulerOf,
+    required PageOverlaySchedulerRoute Function(H host, PbtContext ctx) entryOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, PageOverlaySchedulerRoute entry)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final entry = entryOf(host, ctx);
+      schedulerOf(host).enqueue(entry);
+      onAfter?.call(host, entry);
+    },
+  );
+
+  /// Builds an atomic action cancelling a pending [OverlaySchedulerRoute].
+  static PbtAction<H> cancelPending<H>({
+    String name = 'overlay_scheduler_cancel',
+    int weight = 1,
+    required OverlayScheduler Function(H host) schedulerOf,
+    required OverlaySchedulerRoute Function(H host, PbtContext ctx) entryOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, OverlaySchedulerRoute entry, bool cancelled)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final entry = entryOf(host, ctx);
+      final cancelled = schedulerOf(host).cancel(entry);
+      onAfter?.call(host, entry, cancelled);
+    },
+  );
+
+  /// Builds an atomic action removing entries matching [predicateOf] from
+  /// [schedulerOf].
+  static PbtAction<H> removeWhere<H>({
+    String name = 'overlay_scheduler_remove_where',
+    int weight = 1,
+    required OverlayScheduler Function(H host) schedulerOf,
+    required bool Function(OverlaySchedulerRoute entry) Function(
+      H host,
+      PbtContext ctx,
+    )
+    predicateOf,
+    bool includeActive = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final predicate = predicateOf(host, ctx);
+      final ok = _runOverlaySync(
+        host,
+        () => schedulerOf(
+          host,
+        ).removeWhere(predicate, includeActive: includeActive),
+        onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action clearing [schedulerOf].
+  static PbtAction<H> clearScheduler<H>({
+    String name = 'overlay_scheduler_clear',
+    int weight = 1,
+    required OverlayScheduler Function(H host) schedulerOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      schedulerOf(host).clear();
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action notifying [schedulerOf] that its active overlay
+  /// dismissed.
+  static PbtAction<H> notifyActiveDismissed<H>({
+    String name = 'overlay_scheduler_notify_dismissed',
+    int weight = 1,
+    required OverlayScheduler Function(H host) schedulerOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      schedulerOf(host).notifyActiveDismissed();
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action re-evaluating pending entries on a
+  /// [PriorityOverlayScheduler].
+  static PbtAction<H> evaluateScheduler<H>({
+    String name = 'overlay_scheduler_evaluate',
+    int weight = 1,
+    required PriorityOverlayScheduler Function(H host) schedulerOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      schedulerOf(host).evaluate();
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action disposing [schedulerOf].
+  static PbtAction<H> disposeScheduler<H>({
+    String name = 'overlay_scheduler_dispose',
+    int weight = 1,
+    required OverlayScheduler Function(H host) schedulerOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !schedulerOf(host).isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      schedulerOf(host).dispose();
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action initializing an [OverlayMediator].
+  static PbtAction<H> initializeMediator<H>({
+    String name = 'overlay_mediator_initialize',
+    int weight = 1,
+    required OverlayMediator Function(H host) mediatorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      final snap = mediatorOf(host).snapshot;
+      return allowClosed || !snap.isDisposed;
+    },
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final ok = _runOverlaySync(host, mediatorOf(host).initialize, onError);
+      if (!ok) return;
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action invoking `mediator.handleSystemBack()`.
+  static PbtAction<H> handleSystemBack<H>({
+    String name = 'overlay_mediator_back',
+    int weight = 1,
+    required OverlayMediator Function(H host) mediatorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<bool> future)? onPending,
+    void Function(H host, bool consumed)? onResult,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !mediatorOf(host).snapshot.isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = mediatorOf(host).handleSystemBack();
+      if (onPending != null) {
+        onPending(host, future);
+      } else {
+        unawaited(
+          future.then<void>(
+            (consumed) => onResult?.call(host, consumed),
+            onError: (Object error, StackTrace stack) {
+              if (onError != null) {
+                onError(host, error, stack);
+                return;
+              }
+              Error.throwWithStackTrace(error, stack);
+            },
+          ),
+        );
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action registering a [PageOverlayTarget] on [mediatorOf].
+  static PbtAction<H> registerPageTarget<H>({
+    String name = 'overlay_register_page_target',
+    int weight = 1,
+    required OverlayMediator Function(H host) mediatorOf,
+    required PageOverlayTarget Function(H host, PbtContext ctx) targetOf,
+    bool Function()? Function(H host, PbtContext ctx)? isVisibleOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, PageOverlayTarget target)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !mediatorOf(host).snapshot.isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final target = targetOf(host, ctx);
+      mediatorOf(
+        host,
+      ).registerPageTarget(target, isVisible: isVisibleOf?.call(host, ctx));
+      onAfter?.call(host, target);
+    },
+  );
+
+  /// Builds an atomic action unregistering a [PageOverlayTarget].
+  static PbtAction<H> unregisterPageTarget<H>({
+    String name = 'overlay_unregister_page_target',
+    int weight = 1,
+    required OverlayMediator Function(H host) mediatorOf,
+    required PageOverlayTarget Function(H host, PbtContext ctx) targetOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, PageOverlayTarget target)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !mediatorOf(host).snapshot.isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final target = targetOf(host, ctx);
+      mediatorOf(host).unregisterPageTarget(target);
+      onAfter?.call(host, target);
+    },
+  );
+
+  /// Builds an atomic action pushing a [PageOverlayRoute] onto [targetOf].
+  static PbtAction<H> pushPageOverlay<H>({
+    String name = 'overlay_push_page',
+    int weight = 1,
+    required PageOverlayTarget Function(H host, PbtContext ctx) targetOf,
+    required PageOverlayRoute<dynamic> Function(H host, PbtContext ctx) routeOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, PageOverlayRoute<dynamic> route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      targetOf(host, ctx).pushPageOverlay(route);
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action popping a page overlay by [keyOf].
+  static PbtAction<H> popPageOverlay<H>({
+    String name = 'overlay_pop_page',
+    int weight = 1,
+    required PageOverlayTarget Function(H host, PbtContext ctx) targetOf,
+    required IdentityKey Function(H host, PbtContext ctx) keyOf,
+    Object? Function(H host, PbtContext ctx)? resultOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, IdentityKey key)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final key = keyOf(host, ctx);
+      targetOf(host, ctx).popPageOverlay(key, resultOf?.call(host, ctx));
+      onAfter?.call(host, key);
+    },
+  );
+
+  /// Builds an atomic action disposing a [PageOverlayStateMachine].
+  static PbtAction<H> disposePageTarget<H>({
+    String name = 'overlay_dispose_page_target',
+    int weight = 1,
+    required PageOverlayStateMachine Function(H host, PbtContext ctx) targetOf,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final result = targetOf(host, ctx).dispose();
+      if (result is Future<void>) {
+        if (onPending != null) {
+          onPending(host, _guardOverlayVoidFuture(host, result, onError));
+        } else {
+          _handleOverlayAsyncFailure(host, result, onError);
+        }
+      }
+      onAfter?.call(host);
+    },
+  );
+
+  /// Builds an atomic action disposing an [OverlayMediator].
+  static PbtAction<H> disposeMediator<H>({
+    String name = 'overlay_mediator_dispose',
+    int weight = 1,
+    required OverlayMediator Function(H host) mediatorOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (allowClosed || !mediatorOf(host).snapshot.isDisposed),
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      mediatorOf(host).dispose();
+      onAfter?.call(host);
+    },
+  );
+}

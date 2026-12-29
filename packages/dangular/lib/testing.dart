@@ -4,8 +4,9 @@
 /// `dangular_view_model/testing.dart`, `fp_di/testing.dart`, `FakeViewModel`,
 /// `TemporalViewModelScope`, `TemporalViewModelObserver`,
 /// `TemporalRouterVisibilityObserver`, `ViewModelPbtActions`,
-/// `ViewModelWidgetPbtActions`, `temporal_prop`, and
-/// `temporal_prop_flutter` test helpers/matchers.
+/// `ViewModelWidgetPbtActions`, `RouterPbtActions`, `OverlayPbtActions`,
+/// `SessionRouterPbtActions`, `RouterOverlayWidgetPbtActions`,
+/// `temporal_prop`, and `temporal_prop_flutter` test helpers/matchers.
 library;
 
 export 'package:dangular_state_machine/verification.dart';
@@ -16,6 +17,10 @@ export 'package:fp_di/testing.dart';
 export 'package:temporal_prop/temporal_prop.dart';
 export 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 
+export 'src/temporal/overlay_pbt_actions.dart';
+export 'src/temporal/router_overlay_widget_pbt_actions.dart';
+export 'src/temporal/router_pbt_actions.dart';
+export 'src/temporal/session_router_pbt_actions.dart';
 export 'src/temporal/temporal_router_visibility_observer.dart';
 export 'src/temporal/temporal_view_model_observer.dart';
 export 'src/temporal/temporal_view_model_scope.dart';
