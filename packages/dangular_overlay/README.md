@@ -2,7 +2,7 @@
 
 Declarative app and page overlays with typed results, priority scheduling,
 session switching, and router coordination. See the
-[canonical spec](../../specs/router/overlay/spec.md).
+[canonical spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/router/overlay/spec.md).
 
 Initialize state machines before dispatching events or initializing a mediator:
 
@@ -62,6 +62,9 @@ within each lane. Newer entries paint above older entries with equal priority.
   duplicate-key enqueues while matching entries remain active or pending
   (settling dropped futures with `null`), and `RouterOverlayMediator.snapshot`
   exposes an immutable diagnostic snapshot.
+- **Entry points:** `package:dangular_overlay/dangular_overlay.dart` (runtime),
+  `contract.dart` (pure contracts), `temporal.dart` (contract-only temporal
+  surface), and `testing.dart` (test-only runtime observation helpers).
 
 ## Examples
 

@@ -3,6 +3,12 @@ description: Event-queued state-machine Flutter RouterDelegate built on fp_path 
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_router
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+topics:
+  - router
+  - navigation
+  - routing
+  - state-machine
+  - flutter
 resolution: workspace
 
 environment:

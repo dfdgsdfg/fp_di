@@ -1,8 +1,46 @@
 # dangular_router
 
-Event-queued state-machine Flutter RouterDelegate built on fp_path and dangular_state_machine with Parse -> Resolve -> Apply, exit tracking, `RouterProxy`, and `RouterSupervisor`.
+Event-queued state-machine Flutter `RouterDelegate` built on `fp_path` and
+`dangular_state_machine` with `Parse -> Resolve -> Apply`, `RouteExitTracker`,
+`RouterProxy`, and `RouterSupervisor`.
 
-See [specs/router/core/spec.md](../../specs/router/core/spec.md) for contracts and architecture.
+See the
+[canonical router spec](https://github.com/dfdgsdfg/fp_di/blob/main/specs/router/core/spec.md)
+for contracts and architecture.
+
+## Quick start
+
+Initialize `RouterStateMachine` before dispatching events or mounting
+`NavigationRouterDelegate`:
+
+```dart
+final router = RouterStateMachine(
+  initialRoutes: [HomeRoute()],
+  parser: PatternRouteParser([
+    RouteDefinition(
+      pattern: PatternPath.root / 'items' / RouteSlot.int('id'),
+      name: 'item',
+      builder: (path) => [HomeRoute(), ItemRoute(path)],
+    ),
+  ]),
+);
+await router.init();
+
+final delegate = NavigationRouterDelegate(
+  router: router,
+  enableWebUrlSync: true,
+);
+```
+
+- **Scoped switching & supervision:** Wrap base and session routers behind
+  `RouterProxy` (imperative or `.fromSignal`) or `RouterSupervisor`
+  (`SupervisorPlan` transitions, `RouteExitTracker` teardown waits, and
+  hierarchical `pageIdentityPrefix` isolation).
+- **4-tier system back:** `onSystemBack` -> active `PopScope` / modal routes
+  -> `RouterState.canPop` -> optional `onRootBack`.
+- **Entry points:** `package:dangular_router/dangular_router.dart` (runtime),
+  `contract.dart` (pure contracts), `temporal.dart` (contract-only temporal
+  surface), and `testing.dart` (test-only runtime observation helpers).
 
 ## Examples
 

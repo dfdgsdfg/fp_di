@@ -186,6 +186,14 @@ jobs:
         working-directory: packages/dangular_view_model
         run: flutter pub publish --dry-run
 
+      - name: Publication dry run of dangular_router
+        working-directory: packages/dangular_router
+        run: flutter pub publish --dry-run
+
+      - name: Publication dry run of dangular_overlay
+        working-directory: packages/dangular_overlay
+        run: flutter pub publish --dry-run
+
       - name: Benchmarks on manual dispatch
         if: github.event_name == 'workflow_dispatch'
         run: dart run agents/scripts/benchmark.dart
@@ -225,9 +233,9 @@ jobs:
       - name: Copy the packages out of the workspace
         run: |
           mkdir -p "$RUNNER_TEMP/minimum"
-          cp -R packages/fp_key packages/fp_key_flutter packages/fp_di packages/fp_di_flutter packages/fp_cancel packages/fp_path packages/fp_signal packages/fp_listenable packages/dangular_state_machine packages/dangular_view_model "$RUNNER_TEMP/minimum/"
+          cp -R packages/fp_key packages/fp_key_flutter packages/fp_di packages/fp_di_flutter packages/fp_cancel packages/fp_path packages/fp_signal packages/fp_listenable packages/dangular_state_machine packages/dangular_view_model packages/dangular_router packages/dangular_overlay "$RUNNER_TEMP/minimum/"
           cd "$RUNNER_TEMP/minimum"
-          sed -i '/^resolution: workspace/d' fp_key/pubspec.yaml fp_key_flutter/pubspec.yaml fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_cancel/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml dangular_state_machine/pubspec.yaml dangular_view_model/pubspec.yaml
+          sed -i '/^resolution: workspace/d' fp_key/pubspec.yaml fp_key_flutter/pubspec.yaml fp_di/pubspec.yaml fp_di_flutter/pubspec.yaml fp_cancel/pubspec.yaml fp_path/pubspec.yaml fp_signal/pubspec.yaml fp_listenable/pubspec.yaml dangular_state_machine/pubspec.yaml dangular_view_model/pubspec.yaml dangular_router/pubspec.yaml dangular_overlay/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_key:\n    path: ../fp_key\n' >> fp_key_flutter/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n' >> fp_di/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_di:\n    path: ../fp_di\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n  fp_key_flutter:\n    path: ../fp_key_flutter\n' >> fp_di_flutter/pubspec.yaml
@@ -236,6 +244,8 @@ jobs:
           printf '\ndependency_overrides:\n  fp_signal:\n    path: ../fp_signal\n  fp_key:\n    path: ../fp_key\n  fp_key_flutter:\n    path: ../fp_key_flutter\n' >> fp_listenable/pubspec.yaml
           printf '\ndependency_overrides:\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n  fp_signal:\n    path: ../fp_signal\n' >> dangular_state_machine/pubspec.yaml
           printf '\ndependency_overrides:\n  dangular_state_machine:\n    path: ../dangular_state_machine\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n  fp_key_flutter:\n    path: ../fp_key_flutter\n  fp_signal:\n    path: ../fp_signal\n  fp_listenable:\n    path: ../fp_listenable\n' >> dangular_view_model/pubspec.yaml
+          printf '\ndependency_overrides:\n  dangular_state_machine:\n    path: ../dangular_state_machine\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n  fp_key_flutter:\n    path: ../fp_key_flutter\n  fp_path:\n    path: ../fp_path\n  fp_signal:\n    path: ../fp_signal\n' >> dangular_router/pubspec.yaml
+          printf '\ndependency_overrides:\n  dangular_router:\n    path: ../dangular_router\n  dangular_state_machine:\n    path: ../dangular_state_machine\n  fp_cancel:\n    path: ../fp_cancel\n  fp_key:\n    path: ../fp_key\n  fp_key_flutter:\n    path: ../fp_key_flutter\n  fp_path:\n    path: ../fp_path\n  fp_signal:\n    path: ../fp_signal\n' >> dangular_overlay/pubspec.yaml
 
       - name: fp_key tests
         working-directory: ${{ runner.temp }}/minimum/fp_key
@@ -293,6 +303,18 @@ jobs:
 
       - name: dangular_view_model tests
         working-directory: ${{ runner.temp }}/minimum/dangular_view_model
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: dangular_router tests
+        working-directory: ${{ runner.temp }}/minimum/dangular_router
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: dangular_overlay tests
+        working-directory: ${{ runner.temp }}/minimum/dangular_overlay
         run: |
           flutter pub get
           flutter test

@@ -3,6 +3,12 @@ description: Declarative Flutter overlay stack, z-order lanes, priority OverlayS
 version: 0.1.0
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_overlay
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
+topics:
+  - overlay
+  - modal
+  - dialog
+  - navigation
+  - flutter
 resolution: workspace
 
 environment:

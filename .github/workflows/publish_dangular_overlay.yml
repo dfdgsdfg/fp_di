@@ -1,0 +1,64 @@
+name: Publish dangular_overlay
+
+# pub.dev publishes only from a push of a tag that matches the tag pattern of
+# the package (admin page of dangular_overlay):
+# dangular_overlay/v{{version}}.
+# Push this tag after the dangular_router, dangular_state_machine, fp_key,
+# fp_key_flutter, and fp_path versions that the pubspec requires are on pub.dev.
+on:
+  push:
+    tags:
+      - 'dangular_overlay/v[0-9]+.[0-9]+.[0-9]+*'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish dangular_overlay to pub.dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # pub.dev requires this environment; its protection rules hold the run
+    # until a reviewer approves it.
+    environment: pub.dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the pinned Flutter version
+        id: flutter
+        run: echo "version=$(sed -n 's/^flutter = "\(.*\)"/\1/p' .mise.toml)" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.flutter.outputs.version }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: The tag names the version of the pubspec
+        working-directory: packages/dangular_overlay
+        run: |
+          version="$(sed -n 's/^version: *//p' pubspec.yaml)"
+          if [ "$GITHUB_REF_NAME" != "dangular_overlay/v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match dangular_overlay/v$version of pubspec.yaml"
+            exit 1
+          fi
+
+      - name: Tests
+        run: flutter test packages/dangular_overlay/test
+
+      - name: Dry run
+        working-directory: packages/dangular_overlay
+        run: flutter pub publish --dry-run
+
+      # Mints the OIDC token for pub.dev just before the upload, so that it
+      # does not expire during the steps above.
+      - uses: dart-lang/setup-dart@v1
+
+      - name: Publish
+        working-directory: packages/dangular_overlay
+        run: flutter pub publish --force
