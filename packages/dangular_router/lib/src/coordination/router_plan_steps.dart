@@ -33,10 +33,15 @@ abstract final class RouterPlanSteps {
     CommandPlan<S, E> Function(CommandPlanContext<S, E> context)? next,
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'push');
-    return resolved.pushRoute(
-      buildRoute(context),
-      allowDuplicate: allowDuplicate,
-      policy: policy,
+    return resolved.addCompletable(
+      CancellableRouterEvent(
+        PushRouterEvent(
+          buildRoute(context),
+          allowDuplicate: allowDuplicate,
+          policy: policy,
+        ),
+        cancelToken: context.cancelToken,
+      ),
     );
   }, next: next == null ? null : (_, context) => next(context));
 
@@ -49,7 +54,12 @@ abstract final class RouterPlanSteps {
     CommandPlan<S, E> Function(CommandPlanContext<S, E> context)? next,
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'pop');
-    return resolved.pop(policy: policy);
+    return resolved.addCompletable(
+      CancellableRouterEvent(
+        PopRouterEvent(policy: policy),
+        cancelToken: context.cancelToken,
+      ),
+    );
   }, next: next == null ? null : (_, context) => next(context));
 
   /// Builds a [CommandPlan] step that pops routes until [predicate] matches on
@@ -62,7 +72,12 @@ abstract final class RouterPlanSteps {
     CommandPlan<S, E> Function(CommandPlanContext<S, E> context)? next,
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'popUntil');
-    return resolved.popUntil(predicate, policy: policy);
+    return resolved.addCompletable(
+      CancellableRouterEvent(
+        PopUntilRouterEvent(predicate, policy: policy),
+        cancelToken: context.cancelToken,
+      ),
+    );
   }, next: next == null ? null : (_, context) => next(context));
 
   /// Builds a [CommandPlan] step that replaces the top route on [router] (or
@@ -76,7 +91,12 @@ abstract final class RouterPlanSteps {
     CommandPlan<S, E> Function(CommandPlanContext<S, E> context)? next,
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'replaceTop');
-    return resolved.replaceTop(buildRoute(context), policy: policy);
+    return resolved.addCompletable(
+      CancellableRouterEvent(
+        ReplaceTopRouterEvent(buildRoute(context), policy: policy),
+        cancelToken: context.cancelToken,
+      ),
+    );
   }, next: next == null ? null : (_, context) => next(context));
 
   /// Builds a [CommandPlan] step that replaces the stack on [router] (or
@@ -90,6 +110,11 @@ abstract final class RouterPlanSteps {
     CommandPlan<S, E> Function(CommandPlanContext<S, E> context)? next,
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'setStack');
-    return resolved.setStack(buildStack(context), policy: policy);
+    return resolved.addCompletable(
+      CancellableRouterEvent(
+        SetStackRouterEvent(buildStack(context), policy: policy),
+        cancelToken: context.cancelToken,
+      ),
+    );
   }, next: next == null ? null : (_, context) => next(context));
 }

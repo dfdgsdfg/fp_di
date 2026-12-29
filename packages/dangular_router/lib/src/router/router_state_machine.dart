@@ -23,7 +23,10 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     List<Command<RouterState, dynamic>> extraCommands = const [],
     super.observers,
     super.parentCancelToken,
-  }) : super(initialState: RouterState(stack: initialRoutes)) {
+  }) : _extraCommandTypes = {
+         for (final command in extraCommands) command.eventType,
+       },
+       super(initialState: RouterState(stack: initialRoutes)) {
     for (final type in const [
       PushRouterEvent,
       PopRouterEvent,
@@ -45,6 +48,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
 
   /// Optional resolver used by [ResolveRawPathRouterEvent].
   final RouteResolver<dynamic>? resolver;
+  final Set<Type> _extraCommandTypes;
   final _queue = Queue<_QueueEntry>();
   _QueueEntry? _active;
   Type? _activeType;
@@ -82,6 +86,47 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     List<NavigationRoute> routes, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
   }) => addCompletable(SetStackRouterEvent(routes, policy: policy));
+
+  @override
+  Object? unwrapEvent(RouterEvent event) {
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      final next = cursor.event;
+      if (identical(next, cursor) || next == null) break;
+      cursor = next;
+      if (_extraCommandTypes.contains(cursor.runtimeType)) {
+        return cursor;
+      }
+    }
+    return identical(cursor, event) ? null : cursor;
+  }
+
+  bool _isEventCancelled(RouterEvent event) {
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      if (cursor is CancellableRouterEvent && cursor.cancelToken.isCancelled) {
+        return true;
+      }
+      final next = cursor.event;
+      if (identical(next, cursor)) break;
+      cursor = next;
+    }
+    return cursor is CancellableRouterEvent && cursor.cancelToken.isCancelled;
+  }
+
+  List<CancelToken>? _collectCancelTokens(RouterEvent event) {
+    List<CancelToken>? tokens;
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      if (cursor is CancellableRouterEvent) {
+        (tokens ??= <CancelToken>[]).add(cursor.cancelToken);
+      }
+      final next = cursor.event;
+      if (identical(next, cursor)) break;
+      cursor = next;
+    }
+    return tokens;
+  }
 
   Type _queueEventType(RouterEvent event) {
     final unwrapped = unwrapEvent(event);
@@ -131,7 +176,12 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     FutureOr<void> Function(RouterEvent) run, {
     required bool shouldComplete,
   }) {
-    if (isDisposed || isDisposing || cancelToken.isCancelled) return null;
+    if (isDisposed ||
+        isDisposing ||
+        cancelToken.isCancelled ||
+        _isEventCancelled(event)) {
+      return null;
+    }
     final type = _queueEventType(event);
     if (event.policy == RouterQueuePolicy.droppable &&
         (_activeType == type || _queueHasType(type))) {
@@ -169,6 +219,14 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
       return null;
     }
     final entry = _QueueEntry(event, run);
+    final tokens = _collectCancelTokens(event);
+    if (tokens != null) {
+      entry.bindCancelTokens(tokens, () {
+        if (_queue.remove(entry)) {
+          entry.settle();
+        }
+      });
+    }
     _queue.add(entry);
     _drain();
     return entry.done.future;
@@ -185,6 +243,11 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
           !isDisposing &&
           !cancelToken.isCancelled) {
         final entry = _queue.removeFirst();
+        entry.detachCancelListeners();
+        if (_isEventCancelled(entry.event)) {
+          entry.settle();
+          continue;
+        }
         _active = entry;
         _activeType = _queueEventType(entry.event);
         var syncDone = false;
@@ -210,6 +273,12 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
             _activeType = null;
           }
           entry.settle();
+          if (_queue.isNotEmpty &&
+              !isDisposed &&
+              !isDisposing &&
+              !cancelToken.isCancelled) {
+            scheduleMicrotask(_drain);
+          }
           rethrow;
         }
         if (syncDone) {
@@ -390,7 +459,27 @@ final class _QueueEntry {
   final RouterEvent event;
   final FutureOr<void> Function(RouterEvent) run;
   final done = Completer<void>();
+  List<CancelListener>? _cancelDetachers;
+
+  void bindCancelTokens(List<CancelToken> tokens, void Function() onCancelled) {
+    final detachers = <CancelListener>[];
+    for (final token in tokens) {
+      detachers.add(token.addListener(onCancelled));
+    }
+    _cancelDetachers = detachers;
+  }
+
+  void detachCancelListeners() {
+    final detachers = _cancelDetachers;
+    if (detachers == null) return;
+    _cancelDetachers = null;
+    for (final detach in detachers) {
+      detach();
+    }
+  }
+
   void settle() {
+    detachCancelListeners();
     if (!done.isCompleted) done.complete();
   }
 }

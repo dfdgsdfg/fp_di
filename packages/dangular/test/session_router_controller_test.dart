@@ -522,7 +522,116 @@ void main() {
       expect(seen, const [ValueIdentityKey<String>('before')]);
       expect(identical(proxy.currentState, snapshot), isTrue);
     });
+
+    test(
+      'H2: re-entrant closeSession inside scopeListenable listener during '
+      'openSession restores guest router cleanly and throws superseded error',
+      () async {
+        final guestRouter = RouterStateMachine(
+          initialRoutes: [_Route('guest')],
+        );
+        await guestRouter.init();
+        final switching = RouterProxy(
+          initialRouter: guestRouter,
+          initialScopeId: 'guest',
+        );
+        final ctrl = FpDiSessionRouterController(
+          appScope: app,
+          scopeListenable: scopes,
+          rootRouter: switching,
+          sessionRouterResolver: (scope) => scope.get<RouterStateMachine>(),
+        );
+        addTearDown(() async {
+          await ctrl.closeSession();
+          await switching.dispose();
+          await guestRouter.dispose();
+        });
+
+        var reentered = false;
+        void listener() {
+          if (!identical(scopes.value, app) && !reentered) {
+            reentered = true;
+            unawaited(ctrl.closeSession());
+          }
+        }
+
+        scopes.addListener(listener);
+        addTearDown(() => scopes.removeListener(listener));
+
+        await expectLater(
+          ctrl.openSession(
+            Module(
+              components: [
+                stateMachineComponent<RouterStateMachine>(
+                  dependency: Dependency(
+                    create: () =>
+                        RouterStateMachine(initialRoutes: [_Route('session')]),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          throwsStateError,
+        );
+
+        expect(reentered, isTrue);
+        expect(ctrl.hasActiveSession, isFalse);
+        expect(scopes.value, same(app));
+        expect(switching.activeRouter, same(guestRouter));
+        expect(switching.currentState.scopeId, 'guest');
+      },
+    );
+
+    test(
+      'H4 & MED-05: SessionRouterProxy cancels queued FIFO events on detach '
+      'and preserves state.value == currentState inside SignalBatch',
+      () async {
+        final gate = Completer<void>();
+        final busyRouter = RouterStateMachine(
+          initialRoutes: [_Route('login')],
+          extraCommands: [_GateCommand(gate)],
+        );
+        await busyRouter.init();
+        addTearDown(busyRouter.dispose);
+
+        final proxy = SessionRouterProxy(busyRouter);
+        // Access state before batch to initialize mirror.
+        expect(proxy.state.value.currentPath.toString(), '/login');
+
+        busyRouter.add(_GateEvent());
+        final queuedPush = proxy.pushRoute(_Route('secret'));
+        await Future<void>.delayed(Duration.zero);
+
+        proxy.detach();
+        await queuedPush;
+        gate.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(busyRouter.currentState.currentPath.toString(), '/login');
+
+        // Verify MED-05: detach inside SignalBatch freezes mirror consistently.
+        final proxy2 = SessionRouterProxy(busyRouter);
+        final mirrorState = proxy2.state;
+        expect(mirrorState.value.currentPath.toString(), '/login');
+        SignalBatch.run(() {
+          busyRouter.add(PushRouterEvent(_Route('inside-batch')));
+          proxy2.detach();
+        });
+        expect(proxy2.state.value, same(proxy2.currentState));
+        expect(proxy2.state.value.currentPath.toString(), '/inside-batch');
+      },
+    );
   });
+}
+
+final class _GateEvent extends RouterEvent {}
+
+final class _GateCommand extends Command<RouterState, _GateEvent> {
+  _GateCommand(this.gate);
+  final Completer<void> gate;
+
+  @override
+  Future<void> execute(CommandContext<RouterState, _GateEvent> context) =>
+      gate.future;
 }
 
 final class _SessionCompletablePop extends RouterEvent

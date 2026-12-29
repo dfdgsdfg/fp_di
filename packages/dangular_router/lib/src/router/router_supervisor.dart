@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/widgets.dart';
@@ -67,6 +68,9 @@ final class SupervisedRouteScope {
 ///   active previous scope untouched.
 /// - Waits for outgoing generation routes via an optional [RouteExitTracker]
 ///   before tearing down the previous router and running `onDispose`.
+/// - Cancels each outgoing scope's [CancelToken] immediately upon leaving or
+///   rolling back that scope (before exit animation teardown completes), and
+///   routes teardown or signal-driven transition failures to [onError].
 final class RouterSupervisor<K>
     implements
         NavigationRouter,
@@ -82,11 +86,13 @@ final class RouterSupervisor<K>
     RouteExitTracker? exitTracker,
     Duration exitTimeout = const Duration(milliseconds: 1500),
     CancelToken? parentCancelToken,
+    void Function(Object error, StackTrace stackTrace)? onError,
   }) : _plan = plan,
        _keySignal = null,
        _factory = factory,
        _exitTracker = exitTracker,
        _exitTimeout = exitTimeout,
+       _onError = onError,
        _currentKey = plan.initial,
        _rootCancel = CancelSource(parent: parentCancelToken),
        _proxy = RouterProxy(
@@ -95,6 +101,8 @@ final class RouterSupervisor<K>
 
   /// Creates a [RouterSupervisor] synchronized automatically with [keySignal]
   /// (typically `StateMachinePlanKeySource<K>`).
+  ///
+  /// Throws [ArgumentError] if `keySignal.value` is not declared in [plan].
   RouterSupervisor.fromSignal({
     required SupervisorPlan<K> plan,
     required Signal<K> keySignal,
@@ -103,24 +111,37 @@ final class RouterSupervisor<K>
     RouteExitTracker? exitTracker,
     Duration exitTimeout = const Duration(milliseconds: 1500),
     CancelToken? parentCancelToken,
+    void Function(Object error, StackTrace stackTrace)? onError,
   }) : _plan = plan,
        _keySignal = keySignal,
        _factory = factory,
        _exitTracker = exitTracker,
        _exitTimeout = exitTimeout,
+       _onError = onError,
        _currentKey = plan.initial,
        _rootCancel = CancelSource(parent: parentCancelToken),
        _proxy = RouterProxy(
          initialRouter: _UnattachedSeedRouter(initialRoutes),
-       );
+       ) {
+    final initialSignalKey = keySignal.value;
+    if (!plan.transitions.containsKey(initialSignalKey)) {
+      throw ArgumentError.value(
+        initialSignalKey,
+        'keySignal',
+        'Initial key is not declared in supervisor plan.',
+      );
+    }
+  }
 
   final SupervisorPlan<K> _plan;
   final Signal<K>? _keySignal;
   final SupervisedRouterFactory<K> _factory;
   final RouteExitTracker? _exitTracker;
   final Duration _exitTimeout;
+  final void Function(Object error, StackTrace stackTrace)? _onError;
   final CancelSource _rootCancel;
   final RouterProxy _proxy;
+  final Queue<K> _pendingSignalKeys = Queue<K>();
 
   K _currentKey;
   int _inFlightOps = 0;
@@ -176,12 +197,32 @@ final class RouterSupervisor<K>
 
   @override
   Future<bool> Function()? get onSystemBack =>
-      _isDisposed || _isDisposing ? null : _proxy.onSystemBack;
+      _isDisposed || _isDisposing || _rootCancel.isCancelled
+      ? null
+      : _proxy.onSystemBack;
 
   @override
   set onSystemBack(Future<bool> Function()? value) {
-    if (_isDisposed || _isDisposing) return;
+    if (_isDisposed || _isDisposing || _rootCancel.isCancelled) return;
     _proxy.onSystemBack = value;
+  }
+
+  /// Clears this supervisor's global [onSystemBack] handler only when it is
+  /// identical to [handler].
+  bool clearOnSystemBack(Future<bool> Function() handler) =>
+      _proxy.clearOnSystemBack(handler);
+
+  void _reportError(Object error, StackTrace stackTrace) {
+    final callback = _onError;
+    if (callback != null) {
+      try {
+        callback(error, stackTrace);
+      } catch (callbackError, callbackStack) {
+        Zone.current.handleUncaughtError(callbackError, callbackStack);
+      }
+      return;
+    }
+    Zone.current.handleUncaughtError(error, stackTrace);
   }
 
   @override
@@ -199,30 +240,38 @@ final class RouterSupervisor<K>
     if (_isDisposed || _isDisposing || _isInitialized) return;
     if (_rootCancel.isCancelled) return;
     final signal = _keySignal;
+    if (signal != null && !_signalListenerAttached) {
+      signal.addListener(_onSignalChanged);
+      _signalListenerAttached = true;
+    }
     final startKey = signal != null ? signal.value : _plan.initial;
     await _swapTo(startKey, isReboot: true);
     if (_isDisposed || _isDisposing || _rootCancel.isCancelled) return;
     _isInitialized = true;
-    if (signal != null && !_signalListenerAttached) {
-      signal.addListener(_onSignalChanged);
-      _signalListenerAttached = true;
-      if (signal.value != _currentKey) {
-        _onSignalChanged();
-      }
+    if (signal != null &&
+        (signal.value != _currentKey || _pendingSignalKeys.isNotEmpty)) {
+      _scheduleSignalSync();
     }
   }
 
   void _onSignalChanged() {
-    if (_isDisposed ||
-        _isDisposing ||
-        !_isInitialized ||
-        _rootCancel.isCancelled) {
+    if (_isDisposed || _isDisposing || _rootCancel.isCancelled) {
       return;
     }
     final signal = _keySignal;
     if (signal == null) return;
     final nextKey = signal.value;
+    if (_pendingSignalKeys.isEmpty || _pendingSignalKeys.last != nextKey) {
+      _pendingSignalKeys.add(nextKey);
+    }
+    if (!_isInitialized) {
+      if (_active == null) {
+        _pendingIncomingCancel?.cancel(SupersededCancelReason(nextKey));
+      }
+      return;
+    }
     if (nextKey == _currentKey && _active != null) {
+      _pendingSignalKeys.clear();
       // Cancel any superseded in-flight factory (e.g. A -> B -> A) so B cannot
       // commit after the signal already returned to A.
       _pendingIncomingCancel?.cancel(SupersededCancelReason(nextKey));
@@ -234,30 +283,50 @@ final class RouterSupervisor<K>
     if (_plan.canTransition(_currentKey, nextKey)) {
       _pendingIncomingCancel?.cancel(SupersededCancelReason(nextKey));
     }
+    _scheduleSignalSync();
+  }
+
+  void _scheduleSignalSync() {
     if (_signalSyncScheduled) return;
     _signalSyncScheduled = true;
     unawaited(
       _enqueueOp<void>(() async {
         _signalSyncScheduled = false;
-        if (!_isInitialized ||
-            _isDisposed ||
-            _isDisposing ||
-            _rootCancel.isCancelled) {
-          return;
-        }
-        final desired = _keySignal?.value;
-        if (desired == null || (desired == _currentKey && _active != null)) {
-          return;
-        }
-        if (!_plan.canTransition(_currentKey, desired)) return;
-        await _swapTo(desired, isReboot: false);
-        if (!_isDisposed &&
+        while (!_isDisposed &&
             !_isDisposing &&
-            !_rootCancel.isCancelled &&
-            _keySignal != null &&
-            _keySignal.value != _currentKey) {
-          _onSignalChanged();
+            _isInitialized &&
+            !_rootCancel.isCancelled) {
+          final desired = _keySignal?.value;
+          if (desired == null || (desired == _currentKey && _active != null)) {
+            _pendingSignalKeys.clear();
+            return;
+          }
+          K? nextStep;
+          if (_plan.canTransition(_currentKey, desired)) {
+            _pendingSignalKeys.clear();
+            nextStep = desired;
+          } else {
+            while (_pendingSignalKeys.isNotEmpty) {
+              final candidate = _pendingSignalKeys.removeFirst();
+              if (candidate == _currentKey) continue;
+              if (_plan.canTransition(_currentKey, candidate)) {
+                nextStep = candidate;
+                break;
+              }
+            }
+          }
+          if (nextStep == null) return;
+          try {
+            final committed = await _swapTo(nextStep, isReboot: false);
+            if (!committed) continue;
+          } catch (error, stackTrace) {
+            _pendingSignalKeys.clear();
+            _reportError(error, stackTrace);
+            return;
+          }
         }
+      }).catchError((Object error, StackTrace stackTrace) {
+        _reportError(error, stackTrace);
       }),
     );
   }
@@ -414,6 +483,48 @@ final class RouterSupervisor<K>
     return completer.future;
   }
 
+  Future<T> _raceWithCancel<T>(
+    Future<T> future,
+    CancelToken token, {
+    void Function(T lateValue)? onLateValue,
+  }) {
+    if (token.isCancelled) {
+      if (onLateValue != null) {
+        unawaited(
+          future.then<void>(onLateValue, onError: (Object _, StackTrace _) {}),
+        );
+      }
+      return Future<T>.error(
+        CancelledException(token.reason ?? const ExternalCancelReason()),
+      );
+    }
+    final completer = Completer<T>();
+    final detach = token.addListener(() {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          CancelledException(token.reason ?? const ExternalCancelReason()),
+        );
+      }
+    });
+    future.then(
+      (value) {
+        detach();
+        if (!completer.isCompleted) {
+          completer.complete(value);
+        } else if (onLateValue != null) {
+          onLateValue(value);
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        detach();
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+      },
+    );
+    return completer.future;
+  }
+
   Future<bool> _swapTo(K target, {required bool isReboot}) async {
     if (_isDisposed || _isDisposing || _rootCancel.isCancelled) return false;
     final incomingCancel = CancelSource(parent: _rootCancel.token);
@@ -421,7 +532,26 @@ final class RouterSupervisor<K>
     final nextGeneration = _proxy.scopeGeneration + 1;
     SupervisedRouteScope? incoming;
     try {
-      incoming = await _factory(target, incomingCancel.token);
+      final rawBuild = _factory(target, incomingCancel.token);
+      if (rawBuild is Future<SupervisedRouteScope>) {
+        incoming = await _raceWithCancel<SupervisedRouteScope>(
+          rawBuild,
+          incomingCancel.token,
+          onLateValue: (lateScope) {
+            unawaited(
+              _rollbackIncoming(
+                lateScope,
+                incomingCancel,
+                disposeCancelSource: false,
+              ).catchError((Object error, StackTrace stackTrace) {
+                _reportError(error, stackTrace);
+              }),
+            );
+          },
+        );
+      } else {
+        incoming = rawBuild;
+      }
       if (_shouldAbortIncoming(incomingCancel)) {
         await _rollbackIncoming(incoming, incomingCancel);
         return false;
@@ -429,7 +559,10 @@ final class RouterSupervisor<K>
       if (incoming.router is LifecycleManageable) {
         final lifecycle = incoming.router as LifecycleManageable;
         if (!lifecycle.isInitialized) {
-          await lifecycle.init();
+          final initResult = lifecycle.init();
+          if (initResult is Future<void>) {
+            await _raceWithCancel<void>(initResult, incomingCancel.token);
+          }
         }
       }
       if (_shouldAbortIncoming(incomingCancel)) {
@@ -449,22 +582,26 @@ final class RouterSupervisor<K>
     }
 
     final scopeId = incoming.scopeId ?? target.toString();
+    final scopeToken = UniqueIdentityKey();
     final outgoing = _active;
     final previousKey = _currentKey;
     final entry = _ActiveScope(
       scope: incoming,
       generation: nextGeneration,
       scopeId: scopeId,
+      scopeToken: scopeToken,
       cancelSource: incomingCancel,
     );
 
     _active = entry;
     _currentKey = target;
     try {
-      _proxy.switchRouter(
+      switchRouterWithScopeToken(
+        _proxy,
         incoming.router,
         scopeId: scopeId,
         pageDecorator: incoming.pageDecorator,
+        scopeToken: scopeToken,
       );
     } catch (_) {
       _active = outgoing;
@@ -474,7 +611,10 @@ final class RouterSupervisor<K>
     }
 
     if (outgoing != null) {
-      await _teardownScope(outgoing);
+      await _teardownScope(
+        outgoing,
+        cancelReason: SupersededCancelReason(target),
+      );
     }
     return true;
   }
@@ -488,14 +628,24 @@ final class RouterSupervisor<K>
   Future<void> _disposeScopeRouter(NavigationRouter router) async {
     if (router is LifecycleManageable) {
       await (router as LifecycleManageable).dispose();
+    } else if (router is RouterProxy) {
+      await router.dispose();
     }
   }
 
   Future<void> _rollbackIncoming(
     SupervisedRouteScope? scope,
-    CancelSource cancelSource,
-  ) async {
+    CancelSource cancelSource, {
+    bool disposeCancelSource = true,
+  }) async {
     try {
+      if (!cancelSource.isCancelled) {
+        cancelSource.cancel(
+          const ExternalCancelReason(
+            'Rollback after failed or cancelled RouterSupervisor transition',
+          ),
+        );
+      }
       if (scope != null) {
         try {
           if (scope.disposeRouter) {
@@ -506,17 +656,26 @@ final class RouterSupervisor<K>
         }
       }
     } finally {
-      cancelSource.dispose();
+      if (disposeCancelSource) {
+        cancelSource.dispose();
+      }
     }
   }
 
-  Future<void> _teardownScope(_ActiveScope entry) async {
+  Future<void> _teardownScope(
+    _ActiveScope entry, {
+    required CancelReason cancelReason,
+    bool waitForExit = true,
+  }) async {
+    if (!entry.cancelSource.isCancelled) {
+      entry.cancelSource.cancel(cancelReason);
+    }
     var exitTimedOut = false;
-    final tracker = _exitTracker;
+    final tracker = waitForExit ? _exitTracker : null;
     if (tracker != null) {
       try {
         final exited = await tracker.waitForExit(
-          (route) => _matchesGeneration(route, entry.generation),
+          (route) => _matchesOutgoingScope(route, entry),
           timeout: _exitTimeout,
         );
         exitTimedOut = !exited;
@@ -527,32 +686,38 @@ final class RouterSupervisor<K>
 
     try {
       if (entry.scope.disposeRouter) {
-        await _disposeScopeRouter(entry.scope.router);
+        try {
+          await _disposeScopeRouter(entry.scope.router);
+        } catch (error, stackTrace) {
+          _reportError(error, stackTrace);
+        }
       }
-    } finally {
       try {
         await entry.scope.onDispose?.call(exitTimedOut: exitTimedOut);
-      } finally {
-        entry.cancelSource.dispose();
+      } catch (error, stackTrace) {
+        _reportError(error, stackTrace);
       }
+    } finally {
+      entry.cancelSource.dispose();
     }
   }
 
-  static bool _matchesGeneration(Route<dynamic> route, int generation) {
+  static bool _matchesOutgoingScope(Route<dynamic> route, _ActiveScope entry) {
     final settings = route.settings;
     if (settings is! Page<dynamic>) return false;
     final key = settings.key;
     if (key == null) return false;
-    return generation > 0 &&
-        (key.tryToIdentityKey()?.hasPrefix(
-              RouterState.scopePrefix(generation),
-            ) ??
-            false);
+    final identity = key.tryToIdentityKey();
+    if (identity == null) return false;
+    return identity.segments.contains(entry.scopeToken);
   }
+
+  bool get _isDispatchBlocked =>
+      _isDisposed || _isDisposing || _active == null || _rootCancel.isCancelled;
 
   @override
   void add(RouterEvent event) {
-    if (_isDisposed || _isDisposing || _active == null) {
+    if (_isDispatchBlocked) {
       settleDroppedRouterEvent(event);
       return;
     }
@@ -561,7 +726,7 @@ final class RouterSupervisor<K>
 
   @override
   Future<void> addCompletable(RouterEvent event) {
-    if (_isDisposed || _isDisposing || _active == null) {
+    if (_isDispatchBlocked) {
       settleDroppedRouterEvent(event);
       return Future<void>.value();
     }
@@ -573,21 +738,19 @@ final class RouterSupervisor<K>
     NavigationRoute route, {
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) => _isDisposed || _isDisposing || _active == null
+  }) => _isDispatchBlocked
       ? Future<void>.value()
       : _proxy.pushRoute(route, allowDuplicate: allowDuplicate, policy: policy);
 
   @override
   Future<void> pop({RouterQueuePolicy policy = RouterQueuePolicy.sequential}) =>
-      _isDisposed || _isDisposing || _active == null
-      ? Future<void>.value()
-      : _proxy.pop(policy: policy);
+      _isDispatchBlocked ? Future<void>.value() : _proxy.pop(policy: policy);
 
   @override
   Future<void> popUntil(
     bool Function(NavigationRoute route) predicate, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) => _isDisposed || _isDisposing || _active == null
+  }) => _isDispatchBlocked
       ? Future<void>.value()
       : _proxy.popUntil(predicate, policy: policy);
 
@@ -595,7 +758,7 @@ final class RouterSupervisor<K>
   Future<void> replaceTop(
     NavigationRoute route, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) => _isDisposed || _isDisposing || _active == null
+  }) => _isDispatchBlocked
       ? Future<void>.value()
       : _proxy.replaceTop(route, policy: policy);
 
@@ -603,7 +766,7 @@ final class RouterSupervisor<K>
   Future<void> setStack(
     List<NavigationRoute> stack, {
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
-  }) => _isDisposed || _isDisposing || _active == null
+  }) => _isDispatchBlocked
       ? Future<void>.value()
       : _proxy.setStack(stack, policy: policy);
 
@@ -614,6 +777,7 @@ final class RouterSupervisor<K>
     if (_isDisposed) return;
     _isDisposing = true;
     _proxy.onSystemBack = null;
+    _pendingSignalKeys.clear();
     _pendingIncomingCancel?.cancel(const DisposedCancelReason());
     _rootCancel.cancel(const DisposedCancelReason());
     if (_signalListenerAttached) {
@@ -628,7 +792,11 @@ final class RouterSupervisor<K>
     await _proxy.dispose();
     try {
       if (active != null) {
-        await _teardownScope(active);
+        await _teardownScope(
+          active,
+          cancelReason: const DisposedCancelReason(),
+          waitForExit: false,
+        );
       }
     } finally {
       _rootCancel.dispose();
@@ -643,12 +811,14 @@ final class _ActiveScope {
     required this.scope,
     required this.generation,
     required this.scopeId,
+    required this.scopeToken,
     required this.cancelSource,
   });
 
   final SupervisedRouteScope scope;
   final int generation;
   final String scopeId;
+  final IdentityKey scopeToken;
   final CancelSource cancelSource;
 }
 

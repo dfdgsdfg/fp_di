@@ -69,7 +69,11 @@ final class RouterState {
     this.scopeGeneration = 0,
     IdentityKey? pageIdentityPrefix,
   }) : stack = List.unmodifiable(stack),
-       pageIdentityPrefix = pageIdentityPrefix ?? scopePrefix(scopeGeneration) {
+       pageIdentityPrefix =
+           pageIdentityPrefix ??
+           (scopeGeneration == 0
+               ? IdentityKey.root
+               : scopePrefix(scopeGeneration)) {
     if (stack.isEmpty) {
       throw ArgumentError.value(stack, 'stack', 'Cannot be empty');
     }
@@ -116,12 +120,13 @@ final class RouterState {
 
   /// Canonical [IdentityKey] prefix scoping page identities for [generation].
   ///
-  /// Returns [IdentityKey.root] when [generation] is `0`.
-  static IdentityKey scopePrefix(int generation) => generation == 0
-      ? IdentityKey.root
-      : TypedIdentityKey<_RouterScopeGeneration>(
-          ValueIdentityKey<int>(generation),
-        );
+  /// Always returns a non-root [TypedIdentityKey] segment (including when
+  /// [generation] is `0`) so nested proxy layers compose uniquely without
+  /// colliding across `(outerGen, innerGen)` pairs.
+  static IdentityKey scopePrefix(int generation) =>
+      TypedIdentityKey<_RouterScopeGeneration>(
+        ValueIdentityKey<int>(generation),
+      );
 
   /// Deterministic page [IdentityKey] for the route at [index].
   IdentityKey pageIdentityAt(int index) {
@@ -135,13 +140,17 @@ final class RouterState {
   }
 
   /// Returns a snapshot preserving [stack] under [scopeId] and
-  /// [scopeGeneration], composing [scopeGeneration]'s prefix ahead of any
-  /// existing inner [pageIdentityPrefix].
+  /// [scopeGeneration], composing [scopeGeneration]'s prefix (and optional
+  /// [scopeToken]) ahead of any existing inner [pageIdentityPrefix].
   RouterState withScope({
     required String? scopeId,
     required int scopeGeneration,
+    IdentityKey? scopeToken,
   }) {
-    final composedPrefix = scopePrefix(scopeGeneration) / pageIdentityPrefix;
+    final layerPrefix = scopeToken == null
+        ? scopePrefix(scopeGeneration)
+        : scopePrefix(scopeGeneration) / scopeToken;
+    final composedPrefix = layerPrefix / pageIdentityPrefix;
     if (this.scopeId == scopeId &&
         this.scopeGeneration == scopeGeneration &&
         pageIdentityPrefix == composedPrefix) {
@@ -251,4 +260,21 @@ final class ResolveRawPathRouterEvent extends RouterEvent {
 
   /// Requested stack mutation type passed to [RouteResolver.resolve].
   final RouteStackMutationType mutationType;
+}
+
+/// Wraps a [RouterEvent] with a [CancelToken] verified right before execution.
+///
+/// If [cancelToken] is already cancelled when the router FIFO queue dequeues
+/// this event, the router settles the event without mutating the stack.
+final class CancellableRouterEvent extends RouterEvent
+    implements DelegatableEvent<RouterEvent> {
+  /// Creates a [CancellableRouterEvent] guarding [event] with [cancelToken].
+  CancellableRouterEvent(this.event, {required this.cancelToken})
+    : super(policy: event.policy);
+
+  @override
+  final RouterEvent event;
+
+  /// Token verified prior to executing [event] on the router queue.
+  final CancelToken cancelToken;
 }

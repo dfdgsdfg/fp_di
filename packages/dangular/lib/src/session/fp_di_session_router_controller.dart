@@ -62,6 +62,7 @@ final class FpDiSessionRouterController implements SessionRouterController {
 
   Scope? _activeSessionScope;
   SessionRouterProxy? _activeSessionRouter;
+  Scope? _initializingScope;
   Future<void>? _closing;
   int _sessionEpoch = 0;
 
@@ -74,25 +75,45 @@ final class FpDiSessionRouterController implements SessionRouterController {
   @override
   bool get hasActiveSession => _activeSessionScope != null;
 
+  void _cancelInitializingScope() {
+    final pending = _initializingScope;
+    if (pending == null) return;
+    _initializingScope = null;
+    if (!pending.isDisposed) {
+      unawaited(pending.dispose().catchError((Object _, StackTrace _) {}));
+    }
+  }
+
   @override
   Future<Scope> openSession(Module sessionModule) async {
     final myEpoch = ++_sessionEpoch;
+    _cancelInitializingScope();
     await _closeActiveSession();
     if (myEpoch != _sessionEpoch) {
       throw StateError('Session open was superseded or closed.');
     }
     final scope = appScope.child(module: sessionModule);
+    _initializingScope = scope;
     try {
       await scope.initialize();
+      if (myEpoch != _sessionEpoch) {
+        await scope.dispose();
+        throw StateError(
+          'Session open was superseded or closed before activation.',
+        );
+      }
     } catch (_) {
       await scope.dispose();
+      if (myEpoch != _sessionEpoch) {
+        throw StateError(
+          'Session open was superseded or closed before activation.',
+        );
+      }
       rethrow;
-    }
-    if (myEpoch != _sessionEpoch) {
-      await scope.dispose();
-      throw StateError(
-        'Session open was superseded or closed before activation.',
-      );
+    } finally {
+      if (identical(_initializingScope, scope)) {
+        _initializingScope = null;
+      }
     }
 
     final resolver = sessionRouterResolver;
@@ -107,19 +128,39 @@ final class FpDiSessionRouterController implements SessionRouterController {
           : null;
       _activeSessionScope = scope;
       _activeSessionRouter = SessionRouterProxy(targetRouter);
-      scopeListenable.value = scope;
       switchingHost?.switchRouter(
         targetRouter,
         scopeId: 'session',
         pageDecorator: decorator,
       );
+      if (myEpoch != _sessionEpoch || !identical(_activeSessionScope, scope)) {
+        _restoreGuestRouter();
+        await _closing;
+        throw StateError(
+          'Session open was superseded or closed during router switch.',
+        );
+      }
+      scopeListenable.value = scope;
+      if (myEpoch != _sessionEpoch || !identical(_activeSessionScope, scope)) {
+        _restoreGuestRouter();
+        await _closing;
+        throw StateError(
+          'Session open was superseded or closed during scope publication.',
+        );
+      }
     } catch (_) {
-      _activeSessionRouter?.detach();
-      _activeSessionRouter = null;
-      _activeSessionScope = null;
-      scopeListenable.value = appScope;
-      _restoreGuestRouter();
-      await scope.dispose();
+      if (identical(_activeSessionScope, scope)) {
+        _activeSessionRouter?.detach();
+        _activeSessionRouter = null;
+        _activeSessionScope = null;
+        _restoreGuestRouter();
+        if (identical(scopeListenable.value, scope)) {
+          scopeListenable.value = appScope;
+        }
+        await scope.dispose();
+      } else {
+        await _closing;
+      }
       rethrow;
     }
     return scope;
@@ -128,6 +169,7 @@ final class FpDiSessionRouterController implements SessionRouterController {
   @override
   Future<void> closeSession() {
     ++_sessionEpoch;
+    _cancelInitializingScope();
     return _closeActiveSession();
   }
 
@@ -141,8 +183,8 @@ final class FpDiSessionRouterController implements SessionRouterController {
     _activeSessionRouter?.detach();
     _activeSessionRouter = null;
     _activeSessionScope = null;
-    scopeListenable.value = appScope;
     _restoreGuestRouter();
+    scopeListenable.value = appScope;
     unawaited(_disposeSession(scope, completion));
     return completion.future;
   }

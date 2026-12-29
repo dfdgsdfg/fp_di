@@ -64,6 +64,8 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
   late final List<NavigatorObserver> _resolvedObservers;
   final _pages = <IdentityKey, Page<dynamic>>{};
   final List<String> _pendingRoutePaths = <String>[];
+  final List<String> _pendingInitRoutePaths = <String>[];
+  bool _replayingInitRoutePaths = false;
   void Function()? _unlisten;
   List<NavigationRoute>? _cachedStack;
   int _cachedScopeGeneration = -1;
@@ -98,20 +100,81 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
       _onNewRoutePath;
   set onNewRoutePath(FutureOr<void> Function(String configuration)? handler) {
     _onNewRoutePath = handler;
-    if (handler != null && !_disposed && _pendingRoutePaths.isNotEmpty) {
-      final pending = List<String>.of(_pendingRoutePaths);
+    if (handler != null && !_disposed) {
+      final pending = <String>[
+        ..._pendingRoutePaths,
+        ..._pendingInitRoutePaths,
+      ];
       _pendingRoutePaths.clear();
-      for (final path in pending) {
-        final result = handler(path);
-        if (result is Future<void>) {
-          unawaited(result);
-        }
+      _pendingInitRoutePaths.clear();
+      if (pending.isNotEmpty) {
+        _replayPendingPaths(pending, handler);
       }
     }
   }
 
+  void _replayPendingPaths(
+    List<String> pending,
+    FutureOr<void> Function(String configuration) handler, [
+    int startIndex = 0,
+  ]) {
+    for (var i = startIndex; i < pending.length; i++) {
+      if (_disposed || !identical(_onNewRoutePath, handler)) return;
+      try {
+        final result = handler(pending[i]);
+        if (result is Future<void>) {
+          unawaited(
+            result.then(
+              (_) => _replayPendingPaths(pending, handler, i + 1),
+              onError: (Object error, StackTrace stackTrace) {
+                Zone.current.handleUncaughtError(error, stackTrace);
+                _replayPendingPaths(pending, handler, i + 1);
+              },
+            ),
+          );
+          return;
+        }
+      } catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
+  }
+
+  bool get _isAwaitingSupervisorInit {
+    final Object candidate = router;
+    return candidate is RouterSupervisor && candidate.currentRouter == null;
+  }
+
+  void _drainPendingInitRoutePaths() {
+    if (_disposed ||
+        _replayingInitRoutePaths ||
+        _pendingInitRoutePaths.isEmpty ||
+        _isAwaitingSupervisorInit ||
+        _isRouterInactive) {
+      return;
+    }
+    _replayingInitRoutePaths = true;
+    final pending = List<String>.of(_pendingInitRoutePaths);
+    _pendingInitRoutePaths.clear();
+    unawaited(
+      Future<void>(() async {
+        try {
+          for (final path in pending) {
+            if (_disposed || _isRouterInactive) return;
+            await setNewRoutePath(path);
+          }
+        } catch (error, stackTrace) {
+          Zone.current.handleUncaughtError(error, stackTrace);
+        } finally {
+          _replayingInitRoutePaths = false;
+        }
+      }),
+    );
+  }
+
   void _stateChanged() {
     if (_disposed) return;
+    _drainPendingInitRoutePaths();
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       if (_notificationPending) return;
@@ -142,6 +205,10 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
         _cachedPages != null) {
       pages = _cachedPages!;
     } else {
+      if (scopeGeneration != _cachedScopeGeneration ||
+          pageIdentityPrefix != _cachedPageIdentityPrefix) {
+        _pages.clear();
+      }
       final host = router;
       final scopeDecorator = host is RoutePageDecoratorHost
           ? (host as RoutePageDecoratorHost).activePageDecorator
@@ -190,14 +257,14 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
     }
   }
 
-  bool _isPlainRootUri(Uri uri) =>
-      (uri.path.isEmpty || uri.path == '/') && !uri.hasQuery;
+  bool _isPlainRootUri(Uri? uri) =>
+      uri != null && (uri.path.isEmpty || uri.path == '/') && !uri.hasQuery;
 
   @override
   Future<void> setInitialRoutePath(String configuration) async {
     if (_disposed || router.isDisposed || router.isDisposing) return;
     if (_acceptedInitialPath) return;
-    final uri = Uri.parse(configuration);
+    final uri = Uri.tryParse(configuration);
     if (_isPlainRootUri(uri)) return;
     _acceptedInitialPath = true;
     await setNewRoutePath(configuration);
@@ -206,7 +273,7 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
   @override
   Future<void> setRestoredRoutePath(String configuration) async {
     if (_disposed || router.isDisposed || router.isDisposing) return;
-    final uri = Uri.parse(configuration);
+    final uri = Uri.tryParse(configuration);
     if (_isPlainRootUri(uri)) return;
     await setNewRoutePath(configuration);
   }
@@ -225,9 +292,15 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
       _pendingRoutePaths.add(configuration);
       return;
     }
+    if (_isAwaitingSupervisorInit) {
+      _pendingInitRoutePaths.add(configuration);
+      return;
+    }
+    final uri = Uri.tryParse(configuration);
+    if (uri == null) return;
     await router.addCompletable(
       ResolveRawPathRouterEvent(
-        Uri.parse(configuration),
+        uri,
         entryType: entryType,
         mutationType: RouteStackMutationType.setStack,
       ),
@@ -280,6 +353,7 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
     _unlisten?.call();
     _unlisten = null;
     _pendingRoutePaths.clear();
+    _pendingInitRoutePaths.clear();
     _onNewRoutePath = null;
     _pages.clear();
     _cachedStack = null;

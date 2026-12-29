@@ -36,6 +36,21 @@ void settleDroppedRouterEvent(Object? event) {
   }
 }
 
+/// Switches [proxy] to [nextRouter] while stamping an internal [scopeToken]
+/// onto this generation's layer prefix for nested exit-tracker matching.
+void switchRouterWithScopeToken(
+  RouterProxy proxy,
+  NavigationRouter nextRouter, {
+  required String? scopeId,
+  required RoutePageDecorator? pageDecorator,
+  required IdentityKey scopeToken,
+}) => proxy._applySwitch(
+  nextRouter,
+  scopeId: scopeId,
+  pageDecorator: pageDecorator,
+  scopeToken: scopeToken,
+);
+
 /// Stable [NavigationRouter] proxy delegating navigation to an active scoped
 /// [NavigationRouter] while isolating page identities and system-back handling
 /// across scope transitions.
@@ -118,6 +133,7 @@ final class RouterProxy
   NavigationRouter? _activeRouter;
   String? _activeScopeId;
   RoutePageDecorator? _activePageDecorator;
+  IdentityKey? _activeScopeToken;
   int _generation = 0;
   void Function()? _unlistenActive;
   Future<bool> Function()? _onSystemBack;
@@ -135,7 +151,16 @@ final class RouterProxy
   int get scopeGeneration => _generation;
 
   @override
-  RoutePageDecorator? get activePageDecorator => _activePageDecorator;
+  RoutePageDecorator? get activePageDecorator {
+    final outer = _activePageDecorator;
+    final router = _activeRouter;
+    final inner = router is RoutePageDecoratorHost
+        ? (router as RoutePageDecoratorHost).activePageDecorator
+        : null;
+    if (outer == null) return inner;
+    if (inner == null) return outer;
+    return (route, page) => outer(route, inner(route, page));
+  }
 
   @override
   StateSource<RouterState> get state => _emitter;
@@ -160,13 +185,27 @@ final class RouterProxy
     if (activeHandler == null) return globalHandler;
     return () async {
       if (await globalHandler()) return true;
-      return activeHandler();
+      if (_disposed || _disposing) return false;
+      final current = _activeRouter;
+      final currentHandler = current is SystemBackHandleable
+          ? (current as SystemBackHandleable).onSystemBack
+          : null;
+      if (currentHandler == null) return false;
+      return currentHandler();
     };
   }
 
   @override
   set onSystemBack(Future<bool> Function()? handler) {
     _onSystemBack = handler;
+  }
+
+  /// Clears this proxy's global [onSystemBack] handler only when it is
+  /// identical to [handler].
+  bool clearOnSystemBack(Future<bool> Function() handler) {
+    if (!identical(_onSystemBack, handler)) return false;
+    _onSystemBack = null;
+    return true;
   }
 
   /// Synchronously switches delegation to [nextRouter], incrementing
@@ -203,6 +242,7 @@ final class RouterProxy
     NavigationRouter nextRouter, {
     required String? scopeId,
     required RoutePageDecorator? pageDecorator,
+    IdentityKey? scopeToken,
   }) {
     if (_disposed || _disposing) {
       throw StateError('Cannot switch a disposed RouterProxy.');
@@ -214,6 +254,7 @@ final class RouterProxy
     _activeRouter = nextRouter;
     _activeScopeId = scopeId;
     _activePageDecorator = pageDecorator;
+    _activeScopeToken = scopeToken;
     _unlistenActive = nextRouter.state.listen(
       (next) => _onActiveState(nextRouter, next),
     );
@@ -227,8 +268,18 @@ final class RouterProxy
     _emitter.emit(_wrapState(next));
   }
 
-  RouterState _wrapState(RouterState raw) =>
-      raw.withScope(scopeId: _activeScopeId, scopeGeneration: _generation);
+  IdentityKey get _layerPrefix {
+    final token = _activeScopeToken;
+    return token == null
+        ? RouterState.scopePrefix(_generation)
+        : RouterState.scopePrefix(_generation) / token;
+  }
+
+  RouterState _wrapState(RouterState raw) => raw.withScope(
+    scopeId: _activeScopeId,
+    scopeGeneration: _generation,
+    scopeToken: _activeScopeToken,
+  );
 
   void _settleEvent(Object? event) => settleDroppedRouterEvent(event);
 
@@ -265,20 +316,37 @@ final class RouterProxy
 
   RouterEvent? _translateEvent(RouterEvent event) {
     Object? cursor = event;
+    List<CancelToken>? cancelTokens;
     for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      if (cursor is CancellableRouterEvent) {
+        if (cursor.cancelToken.isCancelled) return null;
+        (cancelTokens ??= <CancelToken>[]).add(cursor.cancelToken);
+      }
       final next = cursor.event;
       if (identical(next, cursor) || next is! RouterEvent) break;
       cursor = next;
     }
+    if (cursor is CancellableRouterEvent && cursor.cancelToken.isCancelled) {
+      return null;
+    }
     if (cursor is PopRouterEvent && cursor.pageIdentity != null) {
-      if (_generation == 0) return event;
-      final stripped = cursor.pageIdentity!.stripPrefix(
-        RouterState.scopePrefix(_generation),
-      );
+      final stripped = cursor.pageIdentity!.stripPrefix(_layerPrefix);
       if (stripped == null) {
         return null;
       }
-      return PopRouterEvent.forPage(stripped, policy: cursor.policy);
+      RouterEvent rewritten = PopRouterEvent.forPage(
+        stripped,
+        policy: cursor.policy,
+      );
+      if (cancelTokens != null) {
+        for (var i = cancelTokens.length - 1; i >= 0; i--) {
+          rewritten = CancellableRouterEvent(
+            rewritten,
+            cancelToken: cancelTokens[i],
+          );
+        }
+      }
+      return rewritten;
     }
     return event;
   }
@@ -387,14 +455,20 @@ final class RouterProxy
     _activeRouter = null;
     _activeScopeId = null;
     _activePageDecorator = null;
+    _activeScopeToken = null;
     _onSystemBack = null;
     _emitter.close();
 
     if (_disposeActiveOnDispose &&
-        active is LifecycleManageable &&
-        !(active as LifecycleManageable).isDisposed &&
-        !(active as LifecycleManageable).isDisposing) {
-      final result = (active as LifecycleManageable).dispose();
+        active != null &&
+        !active.isDisposed &&
+        !active.isDisposing) {
+      FutureOr<void> result;
+      if (active is LifecycleManageable) {
+        result = (active as LifecycleManageable).dispose();
+      } else if (active is RouterProxy) {
+        result = active.dispose();
+      }
       if (result is Future<void>) {
         final future = result.whenComplete(() {
           _disposing = false;

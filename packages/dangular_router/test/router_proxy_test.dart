@@ -422,26 +422,33 @@ void main() {
       );
       expect(
         gen0.pageIdentityAt(0),
-        RouterState.scopePrefix(0) /
-            rootRoute.key /
+        rootRoute.key /
             const ValueIdentityKey<int>(0) /
             rootRoute.path.identityKey,
       );
       expect(
         gen0.pageIdentityAt(1),
-        RouterState.scopePrefix(0) /
-            scopedRoute.key /
+        scopedRoute.key /
             const ValueIdentityKey<int>(1) /
             scopedRoute.path.identityKey,
       );
       expect(
         gen0.pageIdentityAt(0).hashCode,
-        (RouterState.scopePrefix(0) /
-                rootRoute.key /
+        (rootRoute.key /
                 const ValueIdentityKey<int>(0) /
                 rootRoute.path.identityKey)
             .hashCode,
       );
+
+      final scopedGen0 = gen0.withScope(scopeId: 's0', scopeGeneration: 0);
+      expect(
+        scopedGen0.pageIdentityAt(0),
+        RouterState.scopePrefix(0) /
+            rootRoute.key /
+            const ValueIdentityKey<int>(0) /
+            rootRoute.path.identityKey,
+      );
+      expect(RouterState.scopePrefix(0), isNot(IdentityKey.root));
 
       final gen3 = gen0.withScope(scopeId: 's3', scopeGeneration: 3);
       for (var i = 0; i < gen3.length; i++) {

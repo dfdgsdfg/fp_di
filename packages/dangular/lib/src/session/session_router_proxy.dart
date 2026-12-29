@@ -10,11 +10,13 @@ final class SessionRouterProxy implements NavigationRouter {
   RouterState? _frozenState;
   SeededStateEmitter<RouterState>? _stateMirror;
   void Function()? _unlistenRouter;
+  final CancelSource _detachCancel = CancelSource();
 
   /// Whether [detach] has been called on this session handle.
   bool get isDetached => _frozenState != null;
 
-  /// Freezes [state] at its current snapshot and rejects further dispatches.
+  /// Freezes [state] at its current snapshot, cancels any queued events
+  /// submitted through this handle, and rejects further dispatches.
   void detach() {
     if (isDetached) return;
     final router = _router!;
@@ -22,12 +24,20 @@ final class SessionRouterProxy implements NavigationRouter {
     _frozenState = snapshot;
     _unlistenRouter?.call();
     _unlistenRouter = null;
+    if (!_detachCancel.isCancelled) {
+      _detachCancel.cancel(const DisposedCancelReason());
+    }
+    _detachCancel.dispose();
     final mirror = _stateMirror;
     if (mirror != null) {
       if (!identical(mirror.value, snapshot)) {
         mirror.emit(snapshot);
       }
       mirror.close();
+      if (!identical(mirror.value, snapshot)) {
+        _stateMirror = SeededStateEmitter<RouterState>(initialState: snapshot)
+          ..close();
+      }
     }
     _router = null;
   }
@@ -83,7 +93,9 @@ final class SessionRouterProxy implements NavigationRouter {
       _settle(event);
       return;
     }
-    _router!.add(event);
+    _router!.add(
+      CancellableRouterEvent(event, cancelToken: _detachCancel.token),
+    );
   }
 
   @override
@@ -92,7 +104,9 @@ final class SessionRouterProxy implements NavigationRouter {
       _settle(event);
       return Future<void>.value();
     }
-    return _router!.addCompletable(event);
+    return _router!.addCompletable(
+      CancellableRouterEvent(event, cancelToken: _detachCancel.token),
+    );
   }
 
   @override

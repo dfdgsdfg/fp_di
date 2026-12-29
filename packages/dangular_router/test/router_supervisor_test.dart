@@ -759,6 +759,7 @@ void main() {
           replayed.add(path);
         };
         expect(delegate.pendingRouteInformationPaths, isEmpty);
+        await Future<void>.delayed(Duration.zero);
         expect(replayed, ['/invite/123', '/promo?code=abc']);
 
         // Subsequent paths dispatch immediately without buffering.
