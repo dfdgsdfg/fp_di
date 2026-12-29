@@ -14,12 +14,12 @@ base class BatchValueNotifier<T> extends MutableSignal<T>
 
   /// Dispatches notifications to the registered listeners.
   ///
-  /// Satisfies the [ChangeNotifier] interface of [ValueNotifier]. The batch
-  /// scheduler notifies through [notifyBatchListeners] after a commit, so a
-  /// caller outside a subclass never needs this method.
+  /// Satisfies the [ChangeNotifier] interface of [ValueNotifier]. Schedules a
+  /// forced batch notification so calls inside or outside `ListenableBatch.run`
+  /// respect coalescing and two-phase evaluation.
   @protected
   @override
-  void notifyListeners() => notifyBatchListeners();
+  void notifyListeners() => notifyChanged();
 
   /// Stable non-writable view implementing both [ValueListenable] and [Signal].
   ///

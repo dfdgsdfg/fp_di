@@ -61,9 +61,19 @@ abstract final class _Scheduler {
 
   static void bumpGlobalVersion() {
     _globalVersion++;
+    if (_activeDetachedReadEpoch != 0) {
+      _activeDetachedReadEpoch = ++_detachedVisitEpoch;
+    }
     if (_batchDepth == 0 && !_isFlushing) {
       _cleanGlobalVersion = _globalVersion;
     }
+  }
+
+  static void invalidateActiveDetachedReadEpoch() {
+    if (_activeDetachedReadEpoch != 0) {
+      _activeDetachedReadEpoch = ++_detachedVisitEpoch;
+    }
+    _batchReadMemo?.clear();
   }
 
   @pragma('vm:prefer-inline')
@@ -108,6 +118,9 @@ abstract final class _Scheduler {
   static int get flushCommitEpoch => _flushCommitEpoch;
   static int get activeDetachedReadEpoch => _activeDetachedReadEpoch;
   static int get minDirtyRank => _dirtyQueue.minRank;
+
+  @pragma('vm:prefer-inline')
+  static bool get isFlushing => _isFlushing;
 
   static int nextPullVisitEpoch() => ++_pullVisitEpoch;
   static int nextDetachedVisitEpoch() => ++_detachedVisitEpoch;
@@ -211,22 +224,28 @@ abstract final class _Scheduler {
 
   @pragma('vm:never-inline')
   static void _discardPendingSources() {
-    try {
-      final single = _singlePending;
-      if (single != null) {
+    final single = _singlePending;
+    _singlePending = null;
+    if (single != null) {
+      try {
         single.discardStaged();
-      }
+      } catch (_) {}
+    }
+    if (_pendingSources.isEmpty) return;
+    try {
       for (final source in _pendingSources) {
-        source.discardStaged();
+        try {
+          source.discardStaged();
+        } catch (_) {}
       }
     } finally {
-      _singlePending = null;
       _pendingSources.clear();
     }
   }
 
   @pragma('vm:prefer-inline')
   static void schedule(BatchSignalNotifiable<Object?> notifiable) {
+    _batchReadMemo?.clear();
     if (_isFlushing) {
       _nextWaveSources.add(notifiable);
       return;
@@ -284,6 +303,7 @@ abstract final class _Scheduler {
   static void enqueueFromExternal(
     Iterable<_DerivedSignal<Object?>> dependents,
   ) {
+    invalidateActiveDetachedReadEpoch();
     if (_inPhase2) {
       for (final node in dependents) {
         final rt = node._ensureRuntime();
@@ -323,6 +343,9 @@ abstract final class _Scheduler {
           );
         }
 
+        Object? waveError;
+        StackTrace? waveStackTrace;
+
         // Phase 1a: commit every scheduled source before any notification,
         // so a Phase 1b listener never pulls against a half-committed wave.
         _inPhase2 = false;
@@ -331,17 +354,32 @@ abstract final class _Scheduler {
         while (_singlePending != null || _pendingSources.isNotEmpty) {
           if (_pendingSources.isEmpty) {
             final source = _singlePending!;
+            _singlePending = null;
             final beforeVersion = source.version;
-            final changed = source.commitBatch();
+            final bool changed;
+            try {
+              changed = source.commitBatch();
+            } catch (error, stackTrace) {
+              waveError ??= error;
+              waveStackTrace ??= stackTrace;
+              try {
+                source.discardStaged();
+              } catch (_) {}
+              break;
+            }
             if (source.version != beforeVersion) {
               bumpGlobalVersion();
             }
-            _singlePending = null;
             _flushCommitEpoch++;
             if (changed) {
               _canPullMidFlush =
                   _singlePending == null && _pendingSources.isEmpty;
-              source.notifyBatchListeners();
+              try {
+                source.notifyBatchListeners();
+              } catch (error, stackTrace) {
+                waveError ??= error;
+                waveStackTrace ??= stackTrace;
+              }
             }
             continue;
           }
@@ -355,10 +393,20 @@ abstract final class _Scheduler {
           // so an abort can still discard the values that did not commit.
           _commitBuffer.addAll(_pendingSources);
           _changedBuffer.clear();
+          var commitFailed = false;
           for (var i = 0; i < _commitBuffer.length; i++) {
             final source = _commitBuffer[i];
             final beforeVersion = source.version;
-            if (source.commitBatch()) {
+            final bool changed;
+            try {
+              changed = source.commitBatch();
+            } catch (error, stackTrace) {
+              waveError ??= error;
+              waveStackTrace ??= stackTrace;
+              commitFailed = true;
+              break;
+            }
+            if (changed) {
               _changedBuffer.add(source);
             }
             if (source.version != beforeVersion) {
@@ -366,16 +414,28 @@ abstract final class _Scheduler {
             }
           }
           _commitBuffer.clear();
-          _pendingSources.clear();
+          if (commitFailed) {
+            _discardPendingSources();
+          } else {
+            _pendingSources.clear();
+          }
           _flushCommitEpoch++;
 
           // Phase 1b: notify the listeners of every changed source.
           for (var i = 0; i < _changedBuffer.length; i++) {
             _canPullMidFlush =
                 _singlePending == null && _pendingSources.isEmpty;
-            _changedBuffer[i].notifyBatchListeners();
+            try {
+              _changedBuffer[i].notifyBatchListeners();
+            } catch (error, stackTrace) {
+              waveError ??= error;
+              waveStackTrace ??= stackTrace;
+            }
           }
           _changedBuffer.clear();
+          if (commitFailed) {
+            break;
+          }
         }
 
         // Phase 2: evaluate attached derived nodes in ascending rank order.
@@ -384,7 +444,12 @@ abstract final class _Scheduler {
         while (_dirtyQueue.isNotEmpty) {
           final node = _dirtyQueue.popMin();
           if (node._isAttached) {
-            node._flushEvaluateWithChain();
+            try {
+              node._flushEvaluateWithChain();
+            } catch (error, stackTrace) {
+              waveError ??= error;
+              waveStackTrace ??= stackTrace;
+            }
           } else {
             node._runtime?.pendingNotify = false;
             node._releaseRuntimeIfIdle();
@@ -392,6 +457,10 @@ abstract final class _Scheduler {
         }
         _inPhase2 = false;
         _canPullMidFlush = false;
+
+        if (waveError != null) {
+          Error.throwWithStackTrace(waveError, waveStackTrace!);
+        }
 
         if (_nextWaveSources.isNotEmpty) {
           _pendingSources.addAll(_nextWaveSources);

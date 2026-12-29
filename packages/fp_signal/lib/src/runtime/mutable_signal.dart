@@ -18,6 +18,7 @@ base class MutableSignal<T>
   bool _hasStaged = false;
   int _version = 0;
   bool _isDisposed = false;
+  bool _forceNotify = false;
   SignalEquals<T>? _equals;
   final String? _debugLabel;
   final _ListenerList _listeners = _ListenerList();
@@ -88,19 +89,40 @@ base class MutableSignal<T>
     _listeners.remove(listener);
   }
 
+  /// Forces downstream notifications on the next batch commit even when the
+  /// value reference did not change.
+  ///
+  /// Intended for [BatchSignalNotifiable] subclasses such as
+  /// `BatchValueNotifier` that expose imperative change notifications.
+  void notifyChanged() {
+    if (_isDisposed) return;
+    _forceNotify = true;
+    SignalBatch.schedule(this);
+  }
+
   @override
   bool commitBatch() {
-    if (_isDisposed || !_hasStaged) return false;
-    final next = _staged as T;
+    if (_isDisposed) {
+      _staged = null;
+      _hasStaged = false;
+      _forceNotify = false;
+      return false;
+    }
+    final hasStaged = _hasStaged;
+    final forced = _forceNotify;
+    if (!hasStaged && !forced) return false;
+    final next = hasStaged ? _staged as T : _committed;
     _staged = null;
     _hasStaged = false;
-    if (identical(_committed, next)) return false;
+    _forceNotify = false;
+    if (!forced && identical(_committed, next)) return false;
     final listening = hasListeners;
-    if (listening) {
+    if (!forced && listening) {
       final equals = _equals;
       final equal = equals != null
           ? equals(_committed, next)
           : _committed == next;
+      if (_isDisposed) return false;
       if (equal) return false;
     }
     _committed = next;
@@ -128,6 +150,7 @@ base class MutableSignal<T>
   void discardStaged() {
     _staged = null;
     _hasStaged = false;
+    _forceNotify = false;
   }
 
   /// Freezes this signal at its last committed value and releases its direct
@@ -145,9 +168,13 @@ base class MutableSignal<T>
     _isDisposed = true;
     _staged = null;
     _hasStaged = false;
+    _forceNotify = false;
     _equals = null;
     _Scheduler.unschedule(this);
     _listeners.clear();
+    if (_Scheduler.isFlushing && _derivedChildren.isNotEmpty) {
+      _derivedChildren.enqueueAll();
+    }
     _derivedChildren.clear();
   }
 }

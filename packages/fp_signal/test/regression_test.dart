@@ -1543,4 +1543,271 @@ void main() {
       s.dispose();
     });
   });
+
+  group('Adversarial P1 runtime regressions', () {
+    test('O2: listener and Phase-2 exceptions isolate sibling listeners and '
+        'derived nodes while discarding uncommitted next-wave writes', () {
+      final a = MutableSignal<int>(1);
+      final b = MutableSignal<int>(1);
+      final nextWave = MutableSignal<int>(0);
+      final dBad = a.map((int x) {
+        if (x == 3) throw StateError('dBad failed');
+        return x;
+      });
+      final dGood = b.map((int x) => x * 10);
+
+      var aSecondRan = false;
+      var aThirdRan = false;
+      var bRan = 0;
+      var dGoodRan = 0;
+      void onAFail() {
+        nextWave.value = 99;
+        throw const _ListenerError();
+      }
+
+      void onASecond() => aSecondRan = true;
+      void onAThird() => aThirdRan = true;
+      void onB() => bRan++;
+      void onDBad() {}
+      void onDGood() => dGoodRan++;
+
+      a.addListener(onAFail);
+      a.addListener(onASecond);
+      a.addListener(onAThird);
+      b.addListener(onB);
+      dBad.addListener(onDBad);
+      dGood.addListener(onDGood);
+
+      expect(
+        () => SignalBatch.run(() {
+          a.value = 2;
+          b.value = 2;
+        }),
+        throwsA(isA<_ListenerError>()),
+      );
+      expect(aSecondRan, isTrue);
+      expect(aThirdRan, isTrue);
+      expect(bRan, 1);
+      expect(dGoodRan, 1);
+      expect(dGood.value, 20);
+      expect(nextWave.value, 0);
+
+      // Phase-2 error isolates sibling derived evaluation.
+      a.removeListener(onAFail);
+      dGoodRan = 0;
+      expect(
+        () => SignalBatch.run(() {
+          a.value = 3; // Triggers dBad throw during Phase 2.
+          b.value = 3; // Sibling derived dGood must still evaluate.
+        }),
+        throwsStateError,
+      );
+      expect(dGood.value, 30);
+      expect(dGoodRan, 1);
+
+      a.removeListener(onASecond);
+      a.removeListener(onAThird);
+      b.removeListener(onB);
+      dBad.removeListener(onDBad);
+      dGood.removeListener(onDGood);
+      a.dispose();
+      b.dispose();
+      nextWave.dispose();
+    });
+
+    test('N2: re-entrant write and caught throw inside detached reads do not '
+        'poison epochs or batch memo', () {
+      final s = MutableSignal<int>(1);
+      final target = MutableSignal<int>(1);
+      final inner = target.map((int x) => x * 100);
+      final mutator = s.map((int x) {
+        if (x == 2) {
+          target.value = 2;
+        }
+        return x + inner.value;
+      });
+      // Non-batch re-entrant write invalidates _activeDetachedReadEpoch.
+      s.value = 2;
+      expect(mutator.value, 202);
+
+      // Batched re-entrant write invalidates _batchReadMemo.
+      target.value = 1;
+      expect(inner.value, 100);
+      final batchedResult = SignalBatch.run(() {
+        target.value = 3;
+        expect(inner.value, 300);
+        s.value = 4;
+        final viaBatch = s.map((int x) {
+          if (x == 4) {
+            target.value = 5;
+          }
+          return x + inner.value;
+        });
+        return viaBatch.value;
+      });
+      expect(batchedResult, 504);
+
+      // Caught exception inside outer detached compute clears child epoch.
+      final flakyIn = MutableSignal<bool>(false);
+      final base = MutableSignal<int>(1);
+      final child = CombiningSignal2<bool, int, int>(
+        source1: flakyIn,
+        source2: base,
+        combiner: (bool fail, int b) {
+          if (fail) throw StateError('transient');
+          return b * 10;
+        },
+      );
+      final resilient = base.map((int b) {
+        try {
+          return child.value;
+        } on StateError {
+          flakyIn.value = false;
+          return child.value;
+        }
+      });
+      expect(resilient.value, 10);
+      SignalBatch.run(() {
+        flakyIn.value = true;
+        base.value = 2;
+      });
+      expect(resilient.value, 20);
+
+      s.dispose();
+      target.dispose();
+      flakyIn.dispose();
+      base.dispose();
+    });
+
+    test(
+      'N3: async batch discard isolates throwing discardStaged per source',
+      () {
+        final bad = _ThrowingDiscardSignal(1);
+        final good = _CountingDiscardSignal(10);
+
+        expect(
+          () => SignalBatch.run(() async {
+            bad.value = 2;
+            good.value = 20;
+          }),
+          throwsArgumentError,
+        );
+        expect(good.discardCount, 1);
+        expect(good.value, 10);
+        expect(bad.value, 1);
+
+        bad.dispose();
+        good.dispose();
+      },
+    );
+
+    test('N4: re-entrant addListener during failing 0 -> 1 attach leaves no '
+        'zombie attachment', () {
+      final s = MutableSignal<int>(0);
+      var extEvaluations = 0;
+      late Signal<int> derived;
+      var fail = true;
+      var injectReentrant = true;
+      var reentrantNotifications = 0;
+      void onReentrant() => reentrantNotifications++;
+
+      final trigger = s.map((int v) {
+        extEvaluations++;
+        if (v > 0 && injectReentrant) {
+          injectReentrant = false;
+          derived.addListener(onReentrant);
+          if (fail) {
+            throw StateError('attach boom');
+          }
+        }
+        return v;
+      });
+      derived = trigger.map((int v) => v * 2);
+
+      s.value = 1;
+      void primary() {}
+      expect(() => derived.addListener(primary), throwsStateError);
+
+      // Next updates must observe 0 active listeners on derived or trigger.
+      final before = extEvaluations;
+      s.value = 2;
+      expect(extEvaluations, before);
+      expect(reentrantNotifications, 0);
+
+      // When attach succeeds, re-entrant listener also registers cleanly.
+      fail = false;
+      injectReentrant = true;
+      derived.addListener(primary);
+      expect(derived.value, 4);
+      s.value = 3;
+      expect(reentrantNotifications, 1);
+
+      derived.removeListener(primary);
+      derived.removeListener(onReentrant);
+      s.dispose();
+    });
+
+    test(
+      'M1: dispose inside equals and mid-flush dispose preserve consistency',
+      () {
+        late final MutableSignal<int> doomed;
+        doomed = MutableSignal<int>(
+          1,
+          equals: (int prev, int next) {
+            doomed.dispose();
+            return false;
+          },
+        );
+        void noop() {}
+        doomed.addListener(noop);
+        doomed.value = 2;
+        expect(doomed.isDisposed, isTrue);
+        expect(doomed.value, 1);
+
+        // Mid-flush Phase-1b dispose of s2 still updates derived child of s2.
+        final s1 = MutableSignal<int>(1);
+        final s2 = MutableSignal<int>(10);
+        final derived = s2.map((int x) => x * 2);
+        var derivedNotified = 0;
+        void onS1() => s2.dispose();
+        void onDerived() => derivedNotified++;
+        s1.addListener(onS1);
+        derived.addListener(onDerived);
+
+        SignalBatch.run(() {
+          s1.value = 2;
+          s2.value = 20;
+        });
+        expect(s2.isDisposed, isTrue);
+        expect(s2.value, 20);
+        expect(derived.value, 40);
+        expect(derivedNotified, 1);
+
+        s1.removeListener(onS1);
+        derived.removeListener(onDerived);
+        s1.dispose();
+      },
+    );
+  });
+}
+
+final class _ThrowingDiscardSignal extends MutableSignal<int> {
+  _ThrowingDiscardSignal(super.initialValue);
+
+  @override
+  void discardStaged() {
+    super.discardStaged();
+    throw StateError('discardStaged failed');
+  }
+}
+
+final class _CountingDiscardSignal extends MutableSignal<int> {
+  _CountingDiscardSignal(super.initialValue);
+  int discardCount = 0;
+
+  @override
+  void discardStaged() {
+    discardCount++;
+    super.discardStaged();
+  }
 }

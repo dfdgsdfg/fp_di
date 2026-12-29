@@ -163,81 +163,117 @@ extension _DerivedDetachedReads<TOut> on _DerivedSignal<TOut> {
     if (_inputs.length == 1) {
       final only = _inputs[0];
       if (only is! _DerivedSignal<Object?> || only._isAttached) {
-        _refreshDetachedLocal(visitEpoch);
+        try {
+          _refreshDetachedLocal(visitEpoch);
+        } catch (_) {
+          rootRt.detachedEnterEpoch = 0;
+          _Scheduler.invalidateActiveDetachedReadEpoch();
+          rethrow;
+        }
         return;
       }
     }
     rootRt.detachedEnterEpoch = visitEpoch;
-    _Scheduler.withDetachedTraversal((nodes, cursors) {
-      nodes.add(this);
-      cursors.add(0);
-      while (nodes.isNotEmpty) {
-        final top = nodes.length - 1;
-        final node = nodes[top];
-        final cursor = cursors[top];
-        if (node is _SelectiveSignal<Object?>) {
-          if (cursor == 0) {
-            cursors[top] = 1;
-            final sel = node._inputs[0];
-            if (sel is _DerivedSignal<Object?>) {
-              if (!sel._isAttached) {
-                final selRt = sel._ensureRuntime();
-                if (selRt.lastDetachedVisitEpoch != visitEpoch &&
-                    selRt.detachedEnterEpoch != visitEpoch) {
-                  selRt.detachedEnterEpoch = visitEpoch;
-                  nodes.add(sel);
-                  cursors.add(0);
-                  continue;
+    try {
+      _Scheduler.withDetachedTraversal((nodes, cursors) {
+        nodes.add(this);
+        cursors.add(0);
+        try {
+          while (nodes.isNotEmpty) {
+            final top = nodes.length - 1;
+            final node = nodes[top];
+            final cursor = cursors[top];
+            if (node is _SelectiveSignal<Object?>) {
+              if (cursor == 0) {
+                cursors[top] = 1;
+                final sel = node._inputs[0];
+                if (sel is _DerivedSignal<Object?>) {
+                  if (!sel._isAttached) {
+                    final selRt = sel._ensureRuntime();
+                    if (selRt.lastDetachedVisitEpoch != visitEpoch &&
+                        selRt.detachedEnterEpoch != visitEpoch) {
+                      selRt.detachedEnterEpoch = visitEpoch;
+                      nodes.add(sel);
+                      cursors.add(0);
+                      continue;
+                    }
+                  } else if (_Scheduler.canPullMidFlush) {
+                    sel._pullIfStaleDuringFlush(
+                      _Scheduler.nextPullVisitEpoch(),
+                    );
+                  }
                 }
-              } else if (_Scheduler.canPullMidFlush) {
-                sel._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+                continue;
               }
+              if (cursor == 1) {
+                cursors[top] = 2;
+                final selVal = _detachedValueOf(
+                  node._inputs[0],
+                  visitEpoch,
+                  null,
+                );
+                final slot = node._selectSlot(selVal);
+                if (slot > 0) {
+                  final branch = node._inputs[slot];
+                  if (branch is _DerivedSignal<Object?> &&
+                      !branch._isAttached) {
+                    final brRt = branch._ensureRuntime();
+                    if (brRt.lastDetachedVisitEpoch != visitEpoch &&
+                        brRt.detachedEnterEpoch != visitEpoch) {
+                      brRt.detachedEnterEpoch = visitEpoch;
+                      nodes.add(branch);
+                      cursors.add(0);
+                      continue;
+                    }
+                  }
+                }
+                continue;
+              }
+              nodes.removeLast();
+              cursors.removeLast();
+              try {
+                node._refreshDetachedLocal(visitEpoch);
+              } catch (_) {
+                node._runtime?.detachedEnterEpoch = 0;
+                rethrow;
+              }
+              continue;
             }
-            continue;
-          }
-          if (cursor == 1) {
-            cursors[top] = 2;
-            final selVal = _detachedValueOf(node._inputs[0], visitEpoch, null);
-            final slot = node._selectSlot(selVal);
-            if (slot > 0) {
-              final branch = node._inputs[slot];
-              if (branch is _DerivedSignal<Object?> && !branch._isAttached) {
-                final brRt = branch._ensureRuntime();
-                if (brRt.lastDetachedVisitEpoch != visitEpoch &&
-                    brRt.detachedEnterEpoch != visitEpoch) {
-                  brRt.detachedEnterEpoch = visitEpoch;
-                  nodes.add(branch);
+            if (cursor < node._inputs.length) {
+              cursors[top] = cursor + 1;
+              final input = node._inputs[cursor];
+              if (input is _DerivedSignal<Object?> && !input._isAttached) {
+                final inputRt = input._ensureRuntime();
+                if (inputRt.lastDetachedVisitEpoch != visitEpoch &&
+                    inputRt.detachedEnterEpoch != visitEpoch) {
+                  inputRt.detachedEnterEpoch = visitEpoch;
+                  nodes.add(input);
                   cursors.add(0);
-                  continue;
                 }
               }
+              continue;
             }
-            continue;
-          }
-          nodes.removeLast();
-          cursors.removeLast();
-          node._refreshDetachedLocal(visitEpoch);
-          continue;
-        }
-        if (cursor < node._inputs.length) {
-          cursors[top] = cursor + 1;
-          final input = node._inputs[cursor];
-          if (input is _DerivedSignal<Object?> && !input._isAttached) {
-            final inputRt = input._ensureRuntime();
-            if (inputRt.lastDetachedVisitEpoch != visitEpoch &&
-                inputRt.detachedEnterEpoch != visitEpoch) {
-              inputRt.detachedEnterEpoch = visitEpoch;
-              nodes.add(input);
-              cursors.add(0);
+            nodes.removeLast();
+            cursors.removeLast();
+            try {
+              node._refreshDetachedLocal(visitEpoch);
+            } catch (_) {
+              node._runtime?.detachedEnterEpoch = 0;
+              rethrow;
             }
           }
-          continue;
+        } catch (_) {
+          for (var i = 0; i < nodes.length; i++) {
+            nodes[i]._runtime?.detachedEnterEpoch = 0;
+          }
+          rethrow;
         }
-        nodes.removeLast();
-        cursors.removeLast();
-        node._refreshDetachedLocal(visitEpoch);
-      }
-    });
+      });
+    } catch (_) {
+      rootRt.detachedEnterEpoch = 0;
+      _Scheduler.invalidateActiveDetachedReadEpoch();
+      rethrow;
+    }
   }
 
   /// Recomputes this node when an input changed. Every detached derived

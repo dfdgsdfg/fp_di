@@ -473,4 +473,87 @@ void main() {
       vn.dispose();
     });
   });
+
+  group('Adversarial P1 adapter regressions', () {
+    test('H2: BatchValueNotifier notifyListeners defers in ListenableBatch.run '
+        'and flushes two-phase outside batch', () {
+      final listNotifier = _ListBatchNotifier(<int>[1]);
+      final length = listNotifier.map((List<int> items) => items.length);
+      var notifierEvents = 0;
+      var derivedEvents = 0;
+      void onList() {
+        notifierEvents++;
+        expect(length.value, isPositive);
+      }
+
+      void onLength() => derivedEvents++;
+      listNotifier.addListener(onList);
+      length.addListener(onLength);
+      expect(length.value, 1);
+
+      // Inside ListenableBatch.run, notifyListeners coalesces until batch exit.
+      ListenableBatch.run(() {
+        listNotifier.addItem(2);
+        expect(notifierEvents, 0);
+        listNotifier.addItem(3);
+        expect(notifierEvents, 0);
+      });
+      expect(notifierEvents, 1);
+      expect(derivedEvents, 1);
+      expect(length.value, 3);
+
+      // Outside batch, notifyListeners flushes two-phase immediately.
+      listNotifier.addItem(4);
+      expect(notifierEvents, 2);
+      expect(derivedEvents, 2);
+      expect(length.value, 4);
+
+      listNotifier.removeListener(onList);
+      length.removeListener(onLength);
+      listNotifier.dispose();
+    });
+
+    test('O2: listener exception in ListenableBatch isolates sibling derived '
+        'listenables', () {
+      final a = BatchValueNotifier<int>(1);
+      final b = BatchValueNotifier<int>(1);
+      final dA = a.map((int x) => x * 2);
+      final dB = b.map((int x) => x * 10);
+      var dBNotified = 0;
+
+      void onABoom() => throw StateError('listener boom');
+      void onDA() {}
+      void onDB() => dBNotified++;
+
+      a.addListener(onABoom);
+      dA.addListener(onDA);
+      dB.addListener(onDB);
+
+      expect(
+        () => ListenableBatch.run(() {
+          a.value = 2;
+          b.value = 2;
+        }),
+        throwsStateError,
+      );
+      expect(dA.value, 4);
+      expect(dB.value, 20);
+      expect(dBNotified, 1);
+
+      a.removeListener(onABoom);
+      dA.removeListener(onDA);
+      dB.removeListener(onDB);
+      a.dispose();
+      b.dispose();
+    });
+  });
+}
+
+final class _ListBatchNotifier extends BatchValueNotifier<List<int>> {
+  _ListBatchNotifier(super.initialValue);
+
+  void addItem(int item) {
+    value.add(item);
+    notifyListeners();
+  }
 }

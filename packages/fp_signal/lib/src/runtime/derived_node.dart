@@ -91,6 +91,7 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
     if (rt != null &&
         !rt.hasValue &&
         !rt.isAttached &&
+        !rt.isAttaching &&
         !rt.enqueued &&
         !rt.enqueuedNextWave) {
       _runtime = null;
@@ -143,20 +144,46 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   @override
   void addListener(SignalListener listener) {
     final rt = _ensureRuntime();
-    final wasDetached = !rt.isAttached;
+    if (rt.isAttaching) {
+      (rt.pendingAttachListeners ??= <SignalListener>[]).add(listener);
+      return;
+    }
+    if (rt.isAttached) {
+      rt.listeners.add(listener);
+      rt.syncAttachmentState();
+      return;
+    }
+    rt.isAttaching = true;
     rt.listeners.add(listener);
     rt.syncAttachmentState();
-    if (!wasDetached) return;
     try {
       _attachCascade();
+      final pending = rt.pendingAttachListeners;
+      if (pending != null && pending.isNotEmpty) {
+        for (var i = 0; i < pending.length; i++) {
+          rt.listeners.add(pending[i]);
+        }
+        pending.clear();
+        rt.syncAttachmentState();
+      }
+      if (!rt.isAttached) {
+        _detachCascade();
+      }
     } catch (_) {
       rt.listeners.remove(listener);
+      final pending = rt.pendingAttachListeners;
+      if (pending != null && pending.isNotEmpty) {
+        pending.clear();
+      }
       rt.syncAttachmentState();
       if (!rt.isAttached) {
         rt.pendingNotify = false;
         _releaseRuntimeIfIdle();
       }
       rethrow;
+    } finally {
+      rt.isAttaching = false;
+      rt.pendingAttachListeners = null;
     }
   }
 
@@ -164,6 +191,19 @@ abstract base class _DerivedSignal<TOut> implements Signal<TOut> {
   void removeListener(SignalListener listener) {
     final rt = _runtime;
     if (rt == null) return;
+    if (rt.isAttaching) {
+      final pending = rt.pendingAttachListeners;
+      if (pending != null) {
+        final index = pending.lastIndexOf(listener);
+        if (index >= 0) {
+          pending.removeAt(index);
+          return;
+        }
+      }
+      rt.listeners.remove(listener);
+      rt.syncAttachmentState();
+      return;
+    }
     final removed = rt.listeners.remove(listener);
     if (!removed) return;
     rt.syncAttachmentState();

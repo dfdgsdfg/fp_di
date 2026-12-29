@@ -90,20 +90,32 @@ final class _ListenerList {
       }
       _cachedSnapshot = snapshot;
     }
+    Object? firstError;
+    StackTrace? firstStackTrace;
     final startVersion = _mutationVersion;
     for (var i = 0; i < snapshot.length; i++) {
       final listener = snapshot[i];
-      if (_mutationVersion == startVersion) {
-        listener();
-      } else {
-        if (_count == 0) return;
-        final currentMulti = _multi;
-        if (currentMulti != null
-            ? currentMulti.containsKey(listener)
-            : _single == listener) {
+      try {
+        if (_mutationVersion == startVersion) {
           listener();
+        } else {
+          if (_count == 0) break;
+          final currentMulti = _multi;
+          if (currentMulti != null
+              ? currentMulti.containsKey(listener)
+              : _single == listener) {
+            listener();
+          }
+        }
+      } catch (error, stackTrace) {
+        if (firstError == null) {
+          firstError = error;
+          firstStackTrace = stackTrace;
         }
       }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStackTrace!);
     }
   }
 }

@@ -18,6 +18,8 @@ final class _DerivedRuntime<TOut> {
   _DerivedSignal<Object?>? singleDerivedChild;
 
   bool isAttached = false;
+  bool isAttaching = false;
+  List<SignalListener>? pendingAttachListeners;
   bool hasValue = false;
   TOut? cachedValue;
   bool pendingNotify = false;
