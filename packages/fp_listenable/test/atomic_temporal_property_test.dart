@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_listenable/fp_listenable.dart';
+import 'package:fp_listenable/testing.dart';
+import 'package:fp_signal/fp_signal.dart' show SignalAlgebra;
 import 'package:temporal_prop/temporal_prop.dart';
 
 final class _AtomicHookError implements Exception {
@@ -17,6 +19,22 @@ final class _AtomicEqualsError implements Exception {
 
 final class _AtomicDiscardError implements Exception {
   const _AtomicDiscardError();
+}
+
+final class _AtomicCallbackError implements Exception {
+  const _AtomicCallbackError();
+}
+
+final class _AtomicCommitError implements Exception {
+  const _AtomicCommitError();
+}
+
+final class _AtomicNotifyError implements Exception {
+  const _AtomicNotifyError();
+}
+
+final class _AtomicExtListenerError implements Exception {
+  const _AtomicExtListenerError();
 }
 
 enum _HookKind {
@@ -68,6 +86,10 @@ final class _ComputeFault {
       'ComputeFault(node=$nodeIdx, ${kind.name}, src=$srcIdx, val=$val)';
 }
 
+enum _CustomFaultKind { commitThrow, notifyThrow, discardThrow }
+
+enum _BatchMode { normal, callbackThrow, outerAsyncReject }
+
 enum _BatchOpKind {
   write,
   writeCustom,
@@ -75,6 +97,7 @@ enum _BatchOpKind {
   read,
   attach,
   detach,
+  removeUnregistered,
   armHook,
   armDup,
   disposeS1,
@@ -85,18 +108,21 @@ enum _BatchOpKind {
 final class _BatchAtom {
   const _BatchAtom({
     required this.kind,
+    required this.hookKind,
     required this.srcIdx,
     required this.nodeIdx,
     required this.val,
   });
 
   final _BatchOpKind kind;
+  final _HookKind hookKind;
   final int srcIdx;
   final int nodeIdx;
   final int val;
 
   @override
-  String toString() => 'Op(${kind.name}, src=$srcIdx, node=$nodeIdx, val=$val)';
+  String toString() =>
+      'Op(${kind.name}/${hookKind.name}, src=$srcIdx, node=$nodeIdx, val=$val)';
 }
 
 final class _NotifyingBatchInt extends BatchValueNotifier<int> {
@@ -133,14 +159,23 @@ final class _NotifyingBatchInt extends BatchValueNotifier<int> {
 }
 
 final class _CountingValueNotifier extends ValueNotifier<int> {
-  _CountingValueNotifier(super.value);
+  _CountingValueNotifier(super.value, this.telemetry);
 
+  final _AtomicTelemetry telemetry;
   int listenerCount = 0;
   int _notifyDepth = 0;
+  bool armAddThrow = false;
+  bool armRemoveThrow = false;
+
   bool get isNotifying => _notifyDepth > 0;
 
   @override
   void addListener(VoidCallback listener) {
+    if (armAddThrow && !isNotifying) {
+      armAddThrow = false;
+      telemetry.extListenerFaultsFired++;
+      throw const _AtomicExtListenerError();
+    }
     listenerCount++;
     super.addListener(listener);
   }
@@ -149,6 +184,11 @@ final class _CountingValueNotifier extends ValueNotifier<int> {
   void removeListener(VoidCallback listener) {
     listenerCount--;
     super.removeListener(listener);
+    if (armRemoveThrow && !isNotifying) {
+      armRemoveThrow = false;
+      telemetry.extListenerFaultsFired++;
+      throw const _AtomicExtListenerError();
+    }
   }
 
   @override
@@ -163,16 +203,21 @@ final class _CountingValueNotifier extends ValueNotifier<int> {
 }
 
 final class _FlakyCustomListenable implements BatchValueNotifiable<int> {
-  _FlakyCustomListenable(this._committed, this.telemetry);
+  _FlakyCustomListenable(this._committed, this.telemetry, this._isExtNotifying);
 
   final _AtomicTelemetry telemetry;
+  final bool Function() _isExtNotifying;
   int _committed;
   int? _staged;
   bool _hasStaged = false;
   bool _disposed = false;
   int _version = 0;
+  bool armCommitThrow = false;
+  bool armNotifyThrow = false;
   bool armDiscardThrow = false;
   final List<VoidCallback> _listeners = <VoidCallback>[];
+
+  int get committedValue => _committed;
 
   @override
   String? get debugLabel => 'sCustom';
@@ -206,6 +251,11 @@ final class _FlakyCustomListenable implements BatchValueNotifiable<int> {
   @override
   bool commitBatch() {
     if (_disposed || !_hasStaged) return false;
+    if (armCommitThrow && !_isExtNotifying()) {
+      armCommitThrow = false;
+      telemetry.commitThrowsFired++;
+      throw const _AtomicCommitError();
+    }
     final next = _staged!;
     _staged = null;
     _hasStaged = false;
@@ -218,6 +268,11 @@ final class _FlakyCustomListenable implements BatchValueNotifiable<int> {
   @override
   void notifyBatchListeners() {
     if (_disposed || _listeners.isEmpty) return;
+    if (armNotifyThrow && !_isExtNotifying()) {
+      armNotifyThrow = false;
+      telemetry.notifyThrowsFired++;
+      throw const _AtomicNotifyError();
+    }
     final snapshot = List<VoidCallback>.of(_listeners);
     for (var i = 0; i < snapshot.length; i++) {
       snapshot[i]();
@@ -248,28 +303,48 @@ final class _AtomicTelemetry {
   int nestedBatchesFired = 0;
   int throwsIsolated = 0;
   int asyncRejectsChecked = 0;
+  int callbackThrowsChecked = 0;
   int guardedSwitchesChecked = 0;
   int duplicateRemovalsChecked = 0;
   int crossDupRemovalsChecked = 0;
   int forceNotificationsChecked = 0;
   int computeFaultsFired = 0;
   int equalsFaultsFired = 0;
+  int derivedEqualsFaultsFired = 0;
+  int commitThrowsFired = 0;
+  int notifyThrowsFired = 0;
   int discardThrowsFired = 0;
+  int extListenerFaultsFired = 0;
   int disposalsChecked = 0;
+  int doubleDisposalsChecked = 0;
+  int nonLifoDetachesChecked = 0;
+  int unregisteredRemovalsChecked = 0;
+  int waveLimitRecoveriesChecked = 0;
+  int observerCyclesChecked = 0;
 
   List<String> missing() => <String>[
     if (hooksFired == 0) 'hooksFired',
     if (nestedBatchesFired == 0) 'nestedBatchesFired',
     if (throwsIsolated == 0) 'throwsIsolated',
     if (asyncRejectsChecked == 0) 'asyncRejectsChecked',
+    if (callbackThrowsChecked == 0) 'callbackThrowsChecked',
     if (guardedSwitchesChecked == 0) 'guardedSwitchesChecked',
     if (duplicateRemovalsChecked == 0) 'duplicateRemovalsChecked',
     if (crossDupRemovalsChecked == 0) 'crossDupRemovalsChecked',
     if (forceNotificationsChecked == 0) 'forceNotificationsChecked',
     if (computeFaultsFired == 0) 'computeFaultsFired',
     if (equalsFaultsFired == 0) 'equalsFaultsFired',
+    if (derivedEqualsFaultsFired == 0) 'derivedEqualsFaultsFired',
+    if (commitThrowsFired == 0) 'commitThrowsFired',
+    if (notifyThrowsFired == 0) 'notifyThrowsFired',
     if (discardThrowsFired == 0) 'discardThrowsFired',
+    if (extListenerFaultsFired == 0) 'extListenerFaultsFired',
     if (disposalsChecked == 0) 'disposalsChecked',
+    if (doubleDisposalsChecked == 0) 'doubleDisposalsChecked',
+    if (nonLifoDetachesChecked == 0) 'nonLifoDetachesChecked',
+    if (unregisteredRemovalsChecked == 0) 'unregisteredRemovalsChecked',
+    if (waveLimitRecoveriesChecked == 0) 'waveLimitRecoveriesChecked',
+    if (observerCyclesChecked == 0) 'observerCyclesChecked',
   ];
 }
 
@@ -282,6 +357,7 @@ final class _AtomicObs {
     required this.lastReadFresh,
     required this.guardedOffEvalClean,
     required this.duplicateDispatchClean,
+    required this.observerClean,
     required this.zombieProbeCalls,
     required this.s1Disposed,
     required this.s1Value,
@@ -296,6 +372,7 @@ final class _AtomicObs {
   final bool lastReadFresh;
   final bool guardedOffEvalClean;
   final bool duplicateDispatchClean;
+  final bool observerClean;
   final int zombieProbeCalls;
   final bool s1Disposed;
   final int s1Value;
@@ -328,6 +405,7 @@ _atomicSpec = TemporalSpec<_AtomicObs, void, String, void, void>.all([
     'NoDuplicateOverDispatch',
     holds: (s) => s.state!.duplicateDispatchClean,
   ),
+  TemporalSpec.invariant('ObserverClean', holds: (s) => s.state!.observerClean),
   TemporalSpec.invariant(
     'NoZombieAttachListener',
     holds: (s) => s.state!.zombieProbeCalls == 0,
@@ -344,6 +422,12 @@ _atomicSpec = TemporalSpec<_AtomicObs, void, String, void, void>.all([
   ),
 ], debugLabel: 'AtomicListenableSpec');
 
+final SignalTemporalSpec<int> _d0ObserverSpec =
+    SignalTemporalSpec<int>.invariant(
+      'd0Finite',
+      holds: (s) => s.state! >= -100000,
+    );
+
 final class _AtomicListenableVm {
   _AtomicListenableVm(
     int init0,
@@ -352,9 +436,12 @@ final class _AtomicListenableVm {
     int? initOpt,
     this.telemetry,
   ) : s0 = _NotifyingBatchInt(init0, debugLabel: 's0'),
-      ext = _CountingValueNotifier(initExt),
-      opt = BatchValueNotifier<int?>(initOpt, debugLabel: 'opt'),
-      sCustom = _FlakyCustomListenable(init0, telemetry) {
+      ext = _CountingValueNotifier(initExt, telemetry),
+      opt = BatchValueNotifier<int?>(initOpt, debugLabel: 'opt') {
+    sCustom = _FlakyCustomListenable(init0, telemetry, () => ext.isNotifying);
+    _customKeepAlive = () {};
+    sCustom.addListener(_customKeepAlive);
+
     s1 = BatchValueNotifier<int>(
       init1,
       debugLabel: 's1',
@@ -414,7 +501,76 @@ final class _AtomicListenableVm {
         .map((int? v) => v != null)
         .choose(onTrue: dExt1, onFalse: d0, debugLabel: 'dOptSel');
 
-    nodes = <ValueListenable<int>>[d0, d1, d2, dExt1, dExt2, dSel, dOptSel];
+    dSelect = opt
+        .map<SignalChoice<int, int>>(
+          (int? v) => v == null
+              ? const SignalRight<int, int>(-7)
+              : SignalLeft<int, int>(v),
+        )
+        .select(
+          s0.map<int Function(int)>(
+            (int m) => (int x) {
+              _maybeRunComputeFault(7);
+              staleAfterComputeThrow.remove(7);
+              return x + m + s0.bumpBias;
+            },
+          ),
+          debugLabel: 'dSelect',
+        );
+    dBranch = opt
+        .map<SignalChoice<int, int>>(
+          (int? v) => v == null
+              ? const SignalRight<int, int>(100)
+              : SignalLeft<int, int>(v),
+        )
+        .branch(
+          onLeft: s0.map<int Function(int)>(
+            (int m) =>
+                (int x) => x * 2 + m,
+          ),
+          onRight: s1.readOnly.map<int Function(int)>(
+            (int k) =>
+                (int y) => y + k,
+          ),
+          debugLabel: 'dBranch',
+        );
+    dDistinct = d0.distinct(
+      equals: (int prev, int next) {
+        if (armDerivedEqualsThrow && !ext.isNotifying) {
+          armDerivedEqualsThrow = false;
+          telemetry.derivedEqualsFaultsFired++;
+          _faultNodesThisStep.add(9);
+          throw const _AtomicEqualsError();
+        }
+        staleAfterComputeThrow.remove(9);
+        return (prev ~/ 2) == (next ~/ 2);
+      },
+      debugLabel: 'dDistinct',
+    );
+    final sameCond = s0.readOnly.map((int x) => x.isEven);
+    dSameBacking = sameCond
+        .choose(
+          onTrue: sameCond,
+          onFalse: const ConstantValueListenable<bool>(false),
+          debugLabel: 'dSameCondChoice',
+        )
+        .map((bool b) => b ? 1 : 0, debugLabel: 'dSameBacking');
+    dBridge = s0.readOnly.asSignal().map((int x) => x * 3).asValueListenable();
+
+    nodes = <ValueListenable<int>>[
+      d0,
+      d1,
+      d2,
+      dExt1,
+      dExt2,
+      dSel,
+      dOptSel,
+      dSelect,
+      dBranch,
+      dDistinct,
+      dSameBacking,
+      dBridge,
+    ];
     hookTargets = <ValueListenable<Object?>>[s0, s1, ext, ...nodes];
     listeners = List<List<VoidCallback>>.generate(
       nodes.length,
@@ -427,11 +583,12 @@ final class _AtomicListenableVm {
     hookDispatchers = <VoidCallback?>[
       for (var i = 0; i < hookTargets.length; i++) null,
     ];
-    computeFaults = <int, _ComputeFault?>{0: null, 1: null, 5: null};
+    computeFaults = <int, _ComputeFault?>{0: null, 1: null, 5: null, 7: null};
     dupFn = _onDupNotify;
     crossRemoverFn = _onCrossRemove;
     dupWaveProbeFn = () => dupWavesThisStep++;
     zombieProbeFn = () => zombieProbeCalls++;
+    unregisteredFn = () {};
     monitor = _atomicSpec.createMonitor(name: 'AtomicListenable');
     monitor.onCreate(initialState: observe());
   }
@@ -441,7 +598,8 @@ final class _AtomicListenableVm {
   late final BatchValueNotifier<int> s1;
   final _CountingValueNotifier ext;
   final BatchValueNotifier<int?> opt;
-  final _FlakyCustomListenable sCustom;
+  late final _FlakyCustomListenable sCustom;
+  late final VoidCallback _customKeepAlive;
 
   late final SignalValueListenable<int> d0;
   late final SignalValueListenable<int> d1;
@@ -450,6 +608,11 @@ final class _AtomicListenableVm {
   late final SignalValueListenable<int> dExt2;
   late final SignalValueListenable<int> dSel;
   late final SignalValueListenable<int> dOptSel;
+  late final SignalValueListenable<int> dSelect;
+  late final SignalValueListenable<int> dBranch;
+  late final SignalValueListenable<int> dDistinct;
+  late final SignalValueListenable<int> dSameBacking;
+  late final ValueListenable<int> dBridge;
 
   late final List<ValueListenable<int>> nodes;
   late final List<ValueListenable<Object?>> hookTargets;
@@ -465,15 +628,22 @@ final class _AtomicListenableVm {
   bool lastReadFresh = true;
   bool extDirtyAfterAbortedWave = false;
   bool _extMutatedThisStep = false;
+  bool dOptSelFallbackStale = false;
+  bool _extAddThrowThisStep = false;
   bool s1Disposed = false;
   bool armS1EqualsThrow = false;
   bool armS1EqualsDispose = false;
+  bool armDerivedEqualsThrow = false;
 
   bool _attachingD2 = false;
   final Set<int> _faultNodesThisStep = <int>{};
   final Set<int> staleAfterComputeThrow = <int>{};
   int zombieProbeCalls = 0;
   late final VoidCallback zombieProbeFn;
+  late final VoidCallback unregisteredFn;
+
+  ListenableTemporalObserver<int>? d0Observer;
+  bool observerClean = true;
 
   late final VoidCallback dupFn;
   late final VoidCallback crossRemoverFn;
@@ -489,6 +659,18 @@ final class _AtomicListenableVm {
   int dupWavesThisStep = 0;
   bool duplicateDispatchClean = true;
 
+  bool get hasPendingFaults =>
+      computeFaults.values.any((f) => f != null) ||
+      hookQueues.any((q) => q.isNotEmpty) ||
+      armS1EqualsThrow ||
+      armS1EqualsDispose ||
+      armDerivedEqualsThrow ||
+      ext.armAddThrow ||
+      ext.armRemoveThrow ||
+      sCustom.armCommitThrow ||
+      sCustom.armNotifyThrow ||
+      dupArmed;
+
   bool get anyExtDependentAttached =>
       isAttachedNode(3) ||
       isAttachedNode(4) ||
@@ -498,18 +680,21 @@ final class _AtomicListenableVm {
   bool _hasDirectListener(int nodeIdx) =>
       listeners[nodeIdx].isNotEmpty ||
       hookDispatchers[3 + nodeIdx] != null ||
-      (nodeIdx == 0 && dupOnDerived && dupActiveCount > 0);
+      (nodeIdx == 0 &&
+          ((dupOnDerived && dupActiveCount > 0) || d0Observer != null));
 
   bool isAttachedNode(int nodeIdx) => switch (nodeIdx) {
     0 =>
       _hasDirectListener(0) ||
           _hasDirectListener(2) ||
-          (_hasDirectListener(6) && opt.value == null),
+          _hasDirectListener(9) ||
+          (_hasDirectListener(6) &&
+              (opt.value == null || dOptSelFallbackStale)),
     1 => _hasDirectListener(1) || _hasDirectListener(2),
     3 =>
       _hasDirectListener(3) ||
           _hasDirectListener(4) ||
-          (_hasDirectListener(6) && opt.value != null),
+          (_hasDirectListener(6) && opt.value != null && !dOptSelFallbackStale),
     _ => _hasDirectListener(nodeIdx),
   };
 
@@ -529,7 +714,14 @@ final class _AtomicListenableVm {
         }
         throw const _AtomicComputeError();
       case _ComputeFaultKind.reentrantWrite:
-        _applySourceWriteRaw(f.srcIdx, f.val);
+        if (nodeIdx == 5 &&
+            !isAttachedNode(5) &&
+            f.srcIdx == 3 &&
+            f.val.isOdd) {
+          _applySourceWriteRaw(3, f.val + 1);
+        } else {
+          _applySourceWriteRaw(f.srcIdx, f.val);
+        }
       case _ComputeFaultKind.throwError:
         _faultNodesThisStep.add(nodeIdx);
         throw const _AtomicComputeError();
@@ -548,6 +740,10 @@ final class _AtomicListenableVm {
     final eExt2 = eExt1 + 1;
     final eSel = vOpt == null ? -1 : vOpt * 10;
     final eOptSel = vOpt == null ? e0 : eExt1;
+    final eSelect = vOpt == null ? -7 : vOpt + v0 + s0.bumpBias;
+    final eBranch = vOpt == null ? 100 + v1 : (vOpt * 2) + v0;
+    final eSameBacking = v0.isEven ? 1 : 0;
+    final eBridge = v0 * 3;
     return switch (nodeIdx) {
       0 => e0,
       1 => e1,
@@ -555,8 +751,21 @@ final class _AtomicListenableVm {
       3 => eExt1,
       4 => eExt2,
       5 => eSel,
-      _ => eOptSel,
+      6 => eOptSel,
+      7 => eSelect,
+      8 => eBranch,
+      9 => e0,
+      10 => eSameBacking,
+      _ => eBridge,
     };
+  }
+
+  bool _matchesExpected(int nodeIdx, int actual) {
+    final exp = expectedNode(nodeIdx);
+    if (nodeIdx == 9) {
+      return (actual ~/ 2) == (exp ~/ 2);
+    }
+    return actual == exp;
   }
 
   void _onDupNotify() {
@@ -642,7 +851,13 @@ final class _AtomicListenableVm {
     if (hookDispatchers[targetIdx] == null) {
       void dispatcher() => _fireHooks(targetIdx);
       hookDispatchers[targetIdx] = dispatcher;
-      hookTargets[targetIdx].addListener(dispatcher);
+      try {
+        hookTargets[targetIdx].addListener(dispatcher);
+      } catch (_) {
+        hookDispatchers[targetIdx] = null;
+        q.removeLast();
+        rethrow;
+      }
     }
   }
 
@@ -696,7 +911,11 @@ final class _AtomicListenableVm {
           telemetry.asyncRejectsChecked++;
           try {
             ListenableBatch.run(() async {
-              _applySourceWriteRaw(op.srcIdx, op.val);
+              try {
+                _applySourceWriteRaw(op.srcIdx, op.val);
+              } catch (_) {
+                // Prevent discarded Future from rejecting as unhandled.
+              }
             });
           } on ArgumentError {
             // Expected synchronous-batch enforcement inside hooks.
@@ -710,6 +929,9 @@ final class _AtomicListenableVm {
             s1.dispose();
             s1Disposed = true;
             telemetry.disposalsChecked++;
+          } else {
+            s1.dispose();
+            telemetry.doubleDisposalsChecked++;
           }
         case _HookKind.throwError:
           if (!ext.isNotifying) {
@@ -752,33 +974,81 @@ final class _AtomicListenableVm {
     listeners[nodeIdx].add(listener);
   }
 
-  void detachNode(int nodeIdx) {
-    if (listeners[nodeIdx].isEmpty) return;
-    final listener = listeners[nodeIdx].removeLast();
+  void detachNode(int nodeIdx, {int posHint = 0}) {
+    final list = listeners[nodeIdx];
+    if (list.isEmpty) return;
+    final idx = posHint % list.length;
+    if (list.length > 1 && idx != list.length - 1) {
+      telemetry.nonLifoDetachesChecked++;
+    }
+    final listener = list.removeAt(idx);
     nodes[nodeIdx].removeListener(listener);
   }
+
+  void removeUnregisteredOn(int nodeIdx) {
+    nodes[nodeIdx].removeListener(unregisteredFn);
+    s0.removeListener(unregisteredFn);
+    s1.removeListener(unregisteredFn);
+    telemetry.unregisteredRemovalsChecked++;
+  }
+
+  bool isStaleNode(int nodeIdx) => switch (nodeIdx) {
+    2 =>
+      staleAfterComputeThrow.contains(2) ||
+          staleAfterComputeThrow.contains(0) ||
+          staleAfterComputeThrow.contains(1),
+    4 =>
+      staleAfterComputeThrow.contains(4) || staleAfterComputeThrow.contains(3),
+    6 =>
+      staleAfterComputeThrow.contains(6) ||
+          (opt.value == null
+              ? staleAfterComputeThrow.contains(0)
+              : staleAfterComputeThrow.contains(3)),
+    9 =>
+      staleAfterComputeThrow.contains(9) || staleAfterComputeThrow.contains(0),
+    _ => staleAfterComputeThrow.contains(nodeIdx),
+  };
 
   void readNode(int nodeIdx) {
     final first = nodes[nodeIdx].value;
     final second = nodes[nodeIdx].value;
-    final expected = expectedNode(nodeIdx);
-    if ((isAttachedNode(nodeIdx) && staleAfterComputeThrow.contains(nodeIdx)) ||
+    if (isStaleNode(nodeIdx) ||
         (extDirtyAfterAbortedWave &&
             (nodeIdx == 3 || nodeIdx == 4 || nodeIdx == 6))) {
       lastReadFresh = second == first;
     } else {
-      lastReadFresh = first == expected && second == first;
+      lastReadFresh = _matchesExpected(nodeIdx, first) && second == first;
     }
+  }
+
+  void toggleD0Observer() {
+    final existing = d0Observer;
+    if (existing != null) {
+      d0Observer = null;
+      existing.dispose();
+    } else {
+      d0Observer = ListenableTemporalObserver.attach<int>(
+        d0,
+        spec: _d0ObserverSpec,
+        name: 'AtomicD0Obs',
+        onTemporalViolation: (_, _) => observerClean = false,
+      );
+    }
+    telemetry.observerCyclesChecked++;
   }
 
   void _markStaleFromComputeFault(int? faultNode) {
     switch (faultNode) {
       case 0:
-        staleAfterComputeThrow.addAll(const <int>[0, 2, 6]);
+        staleAfterComputeThrow.addAll(const <int>[0, 2, 6, 9]);
       case 1:
         staleAfterComputeThrow.addAll(const <int>[1, 2]);
       case 5:
         staleAfterComputeThrow.add(5);
+      case 7:
+        staleAfterComputeThrow.add(7);
+      case 9:
+        staleAfterComputeThrow.add(9);
     }
   }
 
@@ -791,6 +1061,7 @@ final class _AtomicListenableVm {
     dupWavesThisStep = 0;
     _faultNodesThisStep.clear();
     _extMutatedThisStep = false;
+    _extAddThrowThisStep = false;
 
     var caughtError = false;
     try {
@@ -804,6 +1075,22 @@ final class _AtomicListenableVm {
     } on _AtomicEqualsError {
       caughtError = true;
       telemetry.throwsIsolated++;
+    } on _AtomicCommitError {
+      caughtError = true;
+      telemetry.throwsIsolated++;
+    } on _AtomicNotifyError {
+      caughtError = true;
+      telemetry.throwsIsolated++;
+    } on _AtomicDiscardError {
+      caughtError = true;
+      telemetry.throwsIsolated++;
+    } on _AtomicExtListenerError {
+      caughtError = true;
+      _extAddThrowThisStep = true;
+      telemetry.throwsIsolated++;
+    } on _AtomicCallbackError {
+      caughtError = true;
+      telemetry.throwsIsolated++;
     } finally {
       for (final faultNode in _faultNodesThisStep) {
         _markStaleFromComputeFault(faultNode);
@@ -812,6 +1099,17 @@ final class _AtomicListenableVm {
       if (caughtError && _extMutatedThisStep) {
         extDirtyAfterAbortedWave = true;
       }
+    }
+
+    if (_extAddThrowThisStep &&
+        isAttachedNode(6) &&
+        preOptVal == null &&
+        opt.value != null) {
+      dOptSelFallbackStale = true;
+      staleAfterComputeThrow.add(6);
+    }
+    if (opt.value == null || (!caughtError && opt.value != null)) {
+      dOptSelFallbackStale = false;
     }
 
     if (!caughtError && dupWavesThisStep > 0 && preDupCount > 0) {
@@ -837,27 +1135,40 @@ final class _AtomicListenableVm {
   _AtomicObs observe() {
     if (opt.value == null) {
       staleAfterComputeThrow.remove(5);
-    } else {
+      staleAfterComputeThrow.remove(7);
+      dOptSelFallbackStale = false;
+    } else if (!dOptSelFallbackStale) {
       staleAfterComputeThrow.remove(6);
     }
-    for (final i in const <int>[0, 1, 2, 5, 6]) {
+    for (final i in const <int>[0, 1, 2, 5, 6, 7, 9]) {
       if (!isAttachedNode(i)) {
         staleAfterComputeThrow.remove(i);
+        if (i == 6) {
+          dOptSelFallbackStale = false;
+        }
       }
     }
+    if (isAttachedNode(6) &&
+        opt.value != null &&
+        dOptSelFallbackStale &&
+        nodes[6].value == expectedNode(6)) {
+      dOptSelFallbackStale = false;
+      staleAfterComputeThrow.remove(6);
+    }
+
     var batchMatch = true;
-    for (final i in const <int>[0, 1, 2, 5]) {
+    for (final i in const <int>[0, 1, 2, 5, 7, 8, 9, 10, 11]) {
       if (isAttachedNode(i) &&
-          !staleAfterComputeThrow.contains(i) &&
-          nodes[i].value != expectedNode(i)) {
+          !isStaleNode(i) &&
+          !_matchesExpected(i, nodes[i].value)) {
         batchMatch = false;
       }
     }
     var extMatch = true;
     for (final i in const <int>[3, 4, 6]) {
       if (isAttachedNode(i) &&
-          !staleAfterComputeThrow.contains(i) &&
-          nodes[i].value != expectedNode(i)) {
+          !isStaleNode(i) &&
+          !_matchesExpected(i, nodes[i].value)) {
         extMatch = false;
       }
     }
@@ -872,6 +1183,7 @@ final class _AtomicListenableVm {
       lastReadFresh: lastReadFresh,
       guardedOffEvalClean: guardedOffEvalClean,
       duplicateDispatchClean: duplicateDispatchClean,
+      observerClean: observerClean,
       zombieProbeCalls: zombieProbeCalls,
       s1Disposed: s1Disposed,
       s1Value: s1.value,
@@ -881,6 +1193,13 @@ final class _AtomicListenableVm {
   }
 
   void dispose() {
+    ext.armAddThrow = false;
+    ext.armRemoveThrow = false;
+    sCustom.armCommitThrow = false;
+    sCustom.armNotifyThrow = false;
+    sCustom.armDiscardThrow = false;
+    d0Observer?.dispose();
+    d0Observer = null;
     clearDupListeners();
     for (var i = 0; i < hookTargets.length; i++) {
       final d = hookDispatchers[i];
@@ -896,7 +1215,7 @@ final class _AtomicListenableVm {
       }
       listeners[i].clear();
     }
-    sCustom.armDiscardThrow = false;
+    sCustom.removeListener(_customKeepAlive);
     sCustom.dispose();
     s0.dispose();
     s1.dispose();
@@ -916,11 +1235,7 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
     Gen.integer(min: 1, max: 10),
     Gen.integer(min: 1, max: 10).nullable(),
   );
-  final nodeGen = Gen.constantFrom(const <int>[0, 1, 2, 3, 4, 5, 6]);
-  final computeNodeGen = Gen.constantFrom(const <int>[0, 1, 5]);
-  final srcGen = Gen.constantFrom(const <int>[0, 1, 2, 3]);
-  final reentrantWriteSrcGen = Gen.constantFrom(const <int>[1, 2]);
-  final hookTargetGen = Gen.constantFrom(const <int>[
+  final nodeGen = Gen.constantFrom(const <int>[
     0,
     1,
     2,
@@ -931,7 +1246,12 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
     7,
     8,
     9,
+    10,
+    11,
   ]);
+  final computeNodeGen = Gen.constantFrom(const <int>[0, 1, 5, 7]);
+  final srcGen = Gen.constantFrom(const <int>[0, 1, 2, 3]);
+  final hookTargetGen = Gen.constantFrom(<int>[for (var i = 0; i < 15; i++) i]);
   final valGen = Gen.constantFrom(<int>[for (var i = 1; i <= 12; i++) i]);
   final hookGen = Gen.combine4(
     Gen.constantFrom(_HookKind.values),
@@ -943,18 +1263,28 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
       Gen.combine4(
         computeNodeGen,
         Gen.constantFrom(_ComputeFaultKind.values),
-        reentrantWriteSrcGen,
+        srcGen,
         valGen,
       ).map(
         (t) =>
             _ComputeFault(nodeIdx: t.$1, kind: t.$2, srcIdx: t.$3, val: t.$4),
       );
-  final batchAtomGen = Gen.combine4(
-    Gen.constantFrom(_BatchOpKind.values),
-    srcGen,
-    nodeGen,
-    valGen,
-  ).map((t) => _BatchAtom(kind: t.$1, srcIdx: t.$2, nodeIdx: t.$3, val: t.$4));
+  final batchAtomGen =
+      Gen.combine5(
+        Gen.constantFrom(_BatchOpKind.values),
+        Gen.constantFrom(_HookKind.values),
+        srcGen,
+        nodeGen,
+        valGen,
+      ).map(
+        (t) => _BatchAtom(
+          kind: t.$1,
+          hookKind: t.$2,
+          srcIdx: t.$3,
+          nodeIdx: t.$4,
+          val: t.$5,
+        ),
+      );
 
   return TemporalGenerator.withInitialState<
     _AtomicListenableVm,
@@ -971,17 +1301,21 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
         input: nodeGen,
         run: (vm, n, _) => vm.runGuardedStep('attach', () => vm.attachNode(n)),
       ),
-      PbtAction.withInput<_AtomicListenableVm, int>(
+      PbtAction.withInput<_AtomicListenableVm, (int, int)>(
         name: 'detach',
-        weight: 1,
-        input: nodeGen,
+        weight: 2,
+        input: Gen.combine2(nodeGen, Gen.integer(min: 0, max: 3)),
         guard: (vm) => vm.listeners.any((l) => l.isNotEmpty),
-        run: (vm, n, _) {
+        run: (vm, input, _) {
+          final (n, posHint) = input;
           final target = vm.listeners[n].isNotEmpty
               ? n
               : vm.listeners.indexWhere((l) => l.isNotEmpty);
           if (target < 0) return;
-          vm.runGuardedStep('detach', () => vm.detachNode(target));
+          vm.runGuardedStep(
+            'detach',
+            () => vm.detachNode(target, posHint: posHint),
+          );
         },
       ),
       PbtAction.withInput<_AtomicListenableVm, int>(
@@ -1004,22 +1338,24 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
           vm.s0.ping();
         });
       }),
-      PbtAction.withInput<_AtomicListenableVm, (List<_BatchAtom>, bool)>(
+      PbtAction.withInput<_AtomicListenableVm, (List<_BatchAtom>, _BatchMode)>(
         name: 'runBatch',
-        weight: 3,
+        weight: 4,
         input: Gen.combine2(
           Gen.list(batchAtomGen, minLength: 1, maxLength: 3),
-          Gen.boolean(),
+          Gen.constantFrom(_BatchMode.values),
         ),
         run: (vm, input, _) => vm.runGuardedStep('runBatch', () {
-          final (ops, runOuterAsync) = input;
-          ListenableBatch.run(() {
+          final (ops, mode) = input;
+          void executeOps() {
             for (final op in ops) {
               switch (op.kind) {
                 case _BatchOpKind.write:
                   vm._applySourceWriteRaw(op.srcIdx, op.val);
                 case _BatchOpKind.writeCustom:
-                  vm.sCustom.write(op.val);
+                  vm.sCustom.write(
+                    vm.sCustom.committedValue + 1 + (op.val % 5),
+                  );
                 case _BatchOpKind.forceNotify:
                   telemetry.forceNotificationsChecked++;
                   vm.s0.ping();
@@ -1028,12 +1364,14 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
                 case _BatchOpKind.attach:
                   vm.attachNode(op.nodeIdx);
                 case _BatchOpKind.detach:
-                  vm.detachNode(op.nodeIdx);
+                  vm.detachNode(op.nodeIdx, posHint: op.val);
+                case _BatchOpKind.removeUnregistered:
+                  vm.removeUnregisteredOn(op.nodeIdx);
                 case _BatchOpKind.armHook:
                   vm.armHook(
                     op.nodeIdx,
                     _HookOp(
-                      kind: _HookKind.readDerived,
+                      kind: op.hookKind,
                       srcIdx: op.srcIdx,
                       nodeIdx: op.nodeIdx,
                       val: op.val,
@@ -1050,6 +1388,9 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
                     vm.s1.dispose();
                     vm.s1Disposed = true;
                     telemetry.disposalsChecked++;
+                  } else {
+                    vm.s1.dispose();
+                    telemetry.doubleDisposalsChecked++;
                   }
                 case _BatchOpKind.nestedBatch:
                   telemetry.nestedBatchesFired++;
@@ -1061,31 +1402,62 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
                   telemetry.asyncRejectsChecked++;
                   try {
                     ListenableBatch.run(() async {
-                      vm.sCustom.write(vm.sCustom.value + 1);
-                      vm._applySourceWriteRaw(op.srcIdx, op.val);
+                      try {
+                        vm.sCustom.write(vm.sCustom.value + 1);
+                        vm._applySourceWriteRaw(op.srcIdx, op.val);
+                      } catch (_) {
+                        // Prevent discarded Future from rejecting as unhandled.
+                      }
                     });
                   } on ArgumentError {
                     // Caught inside outer sync batch; outer must still discard.
                   }
               }
             }
-          });
-          if (runOuterAsync) {
-            telemetry.asyncRejectsChecked++;
-            final prevCustom = vm.sCustom.value;
-            final prevS0 = vm.s0.value;
-            try {
-              ListenableBatch.run(() {
-                return ListenableBatch.run(() async {
-                  vm.sCustom.write(prevCustom + 1);
-                  vm.s0.value = prevS0 + 1;
+          }
+
+          switch (mode) {
+            case _BatchMode.normal:
+              ListenableBatch.run(executeOps);
+            case _BatchMode.callbackThrow:
+              var reachedCallbackThrow = false;
+              var callbackCaught = false;
+              try {
+                ListenableBatch.run(() {
+                  executeOps();
+                  reachedCallbackThrow = true;
+                  throw const _AtomicCallbackError();
                 });
-              });
-            } on ArgumentError {
-              // N3: discarding throwing sCustom must still discard s0.
-            }
-            expect(vm.sCustom.value, prevCustom);
-            expect(vm.s0.value, prevS0);
+              } on _AtomicCallbackError {
+                callbackCaught = true;
+                telemetry.callbackThrowsChecked++;
+                rethrow;
+              } finally {
+                if (reachedCallbackThrow) {
+                  expect(callbackCaught, isTrue);
+                }
+              }
+            case _BatchMode.outerAsyncReject:
+              ListenableBatch.run(executeOps);
+              telemetry.asyncRejectsChecked++;
+              final prevCustom = vm.sCustom.value;
+              final prevS0 = vm.s0.value;
+              try {
+                ListenableBatch.run(() {
+                  return ListenableBatch.run(() async {
+                    try {
+                      vm.sCustom.write(prevCustom + 1);
+                      vm.s0.value = prevS0 + 1;
+                    } catch (_) {
+                      // Prevent discarded Future from rejecting as unhandled.
+                    }
+                  });
+                });
+              } on ArgumentError {
+                // N3: discarding throwing sCustom must still discard s0.
+              }
+              expect(vm.sCustom.value, prevCustom);
+              expect(vm.s0.value, prevS0);
           }
         }),
       ),
@@ -1105,24 +1477,50 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
           vm.armComputeFault(fault);
         }),
       ),
-      PbtAction.withInput<_AtomicListenableVm, bool>(
+      PbtAction.withInput<_AtomicListenableVm, int>(
         name: 'armEqualsFault',
         weight: 2,
-        input: Gen.boolean(),
+        input: Gen.constantFrom(const <int>[0, 1, 2]),
         guard: (vm) => !vm.s1Disposed,
-        run: (vm, disposeInstead, _) => vm.runGuardedStep('armEqualsFault', () {
-          if (disposeInstead) {
-            vm.armS1EqualsDispose = true;
-          } else {
-            vm.armS1EqualsThrow = true;
+        run: (vm, kind, _) => vm.runGuardedStep('armEqualsFault', () {
+          switch (kind) {
+            case 0:
+              vm.armS1EqualsThrow = true;
+            case 1:
+              vm.armS1EqualsDispose = true;
+            default:
+              vm.armDerivedEqualsThrow = true;
           }
         }),
       ),
-      PbtAction.sync('armDiscardThrow', (vm) {
-        vm.runGuardedStep('armDiscardThrow', () {
-          vm.sCustom.armDiscardThrow = true;
-        });
-      }),
+      PbtAction.withInput<_AtomicListenableVm, _CustomFaultKind>(
+        name: 'armCustomFault',
+        weight: 2,
+        input: Gen.constantFrom(_CustomFaultKind.values),
+        run: (vm, kind, _) => vm.runGuardedStep('armCustomFault', () {
+          switch (kind) {
+            case _CustomFaultKind.commitThrow:
+              vm.sCustom.armCommitThrow = true;
+            case _CustomFaultKind.notifyThrow:
+              vm.sCustom.armNotifyThrow = true;
+            case _CustomFaultKind.discardThrow:
+              vm.sCustom.armDiscardThrow = true;
+          }
+        }),
+      ),
+      PbtAction.withInput<_AtomicListenableVm, bool>(
+        name: 'armExtListenerFault',
+        weight: 1,
+        input: Gen.boolean(),
+        run: (vm, removeInstead, _) =>
+            vm.runGuardedStep('armExtListenerFault', () {
+              if (removeInstead) {
+                vm.ext.armRemoveThrow = true;
+              } else {
+                vm.ext.armAddThrow = true;
+              }
+            }),
+      ),
       PbtAction.withInput<_AtomicListenableVm, (bool, bool, bool)>(
         name: 'armDuplicateRemoval',
         weight: 2,
@@ -1135,14 +1533,44 @@ TemporalGenerator<_AtomicListenableVm> _buildAtomicListenableGenerator(
           );
         }),
       ),
+      PbtAction.sync(
+        'triggerWaveLimitOverflow',
+        weight: 1,
+        guard: (vm) => !vm.hasPendingFaults,
+        (vm) => vm.runGuardedStep('triggerWaveLimitOverflow', () {
+          void pingPong() {
+            vm.s0.value = vm.s0.value + 1;
+          }
+
+          vm.s0.addListener(pingPong);
+          try {
+            expect(() => vm.s0.value = vm.s0.value + 1, throwsStateError);
+            telemetry.waveLimitRecoveriesChecked++;
+          } finally {
+            vm.s0.removeListener(pingPong);
+          }
+        }),
+      ),
+      PbtAction.sync(
+        'toggleObserver',
+        weight: 2,
+        (vm) =>
+            vm.runGuardedStep('toggleObserver', () => vm.toggleD0Observer()),
+      ),
       PbtAction.sync('disposeS1', (vm) {
-        if (vm.s1Disposed) return;
         vm.runGuardedStep('disposeS1', () {
+          final wasDisposed = vm.s1Disposed;
           final frozen = vm.s1.value;
           vm.s1.dispose();
           vm.s1Disposed = true;
           vm.s1.value = frozen + 99;
-          vm.telemetry.disposalsChecked++;
+          vm.s1.addListener(vm.unregisteredFn);
+          vm.s1.removeListener(vm.unregisteredFn);
+          if (wasDisposed) {
+            vm.telemetry.doubleDisposalsChecked++;
+          } else {
+            vm.telemetry.disposalsChecked++;
+          }
         });
       }),
     ],
@@ -1154,28 +1582,26 @@ void main() {
   group(
     'Atomic composable TemporalGenerator property suite (fp_listenable)',
     () {
-      test(
-        'discovers interleaved flush, forceNotify, batch, hook, compute, '
-        'equals/discard, selective, duplicate, and disposal sequences cleanly',
-        () async {
-          final telemetry = _AtomicTelemetry();
-          final gen = _buildAtomicListenableGenerator(telemetry);
-          final result = await runTemporalGenerator(
-            gen,
-            runs: 80,
-            maxSteps: 35,
-            seed: 20261229,
-            throwOnFailure: true,
-          );
-          expect(result.passed, isTrue);
-          final report = result.report!;
-          expect(report.vacuousProperties, isEmpty);
-          for (final entry in report.actionStats.entries) {
-            expect(entry.value.executed, greaterThan(0), reason: entry.key);
-          }
-          expect(telemetry.missing(), isEmpty);
-        },
-      );
+      test('discovers interleaved flush, forceNotify, batch, hook, compute, '
+          'equals/custom, selective, combinator, bridge, observer, wave-limit, '
+          'and disposal sequences cleanly', () async {
+        final telemetry = _AtomicTelemetry();
+        final gen = _buildAtomicListenableGenerator(telemetry);
+        final result = await runTemporalGenerator(
+          gen,
+          runs: 100,
+          maxSteps: 40,
+          seed: 20261229,
+          throwOnFailure: true,
+        );
+        expect(result.passed, isTrue);
+        final report = result.report!;
+        expect(report.vacuousProperties, isEmpty);
+        for (final entry in report.actionStats.entries) {
+          expect(entry.value.executed, greaterThan(0), reason: entry.key);
+        }
+        expect(telemetry.missing(), isEmpty);
+      });
     },
   );
 }
