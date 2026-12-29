@@ -200,11 +200,17 @@ nodes:
       - type: spec
         path: specs/state_machine/core/spec.md
       - type: spec
+        path: specs/state_machine/coordination/spec.md
+      - type: spec
+        path: specs/state_machine/supervisor/spec.md
+      - type: spec
         path: specs/state_machine/temporal/spec.md
     evidence:
       - pubspec.yaml
       - packages/dangular_state_machine/pubspec.yaml
       - specs/state_machine/core/spec.md
+      - specs/state_machine/coordination/spec.md
+      - specs/state_machine/supervisor/spec.md
       - specs/state_machine/temporal/spec.md
   dangular_view_model:
     kind: component
@@ -443,10 +449,24 @@ relations:
       - packages/dangular_state_machine/pubspec.yaml
   - from: dangular_state_machine
     type: depends_on
+    to: fp_key
+    description: dangular_state_machine uses fp_key unique identity keys for CancelGroup and coordination lanes.
+    evidence:
+      - packages/dangular_state_machine/pubspec.yaml
+      - packages/dangular_state_machine/lib/src/cancel/contract.dart
+  - from: dangular_state_machine
+    type: depends_on
     to: fp_signal
     description: dangular_state_machine backs StateEmitter and StateSelector caching with fp_signal.
     evidence:
       - packages/dangular_state_machine/pubspec.yaml
+  - from: dangular_state_machine
+    type: depends_on
+    to: temporal_prop_core
+    description: dangular_state_machine builds temporal contracts and assert-guarded observers on temporal_prop_core.
+    evidence:
+      - packages/dangular_state_machine/pubspec.yaml
+      - specs/state_machine/temporal/spec.md
   - from: dangular_state_machine
     type: depends_on
     to: temporal_prop
@@ -464,7 +484,13 @@ relations:
   - from: dangular_view_model
     type: depends_on
     to: dangular_state_machine
-    description: dangular_view_model re-exports pure-Dart ViewModel contracts and implementations from dangular_state_machine.
+    description: dangular_view_model builds CommandViewModel, ViewModelSupervisor, and FakeViewModel on dangular_state_machine.
+    evidence:
+      - packages/dangular_view_model/pubspec.yaml
+  - from: dangular_view_model
+    type: depends_on
+    to: fp_key_flutter
+    description: dangular_view_model integrates fp_key_flutter LocalKey conversions for ViewModel widgets.
     evidence:
       - packages/dangular_view_model/pubspec.yaml
   - from: dangular_view_model
@@ -473,6 +499,13 @@ relations:
     description: dangular_view_model exposes ValueListenable adapters and selectors through fp_listenable.
     evidence:
       - packages/dangular_view_model/pubspec.yaml
+  - from: dangular_view_model
+    type: depends_on
+    to: temporal_prop_core
+    description: dangular_view_model builds ViewModel temporal contracts and observers on temporal_prop_core.
+    evidence:
+      - packages/dangular_view_model/pubspec.yaml
+      - specs/state_machine/temporal/spec.md
   - from: dangular_view_model
     type: depends_on
     to: flutter_sdk
