@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'support/verification.dart';
 import 'package:test/test.dart';
+
+import 'support/verification.dart';
 
 enum _Phase { idle, loading, ready, failed }
 

@@ -10,7 +10,6 @@ import 'package:dangular_state_machine/testing.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
 import 'event_probe.dart';
-import 'state_machine_verifier.dart';
 import 'temporal_model_binding.dart';
 
 /// Equality-comparable state snapshot captured during Track A finite lift.
@@ -111,25 +110,6 @@ final class DirectFiniteModelConfig<
   TemporalModelBinding<SM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
   toModelBinding() => _buildDirectModelBinding<SM, S, N, E, ExtE, ExtN>(this);
 }
-
-/// Runs Track A direct finite state-space discovery and lifts [specOverride],
-/// [DirectFiniteModelConfig.spec], or
-/// [StateMachineTemporalSpecifiable.temporalSpec] onto the discovered
-/// `TemporalModel`.
-ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
-  SM extends CommandStateMachine<S, E>,
-  S,
-  N,
-  E,
-  ExtE,
-  ExtN
->(
-  DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config, {
-  TemporalSpec<S, N, E, ExtE, ExtN> Function()? specOverride,
-}) => StateMachineVerifier.direct<SM, S, N, E, ExtE, ExtN>(
-  config: config,
-  spec: specOverride,
-).checkModel();
 
 TemporalModelBinding<SM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>
 _buildDirectModelBinding<

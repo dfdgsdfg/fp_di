@@ -48,13 +48,29 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
   void onExternalEvent(EE event) {
     if (isDisposing || isDisposed || cancelToken.isCancelled) return;
     if (event != null) {
-      notifyExternalEvent(this, event as Object);
+      _notifyExternalEvent(event as Object);
     }
     try {
       handleExternalEvent(event);
     } catch (error, stack) {
       reportError(error, stack);
     }
+  }
+
+  void _notifyExternalEvent(Object event) {
+    notifyRegisteredObservers(this, (observer) {
+      if (observer is ExternalChannelObserver) {
+        observer.onExternalEvent(this, event);
+      }
+    });
+  }
+
+  void _notifyExternalNotification(Object notification) {
+    notifyRegisteredObservers(this, (observer) {
+      if (observer is ExternalChannelObserver) {
+        observer.onExternalNotification(this, notification);
+      }
+    });
   }
 
   /// Subclasses implement inbound external event handling without manually
@@ -74,7 +90,7 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
       }
     }
     if (notification != null) {
-      notifyExternalNotification(this, notification as Object);
+      _notifyExternalNotification(notification as Object);
     }
   }
 
@@ -93,7 +109,7 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
       }
     }
     if (notification != null) {
-      notifyExternalNotification(this, notification as Object);
+      _notifyExternalNotification(notification as Object);
     }
   }
 

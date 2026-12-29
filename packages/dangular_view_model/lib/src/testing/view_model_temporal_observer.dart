@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:dangular_state_machine/contract.dart';
 import 'package:dangular_state_machine/testing.dart';
 import 'package:fp_listenable/testing.dart';
-import 'package:temporal_prop_core/runtime.dart';
 
 import '../temporal/view_model_temporal.dart';
 import '../view_model/contract.dart';

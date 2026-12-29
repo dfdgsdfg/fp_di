@@ -4,6 +4,8 @@
 /// `ModelChecker` or `TemporalGenerator` overhead.
 library;
 
+export 'package:dangular_state_machine/temporal.dart';
+export 'package:dangular_state_machine/testing.dart';
 export 'package:temporal_prop/temporal_prop.dart'
     show
         AsyncFuzzController,
@@ -34,8 +36,6 @@ export 'package:temporal_prop/temporal_prop.dart'
         TemporalTransitionStatus,
         TemporalViolation;
 
-export 'package:dangular_state_machine/temporal.dart';
-export 'package:dangular_state_machine/testing.dart';
 export 'verification/atomic_pbt_actions.dart';
 export 'verification/direct_finite_model.dart';
 export 'verification/event_probe.dart';

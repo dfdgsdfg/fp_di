@@ -325,9 +325,13 @@ void _checkStateMachineBarrelIsolation(Directory root, List<String> errors) {
         rel == 'packages/dangular_state_machine/lib/contract.dart' ||
         rel.startsWith('packages/dangular_state_machine/lib/src/cancel/') ||
         rel.startsWith('packages/dangular_state_machine/lib/src/command/') ||
+        rel.startsWith(
+          'packages/dangular_state_machine/lib/src/coordination/',
+        ) ||
         rel.startsWith('packages/dangular_state_machine/lib/src/machine/') ||
         rel.startsWith('packages/dangular_state_machine/lib/src/mixins/') ||
-        rel.startsWith('packages/dangular_state_machine/lib/src/state/');
+        rel.startsWith('packages/dangular_state_machine/lib/src/state/') ||
+        rel.startsWith('packages/dangular_state_machine/lib/src/supervisor/');
     final isTemporal =
         rel == 'packages/dangular_state_machine/lib/temporal.dart' ||
         rel.startsWith('packages/dangular_state_machine/lib/src/temporal/');
@@ -394,6 +398,41 @@ void _checkStateMachineBarrelIsolation(Directory root, List<String> errors) {
       }
     }
   }
+
+  _checkSrcLayerDependencies(
+    root,
+    'packages/dangular_state_machine/lib/src',
+    const <String, Set<String>>{
+      'cancel': <String>{},
+      'state': <String>{},
+      'coordination': <String>{'cancel'},
+      'command': <String>{'cancel', 'state'},
+      'machine': <String>{'cancel', 'command', 'coordination', 'state'},
+      'mixins': <String>{'cancel', 'machine'},
+      'supervisor': <String>{'cancel', 'command', 'machine', 'state'},
+      'temporal': <String>{'cancel', 'coordination', 'machine'},
+      'testing': <String>{
+        'cancel',
+        'command',
+        'coordination',
+        'machine',
+        'mixins',
+        'state',
+        'supervisor',
+        'temporal',
+      },
+    },
+    errors,
+    contractOnlyTargets: const <String, Set<String>>{
+      'temporal': <String>{'cancel', 'coordination', 'machine'},
+    },
+  );
+  _checkAcyclicImports(root, 'packages/dangular_state_machine/lib', errors);
+  _checkAcyclicImports(
+    root,
+    'packages/dangular_state_machine/test/support/verification',
+    errors,
+  );
 }
 
 void _checkViewModelTemporalBoundaries(Directory root, List<String> errors) {
@@ -456,8 +495,30 @@ void _checkViewModelTemporalBoundaries(Directory root, List<String> errors) {
           '$rel: dangular_view_model testing barrel MUST NOT import/export $uri',
         );
       }
+      if ((rel.startsWith('packages/dangular_view_model/lib/src/view_model/') ||
+              isTesting) &&
+          uri.startsWith('package:flutter/widgets')) {
+        errors.add('$rel: dangular_view_model layer MUST NOT import $uri');
+      }
     }
   }
+
+  _checkSrcLayerDependencies(
+    root,
+    'packages/dangular_view_model/lib/src',
+    const <String, Set<String>>{
+      'view_model': <String>{},
+      'widget': <String>{'view_model'},
+      'temporal': <String>{'view_model'},
+      'testing': <String>{'temporal', 'view_model'},
+    },
+    errors,
+    disallowRootFiles: true,
+    contractOnlyTargets: const <String, Set<String>>{
+      'temporal': <String>{'view_model'},
+    },
+  );
+  _checkAcyclicImports(root, 'packages/dangular_view_model/lib', errors);
 }
 
 void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
@@ -507,9 +568,30 @@ void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
             uri.contains('src/verification/')) {
           errors.add('$rel: dangular lib MUST NOT import/export $uri');
         }
+        if ((rel.startsWith('packages/dangular/lib/src/scope/') ||
+                rel.startsWith('packages/dangular/lib/src/session/')) &&
+            (uri.startsWith('package:temporal_prop') ||
+                uri.contains('testing.dart') ||
+                uri.contains('src/testing/') ||
+                uri.contains('verification'))) {
+          errors.add('$rel: dangular runtime src/ MUST NOT import/export $uri');
+        }
       }
     }
   }
+
+  _checkSrcLayerDependencies(
+    root,
+    'packages/dangular/lib/src',
+    const <String, Set<String>>{
+      'scope': <String>{},
+      'session': <String>{},
+      'testing': <String>{'scope', 'session'},
+    },
+    errors,
+    disallowRootFiles: true,
+  );
+  _checkAcyclicImports(root, 'packages/dangular/lib', errors);
 
   final dangularTemporal = File(
     '${root.path}/packages/dangular/lib/temporal.dart',
@@ -1043,6 +1125,114 @@ int _checkContractDag(Directory root, List<String> errors) {
     visit(node);
   }
   return graph.length;
+}
+
+void _checkSrcLayerDependencies(
+  Directory root,
+  String srcRelativeDir,
+  Map<String, Set<String>> allowedDeps,
+  List<String> errors, {
+  bool disallowRootFiles = false,
+  Map<String, Set<String>> contractOnlyTargets = const {},
+}) {
+  final rootPrefix = '${root.path}/';
+  final srcPrefix = '$srcRelativeDir/';
+  final srcDir = Directory('${root.path}/$srcRelativeDir');
+  if (!srcDir.existsSync()) return;
+
+  for (final entity in srcDir.listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final rel = entity.path.substring(rootPrefix.length);
+    final inner = rel.substring(srcPrefix.length);
+    final slash = inner.indexOf('/');
+    if (slash == -1) {
+      if (disallowRootFiles) {
+        errors.add(
+          '$rel: loose file directly under $srcRelativeDir/ forbidden',
+        );
+      }
+      continue;
+    }
+    final srcLayer = inner.substring(0, slash);
+    final allowed = allowedDeps[srcLayer];
+    if (allowed == null) {
+      errors.add('$rel: undeclared layer "$srcLayer" under $srcRelativeDir/');
+      continue;
+    }
+    final text = entity.readAsStringSync();
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.startsWith('dart:') || uri.startsWith('package:')) continue;
+      final resolved = entity.parent.uri.resolve(uri).toFilePath();
+      if (!resolved.startsWith('$rootPrefix$srcPrefix')) continue;
+      final targetInner = resolved.substring('$rootPrefix$srcPrefix'.length);
+      final targetSlash = targetInner.indexOf('/');
+      if (targetSlash == -1) continue;
+      final dstLayer = targetInner.substring(0, targetSlash);
+      if (dstLayer == srcLayer) continue;
+      if (!allowed.contains(dstLayer)) {
+        errors.add(
+          '$rel: layer "$srcLayer" MUST NOT depend on "$dstLayer" ($uri)',
+        );
+      } else if ((contractOnlyTargets[srcLayer]?.contains(dstLayer) ?? false) &&
+          !targetInner.endsWith('/contract.dart')) {
+        errors.add(
+          '$rel: layer "$srcLayer" MUST depend only on contract.dart in '
+          '"$dstLayer" ($uri)',
+        );
+      }
+    }
+  }
+}
+
+void _checkAcyclicImports(
+  Directory root,
+  String relativeDir,
+  List<String> errors,
+) {
+  final rootPrefix = '${root.path}/';
+  final dirPrefix = '$relativeDir/';
+  final dir = Directory('${root.path}/$relativeDir');
+  if (!dir.existsSync()) return;
+
+  final graph = <String, Set<String>>{};
+  for (final entity in dir.listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final rel = entity.path.substring(rootPrefix.length);
+    final deps = graph.putIfAbsent(rel, () => <String>{});
+    final text = entity.readAsStringSync();
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.startsWith('dart:') || uri.startsWith('package:')) continue;
+      final resolved = entity.parent.uri.resolve(uri).toFilePath();
+      if (!resolved.startsWith('$rootPrefix$dirPrefix')) continue;
+      deps.add(resolved.substring(rootPrefix.length));
+    }
+  }
+
+  final color = <String, int>{};
+  final stack = <String>[];
+  void visit(String node) {
+    final state = color[node] ?? 0;
+    if (state == 2) return;
+    if (state == 1) {
+      final start = stack.indexOf(node);
+      final cycle = [...stack.sublist(start), node].join(' -> ');
+      errors.add('$relativeDir import cycle detected: $cycle');
+      return;
+    }
+    color[node] = 1;
+    stack.add(node);
+    for (final dep in (graph[node] ?? const <String>{}).toList()..sort()) {
+      visit(dep);
+    }
+    stack.removeLast();
+    color[node] = 2;
+  }
+
+  for (final node in graph.keys.toList()..sort()) {
+    visit(node);
+  }
 }
 
 Set<String> _parseRuntimeDependencies(String yaml) {

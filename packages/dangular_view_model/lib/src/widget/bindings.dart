@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fp_listenable/fp_listenable.dart';
 
-import 'view_model/contract.dart';
+import '../view_model/contract.dart';
 
 /// Provides a [ViewModel] of type [VM] to descendant widgets and manages its
 /// lifecycle when owned.

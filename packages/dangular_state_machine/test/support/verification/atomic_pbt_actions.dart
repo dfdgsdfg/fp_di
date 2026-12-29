@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:fp_signal/fp_signal.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
 part 'fuzz_pbt_actions.dart';

@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'support/verification.dart';
 import 'package:temporal_prop/temporal_prop.dart' show runTemporalGenerator;
 import 'package:test/test.dart';
+
+import 'support/verification.dart';
 
 final class _AtomicEvent with CompletableEventMixin {
   _AtomicEvent(this.tag);

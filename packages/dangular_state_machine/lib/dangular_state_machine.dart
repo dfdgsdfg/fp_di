@@ -12,8 +12,7 @@ export 'src/machine/command_state_machine.dart'
         attachCoordinationTap,
         attachMachineChannelTap,
         isCapabilityLookupClosed,
-        notifyExternalEvent,
-        notifyExternalNotification,
+        notifyRegisteredObservers,
         stateMachineHasPendingWork;
 export 'src/mixins/external_channel_mixin.dart'
     hide attachExternalNotificationTap;

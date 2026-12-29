@@ -157,13 +157,13 @@ nodes:
         path: packages/dangular_view_model/lib/src/view_model/fake_view_model.dart
         symbol: FakeViewModel
       - type: file
-        path: packages/dangular_view_model/lib/src/bindings.dart
+        path: packages/dangular_view_model/lib/src/widget/bindings.dart
         symbol: ViewModelScope
       - type: file
-        path: packages/dangular_view_model/lib/src/widgets.dart
+        path: packages/dangular_view_model/lib/src/widget/widgets.dart
         symbol: ViewModelNotificationListener
       - type: file
-        path: packages/dangular_view_model/lib/src/widgets.dart
+        path: packages/dangular_view_model/lib/src/widget/widgets.dart
         symbol: ViewEventTransformBuilder
       - type: file
         path: packages/dangular_view_model/lib/src/testing/view_model_temporal_observer.dart
@@ -171,7 +171,7 @@ nodes:
     evidence:
       - specs/state_machine/view_model/spec.md
       - packages/dangular_view_model/lib/src/view_model/command_view_model.dart
-      - packages/dangular_view_model/lib/src/bindings.dart
+      - packages/dangular_view_model/lib/src/widget/bindings.dart
   queued_router:
     kind: concept
     term: Queued router

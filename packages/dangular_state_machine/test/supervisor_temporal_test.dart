@@ -4,10 +4,11 @@ import 'dart:math';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:dangular_state_machine/testing.dart'
     show StateMachineTemporalObserver, StateMachineTemporalSpecs;
-import 'support/verification.dart'
-    show FuzzPbtActions, StateMachinePbtActions, SupervisorPbtActions;
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
+
+import 'support/verification.dart'
+    show FuzzPbtActions, StateMachinePbtActions, SupervisorPbtActions;
 
 enum _AuthKey { guest, onboarding, session }
 

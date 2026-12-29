@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'support/verification.dart';
 import 'package:temporal_prop/temporal_prop.dart' show runTemporalGenerator;
 import 'package:test/test.dart';
+
+import 'support/verification.dart';
 
 final class _WorkEvent with CompletableEventMixin {
   _WorkEvent(this.tag, {this.gate, this.afterGate, this.fail = false});

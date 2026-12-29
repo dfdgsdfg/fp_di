@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:dangular_state_machine/temporal.dart';
 import 'package:dangular_state_machine/testing.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
@@ -569,3 +568,22 @@ final class StateMachineVerifier<
     run: (vm, _) => vm.dispose(),
   );
 }
+
+/// Runs Track A direct finite state-space discovery and lifts [specOverride],
+/// [DirectFiniteModelConfig.spec], or
+/// [StateMachineTemporalSpecifiable.temporalSpec] onto the discovered
+/// `TemporalModel`.
+ModelCheckResult<DirectMachineSnapshot<S>> runDirectFiniteModelCheck<
+  SM extends CommandStateMachine<S, E>,
+  S,
+  N,
+  E,
+  ExtE,
+  ExtN
+>(
+  DirectFiniteModelConfig<SM, S, N, E, ExtE, ExtN> config, {
+  TemporalSpec<S, N, E, ExtE, ExtN> Function()? specOverride,
+}) => StateMachineVerifier.direct<SM, S, N, E, ExtE, ExtN>(
+  config: config,
+  spec: specOverride,
+).checkModel();
