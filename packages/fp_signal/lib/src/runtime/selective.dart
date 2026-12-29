@@ -175,6 +175,7 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
   void _ensureFreshOnAttach() {
     _ensureFreshDetached(_Scheduler.nextDetachedVisitEpoch());
     final rt = _ensureRuntime();
+    if (!rt.isAttached) return;
     if (_Scheduler.isBatching) {
       for (var i = 0; i < rt.lastVersions.length; i++) {
         rt.lastVersions[i] = -1;
@@ -204,141 +205,209 @@ abstract base class _SelectiveSignal<TOut> extends _DerivedSignal<TOut> {
 
   @override
   void _refreshDetachedLocal(int visitEpoch) {
-    final startGlobalVersion = _Scheduler._globalVersion;
     final rt = _ensureRuntime();
+    final wasAttached = rt.isAttached;
 
-    final selector = _inputs[0];
-    var selChanged = !rt.hasValue || rt.cachedBranchSlot < 0;
-    Object? externalSelRead;
-    var hasExternalSelRead = false;
-    if (selector is ConstantSignal<Object?>) {
-      if (rt.lastVersions[0] != 0) selChanged = true;
-    } else if (selector is _DerivedSignal<Object?>) {
-      if (selector._isAttached && _Scheduler.canPullMidFlush) {
-        selector._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
-      }
-      if (selector._version != rt.lastVersions[0]) selChanged = true;
-    } else if (selector is MutableSignal<Object?>) {
-      if (selector.version != rt.lastVersions[0]) selChanged = true;
-    } else if (selector is ReadOnlySignal<Object?>) {
-      if (selector._source.version != rt.lastVersions[0]) selChanged = true;
-    } else if (selector is BatchSignalNotifiable<Object?>) {
-      if (selector.version != rt.lastVersions[0]) selChanged = true;
-    } else {
-      hasExternalSelRead = true;
-      externalSelRead = selector.value;
-      if (!rt.hasValue ||
-          !_sameSnapshot(rt.lastExternalSnapshots[0], externalSelRead)) {
-        selChanged = true;
-      }
-    }
+    for (var attempt = 0; attempt <= _Scheduler._maxWaves; attempt++) {
+      final startGlobalVersion = _Scheduler._globalVersion;
+      final startVersion = _version;
 
-    final selVal = hasExternalSelRead
-        ? externalSelRead
-        : _detachedValueOf(selector, visitEpoch, null);
-    final targetSlot = _selectSlot(selVal);
-    var branchChanged = targetSlot != rt.cachedBranchSlot;
-    Object? externalBranchRead;
-    var hasExternalBranchRead = false;
-    Signal<Object?>? activeBranch;
-
-    if (targetSlot > 0) {
-      activeBranch = _inputs[targetSlot];
-      if (activeBranch is ConstantSignal<Object?>) {
-        if (rt.lastVersions[targetSlot] != 0) branchChanged = true;
-      } else if (activeBranch is _DerivedSignal<Object?>) {
-        if (activeBranch._isAttached && _Scheduler.canPullMidFlush) {
-          activeBranch._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
+      final selector = _inputs[0];
+      var selChanged = !rt.hasValue || rt.cachedBranchSlot < 0;
+      Object? externalSelRead;
+      var hasExternalSelRead = false;
+      if (selector is ConstantSignal<Object?>) {
+        if (rt.lastVersions[0] != 0) selChanged = true;
+      } else if (selector is _DerivedSignal<Object?>) {
+        if (selector._isAttached && _Scheduler.canPullMidFlush) {
+          selector._pullIfStaleDuringFlush(_Scheduler.nextPullVisitEpoch());
         }
-        if (activeBranch._version != rt.lastVersions[targetSlot]) {
-          branchChanged = true;
-        }
-      } else if (activeBranch is MutableSignal<Object?>) {
-        if (activeBranch.version != rt.lastVersions[targetSlot]) {
-          branchChanged = true;
-        }
-      } else if (activeBranch is ReadOnlySignal<Object?>) {
-        if (activeBranch._source.version != rt.lastVersions[targetSlot]) {
-          branchChanged = true;
-        }
-      } else if (activeBranch is BatchSignalNotifiable<Object?>) {
-        if (activeBranch.version != rt.lastVersions[targetSlot]) {
-          branchChanged = true;
-        }
+        if (selector._version != rt.lastVersions[0]) selChanged = true;
+      } else if (selector is MutableSignal<Object?>) {
+        if (selector.version != rt.lastVersions[0]) selChanged = true;
+      } else if (selector is ReadOnlySignal<Object?>) {
+        if (selector._source.version != rt.lastVersions[0]) selChanged = true;
+      } else if (selector is BatchSignalNotifiable<Object?>) {
+        if (selector.version != rt.lastVersions[0]) selChanged = true;
       } else {
-        hasExternalBranchRead = true;
-        externalBranchRead = activeBranch.value;
+        hasExternalSelRead = true;
+        externalSelRead = selector.value;
         if (!rt.hasValue ||
-            !_sameSnapshot(
-              rt.lastExternalSnapshots[targetSlot],
-              externalBranchRead,
-            )) {
-          branchChanged = true;
+            !_sameSnapshot(rt.lastExternalSnapshots[0], externalSelRead)) {
+          selChanged = true;
         }
       }
-    }
 
-    if (!selChanged && !branchChanged) {
-      if (!_Scheduler.isBatching) {
-        rt.lastDetachedVisitEpoch = visitEpoch;
-        if (_tracksGlobalVersion && !_Scheduler._isFlushing) {
-          rt.validatedGlobalVersion = startGlobalVersion;
+      final selVal = hasExternalSelRead
+          ? externalSelRead
+          : _detachedValueOf(selector, visitEpoch, null);
+      final targetSlot = _selectSlot(selVal);
+      var branchChanged = targetSlot != rt.cachedBranchSlot;
+      Object? externalBranchRead;
+      var hasExternalBranchRead = false;
+      Signal<Object?>? activeBranch;
+
+      if (targetSlot > 0) {
+        activeBranch = _inputs[targetSlot];
+        if (activeBranch is ConstantSignal<Object?>) {
+          if (rt.lastVersions[targetSlot] != 0) branchChanged = true;
+        } else if (activeBranch is _DerivedSignal<Object?>) {
+          if (activeBranch._isAttached && _Scheduler.canPullMidFlush) {
+            activeBranch._pullIfStaleDuringFlush(
+              _Scheduler.nextPullVisitEpoch(),
+            );
+          }
+          if (activeBranch._version != rt.lastVersions[targetSlot]) {
+            branchChanged = true;
+          }
+        } else if (activeBranch is MutableSignal<Object?>) {
+          if (activeBranch.version != rt.lastVersions[targetSlot]) {
+            branchChanged = true;
+          }
+        } else if (activeBranch is ReadOnlySignal<Object?>) {
+          if (activeBranch._source.version != rt.lastVersions[targetSlot]) {
+            branchChanged = true;
+          }
+        } else if (activeBranch is BatchSignalNotifiable<Object?>) {
+          if (activeBranch.version != rt.lastVersions[targetSlot]) {
+            branchChanged = true;
+          }
+        } else {
+          hasExternalBranchRead = true;
+          externalBranchRead = activeBranch.value;
+          if (!rt.hasValue ||
+              !_sameSnapshot(
+                rt.lastExternalSnapshots[targetSlot],
+                externalBranchRead,
+              )) {
+            branchChanged = true;
+          }
         }
+      }
+
+      if (!selChanged && !branchChanged) {
+        if (!_Scheduler.isBatching) {
+          rt.lastDetachedVisitEpoch = visitEpoch;
+          if (_tracksGlobalVersion && !_Scheduler._isFlushing) {
+            rt.validatedGlobalVersion = startGlobalVersion;
+          }
+        }
+        return;
+      }
+
+      final preSelVersion = selector is ConstantSignal<Object?>
+          ? 0
+          : _versionOf(selector);
+      final preBranchVersion =
+          targetSlot > 0 && activeBranch is! ConstantSignal<Object?>
+          ? _versionOf(activeBranch!)
+          : 0;
+      final Object? branchVal = activeBranch == null
+          ? null
+          : hasExternalBranchRead
+          ? externalBranchRead
+          : _detachedValueOf(activeBranch, visitEpoch, null);
+      final next = _computeForSlot(selVal, targetSlot, branchVal);
+      final globalMoved = _Scheduler._globalVersion != startGlobalVersion;
+      final selfMoved = _version != startVersion;
+      var inputsMutated = false;
+
+      if (globalMoved ||
+          selfMoved ||
+          hasExternalSelRead ||
+          hasExternalBranchRead) {
+        if (wasAttached && !rt.isAttached) {
+          for (var i = 0; i < rt.lastVersions.length; i++) {
+            rt.lastVersions[i] = -1;
+          }
+          rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
+          return;
+        }
+        final selMutated =
+            (selector is! ConstantSignal<Object?> &&
+                _versionOf(selector) != preSelVersion) ||
+            (hasExternalSelRead &&
+                !_sameSnapshot(externalSelRead, selector.value));
+        final branchMutated =
+            targetSlot > 0 &&
+            ((activeBranch is! ConstantSignal<Object?> &&
+                    _versionOf(activeBranch!) != preBranchVersion) ||
+                (hasExternalBranchRead &&
+                    !_sameSnapshot(externalBranchRead, activeBranch!.value)));
+        inputsMutated = selMutated || branchMutated;
+        if (selfMoved || inputsMutated) {
+          if (rt.isAttached &&
+              rt.hasValue &&
+              rt.cachedBranchSlot >= 0 &&
+              !_isAttachedInputStale(rt, 0) &&
+              (rt.cachedBranchSlot == 0 ||
+                  !_isAttachedInputStale(rt, rt.cachedBranchSlot))) {
+            if (!_Scheduler.isBatching) {
+              rt.lastDetachedVisitEpoch = visitEpoch;
+            }
+            return;
+          }
+          if (!_Scheduler.isBatching && attempt < _Scheduler._maxWaves) {
+            _Scheduler.invalidateActiveDetachedReadEpoch();
+            continue;
+          }
+        }
+      }
+
+      final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
+
+      if (_Scheduler.isBatching || inputsMutated) {
+        for (var i = 0; i < rt.lastVersions.length; i++) {
+          rt.lastVersions[i] = -1;
+        }
+        if (!inputsMutated) {
+          if (hasExternalSelRead) {
+            rt.lastExternalSnapshots[0] = externalSelRead;
+          }
+          if (targetSlot > 0 && hasExternalBranchRead) {
+            rt.lastExternalSnapshots[targetSlot] = externalBranchRead;
+          }
+          rt.cachedBranchSlot = targetSlot;
+          _clearInactiveExternalSnapshots(rt, targetSlot);
+        } else {
+          rt.cachedBranchSlot = -1;
+          _clearInactiveExternalSnapshots(rt, -1);
+        }
+        rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
+      } else {
+        rt.cachedBranchSlot = targetSlot;
+        rt.lastVersions[0] = _versionOf(selector);
+        if (selector is! ConstantSignal<Object?> &&
+            selector is! _DerivedSignal<Object?> &&
+            selector is! ReadOnlySignal<Object?> &&
+            selector is! BatchSignalNotifiable<Object?>) {
+          rt.lastExternalSnapshots[0] = externalSelRead;
+        }
+        if (targetSlot > 0) {
+          final b = activeBranch!;
+          rt.lastVersions[targetSlot] = _versionOf(b);
+          if (b is! ConstantSignal<Object?> &&
+              b is! _DerivedSignal<Object?> &&
+              b is! ReadOnlySignal<Object?> &&
+              b is! BatchSignalNotifiable<Object?>) {
+            rt.lastExternalSnapshots[targetSlot] = externalBranchRead;
+          }
+        }
+        _clearInactiveExternalSnapshots(rt, targetSlot);
+        rt.lastDetachedVisitEpoch = visitEpoch;
+        if (_tracksGlobalVersion && !_Scheduler._isFlushing && !globalMoved) {
+          rt.validatedGlobalVersion = startGlobalVersion;
+        } else if (globalMoved) {
+          rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
+        }
+      }
+
+      if (!isEqual) {
+        rt.cachedValue = next;
+        rt.hasValue = true;
+        _version++;
       }
       return;
-    }
-
-    final Object? branchVal = activeBranch == null
-        ? null
-        : hasExternalBranchRead
-        ? externalBranchRead
-        : _detachedValueOf(activeBranch, visitEpoch, null);
-    final next = _computeForSlot(selVal, targetSlot, branchVal);
-    final isEqual = rt.hasValue && _valuesEqual(rt.cachedValue as TOut, next);
-
-    if (_Scheduler.isBatching) {
-      for (var i = 0; i < rt.lastVersions.length; i++) {
-        rt.lastVersions[i] = -1;
-      }
-      if (hasExternalSelRead) {
-        rt.lastExternalSnapshots[0] = externalSelRead;
-      }
-      if (targetSlot > 0 && hasExternalBranchRead) {
-        rt.lastExternalSnapshots[targetSlot] = externalBranchRead;
-      }
-      rt.cachedBranchSlot = targetSlot;
-      _clearInactiveExternalSnapshots(rt, targetSlot);
-      rt.validatedGlobalVersion = _kUnvalidatedGlobalVersion;
-    } else {
-      rt.cachedBranchSlot = targetSlot;
-      rt.lastVersions[0] = _versionOf(selector);
-      if (selector is! ConstantSignal<Object?> &&
-          selector is! _DerivedSignal<Object?> &&
-          selector is! ReadOnlySignal<Object?> &&
-          selector is! BatchSignalNotifiable<Object?>) {
-        rt.lastExternalSnapshots[0] = externalSelRead;
-      }
-      if (targetSlot > 0) {
-        final b = activeBranch!;
-        rt.lastVersions[targetSlot] = _versionOf(b);
-        if (b is! ConstantSignal<Object?> &&
-            b is! _DerivedSignal<Object?> &&
-            b is! ReadOnlySignal<Object?> &&
-            b is! BatchSignalNotifiable<Object?>) {
-          rt.lastExternalSnapshots[targetSlot] = externalBranchRead;
-        }
-      }
-      _clearInactiveExternalSnapshots(rt, targetSlot);
-      rt.lastDetachedVisitEpoch = visitEpoch;
-      if (_tracksGlobalVersion && !_Scheduler._isFlushing) {
-        rt.validatedGlobalVersion = startGlobalVersion;
-      }
-    }
-
-    if (!isEqual) {
-      rt.cachedValue = next;
-      rt.hasValue = true;
-      _version++;
     }
   }
 }

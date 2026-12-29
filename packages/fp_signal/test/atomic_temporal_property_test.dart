@@ -8,6 +8,18 @@ final class _AtomicHookError implements Exception {
   const _AtomicHookError();
 }
 
+final class _AtomicComputeError implements Exception {
+  const _AtomicComputeError();
+}
+
+final class _AtomicEqualsError implements Exception {
+  const _AtomicEqualsError();
+}
+
+final class _AtomicDiscardError implements Exception {
+  const _AtomicDiscardError();
+}
+
 enum _HookKind {
   readDerived,
   writeSource,
@@ -36,7 +48,38 @@ final class _HookOp {
       'Hook(${kind.name}, src=$srcIdx, node=$nodeIdx, val=$val)';
 }
 
-enum _BatchOpKind { write, read, attach, detach, nestedBatch, nestedAsync }
+enum _ComputeFaultKind { reentrantAddAndThrow, reentrantWrite, throwError }
+
+final class _ComputeFault {
+  const _ComputeFault({
+    required this.nodeIdx,
+    required this.kind,
+    required this.srcIdx,
+    required this.val,
+  });
+
+  final int nodeIdx; // 0 (d0), 1 (d1), or 5 (dSel)
+  final _ComputeFaultKind kind;
+  final int srcIdx; // 1 (s1) or 2 (ext)
+  final int val;
+
+  @override
+  String toString() =>
+      'ComputeFault(node=$nodeIdx, ${kind.name}, src=$srcIdx, val=$val)';
+}
+
+enum _BatchOpKind {
+  write,
+  writeCustom,
+  read,
+  attach,
+  detach,
+  armHook,
+  armDup,
+  disposeS1,
+  nestedBatch,
+  nestedAsync,
+}
 
 final class _BatchAtom {
   const _BatchAtom({
@@ -103,6 +146,87 @@ final class _ExternalIntSignal implements Signal<int> {
   void dispose() => _listeners.clear();
 }
 
+final class _FlakyCustomSource implements BatchSignalNotifiable<int> {
+  _FlakyCustomSource(this._committed, this.telemetry);
+
+  final _AtomicTelemetry telemetry;
+  int _committed;
+  int? _staged;
+  bool _hasStaged = false;
+  bool _disposed = false;
+  int _version = 0;
+  bool armDiscardThrow = false;
+  final List<SignalListener> _listeners = <SignalListener>[];
+
+  @override
+  String? get debugLabel => 'sCustom';
+
+  @override
+  int get version => _version;
+
+  @override
+  int get value =>
+      (_hasStaged && SignalBatch.isBatching) ? _staged! : _committed;
+
+  void write(int next) {
+    if (_disposed) return;
+    _staged = next;
+    _hasStaged = true;
+    SignalBatch.schedule(this);
+  }
+
+  @override
+  void addListener(SignalListener listener) {
+    if (_disposed) return;
+    _listeners.add(listener);
+  }
+
+  @override
+  void removeListener(SignalListener listener) {
+    if (_disposed) return;
+    _listeners.remove(listener);
+  }
+
+  @override
+  bool commitBatch() {
+    if (_disposed || !_hasStaged) return false;
+    final next = _staged!;
+    _staged = null;
+    _hasStaged = false;
+    if (_committed == next) return false;
+    _committed = next;
+    _version++;
+    return _listeners.isNotEmpty;
+  }
+
+  @override
+  void notifyBatchListeners() {
+    if (_disposed || _listeners.isEmpty) return;
+    final snapshot = List<SignalListener>.of(_listeners);
+    for (var i = 0; i < snapshot.length; i++) {
+      snapshot[i]();
+    }
+  }
+
+  @override
+  void discardStaged() {
+    _staged = null;
+    _hasStaged = false;
+    if (armDiscardThrow) {
+      armDiscardThrow = false;
+      telemetry.discardThrowsFired++;
+      throw const _AtomicDiscardError();
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _staged = null;
+    _hasStaged = false;
+    _listeners.clear();
+  }
+}
+
 final class _AtomicTelemetry {
   int hooksFired = 0;
   int nestedBatchesFired = 0;
@@ -110,6 +234,10 @@ final class _AtomicTelemetry {
   int asyncRejectsChecked = 0;
   int guardedSwitchesChecked = 0;
   int duplicateRemovalsChecked = 0;
+  int crossDupRemovalsChecked = 0;
+  int computeFaultsFired = 0;
+  int equalsFaultsFired = 0;
+  int discardThrowsFired = 0;
   int disposalsChecked = 0;
 
   List<String> missing() => <String>[
@@ -119,6 +247,10 @@ final class _AtomicTelemetry {
     if (asyncRejectsChecked == 0) 'asyncRejectsChecked',
     if (guardedSwitchesChecked == 0) 'guardedSwitchesChecked',
     if (duplicateRemovalsChecked == 0) 'duplicateRemovalsChecked',
+    if (crossDupRemovalsChecked == 0) 'crossDupRemovalsChecked',
+    if (computeFaultsFired == 0) 'computeFaultsFired',
+    if (equalsFaultsFired == 0) 'equalsFaultsFired',
+    if (discardThrowsFired == 0) 'discardThrowsFired',
     if (disposalsChecked == 0) 'disposalsChecked',
   ];
 }
@@ -132,6 +264,7 @@ final class _AtomicObs {
     required this.lastReadFresh,
     required this.guardedOffEvalClean,
     required this.duplicateDispatchClean,
+    required this.zombieProbeCalls,
     required this.s1Disposed,
     required this.s1Value,
     required this.anyExtAttached,
@@ -145,6 +278,7 @@ final class _AtomicObs {
   final bool lastReadFresh;
   final bool guardedOffEvalClean;
   final bool duplicateDispatchClean;
+  final int zombieProbeCalls;
   final bool s1Disposed;
   final int s1Value;
   final bool anyExtAttached;
@@ -177,6 +311,10 @@ _atomicSpec = TemporalSpec<_AtomicObs, void, String, void, void>.all([
     holds: (s) => s.state!.duplicateDispatchClean,
   ),
   TemporalSpec.invariant(
+    'NoZombieAttachListener',
+    holds: (s) => s.state!.zombieProbeCalls == 0,
+  ),
+  TemporalSpec.invariant(
     'DetachedExternalClean',
     when: (s) => s.hasState && !s.state!.anyExtAttached,
     holds: (s) => s.state!.extListenerCount == 0,
@@ -196,12 +334,44 @@ final class _AtomicSignalVm {
     int? initOpt,
     this.telemetry,
   ) : s0 = MutableSignal<int>(init0, debugLabel: 's0'),
-      s1 = MutableSignal<int>(init1, debugLabel: 's1'),
       ext = _ExternalIntSignal(initExt),
-      opt = MutableSignal<int?>(initOpt, debugLabel: 'opt') {
-    d0 = s0.map((int x) => x + 1, debugLabel: 'd0');
-    d1 = (s0, s1).zip.mapN((int a, int b) => a + b, debugLabel: 'd1');
-    d2 = (d0, d1).zip.mapN((int a, int b) => (a * 2) + b, debugLabel: 'd2');
+      opt = MutableSignal<int?>(initOpt, debugLabel: 'opt'),
+      sCustom = _FlakyCustomSource(init0, telemetry) {
+    s1 = MutableSignal<int>(
+      init1,
+      debugLabel: 's1',
+      equals: (int prev, int next) {
+        if (armS1EqualsThrow) {
+          armS1EqualsThrow = false;
+          telemetry.equalsFaultsFired++;
+          throw const _AtomicEqualsError();
+        }
+        if (armS1EqualsDispose) {
+          armS1EqualsDispose = false;
+          telemetry.equalsFaultsFired++;
+          s1.dispose();
+          s1Disposed = true;
+          telemetry.disposalsChecked++;
+          return false;
+        }
+        return prev == next;
+      },
+    );
+
+    d0 = s0.map((int x) {
+      _maybeRunComputeFault(0);
+      staleAfterComputeThrow.remove(0);
+      return x + 1;
+    }, debugLabel: 'd0');
+    d1 = (s0, s1).zip.mapN((int a, int b) {
+      _maybeRunComputeFault(1);
+      staleAfterComputeThrow.remove(1);
+      return a + b;
+    }, debugLabel: 'd1');
+    d2 = (d0, d1).zip.mapN((int a, int b) {
+      staleAfterComputeThrow.remove(2);
+      return (a * 2) + b;
+    }, debugLabel: 'd2');
     dExt1 = ext.map((int x) => x * 10, debugLabel: 'dExt1');
     dExt2 = dExt1.map((int x) => x + 1, debugLabel: 'dExt2');
     dSel = opt
@@ -214,6 +384,8 @@ final class _AtomicSignalVm {
                 'O1 violation: evaluated onTrue while opt == null',
               );
             }
+            _maybeRunComputeFault(5);
+            staleAfterComputeThrow.remove(5);
             guardedTrueEvals++;
             return v * 10;
           }),
@@ -237,16 +409,21 @@ final class _AtomicSignalVm {
     hookDispatchers = <SignalListener?>[
       for (var i = 0; i < hookTargets.length; i++) null,
     ];
+    computeFaults = <int, _ComputeFault?>{0: null, 1: null, 5: null};
     dupFn = _onDupNotify;
+    crossRemoverFn = _onCrossRemove;
+    dupWaveProbeFn = () => dupWavesThisStep++;
+    zombieProbeFn = () => zombieProbeCalls++;
     monitor = _atomicSpec.createMonitor(name: 'AtomicSignal');
     monitor.onCreate(initialState: observe());
   }
 
   final _AtomicTelemetry telemetry;
   final MutableSignal<int> s0;
-  final MutableSignal<int> s1;
+  late final MutableSignal<int> s1;
   final _ExternalIntSignal ext;
   final MutableSignal<int?> opt;
+  final _FlakyCustomSource sCustom;
 
   late final Signal<int> d0;
   late final Signal<int> d1;
@@ -261,6 +438,7 @@ final class _AtomicSignalVm {
   late final List<List<SignalListener>> listeners;
   late final List<List<_HookOp>> hookQueues;
   late final List<SignalListener?> hookDispatchers;
+  late final Map<int, _ComputeFault?> computeFaults;
   late final TemporalMonitor<_AtomicObs, void, String, void, void> monitor;
 
   int guardedTrueEvals = 0;
@@ -268,18 +446,77 @@ final class _AtomicSignalVm {
   bool guardedOffEvalClean = true;
   bool lastReadFresh = true;
   bool extDirtyAfterAbortedWave = false;
+  bool _extMutatedThisStep = false;
   bool s1Disposed = false;
+  bool armS1EqualsThrow = false;
+  bool armS1EqualsDispose = false;
+
+  bool _attachingD2 = false;
+  final Set<int> _faultNodesThisStep = <int>{};
+  final Set<int> staleAfterComputeThrow = <int>{};
+  int zombieProbeCalls = 0;
+  late final SignalListener zombieProbeFn;
 
   late final SignalListener dupFn;
+  late final SignalListener crossRemoverFn;
+  late final SignalListener dupWaveProbeFn;
+  Signal<int>? _dupTarget;
+  bool dupOnDerived = false;
+  bool dupCrossRemover = false;
+  bool _hasCrossRemover = false;
+  bool _hasWaveProbe = false;
   int dupActiveCount = 0;
   bool dupArmed = false;
   int dupInvocationsThisWave = 0;
+  int dupWavesThisStep = 0;
   bool duplicateDispatchClean = true;
 
   bool get anyExtDependentAttached =>
       isAttachedNode(3) ||
       isAttachedNode(4) ||
-      (isAttachedNode(6) && opt.value != null);
+      (isAttachedNode(6) &&
+          (opt.value != null || staleAfterComputeThrow.contains(6)));
+
+  bool _hasDirectListener(int nodeIdx) =>
+      listeners[nodeIdx].isNotEmpty ||
+      hookDispatchers[3 + nodeIdx] != null ||
+      (nodeIdx == 0 && dupOnDerived && dupActiveCount > 0);
+
+  bool isAttachedNode(int nodeIdx) => switch (nodeIdx) {
+    0 =>
+      _hasDirectListener(0) ||
+          _hasDirectListener(2) ||
+          (_hasDirectListener(6) && opt.value == null),
+    1 => _hasDirectListener(1) || _hasDirectListener(2),
+    3 =>
+      _hasDirectListener(3) ||
+          _hasDirectListener(4) ||
+          (_hasDirectListener(6) && opt.value != null),
+    _ => _hasDirectListener(nodeIdx),
+  };
+
+  bool isExternalNode(int nodeIdx) =>
+      nodeIdx == 3 || nodeIdx == 4 || nodeIdx == 6;
+
+  void _maybeRunComputeFault(int nodeIdx) {
+    final f = computeFaults[nodeIdx];
+    if (f == null) return;
+    computeFaults[nodeIdx] = null;
+    telemetry.computeFaultsFired++;
+    switch (f.kind) {
+      case _ComputeFaultKind.reentrantAddAndThrow:
+        _faultNodesThisStep.add(nodeIdx);
+        if (_attachingD2) {
+          d2.addListener(zombieProbeFn);
+        }
+        throw const _AtomicComputeError();
+      case _ComputeFaultKind.reentrantWrite:
+        _applySourceWriteRaw(f.srcIdx, f.val);
+      case _ComputeFaultKind.throwError:
+        _faultNodesThisStep.add(nodeIdx);
+        throw const _AtomicComputeError();
+    }
+  }
 
   int expectedNode(int nodeIdx) {
     final v0 = s0.value;
@@ -304,36 +541,70 @@ final class _AtomicSignalVm {
     };
   }
 
-  bool isAttachedNode(int nodeIdx) =>
-      listeners[nodeIdx].isNotEmpty || hookDispatchers[3 + nodeIdx] != null;
-
-  bool isExternalNode(int nodeIdx) =>
-      nodeIdx == 3 || nodeIdx == 4 || nodeIdx == 6;
-
   void _onDupNotify() {
     dupInvocationsThisWave++;
-    if (dupArmed) {
+    if (dupArmed && !dupCrossRemover) {
       dupArmed = false;
-      s0.removeListener(dupFn);
+      _dupTarget!.removeListener(dupFn);
       dupActiveCount--;
       telemetry.duplicateRemovalsChecked++;
+      if (dupOnDerived) {
+        telemetry.crossDupRemovalsChecked++;
+      }
+    }
+  }
+
+  void _onCrossRemove() {
+    if (dupArmed && dupCrossRemover) {
+      dupArmed = false;
+      _dupTarget!.removeListener(dupFn);
+      dupActiveCount--;
+      telemetry.duplicateRemovalsChecked++;
+      telemetry.crossDupRemovalsChecked++;
     }
   }
 
   void clearDupListeners() {
+    final target = _dupTarget;
+    if (target == null) return;
+    if (_hasCrossRemover) {
+      target.removeListener(crossRemoverFn);
+      _hasCrossRemover = false;
+    }
     while (dupActiveCount > 0) {
-      s0.removeListener(dupFn);
+      target.removeListener(dupFn);
       dupActiveCount--;
     }
+    if (_hasWaveProbe) {
+      target.removeListener(dupWaveProbeFn);
+      _hasWaveProbe = false;
+    }
+    _dupTarget = null;
+    dupOnDerived = false;
+    dupCrossRemover = false;
     dupArmed = false;
   }
 
-  void armDupListeners(bool triple) {
+  void armDupListeners({
+    required bool onDerived,
+    required bool triple,
+    required bool crossRemover,
+  }) {
     clearDupListeners();
+    final target = onDerived ? d0 : s0;
+    _dupTarget = target;
+    dupOnDerived = onDerived;
+    dupCrossRemover = crossRemover;
     final count = triple ? 3 : 2;
-    for (var i = 0; i < count; i++) {
-      s0.addListener(dupFn);
+    if (crossRemover) {
+      target.addListener(crossRemoverFn);
+      _hasCrossRemover = true;
     }
+    for (var i = 0; i < count; i++) {
+      target.addListener(dupFn);
+    }
+    target.addListener(dupWaveProbeFn);
+    _hasWaveProbe = true;
     dupActiveCount = count;
     dupArmed = true;
   }
@@ -347,6 +618,10 @@ final class _AtomicSignalVm {
       hookDispatchers[targetIdx] = dispatcher;
       hookTargets[targetIdx].addListener(dispatcher);
     }
+  }
+
+  void armComputeFault(_ComputeFault fault) {
+    computeFaults[fault.nodeIdx] = fault;
   }
 
   void _fireHooks(int targetIdx) {
@@ -421,10 +696,14 @@ final class _AtomicSignalVm {
         s1.value = val;
       case 2:
         if (ext.value != val) {
+          _extMutatedThisStep = true;
           try {
             ext.value = val;
             extDirtyAfterAbortedWave = false;
           } on _AtomicHookError {
+            extDirtyAfterAbortedWave = true;
+            rethrow;
+          } on _AtomicComputeError {
             extDirtyAfterAbortedWave = true;
             rethrow;
           }
@@ -436,8 +715,18 @@ final class _AtomicSignalVm {
 
   void attachNode(int nodeIdx) {
     void listener() {}
-    listeners[nodeIdx].add(listener);
+    if (nodeIdx == 2) {
+      _attachingD2 = true;
+      try {
+        nodes[2].addListener(listener);
+      } finally {
+        _attachingD2 = false;
+      }
+      listeners[2].add(listener);
+      return;
+    }
     nodes[nodeIdx].addListener(listener);
+    listeners[nodeIdx].add(listener);
   }
 
   void detachNode(int nodeIdx) {
@@ -450,45 +739,69 @@ final class _AtomicSignalVm {
     final first = nodes[nodeIdx].value;
     final second = nodes[nodeIdx].value;
     final expected = expectedNode(nodeIdx);
-    if (!extDirtyAfterAbortedWave || !isExternalNode(nodeIdx)) {
-      lastReadFresh = first == expected && second == first;
-    } else {
+    if ((isAttachedNode(nodeIdx) && staleAfterComputeThrow.contains(nodeIdx)) ||
+        (extDirtyAfterAbortedWave && isExternalNode(nodeIdx))) {
       lastReadFresh = second == first;
+    } else {
+      lastReadFresh = first == expected && second == first;
+    }
+  }
+
+  void _markStaleFromComputeFault(int? faultNode) {
+    switch (faultNode) {
+      case 0:
+        staleAfterComputeThrow.addAll(const <int>[0, 2, 6]);
+      case 1:
+        staleAfterComputeThrow.addAll(const <int>[1, 2]);
+      case 5:
+        staleAfterComputeThrow.add(5);
     }
   }
 
   void runGuardedStep(String eventName, void Function() body) {
     final preDupCount = dupActiveCount;
     final wasDupArmed = dupArmed;
-    final preS0Ver = s0.version;
     final preOptVal = opt.value;
     final selAttachedBefore = isAttachedNode(5);
     final evalsBefore = guardedTrueEvals;
     dupInvocationsThisWave = 0;
+    dupWavesThisStep = 0;
+    _faultNodesThisStep.clear();
+    _extMutatedThisStep = false;
 
-    var caughtHookError = false;
+    var caughtError = false;
     try {
       body();
     } on _AtomicHookError {
-      caughtHookError = true;
+      caughtError = true;
       telemetry.throwsIsolated++;
-    }
-
-    if (!caughtHookError) {
-      final waves = s0.version - preS0Ver;
-      if (waves > 0 && preDupCount > 0) {
-        final expectedPerWave = wasDupArmed ? preDupCount - 1 : preDupCount;
-        if (dupInvocationsThisWave != waves * expectedPerWave) {
-          duplicateDispatchClean = false;
-        }
+    } on _AtomicComputeError {
+      caughtError = true;
+      telemetry.throwsIsolated++;
+    } on _AtomicEqualsError {
+      caughtError = true;
+      telemetry.throwsIsolated++;
+    } finally {
+      for (final faultNode in _faultNodesThisStep) {
+        _markStaleFromComputeFault(faultNode);
+      }
+      _faultNodesThisStep.clear();
+      if (caughtError && _extMutatedThisStep) {
+        extDirtyAfterAbortedWave = true;
       }
     }
 
-    final optNeverBecameNonNull = opt.value == null;
+    if (!caughtError && dupWavesThisStep > 0 && preDupCount > 0) {
+      final expectedPerWave = wasDupArmed ? preDupCount - 1 : preDupCount;
+      if (dupInvocationsThisWave != dupWavesThisStep * expectedPerWave) {
+        duplicateDispatchClean = false;
+      }
+    }
+
     if (selAttachedBefore &&
         preOptVal != null &&
-        optNeverBecameNonNull &&
-        !caughtHookError) {
+        opt.value == null &&
+        !caughtError) {
       telemetry.guardedSwitchesChecked++;
       if (guardedEvaluatedOnNull) {
         guardedOffEvalClean = false;
@@ -497,13 +810,11 @@ final class _AtomicSignalVm {
     if (guardedEvaluatedOnNull) {
       guardedOffEvalClean = false;
     }
-    // Check opt didn't switch non-null -> null cleanly with extra evals on
-    // simple single write.
     if (eventName == 'writeSource' &&
         selAttachedBefore &&
         preOptVal != null &&
         opt.value == null &&
-        !caughtHookError &&
+        !caughtError &&
         hookQueues.every((q) => q.isEmpty)) {
       if (guardedTrueEvals != evalsBefore && guardedEvaluatedOnNull) {
         guardedOffEvalClean = false;
@@ -514,15 +825,29 @@ final class _AtomicSignalVm {
   }
 
   _AtomicObs observe() {
+    if (opt.value == null) {
+      staleAfterComputeThrow.remove(5);
+    } else {
+      staleAfterComputeThrow.remove(6);
+    }
+    for (final i in const <int>[0, 1, 2, 5, 6]) {
+      if (!isAttachedNode(i)) {
+        staleAfterComputeThrow.remove(i);
+      }
+    }
     var batchMatch = true;
     for (final i in const <int>[0, 1, 2, 5]) {
-      if (isAttachedNode(i) && nodes[i].value != expectedNode(i)) {
+      if (isAttachedNode(i) &&
+          !staleAfterComputeThrow.contains(i) &&
+          nodes[i].value != expectedNode(i)) {
         batchMatch = false;
       }
     }
     var extMatch = true;
     for (final i in const <int>[3, 4, 6]) {
-      if (isAttachedNode(i) && nodes[i].value != expectedNode(i)) {
+      if (isAttachedNode(i) &&
+          !staleAfterComputeThrow.contains(i) &&
+          nodes[i].value != expectedNode(i)) {
         extMatch = false;
       }
     }
@@ -537,6 +862,7 @@ final class _AtomicSignalVm {
       lastReadFresh: lastReadFresh,
       guardedOffEvalClean: guardedOffEvalClean,
       duplicateDispatchClean: duplicateDispatchClean,
+      zombieProbeCalls: zombieProbeCalls,
       s1Disposed: s1Disposed,
       s1Value: s1.value,
       anyExtAttached: anyExtDependentAttached || hookQueues[2].isNotEmpty,
@@ -560,6 +886,8 @@ final class _AtomicSignalVm {
       }
       listeners[i].clear();
     }
+    sCustom.armDiscardThrow = false;
+    sCustom.dispose();
     s0.dispose();
     s1.dispose();
     ext.dispose();
@@ -579,7 +907,9 @@ TemporalGenerator<_AtomicSignalVm> _buildAtomicSignalGenerator(
     Gen.integer(min: 1, max: 10).nullable(),
   );
   final nodeGen = Gen.constantFrom(const <int>[0, 1, 2, 3, 4, 5, 6]);
+  final computeNodeGen = Gen.constantFrom(const <int>[0, 1, 5]);
   final srcGen = Gen.constantFrom(const <int>[0, 1, 2, 3]);
+  final reentrantWriteSrcGen = Gen.constantFrom(const <int>[1, 2]);
   final hookTargetGen = Gen.constantFrom(const <int>[
     0,
     1,
@@ -599,6 +929,16 @@ TemporalGenerator<_AtomicSignalVm> _buildAtomicSignalGenerator(
     nodeGen,
     valGen,
   ).map((t) => _HookOp(kind: t.$1, srcIdx: t.$2, nodeIdx: t.$3, val: t.$4));
+  final computeFaultGen =
+      Gen.combine4(
+        computeNodeGen,
+        Gen.constantFrom(_ComputeFaultKind.values),
+        reentrantWriteSrcGen,
+        valGen,
+      ).map(
+        (t) =>
+            _ComputeFault(nodeIdx: t.$1, kind: t.$2, srcIdx: t.$3, val: t.$4),
+      );
   final batchAtomGen = Gen.combine4(
     Gen.constantFrom(_BatchOpKind.values),
     srcGen,
@@ -662,12 +1002,36 @@ TemporalGenerator<_AtomicSignalVm> _buildAtomicSignalGenerator(
               switch (op.kind) {
                 case _BatchOpKind.write:
                   vm._applySourceWriteRaw(op.srcIdx, op.val);
+                case _BatchOpKind.writeCustom:
+                  vm.sCustom.write(op.val);
                 case _BatchOpKind.read:
                   final _ = vm.nodes[op.nodeIdx].value;
                 case _BatchOpKind.attach:
                   vm.attachNode(op.nodeIdx);
                 case _BatchOpKind.detach:
                   vm.detachNode(op.nodeIdx);
+                case _BatchOpKind.armHook:
+                  vm.armHook(
+                    op.nodeIdx,
+                    _HookOp(
+                      kind: _HookKind.readDerived,
+                      srcIdx: op.srcIdx,
+                      nodeIdx: op.nodeIdx,
+                      val: op.val,
+                    ),
+                  );
+                case _BatchOpKind.armDup:
+                  vm.armDupListeners(
+                    onDerived: op.nodeIdx.isOdd,
+                    triple: op.val.isEven,
+                    crossRemover: op.srcIdx.isOdd,
+                  );
+                case _BatchOpKind.disposeS1:
+                  if (!vm.s1Disposed) {
+                    vm.s1.dispose();
+                    vm.s1Disposed = true;
+                    telemetry.disposalsChecked++;
+                  }
                 case _BatchOpKind.nestedBatch:
                   telemetry.nestedBatchesFired++;
                   SignalBatch.run(() {
@@ -678,6 +1042,7 @@ TemporalGenerator<_AtomicSignalVm> _buildAtomicSignalGenerator(
                   telemetry.asyncRejectsChecked++;
                   try {
                     SignalBatch.run(() async {
+                      vm.sCustom.write(vm.sCustom.value + 1);
                       vm._applySourceWriteRaw(op.srcIdx, op.val);
                     });
                   } on ArgumentError {
@@ -688,15 +1053,20 @@ TemporalGenerator<_AtomicSignalVm> _buildAtomicSignalGenerator(
           });
           if (runOuterAsync) {
             telemetry.asyncRejectsChecked++;
+            final prevCustom = vm.sCustom.value;
+            final prevS0 = vm.s0.value;
             try {
               SignalBatch.run(() {
                 return SignalBatch.run(() async {
-                  vm._applySourceWriteRaw(0, vm.s0.value + 1);
+                  vm.sCustom.write(prevCustom + 1);
+                  vm.s0.value = prevS0 + 1;
                 });
               });
             } on ArgumentError {
-              // Uncaught nested async batch unwinds cleanly.
+              // N3: discarding throwing sCustom must still discard s0.
             }
+            expect(vm.sCustom.value, prevCustom);
+            expect(vm.s0.value, prevS0);
           }
         }),
       ),
@@ -708,12 +1078,42 @@ TemporalGenerator<_AtomicSignalVm> _buildAtomicSignalGenerator(
           vm.armHook(input.$1, input.$2);
         }),
       ),
+      PbtAction.withInput<_AtomicSignalVm, _ComputeFault>(
+        name: 'armComputeFault',
+        weight: 2,
+        input: computeFaultGen,
+        run: (vm, fault, _) => vm.runGuardedStep('armComputeFault', () {
+          vm.armComputeFault(fault);
+        }),
+      ),
       PbtAction.withInput<_AtomicSignalVm, bool>(
-        name: 'armDuplicateSelfRemove',
+        name: 'armEqualsFault',
         weight: 2,
         input: Gen.boolean(),
-        run: (vm, triple, _) => vm.runGuardedStep('armDuplicateSelfRemove', () {
-          vm.armDupListeners(triple);
+        guard: (vm) => !vm.s1Disposed,
+        run: (vm, disposeInstead, _) => vm.runGuardedStep('armEqualsFault', () {
+          if (disposeInstead) {
+            vm.armS1EqualsDispose = true;
+          } else {
+            vm.armS1EqualsThrow = true;
+          }
+        }),
+      ),
+      PbtAction.sync('armDiscardThrow', (vm) {
+        vm.runGuardedStep('armDiscardThrow', () {
+          vm.sCustom.armDiscardThrow = true;
+        });
+      }),
+      PbtAction.withInput<_AtomicSignalVm, (bool, bool, bool)>(
+        name: 'armDuplicateRemoval',
+        weight: 2,
+        input: Gen.combine3(Gen.boolean(), Gen.boolean(), Gen.boolean()),
+        run: (vm, cfg, _) => vm.runGuardedStep('armDuplicateRemoval', () {
+          vm.armDupListeners(
+            onDerived: cfg.$1,
+            triple: cfg.$2,
+            crossRemover: cfg.$3,
+          );
         }),
       ),
       PbtAction.sync('disposeS1', (vm) {
@@ -733,8 +1133,8 @@ TemporalGenerator<_AtomicSignalVm> _buildAtomicSignalGenerator(
 
 void main() {
   group('Atomic composable TemporalGenerator property suite (fp_signal)', () {
-    test('discovers interleaved flush, batch, hook, selective, duplicate, and '
-        'disposal sequences cleanly', () async {
+    test('discovers interleaved flush, batch, hook, compute, equals/discard, '
+        'selective, duplicate, and disposal sequences cleanly', () async {
       final telemetry = _AtomicTelemetry();
       final gen = _buildAtomicSignalGenerator(telemetry);
       final result = await runTemporalGenerator(
@@ -784,6 +1184,7 @@ void main() {
                     lastReadFresh: true,
                     guardedOffEvalClean: true,
                     duplicateDispatchClean: true,
+                    zombieProbeCalls: 0,
                     s1Disposed: false,
                     s1Value: init,
                     anyExtAttached: false,
@@ -807,6 +1208,7 @@ void main() {
                         lastReadFresh: true,
                         guardedOffEvalClean: true,
                         duplicateDispatchClean: true,
+                        zombieProbeCalls: 0,
                         s1Disposed: false,
                         s1Value: vm.s1.value,
                         anyExtAttached: false,
@@ -841,5 +1243,42 @@ void main() {
         expect(replayed?.propertyName, 'noFiveInS1');
       },
     );
+
+    test('re-entrant write inside compute does not clobber 0->1 attach '
+        'or detached cache', () {
+      // 1. Re-entrant write during 0 -> 1 attach outside batch.
+      final s0 = MutableSignal<int>(1);
+      final s1 = MutableSignal<int>(1);
+      var armedAttach = true;
+      final d1 = (s0, s1).zip.mapN((int a, int b) {
+        if (armedAttach) {
+          armedAttach = false;
+          s1.value = 2;
+        }
+        return a + b;
+      });
+      void listener() {}
+      d1.addListener(listener);
+      expect(d1.value, 3);
+      d1.removeListener(listener);
+      s0.dispose();
+      s1.dispose();
+
+      // 2. Re-entrant write during detached read outside batch.
+      final ds0 = MutableSignal<int>(1);
+      final ds1 = MutableSignal<int>(1);
+      var armedDetached = true;
+      final dd1 = (ds0, ds1).zip.mapN((int a, int b) {
+        if (armedDetached) {
+          armedDetached = false;
+          ds1.value = 2;
+        }
+        return a + b;
+      });
+      expect(dd1.value, 3);
+      expect(dd1.value, 3);
+      ds0.dispose();
+      ds1.dispose();
+    });
   });
 }
