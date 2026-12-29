@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart'
+    show StateMachineTemporalObserver, StateMachineTemporalSpecs;
 import 'package:temporal_prop/temporal_prop.dart';
 import 'package:test/test.dart';
 
@@ -293,6 +296,77 @@ void main() {
         expect(entry.value.executed, greaterThan(0), reason: entry.key);
       }
     });
+
+    test('SupervisorAsyncFromSignalPbt checks async init races, failed-init '
+        'silence, convergence after recovery, and parent cancel', () async {
+      final result = await runTemporalGenerator(
+        _buildSupervisorAsyncFromSignalGenerator(),
+        runs: 50,
+        maxSteps: 16,
+        seed: 20261229,
+        throwOnFailure: true,
+        shrink: true,
+      );
+      expect(result.passed, isTrue, reason: '${result.failure}');
+      final report = result.report!;
+      expect(report.vacuousProperties, isEmpty);
+      for (final entry in report.actionStats.entries) {
+        expect(entry.value.executed, greaterThan(0), reason: entry.key);
+      }
+    });
+
+    test(
+      'StateMachineSupervisor propagates TemporalViolation from direct '
+      'observer onChange and StateMachineTemporalObserver (L6/F-16)',
+      () async {
+        final plan = SupervisorPlan<_AuthKey>(
+          initial: _AuthKey.guest,
+          transitions: {
+            _AuthKey.guest: {_AuthKey.onboarding},
+            _AuthKey.onboarding: {_AuthKey.guest},
+          },
+        );
+        final surfaced = <Object>[];
+        await runZonedGuarded(() async {
+          final directSup = StateMachineSupervisor<_AuthKey, int, int>(
+            plan: plan,
+            create: (key, token) =>
+                _NoopMachine(key.index + 1, parentCancelToken: token),
+          );
+          await directSup.init();
+          directSup.registerObserver(_OnChangeTemporalViolationObserver());
+          await directSup.transitionTo(_AuthKey.onboarding);
+          await directSup.dispose();
+        }, (error, _) => surfaced.add(error));
+        expect(
+          surfaced.whereType<TemporalViolation>().map((v) => v.propertyName),
+          contains('direct-on-change'),
+        );
+
+        final violations = await TemporalTestZone.capture(() async {
+          final sup = StateMachineSupervisor<_AuthKey, int, int>(
+            plan: plan,
+            create: (key, token) =>
+                _NoopMachine(key.index + 10, parentCancelToken: token),
+          );
+          final observer = StateMachineTemporalObserver.attach(
+            sup,
+            spec: StateMachineTemporalSpecs.invariant<int, int>(
+              'state-below-eleven',
+              holds: (s) => !s.hasState || s.state! < 11,
+            ),
+          );
+          await sup.init();
+          await sup.transitionTo(_AuthKey.onboarding);
+          observer.dispose();
+          await sup.dispose();
+        });
+        expect(
+          violations.map((v) => v.propertyName),
+          contains('state-below-eleven'),
+        );
+      },
+    );
   });
 }
 
@@ -543,6 +617,335 @@ TemporalGenerator<_SupervisorEdgePbtHarness> _buildSupervisorEdgeGenerator() =>
             h.parentCancel.cancel(const ExternalCancelReason('edge-parent'));
             await h.sendWrapped(999);
             h.record('cancel_parent_mid_run');
+          },
+        ),
+      ],
+    );
+
+final class _OnChangeTemporalViolationObserver with StateMachineObserver {
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> machine,
+    Object? previous,
+    Object? next,
+  ) {
+    throw TemporalViolation(
+      monitorName: 'sup-direct',
+      propertyName: 'direct-on-change',
+      propertyKind: 'Always',
+      formulaDescription: 'false',
+      reason: 'injected-violation',
+      stepIndex: 1,
+      formattedTrace: const [],
+    );
+  }
+}
+
+final class _RecordingSupervisorObserver with StateMachineObserver {
+  int changeCount = 0;
+  int errorCount = 0;
+
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> machine,
+    Object? previous,
+    Object? next,
+  ) {
+    changeCount++;
+  }
+
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> machine,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    errorCount++;
+  }
+}
+
+final class _AsyncInitChildMachine extends CommandStateMachine<int, Object> {
+  _AsyncInitChildMachine(
+    this.genId, {
+    required this.fuzz,
+    required this.failOnInit,
+    required this.onInitDone,
+    super.parentCancelToken,
+  }) : super(initialState: genId);
+
+  final int genId;
+  final AsyncFuzzController fuzz;
+  final bool failOnInit;
+  final void Function(_AsyncInitChildMachine child) onInitDone;
+
+  @override
+  Future<void> onInit() async {
+    try {
+      await fuzz.schedule<void>('async-init:$genId', () {
+        if (failOnInit) throw StateError('async-init-fail-$genId');
+      });
+    } finally {
+      onInitDone(this);
+    }
+  }
+}
+
+final class _AsyncSupSnapshot {
+  const _AsyncSupSnapshot({
+    required this.silentBootAfterFailedInit,
+    required this.converged,
+    required this.noStaleActive,
+    required this.genMonotone,
+  });
+
+  final bool silentBootAfterFailedInit;
+  final bool converged;
+  final bool noStaleActive;
+  final bool genMonotone;
+}
+
+final class _AsyncFromSignalHarness
+    with TemporalHostMixin<_AsyncSupSnapshot, String, String, String, String> {
+  _AsyncFromSignalHarness(this.fuzz, {required this.disposeBeforeCreate}) {
+    plan = SupervisorPlan<_AuthKey>(
+      initial: _AuthKey.guest,
+      transitions: {
+        _AuthKey.guest: {_AuthKey.onboarding},
+        _AuthKey.onboarding: {_AuthKey.session, _AuthKey.guest},
+        _AuthKey.session: {_AuthKey.guest},
+      },
+    );
+    keySource = StateMachinePlanKeySource<_AuthKey>(plan: plan);
+    supervisor = StateMachineSupervisor<_AuthKey, int, Object>.fromSignal(
+      keySignal: keySource.keySignal,
+      plan: plan,
+      disposeBeforeCreate: disposeBeforeCreate,
+      parentCancelToken: parentCancel.token,
+      create: (key, token) {
+        final shouldFail = failNextInit;
+        failNextInit = false;
+        late final _AsyncInitChildMachine child;
+        child = _AsyncInitChildMachine(
+          ++nextChildId,
+          fuzz: fuzz,
+          failOnInit: shouldFail,
+          onInitDone: (done) => initializing.remove(done),
+          parentCancelToken: token,
+        );
+        initializing.add(child);
+        children.add(child);
+        return child;
+      },
+    );
+    supervisor.registerObserver(observer);
+    initTemporalMonitor(initialState: _snap(), hasInitialState: true);
+  }
+
+  final AsyncFuzzController fuzz;
+  final bool disposeBeforeCreate;
+  final parentCancel = CancelSource();
+  final observer = _RecordingSupervisorObserver();
+  late final SupervisorPlan<_AuthKey> plan;
+  late final StateMachinePlanKeySource<_AuthKey> keySource;
+  late final StateMachineSupervisor<_AuthKey, int, Object> supervisor;
+  final children = <_AsyncInitChildMachine>[];
+  final initializing = <_AsyncInitChildMachine>{};
+  final pending = <Future<void>>[];
+  int nextChildId = 0;
+  int lastGeneration = 0;
+  bool failNextInit = false;
+  bool initialBootFailed = false;
+  bool recoveryRequested = false;
+  bool lastOpFailed = false;
+  bool disposed = false;
+
+  @override
+  TemporalSpec<_AsyncSupSnapshot, String, String, String, String>
+  get temporalSpec => TemporalSpec.all([
+    TemporalSpec.invariant(
+      'no-silent-boot-after-failed-init',
+      holds: (s) => !s.hasState || !s.state!.silentBootAfterFailedInit,
+    ),
+    TemporalSpec.invariant(
+      'key-converged-after-recovery',
+      holds: (s) => !s.hasState || s.state!.converged,
+    ),
+    TemporalSpec.invariant(
+      'no-stale-active-child',
+      holds: (s) => !s.hasState || s.state!.noStaleActive,
+    ),
+    TemporalSpec.invariant(
+      'gen-monotone',
+      holds: (s) => !s.hasState || s.state!.genMonotone,
+    ),
+  ]);
+
+  _AsyncSupSnapshot _snap({bool verifySettled = false}) {
+    final currentGen = supervisor.generation;
+    final monotone = currentGen >= lastGeneration;
+    lastGeneration = currentGen;
+    final stale = children.any(
+      (c) =>
+          !identical(c, supervisor.activeMachine) &&
+          !c.isDisposed &&
+          !initializing.contains(c),
+    );
+    final silentBoot =
+        initialBootFailed &&
+        !recoveryRequested &&
+        (supervisor.isInitialized || supervisor.activeMachine != null);
+    final expectConverged =
+        verifySettled &&
+        supervisor.isInitialized &&
+        !supervisor.isDisposed &&
+        !parentCancel.token.isCancelled &&
+        !lastOpFailed &&
+        _isLegalFromCurrentOrSource();
+    final converged =
+        !expectConverged || supervisor.currentKey == keySource.currentKey;
+    return _AsyncSupSnapshot(
+      silentBootAfterFailedInit: silentBoot,
+      converged: converged,
+      noStaleActive: !stale,
+      genMonotone: monotone,
+    );
+  }
+
+  bool _isLegalFromCurrentOrSource() {
+    if (supervisor.currentKey == keySource.currentKey) return true;
+    return plan.targetsOf(supervisor.currentKey).contains(keySource.currentKey);
+  }
+
+  void _drainFuzz() {
+    final rng = Random(0);
+    var guard = 0;
+    while (fuzz.hasPending && guard < 200) {
+      fuzz.completeRandom(rng);
+      guard++;
+    }
+  }
+
+  void record(String label, {bool verifySettled = false}) {
+    if (disposed) return;
+    recordTemporal(
+      (m) => m.onStateChange(_snap(verifySettled: verifySettled), label: label),
+    );
+  }
+
+  void startBoot({required bool injectFail}) {
+    if (supervisor.isDisposed || parentCancel.token.isCancelled) return;
+    if (supervisor.isInitialized) {
+      recoveryRequested = true;
+    } else if (initialBootFailed) {
+      recoveryRequested = true;
+    }
+    failNextInit = injectFail;
+    final isInitialAttempt = !supervisor.isInitialized && !initialBootFailed;
+    final fut =
+        (supervisor.isInitialized ? supervisor.reboot() : supervisor.init())
+            .then(
+              (_) {
+                lastOpFailed = false;
+              },
+              onError: (Object error, StackTrace _) {
+                if (error is StateError) {
+                  lastOpFailed = true;
+                  if (isInitialAttempt) initialBootFailed = true;
+                }
+              },
+            );
+    pending.add(fut);
+  }
+
+  Future<void> drainAndSettle() async {
+    for (var round = 0; round < 6; round++) {
+      var settled = false;
+      final currentSettled = supervisor.settled;
+      unawaited(currentSettled.whenComplete(() => settled = true));
+      for (var i = 0; i < 40 && (!settled || fuzz.hasPending); i++) {
+        _drainFuzz();
+        await Future<void>.delayed(Duration.zero);
+      }
+      await currentSettled.timeout(const Duration(seconds: 2));
+      if (!fuzz.hasPending && identical(supervisor.settled, currentSettled)) {
+        break;
+      }
+    }
+    await Future.wait(pending).timeout(const Duration(seconds: 2));
+    pending.clear();
+  }
+
+  Future<void> dispose() async {
+    if (disposed) return;
+    disposed = true;
+    await drainAndSettle();
+    await Future<void>.sync(
+      supervisor.dispose,
+    ).timeout(const Duration(seconds: 2));
+    keySource.dispose();
+    parentCancel.dispose();
+    disposeTemporalMonitor();
+  }
+}
+
+TemporalGenerator<_AsyncFromSignalHarness>
+_buildSupervisorAsyncFromSignalGenerator() =>
+    TemporalGenerator<_AsyncFromSignalHarness>(
+      name: 'SupervisorAsyncFromSignalPbt',
+      create: (rng, fuzz) =>
+          _AsyncFromSignalHarness(fuzz, disposeBeforeCreate: rng.nextBool()),
+      dispose: (h) => h.dispose(),
+      actions: [
+        PbtAction.guided(
+          name: 'start_init_or_reboot',
+          weight: 3,
+          guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+          run: (h, ctx) async {
+            h.startBoot(injectFail: ctx.rng.nextBool());
+            await Future<void>.delayed(Duration.zero);
+            h.record('start_init_or_reboot');
+          },
+        ),
+        PbtAction.guided(
+          name: 'mutate_key_signal_mid_flight',
+          weight: 3,
+          guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+          run: (h, ctx) async {
+            final choices = h.plan.targetsOf(h.keySource.currentKey).toList();
+            h.keySource.transitionTo(choices[ctx.rng.nextInt(choices.length)]);
+            await Future<void>.delayed(Duration.zero);
+            h.record('mutate_key_signal_mid_flight');
+          },
+        ),
+        PbtAction.guided(
+          name: 'complete_init_fuzz',
+          weight: 3,
+          guard: (h) => h.fuzz.hasPending,
+          run: (h, ctx) async {
+            unawaited(h.fuzz.completeRandom(ctx.rng));
+            await Future<void>.delayed(Duration.zero);
+            h.record('complete_init_fuzz');
+          },
+        ),
+        PbtAction.guided(
+          name: 'drain_and_verify_convergence',
+          weight: 2,
+          guard: (h) => !h.disposed,
+          run: (h, _) async {
+            await h.drainAndSettle();
+            h.record('drain_and_verify_convergence', verifySettled: true);
+          },
+        ),
+        PbtAction.guided(
+          name: 'cancel_parent_mid_flight',
+          weight: 1,
+          guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+          run: (h, _) async {
+            h.parentCancel.cancel(
+              const ExternalCancelReason('async-sup-parent-cancel'),
+            );
+            await h.drainAndSettle();
+            h.record('cancel_parent_mid_flight');
           },
         ),
       ],

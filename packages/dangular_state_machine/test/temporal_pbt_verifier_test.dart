@@ -512,6 +512,8 @@ void main() {
       expect(allowedResult.passed, isTrue);
     },
   );
+
+  _registerNarrowInferenceTests();
 }
 
 final class _DebouncedCmd extends Command<int, String> {
@@ -529,4 +531,183 @@ final class _NoSpecMachine extends CommandStateMachine<int, String> {
   _NoSpecMachine() : super(initialState: 0) {
     on(_DebouncedCmd());
   }
+}
+
+final class _NarrowPbtCmd extends Command<int, String> {
+  _NarrowPbtCmd({required this.injectDefect});
+  final bool injectDefect;
+  @override
+  Type get eventType => String;
+  @override
+  void execute(CommandContext<int, String> context) {
+    final host = context.capability<_NarrowPbtVm>()!;
+    host.notifyMachineNotification('n:${context.event}');
+    final next = injectDefect ? 5 : 1;
+    context.emit(next);
+  }
+}
+
+final class _NarrowPbtVm extends CommandStateMachine<int, String>
+    with ExternalChannelMixin<String, String, int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+  _NarrowPbtVm({this.injectDefect = false}) : super(initialState: 0) {
+    registerCapability<_NarrowPbtVm>(this);
+    on(_NarrowPbtCmd(injectDefect: injectDefect));
+  }
+
+  final bool injectDefect;
+
+  @override
+  void handleExternalEvent(String event) =>
+      emitExternalNotification('e:$event');
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpec.all([
+        StateMachineTemporalSpecs.invariant<int, String>(
+          'narrow-pbt-bounded',
+          holds: (s) => !s.hasState || (s.state! >= 0 && s.state! <= 2),
+        ),
+        StateMachineTemporalSpecs.leadsTo<int, String>(
+          'narrow-pbt-reaches-one',
+          trigger: (s) => s.event != null,
+          target: (s) => s.hasState && s.state! >= 1,
+        ),
+      ]);
+}
+
+enum _NarrowAbstract { zero, one }
+
+void _registerNarrowInferenceTests() {
+  group('Type-inference x Never-channel matrix (zero explicit type args)', () {
+    test('unannotated pbtOnly passes conforming host non-vacuously and '
+        'catches defective host', () async {
+      // ignore: inference_failure_on_function_invocation
+      final passVerifier = StateMachineVerifier.pbtOnly(
+        create: (_, _) => _NarrowPbtVm(),
+        eventProbes: [
+          EventProbe<_NarrowPbtVm, String>.finite(
+            name: 'go',
+            values: const ['tick'],
+          ),
+        ],
+        pbtConfig: const StateMachinePbtConfig(
+          runs: 10,
+          maxSteps: 6,
+          seed: 7,
+          requireTriggered: ['narrow-pbt-reaches-one'],
+        ),
+      );
+      final passResult = await passVerifier.checkProperties();
+      expect(passResult.passed, isTrue, reason: '${passResult.failure}');
+      expect(
+        passResult.report!.vacuousProperties,
+        isNot(contains('narrow-pbt-reaches-one')),
+      );
+
+      // ignore: inference_failure_on_function_invocation
+      final failVerifier = StateMachineVerifier.pbtOnly(
+        create: (_, _) => _NarrowPbtVm(injectDefect: true),
+        eventProbes: [
+          EventProbe<_NarrowPbtVm, String>.finite(
+            name: 'go',
+            values: const ['tick'],
+          ),
+        ],
+        pbtConfig: const StateMachinePbtConfig(runs: 10, maxSteps: 6, seed: 7),
+      );
+      final failResult = await failVerifier.checkProperties();
+      expect(failResult.passed, isFalse);
+      expect(failResult.failure?.violation.propertyName, 'narrow-pbt-bounded');
+    });
+
+    test(
+      'withModel verifyAll works with narrow Never-channel spec host',
+      () async {
+        final model = TemporalModel<_NarrowAbstract>(
+          name: 'NarrowAbstract',
+          initialStates: const [_NarrowAbstract.zero],
+          actions: [
+            ModelAction.deterministic(
+              name: 'go',
+              step: (_) => _NarrowAbstract.one,
+            ),
+          ],
+        );
+        TemporalModelBinding<
+          _NarrowPbtVm,
+          int,
+          Never,
+          String,
+          Never,
+          Never,
+          _NarrowAbstract
+        >
+        binding() => TemporalModelBinding.fromProbes(
+          model: model,
+          abstractOf: (vm) =>
+              vm.state.value == 0 ? _NarrowAbstract.zero : _NarrowAbstract.one,
+          project: (state, {prevState, actionName}) =>
+              TemporalSnapshot<int, Never, String, Never, Never>(
+                stepIndex: actionName == null ? 0 : 1,
+                kind: actionName == null
+                    ? TemporalStepKind.create
+                    : TemporalStepKind.stateChange,
+                label: actionName,
+                state: state == _NarrowAbstract.zero ? 0 : 1,
+                hasState: true,
+                event: actionName == 'go' ? 'tick' : null,
+              ),
+          allowStuttering: true,
+          eventProbes: [
+            EventProbe<_NarrowPbtVm, String>.finite(
+              name: 'go',
+              values: const ['tick'],
+            ),
+          ],
+        );
+
+        final passAll = StateMachineVerifier.withModel(
+          create: (_, _) => _NarrowPbtVm(),
+          binding: binding(),
+          eventProbes: [
+            EventProbe<_NarrowPbtVm, String>.finite(
+              name: 'go',
+              values: const ['tick'],
+            ),
+          ],
+          pbtConfig: const StateMachinePbtConfig(
+            runs: 10,
+            maxSteps: 6,
+            seed: 11,
+            requireTriggered: ['narrow-pbt-reaches-one'],
+          ),
+        );
+        final passReport = await passAll.verifyAll();
+        expect(passReport.passed, isTrue, reason: passReport.formatSummary());
+        expect(passReport.modelCheck?.passed, isTrue);
+        expect(passReport.refinement?.passed, isTrue);
+        expect(passReport.properties.passed, isTrue);
+
+        final failAll = StateMachineVerifier.withModel(
+          create: (_, _) => _NarrowPbtVm(injectDefect: true),
+          binding: binding(),
+          eventProbes: [
+            EventProbe<_NarrowPbtVm, String>.finite(
+              name: 'go',
+              values: const ['tick'],
+            ),
+          ],
+          pbtConfig: const StateMachinePbtConfig(
+            runs: 10,
+            maxSteps: 6,
+            seed: 11,
+          ),
+        );
+        final failReport = await failAll.verifyAll();
+        expect(failReport.passed, isFalse);
+      },
+    );
+  });
 }

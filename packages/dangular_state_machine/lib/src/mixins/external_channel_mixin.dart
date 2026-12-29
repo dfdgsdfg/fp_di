@@ -10,7 +10,7 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
         ExternalNotificationSource<EN>,
         ExternalNotificationEmitter<EN> {
   StreamController<EN>? _externalController;
-  List<_ExternalNotificationTap<EN>>? _externalNotificationTaps;
+  List<_ExternalNotificationTap>? _externalNotificationTaps;
   bool _externalDisposerRegistered = false;
   late final _ExternalEmitterAdapter<EN> _emitterAdapter =
       _ExternalEmitterAdapter<EN>(this);
@@ -69,7 +69,7 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     _externalController!.add(notification);
     final taps = _externalNotificationTaps;
     if (taps != null && taps.isNotEmpty) {
-      for (final tap in List<_ExternalNotificationTap<EN>>.of(taps)) {
+      for (final tap in List<_ExternalNotificationTap>.of(taps)) {
         tap.onNotification(notification);
       }
     }
@@ -88,7 +88,7 @@ mixin ExternalChannelMixin<EE, EN, S, E> on CommandStateMachine<S, E>
     }
     final taps = _externalNotificationTaps;
     if (taps != null && taps.isNotEmpty) {
-      for (final tap in List<_ExternalNotificationTap<EN>>.of(taps)) {
+      for (final tap in List<_ExternalNotificationTap>.of(taps)) {
         tap.onNotification(notification);
       }
     }
@@ -126,10 +126,10 @@ final class _ExternalEmitterAdapter<EN>
   }
 }
 
-final class _ExternalNotificationTap<EN> {
+final class _ExternalNotificationTap {
   _ExternalNotificationTap(this.onNotification);
 
-  final void Function(EN notification) onNotification;
+  final void Function(Object? notification) onNotification;
 }
 
 void _noopExternalTap() {}
@@ -137,17 +137,19 @@ void _noopExternalTap() {}
 /// Package-internal tap observing synchronous external notifications emitted by
 /// [host] during finite model discovery.
 void Function() attachExternalNotificationTap<EN>(
-  ExternalChannelMixin<dynamic, EN, dynamic, dynamic> host,
+  ExternalChannelMixin<dynamic, dynamic, dynamic, dynamic> host,
   void Function(EN notification) onNotification,
 ) {
   if (host.isDisposing || host.isDisposed) {
     return _noopExternalTap;
   }
   host._ensureExternalDisposer();
-  final tap = _ExternalNotificationTap<EN>(onNotification);
-  (host._externalNotificationTaps ??= <_ExternalNotificationTap<EN>>[]).add(
-    tap,
-  );
+  final tap = _ExternalNotificationTap((Object? notification) {
+    if (notification is EN) {
+      onNotification(notification);
+    }
+  });
+  (host._externalNotificationTaps ??= <_ExternalNotificationTap>[]).add(tap);
   return () {
     final taps = host._externalNotificationTaps;
     if (taps != null && taps.remove(tap) && taps.isEmpty) {

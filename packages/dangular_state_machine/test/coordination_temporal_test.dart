@@ -665,6 +665,876 @@ void main() {
       },
     );
   });
+
+  group('Adversarial re-entrant coordination TemporalGenerator PBT', () {
+    test(
+      'exercises lane-free restartable+ensure, sync promote re-entrancy, '
+      'debounced plans, observer re-entrancy, and ensure+recover/guard',
+      () async {
+        final coverage = _CoordCoverage();
+        final oracle = _AdversarialOracle();
+        final generator = TemporalGenerator<_AdversarialCoordHarness>(
+          name: 'AdversarialCoordPbt',
+          create: (_, fuzz) => _AdversarialCoordHarness(fuzz, coverage, oracle),
+          dispose: (h) => h.dispose(),
+          actions: [
+            PbtAction.guided(
+              name: 'dispatch_restartable_ensure_plan',
+              weight: 3,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                final id = h.nextId++;
+                h.pending.add(h.machine.addCompletable(_RestartPlanEv(id)));
+                await h.yieldOnce();
+              },
+            ),
+            PbtAction.guided(
+              name: 'trigger_lane_promote_reentrancy',
+              weight: 2,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                await h.triggerLanePromoteReentrancy();
+              },
+            ),
+            PbtAction.guided(
+              name: 'run_debounced_plan_and_supersede',
+              weight: 3,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                final id = h.nextId++;
+                final future = h.machine
+                    .runPlan(
+                      CommandPlan<int, Object>.dispatch(
+                        _DebounceShortEv(id),
+                      ).then(CommandPlan.dispatch(_TailMarkerEv(id))),
+                    )
+                    .then((outcome) {
+                      if (!h.executedShortDebounceIds.contains(id) &&
+                          (outcome == PlanOutcome.completed ||
+                              h.executedTailIds.contains(id))) {
+                        h.oracle.debouncedOutcomeViolated = true;
+                      }
+                      return outcome;
+                    });
+                h.pending.add(future);
+                await h.yieldOnce();
+              },
+            ),
+            PbtAction.guided(
+              name: 'supersede_debounced_externally',
+              weight: 2,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                final id = h.nextId++;
+                h.pending.add(h.machine.addCompletable(_DebounceShortEv(id)));
+                await h.yieldOnce();
+              },
+            ),
+            PbtAction.guided(
+              name: 'run_debounced_plan_and_cancel_token',
+              weight: 2,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                final id = h.nextId++;
+                final cs = CancelSource();
+                final future = h.machine.runPlan(
+                  CommandPlan<int, Object>.dispatch(
+                    _DebounceLongEv(id),
+                  ).then(CommandPlan.dispatch(_TailMarkerEv(id))),
+                  cancelToken: cs.token,
+                );
+                cs.cancel(const ExternalCancelReason('cancel-debounced-plan'));
+                final outcome = await future.timeout(
+                  const Duration(seconds: 1),
+                );
+                cs.dispose();
+                if (outcome != PlanOutcome.cancelled ||
+                    h.executedTailIds.contains(id)) {
+                  h.oracle.debouncedOutcomeViolated = true;
+                }
+              },
+            ),
+            PbtAction.guided(
+              name: 'trigger_cancel_and_await_group_reentrancy',
+              weight: 2,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                await h.triggerCancelAndAwaitGroupReentrancy();
+              },
+            ),
+            PbtAction.guided(
+              name: 'trigger_self_cancel_sibling_group',
+              weight: 2,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                await h.triggerSelfCancelSiblingGroup();
+              },
+            ),
+            PbtAction.guided(
+              name: 'run_ensure_recover_and_guard_plan',
+              weight: 2,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                await h.runEnsureRecoverAndGuardPlans();
+              },
+            ),
+            PbtAction.guided(
+              name: 'complete_fuzz_task',
+              weight: 4,
+              guard: (h) => h.fuzz.hasPending,
+              run: (h, ctx) async {
+                unawaited(h.fuzz.completeRandom(ctx.rng));
+                await h.yieldOnce();
+              },
+            ),
+            PbtAction.guided(
+              name: 'trigger_dispose_on_complete',
+              weight: 1,
+              guard: (h) => !h.disposed,
+              run: (h, _) async {
+                await h.triggerDisposeOnComplete();
+              },
+            ),
+          ],
+        );
+
+        final result = await runTemporalGenerator(
+          generator,
+          runs: 50,
+          maxSteps: 18,
+          seed: 20261229,
+          throwOnFailure: true,
+          shrink: true,
+        );
+        expect(result.passed, isTrue, reason: '${result.failure}');
+        final report = result.report!;
+        expect(report.vacuousProperties, isEmpty);
+        for (final entry in report.actionStats.entries) {
+          expect(entry.value.executed, greaterThan(0), reason: entry.key);
+        }
+        expect(oracle.restartEnsureOverlapViolated, isFalse);
+        expect(oracle.debouncedOutcomeViolated, isFalse);
+        expect(oracle.prematureReenteredSettle, isFalse);
+        expect(oracle.selfCancelRanAfterSiblingCancel, isFalse);
+        expect(oracle.throwAfterCompletedViolated, isFalse);
+        expect(coverage.waitingCount, greaterThan(0));
+        expect(coverage.replacedCount, greaterThan(0));
+        expect(coverage.ensureStartedCount, greaterThan(0));
+        expect(coverage.ensureCompletedCount, greaterThan(0));
+        expect(coverage.recoverStartedCount, greaterThan(0));
+      },
+    );
+  });
+}
+
+final class _AdversarialOracle {
+  bool restartEnsureOverlapViolated = false;
+  bool debouncedOutcomeViolated = false;
+  bool prematureReenteredSettle = false;
+  bool selfCancelRanAfterSiblingCancel = false;
+  bool throwAfterCompletedViolated = false;
+}
+
+final class _RestartPlanEv with CompletableEventMixin {
+  _RestartPlanEv(this.id);
+  final int id;
+}
+
+final class _BlockerLaneEv with CompletableEventMixin {
+  _BlockerLaneEv(this.gate);
+  final Completer<void> gate;
+}
+
+final class _SyncLaneEv with CompletableEventMixin {
+  _SyncLaneEv(this.id);
+  final int id;
+}
+
+final class _QueuedLaneEv with CompletableEventMixin {
+  _QueuedLaneEv(this.gate);
+  final Completer<void> gate;
+}
+
+final class _SpawnedAsyncLaneEv with CompletableEventMixin {
+  _SpawnedAsyncLaneEv(this.tag);
+  final String tag;
+}
+
+final class _BarrierWatcherEv with CompletableEventMixin {
+  _BarrierWatcherEv(this.spawnTag);
+  final String spawnTag;
+}
+
+final class _DebounceShortEv with CompletableEventMixin {
+  _DebounceShortEv(this.id);
+  final int id;
+}
+
+final class _DebounceLongEv with CompletableEventMixin {
+  _DebounceLongEv(this.id);
+  final int id;
+}
+
+final class _TailMarkerEv with CompletableEventMixin {
+  _TailMarkerEv(this.id);
+  final int id;
+}
+
+final class _GroupMemberEv with CompletableEventMixin {
+  _GroupMemberEv(this.tag, this.gate, {this.isReentered = false});
+  final String tag;
+  final Completer<void> gate;
+  final bool isReentered;
+  bool executed = false;
+  bool wasCancelled = false;
+}
+
+final class _ReplaceGroup1Ev with CompletableEventMixin {
+  _ReplaceGroup1Ev(this.tag);
+  final String tag;
+}
+
+final class _GroupGMemberEv with CompletableEventMixin {
+  _GroupGMemberEv(this.gate);
+  final Completer<void> gate;
+}
+
+final class _SelfCancelGHEv with CompletableEventMixin {
+  _SelfCancelGHEv(this.id);
+  final int id;
+}
+
+final class _FailChildEv with CompletableEventMixin {
+  _FailChildEv(this.id);
+  final int id;
+}
+
+final class _RecoverMarkerEv with CompletableEventMixin {
+  _RecoverMarkerEv(this.id);
+  final int id;
+}
+
+final class _SyncOkEv with CompletableEventMixin {
+  _SyncOkEv(this.id);
+  final int id;
+}
+
+final class _AfterEnsureTailEv with CompletableEventMixin {
+  _AfterEnsureTailEv(this.id);
+  final int id;
+}
+
+final class _ThrowAfterEv with CompletableEventMixin {
+  _ThrowAfterEv(this.id);
+  final int id;
+}
+
+final class _LaneLWaitTargetEv with CompletableEventMixin {
+  _LaneLWaitTargetEv(this.gate);
+  final Completer<void> gate;
+}
+
+final class _PostDisposeTailEv with CompletableEventMixin {
+  _PostDisposeTailEv(this.id);
+  final int id;
+}
+
+final class _BlockerLaneCmd extends Command<int, _BlockerLaneEv> {
+  @override
+  Type get eventType => _BlockerLaneEv;
+  @override
+  Future<void> execute(CommandContext<int, _BlockerLaneEv> context) async {
+    await context.event.gate.future;
+  }
+}
+
+final class _SyncLaneCmd extends Command<int, _SyncLaneEv> {
+  @override
+  Type get eventType => _SyncLaneEv;
+  @override
+  void execute(CommandContext<int, _SyncLaneEv> context) {
+    context.emit(context.event.id);
+  }
+}
+
+final class _QueuedLaneCmd extends Command<int, _QueuedLaneEv> {
+  @override
+  Type get eventType => _QueuedLaneEv;
+  @override
+  Future<void> execute(CommandContext<int, _QueuedLaneEv> context) async {
+    await context.event.gate.future;
+  }
+}
+
+final class _SpawnedAsyncLaneCmd extends Command<int, _SpawnedAsyncLaneEv> {
+  _SpawnedAsyncLaneCmd(this.fuzz);
+  final AsyncFuzzController fuzz;
+  @override
+  Type get eventType => _SpawnedAsyncLaneEv;
+  @override
+  Future<void> execute(CommandContext<int, _SpawnedAsyncLaneEv> context) async {
+    await fuzz.schedule<void>(
+      context.event.tag,
+      () {},
+      onError: () => StateError('spawn-err'),
+    );
+  }
+}
+
+final class _BarrierWatcherCmd extends Command<int, _BarrierWatcherEv> {
+  _BarrierWatcherCmd(this.machineOf);
+  final _AdversarialCoordMachine Function() machineOf;
+  @override
+  Type get eventType => _BarrierWatcherEv;
+  @override
+  void execute(CommandContext<int, _BarrierWatcherEv> context) {
+    final m = machineOf();
+    if (m.isDisposing || m.isDisposed) return;
+    m.add(_SpawnedAsyncLaneEv(context.event.spawnTag));
+  }
+}
+
+final class _DebounceShortCmd extends Command<int, _DebounceShortEv> {
+  _DebounceShortCmd(this.executedIds);
+  final Set<int> executedIds;
+  @override
+  Type get eventType => _DebounceShortEv;
+  @override
+  EventPolicy get policy =>
+      const EventPolicy.debounceRestartable(Duration(milliseconds: 2));
+  @override
+  void execute(CommandContext<int, _DebounceShortEv> context) {
+    executedIds.add(context.event.id);
+  }
+}
+
+final class _DebounceLongCmd extends Command<int, _DebounceLongEv> {
+  @override
+  Type get eventType => _DebounceLongEv;
+  @override
+  EventPolicy get policy =>
+      const EventPolicy.debounceRestartable(Duration(seconds: 10));
+  @override
+  void execute(CommandContext<int, _DebounceLongEv> context) {}
+}
+
+final class _TailMarkerCmd extends Command<int, _TailMarkerEv> {
+  _TailMarkerCmd(this.executedIds);
+  final Set<int> executedIds;
+  @override
+  Type get eventType => _TailMarkerEv;
+  @override
+  void execute(CommandContext<int, _TailMarkerEv> context) {
+    executedIds.add(context.event.id);
+  }
+}
+
+final class _GroupMemberCmd extends Command<int, _GroupMemberEv> {
+  @override
+  Type get eventType => _GroupMemberEv;
+  @override
+  Future<void> execute(CommandContext<int, _GroupMemberEv> context) async {
+    final ev = context.event;
+    ev.executed = true;
+    final detach = context.cancelToken.addListener(() {
+      ev.wasCancelled = true;
+      if (!ev.gate.isCompleted) ev.gate.complete();
+    });
+    try {
+      await ev.gate.future;
+    } finally {
+      detach();
+    }
+  }
+}
+
+final class _ReplaceGroup1Cmd extends Command<int, _ReplaceGroup1Ev> {
+  @override
+  Type get eventType => _ReplaceGroup1Ev;
+  @override
+  void execute(CommandContext<int, _ReplaceGroup1Ev> context) {}
+}
+
+final class _GroupGMemberCmd extends Command<int, _GroupGMemberEv> {
+  @override
+  Type get eventType => _GroupGMemberEv;
+  @override
+  Future<void> execute(CommandContext<int, _GroupGMemberEv> context) async {
+    final detach = context.cancelToken.addListener(() {
+      if (!context.event.gate.isCompleted) context.event.gate.complete();
+    });
+    try {
+      await context.event.gate.future;
+    } finally {
+      detach();
+    }
+  }
+}
+
+final class _SelfCancelGHCmd extends Command<int, _SelfCancelGHEv> {
+  _SelfCancelGHCmd(this.onExecuted);
+  final VoidCallback onExecuted;
+  @override
+  Type get eventType => _SelfCancelGHEv;
+  @override
+  void execute(CommandContext<int, _SelfCancelGHEv> context) {
+    onExecuted();
+  }
+}
+
+final class _FailChildCmd extends Command<int, _FailChildEv> {
+  @override
+  Type get eventType => _FailChildEv;
+  @override
+  void execute(CommandContext<int, _FailChildEv> context) {
+    throw StateError('ensure-child-fail-${context.event.id}');
+  }
+}
+
+final class _RecoverMarkerCmd extends Command<int, _RecoverMarkerEv> {
+  @override
+  Type get eventType => _RecoverMarkerEv;
+  @override
+  void execute(CommandContext<int, _RecoverMarkerEv> context) {}
+}
+
+final class _SyncOkCmd extends Command<int, _SyncOkEv> {
+  @override
+  Type get eventType => _SyncOkEv;
+  @override
+  void execute(CommandContext<int, _SyncOkEv> context) {}
+}
+
+final class _AfterEnsureTailCmd extends Command<int, _AfterEnsureTailEv> {
+  @override
+  Type get eventType => _AfterEnsureTailEv;
+  @override
+  void execute(CommandContext<int, _AfterEnsureTailEv> context) {}
+}
+
+final class _ThrowAfterCmd extends Command<int, _ThrowAfterEv> {
+  @override
+  Type get eventType => _ThrowAfterEv;
+  @override
+  void execute(CommandContext<int, _ThrowAfterEv> context) {}
+  @override
+  void after(CommandContext<int, _ThrowAfterEv> context) {
+    throw StateError('after-throw-${context.event.id}');
+  }
+}
+
+final class _LaneLWaitTargetCmd extends Command<int, _LaneLWaitTargetEv> {
+  @override
+  Type get eventType => _LaneLWaitTargetEv;
+  @override
+  Future<void> execute(CommandContext<int, _LaneLWaitTargetEv> context) async {
+    await context.event.gate.future;
+  }
+}
+
+final class _PostDisposeTailCmd extends Command<int, _PostDisposeTailEv> {
+  @override
+  Type get eventType => _PostDisposeTailEv;
+  @override
+  void execute(CommandContext<int, _PostDisposeTailEv> context) {}
+}
+
+enum _ReentryMode {
+  none,
+  reenterSameGroup,
+  cancelSiblingGroupH,
+  disposeOnComplete,
+}
+
+final class _AdversarialReentrantObserver implements CommandObserver {
+  _AdversarialReentrantObserver(this.machineOf, this.onReenteredSpawn);
+  final _AdversarialCoordMachine Function() machineOf;
+  final void Function(_GroupMemberEv ev, Future<void> done) onReenteredSpawn;
+  _ReentryMode mode = _ReentryMode.none;
+  int _counter = 0;
+
+  @override
+  void onCreate(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {}
+  @override
+  void onChange(
+    StateMachine<dynamic, dynamic> sm,
+    Object? previous,
+    Object? next,
+  ) {}
+  @override
+  void onError(
+    StateMachine<dynamic, dynamic> sm,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+  @override
+  void onDispose(StateMachine<dynamic, dynamic> sm) {}
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {}
+
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {
+    if (mode != _ReentryMode.disposeOnComplete ||
+        event is! _LaneLWaitTargetEv) {
+      return;
+    }
+    mode = _ReentryMode.none;
+    final m = machineOf();
+    if (m.isDisposing || m.isDisposed || !m.isInitialized) return;
+    unawaited(Future<void>.sync(m.dispose));
+  }
+
+  @override
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
+
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) {
+    final activeMode = mode;
+    if (activeMode == _ReentryMode.reenterSameGroup &&
+        event is _GroupMemberEv &&
+        !event.isReentered) {
+      mode = _ReentryMode.none;
+      final m = machineOf();
+      if (m.isDisposing || m.isDisposed || !m.isInitialized) return;
+      final ev = _GroupMemberEv(
+        'reentered-${++_counter}',
+        Completer<void>(),
+        isReentered: true,
+      );
+      onReenteredSpawn(ev, m.addCompletable(ev));
+    } else if (activeMode == _ReentryMode.cancelSiblingGroupH &&
+        event is _GroupGMemberEv) {
+      mode = _ReentryMode.none;
+      final m = machineOf();
+      if (m.isDisposing || m.isDisposed || !m.isInitialized) return;
+      m.cancelGroup(m.groupH);
+    }
+  }
+}
+
+final class _AdversarialCoordMachine extends CommandStateMachine<int, Object> {
+  _AdversarialCoordMachine({
+    required this.fuzz,
+    required this.oracle,
+    required this.executedShortDebounceIds,
+    required this.executedTailIds,
+    required this.observer,
+    required this.onSelfCancelExecuted,
+  }) : super(initialState: 0, observers: [observer]) {
+    onPlan<_RestartPlanEv>(
+      (ev) =>
+          CommandPlan.awaitEffect<int, Object, void>((ctx) {
+            if (activeRestartEnsure > 0) {
+              oracle.restartEnsureOverlapViolated = true;
+            }
+            return fuzz.schedule<void>(
+              'rp-body:${ev.id}',
+              () {},
+              onError: () => StateError('rp-body-err'),
+            );
+          }).ensure(
+            CommandPlan.awaitEffect<int, Object, void>((_) async {
+              activeRestartEnsure++;
+              try {
+                await fuzz.schedule<void>(
+                  'rp-ens:${ev.id}',
+                  () {},
+                  onError: () => StateError('rp-ens-err'),
+                );
+              } finally {
+                activeRestartEnsure--;
+              }
+            }),
+          ),
+      policy: const EventPolicy.restartable(),
+    );
+
+    on(_BlockerLaneCmd(), coordination: CommandCoordination.onLane(laneL));
+    on(
+      _SyncLaneCmd(),
+      cancelGroups: [groupSync],
+      coordination: CommandCoordination.onLane(laneL),
+    );
+    on(
+      _QueuedLaneCmd(),
+      cancelGroups: [groupCancelable],
+      coordination: CommandCoordination.onLane(laneL),
+    );
+    on(
+      _SpawnedAsyncLaneCmd(fuzz),
+      coordination: CommandCoordination.onLane(laneL),
+    );
+    on(
+      _BarrierWatcherCmd(() => this),
+      coordination: CommandCoordination.afterGroups([groupSync]),
+      cancelsGroups: [groupCancelable],
+    );
+    on(_DebounceShortCmd(executedShortDebounceIds), cancelGroups: [group1]);
+    on(_DebounceLongCmd());
+    on(_TailMarkerCmd(executedTailIds));
+    on(_GroupMemberCmd(), cancelGroups: [group1]);
+    on(
+      _ReplaceGroup1Cmd(),
+      coordination: CommandCoordination(cancelAndAwaitGroups: {group1}),
+    );
+    on(_GroupGMemberCmd(), cancelGroups: [groupG]);
+    on(
+      _SelfCancelGHCmd(onSelfCancelExecuted),
+      cancelGroups: [groupG, groupH],
+      cancelsGroups: [groupG],
+    );
+    on(_FailChildCmd());
+    on(_RecoverMarkerCmd());
+    on(_SyncOkCmd());
+    on(_AfterEnsureTailCmd());
+    on(_ThrowAfterCmd());
+    on(_LaneLWaitTargetCmd(), coordination: CommandCoordination.onLane(laneL));
+    on(_PostDisposeTailCmd());
+  }
+
+  final AsyncFuzzController fuzz;
+  final _AdversarialOracle oracle;
+  final Set<int> executedShortDebounceIds;
+  final Set<int> executedTailIds;
+  final _AdversarialReentrantObserver observer;
+  final VoidCallback onSelfCancelExecuted;
+  final laneL = ExecutionLane('laneL');
+  final groupSync = CancelGroup('groupSync');
+  final groupCancelable = CancelGroup('groupCancelable');
+  final group1 = CancelGroup('advGroup1');
+  final groupG = CancelGroup('advGroupG');
+  final groupH = CancelGroup('advGroupH');
+  int activeRestartEnsure = 0;
+}
+
+final class _AdversarialCoordHarness {
+  _AdversarialCoordHarness(this.fuzz, this.coverage, this.oracle) {
+    reentrantObserver = _AdversarialReentrantObserver(() => machine, (
+      ev,
+      done,
+    ) {
+      lastReentered = ev;
+      pending.add(done);
+    });
+    machine = _AdversarialCoordMachine(
+      fuzz: fuzz,
+      oracle: oracle,
+      executedShortDebounceIds: executedShortDebounceIds,
+      executedTailIds: executedTailIds,
+      observer: reentrantObserver,
+      onSelfCancelExecuted: () {
+        if (checkingSiblingCancel) {
+          oracle.selfCancelRanAfterSiblingCancel = true;
+        }
+      },
+    )..init();
+    coordObserver = CoordinationTemporalObserver.attach(
+      machine,
+      includeLiveness: true,
+    );
+  }
+
+  final AsyncFuzzController fuzz;
+  final _CoordCoverage coverage;
+  final _AdversarialOracle oracle;
+  late final _AdversarialReentrantObserver reentrantObserver;
+  late final _AdversarialCoordMachine machine;
+  late final CoordinationTemporalObserver coordObserver;
+  final executedShortDebounceIds = <int>{};
+  final executedTailIds = <int>{};
+  final openGates = <Completer<void>>[];
+  final pending = <Future<Object?>>[];
+  _GroupMemberEv? lastReentered;
+  bool checkingSiblingCancel = false;
+  int nextId = 0;
+  bool disposed = false;
+
+  Future<void> yieldOnce() => Future<void>.delayed(Duration.zero);
+
+  void _drainFuzz() {
+    final rng = Random(0);
+    var guard = 0;
+    while (fuzz.hasPending && guard < 500) {
+      fuzz.completeRandom(rng);
+      guard++;
+    }
+  }
+
+  Future<void> triggerLanePromoteReentrancy() async {
+    final id = nextId++;
+    final blockerGate = Completer<void>();
+    final queuedGate = Completer<void>();
+    openGates
+      ..add(blockerGate)
+      ..add(queuedGate);
+    pending.add(machine.addCompletable(_BlockerLaneEv(blockerGate)));
+    pending.add(machine.addCompletable(_SyncLaneEv(id)));
+    pending.add(machine.addCompletable(_QueuedLaneEv(queuedGate)));
+    pending.add(machine.addCompletable(_BarrierWatcherEv('spawn-a:$id')));
+    await yieldOnce();
+    blockerGate.complete();
+    await yieldOnce();
+    // Second async laneL dispatch checks lane mutual exclusion after promotion.
+    pending.add(machine.addCompletable(_SpawnedAsyncLaneEv('spawn-b:$id')));
+    if (!queuedGate.isCompleted) queuedGate.complete();
+    await yieldOnce();
+  }
+
+  Future<void> triggerCancelAndAwaitGroupReentrancy() async {
+    final id = nextId++;
+    final oldGate = Completer<void>();
+    openGates.add(oldGate);
+    lastReentered = null;
+    pending.add(machine.addCompletable(_GroupMemberEv('old-$id', oldGate)));
+    await yieldOnce();
+    reentrantObserver.mode = _ReentryMode.reenterSameGroup;
+    final replaceFuture = machine.addCompletable(_ReplaceGroup1Ev('rep-$id'));
+    final reentered = lastReentered;
+    if (reentered != null) {
+      openGates.add(reentered.gate);
+      if (reentered.completer.isCompleted &&
+          !reentered.wasCancelled &&
+          !reentered.executed) {
+        oracle.prematureReenteredSettle = true;
+      }
+      if (!reentered.gate.isCompleted) reentered.gate.complete();
+    }
+    pending.add(replaceFuture);
+    await yieldOnce();
+  }
+
+  Future<void> triggerSelfCancelSiblingGroup() async {
+    final id = nextId++;
+    final memberGate = Completer<void>();
+    openGates.add(memberGate);
+    pending.add(machine.addCompletable(_GroupGMemberEv(memberGate)));
+    await yieldOnce();
+    checkingSiblingCancel = true;
+    reentrantObserver.mode = _ReentryMode.cancelSiblingGroupH;
+    try {
+      await machine.addCompletable(_SelfCancelGHEv(id));
+    } finally {
+      checkingSiblingCancel = false;
+    }
+    if (!memberGate.isCompleted) memberGate.complete();
+  }
+
+  Future<void> runEnsureRecoverAndGuardPlans() async {
+    final id = nextId++;
+    pending.add(
+      machine.runPlan(
+        CommandPlan.awaitEffect<int, Object, void>(
+          (_) => fuzz.schedule<void>(
+            'er-body:$id',
+            () {},
+            onError: () => StateError('er-body-err'),
+          ),
+        ).ensure(
+          CommandPlan<int, Object>.dispatch(
+            _FailChildEv(id),
+          ).recover((_, _, _) => CommandPlan.dispatch(_RecoverMarkerEv(id))),
+        ),
+      ),
+    );
+    pending.add(
+      machine.runPlan(
+        CommandPlan<int, Object>.dispatch(_SyncOkEv(id))
+            .ensure(CommandPlan<int, Object>.guard((_) => false))
+            .then(CommandPlan.dispatch(_AfterEnsureTailEv(id))),
+      ),
+    );
+    final throwOutcome = await machine.runPlan(
+      CommandPlan<int, Object>.dispatch(_ThrowAfterEv(id)),
+    );
+    if (throwOutcome == PlanOutcome.completed) {
+      oracle.throwAfterCompletedViolated = true;
+    }
+    await yieldOnce();
+  }
+
+  Future<void> triggerDisposeOnComplete() async {
+    if (disposed) return;
+    disposed = true;
+    final id = nextId++;
+    final targetGate = Completer<void>();
+    openGates.add(targetGate);
+    pending.add(machine.addCompletable(_LaneLWaitTargetEv(targetGate)));
+    final waitingPlan = machine.runPlan(
+      CommandPlan<int, Object>.dispatch(_PostDisposeTailEv(id)),
+      coordination: CommandCoordination.afterLanes([machine.laneL]),
+    );
+    pending.add(waitingPlan);
+    await yieldOnce();
+    reentrantObserver.mode = _ReentryMode.disposeOnComplete;
+    targetGate.complete();
+    for (final gate in openGates) {
+      if (!gate.isCompleted) gate.complete();
+    }
+    for (var i = 0; i < 80; i++) {
+      _drainFuzz();
+      await yieldOnce();
+      if (machine.isDisposed && !fuzz.hasPending) break;
+    }
+    await waitingPlan.timeout(const Duration(seconds: 2));
+    await Future<void>.sync(
+      machine.dispose,
+    ).timeout(const Duration(seconds: 2));
+    final pendingFuture = Future.wait<Object?>(
+      pending,
+    ).catchError((_) => <Object?>[]);
+    for (var i = 0; i < 60 && fuzz.hasPending; i++) {
+      _drainFuzz();
+      await yieldOnce();
+    }
+    await pendingFuture.timeout(const Duration(seconds: 2));
+    coverage.harvest(coordObserver.monitor.trace);
+    coordObserver.dispose();
+  }
+
+  Future<void> dispose() async {
+    if (disposed) return;
+    disposed = true;
+    for (final gate in openGates) {
+      if (!gate.isCompleted) gate.complete();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 4));
+    final pendingFuture = Future.wait<Object?>(
+      pending,
+    ).catchError((_) => <Object?>[]);
+    var pendingDone = false;
+    unawaited(pendingFuture.whenComplete(() => pendingDone = true));
+    for (var i = 0; i < 80 && (!pendingDone || fuzz.hasPending); i++) {
+      _drainFuzz();
+      await yieldOnce();
+    }
+    await pendingFuture.timeout(const Duration(seconds: 2));
+    await Future<void>.sync(
+      machine.dispose,
+    ).timeout(const Duration(seconds: 2));
+    coverage.harvest(coordObserver.monitor.trace);
+    coordObserver.dispose();
+  }
 }
 
 final class _CoordCoverage {

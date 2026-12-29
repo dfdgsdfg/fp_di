@@ -23,14 +23,15 @@ final class _VmEvent with CompletableEventMixin {
 }
 
 final class _VmCmd extends ViewCommand<int, String, _VmEvent> {
-  _VmCmd(this.fuzz, this.hostOf, this.group);
+  _VmCmd(this.fuzz, this.group);
   final AsyncFuzzController fuzz;
-  final _FourChannelVm Function(ViewCommandContext<int, String, _VmEvent>)
-  hostOf;
   final CancelGroup group;
 
   @override
   Type get eventType => _VmEvent;
+
+  @override
+  TransitionStatus? get cancelledTransition => TransitionStatus.idle;
 
   @override
   Future<void> execute(ViewCommandContext<int, String, _VmEvent> ctx) async {
@@ -39,7 +40,7 @@ final class _VmCmd extends ViewCommand<int, String, _VmEvent> {
       ListenableBatch.run(() {
         ctx.emitTransition(TransitionStatus.busy);
         ctx.emit(ctx.currentState + 1);
-        final flag = hostOf(ctx).flag;
+        final flag = ctx.capability<BatchValueNotifier<bool>>()!;
         flag.value = !flag.value;
         ctx.emitNotification('batch:${ev.id}');
         ctx.emitTransition(TransitionStatus.idle);
@@ -67,28 +68,37 @@ final class _VmCmd extends ViewCommand<int, String, _VmEvent> {
       ctx.emitTransition(TransitionStatus.failure);
       throw StateError('vm-fail-${ev.id}');
     }
-    final host = hostOf(ctx);
     ctx.emitTransition(TransitionStatus.busy);
-    final detachCancel = ctx.cancelToken.addListener(() {
-      if (!host.isDisposing && !host.isDisposed) {
-        host.emitTransition(TransitionStatus.idle);
-      }
+    final task = fuzz.schedule<void>(
+      'async:${ev.id}',
+      () {},
+      onError: () => StateError('async-err-${ev.id}'),
+    );
+    final race = Completer<void>();
+    final detach = ctx.cancelToken.addListener(() {
+      if (!race.isCompleted) race.complete();
     });
+    unawaited(
+      task.then(
+        (_) {
+          if (!race.isCompleted) race.complete();
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!race.isCompleted) race.completeError(error, stack);
+        },
+      ),
+    );
     try {
-      await fuzz.schedule<void>(
-        'async:${ev.id}',
-        () {},
-        onError: () => StateError('async-err-${ev.id}'),
-      );
-      if (ctx.cancelToken.isCancelled) return;
-      ListenableBatch.run(() {
-        ctx.emit(ctx.currentState + 1);
-        ctx.emitNotification('done:${ev.id}');
-        ctx.emitTransition(TransitionStatus.idle);
-      });
+      await race.future;
     } finally {
-      detachCancel();
+      detach();
     }
+    if (ctx.cancelToken.isCancelled) return;
+    ListenableBatch.run(() {
+      ctx.emit(ctx.currentState + 1);
+      ctx.emitNotification('done:${ev.id}');
+      ctx.emitTransition(TransitionStatus.idle);
+    });
   }
 
   @override
@@ -104,11 +114,8 @@ final class _VmCmd extends ViewCommand<int, String, _VmEvent> {
 final class _FourChannelVm extends CommandViewModel<int, String, Object>
     implements ViewModelTemporalSpecifiable<int, String, Object, Never, Never> {
   _FourChannelVm(this.fuzz, this.group) : super(initialState: 0) {
-    registerCapability<_FourChannelVm>(this);
-    on(
-      _VmCmd(fuzz, (c) => c.capability<_FourChannelVm>()!, group),
-      cancelGroups: [group],
-    );
+    registerCapability<BatchValueNotifier<bool>>(flag);
+    on(_VmCmd(fuzz, group), cancelGroups: [group]);
   }
 
   final AsyncFuzzController fuzz;
@@ -303,6 +310,7 @@ final class _ChildVm extends CommandViewModel<int, String, Object> {
   _ChildVm(
     this.id, {
     required this.failOnInit,
+    required this.initFuzz,
     required this.disposeDelay,
     required this.onDisposeFinished,
     super.parentCancelToken,
@@ -312,11 +320,19 @@ final class _ChildVm extends CommandViewModel<int, String, Object> {
 
   final int id;
   final bool failOnInit;
+  final AsyncFuzzController? initFuzz;
   final Completer<void>? disposeDelay;
   final void Function(int id) onDisposeFinished;
 
   @override
-  FutureOr<void> onInit() {
+  FutureOr<void> onInit() async {
+    final fuzz = initFuzz;
+    if (fuzz != null) {
+      await fuzz.schedule<void>('child-init:$id', () {
+        if (failOnInit) throw StateError('child-init-fail-$id');
+      }, onError: () => StateError('child-init-fuzz-fail-$id'));
+      return;
+    }
     if (failOnInit) throw StateError('child-init-fail-$id');
   }
 
@@ -399,6 +415,7 @@ final class _VmSupSnapshot {
     required this.idleBeforeOldDisposed,
     required this.callbackDuringDisposing,
     required this.staleNoticeSeen,
+    required this.busyStuckAfterCancel,
   });
 
   final int generation;
@@ -406,11 +423,15 @@ final class _VmSupSnapshot {
   final bool idleBeforeOldDisposed;
   final bool callbackDuringDisposing;
   final bool staleNoticeSeen;
+  final bool busyStuckAfterCancel;
 }
 
 final class _VmSupPbtHarness
     with TemporalHostMixin<_VmSupSnapshot, String, String, String, String> {
-  _VmSupPbtHarness({required this.disposeBeforeCreate}) {
+  _VmSupPbtHarness({
+    required this.disposeBeforeCreate,
+    required this.initFuzz,
+  }) {
     plan = SupervisorPlan<_SupKey>(
       initial: _SupKey.a,
       transitions: {
@@ -429,12 +450,14 @@ final class _VmSupPbtHarness
       keySignal: keySource.keySignal,
       plan: plan,
       disposeBeforeCreate: disposeBeforeCreate,
+      parentCancelToken: parentCancel.token,
       observers: [observer],
       create: (key, token) {
         final id = ++nextChildId;
         final child = _ChildVm(
           id,
           failOnInit: failNextInit,
+          initFuzz: useAsyncInitFuzz ? initFuzz : null,
           disposeDelay: null,
           onDisposeFinished: (finishedId) {
             undisposedOutgoing.remove(finishedId);
@@ -459,6 +482,8 @@ final class _VmSupPbtHarness
   }
 
   final bool disposeBeforeCreate;
+  final AsyncFuzzController initFuzz;
+  final parentCancel = CancelSource();
   late final SupervisorPlan<_SupKey> plan;
   late final StateMachinePlanKeySource<_SupKey> keySource;
   late final _VmSupObserver observer;
@@ -470,8 +495,10 @@ final class _VmSupPbtHarness
   int prevGeneration = 0;
   int currentGeneration = 0;
   bool failNextInit = false;
+  bool useAsyncInitFuzz = false;
   bool idleBeforeOldDisposed = false;
   bool staleNoticeSeen = false;
+  bool busyStuckAfterCancel = false;
   bool disposed = false;
 
   @override
@@ -494,6 +521,10 @@ final class _VmSupPbtHarness
       'no-stale-child-notice',
       holds: (s) => !s.hasState || !s.state!.staleNoticeSeen,
     ),
+    TemporalSpec.invariant(
+      'no-busy-stuck-after-cancel',
+      holds: (s) => !s.hasState || !s.state!.busyStuckAfterCancel,
+    ),
   ]);
 
   _VmSupSnapshot _snap() => _VmSupSnapshot(
@@ -502,7 +533,17 @@ final class _VmSupPbtHarness
     idleBeforeOldDisposed: idleBeforeOldDisposed,
     callbackDuringDisposing: observer.callbackDuringDisposing,
     staleNoticeSeen: staleNoticeSeen,
+    busyStuckAfterCancel: busyStuckAfterCancel,
   );
+
+  void drainInitFuzz() {
+    final rng = Random(0);
+    var guard = 0;
+    while (initFuzz.hasPending && guard < 200) {
+      initFuzz.completeRandom(rng);
+      guard++;
+    }
+  }
 
   void record(String label) {
     if (disposed) return;
@@ -512,7 +553,9 @@ final class _VmSupPbtHarness
   }
 
   Future<void> ensureInit() async {
-    if (!supervisor.isInitialized && !supervisor.isDisposed) {
+    if (!supervisor.isInitialized &&
+        !supervisor.isDisposed &&
+        !parentCancel.token.isCancelled) {
       try {
         await supervisor.init();
       } on StateError {
@@ -525,8 +568,10 @@ final class _VmSupPbtHarness
   Future<void> dispose() async {
     if (disposed) return;
     disposed = true;
+    drainInitFuzz();
     await supervisor.dispose();
     keySource.dispose();
+    parentCancel.dispose();
     await noticeSub.cancel();
     disposeTemporalMonitor();
   }
@@ -744,13 +789,14 @@ void main() {
         () async {
           final generator = TemporalGenerator<_VmSupPbtHarness>(
             name: 'ViewModelSupervisorPbt_$mode',
-            create: (_, _) => _VmSupPbtHarness(disposeBeforeCreate: mode),
+            create: (_, fuzz) =>
+                _VmSupPbtHarness(disposeBeforeCreate: mode, initFuzz: fuzz),
             dispose: (h) => h.dispose(),
             actions: [
               PbtAction.guided(
                 name: 'transition_via_signal',
                 weight: 3,
-                guard: (h) => !h.disposed,
+                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
                 run: (h, ctx) async {
                   await h.ensureInit();
                   final prev = h.supervisor.activeMachine;
@@ -767,7 +813,7 @@ void main() {
               PbtAction.guided(
                 name: 'batch_coalesce_and_resync',
                 weight: 2,
-                guard: (h) => !h.disposed,
+                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
                 run: (h, _) async {
                   await h.ensureInit();
                   if (h.keySource.currentKey == _SupKey.a) {
@@ -784,7 +830,7 @@ void main() {
               PbtAction.guided(
                 name: 'fail_init_and_reboot',
                 weight: 2,
-                guard: (h) => !h.disposed,
+                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
                 run: (h, _) async {
                   await h.ensureInit();
                   h.failNextInit = true;
@@ -800,7 +846,7 @@ void main() {
               PbtAction.guided(
                 name: 'emit_child_channels',
                 weight: 2,
-                guard: (h) => !h.disposed,
+                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
                 run: (h, ctx) async {
                   await h.ensureInit();
                   final active = h.supervisor.activeMachine;
@@ -814,6 +860,36 @@ void main() {
                     );
                   }
                   h.record('emit_child_channels');
+                },
+              ),
+              PbtAction.guided(
+                name: 'cancel_parent_while_busy',
+                weight: 2,
+                guard: (h) => !h.disposed && !h.parentCancel.token.isCancelled,
+                run: (h, ctx) async {
+                  await h.ensureInit();
+                  final targets = h.plan
+                      .targetsOf(h.keySource.currentKey)
+                      .toList();
+                  final target = targets[ctx.rng.nextInt(targets.length)];
+                  h.useAsyncInitFuzz = true;
+                  final prev = h.supervisor.activeMachine;
+                  if (prev is _ChildVm) h.undisposedOutgoing.add(prev.id);
+                  h.keySource.transitionTo(target);
+                  await Future<void>.delayed(Duration.zero);
+                  h.parentCancel.cancel(
+                    const ExternalCancelReason('vm-sup-parent-cancel'),
+                  );
+                  for (var i = 0; i < 20 && h.initFuzz.hasPending; i++) {
+                    h.drainInitFuzz();
+                    await Future<void>.delayed(Duration.zero);
+                  }
+                  h.useAsyncInitFuzz = false;
+                  await h.supervisor.settled;
+                  if (h.supervisor.isBusy) {
+                    h.busyStuckAfterCancel = true;
+                  }
+                  h.record('cancel_parent_while_busy');
                 },
               ),
             ],

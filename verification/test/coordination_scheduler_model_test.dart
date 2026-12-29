@@ -146,10 +146,15 @@ final class _CoordSchedulerModelState {
 
 TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
   bool injectLaneOverlap = false,
+  bool injectBarrierOrderViolation = false,
   bool injectEarlyReplacement = false,
   bool injectDisposeBeforeEnsure = false,
   bool injectTailAfterAbort = false,
   bool injectRecoverAfterCancel = false,
+  bool injectDisposedActiveEnsure = false,
+  bool injectStuckEnsure = false,
+  bool injectStuckReplacement = false,
+  bool injectStuckDispose = false,
 }) => TemporalModel<_CoordSchedulerModelState>(
   name: 'TwoAxisCoordinationSchedulerModel',
   initialStates: const [_CoordSchedulerModelState.initial()],
@@ -246,7 +251,7 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
     ),
     ModelAction.deterministic(
       name: 'finishJ1Ensure',
-      guard: (s) => s.j1Phase == _JobPhase.ensureCleanup,
+      guard: (s) => !injectStuckEnsure && s.j1Phase == _JobPhase.ensureCleanup,
       step: (s) {
         final j2Waiting = s.j2Phase == _JobPhase.waitingBarriers;
         return s.copyWith(
@@ -258,7 +263,11 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
     ),
     ModelAction.deterministic(
       name: 'startQueuedJ2',
-      guard: (s) => s.j2Phase == _JobPhase.queuedInLane && s.laneAHolder == 0,
+      guard: (s) =>
+          (s.j2Phase == _JobPhase.queuedInLane && s.laneAHolder == 0) ||
+          (injectBarrierOrderViolation &&
+              s.j2Phase == _JobPhase.waitingBarriers &&
+              s.j1Phase == _JobPhase.running),
       step: (s) {
         final early =
             s.j1Phase == _JobPhase.running ||
@@ -268,13 +277,14 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
           laneAHolder: 2,
           barrierOrderViolated: s.barrierOrderViolated || early,
           replacementBeforeEnsureViolated:
-              s.replacementBeforeEnsureViolated || early,
+              s.replacementBeforeEnsureViolated ||
+              (!injectBarrierOrderViolation && early),
         );
       },
     ),
     ModelAction.deterministic(
       name: 'finishJ2',
-      guard: (s) => s.j2Phase == _JobPhase.running,
+      guard: (s) => !injectStuckReplacement && s.j2Phase == _JobPhase.running,
       step: (s) => s.copyWith(
         j2Phase: _JobPhase.settled,
         laneAHolder: s.laneAHolder == 2 ? 0 : s.laneAHolder,
@@ -312,8 +322,10 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
     ModelAction.deterministic(
       name: 'completeDispose',
       guard: (s) =>
+          !injectStuckDispose &&
           s.lifecycle == _Lifecycle.disposing &&
           (injectDisposeBeforeEnsure ||
+              injectDisposedActiveEnsure ||
               (s.j1Phase != _JobPhase.ensureCleanup &&
                   s.j1Phase != _JobPhase.running &&
                   !s.childActive)),
@@ -324,7 +336,8 @@ TemporalModel<_CoordSchedulerModelState> _buildCoordinationModel({
         return s.copyWith(
           lifecycle: _Lifecycle.disposed,
           disposeBeforeEnsureViolated:
-              s.disposeBeforeEnsureViolated || earlyEnsure,
+              s.disposeBeforeEnsureViolated ||
+              (!injectDisposedActiveEnsure && earlyEnsure),
         );
       },
     ),
@@ -498,6 +511,50 @@ void main() {
       expect(recoverAfterCancel.passed, isFalse);
       expect(recoverAfterCancel.violatedProperty, 'absorbing_cancellation');
       expect(recoverAfterCancel.counterexample, isNotEmpty);
+
+      final barrierOrder = const ModelChecker().verify(
+        _buildCoordinationModel(injectBarrierOrderViolation: true),
+      );
+      expect(barrierOrder.passed, isFalse);
+      expect(barrierOrder.violatedProperty, 'after_barrier_ordering');
+      expect(barrierOrder.counterexample, isNotEmpty);
+
+      final disposedActiveEnsure = const ModelChecker().verify(
+        _buildCoordinationModel(injectDisposedActiveEnsure: true),
+      );
+      expect(disposedActiveEnsure.passed, isFalse);
+      expect(
+        disposedActiveEnsure.violatedProperty,
+        'disposed_has_no_active_ensure',
+      );
+      expect(disposedActiveEnsure.counterexample, isNotEmpty);
+
+      final stuckEnsure = const ModelChecker().verify(
+        _buildCoordinationModel(injectStuckEnsure: true),
+      );
+      expect(stuckEnsure.passed, isFalse);
+      expect(stuckEnsure.violatedProperty, 'ensure_eventually_completes');
+      expect(stuckEnsure.counterexample, isNotEmpty);
+      expect(stuckEnsure.lassoLoopStartIndex, isNotNull);
+
+      final stuckReplacement = const ModelChecker().verify(
+        _buildCoordinationModel(injectStuckReplacement: true),
+      );
+      expect(stuckReplacement.passed, isFalse);
+      expect(
+        stuckReplacement.violatedProperty,
+        'replacement_eventually_settles',
+      );
+      expect(stuckReplacement.counterexample, isNotEmpty);
+      expect(stuckReplacement.lassoLoopStartIndex, isNotNull);
+
+      final stuckDispose = const ModelChecker().verify(
+        _buildCoordinationModel(injectStuckDispose: true),
+      );
+      expect(stuckDispose.passed, isFalse);
+      expect(stuckDispose.violatedProperty, 'disposing_eventually_disposed');
+      expect(stuckDispose.counterexample, isNotEmpty);
+      expect(stuckDispose.lassoLoopStartIndex, isNotNull);
     });
 
     test('live CommandStateMachine conforms to coordination model under '

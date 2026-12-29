@@ -662,6 +662,115 @@ void main() {
       expect(extVerifier.checkModel().passed, isTrue);
     },
   );
+
+  group('Type-inference x Never-channel matrix (zero explicit type args)', () {
+    test('unannotated direct checkModel passes conforming narrow and '
+        'ExternalChannelMixin hosts and catches defective narrow host', () {
+      final passNarrow = StateMachineVerifier.direct(
+        // ignore: inference_failure_on_instance_creation
+        config: DirectFiniteModelConfig(
+          create: _NarrowSpecMachine.new,
+          probes: [
+            EventProbe<_NarrowSpecMachine, String>.finite(
+              name: 'inc',
+              values: const ['inc'],
+            ),
+          ],
+        ),
+      );
+      expect(passNarrow.checkModel().passed, isTrue);
+
+      final passExt = StateMachineVerifier.direct(
+        // ignore: inference_failure_on_instance_creation
+        config: DirectFiniteModelConfig(
+          create: _ExtMixinEmitNeverMachine.new,
+          probes: [
+            EventProbe<_ExtMixinEmitNeverMachine, String>.finite(
+              name: 'inc',
+              values: const ['inc'],
+            ),
+          ],
+        ),
+      );
+      expect(passExt.checkModel().passed, isTrue);
+
+      final failNarrow = StateMachineVerifier.direct(
+        // ignore: inference_failure_on_instance_creation
+        config: DirectFiniteModelConfig(
+          create: _DefectiveNarrowSpecMachine.new,
+          probes: [
+            EventProbe<_DefectiveNarrowSpecMachine, String>.finite(
+              name: 'inc',
+              values: const ['inc'],
+            ),
+          ],
+        ),
+      );
+      final failResult = failNarrow.checkModel();
+      expect(failResult.passed, isFalse);
+      expect(failResult.violatedProperty, 'bounded');
+    });
+  });
+}
+
+final class _ExtMixinEmitCmd extends Command<int, String> {
+  @override
+  Type get eventType => String;
+  @override
+  void execute(CommandContext<int, String> context) {
+    final host = context.capability<_ExtMixinEmitNeverMachine>()!;
+    host.notifyMachineNotification('n:${context.currentState}');
+    host.onExternalEvent(context.currentState);
+    if (context.currentState < 2) {
+      context.emit(context.currentState + 1);
+    }
+  }
+}
+
+final class _ExtMixinEmitNeverMachine extends CommandStateMachine<int, String>
+    with ExternalChannelMixin<int, String, int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+  _ExtMixinEmitNeverMachine() : super(initialState: 0) {
+    registerCapability<_ExtMixinEmitNeverMachine>(this);
+    on(_ExtMixinEmitCmd());
+  }
+
+  @override
+  void handleExternalEvent(int event) => emitExternalNotification('$event');
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'ext-emit-bounded',
+        holds: (s) => !s.hasState || (s.state! >= 0 && s.state! <= 2),
+      );
+}
+
+final class _DefectiveIncCmd extends Command<int, String> {
+  @override
+  Type get eventType => String;
+  @override
+  void execute(CommandContext<int, String> context) {
+    if (context.currentState < 3) {
+      context.emit(context.currentState + 1);
+    }
+  }
+}
+
+final class _DefectiveNarrowSpecMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+  _DefectiveNarrowSpecMachine() : super(initialState: 0) {
+    on(_DefectiveIncCmd());
+  }
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'bounded',
+        holds: (s) => !s.hasState || (s.state! >= 0 && s.state! <= 2),
+      );
 }
 
 final class _SimpleIncCmd extends Command<int, String> {

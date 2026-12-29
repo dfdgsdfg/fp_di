@@ -362,6 +362,8 @@ void main() {
       expect(deadCoordObs.monitor.trace, isEmpty);
     });
   });
+
+  _registerTypeInferenceMatrixTests();
 }
 
 final class _NullableSeededMachine extends CommandStateMachine<int?, String> {
@@ -377,4 +379,77 @@ final class _SetNullableInt extends Command<int?, String> {
   @override
   void execute(CommandContext<int?, String> context) =>
       context.emit(int.parse(context.event));
+}
+
+final class _NarrowBindingMachine extends CommandStateMachine<int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+  _NarrowBindingMachine() : super(initialState: 0) {
+    on(_SetInt());
+  }
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'narrow-max-five',
+        holds: (s) => !s.hasState || s.state! <= 5,
+      );
+}
+
+final class _NarrowExtBindingMachine extends CommandStateMachine<int, String>
+    with ExternalChannelMixin<int, String, int, String>
+    implements
+        StateMachineTemporalSpecifiable<int, Never, String, Never, Never> {
+  _NarrowExtBindingMachine() : super(initialState: 0) {
+    on(_SetInt());
+  }
+
+  @override
+  void handleExternalEvent(int event) => emitExternalNotification('ext:$event');
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'narrow-ext-max-five',
+        holds: (s) => !s.hasState || s.state! <= 5,
+      );
+}
+
+void _registerTypeInferenceMatrixTests() {
+  group('Type-inference x Never-channel matrix', () {
+    test('unannotated attachHost works on narrow Never-channel machines '
+        'with and without ExternalChannelMixin', () async {
+      final violations = await TemporalTestZone.capture(() async {
+        final narrow = _NarrowBindingMachine();
+        // ignore: inference_failure_on_function_invocation
+        final observer = StateMachineTemporalObserver.attachHost(narrow)!;
+        await narrow.init();
+        await narrow.addCompletable('3');
+        await narrow.addCompletable('6');
+        await narrow.dispose();
+        expect(observer.isDisposed, isTrue);
+      });
+      expect(
+        violations.map((v) => v.propertyName),
+        contains('narrow-max-five'),
+      );
+
+      final extViolations = await TemporalTestZone.capture(() async {
+        final narrowExt = _NarrowExtBindingMachine();
+        // ignore: inference_failure_on_function_invocation
+        final observer = StateMachineTemporalObserver.attachHost(narrowExt)!;
+        await narrowExt.init();
+        await narrowExt.addCompletable('3');
+        narrowExt.onExternalEvent(99);
+        narrowExt.notifyMachineNotification('note');
+        await narrowExt.addCompletable('6');
+        await narrowExt.dispose();
+        expect(observer.isDisposed, isTrue);
+      });
+      expect(
+        extViolations.map((v) => v.propertyName),
+        contains('narrow-ext-max-five'),
+      );
+    });
+  });
 }

@@ -244,7 +244,7 @@ _exploreToBinding<SM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>(
       stepMachine.registerObserver(recorder);
       final Object stepObj = stepMachine;
       final removeExtTap =
-          stepObj is ExternalChannelMixin<dynamic, ExtN, dynamic, dynamic>
+          stepObj is ExternalChannelMixin<dynamic, dynamic, dynamic, dynamic>
           ? attachExternalNotificationTap<ExtN>(
               stepObj,
               (n) => recorder.extNotification = n,

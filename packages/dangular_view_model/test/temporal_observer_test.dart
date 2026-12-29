@@ -302,4 +302,135 @@ void main() {
     expect(deadObs.isDisposed, isTrue);
     expect(deadObs.monitor.trace, isEmpty);
   });
+
+  test(
+    'ViewModelTemporalSpecs.fromTransitionSignal lifts leadsTo non-vacuously '
+    'and detects unresolved busy at dispose',
+    () async {
+      final spec =
+          ViewModelTemporalSpecs.fromTransitionSignal<int, String, String>(
+            SignalTemporalSpecs.leadsTo<TransitionStatus>(
+              'busy_leads_to_idle',
+              trigger: (status) => status.isBusy,
+              target: (status) => status.isIdle,
+            ),
+          );
+
+      late ViewModelTemporalObserver<int, String, String, Never, Never> badObs;
+      final badViolations = await TemporalTestZone.capture(() async {
+        final vm = _SpecVm();
+        badObs =
+            ViewModelTemporalObserver.attach<int, String, String, Never, Never>(
+              vm,
+              spec: spec,
+            );
+        await vm.init();
+        vm.emitTransition(TransitionStatus.busy);
+        await vm.dispose();
+        badObs.dispose();
+      });
+      expect(
+        badViolations.map((v) => v.propertyName),
+        contains('busy_leads_to_idle'),
+      );
+      expect(
+        badObs.monitor.coverage['busy_leads_to_idle']?.triggers,
+        greaterThan(0),
+      );
+
+      late ViewModelTemporalObserver<int, String, String, Never, Never> goodObs;
+      final goodViolations = await TemporalTestZone.capture(() async {
+        final vm = _SpecVm();
+        goodObs =
+            ViewModelTemporalObserver.attach<int, String, String, Never, Never>(
+              vm,
+              spec: spec,
+            );
+        await vm.init();
+        vm.emitTransition(TransitionStatus.busy);
+        vm.emitTransition(TransitionStatus.idle);
+        goodObs.dispose();
+        await vm.dispose();
+      });
+      expect(goodViolations, isEmpty);
+      expect(
+        goodObs.monitor.coverage['busy_leads_to_idle']?.triggers,
+        greaterThan(0),
+      );
+    },
+  );
+
+  group('Type-inference x Never-channel matrix', () {
+    test('unannotated attachHost works on narrow Never-channel ViewModels '
+        'and still catches real state violations', () async {
+      final violations = await TemporalTestZone.capture(() async {
+        final narrow = _NarrowVm();
+        // ignore: inference_failure_on_function_invocation
+        final obs = ViewModelTemporalObserver.attachHost(narrow)!;
+        await narrow.init();
+        await narrow.addCompletable('inc');
+        narrow.emitTransition(TransitionStatus.busy);
+        narrow.emitNotification('notice');
+        narrow.emitTransition(TransitionStatus.idle);
+        await narrow.addCompletable('neg');
+        await narrow.dispose();
+        expect(obs.isDisposed, isTrue);
+      });
+      expect(
+        violations.map((v) => v.propertyName),
+        contains('narrow-non-negative'),
+      );
+
+      final extViolations = await TemporalTestZone.capture(() async {
+        final narrowExt = _NarrowExtVm();
+        // ignore: inference_failure_on_function_invocation
+        final obs = ViewModelTemporalObserver.attachHost(narrowExt)!;
+        await narrowExt.init();
+        await narrowExt.addCompletable('inc');
+        narrowExt.emitTransition(TransitionStatus.busy);
+        narrowExt.emitNotification('notice');
+        narrowExt.onExternalEvent(7);
+        narrowExt.emitTransition(TransitionStatus.idle);
+        await narrowExt.addCompletable('neg');
+        await narrowExt.dispose();
+        expect(obs.isDisposed, isTrue);
+      });
+      expect(
+        extViolations.map((v) => v.propertyName),
+        contains('narrow-ext-non-negative'),
+      );
+    });
+  });
+}
+
+final class _NarrowVm extends CommandViewModel<int, String, String>
+    implements ViewModelTemporalSpecifiable<int, Never, String, Never, Never> {
+  _NarrowVm() : super(initialState: 0) {
+    on(_BumpCmd());
+  }
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'narrow-non-negative',
+        holds: (s) => !s.hasState || s.state! >= 0,
+      );
+}
+
+final class _NarrowExtVm extends CommandViewModel<int, String, String>
+    with ExternalChannelMixin<int, bool, int, String>
+    implements ViewModelTemporalSpecifiable<int, Never, String, Never, Never> {
+  _NarrowExtVm() : super(initialState: 0) {
+    on(_BumpCmd());
+  }
+
+  @override
+  void handleExternalEvent(int event) => emitExternalNotification(event > 0);
+
+  @override
+  StateMachineTemporalSpec<int, String> get temporalSpec =>
+      StateMachineTemporalSpecs.invariant<int, String>(
+        'narrow-ext-non-negative',
+        holds: (s) => !s.hasState || s.state! >= 0,
+      );
 }
