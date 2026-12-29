@@ -5,7 +5,7 @@ import 'contract.dart';
 
 /// Priority-ordered single-active [OverlayScheduler] with FIFO ties and
 /// optional duplicate-key deduplication.
-final class PriorityOverlayScheduler implements OverlayScheduler {
+final class PriorityOverlayScheduler implements OverlaySchedulerFilter {
   /// Creates a [PriorityOverlayScheduler].
   ///
   /// When [deduplicateByKey] is `true` (default), enqueuing an entry whose
@@ -30,6 +30,7 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
 
   /// Updates the dispatch filter evaluated before promoting pending entries
   /// and evaluates queued candidates.
+  @override
   void setDispatchFilter(
     bool Function(OverlaySchedulerRoute entry)? predicate,
   ) {
@@ -39,6 +40,7 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
   }
 
   /// Evaluates pending entries against the current dispatch filter.
+  @override
   void evaluate() {
     if (_disposed) return;
     _promote();

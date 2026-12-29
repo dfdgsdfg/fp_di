@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../router/contract.dart';
+
 /// Tracks routes through their exit transitions and widget unmount.
-final class RouteExitTracker extends NavigatorObserver {
+final class RouteExitTracker extends NavigatorObserver
+    implements RouteExitObserver {
   final _mounted = <Route<dynamic>>{};
   final _waiters = <_ExitWaiter>{};
   Timer? _poll;
@@ -55,18 +58,19 @@ final class RouteExitTracker extends NavigatorObserver {
     scheduleMicrotask(_checkWaiters);
   }
 
-  /// Waits until no mounted route satisfies [matcher], or [timeout] elapses.
+  /// Waits until no mounted route satisfies [predicate], or [timeout] elapses.
   ///
   /// Returns `true` if matching routes unmounted before [timeout], or `false`
   /// on timeout or after [dispose].
+  @override
   Future<bool> waitForExit(
-    bool Function(Route<dynamic>) matcher, {
+    bool Function(Route<dynamic>) predicate, {
     Duration timeout = const Duration(milliseconds: 1500),
   }) {
     if (_disposed) return Future<bool>.value(false);
     _checkWaiters();
-    if (!_mounted.any(matcher)) return Future<bool>.value(true);
-    final waiter = _ExitWaiter(matcher);
+    if (!_mounted.any(predicate)) return Future<bool>.value(true);
+    final waiter = _ExitWaiter(predicate);
     _waiters.add(waiter);
     waiter.timer = Timer(timeout, () {
       if (_disposed) return;

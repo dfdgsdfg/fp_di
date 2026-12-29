@@ -6,11 +6,9 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:fp_path/fp_path.dart';
 
 import '../navigator/contract.dart';
-import '../navigator/overlay_navigator_proxy.dart';
 import '../page/contract.dart';
 import '../route/contract.dart';
 import '../scheduler/contract.dart';
-import '../scheduler/priority_overlay_scheduler.dart';
 import 'contract.dart';
 
 /// Coordinates router transitions, overlay navigation, and scheduled queues.
@@ -169,7 +167,7 @@ final class RouterOverlayMediator implements OverlayMediator {
       _emitSnapshot();
     }
     final queue = scheduler;
-    if (_initialized && queue is PriorityOverlayScheduler) {
+    if (_initialized && queue is OverlaySchedulerFilter) {
       queue.evaluate();
     }
   }
@@ -247,7 +245,7 @@ final class RouterOverlayMediator implements OverlayMediator {
               target.popAllPageOverlays();
             }
           }
-          if (queue is PriorityOverlayScheduler) {
+          if (queue is OverlaySchedulerFilter) {
             queue.evaluate();
           }
         }
@@ -265,7 +263,7 @@ final class RouterOverlayMediator implements OverlayMediator {
           _dispatch(state.active);
           _emitSnapshot();
         });
-        if (queue is PriorityOverlayScheduler) {
+        if (queue is OverlaySchedulerFilter) {
           queue.setDispatchFilter(_isEntryEligible);
         }
         _dispatch(queue.state.value.active);
@@ -280,7 +278,7 @@ final class RouterOverlayMediator implements OverlayMediator {
       _unlistenOverlay?.call();
       _unlistenOverlay = null;
       final queue = scheduler;
-      if (queue is PriorityOverlayScheduler) {
+      if (queue is OverlaySchedulerFilter) {
         queue.setDispatchFilter(null);
       }
       _clearRegisteredBackHandler();
@@ -334,7 +332,7 @@ final class RouterOverlayMediator implements OverlayMediator {
 
   OverlayNavigator _resolveConcreteNavigator(OverlayNavigator navigator) {
     var current = navigator;
-    while (current is OverlayNavigatorProxy) {
+    while (current is OverlayNavigatorHost) {
       final active = current.activeNavigator;
       if (active == null) break;
       current = active;
@@ -453,7 +451,7 @@ final class RouterOverlayMediator implements OverlayMediator {
     _unlistenOverlay?.call();
     _unlistenScheduler?.call();
     final queue = scheduler;
-    if (queue is PriorityOverlayScheduler) {
+    if (queue is OverlaySchedulerFilter) {
       queue.setDispatchFilter(null);
     }
     _withdraw(_dispatched, dispatchedAppNavigator: _dispatchedAppNavigator);

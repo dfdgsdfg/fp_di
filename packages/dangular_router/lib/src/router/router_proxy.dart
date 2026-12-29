@@ -1,22 +1,10 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:flutter/widgets.dart';
 
 import '../route/contract.dart';
 import 'contract.dart';
 import 'route_scope_graph.dart';
-
-/// Signature for per-route [Page] wrappers owned by the active route scope.
-typedef RoutePageDecorator =
-    Page<dynamic> Function(NavigationRoute route, Page<dynamic> page);
-
-/// Capability interface implemented by routers providing an active
-/// [RoutePageDecorator] to [NavigationRouterDelegate].
-abstract interface class RoutePageDecoratorHost {
-  /// Optional [Page] decorator applied to pages built for the current scope.
-  RoutePageDecorator? get activePageDecorator;
-}
 
 /// Settles any [CompletableEvent] (directly or nested inside [DelegatableEvent]
 /// wrappers) when an event is dropped without executing on an active router.

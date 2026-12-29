@@ -1,8 +1,10 @@
 import 'dart:async';
 
-import 'package:dangular_view_model/dangular_view_model.dart';
-import 'package:dangular_view_model/temporal.dart';
-import 'package:temporal_prop_core/runtime.dart';
+import 'package:dangular_state_machine/contract.dart';
+import 'package:dangular_state_machine/testing.dart';
+
+import '../temporal/view_model_temporal.dart';
+import '../view_model/contract.dart';
 
 final class _HostTemporalDispatch {
   const _HostTemporalDispatch({

@@ -210,7 +210,7 @@ nodes:
         path: packages/dangular_router/lib/src/router/router_proxy.dart
         symbol: RouterProxy
       - type: file
-        path: packages/dangular_router/lib/src/router/router_proxy.dart
+        path: packages/dangular_router/lib/src/router/contract.dart
         symbol: RoutePageDecoratorHost
       - type: file
         path: packages/dangular_router/lib/src/router/router_supervisor.dart
@@ -313,7 +313,7 @@ nodes:
         path: packages/dangular/lib/src/session/fp_di_session_router_controller.dart
         symbol: FpDiSessionRouterController
       - type: file
-        path: packages/dangular/lib/src/testing/temporal_view_model_observer.dart
+        path: packages/dangular_view_model/lib/src/testing/temporal_view_model_observer.dart
         symbol: TemporalViewModelObserver
       - type: file
         path: packages/dangular/lib/src/scope/di_view_model_scope.dart

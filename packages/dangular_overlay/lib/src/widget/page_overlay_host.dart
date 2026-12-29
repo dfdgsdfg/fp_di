@@ -4,8 +4,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fp_key_flutter/fp_key_flutter.dart';
 
-import '../navigator/overlay_host_view.dart';
-import 'page_overlay_state_machine.dart';
+import '../page/page_overlay_state_machine.dart';
+import 'host_rebuild.dart';
+import 'overlay_host_view.dart' show OverlayRouteNavigator;
 
 /// Renders page-scoped overlays managed by [pageOverlay] above [child].
 ///

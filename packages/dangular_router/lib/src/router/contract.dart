@@ -1,8 +1,39 @@
 import 'package:dangular_state_machine/contract.dart';
+import 'package:flutter/widgets.dart' show Page, Route;
 import 'package:fp_path/fp_path.dart';
 
 import '../resolver/contract.dart';
 import '../route/contract.dart';
+
+/// Signature for per-route [Page] wrappers owned by the active route scope.
+typedef RoutePageDecorator =
+    Page<dynamic> Function(NavigationRoute route, Page<dynamic> page);
+
+/// Capability interface implemented by routers providing an active
+/// [RoutePageDecorator] to `NavigationRouterDelegate`.
+abstract interface class RoutePageDecoratorHost {
+  /// Optional [Page] decorator applied to pages built for the current scope.
+  RoutePageDecorator? get activePageDecorator;
+}
+
+/// Capability interface for awaiting outgoing Flutter [Route] exits.
+abstract interface class RouteExitObserver {
+  /// Waits until no mounted route satisfies [predicate], or [timeout] elapses.
+  Future<bool> waitForExit(
+    bool Function(Route<dynamic> route) predicate, {
+    Duration timeout = const Duration(milliseconds: 1500),
+  });
+}
+
+/// Capability interface for supervised routers that report active scope
+/// attachment and lifecycle cancellation to `NavigationRouterDelegate`.
+abstract interface class SupervisedRouterHost {
+  /// Whether an active child router is currently attached.
+  bool get hasActiveRouter;
+
+  /// Whether this supervised router's lifecycle has been cancelled.
+  bool get isCancelled;
+}
 
 /// Capability interface for routers that delegate system-back handling.
 abstract interface class SystemBackHandleable {

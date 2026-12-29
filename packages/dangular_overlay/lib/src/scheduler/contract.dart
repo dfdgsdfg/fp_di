@@ -100,3 +100,14 @@ abstract interface class OverlayScheduler {
   /// Clears pending entries and releases scheduler resources.
   void dispose();
 }
+
+/// Optional dispatch-filter capability implemented by [OverlayScheduler]
+/// queues that defer pending entries until a mediator predicate allows them.
+abstract interface class OverlaySchedulerFilter implements OverlayScheduler {
+  /// Updates the dispatch filter evaluated before promoting pending entries
+  /// and evaluates queued candidates.
+  void setDispatchFilter(bool Function(OverlaySchedulerRoute entry)? predicate);
+
+  /// Evaluates pending entries against the current dispatch filter.
+  void evaluate();
+}

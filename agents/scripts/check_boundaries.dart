@@ -9,11 +9,11 @@
 // 2. Zero-dependency base packages (`fp_cancel`, `fp_key`) declare no runtime
 //    `dependencies:` in pubspec.yaml; `fp_path` depends only on `fp_key`;
 //    `dangular_state_machine` depends only on `fp_cancel`, `fp_key`,
-//    `fp_signal`, and `temporal_prop`, and its runtime barrels do not export
-//    `verification.dart` exploration drivers.
-// 3. Core five suite packages MUST NOT depend on or import `fp_di`,
-//    `fp_di_flutter`, `temporal_prop_flutter`, or (except
-//    `dangular_state_machine`) `temporal_prop`.
+//    `fp_signal`, and `temporal_prop_core`, and its runtime barrels do not
+//    export `temporal.dart`, `testing.dart`, or verification drivers.
+// 3. Core suite packages MUST NOT depend on or import `fp_di`,
+//    `fp_di_flutter`, `temporal_prop`, or `temporal_prop_flutter` in runtime
+//    libraries (`lib/`).
 // 4. Binding packages MUST stay mutually isolated (`fp_di` bindings MUST NOT
 //    depend on `temporal_prop`, and vice versa) and `provider`-free.
 // 5. No package imports another workspace or sibling package's `src/`
@@ -121,10 +121,10 @@ void main() {
     }
 
     if (_coreSuitePackages.contains(pkg)) {
-      for (final forbidden in [
+      for (final forbidden in const [
         'fp_di',
         'fp_di_flutter',
-        if (pkg != 'dangular_state_machine') 'temporal_prop',
+        'temporal_prop',
         'temporal_prop_flutter',
         'dangular_fp_di',
         'dangular',
@@ -291,9 +291,15 @@ void main() {
 
   _checkStateMachineBarrelIsolation(root, errors);
   _checkViewModelTemporalBoundaries(root, errors);
+  _checkRouterTemporalBoundaries(root, errors);
+  _checkOverlayTemporalBoundaries(root, errors);
   _checkDangularBarrelIsolation(root, errors);
   _checkFpDiTemporalBoundaries(root, errors);
   _checkSignalTemporalBoundaries(root, errors);
+  _checkAcyclicImports(root, 'packages/dangular_fp_di/lib', errors);
+  _checkAcyclicImports(root, 'packages/fp_signal/lib', errors);
+  _checkAcyclicImports(root, 'packages/fp_listenable/lib', errors);
+  _checkAcyclicImports(root, 'packages/fp_di_flutter/lib', errors);
   final contracts = _checkContractDag(root, errors);
 
   if (errors.isNotEmpty) {
@@ -521,6 +527,142 @@ void _checkViewModelTemporalBoundaries(Directory root, List<String> errors) {
   _checkAcyclicImports(root, 'packages/dangular_view_model/lib', errors);
 }
 
+void _checkRouterTemporalBoundaries(Directory root, List<String> errors) {
+  final rootPrefix = '${root.path}/';
+  final routerLib = Directory('${root.path}/packages/dangular_router/lib');
+  if (!routerLib.existsSync()) return;
+
+  for (final entity in routerLib.listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final rel = entity.path.substring(rootPrefix.length);
+    final text = entity.readAsStringSync();
+    final isTemporal = rel == 'packages/dangular_router/lib/temporal.dart';
+    final isTesting = rel == 'packages/dangular_router/lib/testing.dart';
+    final isCore = !isTemporal && !isTesting;
+
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.startsWith('package:temporal_prop/') ||
+          uri.startsWith('package:temporal_prop_flutter/') ||
+          uri.startsWith('package:temporal_prop_core/') ||
+          uri.contains('verification')) {
+        errors.add('$rel: dangular_router lib MUST NOT import/export $uri');
+      }
+      if (isCore &&
+          (uri == 'package:dangular_state_machine/temporal.dart' ||
+              uri == 'package:dangular_state_machine/testing.dart' ||
+              uri.contains('temporal.dart') ||
+              uri.contains('testing.dart'))) {
+        errors.add(
+          '$rel: core dangular_router barrel MUST NOT import/export $uri',
+        );
+      }
+      if (isTemporal &&
+          (uri == 'package:dangular_state_machine/testing.dart' ||
+              uri.contains('testing.dart') ||
+              uri.contains('runtime.dart'))) {
+        errors.add(
+          '$rel: dangular_router temporal contract MUST NOT import/export $uri',
+        );
+      }
+    }
+  }
+
+  _checkSrcLayerDependencies(
+    root,
+    'packages/dangular_router/lib/src',
+    const <String, Set<String>>{
+      'route': <String>{},
+      'parser': <String>{'route'},
+      'resolver': <String>{'parser', 'route'},
+      'router': <String>{'parser', 'resolver', 'route'},
+      'coordination': <String>{'route', 'router'},
+      'delegate': <String>{'resolver', 'route', 'router'},
+    },
+    errors,
+    disallowRootFiles: true,
+    contractOnlyTargets: const <String, Set<String>>{
+      'parser': <String>{'route'},
+      'resolver': <String>{'parser', 'route'},
+      'router': <String>{'parser', 'resolver', 'route'},
+      'coordination': <String>{'route', 'router'},
+      'delegate': <String>{'resolver', 'route', 'router'},
+    },
+  );
+  _checkAcyclicImports(root, 'packages/dangular_router/lib', errors);
+}
+
+void _checkOverlayTemporalBoundaries(Directory root, List<String> errors) {
+  final rootPrefix = '${root.path}/';
+  final overlayLib = Directory('${root.path}/packages/dangular_overlay/lib');
+  if (!overlayLib.existsSync()) return;
+
+  for (final entity in overlayLib.listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final rel = entity.path.substring(rootPrefix.length);
+    final text = entity.readAsStringSync();
+    final isTemporal = rel == 'packages/dangular_overlay/lib/temporal.dart';
+    final isTesting = rel == 'packages/dangular_overlay/lib/testing.dart';
+    final isCore = !isTemporal && !isTesting;
+
+    for (final match in _importOrExportPattern.allMatches(text)) {
+      final uri = match.group(1)!;
+      if (uri.startsWith('package:temporal_prop/') ||
+          uri.startsWith('package:temporal_prop_flutter/') ||
+          uri.startsWith('package:temporal_prop_core/') ||
+          uri.contains('verification')) {
+        errors.add('$rel: dangular_overlay lib MUST NOT import/export $uri');
+      }
+      if (isCore &&
+          (uri == 'package:dangular_router/temporal.dart' ||
+              uri == 'package:dangular_router/testing.dart' ||
+              uri == 'package:dangular_state_machine/temporal.dart' ||
+              uri == 'package:dangular_state_machine/testing.dart' ||
+              uri.contains('temporal.dart') ||
+              uri.contains('testing.dart'))) {
+        errors.add(
+          '$rel: core dangular_overlay barrel MUST NOT import/export $uri',
+        );
+      }
+      if (isTemporal &&
+          (uri == 'package:dangular_router/testing.dart' ||
+              uri == 'package:dangular_state_machine/testing.dart' ||
+              uri.contains('testing.dart') ||
+              uri.contains('runtime.dart'))) {
+        errors.add(
+          '$rel: dangular_overlay temporal contract MUST NOT '
+          'import/export $uri',
+        );
+      }
+    }
+  }
+
+  _checkSrcLayerDependencies(
+    root,
+    'packages/dangular_overlay/lib/src',
+    const <String, Set<String>>{
+      'route': <String>{},
+      'navigator': <String>{'route'},
+      'page': <String>{'route'},
+      'scheduler': <String>{'page', 'route'},
+      'mediator': <String>{'navigator', 'page', 'route', 'scheduler'},
+      'coordination': <String>{'navigator', 'page', 'route', 'scheduler'},
+      'widget': <String>{'navigator', 'page', 'route'},
+    },
+    errors,
+    disallowRootFiles: true,
+    contractOnlyTargets: const <String, Set<String>>{
+      'navigator': <String>{'route'},
+      'page': <String>{'route'},
+      'scheduler': <String>{'page', 'route'},
+      'mediator': <String>{'navigator', 'page', 'route', 'scheduler'},
+      'coordination': <String>{'navigator', 'page', 'route', 'scheduler'},
+      'widget': <String>{'navigator', 'route'},
+    },
+  );
+  _checkAcyclicImports(root, 'packages/dangular_overlay/lib', errors);
+}
+
 void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
   const runtimeBarrels = <String>[
     'packages/dangular/lib/dangular.dart',
@@ -583,11 +725,7 @@ void _checkDangularBarrelIsolation(Directory root, List<String> errors) {
   _checkSrcLayerDependencies(
     root,
     'packages/dangular/lib/src',
-    const <String, Set<String>>{
-      'scope': <String>{},
-      'session': <String>{},
-      'testing': <String>{'scope', 'session'},
-    },
+    const <String, Set<String>>{'scope': <String>{}, 'session': <String>{}},
     errors,
     disallowRootFiles: true,
   );
@@ -1066,9 +1204,7 @@ int _checkContractDag(Directory root, List<String> errors) {
             uri == 'package:fp_signal/contract.dart' ||
             uri == 'package:fp_listenable/fp_listenable.dart' ||
             uri == 'package:fp_listenable/contract.dart' ||
-            uri == 'package:temporal_prop/formula.dart' ||
-            uri == 'package:temporal_prop/trace.dart' ||
-            uri == 'package:temporal_prop/temporal_prop.dart') {
+            uri == 'package:temporal_prop_core/contract.dart') {
           continue;
         }
         if (uri.startsWith('package:')) {

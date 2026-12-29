@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:dangular_state_machine/contract.dart';
 
 import '../navigator/contract.dart';
-import '../navigator/overlay_navigator_proxy.dart';
 import '../page/contract.dart';
 import '../route/contract.dart';
 import '../scheduler/contract.dart';
@@ -15,7 +14,7 @@ abstract final class OverlayPlanSteps {
     OverlayNavigator navigator,
   ) {
     var current = navigator;
-    while (current is OverlayNavigatorProxy) {
+    while (current is OverlayNavigatorHost) {
       final active = current.activeNavigator;
       if (active == null) break;
       current = active;

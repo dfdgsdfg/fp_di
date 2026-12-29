@@ -8,11 +8,10 @@ import 'package:fp_key_flutter/fp_key_flutter.dart';
 import '../resolver/contract.dart';
 import '../route/contract.dart';
 import '../router/contract.dart';
-import '../router/router_proxy.dart';
-import '../router/router_supervisor.dart';
 import 'route_transition.dart';
 
-/// Flutter [RouterDelegate] synchronizing a [NavigationRouter] with [Navigator].
+/// Flutter [RouterDelegate] synchronizing a [NavigationRouter] with
+/// [Navigator].
 final class NavigationRouterDelegate extends RouterDelegate<String>
     with ChangeNotifier {
   /// Creates a [NavigationRouterDelegate] attached to [router].
@@ -143,7 +142,7 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
 
   bool get _isAwaitingSupervisorInit {
     final Object candidate = router;
-    return candidate is RouterSupervisor && candidate.currentRouter == null;
+    return candidate is SupervisedRouterHost && !candidate.hasActiveRouter;
   }
 
   void _drainPendingInitRoutePaths() {
@@ -317,7 +316,7 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
     if (candidate is CommandStateMachine && candidate.cancelToken.isCancelled) {
       return true;
     }
-    if (candidate is RouterSupervisor && candidate.isCancelled) return true;
+    if (candidate is SupervisedRouterHost && candidate.isCancelled) return true;
     return false;
   }
 

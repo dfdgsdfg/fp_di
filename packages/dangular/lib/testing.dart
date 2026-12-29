@@ -5,6 +5,8 @@
 /// `temporal_prop_flutter` verification engine dependencies.
 library;
 
+export 'package:dangular_overlay/testing.dart';
+export 'package:dangular_router/testing.dart';
 export 'package:dangular_state_machine/testing.dart';
 export 'package:dangular_view_model/dangular_view_model.dart'
     show FakeViewModel;
@@ -14,5 +16,4 @@ export 'package:fp_di_flutter/testing.dart';
 export 'package:fp_listenable/testing.dart';
 export 'package:fp_signal/testing.dart';
 
-export 'src/testing/temporal_view_model_observer.dart';
 export 'temporal.dart';

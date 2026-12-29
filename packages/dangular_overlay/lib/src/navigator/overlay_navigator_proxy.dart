@@ -8,7 +8,7 @@ import 'contract.dart';
 
 /// Stable [OverlayNavigator] proxy delegating to an active scoped
 /// [OverlayNavigator] across session or phase switches.
-final class OverlayNavigatorProxy implements OverlayNavigator {
+final class OverlayNavigatorProxy implements OverlayNavigatorHost {
   /// Creates an [OverlayNavigatorProxy] initially delegating to
   /// [initialNavigator].
   OverlayNavigatorProxy({
@@ -91,9 +91,11 @@ final class OverlayNavigatorProxy implements OverlayNavigator {
   Future<void>? _disposeFuture;
 
   /// Currently attached delegate navigator, or `null` once disposed.
+  @override
   OverlayNavigator? get activeNavigator => _activeNavigator;
 
   /// Monotonic switch generation incremented on every navigator switch.
+  @override
   int get scopeGeneration => _generation;
 
   @override

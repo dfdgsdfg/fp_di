@@ -1,7 +1,6 @@
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 
 import 'contract.dart';
-import 'router_proxy.dart';
 
 /// Immutable value combining a target [router] with its scope [id] and
 /// optional [pageDecorator] so [RouterProxy.fromSignal] commits transitions

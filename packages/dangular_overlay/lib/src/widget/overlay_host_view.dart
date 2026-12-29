@@ -1,10 +1,9 @@
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:fp_key_flutter/fp_key_flutter.dart';
 
+import '../navigator/contract.dart';
 import '../route/contract.dart';
-import 'contract.dart';
-import 'overlay_navigator_proxy.dart';
+import 'host_rebuild.dart';
 
 /// Route-local dismissal. Lookup with the result type of the current route.
 final class OverlayRouteNavigator<T> extends InheritedWidget {
@@ -125,28 +124,6 @@ typedef OverlayRouteViewBuilder =
 /// when [OverlayHostView.retainExitingRoutes] is `true`.
 typedef OverlayExitRetainPredicate = bool Function(OverlayRoute<dynamic> route);
 
-/// Rebuilds safely when synchronous state listeners fire during a build.
-/// Shared by both hosts; callbacks are invalidated when the host unmounts.
-mixin HostRebuild<W extends StatefulWidget> on State<W> {
-  bool _rebuildPending = false;
-
-  /// Requests a rebuild, deferring until post-frame if currently in build.
-  void requestHostRebuild() {
-    if (!mounted) return;
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      if (_rebuildPending) return;
-      _rebuildPending = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _rebuildPending = false;
-        if (mounted) setState(() {});
-      });
-    } else {
-      setState(() {});
-    }
-  }
-}
-
 /// Renders app-level overlay routes from an [OverlayNavigator] above [child].
 final class OverlayHostView extends StatefulWidget {
   /// Creates an [OverlayHostView] listening to [overlayNavigator].
@@ -204,7 +181,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
     var current = widget.overlayNavigator;
     final generations = StringBuffer();
     var hasProxy = false;
-    while (current is OverlayNavigatorProxy) {
+    while (current is OverlayNavigatorHost) {
       if (hasProxy) generations.write('/');
       hasProxy = true;
       generations.write(current.scopeGeneration);
@@ -223,7 +200,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
   bool _isNavigatorInactive() {
     var current = widget.overlayNavigator;
     if (current.isDisposed) return true;
-    while (current is OverlayNavigatorProxy) {
+    while (current is OverlayNavigatorHost) {
       final active = current.activeNavigator;
       if (active == null || active.isDisposed) return true;
       current = active;

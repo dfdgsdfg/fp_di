@@ -90,6 +90,16 @@ abstract interface class OverlayNavigator
   Future<void> setCurrentPatternPath(PatternPath<Object?>? patternPath);
 }
 
+/// Capability interface for [OverlayNavigator] facades that delegate to an
+/// active child [OverlayNavigator] across scope switches.
+abstract interface class OverlayNavigatorHost implements OverlayNavigator {
+  /// Currently attached child navigator, or `null` once disposed.
+  OverlayNavigator? get activeNavigator;
+
+  /// Monotonic counter incremented each time the active child changes.
+  int get scopeGeneration;
+}
+
 /// Observer notified when overlay routes are pushed, replaced, or dismissed.
 ///
 /// Use `extends OverlayNavigatorObserver` or `with OverlayNavigatorObserver`

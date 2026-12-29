@@ -16,7 +16,8 @@ final class RouteDefinition<P> {
   /// Human-readable name identifying this route definition.
   final String name;
 
-  /// Builds the stack of [NavigationRoute]s produced for a matched canonical [path].
+  /// Builds the stack of [NavigationRoute]s produced for a matched canonical
+  /// [path].
   final List<NavigationRoute> Function(CanonicalPath<P> path) builder;
 
   /// Builds routes via [builder] when [path] matches [pattern], or `null`.

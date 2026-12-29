@@ -5,7 +5,6 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fp_key_flutter/fp_key_flutter.dart';
 
-import '../delegate/route_exit_tracker.dart';
 import '../route/contract.dart';
 import 'contract.dart';
 import 'router_proxy.dart';
@@ -20,8 +19,8 @@ typedef SupervisedRouteScopeDisposer =
 typedef SupervisedRouterFactory<K> =
     FutureOr<SupervisedRouteScope> Function(K key, CancelToken cancelToken);
 
-/// A phase-owned [NavigationRouter] paired with scope metadata and cleanup hooks
-/// managed by [RouterSupervisor].
+/// A phase-owned [NavigationRouter] paired with scope metadata and cleanup
+/// hooks managed by [RouterSupervisor].
 final class SupervisedRouteScope {
   /// Creates a [SupervisedRouteScope].
   const SupervisedRouteScope({
@@ -47,7 +46,7 @@ final class SupervisedRouteScope {
   final bool disposeRouter;
 
   /// Optional cleanup invoked after outgoing routes finish exiting (or after
-  /// [RouteExitTracker] times out).
+  /// [RouteExitObserver] times out).
   final SupervisedRouteScopeDisposer? onDispose;
 }
 
@@ -59,14 +58,14 @@ final class SupervisedRouteScope {
 /// - Validates phase jumps against [plan] (`transitionTo` / `tryTransitionTo`).
 /// - Serializes phase switches through an async operation queue (`_opChain`).
 /// - Stamps `scopeId` and monotonically increasing `scopeGeneration` onto
-///   emitted [RouterState] snapshots so `NavigationRouterDelegate` isolates Navigator
-///   page identities across phases.
+///   emitted [RouterState] snapshots so `NavigationRouterDelegate` isolates
+///   Navigator page identities across phases.
 /// - Drops stale [PopRouterEvent.forPage] events emitted by exiting pages from
 ///   prior generations, and strips the active generation prefix before
 ///   forwarding current-generation page pops.
 /// - Rolls back a failed or cancelled incoming scope cleanly while leaving any
 ///   active previous scope untouched.
-/// - Waits for outgoing generation routes via an optional [RouteExitTracker]
+/// - Waits for outgoing generation routes via an optional [RouteExitObserver]
 ///   before tearing down the previous router and running `onDispose`.
 /// - Cancels each outgoing scope's [CancelToken] immediately upon leaving or
 ///   rolling back that scope (before exit animation teardown completes), and
@@ -76,14 +75,15 @@ final class RouterSupervisor<K>
         NavigationRouter,
         LifecycleManageable,
         OwnedSystemBackHandleable,
-        RoutePageDecoratorHost {
+        RoutePageDecoratorHost,
+        SupervisedRouterHost {
   /// Creates a [RouterSupervisor] controlled explicitly via [transitionTo],
   /// [tryTransitionTo], and [reboot].
   RouterSupervisor({
     required SupervisorPlan<K> plan,
     required SupervisedRouterFactory<K> factory,
     required List<NavigationRoute> initialRoutes,
-    RouteExitTracker? exitTracker,
+    RouteExitObserver? exitTracker,
     Duration exitTimeout = const Duration(milliseconds: 1500),
     CancelToken? parentCancelToken,
     void Function(Object error, StackTrace stackTrace)? onError,
@@ -108,7 +108,7 @@ final class RouterSupervisor<K>
     required Signal<K> keySignal,
     required SupervisedRouterFactory<K> factory,
     required List<NavigationRoute> initialRoutes,
-    RouteExitTracker? exitTracker,
+    RouteExitObserver? exitTracker,
     Duration exitTimeout = const Duration(milliseconds: 1500),
     CancelToken? parentCancelToken,
     void Function(Object error, StackTrace stackTrace)? onError,
@@ -136,7 +136,7 @@ final class RouterSupervisor<K>
   final SupervisorPlan<K> _plan;
   final Signal<K>? _keySignal;
   final SupervisedRouterFactory<K> _factory;
-  final RouteExitTracker? _exitTracker;
+  final RouteExitObserver? _exitTracker;
   final Duration _exitTimeout;
   final void Function(Object error, StackTrace stackTrace)? _onError;
   final CancelSource _rootCancel;
@@ -165,6 +165,9 @@ final class RouterSupervisor<K>
   /// Active inner router, or `null` before [init] or after [dispose].
   NavigationRouter? get currentRouter => _active?.scope.router;
 
+  @override
+  bool get hasActiveRouter => _active != null;
+
   /// Active [SupervisedRouteScope], or `null` before [init] or after [dispose].
   SupervisedRouteScope? get currentScope => _active?.scope;
 
@@ -172,6 +175,7 @@ final class RouterSupervisor<K>
   int get scopeGeneration => _proxy.scopeGeneration;
 
   /// Whether this supervisor's root [CancelToken] has been cancelled.
+  @override
   bool get isCancelled => _rootCancel.isCancelled;
 
   /// Root [CancelToken] for this supervisor.

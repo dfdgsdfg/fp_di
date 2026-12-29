@@ -84,7 +84,8 @@ final class RouterHistorySnapshot {
       );
 }
 
-/// Bounded ring-buffer store recording stack transitions of a [NavigationRouter].
+/// Bounded ring-buffer store recording stack transitions of a
+/// [NavigationRouter].
 final class RouterHistoryStore {
   /// Creates a [RouterHistoryStore] observing [router] up to [maxEntries].
   RouterHistoryStore(NavigationRouter router, {int maxEntries = 100})

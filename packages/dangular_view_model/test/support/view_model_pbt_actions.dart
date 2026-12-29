@@ -1,10 +1,9 @@
 import 'dart:async';
 
 import 'package:dangular_view_model/dangular_view_model.dart';
+import 'package:dangular_view_model/testing.dart';
 import 'package:flutter/foundation.dart' show Listenable;
 import 'package:temporal_prop/temporal_prop.dart';
-
-import 'package:dangular/testing.dart';
 
 bool _runVmWithOptionalError<H>(
   H host,
