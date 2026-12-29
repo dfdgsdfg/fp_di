@@ -100,7 +100,14 @@ final class OverlayNavigatorProxy implements OverlayNavigator {
   StateSource<OverlayNavigatorState> get state => _emitter;
 
   @override
-  OverlayNavigatorState get currentState => _emitter.value;
+  OverlayNavigatorState get currentState {
+    if (_disposed || _isInactive(_activeNavigator)) {
+      return OverlayNavigatorState(
+        currentPatternPath: _emitter.value.currentPatternPath,
+      );
+    }
+    return _emitter.value;
+  }
 
   @override
   bool get isDisposed => _disposed;
@@ -149,6 +156,7 @@ final class OverlayNavigatorProxy implements OverlayNavigator {
 
   void _onActiveState(OverlayNavigator source, OverlayNavigatorState next) {
     if (_disposed || !identical(_activeNavigator, source)) return;
+    if (identical(next, _emitter.value)) return;
     _emitter.emit(next);
   }
 
@@ -263,11 +271,16 @@ final class OverlayNavigatorProxy implements OverlayNavigator {
     _unlistenActive = null;
     final active = _activeNavigator;
     _activeNavigator = null;
-    if (_disposeActiveOnDispose &&
-        active is LifecycleManageable &&
-        !(active as LifecycleManageable).isDisposed) {
-      await (active as LifecycleManageable).dispose();
+    try {
+      if (_disposeActiveOnDispose && active != null && !_isInactive(active)) {
+        if (active is LifecycleManageable) {
+          await (active as LifecycleManageable).dispose();
+        } else if (active is OverlayNavigatorProxy) {
+          await active.dispose();
+        }
+      }
+    } finally {
+      _emitter.close();
     }
-    _emitter.close();
   }
 }

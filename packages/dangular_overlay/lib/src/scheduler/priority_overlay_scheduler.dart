@@ -11,7 +11,10 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
   /// When [deduplicateByKey] is `true` (default), enqueuing an entry whose
   /// target and `route.key` already match the active or a pending entry drops
   /// the duplicate and settles its `route.future` with `null`.
-  PriorityOverlayScheduler({this.deduplicateByKey = true});
+  PriorityOverlayScheduler({
+    this.deduplicateByKey = true,
+    bool Function(OverlaySchedulerRoute entry)? isEligible,
+  }) : _isEligible = isEligible;
 
   /// Whether duplicate-key enqueues are dropped while matching entries remain
   /// active or pending.
@@ -21,8 +24,23 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
     initialState: const OverlaySchedulerState(),
   );
   final _pending = <OverlaySchedulerRoute>[];
+  bool Function(OverlaySchedulerRoute entry)? _isEligible;
   OverlaySchedulerRoute? _active;
   bool _disposed = false;
+
+  /// Updates the eligibility predicate evaluated before promoting pending
+  /// entries and re-evaluates queued candidates.
+  void setEligibility(bool Function(OverlaySchedulerRoute entry)? predicate) {
+    if (_disposed) return;
+    _isEligible = predicate;
+    _promote();
+  }
+
+  /// Re-evaluates pending entries against the current eligibility predicate.
+  void reevaluate() {
+    if (_disposed) return;
+    _promote();
+  }
 
   @override
   StateSource<OverlaySchedulerState> get state => _emitter;
@@ -51,8 +69,14 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
 
   bool _containsCandidate(OverlaySchedulerRoute entry) {
     final active = _active;
-    if (active != null && _sameCandidateKey(active, entry)) return true;
-    return _pending.any((queued) => _sameCandidateKey(queued, entry));
+    if (active != null &&
+        !active.route.isDismissed &&
+        _sameCandidateKey(active, entry)) {
+      return true;
+    }
+    return _pending.any(
+      (queued) => !queued.route.isDismissed && _sameCandidateKey(queued, entry),
+    );
   }
 
   @override
@@ -91,21 +115,34 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
   @override
   void notifyActiveDismissed() {
     if (_disposed) return;
+    if (_active == null && _pending.isEmpty) return;
     _active = null;
     _promote();
   }
 
   void _promote() {
+    _pending.removeWhere((entry) => entry.route.isDismissed);
     if (_active == null && _pending.isNotEmpty) {
-      var best = 0;
-      for (var i = 1; i < _pending.length; i++) {
-        if (_pending[i].priority < _pending[best].priority) best = i;
+      final eligible = _isEligible;
+      var best = -1;
+      for (var i = 0; i < _pending.length; i++) {
+        final candidate = _pending[i];
+        if (eligible != null && !eligible(candidate)) continue;
+        if (best == -1 || candidate.priority < _pending[best].priority) {
+          best = i;
+        }
       }
-      _active = _pending.removeAt(best);
+      if (best != -1) {
+        _active = _pending.removeAt(best);
+      }
     }
-    _emitter.emit(
-      OverlaySchedulerState(active: _active, pendingCount: _pending.length),
+    final nextState = OverlaySchedulerState(
+      active: _active,
+      pendingCount: _pending.length,
     );
+    if (nextState != _emitter.value) {
+      _emitter.emit(nextState);
+    }
   }
 
   @override
@@ -114,19 +151,26 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
     bool includeActive = false,
   }) {
     if (_disposed) return;
+    // Evaluate predicate across active and pending before mutating state so a
+    // throwing predicate never leaves _active or _pending half-mutated.
+    final removeActive =
+        includeActive && _active != null && predicate(_active!);
+    final pendingIndicesToRemove = <int>[];
+    for (var i = 0; i < _pending.length; i++) {
+      if (predicate(_pending[i])) {
+        pendingIndicesToRemove.add(i);
+      }
+    }
+    if (!removeActive && pendingIndicesToRemove.isEmpty) return;
+
     final dropped = <OverlaySchedulerRoute>[];
-    if (includeActive && _active != null && predicate(_active!)) {
+    if (removeActive) {
       dropped.add(_active!);
       _active = null;
     }
-    _pending.removeWhere((entry) {
-      if (predicate(entry)) {
-        dropped.add(entry);
-        return true;
-      }
-      return false;
-    });
-    if (dropped.isEmpty) return;
+    for (var i = pendingIndicesToRemove.length - 1; i >= 0; i--) {
+      dropped.add(_pending.removeAt(pendingIndicesToRemove[i]));
+    }
     _promote();
     for (final entry in dropped) {
       entry.route.onDismiss(null);

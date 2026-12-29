@@ -75,7 +75,7 @@ final class RouterSupervisor<K>
     implements
         NavigationRouter,
         LifecycleManageable,
-        SystemBackHandleable,
+        OwnedSystemBackHandleable,
         RoutePageDecoratorHost {
   /// Creates a [RouterSupervisor] controlled explicitly via [transitionTo],
   /// [tryTransitionTo], and [reboot].
@@ -209,6 +209,7 @@ final class RouterSupervisor<K>
 
   /// Clears this supervisor's global [onSystemBack] handler only when it is
   /// identical to [handler].
+  @override
   bool clearOnSystemBack(Future<bool> Function() handler) =>
       _proxy.clearOnSystemBack(handler);
 

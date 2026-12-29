@@ -3,12 +3,14 @@ import 'dart:collection';
 
 import 'package:dangular_router/contract.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:fp_path/fp_path.dart';
 
 import '../navigator/contract.dart';
 import '../navigator/overlay_navigator_proxy.dart';
 import '../page/contract.dart';
 import '../route/contract.dart';
 import '../scheduler/contract.dart';
+import '../scheduler/priority_overlay_scheduler.dart';
 import 'contract.dart';
 
 /// Coordinates router transitions, overlay navigation, and scheduled queues.
@@ -67,6 +69,7 @@ final class RouterOverlayMediator implements OverlayMediator {
   final bool dropPendingPageOverlaysOnRouteChange;
 
   final _targets = HashSet<PageOverlayTarget>.identity();
+  final _targetVisibility = Map<PageOverlayTarget, bool Function()>.identity();
   late final SeededStateEmitter<OverlayMediatorSnapshot> _snapshotEmitter;
   void Function()? _unlistenRouter;
   void Function()? _unlistenOverlay;
@@ -79,18 +82,55 @@ final class RouterOverlayMediator implements OverlayMediator {
   OverlayNavigator? _dispatchedAppNavigator;
   int _generation = 0;
 
+  bool get _isOverlayNavigatorInactive {
+    if (overlayNavigator.isDisposed) return true;
+    final concrete = _resolveConcreteNavigator(overlayNavigator);
+    if (concrete.isDisposed) return true;
+    return concrete is LifecycleManageable &&
+        (concrete as LifecycleManageable).isDisposing;
+  }
+
+  PatternPath<Object?>? get _currentPatternPath =>
+      router.state.value.currentPatternPath;
+
+  bool _isEntryEligible(OverlaySchedulerRoute entry) {
+    if (_disposed) return false;
+    switch (entry) {
+      case AppOverlaySchedulerRoute(:final route):
+        if (_isOverlayNavigatorInactive) {
+          // Let _dispatch settle routes immediately on a disposed navigator
+          // rather than stranding them in pending.
+          return true;
+        }
+        final allowed = route.allowedRoutes;
+        if (allowed == null) return true;
+        final currentPath = _currentPatternPath;
+        return currentPath != null && allowed.contains(currentPath);
+      case PageOverlaySchedulerRoute(:final target):
+        if (!_targets.contains(target) || !target.isAlive) {
+          // Let _dispatch immediately settle routes for unregistered/dead
+          // targets rather than stranding them in pending forever.
+          return true;
+        }
+        final check = _targetVisibility[target];
+        return check == null || check();
+    }
+  }
+
   OverlayMediatorSnapshot _buildSnapshot() {
-    final navDisposed = overlayNavigator.isDisposed;
-    final overlayState = overlayNavigator.state.value;
-    final visible = navDisposed
+    final navInactive = _isOverlayNavigatorInactive;
+    final overlayState = overlayNavigator.currentState;
+    final visible = navInactive
         ? const <OverlayRoute<dynamic>>[]
-        : overlayState.paintStack;
+        : overlayState.paintStack.where((r) => !r.isDismissed).toList();
     final schedulerState = scheduler?.state.value;
     return OverlayMediatorSnapshot(
       isInitialized: _initialized,
       isDisposed: _disposed,
       currentPatternPath: overlayState.currentPatternPath,
-      overlayStackLength: navDisposed ? 0 : overlayState.stack.length,
+      overlayStackLength: navInactive
+          ? 0
+          : overlayState.stack.where((r) => !r.isDismissed).length,
       visibleOverlayCount: visible.length,
       topVisibleKey: visible.isEmpty ? null : visible.last.key,
       schedulerActiveKey: schedulerState?.active?.route.key,
@@ -114,16 +154,30 @@ final class RouterOverlayMediator implements OverlayMediator {
   StateSource<OverlayMediatorSnapshot> get snapshots => _snapshotEmitter;
 
   @override
-  void registerPageTarget(PageOverlayTarget target) {
+  void registerPageTarget(
+    PageOverlayTarget target, {
+    bool Function()? isVisible,
+  }) {
     if (_disposed) return;
-    if (_targets.add(target)) {
+    final added = _targets.add(target);
+    if (isVisible != null) {
+      _targetVisibility[target] = isVisible;
+    } else {
+      _targetVisibility.remove(target);
+    }
+    if (added) {
       _emitSnapshot();
+    }
+    final queue = scheduler;
+    if (_initialized && queue is PriorityOverlayScheduler) {
+      queue.reevaluate();
     }
   }
 
   @override
   void unregisterPageTarget(PageOverlayTarget target) {
     final removed = _targets.remove(target);
+    _targetVisibility.remove(target);
     scheduler?.removeWhere(
       (entry) =>
           entry is PageOverlaySchedulerRoute && identical(entry.target, target),
@@ -141,72 +195,126 @@ final class RouterOverlayMediator implements OverlayMediator {
   @override
   void initialize() {
     if (_initialized || _disposed) return;
-    _initialized = true;
-    var previous = router.state.value;
-    overlayNavigator.add(RouteChangedOverlayEvent(previous.currentPatternPath));
-    _unlistenOverlay = overlayNavigator.state.listen((_) {
-      _handleOverlayNavigatorStateChanged();
-      _emitSnapshot();
-    });
-    _unlistenRouter = router.state.listen((next) {
-      final changed =
-          previous.scopeGeneration != next.scopeGeneration ||
-          previous.pageIdentityPrefix != next.pageIdentityPrefix ||
-          previous.stack.length != next.stack.length ||
-          List.generate(
-            next.stack.length,
-            (i) => i,
-          ).any((i) => !identical(previous.stack[i], next.stack[i]));
-      previous = next;
-      overlayNavigator.add(RouteChangedOverlayEvent(next.currentPatternPath));
-      if (changed) {
-        if (dropHiddenSchedulerOverlayOnRouteChange) {
-          final active = _dispatched;
-          if (active is AppOverlaySchedulerRoute) {
-            final allowed = active.route.allowedRoutes;
-            final nextPath = next.currentPatternPath;
-            if (allowed != null && !allowed.contains(nextPath)) {
-              scheduler?.removeWhere(
-                (entry) => identical(entry, active),
-                includeActive: true,
-              );
-            }
-          }
-        }
-        final targetsToClear = _targets.toList();
-        if (dropPendingPageOverlaysOnRouteChange && targetsToClear.isNotEmpty) {
-          final targetSet = HashSet<PageOverlayTarget>.identity()
-            ..addAll(targetsToClear);
-          scheduler?.removeWhere(
-            (entry) =>
-                entry is PageOverlaySchedulerRoute &&
-                targetSet.contains(entry.target),
-            includeActive: true,
-          );
-        }
-        for (final target in targetsToClear) {
-          if (target.isAlive) {
-            target.popAllPageOverlays();
-          }
-        }
-      }
-      _emitSnapshot();
-    });
-    final backRouter = router;
-    if (backRouter is SystemBackHandleable) {
-      final handler = handleSystemBack;
-      _registeredBackHandler = handler;
-      (backRouter as SystemBackHandleable).onSystemBack = handler;
-    }
-    final queue = scheduler;
-    if (queue != null) {
-      _unlistenScheduler = queue.state.listen((state) {
-        _dispatch(state.active);
+    try {
+      var previous = router.state.value;
+      overlayNavigator.add(
+        RouteChangedOverlayEvent(previous.currentPatternPath),
+      );
+      _unlistenOverlay = overlayNavigator.state.listen((_) {
+        _handleOverlayNavigatorStateChanged();
         _emitSnapshot();
       });
-      _dispatch(queue.state.value.active);
+      _unlistenRouter = router.state.listen((next) {
+        final changed =
+            previous.scopeGeneration != next.scopeGeneration ||
+            previous.pageIdentityPrefix != next.pageIdentityPrefix ||
+            previous.stack.length != next.stack.length ||
+            List.generate(
+              next.stack.length,
+              (i) => i,
+            ).any((i) => !identical(previous.stack[i], next.stack[i]));
+        previous = next;
+        overlayNavigator.add(RouteChangedOverlayEvent(next.currentPatternPath));
+        if (changed) {
+          _pruneDeadTargets();
+          final targetsToClear = _targets.toList();
+          final targetSet = HashSet<PageOverlayTarget>.identity()
+            ..addAll(targetsToClear);
+          final nextPath = next.currentPatternPath;
+          final queue = scheduler;
+          if (queue != null &&
+              (dropHiddenSchedulerOverlayOnRouteChange ||
+                  (dropPendingPageOverlaysOnRouteChange &&
+                      targetsToClear.isNotEmpty))) {
+            queue.removeWhere((entry) {
+              if (dropHiddenSchedulerOverlayOnRouteChange &&
+                  entry is AppOverlaySchedulerRoute) {
+                final allowed = entry.route.allowedRoutes;
+                if (allowed != null && !allowed.contains(nextPath)) {
+                  return true;
+                }
+              }
+              if (dropPendingPageOverlaysOnRouteChange &&
+                  entry is PageOverlaySchedulerRoute &&
+                  targetSet.contains(entry.target)) {
+                return true;
+              }
+              return false;
+            }, includeActive: true);
+          }
+          for (final target in targetsToClear) {
+            if (target.isAlive) {
+              target.popAllPageOverlays();
+            }
+          }
+          if (queue is PriorityOverlayScheduler) {
+            queue.reevaluate();
+          }
+        }
+        _emitSnapshot();
+      });
+      final backRouter = router;
+      if (backRouter is SystemBackHandleable) {
+        final handler = handleSystemBack;
+        _registeredBackHandler = handler;
+        (backRouter as SystemBackHandleable).onSystemBack = handler;
+      }
+      final queue = scheduler;
+      if (queue != null) {
+        _unlistenScheduler = queue.state.listen((state) {
+          _dispatch(state.active);
+          _emitSnapshot();
+        });
+        if (queue is PriorityOverlayScheduler) {
+          queue.setEligibility(_isEntryEligible);
+        }
+        _dispatch(queue.state.value.active);
+      }
+      _initialized = true;
+      _emitSnapshot();
+    } catch (_) {
+      _unlistenScheduler?.call();
+      _unlistenScheduler = null;
+      _unlistenRouter?.call();
+      _unlistenRouter = null;
+      _unlistenOverlay?.call();
+      _unlistenOverlay = null;
+      final queue = scheduler;
+      if (queue is PriorityOverlayScheduler) {
+        queue.setEligibility(null);
+      }
+      _clearRegisteredBackHandler();
+      rethrow;
     }
-    _emitSnapshot();
+  }
+
+  void _pruneDeadTargets() {
+    final dead = <PageOverlayTarget>[];
+    for (final target in _targets) {
+      if (!target.isAlive) {
+        dead.add(target);
+      }
+    }
+    for (final target in dead) {
+      _targets.remove(target);
+      _targetVisibility.remove(target);
+    }
+  }
+
+  void _clearRegisteredBackHandler() {
+    final registered = _registeredBackHandler;
+    _registeredBackHandler = null;
+    if (registered == null) return;
+    final backRouter = router;
+    if (backRouter is OwnedSystemBackHandleable) {
+      (backRouter as OwnedSystemBackHandleable).clearOnSystemBack(registered);
+    } else if (backRouter is SystemBackHandleable &&
+        identical(
+          (backRouter as SystemBackHandleable).onSystemBack,
+          registered,
+        )) {
+      (backRouter as SystemBackHandleable).onSystemBack = null;
+    }
   }
 
   void _handleOverlayNavigatorStateChanged() {
@@ -261,6 +369,14 @@ final class RouterOverlayMediator implements OverlayMediator {
     );
     switch (entry) {
       case AppOverlaySchedulerRoute(:final route):
+        final allowed = route.allowedRoutes;
+        final currentPath = _currentPatternPath;
+        if (dropHiddenSchedulerOverlayOnRouteChange &&
+            allowed != null &&
+            (currentPath == null || !allowed.contains(currentPath))) {
+          route.onDismiss(null);
+          return;
+        }
         _dispatchedAppNavigator = _resolveConcreteNavigator(overlayNavigator);
         overlayNavigator.add(PushOverlayEvent(route));
       case PageOverlaySchedulerRoute(:final target, :final route):
@@ -305,12 +421,13 @@ final class RouterOverlayMediator implements OverlayMediator {
 
   @override
   Future<bool> handleSystemBack() async {
-    if (_disposed || overlayNavigator.isDisposed) return false;
-    final paintStack = overlayNavigator.state.value.paintStack;
+    if (_disposed || _isOverlayNavigatorInactive) return false;
+    final paintStack = overlayNavigator.currentState.paintStack;
     OverlayRoute<dynamic>? topBarrier;
     for (var i = paintStack.length - 1; i >= 0; i--) {
-      if (paintStack[i].hasBarrier) {
-        topBarrier = paintStack[i];
+      final candidate = paintStack[i];
+      if (!candidate.isDismissed && candidate.hasBarrier) {
+        topBarrier = candidate;
         break;
       }
     }
@@ -331,21 +448,18 @@ final class RouterOverlayMediator implements OverlayMediator {
     if (_disposed) return;
     _disposed = true;
     _generation++;
-    final backRouter = router;
-    if (backRouter is SystemBackHandleable &&
-        identical(
-          (backRouter as SystemBackHandleable).onSystemBack,
-          _registeredBackHandler,
-        )) {
-      (backRouter as SystemBackHandleable).onSystemBack = null;
-    }
-    _registeredBackHandler = null;
+    _clearRegisteredBackHandler();
     _unlistenRouter?.call();
     _unlistenOverlay?.call();
     _unlistenScheduler?.call();
+    final queue = scheduler;
+    if (queue is PriorityOverlayScheduler) {
+      queue.setEligibility(null);
+    }
     _withdraw(_dispatched, dispatchedAppNavigator: _dispatchedAppNavigator);
     scheduler?.clear();
     _targets.clear();
+    _targetVisibility.clear();
     _dispatched = null;
     _dispatchedAppNavigator = null;
     _emitSnapshot();

@@ -55,7 +55,10 @@ void switchRouterWithScopeToken(
 /// [NavigationRouter] while isolating page identities and system-back handling
 /// across scope transitions.
 final class RouterProxy
-    implements NavigationRouter, SystemBackHandleable, RoutePageDecoratorHost {
+    implements
+        NavigationRouter,
+        OwnedSystemBackHandleable,
+        RoutePageDecoratorHost {
   /// Creates a [RouterProxy] initially delegating to [initialRouter].
   RouterProxy({
     required NavigationRouter initialRouter,
@@ -202,6 +205,7 @@ final class RouterProxy
 
   /// Clears this proxy's global [onSystemBack] handler only when it is
   /// identical to [handler].
+  @override
   bool clearOnSystemBack(Future<bool> Function() handler) {
     if (!identical(_onSystemBack, handler)) return false;
     _onSystemBack = null;

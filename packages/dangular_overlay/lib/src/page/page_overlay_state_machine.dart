@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/foundation.dart' show mustCallSuper;
 
@@ -121,6 +123,22 @@ class PageOverlayStateMachine
     for (final route in removed) {
       route.onDismiss(null);
     }
+  }
+
+  /// Drains active page overlays so attached hosts clear immediately, then
+  /// disposes the state machine.
+  ///
+  /// Subclasses overriding this method MUST invoke `super.dispose`.
+  @override
+  @mustCallSuper
+  FutureOr<void> dispose() {
+    if (isInitialized &&
+        !isDisposing &&
+        !isDisposed &&
+        state.value.stack.isNotEmpty) {
+      super.add(const PopAllPageOverlaysEvent());
+    }
+    return super.dispose();
   }
 
   /// Settles all remaining page overlay route futures.

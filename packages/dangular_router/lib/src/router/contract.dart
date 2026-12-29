@@ -13,6 +13,15 @@ abstract interface class SystemBackHandleable {
   set onSystemBack(Future<bool> Function()? handler);
 }
 
+/// Optional capability for [SystemBackHandleable] facades that compose an
+/// outer handler ahead of an active child router's handler.
+abstract interface class OwnedSystemBackHandleable
+    implements SystemBackHandleable {
+  /// Clears this facade's own [onSystemBack] handler only when it is
+  /// identical to [handler].
+  bool clearOnSystemBack(Future<bool> Function() handler);
+}
+
 /// Public router interface for reading route state and dispatching navigation.
 abstract interface class NavigationRouter implements EventSink<RouterEvent> {
   /// Reactive stream of [RouterState] snapshots.

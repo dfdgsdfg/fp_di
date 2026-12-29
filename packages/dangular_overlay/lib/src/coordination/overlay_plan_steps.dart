@@ -28,7 +28,6 @@ abstract final class OverlayPlanSteps {
     OverlayNavigator? originNavigator,
     OverlayNavigator? proxyNavigator,
   }) {
-    if (route.isDismissed) return;
     if (originNavigator != null &&
         !originNavigator.isDisposed &&
         originNavigator.state.value.stack.any((r) => identical(r, route))) {
@@ -42,7 +41,9 @@ abstract final class OverlayPlanSteps {
       unawaited(proxyNavigator.pop(route.key));
       return;
     }
-    route.onDismiss(null);
+    if (!route.isDismissed) {
+      route.onDismiss(null);
+    }
   }
 
   /// Builds a [CommandPlan] step that pushes an [OverlayRoute] onto [navigator]
@@ -71,7 +72,11 @@ abstract final class OverlayPlanSteps {
         activeNav = resolved;
         originNav = _resolveConcreteNavigator(resolved);
         activeRoute = route;
-        unawaited(resolved.push(route));
+        unawaited(
+          resolved.push(route).catchError((Object _, StackTrace _) {
+            route.onDismiss(null);
+          }),
+        );
         return route.future;
       },
       onCancel: () {
@@ -142,19 +147,18 @@ abstract final class OverlayPlanSteps {
             (candidate) => identical(candidate, entry),
             includeActive: true,
           );
-          if (route.isDismissed) return;
         }
         switch (entry) {
           case PageOverlaySchedulerRoute(:final target):
             final Object candidate = target;
             if (candidate is StateMachine<PageOverlayState, dynamic> &&
                 !candidate.state.value.stack.any((r) => identical(r, route))) {
-              route.onDismiss(null);
+              if (!route.isDismissed) route.onDismiss(null);
               return;
             }
             if (target.isAlive) {
               target.popPageOverlay(route.key);
-            } else {
+            } else if (!route.isDismissed) {
               route.onDismiss(null);
             }
           case AppOverlaySchedulerRoute():

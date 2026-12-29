@@ -91,7 +91,14 @@ abstract interface class OverlayMediator {
   StateSource<OverlayMediatorSnapshot> get snapshots;
 
   /// Registers [target] to receive scheduled page overlays and route clears.
-  void registerPageTarget(PageOverlayTarget target);
+  ///
+  /// Supply an optional [isVisible] callback when [target] belongs to a page
+  /// that may remain mounted beneath another route; scheduled overlays for an
+  /// invisible target remain pending until [isVisible] returns `true`.
+  void registerPageTarget(
+    PageOverlayTarget target, {
+    bool Function()? isVisible,
+  });
 
   /// Unregisters [target] and dismisses any active overlays on it.
   void unregisterPageTarget(PageOverlayTarget target);

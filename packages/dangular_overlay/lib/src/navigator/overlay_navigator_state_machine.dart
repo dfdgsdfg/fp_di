@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/foundation.dart' show mustCallSuper;
 import 'package:fp_path/fp_path.dart';
@@ -161,6 +163,7 @@ class OverlayNavigatorStateMachine
         stack = [...stack.where((r) => r.key != route.key), route];
       case PopOverlayEvent(:final key, :final result):
         final matches = stack.where((r) => r.key == key).toList();
+        if (matches.isEmpty) return;
         // Validate the result before removing the route.
         for (final route in matches) {
           route.dismissDynamic(result);
@@ -183,6 +186,7 @@ class OverlayNavigatorStateMachine
           removed.add(route);
           popped.add((route, null));
         }
+        if (removed.isEmpty) return;
         stack = stack.where(preserve).toList();
       case PopAllOverlayEvent(:final includePinned, :final includePersistent):
         bool preserve(OverlayRoute<dynamic> r) => _preserveByLayer(
@@ -194,6 +198,7 @@ class OverlayNavigatorStateMachine
           removed.add(route);
           popped.add((route, null));
         }
+        if (removed.isEmpty) return;
         stack = stack.where(preserve).toList();
       case SetStackOverlayEvent(
         :final routes,
@@ -249,6 +254,7 @@ class OverlayNavigatorStateMachine
         }
         stack = [...preserved, ...incoming];
       case RouteChangedOverlayEvent(:final patternPath):
+        if (path == patternPath) return;
         path = patternPath;
       default:
         throw UnsupportedError(
@@ -299,6 +305,24 @@ class OverlayNavigatorStateMachine
   }) => route.layer == OverlayLayer.persistent
       ? !includePersistent
       : route.isPinned && !includePinned;
+
+  /// Drains active overlays so attached hosts and proxies clear immediately,
+  /// then disposes the state machine.
+  ///
+  /// Subclasses overriding this method MUST invoke `super.dispose`.
+  @override
+  @mustCallSuper
+  FutureOr<void> dispose() {
+    if (isInitialized &&
+        !isDisposing &&
+        !isDisposed &&
+        state.value.stack.isNotEmpty) {
+      super.add(
+        const PopAllOverlayEvent(includePinned: true, includePersistent: true),
+      );
+    }
+    return super.dispose();
+  }
 
   /// Settles all remaining route futures and notifies observers.
   ///
