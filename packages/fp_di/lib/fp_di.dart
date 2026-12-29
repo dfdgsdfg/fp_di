@@ -26,5 +26,5 @@ library;
 export 'package:fp_cancel/fp_cancel.dart';
 
 export 'contract.dart';
-export 'src/runtime/model/component_node.dart' show ComponentNodeBase;
+export 'src/model/component_node.dart' show ComponentNodeBase;
 export 'src/runtime/scope_base.dart';

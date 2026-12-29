@@ -11,6 +11,7 @@ export 'package:temporal_prop/temporal_prop.dart'
         CounterexampleReplayResult,
         DisposalLeakTracker,
         FairnessConstraint,
+        Gen,
         ModelAction,
         ModelCheckResult,
         ModelChecker,
@@ -24,16 +25,19 @@ export 'package:temporal_prop/temporal_prop.dart'
         RefinementFailureKind,
         ReplayOutcome,
         SnapshotProjector,
+        TemporalCounterexampleRecord,
         TemporalGenerator,
         TemporalGeneratorRunResult,
         TemporalModel,
         TemporalRefinement,
         TemporalSnapshot,
         TemporalSpec,
+        TemporalSpecRuntime,
         TemporalStepKind,
         TemporalTestZone,
         TemporalTransitionStatus,
         TemporalViolation,
+        replayCounterexample,
         runTemporalGenerator;
 
 export 'src/verification/atomic_pbt_actions.dart';

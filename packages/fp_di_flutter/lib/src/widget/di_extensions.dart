@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/contract.dart';
 
 import 'scope_provider.dart';
 

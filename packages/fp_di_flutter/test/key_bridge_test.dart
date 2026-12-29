@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_di/fp_di.dart';
 import 'package:fp_di_flutter/fp_di_flutter.dart';
-import 'package:fp_di_flutter/src/watched_keys.dart';
+import 'package:fp_di_flutter/src/runtime/watched_keys.dart';
 
 void main() {
   group('fp_di_flutter direct IdentityKey/LocalKey interop', () {

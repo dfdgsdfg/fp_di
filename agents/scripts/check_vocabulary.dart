@@ -43,6 +43,8 @@ const _publicLibraries = <String>[
   'packages/fp_di/lib/verification.dart',
   'packages/fp_di/lib/tooling.dart',
   'packages/fp_di_flutter/lib/fp_di_flutter.dart',
+  'packages/fp_di_flutter/lib/temporal.dart',
+  'packages/fp_di_flutter/lib/testing.dart',
   'packages/fp_di_flutter/lib/verification.dart',
   'packages/fp_signal/lib/fp_signal.dart',
   'packages/fp_signal/lib/tooling.dart',

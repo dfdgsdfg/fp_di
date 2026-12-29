@@ -3,9 +3,9 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/contract.dart';
 
-import 'watched_keys.dart';
+import '../runtime/watched_keys.dart';
 
 /// Makes one [Scope] available to descendants through the widget tree.
 ///

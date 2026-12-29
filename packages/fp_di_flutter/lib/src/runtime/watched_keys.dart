@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/contract.dart';
 
 /// The keys whose nodes the state of a `ScopeProvider` compares at each
 /// transition of the runtime.

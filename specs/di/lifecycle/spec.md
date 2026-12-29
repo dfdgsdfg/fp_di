@@ -100,7 +100,7 @@ flowchart LR
 | Shape export for tool scripts | [DiShapeGraph](../../../packages/fp_di/lib/src/model/shape_graph.dart), through [tooling.dart](../../../packages/fp_di/lib/tooling.dart) |
 | Acquisition, composition of dispose functions, and memoization (internal leases, `Lazy`) | [lease.dart](../../../packages/fp_di/lib/src/runtime/model/lease.dart) |
 | Lifecycle errors | [Errors](../../../packages/fp_di/lib/src/model/error.dart) and [exceptions](../../../packages/fp_di/lib/src/model/exception.dart) |
-| Caller-owned scope publication | [ScopeProvider](../../../packages/fp_di_flutter/lib/src/scope_provider.dart) |
+| Caller-owned scope publication | [ScopeProvider](../../../packages/fp_di_flutter/lib/src/widget/scope_provider.dart) |
 
 A `Dependency` states the keys that a component reads and how it creates its
 value from them, with an optional `dispose`; it never publishes.

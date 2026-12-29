@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart'
     show AppLifecycleState, BuildContext, ValueNotifier;
-import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/contract.dart';
 import 'package:fp_di/verification.dart';
 import 'package:temporal_prop_flutter/temporal_prop_flutter.dart';
 

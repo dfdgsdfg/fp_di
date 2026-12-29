@@ -33,14 +33,14 @@ nodes:
       - type: spec
         path: specs/di/lifecycle/spec.md
       - type: file
-        path: packages/fp_di/lib/src/runtime/model/component_node.dart
+        path: packages/fp_di/lib/src/model/component_node.dart
         symbol: ComponentNode
       - type: file
-        path: packages/fp_di/lib/src/runtime/model/component_node.dart
+        path: packages/fp_di/lib/src/model/component_node.dart
         symbol: ComponentNodeBase
     evidence:
       - specs/di/lifecycle/spec.md
-      - packages/fp_di/lib/src/runtime/model/component_node.dart
+      - packages/fp_di/lib/src/model/component_node.dart
   scope:
     kind: concept
     term: Scope
@@ -272,11 +272,12 @@ nodes:
       - type: spec
         path: specs/di/architecture/spec.md
       - type: file
-        path: packages/fp_di/lib/src/runtime/scope.dart
+        path: packages/fp_di/lib/src/model/dispose_hold.dart
         symbol: DisposeHold
     evidence:
       - specs/di/lifecycle/spec.md
       - specs/di/lifecycle/requirements.md
+      - packages/fp_di/lib/src/model/dispose_hold.dart
       - packages/fp_di/lib/src/runtime/scope.dart
       - specs/di/architecture/spec.md
   declaration:

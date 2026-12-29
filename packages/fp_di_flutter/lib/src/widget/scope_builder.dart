@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:fp_di/fp_di.dart';
+import 'package:fp_di/contract.dart';
 
 import 'scope_provider.dart';
 

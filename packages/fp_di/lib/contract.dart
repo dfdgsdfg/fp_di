@@ -11,6 +11,7 @@ export 'package:fp_key/contract.dart';
 export 'src/model/change.dart';
 export 'src/model/choice.dart';
 export 'src/model/component.dart' hide dependencyOf, remapComponent;
+export 'src/model/component_node.dart' hide ComponentNodeBase;
 export 'src/model/dependency.dart'
     hide
         dependencyStepOf,
@@ -30,13 +31,11 @@ export 'src/model/dependency.dart'
         SelectStep,
         BranchStep,
         LazyStep;
+export 'src/model/dispose_hold.dart';
 export 'src/model/error.dart';
 export 'src/model/exception.dart';
 export 'src/model/key.dart';
 export 'src/model/lazy.dart';
 export 'src/model/module.dart' hide publishedByOtherMember;
 export 'src/model/state.dart' hide createNodeState, createScopeState;
-export 'src/runtime/model/component_node.dart'
-    hide ComponentNodeBase, createComponentNode;
-export 'src/runtime/scope.dart'
-    show CancelControllerFactory, DisposeHold, Scope;
+export 'src/runtime/scope.dart' show Scope;

@@ -20,3 +20,5 @@ export 'package:temporal_prop_flutter/temporal_prop_flutter.dart'
         widgetPropertyTest;
 
 export 'src/verification/scope_widget_pbt_actions.dart';
+export 'temporal.dart';
+export 'testing.dart';
