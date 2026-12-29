@@ -1,3 +1,17 @@
+## 0.5.1
+
+- Require `fp_key: ^0.1.2`.
+- Fix scheduler, Selective Phase-2 propagation, async batch rejection, wave
+  error isolation, duplicate listener removal, detached re-entrancy, and
+  re-entrant compute-write cache-clobber edge cases.
+- Align `SignalShapeGraph` precedence, `when()` constant handling,
+  `SignalTemporalObserver` violation routing, and custom `BatchSignalNotifiable`
+  documentation.
+- Re-export `TemporalSpecRuntime` from `package:fp_signal/testing.dart` and
+  enforce unidirectional `lib/src/` layers (`model` / `runtime` / `testing`).
+- Add fault-injection, re-entrancy, and composable atomic-action
+  `TemporalGenerator` property-based test suites (`test/support/`).
+
 ## 0.5.0
 
 - **Breaking:** Depend on `fp_key: ^0.1.1`, re-export

@@ -1,6 +1,6 @@
 name: fp_signal
 description: "Static-DAG signals for Dart: map, distinct, zip/mapN, and Selective branching with glitch-free batching, auto-detach, and graph tooling."
-version: 0.5.0
+version: 0.5.1
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/fp_signal
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
 topics:
@@ -15,7 +15,7 @@ environment:
 resolution: workspace
 
 dependencies:
-  fp_key: ^0.1.1
+  fp_key: ^0.1.2
   temporal_prop_core: ^0.1.2
 
 dev_dependencies:

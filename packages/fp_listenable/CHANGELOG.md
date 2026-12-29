@@ -1,3 +1,19 @@
+## 0.5.1
+
+- Require `fp_signal: ^0.5.1` and `fp_key: ^0.1.2`.
+- Inherit `fp_signal 0.5.1` scheduler, Selective Phase-2, async batch, wave
+  error isolation, duplicate listener removal, and re-entrant compute-write
+  fixes across `BatchValueNotifier`, derived listenables, and bridges.
+- Fix `ValueListenableSelector` lifecycle and swap-throw hazards,
+  `notifyListeners` re-entrancy isolation, `ValueShapeGraph` precedence, and
+  `ListenableTemporalObserver` violation routing.
+- Reorganize internal `lib/src/` into unidirectional layers (`contract`,
+  `runtime`, `widget`, `tooling`, `testing`) with zero runtime `temporal_prop`
+  dependencies.
+- Add fault-injection, re-entrancy, widget swap-throw, and composable
+  atomic-action `TemporalGenerator` property-based test suites for
+  listenables and `ValueListenableSelector`.
+
 ## 0.5.0
 
 - **Breaking:** Require `fp_signal: ^0.5.0`, `fp_key: ^0.1.1`, and
