@@ -552,5 +552,120 @@ void main() {
         await sup.dispose();
       },
     );
+
+    testWidgets(
+      'L3 & MED-06: NavigationRouterDelegate reports departing route on pop '
+      'and RouterModalPage implements RouterPageable and withBuilder',
+      (tester) async {
+        final transitions = <RouteTransition>[];
+        final navObserver = RouterNavigatorObserver();
+        final router = RouterStateMachine(initialRoutes: [_TestRoute('home')]);
+        await router.init();
+        final delegate = NavigationRouterDelegate(
+          router: router,
+          observers: [navObserver],
+          onTransition: transitions.add,
+        );
+
+        try {
+          await tester.pumpWidget(
+            MaterialApp.router(
+              debugShowCheckedModeBanner: false,
+              routerDelegate: delegate,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final modal = _SampleModalRoute();
+          await router.pushRoute(modal);
+          await tester.pumpAndSettle();
+          expect(find.text('ModalBody'), findsOneWidget);
+          expect(
+            navObserver.latest?.path,
+            (PatternPath.root / 'confirm').toCanonical(),
+          );
+
+          final builtModal =
+              modal.buildPage(const ValueKey('m')) as RouterModalPage<void>;
+          final wrapped = builtModal.withBuilder((_) => const Text('Wrapped'));
+          expect(wrapped.path, modal.path);
+          expect(wrapped.patternPath, modal.patternPath);
+          expect(wrapped.key, builtModal.key);
+
+          await router.pop();
+          await tester.pumpAndSettle();
+          expect(transitions.last.type, RouteStackMutationType.pop);
+          expect(transitions.last.departing, same(modal));
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          delegate.dispose();
+          navObserver.dispose();
+          await router.dispose();
+        }
+      },
+    );
+
+    test(
+      'Low #1 & Low #5: PatternRouteParser invokes onAliasMatched when typed '
+      'primary param rejects alias literal, and RouterHistoryStore tracks '
+      'scope switches and resets deduplication on clear',
+      () async {
+        const userId = PathParam<int>(name: 'id', codec: PathCodecs.integer);
+        const queryId = QueryParam<int>(name: 'id', codec: PathCodecs.integer);
+        final primary = (PatternPath.root / 'users').param(userId).withAliases([
+          (PatternPath.root / 'users' / 'legacy').query(queryId),
+        ]);
+        final aliasCalls = <Uri>[];
+        final parser = PatternRouteParser([
+          RouteDefinition(
+            pattern: primary,
+            name: 'user',
+            builder: (path) => [_TestRoute('user', path: path)],
+          ),
+        ], onAliasMatched: (uri, _) => aliasCalls.add(uri));
+
+        final parsed = parser.parseResult(Uri.parse('/users/legacy?id=42'));
+        expect(parsed, isA<RouteParseSuccess>());
+        expect(aliasCalls, [Uri.parse('/users/legacy?id=42')]);
+
+        // RouterHistoryStore tracks same-path scope switches and re-records
+        // after clear().
+        final r1 = RouterStateMachine(initialRoutes: [_TestRoute('home')]);
+        final r2 = RouterStateMachine(initialRoutes: [_TestRoute('home')]);
+        await r1.init();
+        await r2.init();
+        final proxy = RouterProxy(initialRouter: r1);
+        final history = RouterHistoryStore(proxy);
+
+        expect(history.current.length, 1);
+        proxy.switchRouter(r2, scopeId: 's2');
+        expect(history.current.length, 2);
+        history.clear();
+        expect(history.current.length, 0);
+        proxy.switchRouter(r1, scopeId: 's1');
+        expect(history.current.length, 1);
+
+        history.dispose();
+        await proxy.dispose();
+        await r1.dispose();
+        await r2.dispose();
+      },
+    );
   });
+}
+
+final class _SampleModalRoute extends ModalNavigationRoute<void> {
+  @override
+  IdentityKey get key => const ValueIdentityKey<String>('confirm');
+
+  @override
+  CanonicalPath<Object?> get path =>
+      (PatternPath.root / 'confirm').toCanonical();
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / 'confirm';
+
+  @override
+  WidgetBuilder get builder =>
+      (_) => const Text('ModalBody');
 }

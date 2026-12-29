@@ -322,7 +322,7 @@ final class RouterProxy
     Object? cursor = event;
     List<CancelToken>? cancelTokens;
     for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
-      if (cursor is CancellableRouterEvent) {
+      if (cursor is CancelGuardedRouterEvent) {
         if (cursor.cancelToken.isCancelled) return null;
         (cancelTokens ??= <CancelToken>[]).add(cursor.cancelToken);
       }
@@ -330,7 +330,7 @@ final class RouterProxy
       if (identical(next, cursor) || next is! RouterEvent) break;
       cursor = next;
     }
-    if (cursor is CancellableRouterEvent && cursor.cancelToken.isCancelled) {
+    if (cursor is CancelGuardedRouterEvent && cursor.cancelToken.isCancelled) {
       return null;
     }
     if (cursor is PopRouterEvent && cursor.pageIdentity != null) {
@@ -344,7 +344,7 @@ final class RouterProxy
       );
       if (cancelTokens != null) {
         for (var i = cancelTokens.length - 1; i >= 0; i--) {
-          rewritten = CancellableRouterEvent(
+          rewritten = CancelGuardedRouterEvent(
             rewritten,
             cancelToken: cancelTokens[i],
           );

@@ -17,6 +17,11 @@ final class RouteScope {
   final String? id;
 
   /// Optional page decorator active while this scope is selected.
+  ///
+  /// Because [operator ==] compares [pageDecorator] by identity (`identical`),
+  /// pass a top-level, static, or cached [RoutePageDecorator] when deriving
+  /// [RouteScope] inside reactive signals; allocating a new inline closure on
+  /// every recomputation triggers a scope switch and remounts pages.
   final RoutePageDecorator? pageDecorator;
 
   @override

@@ -47,6 +47,7 @@ final class _CombinedTelemetry {
     required this.pageOverlaysClearedOnReboot,
     required this.replacedMediatorRetainedBack,
     required this.scopeGeneration,
+    required this.activeScheduledVisible,
   });
 
   final bool settledInAnyStack;
@@ -59,6 +60,7 @@ final class _CombinedTelemetry {
   final bool pageOverlaysClearedOnReboot;
   final bool replacedMediatorRetainedBack;
   final int scopeGeneration;
+  final bool activeScheduledVisible;
 }
 
 final class _CombinedHarness
@@ -153,6 +155,12 @@ final class _CombinedHarness
       'supervisor-generation-monotone',
       (prev, next, _) => next.scopeGeneration >= prev.scopeGeneration,
     ),
+    if (dropPolicies)
+      TemporalSpec.invariant(
+        'active-scheduled-app-overlay-is-visible-when-live',
+        when: (s) => s.hasState && s.state!.canCheckPatternSync,
+        holds: (s) => s.state!.activeScheduledVisible,
+      ),
   ]);
 
   Future<void> ensureInit() async {
@@ -273,6 +281,18 @@ final class _CombinedHarness
         !canCheckSync ||
         switchingOverlay.currentState.currentPatternPath ==
             supervisor.currentState.currentPatternPath;
+    final activeScheduled = scheduler.isDisposed
+        ? null
+        : scheduler.currentState.active;
+    var activeScheduledVisible = true;
+    if (canCheckSync &&
+        dropPolicies &&
+        activeScheduled is AppOverlaySchedulerRoute &&
+        !activeScheduled.route.isDismissed) {
+      final allowed = activeScheduled.route.allowedRoutes;
+      final currentPath = supervisor.currentState.currentPatternPath;
+      activeScheduledVisible = allowed == null || allowed.contains(currentPath);
+    }
 
     return _CombinedTelemetry(
       settledInAnyStack: settledInAnyStack,
@@ -285,6 +305,7 @@ final class _CombinedHarness
       pageOverlaysClearedOnReboot: pageOverlaysClearedOnReboot,
       replacedMediatorRetainedBack: replacedMediatorRetainedBack,
       scopeGeneration: supervisor.scopeGeneration,
+      activeScheduledVisible: activeScheduledVisible,
     );
   }
 

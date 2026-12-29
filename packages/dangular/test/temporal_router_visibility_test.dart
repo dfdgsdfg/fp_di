@@ -106,4 +106,57 @@ void main() {
       await router.dispose();
     },
   );
+
+  testWidgets(
+    'Low #2: pushing same-pattern route with different identity reports '
+    'covered and revealed',
+    (tester) async {
+      final host = Object();
+      TemporalRegistry.attachSpec<int, String, String, int, bool>(
+        host,
+        spec: () => const TemporalSpec.empty(),
+      );
+      final monitor =
+          TemporalRegistry.monitorOf<int, String, String, int, bool>(host)!;
+      final observer = TemporalWidgetObserver<int, String, String, int, bool>(
+        host: host,
+      )..attach();
+
+      final itemPattern = PatternPath.root / 'item';
+      final item1 = _SamePatternRoute('item-1', itemPattern);
+      final item2 = _SamePatternRoute('item-2', itemPattern);
+      final router = RouterStateMachine(initialRoutes: [item1]);
+      await router.init();
+      final bridge = TemporalRouterVisibilityObserver.forPattern(
+        router: router,
+        widgetObserver: observer,
+        patternPath: itemPattern,
+      );
+      final start = monitor.trace.length;
+      await router.pushRoute(item2, allowDuplicate: true);
+      await router.pop();
+      expect(monitor.trace.skip(start).map((s) => s.widget!.routePhase), [
+        RouteLifecyclePhase.covered,
+        RouteLifecyclePhase.top,
+      ]);
+
+      bridge.dispose();
+      observer.detach();
+      TemporalRegistry.detach(host);
+      await router.dispose();
+    },
+  );
+}
+
+final class _SamePatternRoute extends NavigationRoute {
+  const _SamePatternRoute(this.id, this.patternPath);
+  final String id;
+  @override
+  IdentityKey get key => ValueIdentityKey<String>(id);
+  @override
+  final PatternPath<()> patternPath;
+  @override
+  CanonicalPath<()> get path => patternPath.toCanonical();
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => throw UnimplementedError();
 }

@@ -63,6 +63,7 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
 
   late final List<NavigatorObserver> _resolvedObservers;
   final _pages = <IdentityKey, Page<dynamic>>{};
+  final _routeByPageKey = <IdentityKey, NavigationRoute>{};
   final List<String> _pendingRoutePaths = <String>[];
   final List<String> _pendingInitRoutePaths = <String>[];
   bool _replayingInitRoutePaths = false;
@@ -217,8 +218,11 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
       pages = List<Page<dynamic>>.generate(stack.length, (index) {
         final key = state.pageIdentityAt(index);
         activeKeys.add(key);
+        final route = stack[index];
+        if (onTransition != null) {
+          _routeByPageKey[key] = route;
+        }
         return _pages.putIfAbsent(key, () {
-          final route = stack[index];
           final built = route.buildPage(key.toLocalKey());
           final scoped = scopeDecorator == null
               ? built
@@ -356,6 +360,7 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
     _pendingInitRoutePaths.clear();
     _onNewRoutePath = null;
     _pages.clear();
+    _routeByPageKey.clear();
     _cachedStack = null;
     _cachedScopeGeneration = -1;
     _cachedPageIdentityPrefix = null;
@@ -373,20 +378,35 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
   void _emit(
     RouteStackMutationType type,
     Route<dynamic>? involved,
-    String reason,
-  ) {
+    String reason, {
+    bool evictInvolved = false,
+  }) {
     final callback = _delegate.onTransition;
-    if (callback == null || _delegate._disposed) return;
     final state = _delegate.router.currentState;
-    callback(
-      RouteTransition(
-        type: type,
-        arriving: state.currentRoute,
-        departing: _findRoute(involved, state.stack),
-        stack: state.stack,
-        reason: reason,
-      ),
-    );
+    final departing = _findRoute(involved, state.stack);
+    if (evictInvolved) {
+      final settings = involved?.settings;
+      if (settings is Page<dynamic>) {
+        final pageKey = settings.key?.tryToIdentityKey();
+        if (pageKey != null && !_delegate._pages.containsKey(pageKey)) {
+          _delegate._routeByPageKey.remove(pageKey);
+        }
+      }
+    }
+    if (callback == null || _delegate._disposed) return;
+    try {
+      callback(
+        RouteTransition(
+          type: type,
+          arriving: state.currentRoute,
+          departing: departing,
+          stack: state.stack,
+          reason: reason,
+        ),
+      );
+    } catch (error, stackTrace) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
   }
 
   NavigationRoute? _findRoute(
@@ -397,6 +417,8 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
     if (settings is Page<dynamic>) {
       final pageKey = settings.key?.tryToIdentityKey();
       if (pageKey != null) {
+        final tracked = _delegate._routeByPageKey[pageKey];
+        if (tracked != null) return tracked;
         final state = _delegate.router.currentState;
         for (var i = stack.length - 1; i >= 0; i--) {
           if (state.pageIdentityAt(i) == pageKey) {
@@ -428,6 +450,7 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
     RouteStackMutationType.pop,
     route,
     'didPop: ${route.settings.name}',
+    evictInvolved: true,
   );
 
   @override
@@ -435,6 +458,7 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
     RouteStackMutationType.pop,
     route,
     'didRemove: ${route.settings.name}',
+    evictInvolved: true,
   );
 
   @override
@@ -443,6 +467,7 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
         RouteStackMutationType.replaceTop,
         oldRoute,
         'didReplace: ${newRoute?.settings.name}',
+        evictInvolved: true,
       );
 }
 

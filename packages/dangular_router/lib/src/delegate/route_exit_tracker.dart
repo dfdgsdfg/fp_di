@@ -30,7 +30,12 @@ final class RouteExitTracker extends NavigatorObserver {
     _mounted.removeWhere((route) => route.navigator == null);
     if (_waiters.isEmpty) return;
     for (final waiter in _waiters.toList()) {
-      if (!_mounted.any(waiter.matcher)) _finish(waiter, true);
+      try {
+        if (!_mounted.any(waiter.matcher)) _finish(waiter, true);
+      } catch (error, stackTrace) {
+        _finish(waiter, false);
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
     }
   }
 

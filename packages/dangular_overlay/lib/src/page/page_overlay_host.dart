@@ -128,18 +128,40 @@ class _PageOverlayHostState extends State<PageOverlayHost>
 
   List<Widget> _buildOverlayChildren() {
     final entries =
-        widget.pageOverlay.state.value.stack.asMap().entries.toList()
+        widget.pageOverlay.state.value.stack
+            .where((r) => !r.isDismissed)
+            .toList()
+            .asMap()
+            .entries
+            .toList()
           ..sort((a, b) {
             final priority = b.value.priority.compareTo(a.value.priority);
             return priority == 0 ? a.key.compareTo(b.key) : priority;
           });
     return [
       for (final entry in entries)
-        OverlayRouteNavigator.scope(
+        Positioned.fill(
           key: (entry.value.key / ObjectIdentityKey(entry.value)).toLocalKey(),
-          onPop: (result) =>
-              widget.pageOverlay.popPageOverlay(entry.value.key, result),
-          builder: entry.value.builder,
+          child: Stack(
+            children: [
+              OverlayRouteNavigator.scope(
+                key: (entry.value.key / ObjectIdentityKey(entry.value))
+                    .toLocalKey(),
+                identity: entry.value,
+                onPop: (result) {
+                  final route = entry.value;
+                  if (route.isDismissed) return;
+                  if (!widget.pageOverlay.state.value.stack.any(
+                    (r) => identical(r, route),
+                  )) {
+                    return;
+                  }
+                  widget.pageOverlay.popPageOverlay(route.key, result);
+                },
+                builder: entry.value.builder,
+              ),
+            ],
+          ),
         ),
     ];
   }

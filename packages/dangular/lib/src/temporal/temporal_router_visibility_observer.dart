@@ -13,14 +13,25 @@ final class TemporalRouterVisibilityObserver {
   }) {
     assert(() {
       bool? top;
-      void update() {
-        final stack = router.currentState.stack;
-        final present = stack.any(matchesRoute);
-        if (!present) {
-          top = null;
+      NavigationRoute? tracked;
+      void update(RouterState state) {
+        final stack = state.stack;
+        if (tracked == null || !stack.any((r) => identical(r, tracked))) {
+          tracked = null;
+          for (var i = stack.length - 1; i >= 0; i--) {
+            if (matchesRoute(stack[i])) {
+              tracked = stack[i];
+              break;
+            }
+          }
+          if (tracked == null) {
+            top = null;
+            return;
+          }
+          top = identical(stack.last, tracked);
           return;
         }
-        final next = stack.isNotEmpty && matchesRoute(stack.last);
+        final next = stack.isNotEmpty && identical(stack.last, tracked);
         if (top != null && next != top) {
           if (next) {
             widgetObserver.onRouteRevealed();
@@ -31,8 +42,8 @@ final class TemporalRouterVisibilityObserver {
         top = next;
       }
 
-      update();
-      _detach = router.state.listen((_) => update());
+      update(router.currentState);
+      _detach = router.state.listen(update);
       return true;
     }());
   }

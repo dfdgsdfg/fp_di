@@ -34,7 +34,7 @@ abstract final class RouterPlanSteps {
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'push');
     return resolved.addCompletable(
-      CancellableRouterEvent(
+      CancelGuardedRouterEvent(
         PushRouterEvent(
           buildRoute(context),
           allowDuplicate: allowDuplicate,
@@ -55,7 +55,7 @@ abstract final class RouterPlanSteps {
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'pop');
     return resolved.addCompletable(
-      CancellableRouterEvent(
+      CancelGuardedRouterEvent(
         PopRouterEvent(policy: policy),
         cancelToken: context.cancelToken,
       ),
@@ -73,7 +73,7 @@ abstract final class RouterPlanSteps {
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'popUntil');
     return resolved.addCompletable(
-      CancellableRouterEvent(
+      CancelGuardedRouterEvent(
         PopUntilRouterEvent(predicate, policy: policy),
         cancelToken: context.cancelToken,
       ),
@@ -92,7 +92,7 @@ abstract final class RouterPlanSteps {
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'replaceTop');
     return resolved.addCompletable(
-      CancellableRouterEvent(
+      CancelGuardedRouterEvent(
         ReplaceTopRouterEvent(buildRoute(context), policy: policy),
         cancelToken: context.cancelToken,
       ),
@@ -111,7 +111,7 @@ abstract final class RouterPlanSteps {
   }) => CommandPlan.awaitEffect<S, E, void>((context) {
     final resolved = _resolveRouter(router, context, 'setStack');
     return resolved.addCompletable(
-      CancellableRouterEvent(
+      CancelGuardedRouterEvent(
         SetStackRouterEvent(buildStack(context), policy: policy),
         cancelToken: context.cancelToken,
       ),

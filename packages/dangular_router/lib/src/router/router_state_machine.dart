@@ -104,21 +104,22 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
   bool _isEventCancelled(RouterEvent event) {
     Object? cursor = event;
     for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
-      if (cursor is CancellableRouterEvent && cursor.cancelToken.isCancelled) {
+      if (cursor is CancelGuardedRouterEvent &&
+          cursor.cancelToken.isCancelled) {
         return true;
       }
       final next = cursor.event;
       if (identical(next, cursor)) break;
       cursor = next;
     }
-    return cursor is CancellableRouterEvent && cursor.cancelToken.isCancelled;
+    return cursor is CancelGuardedRouterEvent && cursor.cancelToken.isCancelled;
   }
 
   List<CancelToken>? _collectCancelTokens(RouterEvent event) {
     List<CancelToken>? tokens;
     Object? cursor = event;
     for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
-      if (cursor is CancellableRouterEvent) {
+      if (cursor is CancelGuardedRouterEvent) {
         (tokens ??= <CancelToken>[]).add(cursor.cancelToken);
       }
       final next = cursor.event;

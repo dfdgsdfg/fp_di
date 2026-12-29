@@ -1,14 +1,17 @@
 import 'package:flutter/widgets.dart';
+import 'package:fp_path/fp_path.dart';
 
 import 'contract.dart';
 
 /// Page for URL-addressable modal routes owned by the router.
 ///
 /// Supply [builder] to show a dialog directly, or override [createRoute].
-class RouterModalPage<T> extends Page<T> {
+class RouterModalPage<T> extends Page<T> implements RouterPageable {
   /// Creates a [RouterModalPage].
   const RouterModalPage({
     this.builder,
+    this.path,
+    this.patternPath,
     this.barrierDismissible = true,
     this.barrierColor,
     super.key,
@@ -22,11 +25,34 @@ class RouterModalPage<T> extends Page<T> {
   /// Optional builder for the modal dialog content.
   final WidgetBuilder? builder;
 
+  @override
+  final CanonicalPath<Object?>? path;
+
+  @override
+  final PatternPath<Object?>? patternPath;
+
   /// Whether tapping the barrier dismisses the modal route.
   final bool barrierDismissible;
 
   /// Optional barrier color; defaults to translucent black when [builder] runs.
   final Color? barrierColor;
+
+  /// Returns a copy of this page replacing [builder] while preserving key and
+  /// route metadata (useful inside `RoutePageDecorator` such as
+  /// `ScopeBoundary`).
+  RouterModalPage<T> withBuilder(WidgetBuilder builder) => RouterModalPage<T>(
+    builder: builder,
+    path: path,
+    patternPath: patternPath,
+    barrierDismissible: barrierDismissible,
+    barrierColor: barrierColor,
+    key: key,
+    name: name,
+    arguments: arguments,
+    restorationId: restorationId,
+    canPop: canPop,
+    onPopInvoked: onPopInvoked,
+  );
 
   @override
   Route<T> createRoute(BuildContext context) {
@@ -63,6 +89,8 @@ abstract class ModalNavigationRoute<T> extends NavigationRoute {
   Page<dynamic> buildPage(LocalKey pageKey) => RouterModalPage<T>(
     key: pageKey,
     name: path.toString(),
+    path: path,
+    patternPath: patternPath,
     builder: builder,
     barrierDismissible: barrierDismissible,
     barrierColor: barrierColor,

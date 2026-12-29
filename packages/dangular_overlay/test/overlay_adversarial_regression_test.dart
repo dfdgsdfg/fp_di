@@ -4,6 +4,7 @@ import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/material.dart' hide OverlayRoute;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
 
@@ -461,5 +462,179 @@ void main() {
       standaloneScheduler.dispose();
       await nav.dispose();
     });
+
+    testWidgets('M10: keyboard Enter cannot bypass blocking modal barrier in '
+        'OverlayHostView', (tester) async {
+      final nav = OverlayNavigatorStateMachine();
+      await nav.init();
+      var buttonPressed = 0;
+      final focusNode = FocusNode();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OverlayHostView(
+            overlayNavigator: nav,
+            child: Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  focusNode: focusNode,
+                  autofocus: true,
+                  onPressed: () => buttonPressed++,
+                  child: const Text('Submit'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sanity check: Enter triggers focused button when no modal is open.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(buttonPressed, 1);
+
+      // Push blocking modal: Enter must NOT trigger underlying button.
+      final blocking = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('blocking'),
+        barrierDismissible: false,
+        builder: (_) => const Material(child: Text('Locked')),
+      );
+      await nav.push(blocking);
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(buttonPressed, 1);
+
+      await nav.pop(blocking.key);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      focusNode.dispose();
+      await nav.dispose();
+    });
+
+    testWidgets(
+      'MED-02: stale OverlayRouteNavigator closure does not mis-pop replaced '
+      'route and unrelated parent rebuilds do not notify _RoutePopScope',
+      (tester) async {
+        final nav = OverlayNavigatorStateMachine();
+        await nav.init();
+        OverlayRouteNavigator<String>? capturedNav;
+        _DependentPopLeaf.builds = 0;
+        _DependentPopLeaf.onBuild = (routeNav) => capturedNav = routeNav;
+        final rebuildTrigger = ValueNotifier<int>(0);
+
+        final first = DialogOverlayRoute<String>(
+          key: const ValueIdentityKey<String>('wizard'),
+          builder: (_) => const _DependentPopLeaf(),
+        );
+        await nav.push(first);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<int>(
+              valueListenable: rebuildTrigger,
+              builder: (_, value, _) => OverlayHostView(
+                overlayNavigator: nav,
+                child: Text('parent:$value'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(_DependentPopLeaf.builds, 1);
+        expect(capturedNav, isNotNull);
+
+        // Unrelated parent rebuild should not notify _RoutePopScope dependents.
+        rebuildTrigger.value = 1;
+        await tester.pump();
+        expect(_DependentPopLeaf.builds, 1);
+
+        // Replace 'wizard' with a differently typed route.
+        final second = DialogOverlayRoute<int>(
+          key: const ValueIdentityKey<String>('wizard'),
+          builder: (_) => const Text('second'),
+        );
+        await nav.push(second);
+        await tester.pumpAndSettle();
+        expect(find.text('second'), findsOneWidget);
+
+        // Invoking stale captured closure MUST NOT pop second or throw.
+        capturedNav!.pop('stale');
+        await tester.pump();
+        expect(second.isDismissed, isFalse);
+        expect(nav.currentState.stack, [second]);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        _DependentPopLeaf.onBuild = null;
+        rebuildTrigger.dispose();
+        await nav.dispose();
+      },
+    );
+
+    testWidgets(
+      'MED-01: non-positioned PageOverlayHost child keeps its natural size '
+      'and does not swallow underlying page taps',
+      (tester) async {
+        final pageOverlay = PageOverlayStateMachine();
+        await pageOverlay.init();
+        var backgroundTaps = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PageOverlayHost(
+              pageOverlay: pageOverlay,
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ElevatedButton(
+                    onPressed: () => backgroundTaps++,
+                    child: const Text('BottomAction'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        pageOverlay.pushPageOverlay(
+          PageOverlayRoute<void>(
+            key: const ValueIdentityKey<String>('tip'),
+            builder: (_) => const SizedBox(
+              width: 120,
+              height: 40,
+              child: ColoredBox(color: Color(0xFF000000), child: Text('Tip')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final tipSize = tester.getSize(find.text('Tip'));
+        expect(tipSize.width, lessThanOrEqualTo(120));
+        expect(tipSize.height, lessThanOrEqualTo(40));
+
+        await tester.tap(find.text('BottomAction'));
+        await tester.pump();
+        expect(backgroundTaps, 1);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pageOverlay.dispose();
+      },
+    );
   });
+}
+
+final class _DependentPopLeaf extends StatelessWidget {
+  const _DependentPopLeaf();
+
+  static int builds = 0;
+  static void Function(OverlayRouteNavigator<String> nav)? onBuild;
+
+  @override
+  Widget build(BuildContext context) {
+    builds++;
+    onBuild?.call(OverlayRouteNavigator.of<String>(context));
+    return const Text('first');
+  }
 }

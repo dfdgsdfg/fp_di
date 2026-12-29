@@ -44,25 +44,47 @@ final class OverlayRouteNavigator<T> extends InheritedWidget {
       onPop != oldWidget.onPop;
 
   /// Installs the nongeneric inherited lookup scope around a route builder.
+  ///
+  /// Supplying a stable [identity] avoids notifying dependents on unrelated
+  /// parent rebuilds when [onPop] is recreated as a fresh closure.
   static Widget scope({
     required Key key,
     required void Function(Object?) onPop,
     required WidgetBuilder builder,
+    Object? identity,
+    bool isExiting = false,
   }) => OverlayRouteNavigator<dynamic>(
     key: key,
     onPop: onPop,
     child: _RoutePopScope(
       onPop: onPop,
+      identity: identity,
+      isExiting: isExiting,
       child: Builder(builder: builder),
     ),
   );
 }
 
 class _RoutePopScope extends InheritedWidget {
-  const _RoutePopScope({required this.onPop, required super.child});
+  const _RoutePopScope({
+    required this.onPop,
+    this.identity,
+    this.isExiting = false,
+    required super.child,
+  });
+
   final void Function(Object?) onPop;
+  final Object? identity;
+  final bool isExiting;
+
   @override
-  bool updateShouldNotify(_RoutePopScope oldWidget) => onPop != oldWidget.onPop;
+  bool updateShouldNotify(_RoutePopScope oldWidget) {
+    if (identity != null || oldWidget.identity != null) {
+      return !identical(identity, oldWidget.identity) ||
+          isExiting != oldWidget.isExiting;
+    }
+    return onPop != oldWidget.onPop;
+  }
 }
 
 /// Context passed to a custom [OverlayRouteViewBuilder] for rendering and
@@ -174,35 +196,41 @@ class _OverlayHostViewState extends State<OverlayHostView>
   VoidCallback? _unsubscribe;
   List<OverlayRoute<dynamic>> _lastVisible = const [];
   final List<OverlayRoute<dynamic>> _exitingRoutes = <OverlayRoute<dynamic>>[];
-  (OverlayNavigator?, int) _lastScopeSignature = (null, 0);
+  (OverlayNavigator?, String) _lastScopeSignature = (null, '');
 
   static bool _isModalRoute(OverlayRoute<dynamic> route) => route.hasBarrier;
 
-  (OverlayNavigator?, int) _currentScopeSignature() {
+  (OverlayNavigator?, String) _currentScopeSignature() {
     var current = widget.overlayNavigator;
-    var generationSum = 0;
+    final generations = StringBuffer();
     var hasProxy = false;
     while (current is OverlayNavigatorProxy) {
+      if (hasProxy) generations.write('/');
       hasProxy = true;
-      generationSum += current.scopeGeneration;
+      generations.write(current.scopeGeneration);
       final active = current.activeNavigator;
-      if (active == null) return (null, generationSum);
+      if (active == null) return (null, generations.toString());
       current = active;
     }
-    return (hasProxy ? current : null, generationSum);
+    return (hasProxy ? current : null, generations.toString());
   }
 
   static bool _scopeChanged(
-    (OverlayNavigator?, int) previous,
-    (OverlayNavigator?, int) next,
+    (OverlayNavigator?, String) previous,
+    (OverlayNavigator?, String) next,
   ) => !identical(previous.$1, next.$1) || previous.$2 != next.$2;
+
+  List<OverlayRoute<dynamic>> _liveVisibleRoutes() => widget
+      .overlayNavigator
+      .currentState
+      .paintStack
+      .where((r) => !r.isDismissed)
+      .toList();
 
   void _subscribe() {
     _exitingRoutes.clear();
     _lastScopeSignature = _currentScopeSignature();
-    _lastVisible = List<OverlayRoute<dynamic>>.of(
-      widget.overlayNavigator.state.value.paintStack,
-    );
+    _lastVisible = _liveVisibleRoutes();
     _unsubscribe = widget.overlayNavigator.state.listen((_) {
       _syncExitingRoutes();
       requestHostRebuild();
@@ -210,7 +238,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
   }
 
   void _syncExitingRoutes() {
-    final nextVisible = widget.overlayNavigator.state.value.paintStack;
+    final nextVisible = _liveVisibleRoutes();
     final nextSignature = _currentScopeSignature();
     final scopeSwitched = _scopeChanged(_lastScopeSignature, nextSignature);
     _lastScopeSignature = nextSignature;
@@ -271,7 +299,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
 
   @override
   Widget build(BuildContext context) {
-    final active = widget.overlayNavigator.state.value.paintStack;
+    final active = _liveVisibleRoutes();
     // Place exiting routes before active routes so incoming modals of the same
     // lane and priority paint above exiting transitions.
     final entries =
@@ -294,12 +322,26 @@ class _OverlayHostViewState extends State<OverlayHostView>
         return a.order.compareTo(b.order);
       });
     }
+    var topBlockingIndex = -1;
+    for (var i = entries.length - 1; i >= 0; i--) {
+      if (!entries[i].isExiting && entries[i].route.hasBarrier) {
+        topBlockingIndex = i;
+        break;
+      }
+    }
+    final hasBlockingModal = topBlockingIndex != -1;
     return Stack(
       fit: StackFit.expand,
       children: [
-        widget.child,
-        for (final entry in entries)
-          _render(context, entry.route, isExiting: entry.isExiting),
+        ExcludeFocus(excluding: hasBlockingModal, child: widget.child),
+        for (var i = 0; i < entries.length; i++)
+          _render(
+            context,
+            entries[i].route,
+            isExiting: entries[i].isExiting,
+            excludeFocus: hasBlockingModal && i < topBlockingIndex,
+            trapFocus: i == topBlockingIndex,
+          ),
       ],
     );
   }
@@ -311,10 +353,17 @@ class _OverlayHostViewState extends State<OverlayHostView>
     BuildContext context,
     OverlayRoute<dynamic> route, {
     required bool isExiting,
+    required bool excludeFocus,
+    required bool trapFocus,
   }) {
     final widgetKey = _widgetKeyFor(route);
     void pop(Object? result) {
-      if (isExiting) return;
+      if (isExiting || route.isDismissed) return;
+      if (!widget.overlayNavigator.currentState.stack.any(
+        (r) => identical(r, route),
+      )) {
+        return;
+      }
       widget.overlayNavigator.add(
         PopOverlayEvent(key: route.key, result: result),
       );
@@ -326,8 +375,24 @@ class _OverlayHostViewState extends State<OverlayHostView>
     final content = OverlayRouteNavigator.scope(
       key: widgetKey,
       onPop: pop,
+      identity: route,
+      isExiting: isExiting,
       builder: route.builder,
     );
+
+    Widget wrapFocus(Widget child) {
+      if (route.hasBarrier) {
+        return ExcludeFocus(
+          excluding: excludeFocus || isExiting,
+          child: FocusScope(
+            autofocus: trapFocus,
+            canRequestFocus: !excludeFocus && !isExiting,
+            child: child,
+          ),
+        );
+      }
+      return ExcludeFocus(excluding: excludeFocus, child: child);
+    }
 
     final customBuilder = widget.routeViewBuilder;
     if (customBuilder != null) {
@@ -343,7 +408,7 @@ class _OverlayHostViewState extends State<OverlayHostView>
       );
       return Positioned.fill(
         key: widgetKey,
-        child: IgnorePointer(ignoring: isExiting, child: rendered),
+        child: wrapFocus(IgnorePointer(ignoring: isExiting, child: rendered)),
       );
     }
 
@@ -351,23 +416,25 @@ class _OverlayHostViewState extends State<OverlayHostView>
       // A Stack does not hit-test its uncovered area. Avoid an opaque box.
       return Positioned.fill(
         key: widgetKey,
-        child: Stack(children: [content]),
+        child: wrapFocus(Stack(children: [content])),
       );
     }
     final dismissible = !isExiting && route.isUserDismissible;
     return Positioned.fill(
       key: widgetKey,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: ModalBarrier(
-              color: route.barrierColor ?? const Color(0x80000000),
-              dismissible: dismissible,
-              onDismiss: dismissible ? onUserDismiss : null,
+      child: wrapFocus(
+        Stack(
+          children: [
+            Positioned.fill(
+              child: ModalBarrier(
+                color: route.barrierColor ?? const Color(0x80000000),
+                dismissible: dismissible,
+                onDismiss: dismissible ? onUserDismiss : null,
+              ),
             ),
-          ),
-          Align(alignment: route.defaultAlignment, child: content),
-        ],
+            Align(alignment: route.defaultAlignment, child: content),
+          ],
+        ),
       ),
     );
   }

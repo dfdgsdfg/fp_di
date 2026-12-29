@@ -275,10 +275,10 @@ final class ResolveRawPathRouterEvent extends RouterEvent {
 ///
 /// If [cancelToken] is already cancelled when the router FIFO queue dequeues
 /// this event, the router settles the event without mutating the stack.
-final class CancellableRouterEvent extends RouterEvent
+final class CancelGuardedRouterEvent extends RouterEvent
     implements DelegatableEvent<RouterEvent> {
-  /// Creates a [CancellableRouterEvent] guarding [event] with [cancelToken].
-  CancellableRouterEvent(this.event, {required this.cancelToken})
+  /// Creates a [CancelGuardedRouterEvent] guarding [event] with [cancelToken].
+  CancelGuardedRouterEvent(this.event, {required this.cancelToken})
     : super(policy: event.policy);
 
   @override

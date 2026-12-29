@@ -94,7 +94,7 @@ final class SessionRouterProxy implements NavigationRouter {
       return;
     }
     _router!.add(
-      CancellableRouterEvent(event, cancelToken: _detachCancel.token),
+      CancelGuardedRouterEvent(event, cancelToken: _detachCancel.token),
     );
   }
 
@@ -105,7 +105,7 @@ final class SessionRouterProxy implements NavigationRouter {
       return Future<void>.value();
     }
     return _router!.addCompletable(
-      CancellableRouterEvent(event, cancelToken: _detachCancel.token),
+      CancelGuardedRouterEvent(event, cancelToken: _detachCancel.token),
     );
   }
 

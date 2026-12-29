@@ -94,7 +94,7 @@ final class RouterHistoryStore {
       _emitter = SeededStateEmitter<RouterHistorySnapshot>(
         initialState: RouterHistorySnapshot(),
       ) {
-    _record(router.currentState.stack, RouterHistorySource.initial);
+    _record(router.currentState, RouterHistorySource.initial);
     _unlisten = router.state.listen(_onStateChanged);
   }
 
@@ -105,6 +105,8 @@ final class RouterHistoryStore {
   NavigationRouter? _router;
   VoidCallback? _unlisten;
   List<NavigationRoute>? _lastStack;
+  int? _lastScopeGeneration;
+  IdentityKey? _lastPageIdentityPrefix;
   int _sequence = 0;
   bool _disposed = false;
 
@@ -119,9 +121,12 @@ final class RouterHistoryStore {
 
   void _onStateChanged(RouterState next) {
     if (_disposed || _router == null) return;
-    final nextStack = next.stack;
-    if (_sameStack(_lastStack, nextStack)) return;
-    _record(nextStack, RouterHistorySource.router);
+    if (_lastScopeGeneration == next.scopeGeneration &&
+        _lastPageIdentityPrefix == next.pageIdentityPrefix &&
+        _sameStack(_lastStack, next.stack)) {
+      return;
+    }
+    _record(next, RouterHistorySource.router);
   }
 
   static bool _sameStack(
@@ -141,14 +146,16 @@ final class RouterHistoryStore {
     return true;
   }
 
-  void _record(List<NavigationRoute> stack, RouterHistorySource source) {
-    _lastStack = stack;
+  void _record(RouterState state, RouterHistorySource source) {
+    _lastStack = state.stack;
+    _lastScopeGeneration = state.scopeGeneration;
+    _lastPageIdentityPrefix = state.pageIdentityPrefix;
     _entries.addLast(
       RouterHistoryEntry(
         sequence: _sequence++,
         occurredAt: DateTime.now(),
         source: source,
-        stack: stack,
+        stack: state.stack,
       ),
     );
     while (_entries.length > _maxEntries) {
@@ -166,6 +173,9 @@ final class RouterHistoryStore {
   void clear() {
     if (_disposed) return;
     _entries.clear();
+    _lastStack = null;
+    _lastScopeGeneration = null;
+    _lastPageIdentityPrefix = null;
     _emitSnapshot();
   }
 
@@ -177,7 +187,11 @@ final class RouterHistoryStore {
     _unlisten = null;
     _router = null;
     _lastStack = null;
+    _lastScopeGeneration = null;
+    _lastPageIdentityPrefix = null;
     _entries.clear();
+    // Overwrite the emitter's retained snapshot so a held disposed store cannot
+    // pin evicted NavigationRoute payloads in memory.
     _emitter.emit(RouterHistorySnapshot());
     _emitter.close();
   }

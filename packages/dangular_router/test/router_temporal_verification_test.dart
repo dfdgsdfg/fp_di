@@ -1767,9 +1767,12 @@ TemporalGenerator<_NestedSwitchingHarness> _buildNestedSwitchingGenerator() =>
           name: 'push_on_outer',
           weight: 3,
           guard: (h) => !h.outer.isDisposed,
-          run: (h, _) async {
+          run: (h, ctx) async {
             await h.ensureInit();
-            await h.outer.pushRoute(_ModelRoute('n-${++h._seq}'));
+            // Mix shared route names across scopes so generation-prefix
+            // collisions on identical (key, index, path) are actively hunted.
+            final name = ctx.rng.nextBool() ? 'shared' : 'n-${++h._seq}';
+            await h.outer.pushRoute(_ModelRoute(name), allowDuplicate: true);
             h.record('push_on_outer');
           },
         ),

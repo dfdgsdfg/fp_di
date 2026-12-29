@@ -13,8 +13,8 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
   /// the duplicate and settles its `route.future` with `null`.
   PriorityOverlayScheduler({
     this.deduplicateByKey = true,
-    bool Function(OverlaySchedulerRoute entry)? isEligible,
-  }) : _isEligible = isEligible;
+    bool Function(OverlaySchedulerRoute entry)? canDispatch,
+  }) : _canDispatch = canDispatch;
 
   /// Whether duplicate-key enqueues are dropped while matching entries remain
   /// active or pending.
@@ -24,20 +24,22 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
     initialState: const OverlaySchedulerState(),
   );
   final _pending = <OverlaySchedulerRoute>[];
-  bool Function(OverlaySchedulerRoute entry)? _isEligible;
+  bool Function(OverlaySchedulerRoute entry)? _canDispatch;
   OverlaySchedulerRoute? _active;
   bool _disposed = false;
 
-  /// Updates the eligibility predicate evaluated before promoting pending
-  /// entries and re-evaluates queued candidates.
-  void setEligibility(bool Function(OverlaySchedulerRoute entry)? predicate) {
+  /// Updates the dispatch filter evaluated before promoting pending entries
+  /// and evaluates queued candidates.
+  void setDispatchFilter(
+    bool Function(OverlaySchedulerRoute entry)? predicate,
+  ) {
     if (_disposed) return;
-    _isEligible = predicate;
+    _canDispatch = predicate;
     _promote();
   }
 
-  /// Re-evaluates pending entries against the current eligibility predicate.
-  void reevaluate() {
+  /// Evaluates pending entries against the current dispatch filter.
+  void evaluate() {
     if (_disposed) return;
     _promote();
   }
@@ -123,11 +125,11 @@ final class PriorityOverlayScheduler implements OverlayScheduler {
   void _promote() {
     _pending.removeWhere((entry) => entry.route.isDismissed);
     if (_active == null && _pending.isNotEmpty) {
-      final eligible = _isEligible;
+      final canDispatch = _canDispatch;
       var best = -1;
       for (var i = 0; i < _pending.length; i++) {
         final candidate = _pending[i];
-        if (eligible != null && !eligible(candidate)) continue;
+        if (canDispatch != null && !canDispatch(candidate)) continue;
         if (best == -1 || candidate.priority < _pending[best].priority) {
           best = i;
         }

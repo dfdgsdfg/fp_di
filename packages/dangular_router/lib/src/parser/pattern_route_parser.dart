@@ -70,7 +70,18 @@ final class PatternRouteParser implements RouteParser {
 
   bool _matchesPrimaryTemplate(Uri uri, PatternPath<Object?> primary) {
     final (rawSegments, length) = _normalizedSegments(uri);
-    return _matchesSinglePattern(primary, rawSegments, length);
+    if (!_matchesSinglePattern(primary, rawSegments, length)) return false;
+    for (var i = 0; i < length; i++) {
+      final segment = primary.segments[i];
+      if (segment is ParamSegment<Object?>) {
+        try {
+          if (segment.param.codec.decode(rawSegments[i]) == null) return false;
+        } catch (_) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   static (List<String>, int) _normalizedSegments(Uri uri) {

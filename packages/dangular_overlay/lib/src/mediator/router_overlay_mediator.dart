@@ -170,7 +170,7 @@ final class RouterOverlayMediator implements OverlayMediator {
     }
     final queue = scheduler;
     if (_initialized && queue is PriorityOverlayScheduler) {
-      queue.reevaluate();
+      queue.evaluate();
     }
   }
 
@@ -248,7 +248,7 @@ final class RouterOverlayMediator implements OverlayMediator {
             }
           }
           if (queue is PriorityOverlayScheduler) {
-            queue.reevaluate();
+            queue.evaluate();
           }
         }
         _emitSnapshot();
@@ -266,7 +266,7 @@ final class RouterOverlayMediator implements OverlayMediator {
           _emitSnapshot();
         });
         if (queue is PriorityOverlayScheduler) {
-          queue.setEligibility(_isEntryEligible);
+          queue.setDispatchFilter(_isEntryEligible);
         }
         _dispatch(queue.state.value.active);
       }
@@ -281,7 +281,7 @@ final class RouterOverlayMediator implements OverlayMediator {
       _unlistenOverlay = null;
       final queue = scheduler;
       if (queue is PriorityOverlayScheduler) {
-        queue.setEligibility(null);
+        queue.setDispatchFilter(null);
       }
       _clearRegisteredBackHandler();
       rethrow;
@@ -454,7 +454,7 @@ final class RouterOverlayMediator implements OverlayMediator {
     _unlistenScheduler?.call();
     final queue = scheduler;
     if (queue is PriorityOverlayScheduler) {
-      queue.setEligibility(null);
+      queue.setDispatchFilter(null);
     }
     _withdraw(_dispatched, dispatchedAppNavigator: _dispatchedAppNavigator);
     scheduler?.clear();
