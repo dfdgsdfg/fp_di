@@ -380,7 +380,7 @@ The runtime computes `⇢` from the shapes before it creates anything.
 ### Laws
 
 The rules give laws, and property tests in
-[`test/laws_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/test/laws_test.dart) check each one with generated
+[`test/pbt/laws_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/test/pbt/laws_test.dart) check each one with generated
 dependencies, components, modules, and chains. A module has no `==`, so a law
 about modules compares their members and origins.
 

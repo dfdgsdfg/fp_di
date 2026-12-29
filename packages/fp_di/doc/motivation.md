@@ -86,7 +86,7 @@ states what is adopted and what is left out.
 
 The combination is checked, not only stated:
 
-- [Property tests](../test/laws_test.dart) check the laws of
+- [Property tests](../test/pbt/laws_test.dart) check the laws of
   shapes, components, modules, and values with generated inputs.
 - [Model-checking suites](../../../verification/test) check lazy resources,
   activation, rollback, reconciliation, cancellation, disposal, teardown,

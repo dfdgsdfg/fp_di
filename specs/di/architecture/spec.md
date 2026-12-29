@@ -565,9 +565,9 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Static, as a core test
 - **Target:** the files of `packages/fp_di/lib/src/core/`
-- **Files:** [`core_purity_test.dart`](../../../packages/fp_di/test/core_purity_test.dart)
+- **Files:** [`core_purity_test.dart`](../../../packages/fp_di/test/unit/core/core_purity_test.dart)
 - **Fixtures:** the source text of each file of `core/`
-- **Pass:** `dart run agents/scripts/test_core.dart packages/fp_di/test/core_purity_test.dart`; the folder has files, no file imports `dart:async` or a file of `runtime/`, and no line names `Future`, `Completer`, `Stream`, `Timer`, `Zone`, `async`, or `await`
+- **Pass:** `dart run agents/scripts/test_core.dart packages/fp_di/test/unit/core/core_purity_test.dart`; the folder has files, no file imports `dart:async` or a file of `runtime/`, and no line names `Future`, `Completer`, `Stream`, `Timer`, `Zone`, `async`, or `await`
 - **Evidence:** present
 
 ### <a id="v-l-ar-di-003"></a>V-L-AR-DI-003 — `[lint]` Paper adoption claims
@@ -592,7 +592,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeProvider` with `di` and `watchDi` lookup
-- **Files:** `packages/fp_di_flutter/test/fp_di_flutter_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/fp_di_flutter_test.dart`
 - **Fixtures:** Root/child scopes, watched and plain Builder counters, unrelated key.
 - **Pass:** Plain builds remain unchanged; watched builds reflect only the relevant publisher change.
 - **Evidence:** present
@@ -601,7 +601,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeProvider.fixed` when its parent supplies another scope
-- **Files:** `packages/fp_di_flutter/test/scope_regression_test.dart`
+- **Files:** `packages/fp_di_flutter/test/quality/scope_regression_test.dart`
 - **Fixtures:** Two root scopes that publish the same key, one child object for both trees, a lookup with `listenToScope`, a watched Builder, and a plain Builder counter.
 - **Pass:** The listening lookup and the watcher read the replacement scope. The plain Builder does not rebuild. Both scopes answer a read after the provider is removed.
 - **Evidence:** present
@@ -610,7 +610,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeProvider` with a `ValueListenable<Scope>`
-- **Files:** `packages/fp_di_flutter/test/scope_listenable_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/scope_listenable_test.dart`
 - **Fixtures:** A parent scope and a session child that publish the same key, a `ValueNotifier<Scope>`, plain and watched Builder counters, a parent that initializes late, and a lookup with `listenToScope`.
 - **Pass:** After the value changes and the session scope is disposed with no frame between, a plain lookup reads the parent value, also while the release of a session member still runs. The watcher rebuilds once, follows a late key of the replacement scope, and no lookup exception occurs. The listening lookup rebuilds for the replacement and not for the change of a key, and a replaced listenable keeps no listener.
 - **Evidence:** present
@@ -619,7 +619,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeProvider` change handling
-- **Files:** `packages/fp_di_flutter/test/scope_disposal_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/scope_disposal_test.dart`
 - **Fixtures:** A parent scope, a child scope, a watched Builder counter, and a member whose dispose function waits for a `Completer`.
 - **Pass:** The disposal of the published scope, a disposal that has started and not finished, and the disposal of another scope of the same root leave the build count at one, with no lookup exception.
 - **Evidence:** present
@@ -637,7 +637,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `watchMaybeDiNode` and `maybeDiNode`
-- **Files:** `packages/fp_di_flutter/test/node_state_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/node_state_test.dart`
 - **Fixtures:** A parent scope that initializes after its child; a child member that activates, a child member whose `create` throws, and a key that no node publishes; Builder counters; a `ValueNotifier<Scope>` for the replacement.
 - **Pass:** Each watcher of a node reads pending before the parent initializes. After it, the watchers read the value and the failure with one rebuild each. The watcher of the key without a node and the non-listening read do not rebuild. After a replacement, the watcher reads the node of the new scope, and the disposal of that scope rebuilds nothing.
 - **Evidence:** present
@@ -646,7 +646,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeProvider.maybeOf`
-- **Files:** `packages/fp_di_flutter/test/scope_maybe_of_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/scope_maybe_of_test.dart`
 - **Fixtures:** A widget tree with no provider and one with a fixed provider; a reader in `build` and a reader in `initState`; one `Builder` instance with a `GlobalKey` that moves below a provider.
 - **Pass:** With no provider, `maybeOf` returns null in each lookup mode and in `initState`, and `of` throws a `FlutterError`. With a provider, each call returns the scope that `of` returns, and a call with `key:` rebuilds when the member is disposed. A call with `key:`, `nodeKey:`, or `listenToScope:` that found no provider rebuilds the moved widget, which then reads the published scope.
 - **Evidence:** present
@@ -655,7 +655,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeProvider`, `ScopeBoundary`, and the reads of `DiBuildContext` in [Lifecycles of the adapter](#lifecycles-of-the-adapter)
-- **Files:** `packages/fp_di_flutter/test/adapter_history_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/adapter_history_test.dart`
 - **Fixtures:** A `Random` with the seed of the history. An app scope, session scopes that are its children, and a `ValueNotifier<Scope>`. A `MaterialApp` with a `Navigator` below a `ScopeProvider.listenable`. Watchers of a value, of a node, and of the scope; a widget that replaces the scope from `State.dispose`; a page whose `State` owns a child scope; routes of the session below a `ScopeBoundary` that read a session key with a strict read; a logout that changes the value, disposes the session without waiting, and pops the routes of the session; a disposal of the session that ignores the holds in the middle of a transition; and a move of a boundary with a `GlobalKey`. One defect of the harness for each check: a watcher that reads without listening, a logout that disposes before it changes the value, a disposal step that also withdraws a watched member, a history that ends with the provider mounted, and a route of the session below a fixed provider instead of a boundary.
 - **Pass:** 40 histories of 40 steps with the seeds 0 to 39 report no violation of `NoFailedRead`, `WatcherCurrent`, `NoRebuildForDisposal`, `NoWorkAfterUnmount`, and `NoReleaseBeforeUnmount`, and each kind of step runs at least one time. A disposal that still waits after the last unmount of a history is reported as `NoFailedRead`. A logout pops the routes above the lowest route of the session too. Each control runs 10 histories with the seeds 0 to 9 and reports its check; a control that reports nothing fails and names the defect, the seeds, and the checks that reported.
 - **Evidence:** present
@@ -664,7 +664,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** the move of `ScopeProvider` to a new scope, and the frame of a transition
-- **Files:** `packages/fp_di_flutter/test/scope_replacement_phase_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/scope_replacement_phase_test.dart`
 - **Fixtures:** An app scope and a session scope with different values of one key, and a `ValueNotifier<Scope>`. A widget that changes the value from `State.dispose`, one that changes it from a build inside a frame, and one that changes it from a build that the test starts with `BuildOwner.buildScope` in the scheduler phase `idle`. A `State.dispose` that changes the value and then calls `dispose` on the old scope. A watcher of the key, a widget that listens to the scope, and a widget that reads without listening.
 - **Pass:** After each change, `takeException` is null, a lookup reads the new scope, and a frame is scheduled. After the frames that the provider asked for, the watcher shows the value of the new scope and the widget that listens to the scope has built two times. The change from a build outside a frame needs two frames: the end of the first one moves the provider. After the `State.dispose` that also disposes, no exception occurs, the watcher shows the value of the new scope, and the old scope has the phase `disposed`. The creation and the disposal of a child scope schedule no frame below a provider with no watched key, and one frame below a provider with a watched key.
 - **Evidence:** present
@@ -673,7 +673,7 @@ an explicit contract extension and validation of its interaction with this profi
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeBuilder`
-- **Files:** `packages/fp_di_flutter/test/scope_builder_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/scope_builder_test.dart`
 - **Fixtures:** App scopes with a name key, and a child module whose member reads it. A member whose `create` waits for a `Completer`, a member whose `create` throws, and a member whose release throws. A `ValueNotifier<Scope>` above the widget for the replacement, and a disposal of the old parent in the same turn for the logout. A widget whose `State.dispose` disposes a child of the scope of the `ScopeBuilder`, which notifies inside the call, and withdraws the name. A build counter, and a builder that reads a key, so a build after the disposal throws.
 - **Pass:** The builder reads `initializing`, then `initialized`, and a lookup below reads the key of the parent from the first build. A throwing `create` gives an `ActivationException` in the snapshot while the phase is `declared`. An unmount during `initialize` disposes the scope and reports one `ActivationCanceledException` with one rollback failure; without a failed release, nothing is reported. An unmount after `initialize` reports the `DisposeException` of a failed release. A replacement above calls `create` again, disposes the old child, and shows the value of the new one; a rebuild with the same scope above calls no `create`. A child scope that initializes and leaves calls no builder. The transitions from `State.dispose` give no exception, and the withdrawal shows after the frames. A disposal of the scope by its owner, and a rebuild from above after it, call no builder. A logout that changes the listenable above and disposes the old parent in one turn, with the child initialized or still initializing, gives no exception, a new child of the new parent, and a snapshot without an error. `create` without a provider throws a `FlutterError`.
 - **Evidence:** present
@@ -692,7 +692,7 @@ inside a transition; the build at a later frame is a defense.
 
 - **Layer:** Flutter widget
 - **Target:** `ScopeBoundary`
-- **Files:** `packages/fp_di_flutter/test/scope_boundary_test.dart`
+- **Files:** `packages/fp_di_flutter/test/unit/scope_boundary_test.dart`
 - **Fixtures:** An app scope and a session scope with a member that logs its release, a `ValueNotifier<Scope>` above a `MaterialApp`, two pushed routes that read a session key with `context.di` below a `ScopeBoundary`, one with a `debugLabel` and one in a named route, a boundary that mounts after the request, a widget below a boundary that rebuilds on each frame and reads a session key, a boundary under a `GlobalKey` that moves to another parent, a route covered by a pushed route, and a second session scope for the rebuild.
 - **Pass:** After the change of the value and the request in one turn, and the pop of both routes, the reads in the middle of each exit transition return the session value and `takeException` is null; each builder reads `disposeRequested`; the release log stays empty until the second route unmounts, and the `dispose` future completes after it. A boundary that mounts after the request does not delay the disposal. A disposal with `ignoreHolds` and a mounted boundary calls no builder after `disposing`, removes the subtree at the next frame, and an animation below it that ticks in that frame gives no error. A rebuild with the second scope moves the hold. The move with the `GlobalKey` keeps the hold open. The covered route keeps the disposal waiting until it is removed. `describe` of the waiting scope lists the `debugLabel` and the route name. No `initialize` and no `dispose` call comes from the widget.
 - **Evidence:** present

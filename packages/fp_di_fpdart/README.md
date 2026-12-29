@@ -133,7 +133,7 @@ differential cross-verification from the workspace root:
 
 ```sh
 dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test
-dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test/differential_temporal_test.dart
+dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test/pbt/differential_temporal_test.dart
 dart run packages/fp_di_fpdart/benchmark/compare_benchmark.dart
 ```
 

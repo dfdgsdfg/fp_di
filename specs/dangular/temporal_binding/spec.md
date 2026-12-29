@@ -106,7 +106,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalViewModelObserver`, `TemporalTransitionStatusMapper`
-- **Files:** `packages/dangular/test/temporal_view_model_observer_test.dart`
+- **Files:** `packages/dangular_view_model/test/temporal/temporal_view_model_observer_test.dart`
 - **Fakes / Fixtures:** non-spec-bound `CommandViewModel`, `TemporalSpec`, `TemporalTestZone`
 - **Pass:** all VM channels (create, event, state, transition, notification, dispose) record accurately; `TransitionStatus` maps 1:1; liveness obligations check on quiescence and dispose; monitor detaches on dispose.
 - **Evidence:** present.
@@ -115,7 +115,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalViewModelObserver.onError`, `onTransition`, `onNotification`
-- **Files:** `packages/dangular/test/temporal_view_model_observer_test.dart`
+- **Files:** `packages/dangular_view_model/test/temporal/temporal_view_model_observer_test.dart`
 - **Fakes / Fixtures:** violating `TemporalSpec`, non-spec-bound `CommandViewModel` emitting both domain errors and invariant violations
 - **Pass:** domain errors record via `onFailure`; `TemporalViolation` never recurses into `onFailure`; violations capture in `TemporalTestZone.capture` and surface via `onViolation` or uncaught zone error outside a capturing zone.
 - **Evidence:** present.
@@ -124,7 +124,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalViewModelScope`, `TemporalViewModelScope.value`
-- **Files:** `packages/dangular/test/temporal_view_model_scope_test.dart`
+- **Files:** `packages/dangular_view_model/test/temporal/temporal_view_model_scope_test.dart`
 - **Fakes / Fixtures:** `CommandViewModel`, `TemporalSpec`, `TemporalTestZone`, `testWidgets`
 - **Pass:** widget render phases, `paramKey` updates, and VM channels unify on one `TemporalMonitor`; violating widget+VM properties report via `containsTemporalViolation`; `.value` scope unregisters cleanly across swap and unmount without disposing caller VM.
 - **Evidence:** present.
@@ -133,7 +133,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalRouterVisibilityObserver`
-- **Files:** `packages/dangular/test/temporal_router_visibility_test.dart`
+- **Files:** `packages/dangular_router/test/temporal/temporal_router_visibility_test.dart`
 - **Fakes / Fixtures:** `RouterStateMachine`, `TemporalWidgetObserver`, `TemporalMonitor`
 - **Pass:** pushing above tracked route emits `covered` once; pushing another route while already covered emits no duplicate; popping back emits `top`; `dispose()` detaches router listener cleanly.
 - **Evidence:** present.

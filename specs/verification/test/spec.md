@@ -48,28 +48,28 @@ or a formal refinement of the Dart implementation.
 
 | Test layer | Boundary and fixture | Existing evidence location |
 |---|---|---|
-| Core unit | component and `Dependency` shapes, waiting publishers, optional reads, and publication | [`algebra_test.dart`](../../../packages/fp_di/test/algebra_test.dart) |
-| Core lifecycle unit | scopes, rollback, cleanup aggregation, dependent-first withdrawal, publisher identity, and serialized mutations | [`core_test.dart`](../../../packages/fp_di/test/core_test.dart) and [`regression_test.dart`](../../../packages/fp_di/test/regression_test.dart) |
-| Core observation unit | `whenActive`, `missing`, and `describe` across dormant, activating, active, failed, canceled, blocked, and disposed nodes | [`observation_test.dart`](../../../packages/fp_di/test/observation_test.dart) |
-| Core arity unit | `Dependency1` to `Dependency8` shapes, tear-off inference, `create` with and without `dispose` | [`dependency_n_test.dart`](../../../packages/fp_di/test/dependency_n_test.dart) |
-| Core teardown unit | overlapping releases of a disposed scope, a publisher that waits for a gated dependent, read order against creation order, and dispose failure order under swapped timings; the scheduler on a committed read cycle that the public API cannot keep | [`concurrent_teardown_test.dart`](../../../packages/fp_di/test/concurrent_teardown_test.dart) and [`teardown_scheduler_test.dart`](../../../packages/fp_di/test/teardown_scheduler_test.dart) |
-| Core composition unit | `Completer`-gated independent module members and token keys, failing members with a sibling in flight, and trace-based release order | [`module_concurrency_test.dart`](../../../packages/fp_di/test/module_concurrency_test.dart) |
-| Core holds of a disposal | open holds of a scope and of its child, a waiting member, another scope of the root, a listener that closes a hold inside a mutation, an ancestor that ignores the holds, a slow wait, `IgnoredHoldsException`, a lazy creation in flight, and the stack trace of a hold with and without assertions | [`dispose_hold_test.dart`](../../../packages/fp_di/test/dispose_hold_test.dart) |
-| Core laws | property-based generators over dependencies, components, modules, and chains; the laws of the shape algebra, concatenation, selection, and the values and releases of a run without cancellation | [`laws_test.dart`](../../../packages/fp_di/test/laws_test.dart) |
-| Core random history | seeded command sequences over a small graph with gated create and dispose callbacks; invariants over the event trace | [`lifecycle_fuzz_test.dart`](../../../packages/fp_di/test/lifecycle_fuzz_test.dart) |
-| Core zone unit | a call from the real zone after a call in a zone that stopped, and the reverse, with a manual microtask queue | [`dead_zone_test.dart`](../../../packages/fp_di/test/dead_zone_test.dart) |
-| Flutter widget | lookup/watch behavior, component mount/unmount, late activation, error rendering, sibling isolation, and context swap | [`fp_di_flutter_test.dart`](../../../packages/fp_di_flutter/test/fp_di_flutter_test.dart) and [`scope_regression_test.dart`](../../../packages/fp_di_flutter/test/scope_regression_test.dart) |
-| Flutter random history | seeded step sequences over frames, route transitions, replacements of the published scope, and transitions of the runtime; four checks after each step, and one harness defect for each check | [`adapter_history_test.dart`](../../../packages/fp_di_flutter/test/adapter_history_test.dart) |
-| Flutter frame phase | a replacement of the scope from `State.dispose`, from a build inside a frame, and from a build outside a frame; the frame of a transition with and without a watched key | [`scope_replacement_phase_test.dart`](../../../packages/fp_di_flutter/test/scope_replacement_phase_test.dart) |
-| Flutter scope of a subtree | `ScopeBuilder`: phases, the failure of `initialize`, a replacement above, a transition from `State.dispose`, the disposal of its scope, the reports of a canceled rollback and a failed release, and the value constructor | [`scope_builder_test.dart`](../../../packages/fp_di_flutter/test/scope_builder_test.dart) |
-| Flutter borrowed scope | `ScopeBoundary`: a logout with exiting routes, a boundary that mounts after the request, a disposal that ignores the holds with a ticking descendant, a rebuild with another scope, a move with a `GlobalKey`, a covered route, and no `initialize` or `dispose` | [`scope_boundary_test.dart`](../../../packages/fp_di_flutter/test/scope_boundary_test.dart) |
+| Core unit | component and `Dependency` shapes, waiting publishers, optional reads, and publication | [`algebra_test.dart`](../../../packages/fp_di/test/unit/model/algebra_test.dart) |
+| Core lifecycle unit | scopes, rollback, cleanup aggregation, dependent-first withdrawal, publisher identity, and serialized mutations | [`core_test.dart`](../../../packages/fp_di/test/unit/core/core_test.dart) and [`regression_test.dart`](../../../packages/fp_di/test/quality/regression_test.dart) |
+| Core observation unit | `whenActive`, `missing`, and `describe` across dormant, activating, active, failed, canceled, blocked, and disposed nodes | [`observation_test.dart`](../../../packages/fp_di/test/unit/runtime/observation_test.dart) |
+| Core arity unit | `Dependency1` to `Dependency8` shapes, tear-off inference, `create` with and without `dispose` | [`dependency_n_test.dart`](../../../packages/fp_di/test/unit/model/dependency_n_test.dart) |
+| Core teardown unit | overlapping releases of a disposed scope, a publisher that waits for a gated dependent, read order against creation order, and dispose failure order under swapped timings; the scheduler on a committed read cycle that the public API cannot keep | [`concurrent_teardown_test.dart`](../../../packages/fp_di/test/unit/runtime/concurrent_teardown_test.dart) and [`teardown_scheduler_test.dart`](../../../packages/fp_di/test/unit/runtime/teardown_scheduler_test.dart) |
+| Core composition unit | `Completer`-gated independent module members and token keys, failing members with a sibling in flight, and trace-based release order | [`module_concurrency_test.dart`](../../../packages/fp_di/test/unit/runtime/module_concurrency_test.dart) |
+| Core holds of a disposal | open holds of a scope and of its child, a waiting member, another scope of the root, a listener that closes a hold inside a mutation, an ancestor that ignores the holds, a slow wait, `IgnoredHoldsException`, a lazy creation in flight, and the stack trace of a hold with and without assertions | [`dispose_hold_test.dart`](../../../packages/fp_di/test/unit/runtime/dispose_hold_test.dart) |
+| Core laws | property-based generators over dependencies, components, modules, and chains; the laws of the shape algebra, concatenation, selection, and the values and releases of a run without cancellation | [`laws_test.dart`](../../../packages/fp_di/test/pbt/laws_test.dart) |
+| Core random history | seeded command sequences over a small graph with gated create and dispose callbacks; invariants over the event trace | [`lifecycle_fuzz_test.dart`](../../../packages/fp_di/test/pbt/lifecycle_fuzz_test.dart) |
+| Core zone unit | a call from the real zone after a call in a zone that stopped, and the reverse, with a manual microtask queue | [`dead_zone_test.dart`](../../../packages/fp_di/test/unit/runtime/dead_zone_test.dart) |
+| Flutter widget | lookup/watch behavior, component mount/unmount, late activation, error rendering, sibling isolation, and context swap | [`fp_di_flutter_test.dart`](../../../packages/fp_di_flutter/test/unit/fp_di_flutter_test.dart) and [`scope_regression_test.dart`](../../../packages/fp_di_flutter/test/quality/scope_regression_test.dart) |
+| Flutter random history | seeded step sequences over frames, route transitions, replacements of the published scope, and transitions of the runtime; four checks after each step, and one harness defect for each check | [`adapter_history_test.dart`](../../../packages/fp_di_flutter/test/unit/adapter_history_test.dart) |
+| Flutter frame phase | a replacement of the scope from `State.dispose`, from a build inside a frame, and from a build outside a frame; the frame of a transition with and without a watched key | [`scope_replacement_phase_test.dart`](../../../packages/fp_di_flutter/test/unit/scope_replacement_phase_test.dart) |
+| Flutter scope of a subtree | `ScopeBuilder`: phases, the failure of `initialize`, a replacement above, a transition from `State.dispose`, the disposal of its scope, the reports of a canceled rollback and a failed release, and the value constructor | [`scope_builder_test.dart`](../../../packages/fp_di_flutter/test/unit/scope_builder_test.dart) |
+| Flutter borrowed scope | `ScopeBoundary`: a logout with exiting routes, a boundary that mounts after the request, a disposal that ignores the holds with a ticking descendant, a rebuild with another scope, a move with a `GlobalKey`, a covered route, and no `initialize` or `dispose` | [`scope_boundary_test.dart`](../../../packages/fp_di_flutter/test/unit/scope_boundary_test.dart) |
 | Static analysis | analyzer diagnostics at workspace/package boundary | [`analysis_options.yaml`](../../../analysis_options.yaml) |
 | Temporal meta-PBT laws | seeded randomized laws for `PastEvaluator` vs offline denotational reference, `TemporalSpec` monoid/edit laws, `ModelChecker` BFS/fairness laws, and DDMin 1-minimality | [`core_meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop_core/test/core_meta_laws_test.dart), [`meta_laws_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/meta_laws_test.dart) |
 | Temporal benchmark suite | standalone pure-Dart and AOT benchmark (`debugMonitor`, `releaseAot`, `modelCheckerScaling`, `pbtThroughput`) and smoke check | [`temporal_benchmark.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/benchmark/temporal_benchmark.dart), [`benchmark_smoke_test.dart`](https://github.com/dfdgsdfg/temporal_prop/blob/main/packages/temporal_prop/test/benchmark_smoke_test.dart) |
-| `dangular` PBT suites | seeded randomized algebraic, concurrency, router, and overlay PBT suites | [`fp_path_pbt_test.dart`](../../../packages/fp_path/test/fp_path_pbt_test.dart), [`state_machine_pbt_test.dart`](../../../packages/dangular_state_machine/test/state_machine_pbt_test.dart), [`router_pbt_test.dart`](../../../packages/dangular_router/test/router_pbt_test.dart), [`overlay_pbt_test.dart`](../../../packages/dangular_overlay/test/overlay_pbt_test.dart) |
-| `dangular` benchmarks | standalone pure-Dart and AOT benchmark CLI, smoke test, and `ValueListenableSelector` Flutter scaling test | [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`listenable_scaling_benchmark_test.dart`](../../../packages/dangular_view_model/test/listenable_scaling_benchmark_test.dart) |
+| `dangular` PBT suites | seeded randomized algebraic, concurrency, router, and overlay PBT suites | [`fp_path_pbt_test.dart`](../../../packages/fp_path/test/fp_path_pbt_test.dart), [`state_machine_pbt_test.dart`](../../../packages/dangular_state_machine/test/pbt/state_machine_pbt_test.dart), [`router_pbt_test.dart`](../../../packages/dangular_router/test/pbt/router_pbt_test.dart), [`overlay_pbt_test.dart`](../../../packages/dangular_overlay/test/pbt/overlay_pbt_test.dart) |
+| `dangular` benchmarks | standalone pure-Dart and AOT benchmark CLI, smoke test, and `ValueListenableSelector` Flutter scaling test | [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`listenable_scaling_benchmark_test.dart`](../../../packages/dangular_view_model/test/quality/listenable_scaling_benchmark_test.dart) |
 | `fp_` core benchmarks | Track 1 pure-Dart benchmark CLI with setup-only `Gen` DAG and URL workloads (`fpDiDagLifecycle`, `fpSignalDagBatch`, `fpPathMixedRoundTrip`) and smoke tests | [`fp_benchmark.dart`](../../../benchmark/fp_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart) |
-| `fp_` complexity PBT | Track 2 deterministic counter PBT suites verifying 1x DI create/dispose, rollback linearity, `<= 1` glitch-free signal evaluations, and path prefix pruning | [`fp_di` complexity PBT](../../../packages/fp_di/test/complexity_pbt_test.dart), [`fp_signal` complexity PBT](../../../packages/fp_signal/test/complexity_pbt_test.dart), [`fp_path` complexity PBT](../../../packages/fp_path/test/complexity_pbt_test.dart) |
+| `fp_` complexity PBT | Track 2 deterministic counter PBT suites verifying 1x DI create/dispose, rollback linearity, `<= 1` glitch-free signal evaluations, and path prefix pruning | [`fp_di` complexity PBT](../../../packages/fp_di/test/pbt/complexity_pbt_test.dart), [`fp_signal` complexity PBT](../../../packages/fp_signal/test/pbt/complexity_pbt_test.dart), [`fp_path` complexity PBT](../../../packages/fp_path/test/complexity_pbt_test.dart) |
 
 ## Runtime Behavior and Dynamic View
 
@@ -471,8 +471,8 @@ The manifest classifies evidence separately, so a filter that excludes fuzz
 tests can pass its selected tests without producing passed fuzz evidence.
 
 ```sh
-dart run agents/scripts/test_core.dart packages/fp_di/test/lifecycle_fuzz_test.dart
-dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test/lifecycle_fuzz_test.dart
+dart run agents/scripts/test_core.dart packages/fp_di/test/pbt/lifecycle_fuzz_test.dart
+dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test/pbt/lifecycle_fuzz_test.dart
 ```
 
 Each invocation creates a distinct directory under `output/fuzz/`.
@@ -583,9 +583,9 @@ The fixtures run in a fixed order with `--concurrency=1`.
 Earlier fixtures can warm shared code within one sample.
 
 The selected fixtures are the `initialize cost` group in
-[`module_test.dart`](../../../packages/fp_di/test/module_test.dart) and the
+[`module_test.dart`](../../../packages/fp_di/test/unit/runtime/module_test.dart) and the
 `cost` group in
-[`runtime_state_test.dart`](../../../packages/fp_di/test/runtime_state_test.dart).
+[`runtime_state_test.dart`](../../../packages/fp_di/test/unit/runtime/runtime_state_test.dart).
 Their eight tests report ten operation metrics:
 
 | Workload | Metrics |
@@ -677,7 +677,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** Dart unit.
 - **Target:** activation, ownership of dispose functions, publisher withdrawal, and reconciliation paths.
-- **Files:** [`core_test.dart`](../../../packages/fp_di/test/core_test.dart), [`algebra_test.dart`](../../../packages/fp_di/test/algebra_test.dart), [`regression_test.dart`](../../../packages/fp_di/test/regression_test.dart).
+- **Files:** [`core_test.dart`](../../../packages/fp_di/test/unit/core/core_test.dart), [`algebra_test.dart`](../../../packages/fp_di/test/unit/model/algebra_test.dart), [`regression_test.dart`](../../../packages/fp_di/test/quality/regression_test.dart).
 - **Fixtures:** fresh `Scope()`, event lists, cleanup counters, declared and optional keys, and expected `ActivationException`/`DisposeException` values.
 - **Covers:** [V-T-RT-LC-001](../../di/lifecycle/requirements.md#v-t-rt-lc-001), [V-T-RT-LC-002](../../di/lifecycle/requirements.md#v-t-rt-lc-002), [V-T-RT-LC-003](../../di/lifecycle/requirements.md#v-t-rt-lc-003), and [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004) in the [lifecycle requirements](../../di/lifecycle/requirements.md).
 - **Pass:** the named existing assertions pass; a missing exact regression is not inferred from neighboring tests.
@@ -687,7 +687,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** Dart unit.
 - **Target:** independent member overlap, token key ordering, settlement of members in flight, and rollback ownership.
-- **Files:** [`module_concurrency_test.dart`](../../../packages/fp_di/test/module_concurrency_test.dart).
+- **Files:** [`module_concurrency_test.dart`](../../../packages/fp_di/test/unit/runtime/module_concurrency_test.dart).
 - **Fixtures:** `Completer<void>` gates and delays, append-only event traces, a failing member with a gated sibling, and `maybeGet` publication checks.
 - **Covers:** [V-T-RT-LC-014](../../di/lifecycle/requirements.md#v-t-rt-lc-014) in the [lifecycle requirements](../../di/lifecycle/requirements.md).
 - **Pass:** every independent member logs `start` before any logs `end`; a member that requires a token starts after its publisher ends and is disposed before it; a failure waits for the sibling `end` before any `down` and leaves no published binding; teardown logs `down` in reverse creation order.
@@ -697,7 +697,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** Dart unit + Flutter widget.
 - **Target:** parent/child lookup, sibling isolation, owned scope disposal, publisher identity observation, and scope replacement.
-- **Files:** [`core_test.dart`](../../../packages/fp_di/test/core_test.dart), [`fp_di_flutter_test.dart`](../../../packages/fp_di_flutter/test/fp_di_flutter_test.dart), [`scope_regression_test.dart`](../../../packages/fp_di_flutter/test/scope_regression_test.dart), [`scope_listenable_test.dart`](../../../packages/fp_di_flutter/test/scope_listenable_test.dart), [`scope_disposal_test.dart`](../../../packages/fp_di_flutter/test/scope_disposal_test.dart), [`node_state_test.dart`](../../../packages/fp_di_flutter/test/node_state_test.dart), [`scope_maybe_of_test.dart`](../../../packages/fp_di_flutter/test/scope_maybe_of_test.dart), [`example_test.dart`](../../../packages/fp_di_flutter/test/example_test.dart).
+- **Files:** [`core_test.dart`](../../../packages/fp_di/test/unit/core/core_test.dart), [`fp_di_flutter_test.dart`](../../../packages/fp_di_flutter/test/unit/fp_di_flutter_test.dart), [`scope_regression_test.dart`](../../../packages/fp_di_flutter/test/quality/scope_regression_test.dart), [`scope_listenable_test.dart`](../../../packages/fp_di_flutter/test/unit/scope_listenable_test.dart), [`scope_disposal_test.dart`](../../../packages/fp_di_flutter/test/unit/scope_disposal_test.dart), [`node_state_test.dart`](../../../packages/fp_di_flutter/test/unit/node_state_test.dart), [`scope_maybe_of_test.dart`](../../../packages/fp_di_flutter/test/unit/scope_maybe_of_test.dart), [`example_test.dart`](../../../packages/fp_di_flutter/test/example_test.dart).
 - **Fixtures:** named parent and child keys, `WidgetTester`, `pumpWidget`, cleanup counters, two root scopes for replacement, and a `ValueNotifier<Scope>`.
 - **Covers:** [V-T-RT-LC-006](../../di/lifecycle/requirements.md#v-t-rt-lc-006) in the [lifecycle requirements](../../di/lifecycle/requirements.md) for core scopes; [V-T-AR-UI-001](../../di/architecture/requirements.md#v-t-ar-ui-001), [V-T-AR-UI-004](../../di/architecture/requirements.md#v-t-ar-ui-004), and [V-T-AR-UI-006](../../di/architecture/requirements.md#v-t-ar-ui-006) to [V-T-AR-UI-010](../../di/architecture/requirements.md#v-t-ar-ui-010) in the [architecture requirements](../../di/architecture/requirements.md) for scopes in a widget tree.
 - **Pass:** local values shadow parents only within the child; siblings can initialize equal components; caller-owned contexts remain usable after `ScopeProvider` removal; a scope swap moves each listening lookup; a lookup reads the current value of a listenable before the next frame; a scope disposal rebuilds no watcher; a watcher of a node rebuilds for a failed activation; `maybeOf` returns null with no provider.
@@ -717,9 +717,9 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** Dart unit, stateful property test.
 - **Target:** `Scope` initialization and its retry, disposal, holds of a disposal and a disposal that ignores them, a tree of child scopes, member withdrawal, plain, optional, and collection reads, calls from callbacks and listeners, the error of `get`, and `Module.requiring`, under random gate completion and callbacks without a gate.
-- **Files:** `packages/fp_di/test/lifecycle_fuzz_test.dart` and the harness library `packages/fp_di/test/support/lifecycle_fuzz_harness.dart`; `kiri_check: ^1.4.0` as a dev dependency of `packages/fp_di`.
+- **Files:** `packages/fp_di/test/pbt/lifecycle_fuzz_test.dart` and the harness library `packages/fp_di/test/support/lifecycle_fuzz_harness.dart`; `kiri_check: ^1.4.0` as a dev dependency of `packages/fp_di`.
 - **Fixtures:** the seeded graph, callback modes, call sites, commands, and terminal phase of [Random lifecycle histories](#random-lifecycle-histories); a trace of start, end, and failure events; the values that each `create` received; held futures with completion flags; a listener on each scope, one of which throws; a subscription to `Scope.errors`.
-- **Commands:** `dart run agents/scripts/test_core.dart packages/fp_di/test/lifecycle_fuzz_test.dart`. The default run uses a fixed seed and a small `maxCycles`. The environment variables `FP_DI_FUZZ_SEED`, `FP_DI_FUZZ_CYCLES`, `FP_DI_FUZZ_GRAPHS`, and `FP_DI_FUZZ_STEPS` select another seed, cycle count, graph count, and step count.
+- **Commands:** `dart run agents/scripts/test_core.dart packages/fp_di/test/pbt/lifecycle_fuzz_test.dart`. The default run uses a fixed seed and a small `maxCycles`. The environment variables `FP_DI_FUZZ_SEED`, `FP_DI_FUZZ_CYCLES`, `FP_DI_FUZZ_GRAPHS`, and `FP_DI_FUZZ_STEPS` select another seed, cycle count, graph count, and step count.
 - **Pass:** the shape check and every invariant in the invariant table hold for every cycle, and the run reaches every coverage floor of [Run settings and coverage](#random-lifecycle-histories). The harness prints its seed and the coverage counts. A failure prints the graph index, the reduced command sequence, and the `DiShapeGraph` JSON of the module of each scope of the tree.
 - **Evidence:** present
 
@@ -727,9 +727,9 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** Dart unit, stateful property test with assertions enabled.
 - **Target:** the checks of the [traceability chain](#traceability-chain) that have a deliberate defect.
-- **Files:** `packages/fp_di/test/lifecycle_fuzz_defect_test.dart`, the harness library of V-T-VR-TEST-005, and the deliberate defects in `packages/fp_di/lib/src/runtime/runtime_faults.dart`.
+- **Files:** `packages/fp_di/test/pbt/lifecycle_fuzz_defect_test.dart`, the harness library of V-T-VR-TEST-005, and the deliberate defects in `packages/fp_di/lib/src/runtime/runtime_faults.dart`.
 - **Fixtures:** one control for each row of the chain whose evidence names a defect: the defect or fault, the mute when the row says so, a fixed seed, and small graph, cycle, and step counts, with shrinking off. `RuntimeDefect.lateReentrancyCheck` makes a reentrant `Scope.dispose` cancel the setup in flight before it fails. `RuntimeDefect.dropFailedNodes` makes `get` throw an `UnavailableKeyException` with empty `failedNodeStates`. `RuntimeDefect.farthestBinding` makes a read select the farthest available binding. `RuntimeDefect.keepThrowingListener` keeps a listener that threw. `RuntimeDefect.skipCheckpoint` makes the checkpoint of the context skip, between the steps of a component and before a commit; its control also runs a fixed history: a root with one member of two steps and a gate on each callback, a disposal requested while the first `create` waits, and the completion of that gate. That history passes without the defect. The control of `RuntimeDefect.dropLate` runs the fixed history of its row on graph 0 of the seed, built with a gate for every callback, because the history names gates by position. It runs once without the defect, where it passes, and once with it.
-- **Commands:** `dart run agents/scripts/test_core.dart packages/fp_di/test/lifecycle_fuzz_defect_test.dart`; the core suite runs it as well.
+- **Commands:** `dart run agents/scripts/test_core.dart packages/fp_di/test/pbt/lifecycle_fuzz_defect_test.dart`; the core suite runs it as well.
 - **Pass:** each control reports a violation whose line starts with the named check; other checks MAY report as well. A control without that line fails and names the defect, the seed, and the checks that reported. Each control sets its switches, runs its histories, decides detection, and resets every defect, fault, and mute inside one test, so a random test order or a name filter cannot separate the run from the verdict.
 - **Evidence:** present
 
@@ -737,9 +737,9 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** Dart unit + Flutter widget.
 - **Target:** the assumption that a later call does not depend on the zone of an earlier, finished call ([Zones of later calls](../../di/lifecycle/spec.md#zones-of-later-calls)).
-- **Files:** [`dead_zone_test.dart`](../../../packages/fp_di/test/dead_zone_test.dart), [`test_zone_regression_test.dart`](../../../packages/fp_di_flutter/test/test_zone_regression_test.dart).
+- **Files:** [`dead_zone_test.dart`](../../../packages/fp_di/test/unit/runtime/dead_zone_test.dart), [`test_zone_regression_test.dart`](../../../packages/fp_di_flutter/test/quality/test_zone_regression_test.dart).
 - **Fixtures:** `ManualZone`, a zone whose `scheduleMicrotask` fills a queue that drains while a body runs and stops when the body completes; `run` may wait for the real event loop, and `runStrict` fails when the drain alone cannot finish the body; every later call has a two-second `timeout`. In Flutter, a `testWidgets` body with a `setUp` and a `tearDown` of a five-second `timeout`.
-- **Commands:** `dart run agents/scripts/test_core.dart packages/fp_di/test/dead_zone_test.dart` and `flutter test packages/fp_di_flutter/test/test_zone_regression_test.dart`.
+- **Commands:** `dart run agents/scripts/test_core.dart packages/fp_di/test/unit/runtime/dead_zone_test.dart` and `flutter test packages/fp_di_flutter/test/quality/test_zone_regression_test.dart`.
 - **Pass:** every later call completes. Before the fix, 20 of the 24 core tests and all 5 Flutter tests hung and timed out. The tests that already passed stay as guards. A timeout is a failure, not incomplete evidence, because the bound is the oracle.
 - **Evidence:** present
 
@@ -812,7 +812,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** unit (PBT on Dart VM)
 - **Target:** `CommandStateMachine`, `EventPolicy`, `CancelSource`
-- **Files:** [`state_machine_pbt_test.dart`](../../../packages/dangular_state_machine/test/state_machine_pbt_test.dart)
+- **Files:** [`state_machine_pbt_test.dart`](../../../packages/dangular_state_machine/test/pbt/state_machine_pbt_test.dart)
 - **Fixtures:** deterministic seeded interleaving generator with `Completer` gates (>= 100 trials)
 - **Pass:** `dart run agents/scripts/test_core.dart packages/dangular_state_machine/test` confirms zero stale emissions and 100% `addCompletable` settlement across all trials.
 - **Evidence:** present
@@ -821,7 +821,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** unit / widget (PBT via `flutter test`)
 - **Target:** `RouterStateMachine`, `SessionRouterProxy`, `OverlayNavigatorStateMachine`, `OverlayScheduler`, `RouterOverlayMediator`
-- **Files:** [`router_pbt_test.dart`](../../../packages/dangular_router/test/router_pbt_test.dart), [`overlay_pbt_test.dart`](../../../packages/dangular_overlay/test/overlay_pbt_test.dart)
+- **Files:** [`router_pbt_test.dart`](../../../packages/dangular_router/test/pbt/router_pbt_test.dart), [`overlay_pbt_test.dart`](../../../packages/dangular_overlay/test/pbt/overlay_pbt_test.dart)
 - **Fixtures:** deterministic seeded operation generators (>= 100 trials each)
 - **Pass:** `flutter test packages/dangular_router/test packages/dangular_overlay/test` confirms stack non-emptiness, detached proxy isolation, single-active priority scheduling, back-button precedence, and 100% `route.future` completion.
 - **Evidence:** present
@@ -830,7 +830,7 @@ those lifecycle IDs; these blocks own the test location and pass evidence.
 
 - **Layer:** integration (Dart VM + AOT compile + Flutter widget test)
 - **Target:** `benchmark/dangular_benchmark.dart`, `ValueListenableSelector`
-- **Files:** [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`listenable_scaling_benchmark_test.dart`](../../../packages/dangular_view_model/test/listenable_scaling_benchmark_test.dart)
+- **Files:** [`dangular_benchmark.dart`](../../../benchmark/dangular_benchmark.dart), [`benchmark_smoke_test.dart`](../../../benchmark/test/benchmark_smoke_test.dart), [`listenable_scaling_benchmark_test.dart`](../../../packages/dangular_view_model/test/quality/listenable_scaling_benchmark_test.dart)
 - **Fixtures:** `--quick --json` CLI execution and 100-widget `ValueListenableSelector` subscriber tree
 - **Pass:** smoke test validates all five JSON sections and release AOT sentinel stripping; Flutter scaling test confirms mutating one slice rebuilds only subscribed widgets for that slice.
 - **Evidence:** present

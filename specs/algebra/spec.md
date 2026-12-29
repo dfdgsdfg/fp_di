@@ -175,7 +175,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 - <a id="v-t-ws-alg-001"></a>**V-T-WS-ALG-001** — `[test]` Domain algebraic law suites and recorded gap alignment
   - **Layer:** unit + property + model-check (Dart VM)
   - **Target:** Domain law suites across [`V-T-RT-LC-037`](../di/lifecycle/requirements.md#v-t-rt-lc-037), [`V-T-RT-LC-046`](../di/lifecycle/requirements.md#v-t-rt-lc-046), [`V-T-RT-SG-001`](../signal/core/requirements.md#v-t-rt-sg-001), [`V-T-FP-CNL-004`](../cancel/core/requirements.md#v-t-fp-cnl-004), [`V-T-FP-PTH-001`](../path/core/requirements.md#v-t-fp-pth-001), [`V-T-AR-TP-002`](https://github.com/dfdgsdfg/temporal_prop/blob/main/specs/temporal/architecture/requirements.md#v-t-ar-tp-002), and [`V-T-SM-CORE-007`](../state_machine/core/requirements.md#v-t-sm-core-007)
-  - **Files:** `packages/fp_di/test/laws_test.dart`, `packages/fp_signal/test/laws_test.dart`, `packages/fp_cancel/test/fp_cancel_pbt_test.dart`, `packages/fp_path/test/routeable_path_test.dart`, `packages/temporal_prop_core/test/temporal_spec_laws_test.dart`, `packages/dangular_state_machine/test/command_algebra_test.dart`
+  - **Files:** `packages/fp_di/test/pbt/laws_test.dart`, `packages/fp_signal/test/pbt/laws_test.dart`, `packages/fp_cancel/test/fp_cancel_pbt_test.dart`, `packages/fp_path/test/routeable_path_test.dart`, `packages/temporal_prop_core/test/temporal_spec_laws_test.dart`, `packages/dangular_state_machine/test/unit/command_algebra_test.dart`
   - **Pass:** All mapped domain law suites pass, and any verified deviation from accepted algebraic laws remains documented in the owning topic's `gap.md`.
   - **Evidence:** present
 

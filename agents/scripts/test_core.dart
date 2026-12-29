@@ -69,8 +69,8 @@ List<String> _fuzzSuites(List<String> args) {
   return [
     for (final package in ['fp_di', 'fp_di_fpdart'])
       for (final file in [
-        'lifecycle_fuzz_test.dart',
-        'lifecycle_fuzz_defect_test.dart',
+        'pbt/lifecycle_fuzz_test.dart',
+        'pbt/lifecycle_fuzz_defect_test.dart',
       ])
         if (File('packages/$package/test/$file').existsSync() &&
             targets.any((target) {

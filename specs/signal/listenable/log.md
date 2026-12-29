@@ -64,7 +64,7 @@ Append accepted decisions only. Newest at the bottom.
 
 - Context: `fp_listenable` delegates its batch engine to `fp_signal`. The `fp_signal` decision of the same date replaced `flushBatch()` with `commitBatch()`, `notifyBatchListeners()`, and `discardStaged()`, and removed the public `MutableSignal.notifyListeners()`. `BatchValueNotifier` still implements `ValueNotifier`, which requires a `notifyListeners()` member.
 - Decision: implement `notifyListeners()` on `BatchValueNotifier` as a `@protected` override that delegates to `notifyBatchListeners()`. Custom `BatchValueNotifiable` hosts implement the three methods. Describe `ListenableBatch.run` as the shared synchronous deferred coalescing batch, and describe the adapter by its structure instead of a line count.
-- Consequences: custom hosts migrate to the three methods. `ListenableBatch.run` inherits async callback rejection, preserved callback errors, abort cleanup, and the iterative traversals. `packages/fp_listenable/test/regression_test.dart` holds the adapter evidence.
+- Consequences: custom hosts migrate to the three methods. `ListenableBatch.run` inherits async callback rejection, preserved callback errors, abort cleanup, and the iterative traversals. `packages/fp_listenable/test/quality/regression_test.dart` holds the adapter evidence.
 
 ## [2026-12-04] decision | Cache one bridge view for each type argument and implement SignalBridge
 

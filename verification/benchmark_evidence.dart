@@ -8,8 +8,8 @@ import 'run_provenance.dart';
 
 /// Fixed suite arguments used by the reproducible performance runner.
 const benchmarkSuiteArgs = [
-  'packages/fp_di/test/module_test.dart',
-  'packages/fp_di/test/runtime_state_test.dart',
+  'packages/fp_di/test/unit/runtime/module_test.dart',
+  'packages/fp_di/test/unit/runtime/runtime_state_test.dart',
   '--name',
   '^(initialize cost|cost) ',
   '--concurrency=1',
@@ -103,8 +103,8 @@ class BenchmarkEvidence {
         'verification/fuzz_evidence.dart',
         'verification/benchmark_evidence.dart',
         'verification/test/benchmark_evidence_test.dart',
-        'packages/fp_di/test/module_test.dart',
-        'packages/fp_di/test/runtime_state_test.dart',
+        'packages/fp_di/test/unit/runtime/module_test.dart',
+        'packages/fp_di/test/unit/runtime/runtime_state_test.dart',
       ],
     );
     await evidence._writeJson('provenance.json', evidence._provenance);
@@ -199,8 +199,8 @@ class BenchmarkEvidence {
           'verification/fuzz_evidence.dart',
           'verification/benchmark_evidence.dart',
           'verification/test/benchmark_evidence_test.dart',
-          'packages/fp_di/test/module_test.dart',
-          'packages/fp_di/test/runtime_state_test.dart',
+          'packages/fp_di/test/unit/runtime/module_test.dart',
+          'packages/fp_di/test/unit/runtime/runtime_state_test.dart',
         ],
       ),
     );
@@ -726,12 +726,14 @@ _Fixture? _fixtureFor(_BenchmarkTest test) {
 bool _isBenchmarkSuite(String path) =>
     path
         .replaceAll('\\', '/')
-        .endsWith('/packages/fp_di/test/module_test.dart') ||
+        .endsWith('/packages/fp_di/test/unit/runtime/module_test.dart') ||
     path
         .replaceAll('\\', '/')
-        .endsWith('/packages/fp_di/test/runtime_state_test.dart') ||
-    path == 'packages/fp_di/test/module_test.dart' ||
-    path == 'packages/fp_di/test/runtime_state_test.dart';
+        .endsWith(
+          '/packages/fp_di/test/unit/runtime/runtime_state_test.dart',
+        ) ||
+    path == 'packages/fp_di/test/unit/runtime/module_test.dart' ||
+    path == 'packages/fp_di/test/unit/runtime/runtime_state_test.dart';
 
 Map<String, Object?> _metric(
   String id,

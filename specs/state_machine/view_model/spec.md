@@ -188,7 +188,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `CommandViewModel`, `ViewChannels`, `ViewCommand`, `ViewModelObserver`, `registerNotifier`
-- **Files:** `packages/dangular_view_model/test/view_model_test.dart`
+- **Files:** `packages/dangular_view_model/test/unit/view_model_test.dart`
 - **Fakes / Fixtures:** test ViewModel and `ViewCommand`
 - **Pass:** `transition` uses `SeededListenableStateSource` at `init`, toggles `busy`/`idle`, `ListenableBatch.run` commits state and transition atomically in one flush, delegated supertype-state/notification `ViewCommand`s resolve `ViewChannels` cleanly, `before`/`execute`/`onError`/`after` all receive the bound `ViewCommandContext` (`onError` only on uncaught exceptions), one-shot notifications do not replay to late listeners, observer captures transition and notification events, and disposal closes all channels and `registerNotifier` slots cleanly.
 - **Evidence:** present
@@ -197,7 +197,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `FakeViewModel`
-- **Files:** `packages/dangular_view_model/test/fake_view_model_test.dart`
+- **Files:** `packages/dangular_view_model/test/unit/fake_view_model_test.dart`
 - **Fakes / Fixtures:** `FakeViewModel` instance
 - **Pass:** imperative `emitState`/`emitTransition`/`emitNotification` update `fp_listenable`-backed emitters and notify subscribers immediately, and `events` records every dispatched event in order.
 - **Evidence:** present

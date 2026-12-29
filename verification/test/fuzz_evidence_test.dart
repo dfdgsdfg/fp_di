@@ -158,7 +158,7 @@ void main() {
     });
 
     test('captures and rechecks fpdart provenance', () async {
-      const suite = 'packages/fp_di_fpdart/test/lifecycle_fuzz_test.dart';
+      const suite = 'packages/fp_di_fpdart/test/pbt/lifecycle_fuzz_test.dart';
       final evidence = await _start(root, suite: suite);
       final provenance = _readJson(
         '${evidence.directory.path}/provenance.json',
@@ -193,7 +193,7 @@ void main() {
 
   test('captures fuzz configuration prints emitted by hidden loader tests', () {
     final summary = parseEvents(_events(loadingPrint: true), [
-      'packages/fp_di/test/lifecycle_fuzz_test.dart',
+      'packages/fp_di/test/pbt/lifecycle_fuzz_test.dart',
     ]);
 
     expect(summary.complete, isTrue);
@@ -204,7 +204,7 @@ void main() {
 
 Future<FuzzEvidence> _start(
   Directory root, {
-  String suite = 'packages/fp_di/test/lifecycle_fuzz_test.dart',
+  String suite = 'packages/fp_di/test/pbt/lifecycle_fuzz_test.dart',
 }) => FuzzEvidence.start(
   testArgs: [suite],
   plannedSuites: [suite],
@@ -212,7 +212,7 @@ Future<FuzzEvidence> _start(
 );
 
 String _events({
-  String testPath = 'packages/fp_di/test/lifecycle_fuzz_test.dart',
+  String testPath = 'packages/fp_di/test/pbt/lifecycle_fuzz_test.dart',
   String result = 'success',
   bool doneSuccess = true,
   bool skipped = false,

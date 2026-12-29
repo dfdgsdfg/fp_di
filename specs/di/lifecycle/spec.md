@@ -2392,7 +2392,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** activation and shape
-- **Files:** `packages/fp_di/test/algebra_test.dart`, `packages/fp_di/test/core_test.dart`
+- **Files:** `packages/fp_di/test/unit/model/algebra_test.dart`, `packages/fp_di/test/unit/core/core_test.dart`
 - **Fixtures:** a reader scope initialized before its publisher scope; duplicate publication; a `FutureOr` key; throwing acquisition with satisfied requirements; an acquisition that fails on the first call only; a second `initialize`; `initialize` after `dispose`.
 - **Pass:** Reader before publisher: zero early acquisitions, then one result. Duplicate publication and an unreachable key leave no partial binding. Throwing acquisition with satisfied requirements: `initialize` throws ActivationException, no binding remains, and `isInitialized` is false; a retry succeeds when the acquisition no longer fails. A second `initialize` throws a `StateError`, and `initialize` after `dispose` throws `DisposedScopeError`. Before `initialize`, `Scope.nodes` is empty and `get` throws `UnavailableKeyException`. A required key that nothing declares throws `UndeclaredKeyError` with the member and key and an empty log, and the scope stays uninitialized; a member that only publishes the key itself is reported while its reader is not; a key declared by an uninitialized ancestor passes and resolves when the ancestor initializes; a `maybe` read is not checked.
 - **Evidence:** present
@@ -2401,7 +2401,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** ownership of dispose functions
-- **Files:** `packages/fp_di/test/core_test.dart`, `packages/fp_di/test/regression_test.dart`
+- **Files:** `packages/fp_di/test/unit/core/core_test.dart`, `packages/fp_di/test/quality/regression_test.dart`
 - **Fixtures:** Counter-based leases in one `Dependency` chain, throwing later acquisition, generated acquisition sequences.
 - **Pass:** Assert reverse order and one release attempt each, on failure and on disposal.
 - **Evidence:** present
@@ -2410,7 +2410,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** withdrawal
-- **Files:** `packages/fp_di/test/core_test.dart`, `packages/fp_di/test/regression_test.dart`
+- **Files:** `packages/fp_di/test/unit/core/core_test.dart`, `packages/fp_di/test/quality/regression_test.dart`
 - **Fixtures:** Publisher-reader chain, releases that use the values their `Dependency` read, one throwing dispose function.
 - **Pass:** Assert deepest-first order, publisher values not yet released when a dependent releases, and healthy publisher reactivation. Disposed reader, publisher removed and re-added: acquisition count unchanged.
 - **Evidence:** present
@@ -2419,7 +2419,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** reconciliation
-- **Files:** `packages/fp_di/test/algebra_test.dart`, `packages/fp_di/test/regression_test.dart`
+- **Files:** `packages/fp_di/test/unit/model/algebra_test.dart`, `packages/fp_di/test/quality/regression_test.dart`
 - **Fixtures:** Waiting String publisher gated by int, `Dependency.maybe` String reader, `Dependency.maybe` int reader (empty `requires`, `optional` int), a reader that throws on its first automatic activation, and two members whose optional reads feed back.
 - **Pass:** Assert propagated String, active null reader, and one activation despite unrelated scope initializations. Gated throwing reader: one attempt per reconciliation, initiating mutation succeeds, another attempt only on a later mutation.
 - **Evidence:** present. `regression_test.dart` covers an optional reader of a publisher that the same reconciliation activates, a throwing automatic activation, and optional feedback; the [reconcile model](../../verification/formal/spec.md#artifact-and-runner-contract) checks `StableTargets`.
@@ -2428,7 +2428,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** the steps of a `Dependency` chain
-- **Files:** `packages/fp_di/test/core_test.dart`, `packages/fp_di/test/algebra_test.dart`
+- **Files:** `packages/fp_di/test/unit/core/core_test.dart`, `packages/fp_di/test/unit/model/algebra_test.dart`
 - **Fixtures:** A `Dependency` chain of `map` steps, with and without `dispose`, and a trace list; a chain whose second step throws.
 - **Pass:** Creations follow the chain order and releases the reverse order. The throwing chain rolls back the first owned step, publishes nothing, and fails with `ActivationException`.
 - **Evidence:** present
@@ -2437,7 +2437,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Dependency.lazy()`, `Lazy`
-- **Files:** `packages/fp_di/test/lazy_test.dart`
+- **Files:** `packages/fp_di/test/unit/model/lazy_test.dart`
 - **Fixtures:** A counter and a Completer-gated `Dependency` made lazy, an eager owned step zipped with a lazy one, toggled failure, a lazy `map` step over a required key, a root, a pending nearer scope, and a leaf whose lazy owner reads a key.
 - **Pass:** Assert zero creations at activation, one shared creation, retry after failure with the owner active, no release when uncreated, DisposedLazyException after disposal, and the lazy release before the zipped eager step for an in-flight creation. A lazy step keeps the source shape, waits for the required key, and releases before it. When the nearer scope initializes, the owner logs the old release, the old `Lazy` throws `DisposedLazyException`, and the new `Lazy` creates from the new value.
 - **Evidence:** present
@@ -2446,7 +2446,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** cancellation
-- **Files:** `packages/fp_di/test/cancellation_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/cancellation_test.dart`
 - **Fixtures:** Completer-gated acquisitions observing and ignoring the token, a queued `initialize` on the disposed scope, a memoized acquisition, a step whose `dispose` reads the token, a failing `Lazy` creation, `CancelToken.never` and a `CancelSource` passed to a cancelable function outside the runtime, a listener recording `nodeActivated`.
 - **Pass:** Assert token cancellation before the disposal mutation, no published binding or commit, one release per settled lease, no setup for the queued `initialize`, `ActivationCanceledException` with preserved cause, a following `initialize` requested during rollback whose first acquisition is traced after the last canceled release, zero acquisitions of steps after the checkpoint following an uncooperative acquisition, `Dependency.cancellation()` yielding the read-only `CancelToken` view, unchanged shapes, dispose functions completing after cancellation, a P→C fixture where disposing P (or the child scope that holds P) cancels C's in-flight setup and leaves C dormant, an owned `map` chain whose first release awaits a worker stopped by the token completing after the second stage fails, and a listener on `whenCancelled` not assumed to run before cleanup, a `Dependency` step that throws after acquiring a worker stopped by the token, a commit validation failure, a throwing `map` transform, a P→C cancellation where C stays inactive until P's withdrawal finishes and is activated at most once, an owned-step failure caught by a step whose fallback stage then succeeds while the token of the parent stays not canceled, `CancelToken.never` never completing `whenCancelled`, a `CancelSource` canceling its token once, direct `CancelToken` lattice / `CancelTask` composition, throwing `CancelToken.addListener` isolation without aborting `Scope.dispose`, and mapped `DisposedCancelReason` / `ExternalCancelReason` differentiation.
 - **Evidence:** present
@@ -2455,7 +2455,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** scopes
-- **Files:** `packages/fp_di/test/core_test.dart`
+- **Files:** `packages/fp_di/test/unit/core/core_test.dart`
 - **Fixtures:** Parent and child bindings, siblings, recursive child disposal.
 - **Pass:** Assert local visibility, sibling isolation, descendant cleanup, and parent retention. Scopes in a widget tree: [V-T-AR-UI-004](../architecture/requirements.md#v-t-ar-ui-004).
 - **Evidence:** present
@@ -2464,7 +2464,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Module`, `Scope(module: module)`, `Scope.child`, `Scope.initialize`, `Scope.dispose`
-- **Files:** `packages/fp_di/test/module_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/module_test.dart`
 - **Fixtures:** `Dependency` members with a shared log, a member that throws, members whose release throws, a duplicate key, a seeded shuffle of 2000 members with random acyclic dependencies.
 - **Pass:** Reverse chains of 4 and 300 levels are active after one `initialize`. A member that needs an absent key waits while its sibling runs. A throwing member leaves no binding and no live dormant member, the log shows reverse cleanup, and a retry repeats the same schedule. A forward-referenced member that throws fails `initialize` with no node left, in either member order, and `Scope.errors` stays empty. A node of a child scope initialized first, which wakes in the closing reconciliation, is dormant again after a cycle member throws there. A descendant node that fails when woken reaches `Scope.errors` while `initialize` succeeds. Rollback dispose failures appear on the `ActivationException`. A second `initialize` throws a `StateError`, and a disposed scope throws `DisposedScopeError`. Disposal logs reverse order and aggregates failures, and a second disposal logs nothing. The disposal of a sibling scope leaves the number of attempts of a failed reader with a met requirement unchanged, and reports nothing. A member that initializes another scope raises `ReentrantMutationError`. The 2000-member `initialize` and disposal each finish within 1 s.
 - **Evidence:** present
@@ -2473,7 +2473,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Module`, `Scope.initialize`
-- **Files:** `packages/fp_di/test/module_concurrency_test.dart`, and the order of the rollback failures in [`core_cause_test.dart`](../../../packages/fp_di/test/core_cause_test.dart)
+- **Files:** `packages/fp_di/test/unit/runtime/module_concurrency_test.dart`, and the order of the rollback failures in [`core_cause_test.dart`](../../../packages/fp_di/test/unit/core/core_cause_test.dart)
 - **Fixtures:** Members that wait on `Completer` gates or delays and log `start`, `end`, `fail`, and `down`; chains and a diamond in all declaration orders; a member that requires a token key of a gated member; a failing member with a gated sibling and a dependent of that sibling; two failing members; a duplicate key; a two-member cycle of optional reads; a dormant publisher with a member that reads its key optionally; a seeded random graph of 150 members; a listener that reads `Scope.state`.
 - **Pass:** Five members with a 100 ms delay initialize in under 350 ms. All independent members log `start` before any logs `end`. A dependent logs `start` after the `end` of its publishers in every declaration order, and in the random graph. A fast member and its dependent are readable while a slow sibling is in flight, and the events list them first. A member that requires a token logs `start` after the `end` of the token publisher and `down` before its `down`. After a failure, the log shows no new `start`, no `down` before the sibling `end`, and then `down` in reverse declaration order. The first failure in declaration order is rethrown. A duplicate key fails `initialize` with both labels, and no member logs `start`. The cycle and the dormant publisher initialize without deadlock. A mutation after an await in a member raises `ReentrantMutationError`. Three members that fail in the reverse of their declaration order give their rollback failures in declaration order.
 - **Evidence:** present
@@ -2482,7 +2482,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Dependency.require2` to `require8`, `mapN`, `Dependency1` to `Dependency8`
-- **Files:** `packages/fp_di/test/require_n_test.dart`, `packages/fp_di/test/dependency_n_test.dart`
+- **Files:** `packages/fp_di/test/unit/model/require_n_test.dart`, `packages/fp_di/test/unit/model/dependency_n_test.dart`
 - **Fixtures:** Default and named keys of equal and different types, a counter in the `mapN` function, a release log, a `mapN` step with `dispose` before the publisher, a `zip` of `Dependency.require2` with another `Dependency`.
 - **Pass:** `requires` equals the keys, `optional` is empty, and `key` is null, and the `zip` shape is the union. The `mapN` function never runs on a partial key set. `InactiveNodeException.missing` names the absent key. Values keep key order for arities 2, 5, and 8. `mapN` with `dispose` releases once on node disposal and before its publisher on withdrawal. `DependencyN` shapes equal the `requireN` keys, a tear-off gives `Dependency2<Api, Clock, Repository>`, `create` without `dispose` logs no release, `create` with `dispose` logs the value's release before its publisher's, a throwing `create` leaves the scope uninitialized with nothing published, `Dependency8` yields `[1, …, 8]`, and a `map` after `Dependency1` applies.
 - **Evidence:** present
@@ -2491,7 +2491,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `DependencyRecord2` to `DependencyRecord8` (`zip`)
-- **Files:** `packages/fp_di/test/zip_test.dart`
+- **Files:** `packages/fp_di/test/unit/model/zip_test.dart`
 - **Fixtures:** `Dependency` values of arities 2, 3, and 8, a record of requires and a maybe, two gated resources, three `Dependency` values with logged releases, and two steps whose later release waits on a gate.
 - **Pass:** Values equal the record in order and `mapN` composes. `requires` equals `require2` with the same keys, and the maybe key lands in `optional`. The node is inactive until both keys are published. The right resource starts only after the left one completes. Disposal logs `c-`, `b-`, `a-`. While the later release waits on its gate, the log is `[b start]`; after the gate opens it is `[b start, b end, a start, a end]`. This fixture bridges the formal counterexample `ParallelSteps`.
 - **Evidence:** present
@@ -2509,7 +2509,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Scope.nodes`, `Scope.dispose`, `ComponentNode`
-- **Files:** `packages/fp_di/test/module_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/module_test.dart`
 - **Fixtures:** `Dependency` members with a shared log, a dormant member and a pending parent scope, a publisher member with dependents in the same scope and in a child scope, members whose release throws.
 - **Pass:** `Scope.nodes` is empty before `initialize`, then has one node for each member in declaration order and rejects mutation. Dormant, active, and disposed member nodes report `isActive`, value, `missing`, and `InactiveNodeException.missing`. Disposing one member logs only that cleanup and leaves siblings active. Scope disposal after individual disposals logs only the remaining members in reverse order, with no second cleanup. Disposing a publisher member logs dependents first. The dependents wake after a scope that initializes later publishes the key. A repeated member disposal logs nothing. Failures of remaining members stay aggregated in one `DisposeException`. `Scope.node(key:)` returns a typed node that shares the node with the `Scope.nodes` entry, throws `StateError` before `initialize` and `ArgumentError` for an absent key, and disposing it logs the dependent first.
 - **Evidence:** present
@@ -2518,7 +2518,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Dependency(create:, dispose:)` as the dependency of a component, `map` without `dispose`
-- **Files:** `packages/fp_di/test/component_constructor_test.dart`
+- **Files:** `packages/fp_di/test/unit/model/component_constructor_test.dart`
 - **Fixtures:** A call counter in `create`, a gated asynchronous `create`, a throwing asynchronous `create`, a release log, a plain `Dependency`, a `map` step without and with `dispose`, a dormant outer component whose key comes and goes.
 - **Pass:** The counter stays zero after construction, a shape read, module construction, and scope declaration. `initialize` creates once. An asynchronous `create` blocks `initialize` until it completes. A throwing `create` fails `initialize` with `ActivationException` and leaves no node. A deactivation and reactivation create again, and the withdrawal of an unrelated sibling does not. Two sibling child scopes of the same component, the first disposed before the second initializes, log the release, then a new value. A plain `Dependency` and a `map` step without `dispose` log nothing at disposal, and a `map` step with `dispose` logs only its own dispose. `requires`, `optional`, `key`, and `reads` are empty, and a `key` adds that key.
 - **Evidence:** present
@@ -2527,7 +2527,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Module.replacing`, `Module.without`, `Module.where`, `Module.overriddenBy`, `Module.publishes`, `Module.requires`, `Module.reads`, `Module.origins`, `Scope.initialize` result
-- **Files:** `packages/fp_di/test/module_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/module_test.dart`
 - **Fixtures:** Members over named `int` keys with a shared log; a member that requires its own key; a labeled module of three members; two modules joined with `+`; fakes that publish replaced keys; an override without a key; a labeled module, an unlabeled module, and a second labeled module, joined with `Module.all` and `+`.
 - **Pass:** `publishes`, `requires`, and `reads` equal the hand-computed sets and reject mutation. `replacing` yields the fake at the same index and leaves the source unchanged. `without` and `where` keep the declaration order and the `debugLabel`. `origins` of the concatenation is `['core', 'core', null, 'feature']`, rejects mutation, stays the same under a label of `Module.all`, which is the `debugLabel` of the result, and keeps its positions through `where`, `without`, `replacing`, and `overriddenBy` with labeled fakes; a module built again from the members has its own label, or null, as every origin. `overriddenBy` puts each fake at the index of the member of its key, and its dependent reads the fake. An absent key, a key that two members publish, a replacement that does not publish the key, an override without a key, and two overrides of one key throw `ArgumentError`. A scope of the edited module logs the fake, then its dependent. `initialize` completes with the same scope.
 - **Evidence:** present
@@ -2536,7 +2536,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** shape getters of `Dependency` values and components
-- **Files:** `packages/fp_di/test/shape_cost_test.dart`
+- **Files:** `packages/fp_di/test/quality/shape_cost_test.dart`
 - **Fixtures:** A 5000-deep `Dependency.map` chain, a 5000-deep chain of `map` steps with `dispose`, a left-nested `Dependency` record `zip` of 2000 requires, and a small tree with a hand-computed shape.
 - **Pass:** Each fixture completes within 1 s, which separates linear or quadratic growth from cubic or exponential growth. The small tree returns the sets of the shape algebra and a repeated read returns the same unmodifiable set.
 - **Evidence:** present
@@ -2545,7 +2545,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `ComponentNode.whenActive`, `ComponentNode.missing`, `ComponentNode.state`, `ComponentNode.activationException`, `Scope.findNode`, `Scope.isDisposed`, `Scope.describe`, `Scope(onSlowMutation:)`
-- **Files:** `packages/fp_di/test/observation_test.dart`, `packages/fp_di/test/slow_mutation_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/observation_test.dart`, `packages/fp_di/test/unit/runtime/slow_mutation_test.dart`
 - **Fixtures:** A scope before `initialize`; a reader in a child scope initialized before its parent, alone and as a member; an active publisher; a reader whose activation throws once its key appears; a dormant node that is disposed; a node whose release throws; a child scope.
 - **Pass:** `describe` of a scope before `initialize` shows `scope (not initialized)` and each component as `declared` under its label, with its key when the label is not the key, then the node states after `initialize`. `describe` during a gated `initialize` shows each component once, with the state of its node. The `phase` of `ComponentNode.state` equals the state of `describe` for a waiting, an activating, an active, a failed, a blocked, and a canceled node, and is `disposed` after the node or its scope is disposed. `isDisposed` is true for a scope and its child from the `dispose` call, while a release waits on a gate, and after the disposal; it is false for the parent of a disposed child. `activationException` of a reader whose automatic activation failed is the object that `errors` reported, with the thrown error as its cause; it holds the failure when `errors` had no listener; for a thrown `DiException` it holds that exception as the cause with the stack trace of the throw; for a thrown `DiError` it holds the cause that `errors` reported in another object; it is null before the failure, after a later successful activation, while the publisher is disposed, and after the node is disposed. `findNode` is null for a key that no node publishes, and for a declared key until the scope initializes; it returns the waiting node of a child while `maybeGet` is null, and the parent does not see that node; with an active publisher in the root and a waiting publisher of the same key in a child, it returns the root node, and the child node after the root member is disposed; from the missing key of a waiting reader it returns the failed node with its `activationException`; it skips a member that was disposed alone; during a gated `initialize` it returns the active and the activating node; it throws `DisposedScopeError` for a disposed scope. `whenActive` of the dormant reader is pending, then completes with the value after the parent initializes; an active node completes at once; the disposed dormant node fails with `InactiveNodeException`; the failing reader stays pending while `errors` reports the failure. `missing` lists the unresolved key, then is empty when active and after disposal. `describe` names each node with its state, its published and missing keys, and the child scope indented below its parent. A reader whose activation waits on a gate is `activating`, then `active`. A reader whose automatic activation failed is `activation failed`; it is `active` after a later mutation in which the activation succeeds, and `waiting` with the missing key after its publisher is disposed. A blocked node is `dispose failed`. A reader whose activation a withdrawal cancels is `activating` during its rollback, `inactive` until the withdrawal finishes, then `active`, with no error reported. `revision` is equal before and after each read. A gated `initialize` with a 40 ms threshold is reported at least twice with the gated member as running and one queued mutation; a disposed setup whose `create` ignores the token is named in `ignoringCancellation`; a `Scope.dispose` whose release waits on a gate names that owner in `disposing` with no activation running, and a failed step whose rollback release waits names `<label> activation rollback`; reports stop after the mutation; a listener's `initialize` completes.
 - **Evidence:** present
@@ -2554,7 +2554,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `DiSetKey`, `DiMapKey`, `Component.into`, `Dependency.requireSet`, `Dependency.requireMap`, `Scope.initialize`
-- **Files:** `packages/fp_di/test/collection_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/collection_test.dart`
 - **Fixtures:** an `AppScope` interface; set and map contributors in two modules of a parent and a child scope; two set contributors with equal values; a child entry with the id of a parent entry; an entry that requires another entry; two entries of one id in one scope; an empty collection; the only contributor of a set key that also reads it strictly; a member that implements `AppScope` without a contribution; a strict set read and an optional map read under `lazy().lazy()`; one contribution, one entry, and one reader that contributes, each declared twice; a logged release for each node.
 - **Pass:** the child read yields the parent elements first in declaration order and the parent read has no child element; equal values give one element at the first position; the child entry is selected at the parent entry's position; the entry reads the other entry; the reader starts after its scope's contributors and releases before them; two entries of one id throw `DuplicateKeyError` before any creation; the empty read is empty without `UndeclaredKeyError`; the only contributor reads an empty set and activates; the non-contributing member is absent; the nested lazy steps create once on the second `force` with the activation values, and after a contribution disposal both old holders throw `DisposedLazyException` and a new holder yields the smaller set; a contribution declared twice gives two elements, equal values one, an entry declared twice in one scope throws `DuplicateKeyError`, a child entry shadows the parent entry until it is disposed, and each node of a reused reader excludes only its own declaration.
 - **Evidence:** present
@@ -2563,7 +2563,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** reconciliation of collection readers
-- **Files:** `packages/fp_di/test/collection_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/collection_test.dart`
 - **Fixtures:** a strict and an optional reader of a set key and a map key; a contributor that reads a key of a parent initialized later; a contributor whose publisher is withdrawn and returns; a map entry disposed through `Scope.node(key:)` and a set contribution disposed through `Scope.nodes`; a contributing child scope with its own reader that is disposed; a gated reader whose activation is in flight before its collection read; a dormant child entry over an active parent entry; an active child entry over a dormant parent entry.
 - **Pass:** at each step the strict reader is active exactly when every contribution resolves, deactivates while a contribution is dormant, and activates again with fewer elements after a contribution disposal; the child disposal disposes the child reader and the parent reader logs no release or activation; a contribution disposal requested during the gated activation cancels the reader before its collection read, and the reader activates at most once after the withdrawal; the optional reader holds the active contributions and never waits; each map read equals `Dependency.require` of each entry key.
 - **Evidence:** present
@@ -2572,7 +2572,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `TypedIdentityKey.==`, `DiMapEntryKey.==`, `DiSetKey.==`, `DiMapKey.==`, `DiMapKey.entryKey`
-- **Files:** `packages/fp_di/test/collection_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/collection_test.dart`
 - **Fixtures:** two map keys of one type with an entry `'default'` each; `TypedIdentityKey<T>.named('default')`; a set key and a map key named like a `TypedIdentityKey` of their value type.
 - **Pass:** no two of these keys are equal in either direction and their hash codes do not force equality; both entries and the `TypedIdentityKey` publish in one scope without `DuplicateKeyError`; each map read sees only its own entry; `overriddenBy` of one entry leaves the other map unchanged.
 - **Evidence:** present
@@ -2581,7 +2581,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Dependency.collectionKeys`, `Dependency.optionalCollectionKeys`, `Component.contributesTo`, `Module.contributes`, `Module.reads`, `Module.requires`, `Module.overriddenBy`, `Module.where`
-- **Files:** `packages/fp_di/test/module_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/module_test.dart`
 - **Fixtures:** mobile, web, and test modules whose members contribute to a set key, publish map entries, and read both strictly and optionally.
 - **Pass:** strict and optional collection reads are in separate sets; entry keys are in `publishes`; `contributes` maps each set key to its number of contributors; collection keys are in `reads` and not in `requires`; `overriddenBy` replaces one entry; `replacing`, `without`, and `overriddenBy` select no set contribution, and `where` selects it; the sets reject mutation.
 - **Evidence:** present
@@ -2590,7 +2590,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `DiShapeGraph.of`, `DiShapeGraph.toJsonObject`, `DiShapeGraph.toJson`, `DiShapeGraph.toMermaid`
-- **Files:** `packages/fp_di/test/shape_graph_test.dart`
+- **Files:** `packages/fp_di/test/unit/model/shape_graph_test.dart`
 - **Fixtures:** one module of sixteen members with a creation log: a chain `a → b → c`, an independent member and its optional reader, two set contributors and a strict set reader, a map entry and an optional map reader, a member that requires a key of a `boot` ancestor module, two members of one key, a member of an undeclared key, and two members that read each other optionally; an empty module; a module of one member whose label has a quote, angle brackets, `#`, `&`, backticks, and a line break; a child module below a root, an ancestor that it does not read, and a parent, where the parent shadows a root key, the child shadows a root key, all three contribute to one set key, and the root and the parent publish entries of one map key; a root and a child that `Module.all` composes from labeled and unlabeled modules, with one label on two modules and one label with angle brackets; a labeled composition of four labeled modules, one with the label of the composition, with required and optional reads between them.
 - **Pass:** the log stays empty; members, reads, and `contributes` match; the edge set equals the expected eight edges with keys and kinds, and the ancestor reader has none; depths are `[1, 2, 3, 1, 2, 1, 1, 2, 1, 2]` for the first ten members and the chain is `[0, 1, 2]`; `undeclared` is the undeclared key with the ancestor and both keys without it; `duplicates` names the shared key; `cycles` is `[[14, 15]]` with one depth; the JSON text decodes to the object with `format` `fp_di.shape`, `version` 2, and `nodes` entries carrying `id` in declaration order; without an ancestor, the Mermaid text equals `flowchart BT`, sixteen node lines in declaration order, and eight edge lines with the line of each kind, and the log stays empty; with the `boot` ancestor, the text has the subgraphs `s0` and `s1` and the line `m10 --> s0m0`; the child module has three subgraphs and none for the unread ancestor, the shadowed key goes to the parent, the set read goes to both ancestors, the `home` entry goes to the parent and the `about` entry to the root, and `edges` keeps two edges; the JSON origins of the composed child are `auth`, null, `feed`, `auth`, its chart has the member without an origin first and then the subgraphs `g0` and `g1`, the chart with the root nests `s0g0` and `s0g1` in `s0`, and a member with the label of its own module is in no subgraph; the collapsed chart of the child has the nodes `r`, `g0`, and `g1`, and with the root the node `s0r` counts two members; the collapsed chart of the labeled composition has two optional reads on a dotted line, a required and an optional read on a solid line with the number 2, no line for the read inside `core`, and the part with the label of the composition in the node `r`; a module without origins collapses to one node and an empty module to none; the label with markup characters is one quoted label of character references; the empty module has no member, edge, or chain, and its Mermaid text is the header alone.
 - **Evidence:** present
@@ -2599,7 +2599,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Scope.dispose` through `_Runtime._releaseOwned`
-- **Files:** `packages/fp_di/test/concurrent_teardown_test.dart`, `packages/fp_di/test/teardown_scheduler_test.dart` (the scheduler on a committed read cycle, which the public API cannot keep)
+- **Files:** `packages/fp_di/test/unit/runtime/concurrent_teardown_test.dart`, `packages/fp_di/test/unit/runtime/teardown_scheduler_test.dart` (the scheduler on a committed read cycle, which the public API cannot keep)
 - **Fixtures:** members whose dispose functions log start and end and wait on a delay or a gate; five independent members with 100 ms; publishers `p1`, `p2` and a dependent `d`; a chain `a ← b ← c`; a reader declared before its publisher; a child reader of a root member; two failing members with swapped delays; a slow-mutation listener with a 30 ms threshold; a feedback pair woken in a child, whose committed reads form no cycle; fake nodes of the `Teardown` Cycle and Diamond graphs, whose release walks dependents depth first like `deactivate`.
 - **Pass:** five releases finish in under 350 ms and all start before any ends; while `d` waits, the log is `[start d]`; the chain logs `c`, `b`, `a`; the reader ends before the publisher starts; the child ends before the root member starts; the dispose failure owners are `[second, first]` in both timings; the last report has `releasing` `{a, b}`; each node of the feedback pair releases once; the Cycle graph releases `[3, 2, 1, 4]` and reports the dispose failures of 1 and 4 as `[1, 4]`, and it and a three-node cycle time out without the fallback.
 - **Evidence:** present
@@ -2608,7 +2608,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `initialize` of large acyclic modules, and the cycle check of a read
-- **Files:** `packages/fp_di/test/module_test.dart`, group `initialize cost`
+- **Files:** `packages/fp_di/test/unit/runtime/module_test.dart`, group `initialize cost`
 - **Fixtures:** a 4000-member chain, a 4000-member module whose members each read the two members before them, a 4000-member star, a 32000-member chain, and the existing cycle fixtures.
 - **Pass:** each module initializes within 1 s, which separates near-linear growth from the quadratic walk. The 32000-member chain also disposes within 1 s, which separates a near-linear check of undeclared keys and a near-linear teardown from a quadratic scan. The cycle fixtures still fail with `DependencyCycleError`.
 - **Evidence:** present
@@ -2617,7 +2617,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** the default key and `Component.effect` of [Shape Algebra](#shape-algebra)
-- **Files:** [`component_constructor_test.dart`](../../../packages/fp_di/test/component_constructor_test.dart)
+- **Files:** [`component_constructor_test.dart`](../../../packages/fp_di/test/unit/model/component_constructor_test.dart)
 - **Fixtures:** a port `Database` with an implementation, components with and without a key, an effect with a logged `create` and `dispose`, a parent member and a child effect of one value type, and components of `void`, `dynamic`, and `Null`.
 - **Pass:** a component without a key publishes `TypedIdentityKey<Database>()`, and its reader activates; an explicit key is published; the effect publishes nothing, logs its `create` at activation and its `dispose` at teardown, and does not shadow the parent value; module edits by key cannot select the effect; the `void`, `dynamic`, and `Null` components throw an `ArgumentError` that names `Component.effect`.
 - **Evidence:** present
@@ -2626,7 +2626,7 @@ conforms.
 
 - **Layer:** Unit + Flutter widget
 - **Target:** [Zones of later calls](#zones-of-later-calls)
-- **Files:** [`dead_zone_test.dart`](../../../packages/fp_di/test/dead_zone_test.dart), [`test_zone_regression_test.dart`](../../../packages/fp_di_flutter/test/test_zone_regression_test.dart)
+- **Files:** [`dead_zone_test.dart`](../../../packages/fp_di/test/unit/runtime/dead_zone_test.dart), [`test_zone_regression_test.dart`](../../../packages/fp_di_flutter/test/quality/test_zone_regression_test.dart)
 - **Fixtures:** a zone whose `scheduleMicrotask` fills a manual queue. The queue drains while a body runs and stops at the moment the body completes, so queued microtasks never run. A scope, a child scope, a member node, a `Dependency.lazy()` value, a lazy creation that ends on cancellation, a waiter for activation, a `CancelSource`, an `errors` subscriber, and a mutation that fails. In Flutter, a `setUp` that creates a scope, a `testWidgets` body, and a `tearDown` that disposes with a five-second timeout.
 - **Pass:** operation A in the stopped zone and operation B from the real zone: the second `dispose`, a child `initialize`, a node `dispose`, a lazy `force` and release, a waiter, a retry after a failed `initialize`, and a controller `cancel` all complete within two seconds. Queued mutations run in call order. The action of `initialize` does not start inside the call. Operation A in the real zone and operation B in the drained zone: the body completes by the drain alone. The `tearDown` of the Flutter test disposes the scope that the body used.
 - **Evidence:** present
@@ -2635,7 +2635,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Scope.state`, `ScopeState`, `NodeState`, `ScopePhase`, `NodePhase`, `ScopeState.changedSince`, `Scope.addListener`, `Scope.removeListener`, and `Scope.revision` of [State of the runtime](#state-of-the-runtime)
-- **Files:** [`runtime_state_test.dart`](../../../packages/fp_di/test/runtime_state_test.dart)
+- **Files:** [`runtime_state_test.dart`](../../../packages/fp_di/test/unit/runtime/runtime_state_test.dart)
 - **Fixtures:** A root scope, a child, a child of that child that initializes before its parent, and a sibling of the child. A listener on each scope that keeps the `ScopeState` of the root and `revision` at each call, with a copy of the members of the value. Completer-gated `create` and `dispose` functions. A reader whose `create` throws when its optional key appears. A member whose `create` throws in `initialize` while a sibling waits on a gate. A scope whose `initialize` waits on a gated `create` when the test calls `dispose` of that scope. A scope with a member whose `create` throws and a committed sibling with a gated release, so the rollback of its `initialize` waits when the test calls `dispose` of the parent. A scope with one member and a child scope whose node reads that member through a gated `create`, so the last reconciliation of its `initialize` waits when the test calls `dispose` of the scope. A scope with three contributors to a set and a strict reader of the set, below three scopes that each publish the source of one contributor. A module of 1000 set contributors and 20 strict readers of the set, with a chain that fixes the commit order. A reader whose `create` throws when its key appears, with a subscriber of `errors` that adds a throwing listener and calls `child()` at that report. A root with 20 child scopes, one after another, each with a set contribution, a strict reader of the set, and a reader of a key of that scope. A component under its default key, a component with a `debugLabel`, a `Component.effect`, and a set contribution. A key that a scope and its parent both publish. A node that requires two keys, in a scope whose child publishes one of those keys itself. A listener that throws. A listener that calls `dispose` of the scope, `initialize` of another scope, and `child` from its call. One function added to two scopes. A module of 4000 members, each of which reads the member before it, with a listener that reads `Scope.state` at each call.
 - **Pass:** Each listener is called once at each transition, and the kept `revision` values increase by one while no listener starts a transition. When a listener starts one, a listener later in that round keeps the later `revision` at both of its calls. Two reads of `Scope.state` without a transition between them are `identical`. Each kept value equals its copy at the end of the test. `child()` is a transition, and the value of the root holds the new scope with the phase `declared`; it holds the child of a `declared` scope with the phase `initialized`. After a commit, each other `NodeState` of the scope that does not wait for a key of that node is `identical` to the one of the value before, and the `ScopeState` of the sibling is `identical`. `ComponentNode.state` of each held node equals its `NodeState`. In the phases `declared`, `initializing`, `initialized`, and `disposeRequested`, `maybeGet` of each key is not null only when `findNode(key).state` is `active`; in the phases `disposing` and `disposed`, `get`, `maybeGet`, `findNode`, and `describe` throw `DisposedScopeError`. The phases of a scope are `declared`, `initializing` with one `NodeState` for each component, and `initialized`; after the failing `initialize` they are `declared`, `initializing`, and `declared` with empty `nodeStates`. The phases of a node are `waiting` or `inactive`, `activating`, `active`, `deactivating`, and the phase after the release. The member that throws in `initialize` is `activating` until its gated sibling settles, then `disposed`, and its `activationException` is null in each value. For each of the two scopes that are disposed during `initialize`, the kept phases are `declared`, `initializing`, `disposeRequested`, `disposing`, and `disposed`, and no value after `initializing` has the phase `declared`. `isDisposed` is true from the `dispose` call in each later read. The gated member of the first scope and the failed member of the second are `activating` and then `disposed`. The value that a listener keeps when the last node of the call becomes `disposed` has the phase `disposeRequested` for the scope, and each `NodeState` of the call is `disposed`. The next kept value in which the `ScopeState` of the scope differs has the phase `disposing`. The first `initialize` fails with `ActivationCanceledException`, and the second fails with the `ActivationException` of its member. A later `initialize` of each scope throws `DisposedScopeError`, and each dispose function runs once. The `initialize` of the third scope completes with the scope, `isInitialized` is true, `Scope.nodes` has one node whose `state` is `ScopeState.nodeStates[0]`, and the kept phases are `declared`, `initializing`, `disposeRequested`, `disposing`, and `disposed`. The reader that throws is `activationFailed`, and its `activationException` is the object that `errors` reports; the subscriber of `errors` runs after every listener of that transition. The failed member that is disposed alone becomes `disposed` in one transition, and `findNode` of its key is null afterward. While the release of the publisher waits on its gate, its phase is `deactivating`, `isActive` is false, its value read throws `InactiveNodeException`, a `whenActive` of that time does not complete, `describe` writes `deactivating` for it, `maybeGet` of its key is null, and the same value shows the withdrawn key in the `missing` keys of the waiting node. For the key that a scope and its parent both publish, `findNode(key).state` of the child has the `id` of the node of the child while that node is `active` and the `id` of the node of the parent from the start of its release, and `get` returns the value of the parent. `commits` of a node is 0 before its first commit, increases by one at each commit, and does not change at another transition. The labels of the `NodeState` values are the key, the `debugLabel`, and the two labels with a node number, and `describe` contains each of them. `changedSince` of the values before and after the withdrawal returns the pairs of the publisher, the reader, and the waiting node, and no other pair. A created node has a pair without an earlier value, and each node of a disposed scope has a pair without a later value. Before the accepted `dispose` call returns, the phase of the scope and of each descendant is `disposeRequested`, and a lookup still answers. The `dispose` call of the listener completes with the result of the first call, and each dispose function runs once. The `initialize` that the listener requests for the sibling starts after the disposal completes. The calls for the `child()` of the listener come after the calls in progress. The phase is `disposing` from the first transition of the disposal mutation and `disposed` at its end, each `NodeState` is `disposed`, `childStates` of the parent does not hold the scope, and `Scope.state` of the scope returns without an error. `addListener` adds a listener in the phase `disposeRequested` that hears `disposing` and `disposed`, throws `DisposedScopeError` after the disposal, and `removeListener` does not throw. The listeners of a disposed scope are called for that transition and for no later transition of the root. The function on two scopes is called twice at each transition, and once after `removeListener` on one scope. The listener that throws is not called again, `errors` reports a `DiListenerException`, and the other listeners are called. The subscriber of `errors` receives the `ActivationException` and then the `DiListenerException` of the listener that it added, and it is not called while one of its calls runs. Each of the 20 child scopes initializes and is disposed without a failed self-check, so the self-check `StateCurrent` finds no index entry of a disposed scope. An `initialize` that a listener requests inside a mutation fails with `ReentrantMutationError`. The strict reader of the set is `waiting` with the set key in `missing` after each of these steps: the third source appears, the second source appears, the member of the third source is disposed alone, and the first source appears. After the third contributor is disposed alone, the reader is `active` with two elements, and `errors` reported nothing. The module of 4000 members initializes within a generous bound, and the module of 1000 set contributors does so in declaration order and in reverse order.
 - **Evidence:** present
@@ -2644,7 +2644,7 @@ conforms.
 
 - **Layer:** Unit, random histories
 - **Target:** the properties of [State of the runtime](#state-of-the-runtime) over the commands of the [random lifecycle histories](../../verification/test/spec.md#random-lifecycle-histories)
-- **Files:** [`lifecycle_fuzz_test.dart`](../../../packages/fp_di/test/lifecycle_fuzz_test.dart), [`lifecycle_fuzz_defect_test.dart`](../../../packages/fp_di/test/lifecycle_fuzz_defect_test.dart), and the check `RuntimeState` of [`lifecycle_fuzz_harness.dart`](../../../packages/fp_di/test/support/lifecycle_fuzz_harness.dart)
+- **Files:** [`lifecycle_fuzz_test.dart`](../../../packages/fp_di/test/pbt/lifecycle_fuzz_test.dart), [`lifecycle_fuzz_defect_test.dart`](../../../packages/fp_di/test/pbt/lifecycle_fuzz_defect_test.dart), and the check `RuntimeState` of [`lifecycle_fuzz_harness.dart`](../../../packages/fp_di/test/support/lifecycle_fuzz_harness.dart)
 - **Fixtures:** the harness and the graphs of the random histories; a listener on each scope that keeps `Scope.state` of its scope at each call, with a copy of the members of the value; the deliberate defect `silentReleaseStart`, which omits the listener calls of the start of a release; the fault `stateCurrent` of the self-check of that name, with the self-checks muted. The runtime reads both only inside `assert`.
 - **Pass:** After each command, `Scope.state` of each scope is `identical` to the value that its listener kept last. When `revision` equals its value after the command before, `Scope.state` of each scope is `identical` to the earlier read. For an initialized scope, `Scope.nodes[i].state` equals `ScopeState.nodeStates[i]`. In a phase other than `disposing` and `disposed`, `maybeGet` of each key of the graph is not null only when `findNode(key).state` is `active`; in those two phases the lookups throw `DisposedScopeError`. For each node of a scope whose lookups answer, the `missing` keys are the required plain keys of its descriptor for which `maybeGet` of its scope returns null, and each strict collection key of its descriptor with a visible contribution that does not resolve: a set contribution whose node is not `active`, or a map id without an `active` entry from the scope of the node to the root; the lookup reads the bindings and not the state. Each kept value equals its copy. With the defect, and with the fault, a run with a fixed seed and small bounds reports a violation of this check, and a control whose check reports nothing fails.
 - **Evidence:** present
@@ -2653,7 +2653,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Scope.module` of [Scope declaration and initialization](#scope-declaration-and-initialization)
-- **Files:** [`module_test.dart`](../../../packages/fp_di/test/module_test.dart), group `Scope.module (V-T-RT-LC-033)`
+- **Files:** [`module_test.dart`](../../../packages/fp_di/test/unit/runtime/module_test.dart), group `Scope.module (V-T-RT-LC-033)`
 - **Fixtures:** A root scope with a module of a publisher with a gated `create`. A child scope with another module, whose member requires the key of that publisher. A scope and a child scope without a module. A scope whose member throws in `initialize`.
 - **Pass:** `Scope.module` is `identical` to the module of the constructor before `initialize`, while the gated `initialize` runs, after it completes, after the failed `initialize`, before the accepted `dispose` call returns, and after the disposal; no read throws. A scope without a module returns a module with no component, and two reads are `identical`. No component of the root is in `module.components` of the child. `revision` is equal before and after each read. For each position, `module.components[i].key` equals `state.nodeStates[i].key`. `requires` of the module of the child holds the key of the publisher while the member of the child is `active` with empty `missing` keys. A second scope of `module.replacing` has its own module, and `module` of the first scope is still `identical` to the first module.
 - **Evidence:** present
@@ -2662,7 +2662,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `ScopeState.module` of [State of the runtime](#state-of-the-runtime)
-- **Files:** [`runtime_state_test.dart`](../../../packages/fp_di/test/runtime_state_test.dart), group `ScopeState.module (V-T-RT-LC-034)`
+- **Files:** [`runtime_state_test.dart`](../../../packages/fp_di/test/unit/runtime/runtime_state_test.dart), group `ScopeState.module (V-T-RT-LC-034)`
 - **Fixtures:** A root scope with a module. A child scope with another module, and a child of that child. A child scope without a module. Two child scopes that stay `declared`, each with its own module. A listener on the root that keeps `Scope.state` of the root at each call. A map from each scope to its `ScopeState`, which the test finds by the position in `childStates`.
 - **Pass:** At each call, `module` of each value in the tree is `identical` to `Scope.module` of its scope, from the phase `declared` to the phase `disposing`. For each value and each position, `module.components[i].key` equals `nodeStates[i].key`. A walk of `childStates` from the kept value of the root collects `module.publishes` of every scope that is not disposed, with no scope handle. The values of the two `declared` children are not equal, and the value of each in a later call equals its value in the earlier call. After the disposal of a member of one child, the value of its sibling is `identical` to the one of the earlier call. The kept value of the disposed child still returns its module.
 - **Evidence:** missing — not implemented; see G-RT-LC-011.
@@ -2671,7 +2671,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `UnavailableKeyException` of `Scope.get` in [Observation](#observation)
-- **Files:** [`observation_test.dart`](../../../packages/fp_di/test/observation_test.dart), group `cause of an unavailable key (V-T-RT-LC-035)`
+- **Files:** [`observation_test.dart`](../../../packages/fp_di/test/unit/runtime/observation_test.dart), group `cause of an unavailable key (V-T-RT-LC-035)`
 - **Fixtures:** Each test builds a root scope that publishes a gate key and a second key, and a child scope that initializes before the root. A member that requires the gate key waits and then activates automatically when the root initializes, and each member that throws requires the gate key. The child of each test holds one of these sets of members. A member whose `create` throws, a member that requires the key of that member, and a member that requires the key of that second member. Two members that throw different errors and a member that requires the keys of both. A set key with a contributor whose `create` throws, and a strict reader of that set key. A map key with an entry whose `create` throws, and a strict reader of that map key. A member that requires only the second key of the root, where the test disposes the root member of that key alone. A member whose `create` throws while a flag of the test is set, with two members behind it. A chain of 2000 members behind one member whose `create` throws. One test adds a second child that declares a key and stays in the phase `declared`, and one test adds a child of the child.
 - **Pass:** Before the root initializes, `get` for each key of the child throws an `UnavailableKeyException` with empty `failedNodeStates`, and the message lists the `missing` keys. After the root initializes, `get` for the key of the failed member throws with one `NodeState` in `failedNodeStates`: its phase is `activationFailed`, its `key` is the key of the call, and its `activationException` is `identical` to `findNode(key).activationException`. `get` for each key behind that member holds the same one `NodeState`. The member behind two failures gives two values in the order of its `missing` keys. The strict reader of the set key gives the `NodeState` of the failed contributor, which has no key and which `findNode` does not find. The strict reader of the map key gives the `NodeState` of the failed entry. The message of each exception states the case of the first node and the cause of the first failed node. `failedNodeStates` is empty for a key that no node publishes and for the key of the `declared` scope, and the two messages differ. A `get` call from a child of the child gives the same `failedNodeStates` as the call from the child. `maybeGet` returns null for each key, and `revision` is equal before and after each call. The member that requires only the second key of the root gives empty `failedNodeStates` after the disposal of that root member. After the test clears the flag and another child scope initializes, the runtime activates the failed member again, and `get` returns the value of each of the three members behind the flag. 100 `get` calls for the last key of the chain complete within 2 seconds.
 - **Evidence:** present
@@ -2680,7 +2680,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Module.requiring` and `Module.withoutRequiring` in [Scope declaration and initialization](#scope-declaration-and-initialization)
-- **Files:** [`module_test.dart`](../../../packages/fp_di/test/module_test.dart), group `members that require absent keys (V-T-RT-LC-036)`
+- **Files:** [`module_test.dart`](../../../packages/fp_di/test/unit/runtime/module_test.dart), group `members that require absent keys (V-T-RT-LC-036)`
 - **Fixtures:** Members over named keys of one type. A module labeled `variant` with these members in this order: `a` that requires nothing, `b` that requires `a`, `c` that requires `b`, `d` that requires the key `gone`, which no member publishes, `e` that requires `d`, `f` that requires `gone`, and `g` that reads `gone` optionally. A second module with a set contribution and a map entry that each require `gone`, a strict reader of the set key, a strict reader of the map key, and a member that requires the entry key. A third module with a member that requires `gone` and requires the key that it publishes, and a reader of that key. A fourth module in which two members publish one key, one of them requires `gone`, and a third member requires the key. A module of a child scope with these members in this order: `h` that requires `d`, `i` that requires `a`, `j` that publishes the key of `e`, `k` that requires `e`, and `m` that publishes the key of `f` and requires `f`. A composition of a labeled and an unlabeled module with `Module.all`. A chain of 2000 members in reverse declaration order, whose last declared member requires `gone`.
 - **Pass:** For `{gone}`, `requiring` of the first module holds `d`, `e`, and `f` in that order, with the origins and the `debugLabel` `variant`, and `withoutRequiring` holds `a`, `b`, `c`, and `g`. For `{a}`, `requiring` holds `b` and `c` and not `a`. With `ancestorKeys: {d}`, `requiring` for `{gone}` holds `d` and `f` and not `e`. With `ancestorKeys: {gone}`, the result for `{gone}` is the same as without `ancestorKeys`. A key that no member requires, the set key, and the map key each give an empty `requiring` and a `withoutRequiring` equal to the source in its members. In the second module, the contribution, the entry, and the reader of the entry key are in the result, and the two strict readers are not. In the third module, the reader of the key is in the result without `ancestorKeys` and is not in the result with that key in `ancestorKeys`. In the fourth module, the member that requires the key is in the result. The composition keeps the origin of each remaining position. Each source has the same members after each call, and each result is another object. For each module and each argument of these cases, no member of the result of `withoutRequiring` requires a key of `keys`, and each key in its `requires` is in `requires` of the source or in `ancestorKeys`. A scope of the first module throws `UndeclaredKeyError` at `initialize`, and a scope of its `withoutRequiring` for `{gone}` initializes and activates `a`, `b`, `c`, and `g`. For the module of the child, `keys` is `{gone}` with `publishes` of `requiring` of the first module for `{gone}`, and `ancestorKeys` is `publishes` of `withoutRequiring` of the first module for `{gone}`: `requiring` holds `h`, `k`, and `m` in that order, and `withoutRequiring` holds `i` and `j`. A child scope of that `withoutRequiring` of the child, below the initialized scope of the first module, initializes and activates `i` and `j`. Without `e` in `keys`, `requiring` of the child holds `h` and `m`. A child scope of the source of the child throws `UndeclaredKeyError` at `initialize`. `requiring` of the chain of 2000 members holds every member, and 100 calls complete within 2 seconds.
 - **Evidence:** present
@@ -2689,7 +2689,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Scope.getWhenAvailable` in [Observation](#observation)
-- **Files:** [`get_when_available_test.dart`](../../../packages/fp_di/test/get_when_available_test.dart), group `Scope.getWhenAvailable (V-T-RT-LC-038)`
+- **Files:** [`get_when_available_test.dart`](../../../packages/fp_di/test/unit/runtime/get_when_available_test.dart), group `Scope.getWhenAvailable (V-T-RT-LC-038)`
 - **Fixtures:** Named `String` keys `a`, `b`, and `gone`. Value components and readers that add a suffix, with an optional step before the value and an optional `dispose`. A child initialized before its parent. A reader whose step throws. A reader whose step throws only at the first attempt. A child without a module whose disposal is requested. A node disposed alone through `node(key:).dispose()`. A reader whose `dispose` throws, released by the disposal of the node that it reads.
 - **Pass:** each case completes or fails as V-T-RT-LC-038 states. With the failure rule of `getWhenAvailable` disabled, the four failure cases do not complete within a timeout of 3 seconds, which the change of the implementation and a run with `--timeout 3s` showed once.
 - **Evidence:** present
@@ -2698,7 +2698,7 @@ conforms.
 
 - **Layer:** Unit, property-based
 - **Target:** the derived shapes of `Dependency`, `Component`, and `Module`, `Module.+`, `Module.all`, `requiring`, `withoutRequiring`, and the values and releases of `map`, `zip`, and chains of components, in [Laws](#shape-algebra)
-- **Files:** [`laws_test.dart`](../../../packages/fp_di/test/laws_test.dart)
+- **Files:** [`laws_test.dart`](../../../packages/fp_di/test/pbt/laws_test.dart)
 - **Fixtures:** `kiri_check` generators over six named `TypedIdentityKey<int>` keys and one set key: a `Dependency<int>` built from a chosen required and optional set by folding two-record `zip` steps, components with and without a key and effects, modules of up to six members with optional labels, sets of absent and ancestor keys, chains of one to eight steps with random dispose flags and a failing index, and affine functions for `map`. Value laws run each `Dependency` in a scope with value components that publish its keys.
 - **Pass:** each law holds for 200 generated cases of each pure law and 50 of each value law, and the file completes within the default timeout. The name of each test states its law. A failing case is shrunk and printed by `kiri_check`.
 - **Evidence:** present
@@ -2716,7 +2716,7 @@ conforms.
 
 - **Layer:** Unit, with assertions enabled; one run without assertions
 - **Target:** the choices and the hook of [Order exploration](#order-exploration)
-- **Files:** `packages/fp_di/test/explore_orders_test.dart`, the core suite, and `packages/fp_di/test/lifecycle_fuzz_test.dart`
+- **Files:** `packages/fp_di/test/explore_orders_test.dart`, the core suite, and `packages/fp_di/test/pbt/lifecycle_fuzz_test.dart`
 - **Fixtures:** three independent members, a diamond of four, a chain of three; a recording of starts and ends; a bound above and below each count
 - **Pass:** 36, 4, and 1 runs with complete enumeration; every order is a linear extension of the read order and its reverse; no start precedes the end of the previous item; a lower bound gives an incomplete enumeration of exactly the bound; a nested call and a call without assertions fail with `StateError`; the suites without an exploration pass
 - **Evidence:** missing — not implemented; see G-RT-LC-014
@@ -2725,7 +2725,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** the check of [Key names](#key-names)
-- **Files:** [`key_name_test.dart`](../../../packages/fp_di/test/key_name_test.dart)
+- **Files:** [`key_name_test.dart`](../../../packages/fp_di/test/unit/model/key_name_test.dart)
 - **Fixtures:** keys without a name of each core value type and its nullable form in four positions; named keys; two extension types over `int`; a set key, a map entry, and a class key without a name.
 - **Pass:** each key without a name of a core value type throws an `ArgumentError` whose message names the key and shows `name`; the other components build; the two extension-type members initialize in one scope.
 - **Evidence:** present
@@ -2734,7 +2734,7 @@ conforms.
 
 - **Layer:** Unit, with assertions enabled; example run with assertions disabled
 - **Target:** the self-checks of [Self-checks and runtime cost](#self-checks-and-runtime-cost)
-- **Files:** [`self_check_test.dart`](../../../packages/fp_di/test/self_check_test.dart), the core suite, `packages/fp_di/test/lifecycle_fuzz_test.dart`, and the runtime examples under `packages/fp_di/example/`
+- **Files:** [`self_check_test.dart`](../../../packages/fp_di/test/unit/runtime/self_check_test.dart), the core suite, `packages/fp_di/test/pbt/lifecycle_fuzz_test.dart`, and the runtime examples under `packages/fp_di/example/`
 - **Fixtures:** one test-only fault for each self-check, the deliberate defects, and the self-check mute, set through a library under `src/`.
 - **Pass:** the core suite and the random histories pass with every self-check active; each fault makes its scenario throw an `AssertionError` that names the self-check; `dart run` of each example, which runs without assertions, completes with its documented output. The runtime reads `RuntimeFaults.defect` only inside `RuntimeFaults.injects`, and `RuntimeFaults.selfChecksMuted` only inside an `assert`.
 - **Evidence:** present
@@ -2743,7 +2743,7 @@ conforms.
 
 - **Layer:** Dart unit
 - **Target:** `Scope.disposeHold`, `DisposeHold.close`, `Scope.dispose`, and `Scope.dispose(ignoreHolds: true)`
-- **Files:** `packages/fp_di/test/dispose_hold_test.dart`
+- **Files:** `packages/fp_di/test/unit/runtime/dispose_hold_test.dart`
 - **Fixtures:** A parent scope with members that log their release and a `Lazy` member, a member that waits for a key of a scope that initializes later, a member that reads a key of the root, a child scope, another scope of the same root, `Completer`-gated holds with and without a `debugLabel`, a listener that closes a hold, a hold that never closes, and a root with a short `slowMutationThreshold` and a recording `onSlowMutation`.
 - **Pass:** After the request, `isDisposed` is true, `get` returns the values, the waiting member is neither `active` nor `activating` after its key arrives, `force()` fails with `DisposedLazyException`, and the `initialize` of the other scope completes. The release log stays empty until the last of the three holds closes, then follows the order of R-UC-RT-LC-021, and each waiting `dispose()` future completes once. A hold that a listener closes queues the disposal after that transition with no `ReentrantMutationError`. A parent disposed with `ignoreHolds` releases the nodes of a waiting child, and the waiting call of the child completes. A call with `ignoreHolds` releases with a hold open, and the waiting call completes. `disposeHold` after the request throws `DisposedScopeError`; a second `close` and a late `close` change nothing. When the node of the root that the reader reads is disposed alone during the wait, the reader deactivates before it releases and the other nodes stay active. An `initialize` of the held scope is rejected. `openHolds` returns one `HoldState` for each open hold of the scope and of the child, with its label, its `scopePath`, and an `elapsed` that grows between two reads; its `debugStackTrace` names the test line of the `disposeHold` call with assertions and is null in the run without them. `describe` names each open hold, with `hold` for the one without a label, and the slow report of the wait has the operation `Scope.dispose (waiting for holds)` and the same `HoldState` values in `holds`. A call with `ignoreHolds` while two holds are open adds one `IgnoredHoldsException` with both to `Scope.errors`; a call with no open hold adds nothing.
 - **Evidence:** present
@@ -2752,7 +2752,7 @@ conforms.
 
 - **Layer:** Unit, property-based
 - **Target:** the laws of the holds in [holds of a disposal](#scope-declaration-and-initialization)
-- **Files:** [`laws_test.dart`](../../../packages/fp_di/test/laws_test.dart)
+- **Files:** [`laws_test.dart`](../../../packages/fp_di/test/pbt/laws_test.dart)
 - **Fixtures:** `kiri_check` generators of scope trees of up to four scopes with members that log their release, holds of those scopes with and without labels, a disposed scope of the tree, and permutations of the closes
 - **Pass:** for each generated case, the release trace with holds equals the trace without holds; each waiting `dispose()` future completes once with the same result; a disposal with `ignoreHolds` releases with holds open; the holds of a child delay the disposal of its parent; `disposeHold` after the request throws. A failing case is shrunk and printed by `kiri_check`.
 - **Evidence:** present
@@ -2761,7 +2761,7 @@ conforms.
 
 - **Layer:** Unit, random histories
 - **Target:** the holds of a disposal over the commands of the [random lifecycle histories](../../verification/test/spec.md#random-lifecycle-histories)
-- **Files:** [`lifecycle_fuzz_test.dart`](../../../packages/fp_di/test/lifecycle_fuzz_test.dart), [`lifecycle_fuzz_defect_test.dart`](../../../packages/fp_di/test/lifecycle_fuzz_defect_test.dart), and [`lifecycle_fuzz_harness.dart`](../../../packages/fp_di/test/support/lifecycle_fuzz_harness.dart)
+- **Files:** [`lifecycle_fuzz_test.dart`](../../../packages/fp_di/test/pbt/lifecycle_fuzz_test.dart), [`lifecycle_fuzz_defect_test.dart`](../../../packages/fp_di/test/pbt/lifecycle_fuzz_defect_test.dart), and [`lifecycle_fuzz_harness.dart`](../../../packages/fp_di/test/support/lifecycle_fuzz_harness.dart)
 - **Fixtures:** the commands `OpenHold`, `CloseHold`, and `DisposeIgnoringHolds`; the terminal phase that closes the open holds; the deliberate defects `queueWithHolds`, `setupWhileHeld`, `skipCheckpoint`, `dropIgnoredReport`, and `loseHeldCaller`, which the runtime reads only inside `assert`.
 - **Pass:** the checks `NoDisposalWhileHeld`, `NoSetupAfterRequest`, `OpenHoldsCurrent`, `IgnoredHoldsReported`, and `HeldFuturesComplete` hold for every case, and the run reaches the coverage floors of the holds. Each defect makes its control of [V-T-VR-TEST-006](../../verification/test/requirements.md#v-t-vr-test-006) report its check.
 - **Evidence:** present
@@ -2770,7 +2770,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `DiChoice`, `select`, `branch`, `choose`, `when`, `orElse`, `Dependency.lazy()`, `zipPar`, core-value-type check, and `DiShapeGraph` in [Selective composition](#selective-composition) and [Shape export](#shape-export)
-- **Files:** [`selective_test.dart`](../../../packages/fp_di/test/selective_test.dart), [`shape_graph_test.dart`](../../../packages/fp_di/test/shape_graph_test.dart)
+- **Files:** [`selective_test.dart`](../../../packages/fp_di/test/unit/model/selective_test.dart), [`shape_graph_test.dart`](../../../packages/fp_di/test/unit/model/shape_graph_test.dart)
 - **Fixtures:** Discriminant dependencies returning `DiLeft`/`DiRight`, `bool`, and nullable values; `DiLeft`/`DiRight` value-equality pairs; gated side-effecting branches with counted `create`, `dispose`, and asynchronous `fn(value)` canceled in flight; a failing chosen branch; an unchosen branch that throws if evaluated and references an unnamed `TypedIdentityKey<int>`; `Dependency.lazy()` over partial `conditionalCollectionKeys` (one contributor active, one dormant); `zipPar` wrappers; a module with multi-mode key reads exported with `DiShapeGraph.of`.
 - **Pass:** `DiLeft` and `DiRight` implement structural `==` and `hashCode` (`DiLeft(x) != DiRight(x)`); only the discriminant and chosen branch execute `create` and register `dispose`; checkpoint halts canceled branch before invoking `fn`; asynchronous `fn(value)` canceled in flight registers its `dispose` lease immediately upon settlement before any later checkpoint throws, leaking zero leases; `select` skips `dispose` on `DiRight`; failed chosen branch rolls back in reverse order; unchosen `TypedIdentityKey<int>` fails `Component` construction with `ArgumentError`; `Lazy.force()` rejects missing snapshotted branch keys and incomplete conditional collection snapshots with `UnavailableKeyException` on strict `requireSet`/`requireMap` while returning partial snapshots on `maybeSet`/`maybeMap` and tracking captured publishers; `DiShapeGraph` deduplicates per-`(from, to, key)` edges by precedence (`require > conditionalRequire > optional` and `collection > conditionalCollection > optionalCollection`), draws conditional edges as `-.->`, and emits `conditionalRequires` and `conditionalCollections` in JSON.
 - **Evidence:** present (`zipPar` wrapper remains open under [G-RT-LC-008](gap.md#g-rt-lc-008)).
@@ -2779,7 +2779,7 @@ conforms.
 
 - **Layer:** Unit
 - **Target:** `Under`/`Over` activation gating, branch-unsatisfied dormancy, targeted wakeup, and withdrawal isolation in [Selective composition](#selective-composition)
-- **Files:** [`selective_test.dart`](../../../packages/fp_di/test/selective_test.dart)
+- **Files:** [`selective_test.dart`](../../../packages/fp_di/test/unit/model/selective_test.dart)
 - **Fixtures:** Modules whose alternate branch reads an undeclared key or an ancestor key published later; an unchosen branch reading an already-active or later-published `maybe(k)`; a discriminant reading an unbound `maybe(k) == null` that selects an unsatisfied branch before `k` arrives; preceding `zip` steps and nested selective steps before an unsatisfied inner branch; counted discriminant `create`/`dispose`; unrelated child scope mutations; post-commit withdrawal of an unchosen branch publisher; withdrawal of an unchosen `Over` key while the discriminant waits on a gate; a `zipPar` enclosing an unsatisfied selective branch.
 - **Pass:** `initialize` does not throw `UndeclaredKeyError` for keys only in `conditionalRequires`; `Module.requiring` and `withoutRequiring` filter by `Under` (`requires`); `coreTargetChanged` compares only the committed episode's evaluated reads so active or late-published optional keys in an unchosen branch neither trigger `DependencyCycleError.unsettled` nor reactivate the node; an unsatisfied branch rolls back the entire episode prefix (preceding `zip` steps, outer branches, and inner discriminants) cleanly without emitting an activation failure and sets `ComponentNode.missing` to the unresolved branch keys; unrelated mutations do not re-run the activation prefix; resolving a missing key, resolving a previously unbound `maybe(k) == null` read in `dynamicWaitTarget`, or changing a discriminant publisher commits the node; withdrawing an unchosen branch key after commit does not deactivate the node; withdrawing an `Over` key in flight cancels the activation defensively; unsatisfied branch inside `zipPar` cancels siblings and parks dormant cleanly.
 - **Evidence:** present (`zipPar` interaction remains open under [G-RT-LC-008](gap.md#g-rt-lc-008)).
@@ -2788,7 +2788,7 @@ conforms.
 
 - **Layer:** Unit, property-based
 - **Target:** Selective laws and `Under`/`Over` soundness in [Shape Algebra](#shape-algebra)
-- **Files:** [`laws_test.dart`](../../../packages/fp_di/test/laws_test.dart)
+- **Files:** [`laws_test.dart`](../../../packages/fp_di/test/pbt/laws_test.dart)
 - **Fixtures:** `temporal_prop` generators of selective `Dependency` trees (`DiChoice`, `bool`, nullable) over named keys, set/map collection keys, nested `select`, `branch`, and `zip` compositions, evaluated for both static shapes and non-canceled `Scope` activations recording runtime key reads.
 - **Pass:** Identity, right short-circuit, left application, branch functoriality, associativity, and ergonomic reductions hold across generated cases; `requires ∩ conditionalRequires = ∅` and `collectionKeys ∩ conditionalCollectionKeys = ∅`; every runtime read trace satisfies `Under ⊆ ActualReads ⊆ Over`.
 - **Evidence:** present

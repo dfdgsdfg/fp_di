@@ -229,7 +229,7 @@ to the workspace.
 
 - **Layer:** Unit, Dart VM
 - **Target:** the registration of the inspector in [Registration](#registration)
-- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/devtools_inspector_test.dart), and the subprocess [`devtools_inspector_probe.dart`](../../../packages/fp_di/test/support/devtools_inspector_probe.dart), which the test runs with and without `--enable-asserts`
+- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/unit/runtime/devtools_inspector_test.dart), and the subprocess [`devtools_inspector_probe.dart`](../../../packages/fp_di/test/support/devtools_inspector_probe.dart), which the test runs with and without `--enable-asserts`
 - **Fixtures:** the recorder of [`devtools_fixture.dart`](../../../packages/fp_di/test/support/devtools_fixture.dart), installed through `RuntimeInspectorHooks` of [`runtime_inspector_hooks.dart`](../../../packages/fp_di/lib/src/runtime/runtime_inspector_hooks.dart); two roots, one disposed
 - **Pass:** with assertions and the switch, each service extension is registered one time and `roots` lists only the live root; without assertions, the hook records nothing; with assertions and the switch at its default, the hook records nothing until a root is created after the switch is set
 - **Evidence:** present
@@ -238,7 +238,7 @@ to the workspace.
 
 - **Layer:** Unit, Dart VM
 - **Target:** the handlers of [Queries](#queries)
-- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/devtools_inspector_test.dart)
+- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/unit/runtime/devtools_inspector_test.dart)
 - **Fixtures:** a root with a child initialized before its parent, a waiting node, a failed automatic activation, a collection reader, and a node disposed alone
 - **Pass:** each answer has `format` and `version`; the tree, the reads, the readers, the failure, and the `cause` steps equal the values that the runtime gives; an unknown id gives an error answer; `revision` is unchanged
 - **Evidence:** present
@@ -247,7 +247,7 @@ to the workspace.
 
 - **Layer:** Unit, Dart VM
 - **Target:** [Events](#events)
-- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/devtools_inspector_test.dart)
+- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/unit/runtime/devtools_inspector_test.dart)
 - **Fixtures:** the recording hook; transitions in one turn and in two turns; an error; a slow mutation of a root created with `onSlowMutation` and a short threshold; a stack trace over 4 KiB
 - **Pass:** no event before `listen`; one transition event for each turn and root; the error and the slow mutation are posted; the long text is cut and marked; `listen` with `enabled: false` stops the events
 - **Evidence:** present
@@ -256,7 +256,7 @@ to the workspace.
 
 - **Layer:** Unit, Dart VM
 - **Target:** [Values](#values)
-- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/devtools_inspector_test.dart)
+- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/unit/runtime/devtools_inspector_test.dart)
 - **Fixtures:** values whose `toString` returns a secret, a text over 4 KiB, and a throw
 - **Pass:** no value text without the request; the long text is cut; the throwing value gives `<toString threw>`
 - **Evidence:** present
@@ -274,7 +274,7 @@ to the workspace.
 
 - **Layer:** Unit, Dart VM
 - **Target:** the `holds` of a scope in the `state` answer of [Queries](#queries)
-- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/devtools_inspector_test.dart)
+- **Files:** [`devtools_inspector_test.dart`](../../../packages/fp_di/test/unit/runtime/devtools_inspector_test.dart)
 - **Fixtures:** a root with a child scope, two holds of the child, one with a `debugLabel`, and a disposal of the child that waits for them
 - **Pass:** the child lists the label and `hold`; the root lists none; after both holds close and the disposal ends, the child is gone from the tree
 - **Evidence:** present

@@ -88,7 +88,7 @@ flowchart LR
   - **Evidence:** present.
 - <a id="v-t-fp-key-003"></a>**V-T-FP-KEY-003** `[test]` Foundational and workspace integration (`fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `dangular_state_machine`)
   - **Covers:** `R-US-FP-KEY-001`, `R-UC-FP-KEY-001`, `R-UC-FP-KEY-002`, `R-UC-FP-KEY-003`
-  - **Artifact:** `packages/fp_di/test/key_identity_test.dart`, `packages/fp_di_flutter/test/key_bridge_test.dart`, `packages/fp_path/test/identity_key_test.dart`, `packages/fp_signal/test/identity_key_test.dart`, `packages/fp_listenable/test/identity_key_test.dart`, `packages/dangular_state_machine/test/coordination_test.dart`, `packages/dangular_state_machine/test/cancellation_test.dart`
+  - **Artifact:** `packages/fp_di/test/unit/model/key_identity_test.dart`, `packages/fp_di_flutter/test/unit/key_bridge_test.dart`, `packages/fp_path/test/identity_key_test.dart`, `packages/fp_signal/test/unit/identity_key_test.dart`, `packages/fp_listenable/test/unit/identity_key_test.dart`, `packages/dangular_state_machine/test/unit/coordination_test.dart`, `packages/dangular_state_machine/test/unit/cancellation_test.dart`
   - **Assertion:** Confirms direct `TypedIdentityKey<T>` / `DiCollectionKey` / `DiMapEntryKey` disjointness and `ScopeBuilder` key round-trips, `RouteablePath.identityKey` monoid laws, `UniqueIdentityKey` `SignalBridge` / `ValueShapeGraph` dedup, `IdentityKey` router/overlay scoping, and `CancelGroup`/`ExecutionLane` nominal isolation.
   - **Evidence:** present.
 - <a id="v-l-fp-key-001"></a>**V-L-FP-KEY-001** `[lint]` Dependency boundaries, vocabulary, and static analysis

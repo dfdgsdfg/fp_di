@@ -209,10 +209,10 @@ flutter test test/example_test.dart
 ## Performance
 
 Adapter overhead and `ValueListenableSelector` rebuild cost tests live in
-[`test/cost_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/test/cost_test.dart):
+[`test/quality/cost_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_listenable/test/quality/cost_test.dart):
 
 ```sh
-flutter test test/cost_test.dart --concurrency=1 --reporter=expanded
+flutter test test/quality/cost_test.dart --concurrency=1 --reporter=expanded
 ```
 
 Recorded measurements are stored alongside the `fp_signal` cost suite in

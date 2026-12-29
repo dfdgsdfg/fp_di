@@ -22,7 +22,7 @@ void main() {
       expect(summary.reporterVersions['runnerVersion'], '1.31.1');
       expect(
         summary.metrics.first['suite'],
-        'packages/fp_di/test/module_test.dart',
+        'packages/fp_di/test/unit/runtime/module_test.dart',
       );
       expect(summary.metrics.first['fixture'], 'module.random_2000');
       expect(summary.metrics.first['test'], contains('random-order'));
@@ -212,7 +212,7 @@ void main() {
       );
       await evidence.prepareSample(1);
       await File(
-        '${root.path}/packages/fp_di/test/module_test.dart',
+        '${root.path}/packages/fp_di/test/unit/runtime/module_test.dart',
       ).writeAsString('changed during run\n');
       await File(evidence.eventsPath(1)).writeAsString(_events());
       await evidence.recordSample(
@@ -249,11 +249,17 @@ String _events({
     {'type': 'start', 'protocolVersion': '0.1.1', 'runnerVersion': '1.31.1'},
     {
       'type': 'suite',
-      'suite': {'id': 1, 'path': 'packages/fp_di/test/module_test.dart'},
+      'suite': {
+        'id': 1,
+        'path': 'packages/fp_di/test/unit/runtime/module_test.dart',
+      },
     },
     {
       'type': 'suite',
-      'suite': {'id': 2, 'path': 'packages/fp_di/test/runtime_state_test.dart'},
+      'suite': {
+        'id': 2,
+        'path': 'packages/fp_di/test/unit/runtime/runtime_state_test.dart',
+      },
     },
   ];
   final fixtures = <({String suite, String name, List<String> prints})>[
@@ -354,7 +360,9 @@ String _events({
 
 Future<void> _initializeGitWorkspace(Directory root) async {
   await Directory('${root.path}/packages/fp_di/lib').create(recursive: true);
-  await Directory('${root.path}/packages/fp_di/test').create(recursive: true);
+  await Directory(
+    '${root.path}/packages/fp_di/test/unit/runtime',
+  ).create(recursive: true);
   await File('${root.path}/pubspec.yaml').writeAsString('name: fixture\n');
   await File('${root.path}/pubspec.lock').writeAsString('# fixture lock\n');
   await File(
@@ -365,7 +373,7 @@ Future<void> _initializeGitWorkspace(Directory root) async {
   ).writeAsString('library runtime;\n');
   for (final name in ['module_test.dart', 'runtime_state_test.dart']) {
     await File(
-      '${root.path}/packages/fp_di/test/$name',
+      '${root.path}/packages/fp_di/test/unit/runtime/$name',
     ).writeAsString('void main() {}\n');
   }
   await _git(root, ['init', '-q']);

@@ -300,6 +300,7 @@ void main() {
   _checkAcyclicImports(root, 'packages/fp_signal/lib', errors);
   _checkAcyclicImports(root, 'packages/fp_listenable/lib', errors);
   _checkAcyclicImports(root, 'packages/fp_di_flutter/lib', errors);
+  _checkTestDirectoryBoundaries(root, errors);
   final contracts = _checkContractDag(root, errors);
 
   if (errors.isNotEmpty) {
@@ -1368,6 +1369,123 @@ void _checkAcyclicImports(
 
   for (final node in graph.keys.toList()..sort()) {
     visit(node);
+  }
+}
+
+/// Enforces cohesive, domain-aligned, unidirectional `test/` boundaries across
+/// all packages:
+/// - `test/support/**` is an acyclic leaf layer that MUST NOT import test
+///   suites or `{unit,temporal,pbt,quality,integration}/`.
+/// - No `*_test.dart` file may import another `*_test.dart` file or cross into
+///   a peer test category directory.
+/// - Medium/large packages (`>= 10` Dart files under `test/`) organize suites
+///   into `{unit,temporal,pbt,quality,integration}/` (only `example_test.dart`
+///   at `test/` root) and keep helpers under `test/support/`.
+void _checkTestDirectoryBoundaries(Directory root, List<String> errors) {
+  const categoryDirs = <String>{
+    'unit',
+    'temporal',
+    'pbt',
+    'quality',
+    'integration',
+  };
+  final packagesDir = Directory('${root.path}/packages');
+  if (!packagesDir.existsSync()) return;
+
+  final rootPrefix = '${root.path}/';
+  final packageDirs = packagesDir.listSync().whereType<Directory>().toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+
+  for (final pkgDir in packageDirs) {
+    final testDir = Directory('${pkgDir.path}/test');
+    if (!testDir.existsSync()) continue;
+    final pkgName = pkgDir.path.split('/').last;
+    final testPrefix = '${testDir.path}/';
+
+    final dartFiles =
+        testDir
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.dart'))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    if (dartFiles.isEmpty) continue;
+
+    final supportDir = Directory('${testDir.path}/support');
+    if (supportDir.existsSync()) {
+      _checkAcyclicImports(root, 'packages/$pkgName/test/support', errors);
+    }
+
+    final isStructured = dartFiles.length >= 10;
+
+    for (final file in dartFiles) {
+      final rel = file.path.substring(rootPrefix.length);
+      final relInTest = file.path.substring(testPrefix.length);
+      final parts = relInTest.split('/');
+      final topBucket = parts.length > 1 ? parts.first : '';
+      final isSupport = topBucket == 'support';
+      final isTestSuite = relInTest.endsWith('_test.dart');
+
+      if (isStructured) {
+        if (topBucket.isEmpty && relInTest != 'example_test.dart') {
+          errors.add(
+            '$rel: structured package test/ root may contain only '
+            'example_test.dart; place suites under '
+            '{unit,temporal,pbt,quality,integration}/ and helpers under '
+            'support/',
+          );
+        } else if (topBucket.isNotEmpty &&
+            topBucket != 'support' &&
+            !categoryDirs.contains(topBucket)) {
+          errors.add(
+            '$rel: unexpected test/ top-level folder "$topBucket" '
+            '(expected unit, temporal, pbt, quality, integration, or support)',
+          );
+        }
+      }
+
+      if (isSupport && isTestSuite) {
+        errors.add('$rel: test/support/ MUST NOT contain *_test.dart suites');
+      }
+
+      final text = file.readAsStringSync();
+      for (final match in _importOrExportPattern.allMatches(text)) {
+        final uri = match.group(1)!;
+        if (uri.startsWith('dart:') || uri.startsWith('package:')) continue;
+        final resolved = file.parent.uri.resolve(uri).toFilePath();
+        if (!resolved.startsWith(testPrefix)) continue;
+
+        final targetInTest = resolved.substring(testPrefix.length);
+        final targetBucket = targetInTest.contains('/')
+            ? targetInTest.split('/').first
+            : '';
+
+        if (isSupport &&
+            (targetInTest.endsWith('_test.dart') ||
+                categoryDirs.contains(targetBucket))) {
+          errors.add(
+            '$rel: test/support/ MUST NOT depend on test suite or category '
+            'directory ($uri)',
+          );
+        }
+
+        if (isTestSuite && targetInTest.endsWith('_test.dart')) {
+          errors.add(
+            '$rel: test suite MUST NOT import another test suite ($uri); '
+            'extract shared helpers into test/support/',
+          );
+        }
+
+        if (categoryDirs.contains(topBucket) &&
+            categoryDirs.contains(targetBucket) &&
+            targetBucket != topBucket) {
+          errors.add(
+            '$rel: test category "$topBucket" MUST NOT import peer category '
+            '"$targetBucket" ($uri); depend only on support/',
+          );
+        }
+      }
+    }
   }
 }
 

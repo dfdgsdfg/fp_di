@@ -250,7 +250,7 @@ final sessionModule = session.withoutRequiring(
 );
 ```
 
-The property tests in [`laws_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/test/laws_test.dart) check each of these laws with
+The property tests in [`laws_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/test/pbt/laws_test.dart) check each of these laws with
 generated modules.
 
 ## Variants: platform, flavor, and test

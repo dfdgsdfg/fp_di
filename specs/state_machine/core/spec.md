@@ -374,7 +374,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `CommandStateMachine`, `StateMachine`, `StateReadable`, `EventSink`, `LifecycleManageable`, `ObserverManageable`, `MutableStateSource`, `StateEmitter`
-- **Files:** `packages/dangular_state_machine/test/lifecycle_test.dart`
+- **Files:** `packages/dangular_state_machine/test/unit/lifecycle_test.dart`
 - **Fakes / Fixtures:** pure-Dart test state machine subclasses
 - **Pass:** constructor never runs `onInit`; duplicate `init()`/`dispose()` are idempotent; duplicate `eventType` throws `StateError`; narrow facets (`StateReadable`, `EventSink`, `LifecycleManageable`, `ObserverManageable`) substitute seamlessly; registered disposers run in LIFO order even when subclass omits `super`.
 - **Evidence:** present.
@@ -383,7 +383,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `EventPolicy`, command runner, `CommandEmitter`, `DelegatableEvent`, `Command.matches`
-- **Files:** `packages/dangular_state_machine/test/event_policy_test.dart`
+- **Files:** `packages/dangular_state_machine/test/unit/event_policy_test.dart`
 - **Fakes / Fixtures:** controlled `Completer`-backed async commands, base/subclass event pairs, and `DelegatableEvent` wrappers
 - **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; exact `runtimeType` takes priority over base `matches(event)`, guarded single-call `unwrapEvent` isolates exceptions and settles outer, unwrapped, and `scheduleEvent`-transformed `CompletableEvent` completers while passing `matchedEvent` to `CommandContext.event` and outer `scheduled` to `StateMachineObserver.onEvent`, and cancelled commands report `emit.isDone == true` and drop late emissions.
 - **Evidence:** present.
@@ -392,7 +392,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `CancelToken`, `CancelGroup`, `CancelTokenSignalBridge`, `SignalCancelBridge`, `cancelTokenWhen`, `CommandEmitter.onEach`, `CommandEmitter.forEach`
-- **Files:** `packages/dangular_state_machine/test/cancellation_test.dart`
+- **Files:** `packages/dangular_state_machine/test/unit/cancellation_test.dart`
 - **Fakes / Fixtures:** parent `CancelSource`, `CancelGroup` tokens, `MutableSignal<bool>`, and broadcast/single-subscription streams
 - **Pass:** lattice laws (`never`, `cancelled`, `|`/`any`, `&`/`all`, flattening, diamond deduplication) and lazy auto-detach hold; `cancelTokenWhen` / `toCancelToken()` and `asSignal()`/`asReasonSignal()` bridge synchronously with `fp_signal`; `CancelGroup` cancels active, queued, and debounced peer commands while rotating cleanly across generations; cancelling parent tokens or disposing machine cancels child command tokens synchronously with exact `CancelReason`, closes active `onEach`/`forEach` subscriptions, and blocks post-cancel emissions.
 - **Evidence:** present.
@@ -401,7 +401,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `CommandStateMachine.scheduleEvent`, `addCompletable`, `CompletableEventMixin`
-- **Files:** `packages/dangular_state_machine/test/scheduler_test.dart`
+- **Files:** `packages/dangular_state_machine/test/unit/scheduler_test.dart`
 - **Fakes / Fixtures:** queue-backed subclass covering success, error, drop, and dispose-while-queued
 - **Pass:** every `addCompletable` future settles cleanly across success, error, drop, and disposal paths with zero hanging futures.
 - **Evidence:** present.
@@ -410,7 +410,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `ShadowStateMixin`, `ShadowStateAccess`, `ExternalChannelMixin`, `ExternalEventSink`, `ExternalNotificationSource`, `ExternalNotificationEmitter`, `PeriodicEventMixin`, `PeriodicEventControllable`, `Command`, `onDelegated`, `CommandStateMachine.capability`, `StateMachineObserver`, `CommandObserver`
-- **Files:** `packages/dangular_state_machine/test/mixins_and_observer_test.dart`
+- **Files:** `packages/dangular_state_machine/test/unit/mixins_and_observer_test.dart`
 - **Fakes / Fixtures:** recording `StateMachineObserver`, recording and throwing `CommandObserver`, multi-mixin machine, supertype-state `Command`, and custom `CommandContext` returned from `bindContext`
 - **Pass:** shadow updates emit zero state events; external channel delivers bidirectionally and closes on dispose; periodic timer stops automatically on dispose; mixins satisfy their ISP contracts; supertype `onDelegated` commands update concrete machine state; custom `bindContext` instance reaches `before`, `execute`, `onError`, and `after` intact (`command.onError` runs after error reporting only on uncaught `before`/`execute` errors and skips when `cancelToken.isCancelled == true`); `CommandObserver` receives `matchedEvent`, fires `onCommandStart` before `bindContext`, fires synchronous single-shot `onCommandCancel` with exact `CancelReason` (suppressing `onCommandComplete` and coexisting with `onCommandError`), fires `onCommandComplete` only after clean `after`, and deduplicates `onCommandError` vs `StateMachineObserver.onError` per throw while non-command errors still hit all observers and observer exceptions isolate cleanly; `capability<T>()` returns `null` for `Object` fallback and when disposing/disposed (machine and mixins) while resolving subtype entries and exact overrides cleanly; debug `init()` asserts concrete `eventType` (rejecting `dynamic`, `Object`, `Object?`); nullable state changes forward without cast failures and post-disposing observer registrations are ignored.
 - **Evidence:** present.
@@ -419,7 +419,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `StateEmitter`, `SeededStateEmitter`, `StateSource.signal`, `StateSelector<S, R>`
-- **Files:** `packages/dangular_state_machine/test/state_emitter_signal_test.dart`
+- **Files:** `packages/dangular_state_machine/test/unit/state_emitter_signal_test.dart`
 - **Fakes / Fixtures:** pure-Dart `StateEmitter`, `SeededStateEmitter`, and `SignalBatch.run` scenarios
 - **Pass:** `.stream` allocates lazily and replays latest state once asynchronously on subscribe when `hasValue == true`; `SignalBatch.run` commits all emitters in Phase 1a before derived signals flush once in Phase 2; `selectBy(selector)` caches identically per emitter, honors pre-read overrides, asserts in debug mode on late overrides, allocates zero map overhead when unused, and clears on `close()`.
 - **Evidence:** present.
@@ -428,7 +428,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `CommandContextAlgebra`, `CommandAlgebra`, `CancelTask`, `CancelScope`, `CancelledException`, `CancelTokenAlgebra.throwIfCancelled`
-- **Files:** `packages/dangular_state_machine/test/command_algebra_test.dart`
+- **Files:** `packages/dangular_state_machine/test/unit/command_algebra_test.dart`
 - **Fakes / Fixtures:** pure-Dart `CommandStateMachine`, custom `bindContext` command, multi-field immutable state record, async completers, and `CommandObserver`
 - **Pass:** `withCancel` stops scoped `emit`/`onEach`/`forEach` without cancelling the outer command; `focus` reads and updates nested state against latest outer state; `contramapEvent`/`focusState`/`withTimeout` preserve single-run `bindContext` and per-run timeouts; `CancelTask` preserves sync fast paths, cancels siblings on failure in `zip2`/`all`, recovers local cancels via `onCancel` while forwarding outer cancels, and outer `CancelledException` finishes `CommandStateMachine` runs cleanly without reporting errors while unrecovered local `CancelledException` reports normally.
 - **Evidence:** present.

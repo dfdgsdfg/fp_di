@@ -430,7 +430,7 @@ and Layer 3 suites so an engine bug cannot mask itself under self-checking.
 
 - **Layer:** Dart unit
 - **Target:** retained counterexample cases
-- **Files:** `packages/fp_di/test/regression_test.dart`, `packages/fp_di/test/cancellation_test.dart`
+- **Files:** `packages/fp_di/test/quality/regression_test.dart`, `packages/fp_di/test/unit/runtime/cancellation_test.dart`
 - **Fixtures:** Translate retained cases using controlled completions and release counters.
 - **Pass:** Exact domain assertions from [V-T-RT-LC-002](../../di/lifecycle/requirements.md#v-t-rt-lc-002), [V-T-RT-LC-003](../../di/lifecycle/requirements.md#v-t-rt-lc-003), [V-T-RT-LC-004](../../di/lifecycle/requirements.md#v-t-rt-lc-004), and [V-T-RT-LC-008](../../di/lifecycle/requirements.md#v-t-rt-lc-008). `regression_test.dart` bridges the `SkipRecheck` counterexample of `Reconcile`; `cancellation_test.dart` bridges the owner-disposal (`NoSignal`, `CommitAfterCancel`, `SetupAfterCancel`, `SkipCheckpoint`, `OverlapSetup`, `AbandonUncoop`), withdrawal (`OnlyOwnEpisode`, `KeepEligible`), and failure-region (`RootRollbackFirst`, `CaughtLeaksParent`) counterexamples of `Cancellation`.
 - **Evidence:** present

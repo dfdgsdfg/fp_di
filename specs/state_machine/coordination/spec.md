@@ -468,32 +468,32 @@ sequenceDiagram
 
 - <a id="v-t-sm-ord-001"></a>**V-T-SM-ORD-001** `[test]` Shared `ExecutionLane` mutual exclusion and sync fast path
   - **Covers:** `R-US-SM-ORD-001`, `R-UC-SM-ORD-001`
-  - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/coordination_test.dart`
   - **Assertion:** Dispatching interleaved events across distinct command types sharing an `ExecutionLane` preserves strict FIFO non-overlapping execution, while uncontended `EventPolicy.inline` runs (both `CommandCoordination.none()` and idle lane) emit state synchronously inside `add()` before returning.
   - **Evidence:** present
 - <a id="v-t-sm-ord-002"></a>**V-T-SM-ORD-002** `[test]` `CommandCoordination` algebra, `after*` snapshot barriers, and `dropWhile*`
   - **Covers:** `R-US-SM-ORD-001`, `R-UC-SM-ORD-002`
-  - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/coordination_test.dart`
   - **Assertion:** `CommandCoordination` obeys monoid identity, associativity, and idempotence under `+`/`merge`; merging distinct non-null lanes throws `ArgumentError`; `afterLanes` and `afterGroups` start immediately when idle, wait only for admission-snapshotted runs without starving on subsequent arrivals, and `dropWhileLanes`/`dropWhileGroups` drop busy admissions and settle `CompletableEvent`.
   - **Evidence:** present
 - <a id="v-t-sm-ord-003"></a>**V-T-SM-ORD-003** `[test]` `cancelAndAwaitGroups` cleanup ordering and wait-queue cancellation
   - **Covers:** `R-US-SM-ORD-002`, `R-UC-SM-ORD-003`
-  - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/coordination_test.dart`
   - **Assertion:** `cancelAndAwaitGroups` cancels active, queued, and debounced target work (excluding self when also subscribed), rotates group tokens, and delays replacement `before`/`execute` until async `after` cleanup completes; cancelling waiting jobs in `WaitingBarriers` or `QueuedInLane` via `dispose()`, `parentCancelToken`, `cancelGroup()`, `cancelsGroups`, or `restartable` skips execution and settles `CompletableEvent`.
   - **Evidence:** present
 - <a id="v-t-sm-ord-004"></a>**V-T-SM-ORD-004** `[test]` Static `init()` validation and external `CoordinationTemporalObserver` monitoring
   - **Covers:** `R-US-SM-ORD-002`, `R-US-SM-ORD-003`, `R-UC-SM-ORD-004`
-  - **Artifact:** `packages/dangular_state_machine/test/coordination_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/coordination_test.dart`, `packages/dangular_state_machine/test/temporal/coordination_temporal_test.dart`
   - **Assertion:** `init()` throws `StateError` for self-lane `afterLanes` and cyclic `afterLanes` graphs; distinct `ExecutionLane('x')` instances remain isolated; core machine runs register zero `TemporalRegistry` entries; and `CoordinationTemporalObserver` from `testing.dart` catches injected lane overlap and barrier defects inside `TemporalTestZone`.
   - **Evidence:** present
 - <a id="v-t-sm-ord-005"></a>**V-T-SM-ORD-005** `[test]` `CommandPlan` monoid, Selective `when`, `recover`/`ensure`, `TemporalViolation` isolation, and re-entrancy laws
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-005`
-  - **Artifact:** `packages/dangular_state_machine/test/command_plan_test.dart`, `packages/dangular_state_machine/test/coordination_temporal_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/command_plan_test.dart`, `packages/dangular_state_machine/test/temporal/coordination_temporal_test.dart`
   - **Assertion:** `CommandPlan` satisfies identity (`empty`), associativity (`then`/`sequence`), Left-Zero short-circuiting, and cancellation distribution laws; `recover` intercepts only `PlanOutcome.failed` without catching `TemporalViolation` or running after `cancelled`/`dropped`; `ensure` completes uninterruptible cleanup before `onDispose()` and `cancelAndAwaitGroups` replacements without absorbing `TemporalViolation`; `CommandPlan.when` exposes both `thenPlan` and `elsePlan` subtrees statically while evaluating only the chosen branch; `guard == false`, child errors, `PlanDropBehavior.abort`, and mid-flight cancellation skip all tail steps; `PlanDropBehavior.continuePlan` advances safely; nested child `dispatch` sharing the parent `ExecutionLane` runs without deadlock or `dropWhileLanes` self-drop; and `buildCoordinationTemporalSpec` verifies plan tail safety, absorbing cancellation, and ensure-before-replacement under PBT.
   - **Evidence:** present
 - <a id="v-t-sm-ord-006"></a>**V-T-SM-ORD-006** `[test]` `OverlayPlanSteps` sequential bridging, capability lookup, and cancellation cleanup
   - **Covers:** `R-US-SM-ORD-004`, `R-UC-SM-ORD-006`
-  - **Artifact:** `packages/dangular_overlay/test/overlay_plan_steps_test.dart`
+  - **Artifact:** `packages/dangular_overlay/test/unit/overlay_plan_steps_test.dart`
   - **Assertion:** `OverlayPlanSteps.show` and `OverlayPlanSteps.schedule` push or enqueue typed `OverlayRoute<R>` instances inside `CommandPlan` (with explicit `navigator` or `capability<OverlayNavigator>()`), forward dismissal values `R?` to downstream `branch` builders, invoke `OverlayScheduler.cancel(entry)` synchronously inside `onCancel` to remove pending queued entries cleanly before promotion (avoiding 1-frame flicker), and fall back to popping the active overlay via `navigator` only when `cancel` returns `false`, leaving tail steps unexecuted on `CancelGroup` or `dispose()`.
   - **Evidence:** present
 - <a id="v-l-sm-ord-001"></a>**V-L-SM-ORD-001** `[lint]` Package boundaries and static analysis compliance

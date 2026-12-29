@@ -4,14 +4,14 @@
 
 Apple M3 Pro · 36 GiB RAM · macOS 26.6.2 · Dart 3.13.7 · Flutter 3.47.9 · JIT · 5 runs (fresh sequential VM per run).
 
-Statistics describe the recorded environment and workloads; they do not establish a production latency target. Cost-bound assertions live in `packages/fp_signal/test/cost_test.dart` and `packages/fp_listenable/test/cost_test.dart`.
+Statistics describe the recorded environment and workloads; they do not establish a production latency target. Cost-bound assertions live in `packages/fp_signal/test/quality/cost_test.dart` and `packages/fp_listenable/test/quality/cost_test.dart`.
 
 ### Core Dart VM Cost Fixtures (`fp_signal`)
 
 Command:
 
 ```sh
-dart run agents/scripts/test_core.dart packages/fp_signal/test/cost_test.dart --concurrency=1 --reporter=expanded
+dart run agents/scripts/test_core.dart packages/fp_signal/test/quality/cost_test.dart --concurrency=1 --reporter=expanded
 ```
 
 | Workload | Operation | Median (ms) | Min–max (ms) |
@@ -36,7 +36,7 @@ dart run agents/scripts/test_core.dart packages/fp_signal/test/cost_test.dart --
 Command:
 
 ```sh
-flutter test packages/fp_listenable/test/cost_test.dart --concurrency=1 --reporter=expanded
+flutter test packages/fp_listenable/test/quality/cost_test.dart --concurrency=1 --reporter=expanded
 ```
 
 | Workload | Variant | Median (ms) | Min–max (ms) | Notes |

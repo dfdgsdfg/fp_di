@@ -68,7 +68,7 @@ d.map(f).map(g)        ≡  d.map((x) => g(f(x)))
 
 The condition matters: each `map` step is a cancellation checkpoint, so
 `d.map((x) => x)` can stop where `d` would have finished. The property tests
-in [`laws_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/test/laws_test.dart) check these laws with generated values.
+in [`laws_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_di/test/pbt/laws_test.dart) check these laws with generated values.
 
 ## Values without inputs
 

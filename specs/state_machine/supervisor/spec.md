@@ -162,27 +162,27 @@ sequenceDiagram
 
 - <a id="v-t-sm-sup-001"></a>**V-T-SM-SUP-001** `[test]` `SupervisorPlan` invariants, graph combinators, and Mermaid rendering
   - **Covers:** `R-US-SM-SUP-001`, `R-UC-SM-SUP-001`
-  - **Artifact:** `packages/dangular_state_machine/test/supervisor_test.dart`, `packages/dangular_router/test/router_proxy_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/supervisor_test.dart`, `packages/dangular_router/test/unit/router_proxy_test.dart`
   - **Assertion:** Valid plans succeed; missing `initial` throws `ArgumentError`; dangling targets or unreachable nodes throw `StateError`; `single`, `complete`, `union`, `restrict`, `product`, and `toMermaid` produce exact node/edge sets; `RouteScopeGraph<K>` aliases `SupervisorPlan<K>` with zero regressions.
   - **Evidence:** `dart run agents/scripts/test_core.dart packages/dangular_state_machine/test` and `flutter test packages/dangular_router/test` pass (258 and 188 tests passed).
 - <a id="v-t-sm-sup-002"></a>**V-T-SM-SUP-002** `[test]` `StateMachineSupervisor` serialization, rollback, teardown ordering, signal sync, and cancellation
   - **Covers:** `R-US-SM-SUP-002`, `R-UC-SM-SUP-002`
-  - **Artifact:** `packages/dangular_state_machine/test/supervisor_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/supervisor_test.dart`
   - **Assertion:** Concurrent `transitionTo`/`reboot` calls serialize sequentially; failed `init` rolls back leaving the previous child running under `disposeBeforeCreate: false`; `disposeBeforeCreate: true` completes `old.dispose()` before `new.create()`; stale children cancelled by swap or `parentCancelToken` never update outer state; `fromSignal` transitions cleanly and cancels subscriptions on `dispose()`.
   - **Evidence:** `dart run agents/scripts/test_core.dart packages/dangular_state_machine/test` passes (all 258 tests passed, including `supervisor_test.dart`).
 - <a id="v-t-sm-sup-003"></a>**V-T-SM-SUP-003** `[test]` Seven-probe memory-leak checks on `StateMachineSupervisor` and `ViewModelSupervisor`
   - **Covers:** `R-US-SM-SUP-002`, `R-UC-SM-SUP-002`
-  - **Artifact:** `packages/dangular_state_machine/test/memory_leak_test.dart`, `packages/dangular_view_model/test/memory_leak_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/quality/memory_leak_test.dart`, `packages/dangular_view_model/test/quality/memory_leak_test.dart`
   - **Assertion:** Repeated transitions, failed rollbacks, reboots, and signal disposals leave zero retained child instances or payloads under `DisposalLeakTracker.collectLeaks`.
   - **Evidence:** `dart run agents/scripts/test_core.dart packages/dangular_state_machine/test` and `flutter test packages/dangular_view_model/test` pass (`Probe S1` passes with `finalizedCount == createdCount`).
 - <a id="v-t-sm-sup-004"></a>**V-T-SM-SUP-004** `[test]` `ViewModelSupervisor` widget binding inside `ViewModelScope`
   - **Covers:** `R-US-SM-SUP-003`, `R-UC-SM-SUP-003`
-  - **Artifact:** `packages/dangular_view_model/test/view_model_supervisor_test.dart`
+  - **Artifact:** `packages/dangular_view_model/test/unit/view_model_supervisor_test.dart`
   - **Assertion:** `ViewModelScope.value` hosts `ViewModelSupervisor` seamlessly; `ValueListenableBuilder` over `vm.state.listenable` and `vm.transition.listenable` plus `vm.notification` listeners update across child swaps and rollbacks and release on unmount/dispose.
   - **Evidence:** `flutter test packages/dangular_view_model/test` and `flutter test packages/dangular/test` pass (49 and 32 tests passed).
 - <a id="v-t-sm-sup-005"></a>**V-T-SM-SUP-005** `[test]` `ModelChecker` BFS verification on `SupervisorPlan.product` and `TemporalGenerator` PBT on `StateMachineSupervisor`
   - **Covers:** `R-US-SM-SUP-001`, `R-US-SM-SUP-002`
-  - **Artifact:** `packages/dangular_state_machine/test/supervisor_temporal_test.dart`
+  - **Artifact:** `packages/dangular_state_machine/test/temporal/supervisor_temporal_test.dart`
   - **Assertion:** Explicit-state BFS verifies product graph invariants across composed keys, and PBT over randomized `init`/`transitionTo`/`tryTransitionTo`/`reboot`/`dispose` sequences preserves monotonic generations and zero stale-child leaks inside `TemporalTestZone`.
   - **Evidence:** `dart run agents/scripts/test_core.dart packages/dangular_state_machine/test` passes (`ModelChecker` explores 6 states; 60-run `TemporalGenerator` PBT passes with zero vacuous properties).
 - <a id="v-l-sm-sup-001"></a>**V-L-SM-SUP-001** `[lint]` Boundary isolation, static analysis, STE compliance, and vocabulary check

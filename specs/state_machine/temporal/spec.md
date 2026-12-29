@@ -226,7 +226,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `StateMachineTemporalSpecifiable`, `StateMachineTemporalObserver`, `CommandStateMachine`, `ExternalChannelMixin`
-- **Files:** `packages/dangular_state_machine/test/temporal_spec_binding_test.dart`
+- **Files:** `packages/dangular_state_machine/test/temporal/temporal_spec_binding_test.dart`
 - **Fakes / Fixtures:** `StateMachineTemporalSpecifiable` `CommandStateMachine`, `ExternalChannelMixin` host, `TemporalTestZone`
 - **Pass:** `attachHost` evaluates `temporalSpec` lazily and preserves full `<S, N, E, ExtE, ExtN>` runtime generics; all 6+2 channels record in order and detach cleanly on `dispose()`.
 - **Evidence:** present.
@@ -235,7 +235,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `StateMachineTemporalObserver` and `CommandStateMachine` error boundaries
-- **Files:** `packages/dangular_state_machine/test/temporal_violation_isolation_test.dart`
+- **Files:** `packages/dangular_state_machine/test/temporal/temporal_violation_isolation_test.dart`
 - **Fakes / Fixtures:** violating `TemporalSpec` machines emitting both domain errors and temporal violations
 - **Pass:** domain errors record via `onFailure`; `TemporalViolation` never recurses into `onFailure` or domain `onError` and surfaces cleanly in `TemporalTestZone.capture`, `onTemporalViolation`, or `Zone.current.handleUncaughtError`.
 - **Evidence:** present.
@@ -244,7 +244,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (Dart VM)
 - **Target:** `StateMachineVerifier`, `DirectFiniteModelConfig`, `EventProbe.finite`
-- **Files:** `packages/dangular_state_machine/test/temporal_direct_model_check_test.dart`
+- **Files:** `packages/dangular_state_machine/test/temporal/temporal_direct_model_check_test.dart`
 - **Fakes / Fixtures:** pure synchronous finite `CommandStateMachine` / `CommandViewModel` (passing and invariant/liveness-violating) and an async machine triggering Track B rejection
 - **Pass:** conforming finite machines pass exhaustive BFS/Tarjan-SCC exploration; defective machines emit minimal counterexamples naming the violated `TemporalSpec` property; async probes fail fast with Track B diagnostics.
 - **Evidence:** present.
@@ -253,7 +253,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** integration (Dart VM)
 - **Target:** `StateMachineVerifier`, `TemporalModelBinding`, `TemporalSpecBridge`, `TemporalRefinement`
-- **Files:** `packages/dangular_state_machine/test/temporal_refinement_verifier_test.dart`
+- **Files:** `packages/dangular_state_machine/test/temporal/temporal_refinement_verifier_test.dart`
 - **Fakes / Fixtures:** async `CommandViewModel` with `AsyncFuzzController`, abstract `TemporalModel<M>`, and conforming/defective bindings
 - **Pass:** `checkModel()` lifts `TemporalSpec` onto `TemporalModel<M>`, `replayCounterexample()` confirms or reports divergence on failing models, and `checkRefinement()` catches illegal transitions with DDMin-shrunk sequences.
 - **Evidence:** present.
@@ -262,7 +262,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** integration (Dart VM)
 - **Target:** `StateMachineVerifier.checkProperties`, `StateMachineVerifier.verifyAll`, `StateMachinePbtConfig`
-- **Files:** `packages/dangular_state_machine/test/temporal_pbt_verifier_test.dart`
+- **Files:** `packages/dangular_state_machine/test/pbt/temporal_pbt_verifier_test.dart`
 - **Fakes / Fixtures:** async `CommandViewModel` with `restartable`/`sequential` commands, `ExternalChannelMixin`, `AsyncFuzzController`, and seeded `TemporalModelBinding`
 - **Pass:** synthesized probes uncover injected concurrency/cancellation violations and shrink traces with DDMin; `requireTriggered` rejects vacuous runs; `PbtActionStats` accurately tracks attempts, guard blocks, and executions; `verifyAll()` populates all report stages.
 - **Evidence:** present.
@@ -271,7 +271,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `TemporalViewModelScope`, `TemporalViewModelScope.value`
-- **Files:** `packages/dangular/test/temporal_view_model_scope_test.dart`
+- **Files:** `packages/dangular_view_model/test/temporal/temporal_view_model_scope_test.dart`
 - **Fakes / Fixtures:** `ViewModelTemporalSpecifiable` `CommandViewModel`, `TemporalTestZone`, `testWidgets`
 - **Pass:** `TemporalViewModelScope` accepts omitted `spec:` for `StateMachineTemporalSpecifiable` VMs, shares one `TemporalMonitor` across widget render phases and VM channels, and `.value` unmount preserves pre-attached caller monitors.
 - **Evidence:** present.
@@ -280,7 +280,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit + AOT (`dart test` + `flutter test`)
 - **Target:** `StateMachineTemporalSpecifiable`, `StateMachineTemporalSpecs`, `ViewModelTemporalSpecs`, `StateMachineTemporalObserver`, `ViewModelTemporalObserver`
-- **Files:** `packages/dangular_state_machine/test/temporal_aot_treeshake_test.dart`, `packages/dangular_state_machine/test/signal_temporal_bridge_test.dart`, `packages/dangular_view_model/test/temporal_observer_test.dart`
+- **Files:** `packages/dangular_state_machine/test/temporal/temporal_aot_treeshake_test.dart`, `packages/dangular_state_machine/test/temporal/signal_temporal_bridge_test.dart`, `packages/dangular_view_model/test/temporal/temporal_observer_test.dart`
 - **Fakes / Fixtures:** release `dart compile exe` probe binary, `SignalTemporalSpec`, `StateSelector`, `TransitionStatus` listenable
 - **Pass:** core SM construction allocates zero `TemporalRegistry` monitors even with `TemporalRegistry.enabled = true`, release AOT strips unreferenced `temporalSpec` AST sentinels, and `fromSignal` / `fromSelector` / `fromTransitionSignal` plus signal/listenable observer helpers record every change.
 - **Evidence:** present.

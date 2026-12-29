@@ -238,10 +238,10 @@ dart run example/diamond_batch.dart
 ## Performance
 
 Cost-bound regression tests live in
-[`test/cost_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/test/cost_test.dart):
+[`test/quality/cost_test.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/fp_signal/test/quality/cost_test.dart):
 
 ```sh
-dart test test/cost_test.dart --concurrency=1 --reporter=expanded
+dart test test/quality/cost_test.dart --concurrency=1 --reporter=expanded
 ```
 
 Recorded measurements are kept in

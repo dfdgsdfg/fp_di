@@ -196,7 +196,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `DiViewModelScope`, `DiViewModelScope.childScope`
-- **Files:** `packages/dangular/test/di_view_model_scope_test.dart`
+- **Files:** `packages/dangular/test/integration/di_view_model_scope_test.dart`
 - **Fakes / Fixtures:** `ScopeProvider`, tracking `CommandViewModel`, async-init module, failing module
 - **Pass:** descendants read `VM` via `vmOf`/`readVm` and rebuild via `fp_listenable` (`ValueListenableBuilder` / `ValueListenableSelector`); ancestor-owned VMs are not disposed on widget unmount; child scopes initialize, render placeholder/error states, rebind cleanly, and dispose on unmount including mid-flight unmount.
 - **Evidence:** present.
@@ -205,7 +205,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `FpDiSessionRouterController`
-- **Files:** `packages/dangular/test/session_router_controller_test.dart`
+- **Files:** `packages/dangular/test/integration/session_router_controller_test.dart`
 - **Fakes / Fixtures:** `ScopeProvider.listenable`, `RouterStateMachine`, slow-dispose session component
 - **Pass:** `closeSession()` detaches `SessionRouterProxy` and switches `scopeListenable.value` back to `appScope` before `sessionScope.dispose()` begins; widgets reading `ScopeProvider` during logout never throw `DisposedScopeError`; detached proxy ignores post-logout dispatches.
 - **Evidence:** present.

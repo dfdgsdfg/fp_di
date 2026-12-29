@@ -705,8 +705,8 @@ sequenceDiagram
 
 ### Performance Cost Bounds and Reproducible Runs
 
-- **Cost-bound regression suite**: Mirroring `fp_di`'s `shape_cost_test.dart` and `module_test.dart` `initialize cost` group, [cost_test.dart](../../../packages/fp_signal/test/cost_test.dart) asserts generous 1-second `Stopwatch` upper bounds across 14 fixed workloads while printing per-workload elapsed milliseconds: `construct.chain_10000`, `lifecycle.fanout_1000`, `lifecycle.chain_1000`, `propagate.chain_1000`, `propagate.fanout_1000`, `propagate.selector_fanout_1000_hit_1`, `propagate.diamond_100_layers` (detached and attached), `propagate.dense_ranks_200`, `batch.multi_source_100`, `batch.coalesce_noop_1000`, `read.attached_1000000`, `read.detached_10hop_100000`, `shape.diamond_100_layers`, and `deep.chain_10000` (detached read, batch read, attach, write, detach, and shape inspection on a 10,000-hop chain).
-- **Sequential measurement and curated snapshot**: Reproducible runs execute `dart run agents/scripts/test_core.dart packages/fp_signal/test/cost_test.dart --concurrency=1 --reporter=expanded` across fresh sequential Dart VMs. Curated median and min-max snapshots live in [performance.md](../../../packages/fp_signal/doc/performance.md); reported timings describe the recorded machine and SDK rather than a production latency target.
+- **Cost-bound regression suite**: Mirroring `fp_di`'s `shape_cost_test.dart` and `module_test.dart` `initialize cost` group, [cost_test.dart](../../../packages/fp_signal/test/quality/cost_test.dart) asserts generous 1-second `Stopwatch` upper bounds across 14 fixed workloads while printing per-workload elapsed milliseconds: `construct.chain_10000`, `lifecycle.fanout_1000`, `lifecycle.chain_1000`, `propagate.chain_1000`, `propagate.fanout_1000`, `propagate.selector_fanout_1000_hit_1`, `propagate.diamond_100_layers` (detached and attached), `propagate.dense_ranks_200`, `batch.multi_source_100`, `batch.coalesce_noop_1000`, `read.attached_1000000`, `read.detached_10hop_100000`, `shape.diamond_100_layers`, and `deep.chain_10000` (detached read, batch read, attach, write, detach, and shape inspection on a 10,000-hop chain).
+- **Sequential measurement and curated snapshot**: Reproducible runs execute `dart run agents/scripts/test_core.dart packages/fp_signal/test/quality/cost_test.dart --concurrency=1 --reporter=expanded` across fresh sequential Dart VMs. Curated median and min-max snapshots live in [performance.md](../../../packages/fp_signal/doc/performance.md); reported timings describe the recorded machine and SDK rather than a production latency target.
 
 ## Constraints & Trade-offs
 
@@ -721,32 +721,32 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-sg-001"></a>**V-T-RT-SG-001** — `[test]` Algebraic law property suite
   - **Layer:** unit + property (`temporal_prop`, Dart VM)
   - **Target:** `ConstantSignal`, `MutableSignal`, `MapSignal`, `DistinctSignal`, `CombiningSignal2..8`, and `map` / `distinct` / `zip` / `mapN`
-  - **Files:** `packages/fp_signal/test/laws_test.dart`
+  - **Files:** `packages/fp_signal/test/pbt/laws_test.dart`
   - **Pass:** generated pure DAGs and random write histories satisfy functor identity, functor composition, product associativity (arity 2..8), left/right unit, and idempotent `distinct`.
 - <a id="v-t-rt-sg-002"></a>**V-T-RT-SG-002** — `[test]` Zero-cost construction, auto attach/detach, `readOnly` encapsulation, and `MutableSignal` disposal
   - **Layer:** unit (Dart VM)
   - **Target:** derived graph listener lifecycle, `MutableSignal.readOnly`, and `MutableSignal.dispose()`
-  - **Files:** `packages/fp_signal/test/lifecycle_test.dart`, `packages/fp_signal/test/regression_test.dart` (attach rollback)
+  - **Files:** `packages/fp_signal/test/unit/lifecycle_test.dart`, `packages/fp_signal/test/quality/regression_test.dart` (attach rollback)
   - **Pass:** upstream listener count stays `0` on construction, transitions `0 -> 1` on first downstream listener, returns to `0` on last removal, re-attaches cleanly, returns a stable cached `readOnly` instance (`identical(s.readOnly, s.readOnly)`), rejects `s.readOnly is MutableSignal` and `s.readOnly is BatchSignalNotifiable`, ignores writes/`addListener` after `dispose()`, and keeps `removeListener` safe.
 - <a id="v-t-rt-sg-003"></a>**V-T-RT-SG-003** — `[test]` Version-stamped memoization, equality skip, and error isolation
   - **Layer:** unit (Dart VM)
   - **Target:** attached/detached `.value` caching, custom `SignalEquals`, transform exception recovery
-  - **Files:** `packages/fp_signal/test/memoization_test.dart`
+  - **Files:** `packages/fp_signal/test/unit/memoization_test.dart`
   - **Pass:** repeated attached/detached reads (including multi-hop detached chains) increment transform call count at most once per version change; equal outputs emit `0` downstream notifications and retain the previously cached value instance (`identical`); unobserved writes invoke custom `equals` `0` times; thrown transform errors propagate without corrupting prior cache, and initial-read throws leave the node uninitialized for subsequent retry.
 - <a id="v-t-rt-sg-004"></a>**V-T-RT-SG-004** — `[test]` Diamond glitch-freedom, custom `BatchSignalNotifiable`, external adaptation, and `SignalBatch.run()` recovery
   - **Layer:** unit + fuzz (`temporal_prop`, Dart VM)
   - **Target:** two-phase rank-ordered scheduler, custom `BatchSignalNotifiable` + `SignalBatch.schedule`, external `Signal` `Expando`, `SignalBatch.run()` staged reads, detached non-poisoning, mid-flush consistency, nested re-entrant batches, wave limit guard, and exception recovery
-  - **Files:** `packages/fp_signal/test/diamond_batch_test.dart`, `packages/fp_signal/test/regression_test.dart` (two-phase custom sources, abort cleanup, error masking, async rejection, detached reads mid-flush, and `SignalBridge` identity)
+  - **Files:** `packages/fp_signal/test/unit/diamond_batch_test.dart`, `packages/fp_signal/test/quality/regression_test.dart` (two-phase custom sources, abort cleanup, error masking, async rejection, detached reads mid-flush, and `SignalBridge` identity)
   - **Pass:** generated and fixed diamond graphs expose staged writes via `.value` inside `SignalBatch.run()`, keep attached derived nodes on committed snapshots until flush, do not poison detached caches across `1 -> 2 -> 1` writes, execute Phase 1a commits before Phase 1b notifications, evaluate derived nodes and invoke listeners at most once per wave, pull on demand when read mid-flush, merge nested `SignalBatch.run` writes into the next wave, skip nodes detached mid-flush, throw `StateError` past 100 re-entrant waves, and recover scheduler state cleanly after exceptions.
 - <a id="v-t-rt-sg-005"></a>**V-T-RT-SG-005** — `[test]` Static `SignalShapeGraph` inspection
   - **Layer:** unit (Dart VM)
   - **Target:** `SignalShapeGraph.of`, `sources`, `depth`, `nodeCount`, `hasDiamond`, `nodes`, `toMermaid`, `toJsonObject`, `toJson`
-  - **Files:** `packages/fp_signal/test/shape_graph_test.dart`, `packages/fp_signal/test/regression_test.dart` (constant, `readOnly`, and `SignalBridge` labels)
+  - **Files:** `packages/fp_signal/test/unit/shape_graph_test.dart`, `packages/fp_signal/test/quality/regression_test.dart` (constant, `readOnly`, and `SignalBridge` labels)
   - **Pass:** shape metadata and JSON/Mermaid exports match expected topology with `0` transform calls and `0` upstream listener attachments, `sources` never unwraps `readOnly` views, and graphs mixing a `MutableSignal` and its `readOnly` view deduplicate them across `nodeCount` / `hasDiamond` / exports.
 - <a id="v-t-rt-sg-006"></a>**V-T-RT-SG-006** — `[test]` Stateful model-based property suite (`temporal_prop`)
   - **Layer:** stateful property (`temporal_prop`, Dart VM)
   - **Target:** interleaved lifecycle, batching, coalescing, mid-flush pulls, re-entrancy, disposal, and static shape over generated signal DAGs
-  - **Files:** `packages/fp_signal/test/stateful_property_test.dart`
+  - **Files:** `packages/fp_signal/test/pbt/stateful_property_test.dart`
   - **Pass:** all generated command sequences satisfy reference-model equivalence, at-most-once evaluation/notification per wave, exact listener ref-counting, and all coverage floors.
 - <a id="v-t-rt-sg-007"></a>**V-T-RT-SG-007** — `[test]` Pure-Dart formal model verification (`Listenable`)
   - **Layer:** formal (`temporal_prop`)
@@ -756,7 +756,7 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-sg-008"></a>**V-T-RT-SG-008** — `[test]` Cost-bound scaling suite and sequential performance fixtures
   - **Layer:** cost-bound unit (Dart VM)
   - **Target:** `_ListenerList`, binary min-heap rank scheduler, Phase 2 local recomputation, epoch-guarded mid-flush and detached diamond traversal, and `SignalShapeGraph.of`
-  - **Files:** `packages/fp_signal/test/cost_test.dart`, `packages/fp_signal/test/regression_test.dart` (detached batch diamond and deep chain)
+  - **Files:** `packages/fp_signal/test/quality/cost_test.dart`, `packages/fp_signal/test/quality/regression_test.dart` (detached batch diamond and deep chain)
   - **Pass:** every one of the 14 fixtures in `cost_test.dart` completes under `1s` with exact evaluation, notification, and listener counts and prints elapsed milliseconds under sequential `--concurrency=1 --reporter=expanded` execution.
 - <a id="v-l-rt-sg-001"></a>**V-L-RT-SG-001** — `[lint]` Spec validation, pure-Dart dependency check, vocabulary check, and Dart static analysis
   - **Layer:** lint + static-analysis
@@ -765,5 +765,5 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-sg-009"></a>**V-T-RT-SG-009** — `[test]` Selective Applicative laws, active-branch lifecycle, glitch-free switching, and static shape over-approximation
   - **Layer:** unit + property + formal (`temporal_prop`, Dart VM)
   - **Target:** `SignalChoice`, `SelectSignal`, `BranchSignal`, `IfSignal`, `OrElseSignal`, `.select` / `.branch` / `.choose` / `.when` / `.orElse`, active-branch-only attach/detach, `SignalBatch.run` attach reconciliation, two-stage mid-flush pull, attach-new-before-detach-old switching, exception rollback on failed branch switch, short-circuiting detached reads, `SignalShapeGraph`, and `Listenable` selective model scenarios
-  - **Files:** `packages/fp_signal/test/laws_test.dart`, `packages/fp_signal/test/selective_test.dart`, `packages/fp_signal/test/stateful_property_test.dart`, `packages/fp_signal/test/shape_graph_test.dart`, `packages/fp_signal/test/cost_test.dart`, `verification/test/tla_port_listenable_test.dart`
+  - **Files:** `packages/fp_signal/test/pbt/laws_test.dart`, `packages/fp_signal/test/unit/selective_test.dart`, `packages/fp_signal/test/pbt/stateful_property_test.dart`, `packages/fp_signal/test/unit/shape_graph_test.dart`, `packages/fp_signal/test/quality/cost_test.dart`, `verification/test/tla_port_listenable_test.dart`
   - **Pass:** Selective laws (including distributivity) hold across generated histories; inactive branches retain `0` upstream listeners and `0` transform evaluations; shared ancestors stay continuously attached across switches; two-stage mid-flush pulls ignore externally attached inactive branches; batched attaches reconcile reverted or rejected batches cleanly; detached batch reads short-circuit; failed branch switches retain the prior active branch and cache cleanly; 10,000-hop selective chains pass without stack overflow; `SignalShapeGraph.of` over-approximates all declared branches with `0` listener attachments; and `Listenable` selective model scenarios pass.

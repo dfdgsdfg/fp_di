@@ -767,7 +767,7 @@ sequenceDiagram
 
 ### Performance Cost Bounds and Adapter Overhead
 
-- **Adapter and widget cost suite**: Mirroring `fp_di` cost fixtures, [cost_test.dart](../../../packages/fp_listenable/test/cost_test.dart) runs via `flutter test packages/fp_listenable/test/cost_test.dart --concurrency=1 --reporter=expanded` across three workloads: `adapter.10hop_10000_writes` (`MutableSignal`, `BatchValueNotifier`, plain `ValueNotifier`, and `.readOnly.asValueListenable()`), `adapter.diamond_50_layers_200_writes` (`CombiningSignal2` vs `CombiningValueListenable2`), and `adapter.widget_selector_100_rows_50_updates` (100 `ValueListenableSelector` rows updated across 50 pumps).
+- **Adapter and widget cost suite**: Mirroring `fp_di` cost fixtures, [cost_test.dart](../../../packages/fp_listenable/test/quality/cost_test.dart) runs via `flutter test packages/fp_listenable/test/quality/cost_test.dart --concurrency=1 --reporter=expanded` across three workloads: `adapter.10hop_10000_writes` (`MutableSignal`, `BatchValueNotifier`, plain `ValueNotifier`, and `.readOnly.asValueListenable()`), `adapter.diamond_50_layers_200_writes` (`CombiningSignal2` vs `CombiningValueListenable2`), and `adapter.widget_selector_100_rows_50_updates` (100 `ValueListenableSelector` rows updated across 50 pumps).
 - **Zero-duplication scaling**: Because `*ValueListenable` and `BatchValueNotifier` inherit the shared `fp_signal` scheduler, adapter propagation inherits [R-UC-RT-SG-006](../core/requirements.md#r-uc-rt-sg-006) scaling while single-row updates trigger only one extra selector rebuild per pump. Curated results are recorded alongside pure-Dart runs in [performance.md](../../../packages/fp_signal/doc/performance.md).
 
 ## Constraints & Trade-offs
@@ -783,37 +783,37 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-vl-001"></a>**V-T-RT-VL-001** — `[test]` Algebraic law property suite
   - **Layer:** unit + property (`temporal_prop`)
   - **Target:** `ConstantValueListenable`, `BatchValueNotifier`, `MapValueListenable`, `DistinctValueListenable`, `CombiningValueListenable2..8`, and `map` / `distinct` / `zip` / `mapN`
-  - **Files:** `packages/fp_listenable/test/laws_test.dart` (mirroring `fp_di`'s `laws_test.dart`)
+  - **Files:** `packages/fp_listenable/test/pbt/laws_test.dart` (mirroring `fp_di`'s `laws_test.dart`)
   - **Pass:** generated pure DAGs and random write histories satisfy functor identity, functor composition, product associativity (arity 2..8), left/right unit, and idempotent `distinct`.
 - <a id="v-t-rt-vl-002"></a>**V-T-RT-VL-002** — `[test]` Zero-cost construction, auto attach/detach, `readOnly` encapsulation, and notifier disposal
   - **Layer:** unit
   - **Target:** derived graph listener lifecycle, `BatchValueNotifier.readOnly`, and `BatchValueNotifier.dispose()`
-  - **Files:** `packages/fp_listenable/test/lifecycle_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`, `packages/fp_listenable/test/regression_test.dart` (attach rollback)
+  - **Files:** `packages/fp_listenable/test/unit/lifecycle_test.dart`, `packages/fp_listenable/test/unit/signal_bridge_test.dart`, `packages/fp_listenable/test/quality/regression_test.dart` (attach rollback)
   - **Pass:** upstream listener count stays `0` on construction, transitions `0 -> 1` on first downstream listener, returns to `0` on last removal, re-attaches cleanly, returns a stable cached `readOnly` instance (`identical(n.readOnly, n.readOnly)`), rejects `notifier.readOnly is BatchValueNotifier` and `notifier.readOnly is BatchValueNotifiable`, ignores writes/`addListener` after `dispose()`, and keeps `removeListener` safe.
 - <a id="v-t-rt-vl-003"></a>**V-T-RT-VL-003** — `[test]` Version-stamped memoization, equality skip, and error isolation
   - **Layer:** unit
   - **Target:** attached/detached `.value` caching, custom `ValueEquals`, transform exception recovery
-  - **Files:** `packages/fp_listenable/test/memoization_test.dart`
+  - **Files:** `packages/fp_listenable/test/unit/memoization_test.dart`
   - **Pass:** repeated attached/detached reads (including multi-hop detached chains) increment transform call count at most once per version change; equal outputs emit `0` downstream notifications and retain the previously cached value instance (`identical`); unobserved writes invoke custom `equals` `0` times; thrown transform errors propagate without corrupting prior cache, and initial-read throws leave the node uninitialized for subsequent retry.
 - <a id="v-t-rt-vl-004"></a>**V-T-RT-VL-004** — `[test]` Diamond glitch-freedom, custom `BatchValueNotifiable`, external adaptation, and `ListenableBatch.run()` recovery
   - **Layer:** unit + fuzz (`temporal_prop`)
   - **Target:** two-phase rank-ordered scheduler, custom `BatchValueNotifiable` + `ListenableBatch.schedule`, `_ExternalSourceAdapter` `Expando`, `ListenableBatch.run()` read-your-own-writes, detached non-poisoning, mid-flush consistency, nested re-entrant batches, wave limit guard, and exception recovery
-  - **Files:** `packages/fp_listenable/test/diamond_batch_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart` (covariant bridge views), `packages/fp_listenable/test/regression_test.dart` (two-phase custom hosts, the committed read of a second custom host, abort cleanup, error masking, async rejection, detached reads mid-flush, and the protected `notifyListeners` hook)
+  - **Files:** `packages/fp_listenable/test/unit/diamond_batch_test.dart`, `packages/fp_listenable/test/unit/signal_bridge_test.dart` (covariant bridge views), `packages/fp_listenable/test/quality/regression_test.dart` (two-phase custom hosts, the committed read of a second custom host, abort cleanup, error masking, async rejection, detached reads mid-flush, and the protected `notifyListeners` hook)
   - **Pass:** generated and fixed diamond graphs (over `BatchValueNotifier`, `BatchValueNotifier.readOnly`, custom `BatchValueNotifiable`, and plain `ValueNotifier`) expose staged writes via `.value` inside `ListenableBatch.run()`, keep attached derived nodes on committed snapshots until flush, do not poison detached caches across `1 -> 2 -> 1` writes, commit rank-0 updates first, evaluate derived nodes and invoke listeners at most once per wave, pull on demand when read mid-flush, merge nested `ListenableBatch.run` writes cleanly into the next wave, skip nodes detached mid-flush, throw `StateError` past 100 re-entrant waves, and recover scheduler state cleanly after exceptions.
 - <a id="v-t-rt-vl-005"></a>**V-T-RT-VL-005** — `[test]` Static `ValueShapeGraph` inspection
   - **Layer:** unit
   - **Target:** `ValueShapeGraph.of`, `sources`, `depth`, `nodeCount`, `hasDiamond`, `nodes`, `toMermaid`, `toJsonObject`, `toJson`
-  - **Files:** `packages/fp_listenable/test/shape_graph_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`, `packages/fp_listenable/test/regression_test.dart` (constant, external, and `readOnly` labels)
+  - **Files:** `packages/fp_listenable/test/unit/shape_graph_test.dart`, `packages/fp_listenable/test/unit/signal_bridge_test.dart`, `packages/fp_listenable/test/quality/regression_test.dart` (constant, external, and `readOnly` labels)
   - **Pass:** shape metadata and JSON/Mermaid exports match expected topology with `0` transform calls and `0` upstream listener attachments, `sources` never unwraps `readOnly` views, and graphs mixing a notifier and its `readOnly` view deduplicate them across `nodeCount` / `hasDiamond` / exports.
 - <a id="v-t-rt-vl-006"></a>**V-T-RT-VL-006** — `[test]` `ValueListenableBuilder` and `ValueListenableSelector` widget behavior
   - **Layer:** widget
   - **Target:** `ValueListenableBuilder`, `ValueListenableSelector` wired to `BatchValueNotifier`, `BatchValueNotifier.readOnly`, custom `BatchValueNotifiable`, `MapValueListenable`, `DistinctValueListenable`, and `CombiningValueListenable2..8`
-  - **Files:** `packages/fp_listenable/test/widget_selector_test.dart`, `packages/fp_listenable/test/signal_bridge_test.dart`
+  - **Files:** `packages/fp_listenable/test/unit/widget_selector_test.dart`, `packages/fp_listenable/test/unit/signal_bridge_test.dart`
   - **Pass:** unrelated source changes trigger `0` child rebuilds; static `child` widget instance stays `identical`; `didUpdateWidget` swaps listeners cleanly on source swap and immediately updates the selected value when `selector` changes on the same source; unmounting drops upstream listener counts to `0`.
 - <a id="v-t-rt-vl-007"></a>**V-T-RT-VL-007** — `[test]` Stateful model-based property suite (`temporal_prop`)
   - **Layer:** stateful property (`temporal_prop`)
   - **Target:** interleaved lifecycle, batching, coalescing, mid-flush pulls, re-entrancy, disposal, and static shape over generated DAGs
-  - **Files:** `packages/fp_listenable/test/stateful_property_test.dart`
+  - **Files:** `packages/fp_listenable/test/pbt/stateful_property_test.dart`
   - **Pass:** all generated command sequences satisfy reference-model equivalence, at-most-once evaluation/notification per wave, exact listener ref-counting, and all coverage floors.
 - <a id="v-t-rt-vl-008"></a>**V-T-RT-VL-008** — `[test]` Pure-Dart formal model verification (`Listenable`)
   - **Layer:** formal (`temporal_prop`)
@@ -823,7 +823,7 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-vl-009"></a>**V-T-RT-VL-009** — `[test]` Adapter overhead comparison and widget selector cost suite
   - **Layer:** Flutter unit + widget cost test
   - **Target:** `BatchValueNotifier`, plain `ValueNotifier`, `.asValueListenable()`, `CombiningValueListenable2`, and `ValueListenableSelector`
-  - **Files:** `packages/fp_listenable/test/cost_test.dart`, `packages/fp_listenable/test/regression_test.dart` (detached batch diamond and 10,000-hop chain)
+  - **Files:** `packages/fp_listenable/test/quality/cost_test.dart`, `packages/fp_listenable/test/quality/regression_test.dart` (detached batch diamond and 10,000-hop chain)
   - **Pass:** `adapter.10hop_10000_writes`, `adapter.diamond_50_layers_200_writes`, and `adapter.widget_selector_100_rows_50_updates` complete within their bounds (`1s` pure/adapter, `5s` widget pumps) with exactly `50` extra row rebuilds across 50 single-row updates and clean unmount listener detachment.
 - <a id="v-l-rt-vl-001"></a>**V-L-RT-VL-001** — `[lint]` Spec validation, vocabulary check, and Dart static analysis
   - **Layer:** lint + static-analysis
@@ -832,5 +832,5 @@ Every criterion in [requirements.md](requirements.md#verification) binds to auto
 - <a id="v-t-rt-vl-010"></a>**V-T-RT-VL-010** — `[test]` Selective ValueListenable laws, active-branch listener isolation, batched switching, and Flutter widgets
   - **Layer:** unit + property + widget (building on [`V-T-RT-SG-009`](../core/requirements.md#v-t-rt-sg-009))
   - **Target:** `SelectValueListenable`, `BranchValueListenable`, `IfValueListenable`, `OrElseValueListenable`, `.select` / `.branch` / `.choose` / `.when` / `.orElse`, active-branch-only attachment over external Flutter `ValueListenable` sources, `ListenableBatch.run` switches, `ValueShapeGraph`, and `ValueListenableBuilder` / `ValueListenableSelector`
-  - **Files:** `packages/fp_listenable/test/laws_test.dart`, `packages/fp_listenable/test/selective_test.dart`, `packages/fp_listenable/test/stateful_property_test.dart`, `packages/fp_listenable/test/shape_graph_test.dart`
+  - **Files:** `packages/fp_listenable/test/pbt/laws_test.dart`, `packages/fp_listenable/test/unit/selective_test.dart`, `packages/fp_listenable/test/pbt/stateful_property_test.dart`, `packages/fp_listenable/test/unit/shape_graph_test.dart`
   - **Pass:** Selective laws (including distributivity) hold across generated histories; inactive Flutter `ValueNotifier` / `TextEditingController` branches hold `0` listeners; `ListenableBatch.run` branch switches trigger at most `1` widget rebuild; `ValueShapeGraph.of` over-approximates every static branch with `0` listeners attached; and `SelectSignal`, `BranchSignal`, `IfSignal`, and `OrElseSignal` core guarantees pass via [`V-T-RT-SG-009`](../core/requirements.md#v-t-rt-sg-009).

@@ -68,8 +68,8 @@ See the [artifact contract](../specs/verification/test/spec.md#fuzz-evidence-art
 for the files and completion rules.
 
 ```sh
-dart run agents/scripts/test_core.dart packages/fp_di/test/lifecycle_fuzz_test.dart
-dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test/lifecycle_fuzz_test.dart
+dart run agents/scripts/test_core.dart packages/fp_di/test/pbt/lifecycle_fuzz_test.dart
+dart run agents/scripts/test_core.dart packages/fp_di_fpdart/test/pbt/lifecycle_fuzz_test.dart
 ```
 
 ## Benchmarks

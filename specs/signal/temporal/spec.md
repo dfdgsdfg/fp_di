@@ -269,27 +269,27 @@ All criteria bind directly to [requirements.md](requirements.md#verification) an
 - <a id="v-t-sg-tmp-001"></a>**V-T-SG-TMP-001** — `[test]` 1-channel `SignalTemporalSpecs` algebra and 5-channel `liftTo` projection
   - **Layer:** unit (Dart VM)
   - **Target:** `SignalTemporalSpecs`, `SignalTemporalSpecLift`, `SignalTemporalSpecifiable`
-  - **Files:** `packages/fp_signal/test/temporal_contract_test.dart`
+  - **Files:** `packages/fp_signal/test/temporal/temporal_contract_test.dart`
   - **Pass:** all 1-channel constructors (`empty`, `all`, `invariant`, `never`, `transition`, `always`, `leadsTo`, `eventually`) imported from `package:fp_signal/temporal.dart` over scalar, nullable (`Signal<int?>` including initial `null` and `null <-> non-null` transitions), and zipped tuple types preserve semantics under `s.hasState`, `s.hasPrevState`, `+`, `without`, `where`, `overriddenBy`, `projectState`, and `liftTo<S2, N2, E2, ExtE2, ExtN2>` without `Never`-channel contravariance errors.
-  - **Evidence:** present (`packages/fp_signal/test/temporal_contract_test.dart`).
+  - **Evidence:** present (`packages/fp_signal/test/temporal/temporal_contract_test.dart`).
 
 - <a id="v-t-sg-tmp-002"></a>**V-T-SG-TMP-002** — `[test]` Zero hot-path monitor coupling and release AOT tree-shaking verification
   - **Layer:** unit + release AOT compile smoke check (Dart VM)
   - **Target:** `MutableSignal`, `ReadOnlySignal`, `ConstantSignal`, `BatchValueNotifier`, derived combinators, `SignalTemporalSpecifiable`
-  - **Files:** `packages/fp_signal/test/temporal_aot_treeshake_test.dart`
+  - **Files:** `packages/fp_signal/test/temporal/temporal_aot_treeshake_test.dart`
   - **Pass:** signal construction and writes never allocate monitors or populate `TemporalRegistry`, signal objects carry no spec fields, and compiling a release fixture via `dart compile exe` strips unreferenced `SignalTemporalSpec` formula strings and closures from the output binary.
-  - **Evidence:** present (`packages/fp_signal/test/temporal_aot_treeshake_test.dart`).
+  - **Evidence:** present (`packages/fp_signal/test/temporal/temporal_aot_treeshake_test.dart`).
 
 - <a id="v-t-sg-tmp-003"></a>**V-T-SG-TMP-003** — `[test]` `SignalTemporalObserver` lifecycle, batched invariants, and `TemporalGenerator` integration
   - **Layer:** unit + stateful PBT (`temporal_prop`, Dart VM)
   - **Target:** `SignalTemporalObserver` in `package:fp_signal/testing.dart`
-  - **Files:** `packages/fp_signal/test/temporal_observer_test.dart`
+  - **Files:** `packages/fp_signal/test/temporal/temporal_observer_test.dart`
   - **Pass:** initial snapshot (including `Signal<int?>(null)` with `hasInitialState: true`), `null <-> non-null` transitions, post-batch `.zip` co-variant invariant checks under `SignalBatch.run`, selective signal transitions, `TemporalViolation` capture inside `TemporalTestZone`, PBT shrinking with `TemporalGenerator`, `recordDispose`, `checkQuiescence`, and `1 -> 0` listener cleanup on `dispose()` all pass.
-  - **Evidence:** present (`packages/fp_signal/test/temporal_observer_test.dart`).
+  - **Evidence:** present (`packages/fp_signal/test/temporal/temporal_observer_test.dart`).
 
 - <a id="v-t-sg-tmp-004"></a>**V-T-SG-TMP-004** — `[test]` `fp_listenable` temporal contract parity and `ListenableTemporalObserver` widget integration
   - **Layer:** unit + widget (`flutter test`)
   - **Target:** `package:fp_listenable/temporal.dart`, `package:fp_listenable/fp_listenable.dart`, `ListenableTemporalObserver` in `package:fp_listenable/testing.dart`
-  - **Files:** `packages/fp_listenable/test/temporal_observer_test.dart`
+  - **Files:** `packages/fp_listenable/test/temporal/temporal_observer_test.dart`
   - **Pass:** contract types re-export cleanly via `package:fp_listenable/temporal.dart` without extra pubspec dependencies, `ListenableTemporalObserver` records `BatchValueNotifier`, plain `ValueNotifier`, `ListenableBatch.run` coalesced updates, and `testWidgets` interactions accurately, surfaces `TemporalViolation` deterministically via `TemporalTestZone.capture` (zero spurious `FlutterError.reportError`) or `onTemporalViolation` even on plain `ValueNotifier`, and returns listener counts to zero after `dispose()`.
-  - **Evidence:** present (`packages/fp_listenable/test/temporal_observer_test.dart`).
+  - **Evidence:** present (`packages/fp_listenable/test/temporal/temporal_observer_test.dart`).

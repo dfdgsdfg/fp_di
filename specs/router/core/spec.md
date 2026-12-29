@@ -272,7 +272,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget (`flutter test`)
 - **Target:** `RouterStateMachine`, `PushRouterEvent`, `PopRouterEvent`, `PopUntilRouterEvent`, `ReplaceTopRouterEvent`, `SetStackRouterEvent`
-- **Files:** `packages/dangular_router/test/router_state_machine_test.dart`
+- **Files:** `packages/dangular_router/test/unit/router_state_machine_test.dart`
 - **Fakes / Fixtures:** async command fixtures with `Completer` gates
 - **Pass:** `sequential`/`restartable`/`droppable` ordering holds; empty `SetStack` throws or rejects; `Pop` never empties stack; duplicate top push drops; dropped/disposed `addCompletable` futures settle without hanging.
 - **Evidence:** present
@@ -281,7 +281,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `RouteParser`, `RouteResolver`, `NavigationRouterDelegate.setInitialRoutePath`
-- **Files:** `packages/dangular_router/test/parse_resolve_test.dart`
+- **Files:** `packages/dangular_router/test/unit/parse_resolve_test.dart`
 - **Fakes / Fixtures:** primary + alias `RouteDefinition` set and entry-type resolver
 - **Pass:** valid, alias, and failure URLs resolve cleanly per entry type; repeated non-root `setInitialRoutePath` replays are ignored; opt-in Web `currentConfiguration` reflects top `CanonicalPath`.
 - **Evidence:** present
@@ -290,7 +290,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `NavigationRouterDelegate`, `SystemBackHandleable`
-- **Files:** `packages/dangular_router/test/router_delegate_test.dart`
+- **Files:** `packages/dangular_router/test/unit/router_delegate_test.dart`
 - **Fakes / Fixtures:** stateful test pages inside `MaterialApp.router`
 - **Pass:** surviving pages preserve `State` across pushes/pops; replacing with a different `key` remounts; `popRoute()` invokes `onSystemBack` before stack pop before returning `false`.
 - **Evidence:** present
@@ -299,7 +299,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `RouteExitTracker` (`SessionRouterProxy` verified under [V-T-BD-FPDI-005](../../dangular/fp_di_binding/spec.md#v-t-bd-fpdi-005))
-- **Files:** `packages/dangular_router/test/route_exit_tracker_test.dart`
+- **Files:** `packages/dangular_router/test/unit/route_exit_tracker_test.dart`
 - **Fakes / Fixtures:** `MaterialApp.router` and plain `OverlayRoute` fixtures
 - **Pass:** `waitForExit` completes on unmount, returns `false` on timeout (with or without frames), and `dispose()` cancels active timers and settles pending/future waits with `false`.
 - **Evidence:** present
@@ -308,7 +308,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit (`flutter test`)
 - **Target:** `RouterEvent`, `RouterStateMachine(extraCommands:)`
-- **Files:** `packages/dangular_router/test/router_state_machine_test.dart`
+- **Files:** `packages/dangular_router/test/unit/router_state_machine_test.dart`
 - **Fakes / Fixtures:** external plain `class` subclass of `RouterEvent` and plain `class` subclass of `RouterStateMachine`
 - **Pass:** an external top-level `RouterEvent` subclass dispatches through the router FIFO queue to an `extraCommands` handler and settles `addCompletable`; plain `class` subclassing of `RouterStateMachine` compiles without `base` or `final`.
 - **Evidence:** present
@@ -317,7 +317,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget (`flutter test`)
 - **Target:** `NavigationRouterDelegate`, `NoTransitionRouterPage`, `ModalNavigationRoute`, `RouterNavigatorObserver`, `RouterHistoryStore`, `PatternRouteParser`, `RouterStateMachine`
-- **Files:** `packages/dangular_router/test/router_parity_features_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`
+- **Files:** `packages/dangular_router/test/unit/router_parity_features_test.dart`, `packages/dangular_router/test/quality/memory_leak_test.dart`
 - **Fakes / Fixtures:** `MaterialApp.router` with `PopScope`, `DelegatableEvent` wrappers, and `_TaggedRoute` leak fixtures
 - **Pass:** `PopScope` intercepts back after `onSystemBack`, `pageDecorator` wraps pages once per identity, `RouterNavigatorObserver` and `RouterHistoryStore` release resources cleanly (`notGced == 0`), `DelegatableEvent` unwraps queue types, and root-query initial routes parse.
 - **Evidence:** present
@@ -326,7 +326,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget / temporal / formal (`flutter test`)
 - **Target:** `RouterProxy`, `RoutePageDecoratorHost`, `NavigationRouterDelegate`, `RouterState`
-- **Files:** `packages/dangular_router/test/router_proxy_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
+- **Files:** `packages/dangular_router/test/unit/router_proxy_test.dart`, `packages/dangular_router/test/quality/memory_leak_test.dart`, `packages/dangular_router/test/temporal/router_temporal_verification_test.dart`
 - **Fakes / Fixtures:** independent guest vs. session `RouterStateMachine` pairs, custom scoped commands, `MaterialApp.router` with `RoutePageDecorator`, async cancellable commands, and `_TaggedRoute` leak fixtures
 - **Pass:** switching routers isolates parsers, resolvers, commands, `RoutePageDecorator`, `scopeGeneration` page caches, and `onSystemBack` chains; detached routers emit zero events; outgoing routers release cleanly (`notGced == 0`); temporal properties and BFS `ModelChecker` pass.
 - **Evidence:** present
@@ -335,7 +335,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget / temporal / formal (`flutter test`)
 - **Target:** `RouteScope`, `RouteScopeGraph`, `StateMachinePlanKeySource`, `RouterProxy.fromSignal`
-- **Files:** `packages/dangular_router/test/algebraic_switching_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/router_temporal_verification_test.dart`
+- **Files:** `packages/dangular_router/test/unit/algebraic_switching_test.dart`, `packages/dangular_router/test/quality/memory_leak_test.dart`, `packages/dangular_router/test/temporal/router_temporal_verification_test.dart`
 - **Fakes / Fixtures:** multi-phase `RouteScope` values, derived `SignalBatch` signals, nested `RouterProxy` instances, and `RouteScopeGraph` product models
 - **Pass:** invalid graphs throw on construction; `union` laws, `restrict`, and `product` hold; `fromSignal` preserves identity, scope deduplication, glitch-free `SignalBatch` switching, nested composition, `ModelChecker` invariants, and zero `notGced` leaks (`Probe 7f`).
 - **Evidence:** present
@@ -344,7 +344,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget / temporal / leak (`flutter test`)
 - **Target:** `RouterSupervisor`, `SupervisedRouteScope`, `NavigationRouterDelegate` (`onRootBack`, `bufferPlatformRoutePaths`, `onNewRoutePath`)
-- **Files:** `packages/dangular_router/test/router_supervisor_test.dart`, `packages/dangular_router/test/memory_leak_test.dart`, `packages/dangular_router/test/example_test.dart`
+- **Files:** `packages/dangular_router/test/unit/router_supervisor_test.dart`, `packages/dangular_router/test/quality/memory_leak_test.dart`, `packages/dangular_router/test/example_test.dart`
 - **Fakes / Fixtures:** multi-phase `_Phase` plan fixtures, `StateMachinePlanKeySource`, async cancellable factories, `RouteExitTracker`, `PopScope` routes, and `_TaggedRoute` leak fixtures
 - **Pass:** pre-`init()` state and plan validation work; failed incoming scopes roll back while preserving the active scope; `RouteExitTracker` waits or reports `exitTimedOut`; superseded factories cancel; 4-tier `onRootBack` and FIFO `bufferPlatformRoutePaths` replay pass; `TemporalGenerator` and `Probe 7g` pass with zero `notGced` leaks.
 - **Evidence:** present

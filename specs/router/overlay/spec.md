@@ -256,7 +256,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `OverlayNavigatorStateMachine`, `OverlayHostView`, `OverlayRouteNavigator`, `OverlayRoute`
-- **Files:** `packages/dangular_overlay/test/overlay_navigator_test.dart`
+- **Files:** `packages/dangular_overlay/test/unit/overlay_navigator_test.dart`
 - **Fakes / Fixtures:** dialog, bottom sheet, persistent, pinned, and debug route fixtures
 - **Pass:** exact `PatternPath` filtering works; lane z-order holds; duplicate `key` replaces and completes old future with `null`; `OverlayRouteNavigator.of(context).pop(result)` resolves `route.future` with typed result; `PopAllOverlayEvent` preserves persistent and pinned entries by default.
 - **Evidence:** present
@@ -265,7 +265,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget (`flutter test`)
 - **Target:** `OverlayScheduler`, `RouterOverlayMediator`
-- **Files:** `packages/dangular_overlay/test/overlay_scheduler_test.dart`
+- **Files:** `packages/dangular_overlay/test/unit/overlay_scheduler_test.dart`
 - **Fakes / Fixtures:** mixed-priority app-global and page-scoped candidates including a disposed page target
 - **Pass:** at most one scheduled overlay is active at a time; candidates promote by priority ascending (FIFO on tie); dead/unregistered page targets skip cleanly without stalling subsequent items.
 - **Evidence:** present
@@ -274,7 +274,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `RouterOverlayMediator`, `SystemBackHandleable`
-- **Files:** `packages/dangular_overlay/test/router_overlay_mediator_test.dart`
+- **Files:** `packages/dangular_overlay/test/unit/router_overlay_mediator_test.dart`
 - **Fakes / Fixtures:** `RouterStateMachine` + `OverlayNavigatorStateMachine`
 - **Pass:** route changes update `allowedRoutes` visibility; `handleSystemBack()` dismisses dismissible modals (`true`), blocks on non-dismissible modals (`true`), falls through on persistent/debug/empty (`false`), and `dispose()` clears `onSystemBack`.
 - **Evidence:** present
@@ -283,7 +283,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** widget (`flutter test`)
 - **Target:** `PageOverlayStateMachine`, `PageOverlayHost`
-- **Files:** `packages/dangular_overlay/test/page_overlay_test.dart`
+- **Files:** `packages/dangular_overlay/test/unit/page_overlay_test.dart`
 - **Fakes / Fixtures:** page subtree inside `OverlayHostView`
 - **Pass:** page overlays render inside the page below app-global overlays and complete pending futures with `null` upon page disposal.
 - **Evidence:** present
@@ -292,7 +292,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget (`flutter test`)
 - **Target:** `OverlayNavigator`, `OverlayScheduler`, `PriorityOverlayScheduler`, `OverlayMediator`, `OverlayNavigatorEvent`, `PageOverlayEvent`, `OverlayNavigatorStateMachine`, `PageOverlayStateMachine`
-- **Files:** `packages/dangular_overlay/test/overlay_extensibility_test.dart`
+- **Files:** `packages/dangular_overlay/test/unit/overlay_extensibility_test.dart`
 - **Fakes / Fixtures:** external plain `class` custom events, `extraCommands`, and custom `implements OverlayNavigator` / `implements OverlayScheduler` fakes
 - **Pass:** custom external overlay/page events run via `extraCommands`; custom `OverlayNavigator` and `OverlayScheduler` implementations work directly in `OverlayHostView` and `RouterOverlayMediator`; plain `class` subclasses compile without `base` or `final`.
 - **Evidence:** present
@@ -301,7 +301,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** unit / widget (`flutter test`)
 - **Target:** `OverlayRoute.userDismissResult`, `SetStackOverlayEvent`, `OverlayNavigatorProxy`, `OverlayHostView` (`routeViewBuilder`, `retainExitingRoutes`), `OverlayNavigatorObserver`, `PageOverlayHost` (caller-owned vs `.owned`, `useOverlayPortal`), `PriorityOverlayScheduler` dedup, `OverlayMediatorSnapshot`, `example/*`
-- **Files:** `packages/dangular_overlay/test/overlay_production_features_test.dart`, `packages/dangular_overlay/test/page_overlay_test.dart`, `packages/dangular_overlay/test/example_test.dart`
+- **Files:** `packages/dangular_overlay/test/unit/overlay_production_features_test.dart`, `packages/dangular_overlay/test/unit/page_overlay_test.dart`, `packages/dangular_overlay/test/example_test.dart`
 - **Fakes / Fixtures:** animated modal shell, session switching overlay navigators, portal coachmark page, recording observer
 - **Pass:** user dismissal delivers `userDismissResult`; programmatic dismissal delivers `null`; atomic `setStack` preserves pinned/persistent entries; `OverlayNavigatorProxy` isolates detached navigators and syncs `currentPatternPath`; exiting routes stay mounted until `onExitComplete`; `PageOverlayHost` preserves caller-owned machines unless `.owned`; `OverlayPortal` teleports above `AppBar`; scheduler deduplicates active/pending keys with linear settlement; examples pass end to end.
 - **Evidence:** present
@@ -310,7 +310,7 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 
 - **Layer:** formal model check + stateful PBT (`flutter test`)
 - **Target:** `OverlayNavigatorStateMachine`, `OverlayNavigatorProxy`, `PriorityOverlayScheduler`, `RouterOverlayMediator`, `PageOverlayStateMachine`
-- **Files:** `packages/dangular_overlay/test/overlay_temporal_verification_test.dart`
+- **Files:** `packages/dangular_overlay/test/temporal/overlay_temporal_verification_test.dart`
 - **Fakes / Fixtures:** finite `TemporalModel` for BFS/Tarjan-SCC checking and seeded `TemporalGenerator` harness with mutation regression test
 - **Pass:** `ModelChecker` verifies zero duplicate keys, linear unsettled counts, pinned survival under `setStack`, user-dismiss fidelity, and fairness liveness (`leadsTo` queue drain); `TemporalGenerator` passes with zero vacuous properties and shrinks disabled-dedup mutation failures.
 - **Evidence:** present
