@@ -88,7 +88,7 @@ final class _PlanCoordHarness
   _PlanCoordHarness({required this.dropOnSwitch});
 
   final bool dropOnSwitch;
-  final ExecutionLane flowLane = ExecutionLane('flow');
+  final CommandLane flowLane = CommandLane('flow');
   final CancelGroup sessionGroup = CancelGroup('session');
 
   late final RouterStateMachine router;
@@ -289,8 +289,9 @@ TemporalGenerator<_PlanCoordHarness> _buildPlanCoordGenerator({
         h.runningPlans.add(
           h.vm.runPlan(
             plan,
-            cancelGroups: [h.sessionGroup],
-            coordination: CommandCoordination.onLane(h.flowLane),
+            dispatch:
+                DispatchPolicy.cancelGroups([h.sessionGroup]) +
+                DispatchPolicy.onLane(h.flowLane),
           ),
         );
         await h.flush();
@@ -326,7 +327,12 @@ TemporalGenerator<_PlanCoordHarness> _buildPlanCoordGenerator({
             h.completedCleanups++;
           }),
         );
-        h.runningPlans.add(h.vm.runPlan(plan, cancelGroups: [h.sessionGroup]));
+        h.runningPlans.add(
+          h.vm.runPlan(
+            plan,
+            dispatch: DispatchPolicy.cancelGroups([h.sessionGroup]),
+          ),
+        );
         await h.flush();
         h.record('start_schedule_pop_plan');
       },

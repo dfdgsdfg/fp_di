@@ -453,17 +453,14 @@ final class _J2Cmd extends Command<int, _J2Ev> {
 
 final class _ConformanceMachine extends CommandStateMachine<int, Object> {
   _ConformanceMachine() : super(initialState: 0) {
-    on(_ChildCmd(log), coordination: CommandCoordination.onLane(laneA));
+    on(_ChildCmd(log), dispatch: DispatchPolicy.onLane(laneA));
     on(
       _J2Cmd(log),
-      coordination: CommandCoordination(
-        lane: laneA,
-        cancelAndAwaitGroups: {group1},
-      ),
+      dispatch: DispatchPolicy(lane: laneA, cancelAndAwaitGroups: {group1}),
     );
   }
 
-  final laneA = ExecutionLane('laneA');
+  final laneA = CommandLane('laneA');
   final group1 = CancelGroup('group1');
   final log = <String>[];
 }
@@ -583,8 +580,9 @@ void main() {
                   machine.log.add('ensure:end');
                 }),
               ),
-          cancelGroups: [machine.group1],
-          coordination: CommandCoordination.onLane(machine.laneA),
+          dispatch:
+              DispatchPolicy.cancelGroups([machine.group1]) +
+              DispatchPolicy.onLane(machine.laneA),
         );
         await Future<void>.delayed(Duration.zero);
 

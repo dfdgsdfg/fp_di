@@ -30,7 +30,7 @@ final class CoordinationRunWaiting extends CoordinationTraceEvent {
   final Set<int> ancestorRunIds;
 
   /// Destination execution lane, if any.
-  final ExecutionLane? lane;
+  final CommandLane? lane;
 
   /// Snapshotted run IDs that must finish `after()` before start.
   final Set<int> waitOnRunIds;
@@ -49,7 +49,7 @@ final class CoordinationLaneAcquired extends CoordinationTraceEvent {
   }) : super(runId);
 
   /// Execution lane acquired by this run.
-  final ExecutionLane lane;
+  final CommandLane lane;
 
   /// Active enclosing plan run IDs.
   final Set<int> ancestorRunIds;
@@ -71,7 +71,7 @@ final class CoordinationRunStarted extends CoordinationTraceEvent {
   final Object? event;
 
   /// Execution lane associated with this run, if any.
-  final ExecutionLane? lane;
+  final CommandLane? lane;
 
   /// Active enclosing plan run IDs.
   final Set<int> ancestorRunIds;
@@ -90,7 +90,7 @@ final class CoordinationRunAfterCompleted extends CoordinationTraceEvent {
     : super(runId);
 
   /// Execution lane associated with this run, if any.
-  final ExecutionLane? lane;
+  final CommandLane? lane;
 }
 
 /// Emitted when a `CommandPlan.ensure` cleanup window begins.
@@ -100,7 +100,7 @@ final class CoordinationEnsureStarted extends CoordinationTraceEvent {
     : super(runId);
 
   /// Execution lane associated with the plan run, if any.
-  final ExecutionLane? lane;
+  final CommandLane? lane;
 }
 
 /// Emitted when a `CommandPlan.ensure` cleanup window finishes.
@@ -110,7 +110,7 @@ final class CoordinationEnsureCompleted extends CoordinationTraceEvent {
     : super(runId);
 
   /// Execution lane associated with the plan run, if any.
-  final ExecutionLane? lane;
+  final CommandLane? lane;
 }
 
 /// Emitted when a run releases ownership of [lane].
@@ -120,7 +120,7 @@ final class CoordinationLaneReleased extends CoordinationTraceEvent {
     : super(runId);
 
   /// Execution lane released by this run.
-  final ExecutionLane lane;
+  final CommandLane lane;
 }
 
 /// Emitted when a `CommandPlan` executes a step node.
@@ -196,7 +196,7 @@ final class CoordinationMachineDisposed extends CoordinationTraceEvent {
 final class CoordinationTraceState {
   /// Creates a [CoordinationTraceState].
   const CoordinationTraceState({
-    this.laneHolders = const <ExecutionLane, int>{},
+    this.laneHolders = const <CommandLane, int>{},
     this.pendingBarrierDeps = const <int, Set<int>>{},
     this.afterCompletedRuns = const <int>{},
     this.activeEnsureDepth = const <int, int>{},
@@ -218,7 +218,7 @@ final class CoordinationTraceState {
   static const empty = CoordinationTraceState();
 
   /// Active non-ancestor owner run ID for each held lane.
-  final Map<ExecutionLane, int> laneHolders;
+  final Map<CommandLane, int> laneHolders;
 
   /// Snapshotted barrier dependencies per waiting run ID.
   final Map<int, Set<int>> pendingBarrierDeps;
@@ -289,10 +289,10 @@ final class CoordinationTraceState {
             holder != null &&
             holder != runId &&
             !ancestorRunIds.contains(holder);
-        final nextHolders = Map<ExecutionLane, int>.of(laneHolders);
+        final nextHolders = Map<CommandLane, int>.of(laneHolders);
         nextHolders[lane] = runId;
         return _copy(
-          laneHolders: Map<ExecutionLane, int>.unmodifiable(nextHolders),
+          laneHolders: Map<CommandLane, int>.unmodifiable(nextHolders),
           laneMutualExclusionViolated: laneMutualExclusionViolated || violated,
         );
 
@@ -351,10 +351,9 @@ final class CoordinationTraceState {
 
       case CoordinationLaneReleased(:final runId, :final lane):
         if (laneHolders[lane] != runId) return this;
-        final nextHolders = Map<ExecutionLane, int>.of(laneHolders)
-          ..remove(lane);
+        final nextHolders = Map<CommandLane, int>.of(laneHolders)..remove(lane);
         return _copy(
-          laneHolders: Map<ExecutionLane, int>.unmodifiable(nextHolders),
+          laneHolders: Map<CommandLane, int>.unmodifiable(nextHolders),
         );
 
       case CoordinationPlanStepStarted(:final runId):
@@ -434,7 +433,7 @@ final class CoordinationTraceState {
   }
 
   CoordinationTraceState _copy({
-    Map<ExecutionLane, int>? laneHolders,
+    Map<CommandLane, int>? laneHolders,
     Map<int, Set<int>>? pendingBarrierDeps,
     Set<int>? afterCompletedRuns,
     Map<int, int>? activeEnsureDepth,

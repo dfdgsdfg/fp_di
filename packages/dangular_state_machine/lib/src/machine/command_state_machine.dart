@@ -92,26 +92,17 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   /// Registers a typed [command] handling events of type [Ev] before [init].
   ///
-  /// Commands subscribed to [cancelGroups] cancel synchronously when any of
-  /// those groups cancels; [cancelsGroups] are cancelled when this command
-  /// starts executing; [coordination] specifies cross-command lanes, barriers,
-  /// and busy drops.
+  /// The optional [dispatch] policy specifies cross-command lanes, cancel
+  /// groups, barriers, and busy drops.
   void on<Ev extends E>(
     Command<S, Ev> command, {
-    Iterable<CancelGroup> cancelGroups = const [],
-    Iterable<CancelGroup> cancelsGroups = const [],
-    CommandCoordination coordination = const CommandCoordination.none(),
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
   }) {
     if (_initialized || _slotsCompiled || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
     }
     _registeredCommands.add(
-      _RegisteredCommand(
-        command,
-        Set<CancelGroup>.unmodifiable(cancelGroups),
-        Set<CancelGroup>.unmodifiable(cancelsGroups),
-        _freezeCoordination(coordination),
-      ),
+      _RegisteredCommand(command, _freezeDispatch(dispatch)),
     );
   }
 
@@ -119,35 +110,26 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// [init].
   void onDelegated(
     Command<dynamic, dynamic> command, {
-    Iterable<CancelGroup> cancelGroups = const [],
-    Iterable<CancelGroup> cancelsGroups = const [],
-    CommandCoordination coordination = const CommandCoordination.none(),
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
   }) {
     if (_initialized || _slotsCompiled || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
     }
     _registeredDelegatedCommands.add(
-      _RegisteredCommand(
-        command,
-        Set<CancelGroup>.unmodifiable(cancelGroups),
-        Set<CancelGroup>.unmodifiable(cancelsGroups),
-        _freezeCoordination(coordination),
-      ),
+      _RegisteredCommand(command, _freezeDispatch(dispatch)),
     );
   }
 
   /// Registers a declarative [CommandPlan] handler for events of type [Ev]
   /// before [init].
   ///
-  /// Declare any distinct [ExecutionLane]s targeted by child dispatches in
+  /// Declare any distinct [CommandLane]s targeted by child dispatches in
   /// [childLanes] so [init] can validate cross-lane cycles statically.
   void onPlan<Ev extends E>(
     CommandPlan<S, E> Function(Ev event) buildPlan, {
-    EventPolicy policy = const EventPolicy.concurrent(),
-    Iterable<CancelGroup> cancelGroups = const [],
-    Iterable<CancelGroup> cancelsGroups = const [],
-    CommandCoordination coordination = const CommandCoordination.none(),
-    Iterable<ExecutionLane> childLanes = const [],
+    CommandPolicy policy = const CommandPolicy.concurrent(),
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+    Iterable<CommandLane> childLanes = const [],
   }) {
     if (_initialized || _slotsCompiled || _disposing || _disposed) {
       throw StateError('Cannot register commands after initialization.');
@@ -155,10 +137,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     _registeredCommands.add(
       _RegisteredCommand(
         _PlanCommand<S, E, Ev>(buildPlan, policy),
-        Set<CancelGroup>.unmodifiable(cancelGroups),
-        Set<CancelGroup>.unmodifiable(cancelsGroups),
-        _freezeCoordination(coordination),
-        childLanes: Set<ExecutionLane>.unmodifiable(childLanes),
+        _freezeDispatch(dispatch),
+        childLanes: Set<CommandLane>.unmodifiable(childLanes),
       ),
     );
   }
@@ -167,9 +147,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// terminal [PlanOutcome].
   Future<PlanOutcome> runPlan(
     CommandPlan<S, E> plan, {
-    Iterable<CancelGroup> cancelGroups = const [],
-    Iterable<CancelGroup> cancelsGroups = const [],
-    CommandCoordination coordination = const CommandCoordination.none(),
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
     CancelToken? cancelToken,
   }) {
     if (!_canAcceptWork || (cancelToken?.isCancelled ?? false)) {
@@ -178,19 +156,17 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     if (!_initialized) {
       throw StateError('Initialize the state machine before running plans.');
     }
-    final frozenCoord = _freezeCoordination(coordination);
+    final frozenDispatch = _freezeDispatch(dispatch);
     final command = _PlanCommand<S, E, _DirectPlanEvent>(
       (_) => plan,
-      const EventPolicy.concurrent(),
+      const CommandPolicy.concurrent(),
     );
     final slot = _CommandSlot<S, E>(
       this,
       command,
-      cancelGroups: Set<CancelGroup>.unmodifiable(cancelGroups),
-      cancelsGroups: Set<CancelGroup>.unmodifiable(cancelsGroups),
-      coordination: frozenCoord,
-      declaredLane: frozenCoord.lane,
-      effectiveLane: frozenCoord.lane,
+      dispatch: frozenDispatch,
+      declaredLane: frozenDispatch.lane,
+      effectiveLane: frozenDispatch.lane,
       isTemporaryPlanSlot: true,
     );
     final outcomeCompleter = Completer<PlanOutcome>();
@@ -264,18 +240,16 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         if (registered.containsKey(command.eventType)) {
           throw StateError('Duplicate command for ${command.eventType}.');
         }
-        final declaredLane = entry.coordination.lane;
+        final declaredLane = entry.dispatch.lane;
         final effectiveLane =
             declaredLane ??
-            (command.policy.kind == EventPolicyKind.sequential
-                ? ExecutionLane('sequential:${command.eventType}')
+            (command.policy.kind == CommandPolicyKind.sequential
+                ? CommandLane('sequential:${command.eventType}')
                 : null);
         final slot = _CommandSlot<S, E>(
           this,
           command,
-          cancelGroups: entry.cancelGroups,
-          cancelsGroups: entry.cancelsGroups,
-          coordination: entry.coordination,
+          dispatch: entry.dispatch,
           declaredLane: declaredLane,
           effectiveLane: effectiveLane,
           childLanes: entry.childLanes,
@@ -1018,37 +992,36 @@ final class _Settlement {
   }
 }
 
-CommandCoordination _freezeCoordination(CommandCoordination c) =>
-    CommandCoordination(
-      lane: c.lane,
-      afterLanes: Set<ExecutionLane>.unmodifiable(c.afterLanes),
-      afterGroups: Set<CancelGroup>.unmodifiable(c.afterGroups),
-      cancelAndAwaitGroups: Set<CancelGroup>.unmodifiable(
-        c.cancelAndAwaitGroups,
-      ),
-      dropWhileLanes: Set<ExecutionLane>.unmodifiable(c.dropWhileLanes),
-      dropWhileGroups: Set<CancelGroup>.unmodifiable(c.dropWhileGroups),
-    );
+DispatchPolicy _freezeDispatch(DispatchPolicy d) => DispatchPolicy(
+  lane: d.lane,
+  cancelGroups: Set<CancelGroup>.unmodifiable(d.cancelGroups),
+  cancelsGroups: Set<CancelGroup>.unmodifiable(d.cancelsGroups),
+  afterLanes: Set<CommandLane>.unmodifiable(d.afterLanes),
+  afterGroups: Set<CancelGroup>.unmodifiable(d.afterGroups),
+  cancelAndAwaitGroups: Set<CancelGroup>.unmodifiable(d.cancelAndAwaitGroups),
+  dropWhileLanes: Set<CommandLane>.unmodifiable(d.dropWhileLanes),
+  dropWhileGroups: Set<CancelGroup>.unmodifiable(d.dropWhileGroups),
+);
 
 void _validateCoordinationGraph<S, E>(List<_CommandSlot<S, E>> slots) {
-  final adjacency = <ExecutionLane, Set<ExecutionLane>>{};
+  final adjacency = <CommandLane, Set<CommandLane>>{};
   for (final slot in slots) {
     final lane = slot.declaredLane;
     if (lane == null) continue;
-    final afterLanes = slot.coordination.afterLanes;
+    final afterLanes = slot.dispatch.afterLanes;
     if (afterLanes.contains(lane)) {
       throw StateError(
         'Command ${slot.command.runtimeType} cannot specify its own '
-        'ExecutionLane $lane in afterLanes.',
+        'CommandLane $lane in afterLanes.',
       );
     }
     if (afterLanes.isNotEmpty) {
-      (adjacency[lane] ??= <ExecutionLane>{}).addAll(afterLanes);
+      (adjacency[lane] ??= <CommandLane>{}).addAll(afterLanes);
     }
     if (slot.childLanes.isNotEmpty) {
       for (final childLane in slot.childLanes) {
         if (!identical(childLane, lane)) {
-          (adjacency[lane] ??= <ExecutionLane>{}).add(childLane);
+          (adjacency[lane] ??= <CommandLane>{}).add(childLane);
         }
       }
     }
@@ -1056,9 +1029,9 @@ void _validateCoordinationGraph<S, E>(List<_CommandSlot<S, E>> slots) {
   if (adjacency.isEmpty) return;
 
   // 0 = unvisited, 1 = visiting, 2 = visited
-  final color = <ExecutionLane, int>{};
-  final stack = <ExecutionLane>[];
-  void dfs(ExecutionLane node) {
+  final color = <CommandLane, int>{};
+  final stack = <CommandLane>[];
+  void dfs(CommandLane node) {
     color[node] = 1;
     stack.add(node);
     final neighbors = adjacency[node];
@@ -1067,9 +1040,9 @@ void _validateCoordinationGraph<S, E>(List<_CommandSlot<S, E>> slots) {
         final nextColor = color[next] ?? 0;
         if (nextColor == 1) {
           final start = stack.indexOf(next);
-          final cycle = <ExecutionLane>[...stack.sublist(start), next];
+          final cycle = <CommandLane>[...stack.sublist(start), next];
           throw StateError(
-            'Cyclic ExecutionLane afterLanes dependency detected: '
+            'Cyclic CommandLane afterLanes dependency detected: '
             '${cycle.join(' -> ')}.',
           );
         }
@@ -1092,17 +1065,13 @@ void _validateCoordinationGraph<S, E>(List<_CommandSlot<S, E>> slots) {
 final class _RegisteredCommand {
   const _RegisteredCommand(
     this.command,
-    this.cancelGroups,
-    this.cancelsGroups,
-    this.coordination, {
-    this.childLanes = const <ExecutionLane>{},
+    this.dispatch, {
+    this.childLanes = const <CommandLane>{},
   });
 
   final Command<dynamic, dynamic> command;
-  final Set<CancelGroup> cancelGroups;
-  final Set<CancelGroup> cancelsGroups;
-  final CommandCoordination coordination;
-  final Set<ExecutionLane> childLanes;
+  final DispatchPolicy dispatch;
+  final Set<CommandLane> childLanes;
 }
 
 bool _isTemporalViolation(Object error) =>

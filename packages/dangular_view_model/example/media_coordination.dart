@@ -1,5 +1,5 @@
-// Flutter ViewModel example showcasing ExecutionLane ordering, CancelGroup
-// barriers, EventPolicy.restartable/droppable, parentCancelToken cancellation,
+// Flutter ViewModel example showcasing CommandLane ordering, CancelGroup
+// barriers, CommandPolicy.restartable/droppable, parentCancelToken cancellation,
 // selectListenable slices, and ViewModelNotificationListener.
 import 'dart:async';
 
@@ -158,7 +158,7 @@ final class _BootstrapCommand
   final Duration stepDuration;
 
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(
@@ -177,7 +177,7 @@ final class _LoadTrackCommand
   final Duration stepDuration;
 
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(
@@ -213,7 +213,7 @@ final class _SeekTrackCommand
   final Duration stepDuration;
 
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
 
   @override
   Future<void> execute(
@@ -234,7 +234,7 @@ final class _DownloadOfflineCommand
   final Duration stepDuration;
 
   @override
-  EventPolicy get policy => const EventPolicy.droppable();
+  CommandPolicy get policy => const CommandPolicy.droppable();
 
   @override
   Future<void> execute(
@@ -257,7 +257,7 @@ final class _RebootPlayerCommand
   final Duration stepDuration;
 
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(
@@ -293,50 +293,47 @@ final class MediaPlayerViewModel
 
     on(
       _BootstrapCommand(stepDuration),
-      coordination: CommandCoordination.onLane(bootstrapLane),
+      dispatch: DispatchPolicy.onLane(bootstrapLane),
     );
 
     on(
       _LoadTrackCommand(stepDuration),
-      cancelGroups: <CancelGroup>[playbackGroup],
-      coordination:
-          CommandCoordination.onLane(playbackLane) +
-          CommandCoordination.afterLanes(<ExecutionLane>[bootstrapLane]) +
-          CommandCoordination.dropWhileGroups(<CancelGroup>[rebootGroup]),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.onLane(playbackLane) +
+          DispatchPolicy.afterLanes(<CommandLane>[bootstrapLane]) +
+          DispatchPolicy.dropWhileGroups(<CancelGroup>[rebootGroup]),
     );
 
     on(
       _SeekTrackCommand(stepDuration),
-      cancelGroups: <CancelGroup>[playbackGroup],
-      coordination:
-          CommandCoordination.dropWhileLanes(<ExecutionLane>[bootstrapLane]) +
-          CommandCoordination.dropWhileGroups(<CancelGroup>[rebootGroup]),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.dropWhileLanes(<CommandLane>[bootstrapLane]) +
+          DispatchPolicy.dropWhileGroups(<CancelGroup>[rebootGroup]),
     );
 
     on(
       _DownloadOfflineCommand(stepDuration),
-      cancelGroups: <CancelGroup>[playbackGroup],
-      coordination: CommandCoordination.dropWhileGroups(<CancelGroup>[
-        rebootGroup,
-      ]),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.dropWhileGroups(<CancelGroup>[rebootGroup]),
     );
 
     on(
       _RebootPlayerCommand(stepDuration),
-      cancelGroups: <CancelGroup>[rebootGroup],
-      coordination:
-          CommandCoordination.cancelAndAwaitGroups(<CancelGroup>[
-            playbackGroup,
-          ]) +
-          CommandCoordination.onLane(bootstrapLane),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[rebootGroup]) +
+          DispatchPolicy.cancelAndAwaitGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.onLane(bootstrapLane),
     );
   }
 
   /// Lane serializing bootstrap and reboot initialization.
-  final ExecutionLane bootstrapLane = ExecutionLane('bootstrap');
+  final CommandLane bootstrapLane = CommandLane('bootstrap');
 
   /// Lane serializing track loading behind [bootstrapLane].
-  final ExecutionLane playbackLane = ExecutionLane('playback');
+  final CommandLane playbackLane = CommandLane('playback');
 
   /// Group cancelling active playback work during [RebootPlayer].
   final CancelGroup playbackGroup = CancelGroup('playback');

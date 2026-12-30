@@ -119,7 +119,7 @@ final class _SearchCmd extends Command<_SearchState, String> {
   Type get eventType => String;
 
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
 
   @override
   Future<void> execute(CommandContext<_SearchState, String> context) async {
@@ -521,8 +521,8 @@ final class _DebouncedCmd extends Command<int, String> {
   @override
   Type get eventType => String;
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceSequential(Duration(milliseconds: 5));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceSequential(Duration(milliseconds: 5));
   @override
   void execute(CommandContext<int, String> context) =>
       context.emit(context.currentState + 1);

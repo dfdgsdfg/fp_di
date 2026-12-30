@@ -205,7 +205,7 @@ Map<String, Object?> _metrics(int n, Stopwatch watch) => {
 final class _Emit extends Command<int, int> {
   _Emit(this.policy, {this.asynchronous = false});
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   final bool asynchronous;
   @override
   Type get eventType => int;
@@ -250,10 +250,10 @@ Future<Map<String, Object?>> _dispatch(int n) async {
   };
   detach();
   emitter.close();
-  for (final entry in <String, EventPolicy>{
-    'inline': const EventPolicy.inline(),
-    'sequential': const EventPolicy.sequential(),
-    'restartable': const EventPolicy.restartable(),
+  for (final entry in <String, CommandPolicy>{
+    'inline': const CommandPolicy.inline(),
+    'sequential': const CommandPolicy.sequential(),
+    'restartable': const CommandPolicy.restartable(),
   }.entries) {
     final async = entry.key != 'inline';
     final machine = _Machine(_Emit(entry.value, asynchronous: async));

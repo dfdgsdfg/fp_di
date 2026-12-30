@@ -41,7 +41,7 @@ final StateSelector<SearchState?, int> resultCountSelector =
 
 final class _SearchCommand extends Command<SearchState, SearchSubmitted> {
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
 
   @override
   Future<void> execute(
@@ -88,9 +88,9 @@ Future<void> main() async {
 
 - **Explicit concurrency policies.** Register each command with `inline`,
   `concurrent`, `sequential`, `restartable`, `droppable`, or debounced policies.
-- **Two-axis coordination.** Combine `ExecutionLane` queues, `CancelGroup`
+- **Two-axis coordination.** Combine `CommandLane` queues, `CancelGroup`
   cancellation sets, `afterLanes` / `afterGroups` barriers, and
-  `dropWhile*` / `cancelAndAwaitGroups` rules.
+  `dropWhile*` / `cancelAndAwaitGroups` rules in a single `DispatchPolicy`.
 - **Vertical sequential workflows.** Compose `CommandPlan` sequences, guards,
   branches, `awaitEffect`, `recover`, and uninterruptible `ensure` cleanup.
 - **Composable commands.** Transform reusable commands with `focusState`,
@@ -109,8 +109,8 @@ Future<void> main() async {
 | `CommandStateMachine<S, E>` | Lifecycle-managed machine owning command dispatch, observers, capabilities, and disposal |
 | `Command<S, E>` | Typed event handler with `policy`, `before`, `execute`, and `after` hooks |
 | `StateEmitter<S>` / `SeededStateEmitter<S>` | Batched state source over `fp_signal` with replay streams and cached `StateSelector` views |
-| `EventPolicy` | Per-command concurrency and debounce strategy |
-| `ExecutionLane` / `CancelGroup` / `CommandCoordination` | Two-axis ordering, barrier, and group-cancellation graph |
+| `CommandPolicy` | Per-command concurrency and debounce strategy |
+| `CommandLane` / `CancelGroup` / `DispatchPolicy` | Two-axis ordering, barrier, and group-cancellation rules (`dispatch:`) |
 | `CommandPlan<S, E>` | Reusable sequential orchestration AST with `recover` and `ensure` |
 | `SupervisorPlan<K>` / `StateMachineSupervisor<K, S, E>` | Graph-constrained child machine rotation with rollback and `resync` |
 | `ExternalChannelMixin`, `PeriodicEventMixin`, `ShadowStateMixin` | Opt-in capability mixins for external streams, timers, and non-UI state |
@@ -142,8 +142,8 @@ tree-shake unreferenced temporal specs and observers.
 
 | Example | Command | Focus |
 |---|---|---|
-| [`state_machine_basic.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_basic.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_basic.dart` | `CommandStateMachine`, `EventPolicy.restartable`, `StateSelector` |
-| [`state_machine_lanes_and_coordination.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart` | `ExecutionLane`, `CancelGroup`, barriers, `CommandObserver` |
+| [`state_machine_basic.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_basic.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_basic.dart` | `CommandStateMachine`, `CommandPolicy.restartable`, `StateSelector` |
+| [`state_machine_lanes_and_coordination.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart` | `CommandLane`, `CancelGroup`, `DispatchPolicy`, `CommandObserver` |
 | [`state_machine_cancellation_and_algebra.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_cancellation_and_algebra.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_cancellation_and_algebra.dart` | `CommandAlgebra`, `cancelTokenWhen`, `parentCancelToken`, mixins |
 | [`state_machine_supervisor.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_supervisor.dart) | `dart run --enable-asserts packages/dangular_state_machine/example/state_machine_supervisor.dart` | `SupervisorPlan`, `StateMachineSupervisor`, rollback, `reboot`, `fromSignal` |
 

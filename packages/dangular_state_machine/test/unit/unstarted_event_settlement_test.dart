@@ -76,7 +76,7 @@ final class _DelegateEv extends _Ev implements DelegatableEvent<_Ev> {
 final class _Cmd<E extends _Ev> extends Command<int, E> {
   const _Cmd(
     this.eventType, {
-    this.policy = const EventPolicy.concurrent(),
+    this.policy = const CommandPolicy.concurrent(),
     this.onStart,
     this.gateOf,
     this.failOf,
@@ -86,7 +86,7 @@ final class _Cmd<E extends _Ev> extends Command<int, E> {
   @override
   final Type eventType;
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   final void Function(E event)? onStart;
   final Completer<void>? Function(E event)? gateOf;
   final bool Function(E event)? failOf;
@@ -124,14 +124,14 @@ final class _RecordingMachine extends CommandStateMachine<int, _Ev> {
     this.debounceDuration = const Duration(milliseconds: 25),
     this.onUnstarted,
     this.onBindThrow,
-  }) : lane = ExecutionLane('test-lane'),
+  }) : lane = CommandLane('test-lane'),
        group = CancelGroup('test-group'),
        otherGroup = CancelGroup('other-group'),
        super(initialState: 0) {
     on(
       _Cmd<_SeqEv>(
         _SeqEv,
-        policy: const EventPolicy.sequential(),
+        policy: const CommandPolicy.sequential(),
         onStart: (e) => _recordStart(e),
         gateOf: (e) => e.gate,
         failOf: (e) => e.fail,
@@ -141,7 +141,7 @@ final class _RecordingMachine extends CommandStateMachine<int, _Ev> {
     on(
       _Cmd<_DropEv>(
         _DropEv,
-        policy: const EventPolicy.droppable(),
+        policy: const CommandPolicy.droppable(),
         onStart: (e) => _recordStart(e),
         gateOf: (e) => e.gate,
       ),
@@ -149,10 +149,10 @@ final class _RecordingMachine extends CommandStateMachine<int, _Ev> {
     on(
       _Cmd<_DebounceEv>(
         _DebounceEv,
-        policy: EventPolicy.debounceSequential(debounceDuration),
+        policy: CommandPolicy.debounceSequential(debounceDuration),
         onStart: (e) => _recordStart(e),
       ),
-      cancelGroups: [group],
+      dispatch: DispatchPolicy.cancelGroups([group]),
     );
     on(
       _Cmd<_LaneEv>(
@@ -160,11 +160,11 @@ final class _RecordingMachine extends CommandStateMachine<int, _Ev> {
         onStart: (e) => _recordStart(e),
         gateOf: (e) => e.gate,
       ),
-      coordination: CommandCoordination.onLane(lane),
+      dispatch: DispatchPolicy.onLane(lane),
     );
     on(
       _Cmd<_DropWhileLaneEv>(_DropWhileLaneEv, onStart: (e) => _recordStart(e)),
-      coordination: CommandCoordination.dropWhileLanes([lane]),
+      dispatch: DispatchPolicy.dropWhileLanes([lane]),
     );
     on(
       _Cmd<_GroupEv>(
@@ -172,35 +172,36 @@ final class _RecordingMachine extends CommandStateMachine<int, _Ev> {
         onStart: (e) => _recordStart(e),
         gateOf: (e) => e.gate,
       ),
-      cancelGroups: [group],
+      dispatch: DispatchPolicy.cancelGroups([group]),
     );
     on(
       _Cmd<_DropWhileGroupEv>(
         _DropWhileGroupEv,
         onStart: (e) => _recordStart(e),
       ),
-      coordination: CommandCoordination.dropWhileGroups([group]),
+      dispatch: DispatchPolicy.dropWhileGroups([group]),
     );
     on(
       _Cmd<_CancelAndDropEv>(_CancelAndDropEv, onStart: (e) => _recordStart(e)),
-      coordination: CommandCoordination(
+      dispatch: DispatchPolicy(
         cancelAndAwaitGroups: {group},
         dropWhileLanes: {lane},
       ),
     );
     on(
       _Cmd<_SelfCancelEv>(_SelfCancelEv, onStart: (e) => _recordStart(e)),
-      cancelGroups: [group, otherGroup],
-      cancelsGroups: [group],
+      dispatch:
+          DispatchPolicy.cancelGroups([group, otherGroup]) +
+          DispatchPolicy.cancelsGroups([group]),
     );
     on(
       _Cmd<_BarrierEv>(_BarrierEv, onStart: (e) => _recordStart(e)),
-      coordination: CommandCoordination.afterLanes([lane]),
+      dispatch: DispatchPolicy.afterLanes([lane]),
     );
     onPlan<_PlanEv>((e) => e.plan);
   }
 
-  final ExecutionLane lane;
+  final CommandLane lane;
   final CancelGroup group;
   final CancelGroup otherGroup;
   final Duration debounceDuration;

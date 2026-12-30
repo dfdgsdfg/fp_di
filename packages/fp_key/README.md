@@ -45,7 +45,7 @@ import Flutter.
 | `IdentityKey.root` (`RootIdentityKey`) | Type singleton | Two-sided identity element of `/` scoping (`segments == []`) |
 | `ValueIdentityKey<V>` | Structural `==` on `value` | Value-keyed slots and `const` identifiers; exposes `mapValue<R>` |
 | `ObjectIdentityKey` | Reference `identical` on `value` | Identity for mutable or arbitrary object handles |
-| `UniqueIdentityKey` | Allocation `identical` (non-`const`) | Nominal tokens (`CancelGroup`, `ExecutionLane`, signal sources) |
+| `UniqueIdentityKey` | Allocation `identical` (non-`const`) | Nominal tokens (`CancelGroup`, `CommandLane`, signal sources) |
 | `ScopedIdentityKey` | Structural element-wise equality | Canonical flattened sequence of 2+ `IdentityKey` segments via `/` |
 | `TypedIdentityKey<T>` | Exact `runtimeType` (`T`) + `key` | Phantom-typed DI and scope slots (`const TypedIdentityKey()`, `.named(...)`, `.typed<T>()`, `.scoped()`, `.under()`, `mapType<R>`) |
 

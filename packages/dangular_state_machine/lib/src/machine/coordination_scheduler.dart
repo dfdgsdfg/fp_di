@@ -4,50 +4,51 @@ final class _CommandSlot<S, E> {
   _CommandSlot(
     this.machine,
     this.command, {
-    required this.cancelGroups,
-    required this.cancelsGroups,
-    required this.coordination,
+    required this.dispatch,
     required this.declaredLane,
     required this.effectiveLane,
-    this.childLanes = const <ExecutionLane>{},
+    this.childLanes = const <CommandLane>{},
     this.isTemporaryPlanSlot = false,
-  }) : isPlan = command is _PlanCommand<S, E, dynamic>,
+  }) : cancelGroups = dispatch.cancelGroups,
+       cancelsGroups = dispatch.cancelsGroups,
+       isPlan = command is _PlanCommand<S, E, dynamic>,
        cancelsSelfGroups =
-           cancelGroups.isNotEmpty && cancelsGroups.any(cancelGroups.contains),
+           dispatch.cancelGroups.isNotEmpty &&
+           dispatch.cancelsGroups.any(dispatch.cancelGroups.contains),
        policyKind = command.policy.kind,
        debounce = command.policy.debounce,
        needsJobCancel =
-           command.policy.kind == EventPolicyKind.restartable ||
+           command.policy.kind == CommandPolicyKind.restartable ||
            command is _PlanCommand<S, E, dynamic>,
        usesDirectMachineToken =
-           command.policy.kind != EventPolicyKind.restartable &&
+           command.policy.kind != CommandPolicyKind.restartable &&
            command is! _PlanCommand<S, E, dynamic> &&
-           cancelGroups.isEmpty,
+           dispatch.cancelGroups.isEmpty,
        hasDropWhile =
-           coordination.dropWhileLanes.isNotEmpty ||
-           coordination.dropWhileGroups.isNotEmpty,
+           dispatch.dropWhileLanes.isNotEmpty ||
+           dispatch.dropWhileGroups.isNotEmpty,
        hasBarriers =
-           coordination.cancelAndAwaitGroups.isNotEmpty ||
-           coordination.afterLanes.isNotEmpty ||
-           coordination.afterGroups.isNotEmpty;
+           dispatch.cancelAndAwaitGroups.isNotEmpty ||
+           dispatch.afterLanes.isNotEmpty ||
+           dispatch.afterGroups.isNotEmpty;
 
   final CommandStateMachine<S, E> machine;
   final Command<dynamic, dynamic> command;
   final Set<CancelGroup> cancelGroups;
   final Set<CancelGroup> cancelsGroups;
-  final Set<ExecutionLane> childLanes;
+  final Set<CommandLane> childLanes;
   final bool isTemporaryPlanSlot;
   final bool isPlan;
   final bool cancelsSelfGroups;
-  final EventPolicyKind policyKind;
+  final CommandPolicyKind policyKind;
   final Duration? debounce;
   final bool needsJobCancel;
   final bool usesDirectMachineToken;
   final bool hasDropWhile;
   final bool hasBarriers;
-  final CommandCoordination coordination;
-  final ExecutionLane? declaredLane;
-  final ExecutionLane? effectiveLane;
+  final DispatchPolicy dispatch;
+  final CommandLane? declaredLane;
+  final CommandLane? effectiveLane;
   final admittedJobs = <_CoordinatedJob<S, E>>{};
   _CoordinatedJob<S, E>? _debounced;
   VoidCallback? _detachDebouncedCancel;
@@ -296,9 +297,9 @@ final class _CoordinationScheduler<S, E> {
   final CommandStateMachine<S, E> machine;
   final _groupControllers = <CancelGroup, CancelSource>{};
   final _groupRuns = <CancelGroup, Set<_CoordinatedJob<S, E>>>{};
-  final _laneRuns = <ExecutionLane, Set<_CoordinatedJob<S, E>>>{};
-  final _laneQueues = <ExecutionLane, _LaneState<S, E>>{};
-  final _promotingLanes = <ExecutionLane>{};
+  final _laneRuns = <CommandLane, Set<_CoordinatedJob<S, E>>>{};
+  final _laneQueues = <CommandLane, _LaneState<S, E>>{};
+  final _promotingLanes = <CommandLane>{};
   final _activeRunPlanJobs = <_CoordinatedJob<S, E>>{};
   int _nextRunId = 1;
   int _deferBarrierLaunchDepth = 0;
@@ -307,10 +308,7 @@ final class _CoordinationScheduler<S, E> {
   bool _acceptsJob(_CoordinatedJob<S, E> job) =>
       job.inEnsureCleanup ? !machine._disposed : machine._canAcceptWork;
 
-  bool _isLaneBusy(
-    ExecutionLane lane, {
-    Set<int> excludeRunIds = const <int>{},
-  }) {
+  bool _isLaneBusy(CommandLane lane, {Set<int> excludeRunIds = const <int>{}}) {
     final laneState = _laneQueues[lane];
     if (laneState == null) return false;
     final holder = laneState.holder;
@@ -392,7 +390,7 @@ final class _CoordinationScheduler<S, E> {
     }
 
     final policyKind = slot.policyKind;
-    if (policyKind == EventPolicyKind.droppable &&
+    if (policyKind == CommandPolicyKind.droppable &&
         slot.admittedJobs.isNotEmpty) {
       job.wasDropped = true;
       job.planOutcome = PlanOutcome.dropped;
@@ -403,7 +401,7 @@ final class _CoordinationScheduler<S, E> {
       return true;
     }
 
-    final coord = slot.coordination;
+    final coord = slot.dispatch;
     final ancestors = job.ancestorRunIds;
     if (slot.hasDropWhile) {
       for (final lane in coord.dropWhileLanes) {
@@ -449,7 +447,7 @@ final class _CoordinationScheduler<S, E> {
 
     Set<_CoordinatedJob<S, E>>? barrierDeps;
     final replacedIds = machine._coordinationTaps != null ? <int>{} : null;
-    if (policyKind == EventPolicyKind.restartable &&
+    if (policyKind == CommandPolicyKind.restartable &&
         slot.admittedJobs.length > 1) {
       final priorRestartable = <_CoordinatedJob<S, E>>[
         for (final active in slot.admittedJobs)
@@ -717,7 +715,7 @@ final class _CoordinationScheduler<S, E> {
         job.ancestorRunIds,
         job.slot.effectiveLane,
         Set<int>.unmodifiable(<int>{for (final d in barrierDeps) d.runId}),
-        job.slot.coordination.afterGroups,
+        job.slot.dispatch.afterGroups,
       );
     }
     var completed = false;
@@ -1152,7 +1150,7 @@ final class _CoordinationScheduler<S, E> {
   void _runPlanJob(
     _CoordinatedJob<S, E> job,
     _PlanCommand<S, E, dynamic> command,
-    ExecutionLane? lane,
+    CommandLane? lane,
     CancelToken effectiveToken,
   ) {
     job.markExecutionStarted(machine);
@@ -1549,7 +1547,7 @@ final class _CoordinationScheduler<S, E> {
     }
   }
 
-  void _abortBeforeCommand(_CoordinatedJob<S, E> job, ExecutionLane? lane) {
+  void _abortBeforeCommand(_CoordinatedJob<S, E> job, CommandLane? lane) {
     _unregisterJob(job);
     job.wasCancelled = true;
     job.planOutcome ??= PlanOutcome.cancelled;
@@ -1572,7 +1570,7 @@ final class _CoordinationScheduler<S, E> {
     }
   }
 
-  void _promoteLane(ExecutionLane lane) {
+  void _promoteLane(CommandLane lane) {
     if (_promotingLanes.contains(lane)) return;
     _promotingLanes.add(lane);
     try {
@@ -1677,7 +1675,7 @@ final class _CoordinationScheduler<S, E> {
     _groupRuns.clear();
     _laneRuns.clear();
     if (_laneQueues.isNotEmpty) {
-      for (final entry in List<MapEntry<ExecutionLane, _LaneState<S, E>>>.of(
+      for (final entry in List<MapEntry<CommandLane, _LaneState<S, E>>>.of(
         _laneQueues.entries,
       )) {
         final holder = entry.value.holder;

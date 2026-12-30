@@ -395,7 +395,7 @@ String _formatSummaryMarkdown({
 
   buf.writeln();
   buf.writeln(
-    'Guarantees note: dangular_state_machine executes EventPolicy.inline '
+    'Guarantees note: dangular_state_machine executes CommandPolicy.inline '
     'synchronously and provides native Command concurrency + CancelToken '
     'propagation + Signal selector caching; cubit and riverpod model async '
     'policies with manual Future/generation guards.',

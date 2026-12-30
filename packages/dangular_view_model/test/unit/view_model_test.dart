@@ -658,6 +658,40 @@ void main() {
         expect(cleanupRan, isTrue);
       },
     );
+
+    test('CommandViewModel supports CommandPolicy, CommandLane, composed '
+        'DispatchPolicy, and ViewModelSupervisor forwarding', () async {
+      final log = <String>[];
+      final lane = CommandLane('vm.work');
+      final activeGroup = CancelGroup('vm.active');
+      final firstGate = Completer<void>();
+      final firstStarted = Completer<void>();
+
+      final supervisor = ViewModelSupervisor<String, int, String, Object>(
+        plan: SupervisorPlan<String>.single('main'),
+        create: (_, _) => _DispatchComposedVm(lane, activeGroup, log),
+      );
+      await supervisor.init();
+
+      final first = supervisor.addCompletable(
+        _VmLaneEvent('first', gate: firstGate, started: firstStarted),
+      );
+      await firstStarted.future;
+      final second = supervisor.addCompletable(const _VmLaneEvent('second'));
+      final reset = supervisor.addCompletable(const _VmCancelEvent());
+      await Future<void>.delayed(Duration.zero);
+
+      firstGate.complete();
+      await Future.wait(<Future<void>>[first, second, reset]);
+
+      expect(log, contains('start:first'));
+      expect(log, contains('cancelled:first'));
+      expect(log, contains('reset:done'));
+      // Second was cancelled before execution started by cancelsGroups on reset
+      // or ran serialized after first on the shared CommandLane.
+      expect(log.indexOf('start:first') < log.indexOf('reset:done'), isTrue);
+      await supervisor.dispose();
+    });
   });
 }
 
@@ -1051,7 +1085,7 @@ final class _ProjectedViewCommand
 final class _CancelResetVm
     extends CommandViewModel<int, String, _CancelResetEv> {
   _CancelResetVm(this.group) : super(initialState: 0) {
-    on(_CancelResetCmd(), cancelGroups: [group]);
+    on(_CancelResetCmd(), dispatch: DispatchPolicy.cancelGroups([group]));
     on(_NewBusyCmd());
   }
   final CancelGroup group;
@@ -1123,4 +1157,60 @@ final class _DisposeEnsureVm extends CommandViewModel<int, String, int> {
     on(_DisposeEnsureViewCmd(onRan));
   }
   final VoidCallback onRan;
+}
+
+final class _VmLaneEvent {
+  const _VmLaneEvent(this.label, {this.gate, this.started});
+  final String label;
+  final Completer<void>? gate;
+  final Completer<void>? started;
+}
+
+final class _VmCancelEvent {
+  const _VmCancelEvent();
+}
+
+final class _VmLaneCmd extends ViewCommand<int, String, _VmLaneEvent> {
+  _VmLaneCmd(this.log);
+  final List<String> log;
+
+  @override
+  CommandPolicy get policy => const CommandPolicy.concurrent();
+
+  @override
+  Future<void> execute(
+    ViewCommandContext<int, String, _VmLaneEvent> ctx,
+  ) async {
+    ctx.event.started?.complete();
+    log.add('start:${ctx.event.label}');
+    await (ctx.event.gate?.future ?? Future<void>.value());
+    if (ctx.cancelToken.isCancelled) {
+      log.add('cancelled:${ctx.event.label}');
+      return;
+    }
+    log.add('done:${ctx.event.label}');
+  }
+}
+
+final class _VmCancelCmd extends ViewCommand<int, String, _VmCancelEvent> {
+  _VmCancelCmd(this.log);
+  final List<String> log;
+
+  @override
+  void execute(ViewCommandContext<int, String, _VmCancelEvent> ctx) {
+    log.add('reset:done');
+    ctx.emit(ctx.currentState + 1);
+  }
+}
+
+final class _DispatchComposedVm extends CommandViewModel<int, String, Object> {
+  _DispatchComposedVm(CommandLane lane, CancelGroup group, List<String> log)
+    : super(initialState: 0) {
+    on(
+      _VmLaneCmd(log),
+      dispatch:
+          DispatchPolicy.onLane(lane) + DispatchPolicy.cancelGroups([group]),
+    );
+    on(_VmCancelCmd(log), dispatch: DispatchPolicy.cancelsGroups([group]));
+  }
 }

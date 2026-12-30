@@ -38,7 +38,7 @@ flowchart LR
     contracts[Public ISP Contracts: StateReadable, EventSink, LifecycleManageable, ObserverManageable, StateMachine, CommandObserver]
     cell[StateEmitter / SeededStateEmitter - Signal + Derived Cache + Lazy Replay Stream]
     cancel[CancelGroup + SM Reasons + fp_signal Cancel Bridges]
-    runner[CoordinationScheduler & Pure-Dart EventPolicy Transformers]
+    runner[CoordinationScheduler & Pure-Dart CommandPolicy Transformers]
     base[CommandStateMachine - Template Method Lifecycle & Disposers]
     mixins[Capability Mixins: ShadowState, ExternalChannel, PeriodicEvent]
     verifySub[lib/verification.dart - StateMachineVerifier, Probes, ModelChecker & PBT]
@@ -169,15 +169,15 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
 
 ### 4. Commands, Context & Pure-Dart Concurrency Policies (`lib/src/command/`)
 
-- `sealed class EventPolicy`:
-  - `const EventPolicy.inline()` (synchronous fast path when command returns non-Future)
-  - `const EventPolicy.concurrent()`
-  - `const EventPolicy.sequential()`
-  - `const EventPolicy.restartable()`
-  - `const EventPolicy.droppable()`
-  - `const EventPolicy.debounceSequential([Duration duration = const Duration(milliseconds: 300)])`
-  - `const EventPolicy.debounceRestartable([Duration duration = const Duration(milliseconds: 300)])`
-  - `const EventPolicy.debounceDroppable([Duration duration = const Duration(milliseconds: 300)])`
+- `sealed class CommandPolicy`:
+  - `const CommandPolicy.inline()` (synchronous fast path when command returns non-Future)
+  - `const CommandPolicy.concurrent()`
+  - `const CommandPolicy.sequential()`
+  - `const CommandPolicy.restartable()`
+  - `const CommandPolicy.droppable()`
+  - `const CommandPolicy.debounceSequential([Duration duration = const Duration(milliseconds: 300)])`
+  - `const CommandPolicy.debounceRestartable([Duration duration = const Duration(milliseconds: 300)])`
+  - `const CommandPolicy.debounceDroppable([Duration duration = const Duration(milliseconds: 300)])`
 - `abstract interface class CommandEmitter<S>`:
   - `bool get isDone;`
   - `void call(S nextState);` (no-op when `isDone` or cancelled)
@@ -196,7 +196,7 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
 - `abstract class Command<S, E>`:
   - `Type get eventType => E;` (defaults to reified `E`).
   - `bool matches(Object? event) => event is E;` (enables subtype matching while preserving reified `E` inside heterogeneous `List<Command<dynamic, dynamic>>`).
-  - `EventPolicy get policy => const EventPolicy.inline();`
+  - `CommandPolicy get policy => const CommandPolicy.inline();`
   - `CommandContext<S, E> bindContext(CommandContext<dynamic, dynamic> context)`: adapts `event`, `currentState`, `currentStateOrNull`, and `CommandEmitter<S>` (wrapping `source.emit` in an adapted emitter whose `forEach` delegates per-element through `source.emit.onEach` + `call(...)` so supertype `delegatedCommands` never hit Dart covariant function-parameter `TypeError`s); subclasses **MAY** override `bindContext` to construct a custom `CommandContext<S, E>` subtype (such as `ViewCommandContext` or host `AppCommandContext`) once per run.
   - `FutureOr<void> execute(covariant CommandContext<S, E> context);`
   - Optional execution hooks taking `covariant CommandContext<S, E> context`:
@@ -221,7 +221,7 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
 - `extension CommandAlgebra<S, E> on Command<S, E>` (Profunctor & Lens lifting):
   - `Command<S, OuterE> contramapEvent<OuterE>(E Function(OuterE event) extract)`
   - `Command<OuterS, E> focusState<OuterS>({required S Function(OuterS state) get, required OuterS Function(OuterS current, S next) set})`
-  - `Command<S, E> withPolicy(EventPolicy policy)`
+  - `Command<S, E> withPolicy(CommandPolicy policy)`
   - `Command<S, E> withScopedCancel(CancelToken Function(CommandContext<S, E> context) buildToken)`
   - `Command<S, E> withCancelToken(CancelToken token)`
   - `Command<S, E> withTimeout(Duration duration)` (allocates a fresh lazy `CancelToken.timeout(duration)` per run and detaches in `after`).
@@ -236,12 +236,12 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
   attaches initial `observers`, notifies `onCreate`; **never** runs `init()`).
 - Protected `void overrideSelector<R>(StateSelector<S?, R> selector, Signal<R> replacement)`
   forwards to the underlying `MutableStateSource<S>` for `onInit()` overrides.
-- `void on<Ev extends E>(Command<S, Ev> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const [], CommandCoordination coordination = const CommandCoordination.none()})` registers a typed `Command<S, Ev>`
-  enforcing `Ev extends E` at compile time before `init()`, subscribing its runs to `cancelGroups`, cancelling `cancelsGroups` synchronously on start, and applying horizontal `coordination` through `_CoordinationScheduler` (throws `StateError` if
+- `void on<Ev extends E>(Command<S, Ev> command, {DispatchPolicy dispatch = const DispatchPolicy.none()})` registers a typed `Command<S, Ev>`
+  enforcing `Ev extends E` at compile time before `init()`, applying horizontal `dispatch` rules (lanes, cancel groups, barriers, and busy drops) through `_CoordinationScheduler` (throws `StateError` if
   called after `init()` or during/after `dispose()`).
-- `void onDelegated(Command<dynamic, dynamic> command, {Iterable<CancelGroup> cancelGroups = const [], Iterable<CancelGroup> cancelsGroups = const [], CommandCoordination coordination = const CommandCoordination.none()})` registers a supertype-state
+- `void onDelegated(Command<dynamic, dynamic> command, {DispatchPolicy dispatch = const DispatchPolicy.none()})` registers a supertype-state
   reusable command (`Command<SBase, EBase>`) or unwrapped `DelegatableEvent`
-  handler before `init()` with optional `cancelGroups`, `cancelsGroups`, and `coordination` (throws `StateError` if called after `init()` or
+  handler before `init()` with optional `dispatch` rules (throws `StateError` if called after `init()` or
   during/after `dispose()`).
 - `void cancelGroup(CancelGroup group, {CancelReason? reason})` cancels active, queued, and debounced commands registered in `group` and rotates `group` to a fresh active generation.
 - Algebraic cancel composition: machine `cancelToken` is composed as `parentCancelToken | _disposeCancel.token` (cancelling `_disposeCancel` with `DisposedCancelReason` on `dispose()`), and each started command run binds `CancelToken.any([machine.cancelToken, jobCancel.token, ...groupTokens])` cleanly without leaking parent listeners.
@@ -343,7 +343,7 @@ Cross-domain interaction contracts for `SignalBatch` ↔ `TemporalMonitor`, `Can
 
 - **Unique `CancelGroup` identity:** Distinct `CancelGroup` instances **MUST** retain unique object identity across unrelated modules without `const` canonicalization collisions.
 - **`_SignalCancelToken` contract compliance:** `cancelTokenWhen` / `toCancelToken()` **MUST** satisfy `fp_cancel` `CancelTokenBase` invariants (per-`Zone` `whenCancelled` isolation and error-isolated listener dispatch).
-- **Cleanup-before-reuse:** Serialized command slots (`sequential`, `ExecutionLane`, `CancelGroup` replacements, and `cancelAndAwaitGroups`) **MUST** await async `after()` completion before removing an active run or starting a successor, guard both `before()` and `execute()` on `!context.cancelToken.isCancelled`, and commit `SignalBatch` writes before recording `TemporalMonitor` / `StateMachineObserver` updates.
+- **Cleanup-before-reuse:** Serialized command slots (`sequential`, `CommandLane`, `CancelGroup` replacements, and `cancelAndAwaitGroups`) **MUST** await async `after()` completion before removing an active run or starting a successor, guard both `before()` and `execute()` on `!context.cancelToken.isCancelled`, and commit `SignalBatch` writes before recording `TemporalMonitor` / `StateMachineObserver` updates.
 - **Parent-cancel vs disposal separation:** Cancelling `parentCancelToken` **MUST** obey the `LifecyclePhase × CancelState` product invariants without closing channels inside constructors or leaving half-disposed timers/capabilities.
 
 ## Runtime Behavior
@@ -354,7 +354,7 @@ Cross-domain interaction contracts for `SignalBatch` ↔ `TemporalMonitor`, `Can
 sequenceDiagram
   participant Caller
   participant SM as CommandStateMachine
-  participant Policy as EventPolicy Runner
+  participant Policy as CommandPolicy Runner
   participant Cmd as Command
   participant Emitter as StateEmitter
 
@@ -391,8 +391,8 @@ All criteria bind directly to [requirements.md](requirements.md#verification).
 #### <a id="v-t-sm-core-002"></a>V-T-SM-CORE-002 — `[test]` Event concurrency policies and stale-emit suppression
 
 - **Layer:** unit (Dart VM)
-- **Target:** `EventPolicy`, command runner, `CommandEmitter`, `DelegatableEvent`, `Command.matches`
-- **Files:** `packages/dangular_state_machine/test/unit/event_policy_test.dart`
+- **Target:** `CommandPolicy`, command runner, `CommandEmitter`, `DelegatableEvent`, `Command.matches`
+- **Files:** `packages/dangular_state_machine/test/unit/command_policy_test.dart`
 - **Fakes / Fixtures:** controlled `Completer`-backed async commands, base/subclass event pairs, and `DelegatableEvent` wrappers
 - **Pass:** `inline` runs synchronously; `concurrent`, `sequential`, `restartable`, `droppable`, and `debounce*` enforce their exact policies; exact `runtimeType` takes priority over base `matches(event)`, guarded single-call `unwrapEvent` isolates exceptions and settles outer, unwrapped, and `scheduleEvent`-transformed `CompletableEvent` completers while passing `matchedEvent` to `CommandContext.event` and outer `scheduled` to `StateMachineObserver.onEvent`, and cancelled commands report `emit.isDone == true` and drop late emissions.
 - **Evidence:** present.

@@ -133,7 +133,7 @@ final class _FourChannelVm extends CommandViewModel<int, String, Object>
     implements ViewModelTemporalSpecifiable<int, String, Object, Never, Never> {
   _FourChannelVm(this.fuzz, this.group) : super(initialState: 0) {
     registerCapability<BatchValueNotifier<bool>>(flag);
-    on(_VmCmd(fuzz, group), cancelGroups: [group]);
+    on(_VmCmd(fuzz, group), dispatch: DispatchPolicy.cancelGroups([group]));
   }
 
   final AsyncFuzzController fuzz;

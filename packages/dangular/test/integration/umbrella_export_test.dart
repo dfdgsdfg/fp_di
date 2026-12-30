@@ -112,8 +112,8 @@ void main() {
     'umbrella re-exports coordination, CommandPlan, ViewCommandContextAlgebra, '
     'OverlayPlanSteps, RouterPlanSteps, and CoordinationTemporalObserver',
     () async {
-      final lane = dangular.ExecutionLane('flow');
-      final coord = dangular.CommandCoordination.onLane(lane);
+      final lane = dangular.CommandLane('flow');
+      final coord = dangular.DispatchPolicy.onLane(lane);
       expect(coord.lane, same(lane));
 
       final router = dangular.RouterStateMachine(
@@ -160,7 +160,7 @@ void main() {
                 : const dangular.CommandPlan.empty(),
           );
 
-          final outcomeFuture = vm.runPlan(plan, coordination: coord);
+          final outcomeFuture = vm.runPlan(plan, dispatch: coord);
           await Future<void>.value();
           await overlays.pop(confirmRoute.key, true);
           expect(await outcomeFuture, dangular.PlanOutcome.completed);

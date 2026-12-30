@@ -72,3 +72,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Keep runtime settlement tied to `onCancel` completion. Invoke `onCancel` synchronously on cancellation and await its returned `Future` before settling. Require callers that need effect draining to return a draining `Future` from `onCancel`.
 - Consequences: Uncooperative external futures cannot block `dispose()` or `cancelAndAwaitGroups` indefinitely, and callers needing strict drain ordering explicitly opt in by returning a `Future` from `onCancel`.
 - References: [Coordination requirements](requirements.md#r-uc-sm-ord-005), [Coordination spec](spec.md).
+
+## [2026-12-30] decision | Fold cancelGroups and cancelsGroups into DispatchPolicy and rename lane/policy types
+
+- Context: Horizontal coordination split cancel-group membership (`cancelGroups`, `cancelsGroups`) across top-level parameters separate from `CommandCoordination` (`lane`, barriers, and busy drops), while `ExecutionLane` and `EventPolicy` obscured ownership boundaries.
+- Decision: Rename `ExecutionLane` to `CommandLane`, `CommandCoordination` to `DispatchPolicy`, and `EventPolicy` to `CommandPolicy`; add `cancelGroups` and `cancelsGroups` fields and factories to `DispatchPolicy` (with full equality, `isNone`, `merge`, `hashCode`, `toString`, and `_freezeDispatch` coverage); and replace `cancelGroups:`, `cancelsGroups:`, and `coordination:` on `on`, `onDelegated`, `onPlan`, and `runPlan` with `DispatchPolicy dispatch = const DispatchPolicy.none()`.
+- Consequences: Horizontal cross-command dispatch rules compose uniformly through one 7-set partial join-semilattice, also extended in `verification/lean/Verification/StateMachine/Coordination.lean`.
+- References: [Coordination spec](spec.md), [Coordination requirements](requirements.md).

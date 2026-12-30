@@ -135,8 +135,8 @@ final class _DebouncedChildCmd extends Command<int, _DebouncedChildEv> {
   @override
   Type get eventType => _DebouncedChildEv;
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceRestartable(Duration(milliseconds: 10));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceRestartable(Duration(milliseconds: 10));
   @override
   void execute(CommandContext<int, _DebouncedChildEv> context) {
     executedIds.add(context.event.id);
@@ -289,7 +289,7 @@ final class _HuntMachine extends CommandStateMachine<int, Object> {
     required this.onRestartOverlap,
     required this.onRecoverExecuted,
   }) : super(initialState: 0, observers: [observer]) {
-    on(_LaneWorkCmd(fuzz), coordination: CommandCoordination.onLane(lane));
+    on(_LaneWorkCmd(fuzz), dispatch: DispatchPolicy.onLane(lane));
     onPlan<_RestartEnsureEv>(
       (ev) =>
           CommandPlan.awaitEffect<int, Object, void>((_) {
@@ -313,14 +313,17 @@ final class _HuntMachine extends CommandStateMachine<int, Object> {
               }
             }),
           ),
-      policy: const EventPolicy.restartable(),
+      policy: const CommandPolicy.restartable(),
     );
-    on(_DebouncedChildCmd(executedDebounceIds), cancelGroups: [debounceGroup]);
+    on(
+      _DebouncedChildCmd(executedDebounceIds),
+      dispatch: DispatchPolicy.cancelGroups([debounceGroup]),
+    );
     on(_TailCheckCmd(executedTailIds));
-    on(_GroupCmd(fuzz), cancelGroups: [group]);
+    on(_GroupCmd(fuzz), dispatch: DispatchPolicy.cancelGroups([group]));
     on(
       _ReplaceGroupCmd(),
-      coordination: CommandCoordination(cancelAndAwaitGroups: {group}),
+      dispatch: DispatchPolicy(cancelAndAwaitGroups: {group}),
     );
     on(_FailEnsureCmd());
     on(_RecoverEnsureCmd(onRecoverExecuted));
@@ -332,7 +335,7 @@ final class _HuntMachine extends CommandStateMachine<int, Object> {
   final Set<int> executedTailIds;
   final VoidCallback onRestartOverlap;
   final VoidCallback onRecoverExecuted;
-  final lane = ExecutionLane('huntLane');
+  final lane = CommandLane('huntLane');
   final group = CancelGroup('huntGroup');
   final debounceGroup = CancelGroup('huntDebounce');
   int activeRestartEnsure = 0;

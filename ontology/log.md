@@ -552,3 +552,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Add `debounced`, `unhandled`, `unstarted`, `conservation`, and `dispatched` under `state_machine.identifiers` and bind `UnstartedEventReason`, `CoordinationEventDispatched`, `CoordinationEventStarted`, `CoordinationEventUnstartedSettled`, and `CoordinationMachineDisposed` under `state_machine.bindings` in [dangular.yml](dangular.yml).
 - Consequences: `check_vocabulary.dart --prose` recognizes the new hook, reason enum, and event conservation trace types with zero unknown words.
 - References: [dangular.yml](dangular.yml), [state machine core spec](../specs/state_machine/core/spec.md), [coordination spec](../specs/state_machine/coordination/spec.md), [supervisor spec](../specs/state_machine/supervisor/spec.md).
+
+## [2026-12-30] decision | Rename SM/VM policy and lane types to Alternative A and fold cancel groups into DispatchPolicy
+
+- Context: Users had to distinguish `EventPolicy`, `ExecutionLane`, `CommandCoordination`, and separate `cancelGroups:` / `cancelsGroups:` registration arguments across `CommandStateMachine`, `CommandViewModel`, router, and overlay machines.
+- Decision: Rename `EventPolicy` to `CommandPolicy`, `EventPolicyKind` to `CommandPolicyKind`, `ExecutionLane` to `CommandLane`, and `CommandCoordination` to `DispatchPolicy` in `dangular_state_machine`, fold `cancelGroups` and `cancelsGroups` into `DispatchPolicy`, replace registration/plan arguments with `DispatchPolicy dispatch = const DispatchPolicy.none()`, and update [dangular.yml](dangular.yml) bindings.
+- Consequences: Single-command concurrency (`CommandPolicy`), cross-command dispatch rules (`DispatchPolicy`), and vertical workflows (`CommandPlan`) separate cleanly with zero new vocabulary words.
+- References: [dangular.yml](dangular.yml), [state machine core spec](../specs/state_machine/core/spec.md), [coordination spec](../specs/state_machine/coordination/spec.md).

@@ -46,7 +46,7 @@ final class _LoadCmd extends Command<_Phase, String> {
   Type get eventType => String;
 
   @override
-  EventPolicy get policy => const EventPolicy.droppable();
+  CommandPolicy get policy => const CommandPolicy.droppable();
 
   @override
   Future<void> execute(CommandContext<_Phase, String> context) async {

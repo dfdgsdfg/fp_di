@@ -152,7 +152,7 @@ final class _StartFeedCommand extends Command<LiveSyncState, StartFeed> {
   final Signal<bool> isOffline;
 
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(CommandContext<LiveSyncState, StartFeed> context) async {
@@ -215,7 +215,7 @@ final class LiveSyncStateMachine
             set: (LiveSyncState s, SyncSlice next) => s.copyWith(sync: next),
           )
           .contramapEvent<RunSync>((RunSync e) => e.request)
-          .withPolicy(const EventPolicy.droppable())
+          .withPolicy(const CommandPolicy.droppable())
           .withTimeout(const Duration(milliseconds: 25)),
     );
     on(_StartFeedCommand(_offlineSignal.readOnly));

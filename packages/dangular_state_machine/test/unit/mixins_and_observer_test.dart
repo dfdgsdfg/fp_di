@@ -882,7 +882,7 @@ final class _BindOkEvent extends _BindEvent {}
 
 final class _BindSequenceCommand extends Command<int, _BindEvent> {
   @override
-  EventPolicy get policy => const EventPolicy.sequential();
+  CommandPolicy get policy => const CommandPolicy.sequential();
   @override
   CommandContext<int, _BindEvent> bindContext(
     CommandContext<dynamic, dynamic> context,
@@ -956,7 +956,7 @@ final class _RestartCmd extends Command<int, _RestartEvent> {
   _RestartCmd(this.trace);
   final List<String> trace;
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
   @override
   Future<void> execute(CommandContext<int, _RestartEvent> context) async {
     await context.event.gate.future;

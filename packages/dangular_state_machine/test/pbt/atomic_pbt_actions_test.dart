@@ -67,7 +67,7 @@ final class _StreamFeedCmd extends Command<int, _StreamFeedEvent> {
 
 final class _StreamMachine extends CommandStateMachine<int, Object> {
   _StreamMachine(Stream<int> stream) : super(initialState: 0) {
-    on(_StreamFeedCmd(stream), cancelGroups: [group]);
+    on(_StreamFeedCmd(stream), dispatch: DispatchPolicy.cancelGroups([group]));
   }
 
   final group = CancelGroup('stream_group');
@@ -128,7 +128,7 @@ final class _AtomicMachine extends CommandStateMachine<int, Object>
         PeriodicEventMixin<int, Object>,
         ShadowStateMixin<int, int, Object> {
   _AtomicMachine(this.fuzz) : super(initialState: 0) {
-    on(_AtomicCmd(fuzz), cancelGroups: [group]);
+    on(_AtomicCmd(fuzz), dispatch: DispatchPolicy.cancelGroups([group]));
   }
 
   final AsyncFuzzController fuzz;
@@ -274,7 +274,7 @@ enum _SupPhase { a, b, c }
 
 final class _SupChild extends CommandStateMachine<int, Object> {
   _SupChild(this.id, {super.parentCancelToken}) : super(initialState: id) {
-    on(_SupNoopCmd(), cancelGroups: [group]);
+    on(_SupNoopCmd(), dispatch: DispatchPolicy.cancelGroups([group]));
   }
   final int id;
   final group = CancelGroup('sup_child');

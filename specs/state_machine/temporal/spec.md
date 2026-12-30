@@ -209,7 +209,7 @@ sequenceDiagram
 ### Scope Boundary of Track A Direct Finite Lift
 
 - Track A (`DirectFiniteModelConfig`) guarantees exact BFS exploration only for pure synchronous deterministic finite machines whose commands settle without async `Future` gaps or external side effects.
-- Async/IO machines with `EventPolicy` concurrency, network futures, or unbounded domains **MUST** use Track B (`TemporalModelBinding`) so state spaces stay tractable and `AsyncFuzzController` interleavings remain controllable.
+- Async/IO machines with `CommandPolicy` concurrency, network futures, or unbounded domains **MUST** use Track B (`TemporalModelBinding`) so state spaces stay tractable and `AsyncFuzzController` interleavings remain controllable.
 
 ## Trace Preservation and Quotient Bounds
 

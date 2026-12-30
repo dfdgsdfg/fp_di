@@ -46,7 +46,7 @@ final class _SearchCommand extends Command<SearchState, SearchSubmitted> {
   ];
 
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
 
   @override
   Future<void> execute(
@@ -98,7 +98,7 @@ The other examples:
 
 | Example | Focus |
 |---|---|
-| [`state_machine_basic.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_basic.dart) | `CommandStateMachine`, `on(command)`, `EventPolicy.restartable`, `StateSelector` |
-| [`state_machine_lanes_and_coordination.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart) | `ExecutionLane`, `CancelGroup`, coordination barriers, `EventPolicy.droppable`, `CommandObserver` |
+| [`state_machine_basic.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_basic.dart) | `CommandStateMachine`, `on(command)`, `CommandPolicy.restartable`, `StateSelector` |
+| [`state_machine_lanes_and_coordination.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_lanes_and_coordination.dart) | `CommandLane`, `CancelGroup`, `DispatchPolicy` barriers, `CommandPolicy.droppable`, `CommandObserver` |
 | [`state_machine_cancellation_and_algebra.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_cancellation_and_algebra.dart) | `CommandAlgebra` (`focusState`, `contramapEvent`, `withTimeout`), `cancelTokenWhen`, `parentCancelToken`, capability mixins |
 | [`state_machine_supervisor.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_state_machine/example/state_machine_supervisor.dart) | `SupervisorPlan` (`product`, `toMermaid`), `StateMachinePlanKeySource`, `StateMachineSupervisor` rollback, `reboot`, `fromSignal` |

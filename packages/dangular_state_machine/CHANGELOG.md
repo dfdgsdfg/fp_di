@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** Rename `EventPolicy` to `CommandPolicy`, `EventPolicyKind` to
+  `CommandPolicyKind`, `ExecutionLane` to `CommandLane`, and
+  `CommandCoordination` to `DispatchPolicy`.
+- **Breaking:** Fold `cancelGroups` and `cancelsGroups` into `DispatchPolicy`
+  (with `DispatchPolicy.cancelGroups` and `DispatchPolicy.cancelsGroups`) and
+  replace separate `cancelGroups:`, `cancelsGroups:`, and `coordination:`
+  parameters on `on`, `onDelegated`, `onPlan`, and `runPlan` with
+  `DispatchPolicy dispatch = const DispatchPolicy.none()`.
+- Added `UnstartedEventReason` and `onUnstartedEventSettled` on
+  `CommandStateMachine` and `StateMachineSupervisor`, plus the
+  `event_conservation` temporal safety invariant.
+
 ## 0.1.0
 
 - Initial public release of `dangular_state_machine` over `fp_cancel: ^0.2.1`,

@@ -68,7 +68,7 @@ final class _DropCmd extends Command<String, _DropEvent> {
   Type get eventType => _DropEvent;
 
   @override
-  EventPolicy get policy => const EventPolicy.droppable();
+  CommandPolicy get policy => const CommandPolicy.droppable();
 
   @override
   Future<void> execute(CommandContext<String, _DropEvent> context) async {
@@ -82,42 +82,44 @@ final class _UnregisteredEvent {}
 
 final class _PlanTestMachine extends CommandStateMachine<String, Object> {
   _PlanTestMachine({
-    ExecutionLane? mainLane,
-    ExecutionLane? otherLane,
+    CommandLane? mainLane,
+    CommandLane? otherLane,
     CancelGroup? group,
-    List<ExecutionLane> childLanes = const [],
-  }) : mainLane = mainLane ?? ExecutionLane('main'),
-       otherLane = otherLane ?? ExecutionLane('other'),
+    List<CommandLane> childLanes = const [],
+  }) : mainLane = mainLane ?? CommandLane('main'),
+       otherLane = otherLane ?? CommandLane('other'),
        group = group ?? CancelGroup('session'),
        super(initialState: 'init') {
     on(
       _StepCmd(log),
-      cancelGroups: [this.group],
-      coordination: CommandCoordination.onLane(this.mainLane),
+      dispatch:
+          DispatchPolicy.cancelGroups([this.group]) +
+          DispatchPolicy.onLane(this.mainLane),
     );
     on(_DropCmd(log));
     on(
       _SimpleCmd<_SameLaneChild>(log, (e) => 'same:${e.tag}'),
-      coordination: CommandCoordination.onLane(this.mainLane),
+      dispatch: DispatchPolicy.onLane(this.mainLane),
     );
     on(
       _SimpleCmd<_CrossLaneChildA>(log, (e) => 'laneA:${e.tag}'),
-      coordination: CommandCoordination.onLane(this.mainLane),
+      dispatch: DispatchPolicy.onLane(this.mainLane),
     );
     on(
       _SimpleCmd<_CrossLaneChildB>(log, (e) => 'laneB:${e.tag}'),
-      coordination: CommandCoordination.onLane(this.otherLane),
+      dispatch: DispatchPolicy.onLane(this.otherLane),
     );
     onPlan<_RunPlanEvent>(
       (e) => e.plan,
-      cancelGroups: [this.group],
-      coordination: CommandCoordination.onLane(this.mainLane),
       childLanes: childLanes,
+      dispatch:
+          DispatchPolicy.cancelGroups([this.group]) +
+          DispatchPolicy.onLane(this.mainLane),
     );
   }
 
-  final ExecutionLane mainLane;
-  final ExecutionLane otherLane;
+  final CommandLane mainLane;
+  final CommandLane otherLane;
   final CancelGroup group;
   final log = <String>[];
   final errors = <Object>[];
@@ -153,30 +155,27 @@ final class _DropWhileSelfMachine extends CommandStateMachine<String, Object> {
   _DropWhileSelfMachine() : super(initialState: 'init') {
     on(
       _SimpleCmd<_SameLaneChild>(log, (e) => 'self:${e.tag}'),
-      coordination: CommandCoordination(lane: lane, dropWhileLanes: {lane}),
+      dispatch: DispatchPolicy(lane: lane, dropWhileLanes: {lane}),
     );
-    onPlan<_RunPlanEvent>(
-      (e) => e.plan,
-      coordination: CommandCoordination.onLane(lane),
-    );
+    onPlan<_RunPlanEvent>((e) => e.plan, dispatch: DispatchPolicy.onLane(lane));
   }
 
-  final lane = ExecutionLane('self-drop');
+  final lane = CommandLane('self-drop');
   final log = <String>[];
 }
 
 final class _CyclicPlanMachine extends CommandStateMachine<String, Object> {
   _CyclicPlanMachine() : super(initialState: 'init') {
-    final laneA = ExecutionLane('A');
-    final laneB = ExecutionLane('B');
+    final laneA = CommandLane('A');
+    final laneB = CommandLane('B');
     onPlan<_RunPlanEvent>(
       (e) => e.plan,
-      coordination: CommandCoordination.onLane(laneA),
       childLanes: [laneB],
+      dispatch: DispatchPolicy.onLane(laneA),
     );
     on(
       _SimpleCmd<_CrossLaneChildB>(<String>[], (e) => e.tag),
-      coordination: CommandCoordination(lane: laneB, afterLanes: {laneA}),
+      dispatch: DispatchPolicy(lane: laneB, afterLanes: {laneA}),
     );
   }
 }
@@ -422,8 +421,9 @@ void main() {
 
       final runFuture = machine.runPlan(
         plan,
-        cancelGroups: [machine.group],
-        coordination: CommandCoordination.onLane(machine.mainLane),
+        dispatch:
+            DispatchPolicy.cancelGroups([machine.group]) +
+            DispatchPolicy.onLane(machine.mainLane),
       );
       await Future<void>.delayed(Duration.zero);
 
@@ -459,7 +459,7 @@ void main() {
       await machine.init();
       final outcome = await machine.runPlan(
         CommandPlan.dispatch(_SameLaneChild('nested')),
-        coordination: CommandCoordination.onLane(machine.lane),
+        dispatch: DispatchPolicy.onLane(machine.lane),
       );
       expect(outcome, PlanOutcome.completed);
       expect(machine.log, ['self:nested']);
@@ -489,15 +489,13 @@ void main() {
               machine.log.add('ensure.end');
             }),
           ),
-          cancelGroups: [machine.group],
+          dispatch: DispatchPolicy.cancelGroups([machine.group]),
         );
         await Future<void>.delayed(Duration.zero);
 
         final replacementFuture = machine.runPlan(
           CommandPlan.dispatch(_SameLaneChild('replacement')),
-          coordination: CommandCoordination.cancelAndAwaitGroups([
-            machine.group,
-          ]),
+          dispatch: DispatchPolicy.cancelAndAwaitGroups([machine.group]),
         );
         await Future<void>.delayed(Duration.zero);
         expect(machine.log, ['plan.onCancel', 'ensure.start']);
@@ -727,7 +725,7 @@ void main() {
                     log.add('cleanup-end:${ev.id}');
                   }),
                 ),
-            policy: const EventPolicy.restartable(),
+            policy: const CommandPolicy.restartable(),
           );
         },
       );
@@ -829,8 +827,8 @@ void main() {
 
     test('re-entrant dispose in onCommandComplete settles deferred barrier '
         'runPlan without hanging (F-06)', () async {
-      final lane1 = ExecutionLane('l1');
-      final lane2 = ExecutionLane('l2');
+      final lane1 = CommandLane('l1');
+      final lane2 = CommandLane('l2');
       final gateA = Completer<void>();
       var disposeOnce = false;
       late final CommandStateMachineTestHost host;
@@ -838,7 +836,7 @@ void main() {
         configure: (self) {
           self.on(
             _AsyncBarrierTriggerCmd(gateA),
-            coordination: CommandCoordination.onLane(lane1),
+            dispatch: DispatchPolicy.onLane(lane1),
           );
           self.registerObserver(
             _DisposeOnCompleteObserver(() {
@@ -856,9 +854,8 @@ void main() {
       final runA = host.addCompletable(_BarrierTriggerEv());
       final deferredPlan = host.runPlan(
         const CommandPlan.empty(),
-        coordination:
-            CommandCoordination.onLane(lane2) +
-            CommandCoordination.afterLanes([lane1]),
+        dispatch:
+            DispatchPolicy.onLane(lane2) + DispatchPolicy.afterLanes([lane1]),
       );
 
       gateA.complete();
@@ -908,7 +905,7 @@ void main() {
     test('CommandPlan.dispatch settles CompletableEvent and nested '
         'DelegatableEvent completers across all outcomes', () async {
       final order = <String>[];
-      final lane = ExecutionLane('plan-settle');
+      final lane = CommandLane('plan-settle');
       final dropGate = Completer<void>();
       final holdGate = Completer<void>();
       final machine = _CompletablePlanMachine(
@@ -1086,7 +1083,7 @@ final class _DroppableCleanupCmd extends Command<String, _DroppableCleanupEv> {
   @override
   Type get eventType => _DroppableCleanupEv;
   @override
-  EventPolicy get policy => const EventPolicy.droppable();
+  CommandPolicy get policy => const CommandPolicy.droppable();
   @override
   Future<void> execute(CommandContext<String, _DroppableCleanupEv> context) =>
       gate.future;
@@ -1123,8 +1120,8 @@ final class _DebouncedRestartableCmd extends Command<String, _DebouncedEv> {
   Type get eventType => _DebouncedEv;
 
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceRestartable(Duration(milliseconds: 80));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceRestartable(Duration(milliseconds: 80));
 
   @override
   Future<void> execute(CommandContext<String, _DebouncedEv> context) async {
@@ -1193,8 +1190,8 @@ final class _CompletableDebouncedCmd
   @override
   Type get eventType => _CompletableDebouncedEv;
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceSequential(Duration(milliseconds: 80));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceSequential(Duration(milliseconds: 80));
   @override
   void execute(CommandContext<String, _CompletableDebouncedEv> context) {}
 }
@@ -1218,13 +1215,13 @@ final class _HoldLaneCmd extends Command<String, _HoldLaneEv> {
 final class _CompletablePlanMachine
     extends CommandStateMachine<String, Object> {
   _CompletablePlanMachine({
-    required ExecutionLane lane,
+    required CommandLane lane,
     required this.onUnstarted,
   }) : super(initialState: 'init') {
-    on(_StepCmd(<String>[]), coordination: CommandCoordination.onLane(lane));
+    on(_StepCmd(<String>[]), dispatch: DispatchPolicy.onLane(lane));
     on(_DropCmd(<String>[]));
     on(const _CompletableDebouncedCmd());
-    on(const _HoldLaneCmd(), coordination: CommandCoordination.onLane(lane));
+    on(const _HoldLaneCmd(), dispatch: DispatchPolicy.onLane(lane));
   }
 
   final void Function(Object event, UnstartedEventReason reason) onUnstarted;

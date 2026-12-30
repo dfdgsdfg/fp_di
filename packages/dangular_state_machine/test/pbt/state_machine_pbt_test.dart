@@ -36,7 +36,7 @@ class _Run extends Command<int, _Work> {
   @override
   final Type eventType;
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   @override
   Future<void> execute(CommandContext<int, _Work> context) async {
     final work = context.event;
@@ -78,10 +78,10 @@ class _Machine extends CommandStateMachine<int, _Work> {
         parentCancelToken: parent,
         observers: [observer],
       ) {
-    on(const _Run(_Inline, EventPolicy.inline()));
-    on(const _Run(_Sequential, EventPolicy.sequential()));
-    on(const _Run(_Restartable, EventPolicy.restartable()));
-    on(const _Run(_Droppable, EventPolicy.droppable()));
+    on(const _Run(_Inline, CommandPolicy.inline()));
+    on(const _Run(_Sequential, CommandPolicy.sequential()));
+    on(const _Run(_Restartable, CommandPolicy.restartable()));
+    on(const _Run(_Droppable, CommandPolicy.droppable()));
   }
 }
 
@@ -281,7 +281,7 @@ void main() {
       test('conservation seed=$seed trial=$trial', () async {
         final random = Random(seed);
         final group = CancelGroup('cons_$trial');
-        final lane = ExecutionLane('cons_lane_$trial');
+        final lane = CommandLane('cons_lane_$trial');
         final parent = CancelSource();
         final startedIds = <int>{};
         final unstartedIds = <int>[];
@@ -419,9 +419,9 @@ final class _BoolAfterWork extends _ExtWork {
 }
 
 final class _ExtCmd<Ev extends _ExtWork> extends Command<int, Ev> {
-  const _ExtCmd({this.policy = const EventPolicy.concurrent()});
+  const _ExtCmd({this.policy = const CommandPolicy.concurrent()});
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   @override
   Type get eventType => Ev;
 
@@ -522,25 +522,26 @@ final class _ExtendedMachine extends CommandStateMachine<int, _ExtWork> {
        ) {
     on(
       const _ExtCmd<_DebouncedWork>(
-        policy: EventPolicy.debounceRestartable(Duration(milliseconds: 2)),
+        policy: CommandPolicy.debounceRestartable(Duration(milliseconds: 2)),
       ),
-      cancelGroups: [group],
+      dispatch: DispatchPolicy.cancelGroups([group]),
     );
     on(
-      const _ExtCmd<_GroupedWork>(policy: EventPolicy.restartable()),
-      cancelGroups: [group],
+      const _ExtCmd<_GroupedWork>(policy: CommandPolicy.restartable()),
+      dispatch: DispatchPolicy.cancelGroups([group]),
     );
     on(
       const _ExtCmd<_SelfCancellingWork>(),
-      cancelGroups: [group],
-      cancelsGroups: [group],
+      dispatch:
+          DispatchPolicy.cancelGroups([group]) +
+          DispatchPolicy.cancelsGroups([group]),
     );
     on(
       const _ExtCmd<_TimeoutWork>().withTimeout(
         const Duration(milliseconds: 5),
       ),
     );
-    on(const _ExtCmd<_BoolAfterWork>(policy: EventPolicy.sequential()));
+    on(const _ExtCmd<_BoolAfterWork>(policy: CommandPolicy.sequential()));
   }
 }
 
@@ -583,13 +584,13 @@ final class _ConsCmd<Ev extends _ConsWork> extends Command<int, Ev> {
   const _ConsCmd(
     this.eventType, {
     required this.onStarted,
-    this.policy = const EventPolicy.concurrent(),
+    this.policy = const CommandPolicy.concurrent(),
   });
 
   @override
   final Type eventType;
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   final void Function(int id) onStarted;
 
   @override
@@ -611,7 +612,7 @@ final class _ConsCmd<Ev extends _ConsWork> extends Command<int, Ev> {
 final class _ConservationMachine extends CommandStateMachine<int, _ConsWork> {
   _ConservationMachine({
     required CancelGroup group,
-    required ExecutionLane lane,
+    required CommandLane lane,
     required CancelToken parentToken,
     required this.onStarted,
     required this.onUnstarted,
@@ -620,46 +621,47 @@ final class _ConservationMachine extends CommandStateMachine<int, _ConsWork> {
     on(
       _ConsCmd<_ConsSeq>(
         _ConsSeq,
-        policy: const EventPolicy.sequential(),
+        policy: const CommandPolicy.sequential(),
         onStarted: onStarted,
       ),
-      coordination: CommandCoordination.onLane(lane),
-      cancelGroups: [group],
+      dispatch:
+          DispatchPolicy.cancelGroups([group]) + DispatchPolicy.onLane(lane),
     );
     on(
       _ConsCmd<_ConsRestart>(
         _ConsRestart,
-        policy: const EventPolicy.restartable(),
+        policy: const CommandPolicy.restartable(),
         onStarted: onStarted,
       ),
-      cancelGroups: [group],
+      dispatch: DispatchPolicy.cancelGroups([group]),
     );
     on(
       _ConsCmd<_ConsDrop>(
         _ConsDrop,
-        policy: const EventPolicy.droppable(),
+        policy: const CommandPolicy.droppable(),
         onStarted: onStarted,
       ),
     );
     on(
       _ConsCmd<_ConsDebounce>(
         _ConsDebounce,
-        policy: const EventPolicy.debounceRestartable(
+        policy: const CommandPolicy.debounceRestartable(
           Duration(milliseconds: 2),
         ),
         onStarted: onStarted,
       ),
-      cancelGroups: [group],
+      dispatch: DispatchPolicy.cancelGroups([group]),
     );
     on(
       _ConsCmd<_ConsBarrier>(_ConsBarrier, onStarted: onStarted),
-      coordination: CommandCoordination.afterLanes([lane]),
-      cancelGroups: [group],
+      dispatch:
+          DispatchPolicy.cancelGroups([group]) +
+          DispatchPolicy.afterLanes([lane]),
     );
     onPlan<_ConsPlan>((plan) {
       onStarted(plan.id);
       return CommandPlan.dispatch(plan.child);
-    }, cancelGroups: [group]);
+    }, dispatch: DispatchPolicy.cancelGroups([group]));
   }
 
   final void Function(int id) onStarted;

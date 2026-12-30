@@ -12,14 +12,14 @@ id_prefix: "FP-KEY"
 
 ## Problem Statement
 
-Subsystems across `fp_di` and `dangular_*` rely on boundary keys to decide preservation, replacement, or teardown without inspecting opaque payload internals. Separate layers previously duplicated nominal tokens (`CancelGroup`, `ExecutionLane`), structural value keys (`NavigationRoute.key`, `OverlayRoute.id`), and phantom-typed slots (`DiKey<T>`), without a shared pure-Dart algebra or Flutter `LocalKey` interop.
+Subsystems across `fp_di` and `dangular_*` rely on boundary keys to decide preservation, replacement, or teardown without inspecting opaque payload internals. Separate layers previously duplicated nominal tokens (`CancelGroup`, `CommandLane`), structural value keys (`NavigationRoute.key`, `OverlayRoute.id`), and phantom-typed slots (`DiKey<T>`), without a shared pure-Dart algebra or Flutter `LocalKey` interop.
 
 ## Scope
 
 - Zero-dependency pure-Dart `IdentityKey` ADT (`RootIdentityKey`, `ValueIdentityKey<V>`, `ObjectIdentityKey`, `UniqueIdentityKey`, `ScopedIdentityKey`, `TypedIdentityKey<T>`) in `packages/fp_key/`.
 - Free-monoid `/` hierarchical scoping operator with two-sided identity `IdentityKey.root`, `hasPrefix`, and `stripPrefix`.
 - Flutter `LocalKey` adapter (`toLocalKey()`, `tryToIdentityKey()`) in `packages/fp_key_flutter/`, excluding `GlobalKey` by type.
-- Direct adoption across `fp_di` (`TypedIdentityKey<T>` and collection keys), `fp_di_flutter`, `fp_path` (`RouteablePath.identityKey`), `fp_signal` / `fp_listenable` (`UniqueIdentityKey`), `dangular_state_machine` (`CancelGroup`, `ExecutionLane`), `dangular_router` (`NavigationRoute.key`), `dangular_overlay` (`OverlayRoute.key`), and zero-cost `extension type` domain keys.
+- Direct adoption across `fp_di` (`TypedIdentityKey<T>` and collection keys), `fp_di_flutter`, `fp_path` (`RouteablePath.identityKey`), `fp_signal` / `fp_listenable` (`UniqueIdentityKey`), `dangular_state_machine` (`CancelGroup`, `CommandLane`), `dangular_router` (`NavigationRoute.key`), `dangular_overlay` (`OverlayRoute.key`), and zero-cost `extension type` domain keys.
 
 ## Out of Scope
 
@@ -60,5 +60,5 @@ Subsystems across `fp_di` and `dangular_*` rely on boundary keys to decide prese
 
 - <a id="v-t-fp-key-001"></a>**V-T-FP-KEY-001** `[test]` Given `IdentityKey` variants, `/` composition, `hasPrefix`, and `stripPrefix`, when compared and nested, then free-monoid laws, prefix stripping, disjointness, and nominal uniqueness hold. Covers: R-US-FP-KEY-001, R-UC-FP-KEY-001, R-UC-FP-KEY-002.
 - <a id="v-t-fp-key-002"></a>**V-T-FP-KEY-002** `[test]` Given external Flutter `LocalKey`s (`ValueKey`, `ObjectKey`, `UniqueKey`), `IdentityKey` instances, and stateful widgets, when converted via `toLocalKey()` and unwrapped via `tryToIdentityKey()`, then carriers preserve equality/identity, external keys yield `null`, and widget state follows key identity. Covers: R-US-FP-KEY-002, R-UC-FP-KEY-003.
-- <a id="v-t-fp-key-003"></a>**V-T-FP-KEY-003** `[test]` Given `TypedIdentityKey`, `DiMapEntryKey`, `CancelGroup`, and `ExecutionLane`, when compared or inspected as `IdentityKey`, then typed and nominal identities hold cleanly across package boundaries. Covers: R-US-FP-KEY-001, R-UC-FP-KEY-001.
+- <a id="v-t-fp-key-003"></a>**V-T-FP-KEY-003** `[test]` Given `TypedIdentityKey`, `DiMapEntryKey`, `CancelGroup`, and `CommandLane`, when compared or inspected as `IdentityKey`, then typed and nominal identities hold cleanly across package boundaries. Covers: R-US-FP-KEY-001, R-UC-FP-KEY-001.
 - <a id="v-l-fp-key-001"></a>**V-L-FP-KEY-001** `[lint]` Given `packages/fp_key` and `packages/fp_key_flutter`, when `check_boundaries.dart`, `check_vocabulary.dart`, and `dart analyze` run, then `fp_key` has zero dependencies, `fp_key_flutter` depends only on `flutter` and `fp_key`, and analysis passes cleanly. Covers: R-US-FP-KEY-001, R-US-FP-KEY-002.

@@ -13,8 +13,8 @@ nodes:
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateSelector`, `MutableStateSource`, `SupervisorPlan`,
       `StateMachineSupervisor`) over `fp_signal`, executing isolated `Command` handlers under
-      explicit `EventPolicy` rules, algebraic `CancelToken` / `CancelReason` / `CancelGroup`
-      propagation, capability mixins, `CommandPlan` coordination, serialized child machine supervision,
+      explicit `CommandPolicy` rules, algebraic `CancelToken` / `CancelReason` / `CancelGroup`
+      propagation, capability mixins, `DispatchPolicy` and `CommandPlan` coordination, serialized child machine supervision,
       and atomic PBT verification builders (`StateMachinePbtActions`, `SupervisorPbtActions`,
       `FuzzPbtActions`).
     domain: state_machine
@@ -45,10 +45,10 @@ nodes:
         symbol: StateMachineSupervisor
       - type: file
         path: packages/dangular_state_machine/lib/src/coordination/contract.dart
-        symbol: ExecutionLane
+        symbol: CommandLane
       - type: file
         path: packages/dangular_state_machine/lib/src/coordination/contract.dart
-        symbol: CommandCoordination
+        symbol: DispatchPolicy
       - type: file
         path: packages/dangular_state_machine/lib/src/coordination/contract.dart
         symbol: CommandPlan
@@ -75,7 +75,7 @@ nodes:
         symbol: Command
       - type: file
         path: packages/dangular_state_machine/lib/src/command/contract.dart
-        symbol: EventPolicy
+        symbol: CommandPolicy
       - type: file
         path: packages/fp_cancel/lib/src/cancel_token.dart
         symbol: CancelToken

@@ -69,24 +69,21 @@ final class _CoordMachine extends CommandStateMachine<int, Object> {
   _CoordMachine() : super(initialState: 0) {
     on(
       _WorkCmd(log),
-      cancelGroups: [group],
-      coordination: CommandCoordination.onLane(lane),
+      dispatch:
+          DispatchPolicy.cancelGroups([group]) + DispatchPolicy.onLane(lane),
     );
     on(
       _ReplaceCmd(log),
-      coordination: CommandCoordination(
-        lane: lane,
-        cancelAndAwaitGroups: {group},
-      ),
+      dispatch: DispatchPolicy(lane: lane, cancelAndAwaitGroups: {group}),
     );
     onPlan<_PlanEvent>(
       (e) => e.plan,
-      cancelGroups: [group],
-      coordination: CommandCoordination.onLane(lane),
+      dispatch:
+          DispatchPolicy.cancelGroups([group]) + DispatchPolicy.onLane(lane),
     );
   }
 
-  final lane = ExecutionLane('coord');
+  final lane = CommandLane('coord');
   final group = CancelGroup('group');
   final log = <String>[];
 }
@@ -143,7 +140,7 @@ void main() {
                   (_, _, _) => CommandPlan.dispatch(_WorkEvent('recovered')),
                 )
                 .ensure(CommandPlan.dispatch(_WorkEvent('cleanup'))),
-            coordination: CommandCoordination.onLane(machine.lane),
+            dispatch: DispatchPolicy.onLane(machine.lane),
           );
           expect(outcome, PlanOutcome.completed);
           expect(violations, isEmpty);
@@ -486,8 +483,9 @@ void main() {
                       CommandPlan<int, Object>.dispatch(
                         _WorkEvent('rp-$step', fail: rng.nextBool()),
                       ).recover((_, _, _) => const CommandPlan.empty()),
-                      cancelGroups: [machine.group],
-                      coordination: CommandCoordination.onLane(machine.lane),
+                      dispatch:
+                          DispatchPolicy.cancelGroups([machine.group]) +
+                          DispatchPolicy.onLane(machine.lane),
                     ),
                   );
                 case 4:
@@ -650,8 +648,9 @@ void main() {
                       )
                       .recover((_, _, _) => const CommandPlan.empty())
                       .ensure(CommandPlan.dispatch(_LaneBEv('rpens$id'))),
-                  cancelGroups: [h.machine.group1],
-                  coordination: CommandCoordination.onLane(h.machine.laneA),
+                  dispatch:
+                      DispatchPolicy.cancelGroups([h.machine.group1]) +
+                      DispatchPolicy.onLane(h.machine.laneA),
                 ),
               );
               await h.yieldOnce();
@@ -1056,8 +1055,7 @@ void main() {
             buildPlan: (h, _) => CommandPlan<int, Object>.dispatch(
               _PostDisposeTailEv(h.nextId++),
             ),
-            coordinationOf: (h, _) =>
-                CommandCoordination.afterLanes([h.machine.laneL]),
+            dispatchOf: (h, _) => DispatchPolicy.afterLanes([h.machine.laneL]),
             onStarted: (h, future, _) => h.pending.add(future),
           ),
           FuzzPbtActions.completeOne<_AdversarialCoordHarness>(
@@ -1361,8 +1359,8 @@ final class _DebounceShortCmd extends Command<int, _DebounceShortEv> {
   @override
   Type get eventType => _DebounceShortEv;
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceRestartable(Duration(milliseconds: 10));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceRestartable(Duration(milliseconds: 10));
   @override
   void execute(CommandContext<int, _DebounceShortEv> context) {
     executedIds.add(context.event.id);
@@ -1373,8 +1371,8 @@ final class _DebounceLongCmd extends Command<int, _DebounceLongEv> {
   @override
   Type get eventType => _DebounceLongEv;
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceRestartable(Duration(seconds: 10));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceRestartable(Duration(seconds: 10));
   @override
   void execute(CommandContext<int, _DebounceLongEv> context) {}
 }
@@ -1628,52 +1626,53 @@ final class _AdversarialCoordMachine extends CommandStateMachine<int, Object> {
               }
             }),
           ),
-      policy: const EventPolicy.restartable(),
+      policy: const CommandPolicy.restartable(),
     );
 
-    on(_BlockerLaneCmd(fuzz), coordination: CommandCoordination.onLane(laneL));
+    on(_BlockerLaneCmd(fuzz), dispatch: DispatchPolicy.onLane(laneL));
     on(
       _SyncLaneCmd(),
-      cancelGroups: [groupSync],
-      coordination: CommandCoordination.onLane(laneL),
+      dispatch:
+          DispatchPolicy.cancelGroups([groupSync]) +
+          DispatchPolicy.onLane(laneL),
     );
     on(
       _QueuedLaneCmd(fuzz),
-      cancelGroups: [groupCancelable],
-      coordination: CommandCoordination.onLane(laneL),
+      dispatch:
+          DispatchPolicy.cancelGroups([groupCancelable]) +
+          DispatchPolicy.onLane(laneL),
     );
-    on(
-      _SpawnedAsyncLaneCmd(fuzz),
-      coordination: CommandCoordination.onLane(laneL),
-    );
+    on(_SpawnedAsyncLaneCmd(fuzz), dispatch: DispatchPolicy.onLane(laneL));
     on(
       _BarrierWatcherCmd(() => this, oracle),
-      coordination: CommandCoordination.afterGroups([groupSync]),
-      cancelsGroups: [groupCancelable],
+      dispatch:
+          DispatchPolicy.cancelsGroups([groupCancelable]) +
+          DispatchPolicy.afterGroups([groupSync]),
     );
-    on(_DebounceShortCmd(executedShortDebounceIds), cancelGroups: [group1]);
+    on(
+      _DebounceShortCmd(executedShortDebounceIds),
+      dispatch: DispatchPolicy.cancelGroups([group1]),
+    );
     on(_DebounceLongCmd());
     on(_TailMarkerCmd(executedTailIds));
-    on(_GroupMemberCmd(fuzz), cancelGroups: [group1]);
+    on(_GroupMemberCmd(fuzz), dispatch: DispatchPolicy.cancelGroups([group1]));
     on(
       _ReplaceGroup1Cmd(),
-      coordination: CommandCoordination(cancelAndAwaitGroups: {group1}),
+      dispatch: DispatchPolicy(cancelAndAwaitGroups: {group1}),
     );
-    on(_GroupGMemberCmd(fuzz), cancelGroups: [groupG]);
+    on(_GroupGMemberCmd(fuzz), dispatch: DispatchPolicy.cancelGroups([groupG]));
     on(
       _SelfCancelGHCmd(onSelfCancelExecuted),
-      cancelGroups: [groupG, groupH],
-      cancelsGroups: [groupG],
+      dispatch:
+          DispatchPolicy.cancelGroups([groupG, groupH]) +
+          DispatchPolicy.cancelsGroups([groupG]),
     );
     on(_FailChildCmd());
     on(_RecoverMarkerCmd());
     on(_SyncOkCmd());
     on(_AfterEnsureTailCmd());
     on(_ThrowAfterCmd());
-    on(
-      _LaneLWaitTargetCmd(fuzz),
-      coordination: CommandCoordination.onLane(laneL),
-    );
+    on(_LaneLWaitTargetCmd(fuzz), dispatch: DispatchPolicy.onLane(laneL));
     on(_PostDisposeTailCmd());
   }
 
@@ -1683,7 +1682,7 @@ final class _AdversarialCoordMachine extends CommandStateMachine<int, Object> {
   final Set<int> executedTailIds;
   final _AdversarialReentrantObserver observer;
   final VoidCallback onSelfCancelExecuted;
-  final laneL = ExecutionLane('laneL');
+  final laneL = CommandLane('laneL');
   final groupSync = CancelGroup('groupSync');
   final groupCancelable = CancelGroup('groupCancelable');
   final group1 = CancelGroup('advGroup1');
@@ -1881,7 +1880,7 @@ final class _FuzzCmd<Ev> extends Command<int, Ev> {
   _FuzzCmd(
     this.fuzz,
     this.label, {
-    this.policy = const EventPolicy.concurrent(),
+    this.policy = const CommandPolicy.concurrent(),
     this.shouldFail,
   });
 
@@ -1889,7 +1888,7 @@ final class _FuzzCmd<Ev> extends Command<int, Ev> {
   final String Function(Ev event) label;
   final bool Function(Ev event)? shouldFail;
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
 
   @override
   Type get eventType => Ev;
@@ -1911,65 +1910,62 @@ final class _MultiCoordMachine extends CommandStateMachine<int, Object> {
   _MultiCoordMachine(this.fuzz) : super(initialState: 0) {
     on(
       _FuzzCmd<_LaneAEv>(fuzz, (e) => e.tag, shouldFail: (e) => e.fail),
-      cancelGroups: [group1],
-      coordination: CommandCoordination.onLane(laneA),
+      dispatch:
+          DispatchPolicy.cancelGroups([group1]) + DispatchPolicy.onLane(laneA),
     );
     on(
       _FuzzCmd<_LaneBEv>(fuzz, (e) => e.tag),
-      cancelGroups: [group2],
-      coordination: CommandCoordination.onLane(laneB),
+      dispatch:
+          DispatchPolicy.cancelGroups([group2]) + DispatchPolicy.onLane(laneB),
     );
     on(
       _FuzzCmd<_AfterLaneAEv>(fuzz, (e) => e.tag),
-      coordination: CommandCoordination.afterLanes([laneA]),
+      dispatch: DispatchPolicy.afterLanes([laneA]),
     );
     on(
       _FuzzCmd<_DropWhileEv>(fuzz, (e) => e.tag),
-      coordination: CommandCoordination(
+      dispatch: DispatchPolicy(
         dropWhileLanes: {laneA},
         dropWhileGroups: {group2},
       ),
     );
     on(
       _FuzzCmd<_AfterGroupEv>(fuzz, (e) => e.tag),
-      coordination: CommandCoordination.afterGroups([group1]),
+      dispatch: DispatchPolicy.afterGroups([group1]),
     );
     on(
       _FuzzCmd<_ReplaceG1Ev>(fuzz, (e) => e.tag),
-      coordination: CommandCoordination(
-        lane: laneA,
-        cancelAndAwaitGroups: {group1},
-      ),
+      dispatch: DispatchPolicy(lane: laneA, cancelAndAwaitGroups: {group1}),
     );
     on(
       _FuzzCmd<_RestartBEv>(
         fuzz,
         (e) => e.tag,
-        policy: const EventPolicy.restartable(),
+        policy: const CommandPolicy.restartable(),
       ),
-      coordination: CommandCoordination.onLane(laneB),
+      dispatch: DispatchPolicy.onLane(laneB),
     );
     on(
       _FuzzCmd<_DebounceG1Ev>(
         fuzz,
         (e) => e.tag,
-        policy: const EventPolicy.debounceRestartable(
+        policy: const CommandPolicy.debounceRestartable(
           Duration(milliseconds: 1),
         ),
       ),
-      cancelGroups: [group1],
+      dispatch: DispatchPolicy.cancelGroups([group1]),
     );
     onPlan<_MultiPlanEv>(
       (e) => e.plan,
-      cancelGroups: [group1],
-      coordination: CommandCoordination.onLane(laneA),
       childLanes: [laneB],
+      dispatch:
+          DispatchPolicy.cancelGroups([group1]) + DispatchPolicy.onLane(laneA),
     );
   }
 
   final AsyncFuzzController fuzz;
-  final laneA = ExecutionLane('laneA');
-  final laneB = ExecutionLane('laneB');
+  final laneA = CommandLane('laneA');
+  final laneB = CommandLane('laneB');
   final group1 = CancelGroup('group1');
   final group2 = CancelGroup('group2');
 }

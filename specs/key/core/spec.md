@@ -32,7 +32,7 @@ flowchart LR
   di["fp_di / fp_di_flutter: TypedIdentityKey & DiCollectionKey"]
   pth["fp_path: RouteablePath.identityKey"]
   sig["fp_signal / fp_listenable: UniqueIdentityKey SignalBridge & SignalShapeNode"]
-  dsm["dangular_state_machine / router / overlay: CancelGroup, ExecutionLane, NavigationRoute.key, OverlayRoute.key"]
+  dsm["dangular_state_machine / router / overlay: CancelGroup, CommandLane, NavigationRoute.key, OverlayRoute.key"]
   flt["Flutter LocalKey (ValueKey, ObjectKey, UniqueKey)"]
 
   fpkf --> fpk
@@ -54,7 +54,7 @@ flowchart LR
 - `final class RootIdentityKey`: canonical identity element (`segments == []`).
 - `final class ValueIdentityKey<V>`: structural `==` key with `mapValue<R>(fn)` to retain reified `<V>` across projections.
 - `final class ObjectIdentityKey`: reference `identical` key for mutable or arbitrary object handles.
-- `base class UniqueIdentityKey`: non-`const` nominal token key extended by `CancelGroup` and `ExecutionLane` in `dangular_state_machine`.
+- `base class UniqueIdentityKey`: non-`const` nominal token key extended by `CancelGroup` and `CommandLane` in `dangular_state_machine`.
 - `final class ScopedIdentityKey`: canonical flattened list of two or more atomic `IdentityKey` segments formed by `/`.
 - `base class TypedIdentityKey<T>`: phantom-typed key preserving exact `runtimeType` (`T`), with `const TypedIdentityKey([key])`, `const TypedIdentityKey.named(name)`, `mapType<R>(fn)`, monoid actions `scoped(qualifier)` / `under(prefix)`, and inline allocation-free equality for `.named(...)` keys.
 - Domain wrappers MAY define `extension type const` handles implementing `IdentityKey` or exposing static `TypedIdentityKey<T>.named(...)` tokens for zero-cost type safety; erased scalar and collection extension types MUST supply a non-root qualifier.
@@ -72,7 +72,7 @@ flowchart LR
 - `fp_di` & `fp_di_flutter`: Dropped `DiKeyBase`, `DiKey<T>`, and `DiKeyLocalKeyBridge`. `IdentityKey` and `TypedIdentityKey<T>` are the native dependency keys; `DiSetKey<T>`, `DiMapKey<T>`, and `DiMapEntryKey<T>` subclass `TypedIdentityKey`, and internal set contributions extend `UniqueIdentityKey`.
 - `fp_path`: `RouteablePath.identityKey` projects `PatternPath` segments/query slots and `CanonicalPath` segments/sorted query entries onto hierarchical `IdentityKey` monoids; `fp_path.dart` re-exports `fp_key/contract.dart`.
 - `fp_signal` & `fp_listenable`: `SignalBridge.sourceIdentity` directly returns `UniqueIdentityKey`; `SignalIdentityKeyBridge.identityKey` and `SignalShapeNode.identityKey` expose opaque `UniqueIdentityKey` tokens across `MutableSignal`, `ReadOnlySignal`, and bridged `ValueListenable`s.
-- `dangular_state_machine`, `dangular_router`, & `dangular_overlay`: `CancelGroup` and `ExecutionLane` extend `UniqueIdentityKey`; `NavigationRoute.key`, `RouterState.pageIdentityAt`, `PopRouterEvent.forPage`, `OverlayRoute.key`, `OverlayNavigator.pop`, `PopOverlayEvent`, `PageOverlayTarget.popPageOverlay`, and `PopPageOverlayEvent` directly use `IdentityKey` (`hasPrefix`/`stripPrefix`/`toLocalKey`), dropping all legacy `String` key translations and `'s$gen#'` string prefixing.
+- `dangular_state_machine`, `dangular_router`, & `dangular_overlay`: `CancelGroup` and `CommandLane` extend `UniqueIdentityKey`; `NavigationRoute.key`, `RouterState.pageIdentityAt`, `PopRouterEvent.forPage`, `OverlayRoute.key`, `OverlayNavigator.pop`, `PopOverlayEvent`, `PageOverlayTarget.popPageOverlay`, and `PopPageOverlayEvent` directly use `IdentityKey` (`hasPrefix`/`stripPrefix`/`toLocalKey`), dropping all legacy `String` key translations and `'s$gen#'` string prefixing.
 
 ## Verification
 
@@ -89,7 +89,7 @@ flowchart LR
 - <a id="v-t-fp-key-003"></a>**V-T-FP-KEY-003** `[test]` Foundational and workspace integration (`fp_di`, `fp_path`, `fp_signal`, `fp_listenable`, `dangular_state_machine`)
   - **Covers:** `R-US-FP-KEY-001`, `R-UC-FP-KEY-001`, `R-UC-FP-KEY-002`, `R-UC-FP-KEY-003`
   - **Artifact:** `packages/fp_di/test/unit/model/key_identity_test.dart`, `packages/fp_di_flutter/test/unit/key_bridge_test.dart`, `packages/fp_path/test/identity_key_test.dart`, `packages/fp_signal/test/unit/identity_key_test.dart`, `packages/fp_listenable/test/unit/identity_key_test.dart`, `packages/dangular_state_machine/test/unit/coordination_test.dart`, `packages/dangular_state_machine/test/unit/cancellation_test.dart`
-  - **Assertion:** Confirms direct `TypedIdentityKey<T>` / `DiCollectionKey` / `DiMapEntryKey` disjointness and `ScopeBuilder` key round-trips, `RouteablePath.identityKey` monoid laws, `UniqueIdentityKey` `SignalBridge` / `ValueShapeGraph` dedup, `IdentityKey` router/overlay scoping, and `CancelGroup`/`ExecutionLane` nominal isolation.
+  - **Assertion:** Confirms direct `TypedIdentityKey<T>` / `DiCollectionKey` / `DiMapEntryKey` disjointness and `ScopeBuilder` key round-trips, `RouteablePath.identityKey` monoid laws, `UniqueIdentityKey` `SignalBridge` / `ValueShapeGraph` dedup, `IdentityKey` router/overlay scoping, and `CancelGroup`/`CommandLane` nominal isolation.
   - **Evidence:** present.
 - <a id="v-l-fp-key-001"></a>**V-L-FP-KEY-001** `[lint]` Dependency boundaries, vocabulary, and static analysis
   - **Covers:** `R-US-FP-KEY-001`, `R-US-FP-KEY-002`

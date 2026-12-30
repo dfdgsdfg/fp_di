@@ -14,7 +14,7 @@ final class _Event {
 final class _Command extends Command<int, _Event> {
   _Command(this.policy, this.started, this.contexts);
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   final List<int> started;
   final List<CommandContext<int, _Event>> contexts;
   @override
@@ -36,7 +36,7 @@ final class _Inline extends Command<int, int> {
 }
 
 final class _Machine extends CommandStateMachine<int, Object> {
-  _Machine(EventPolicy policy) : super(initialState: 0) {
+  _Machine(CommandPolicy policy) : super(initialState: 0) {
     command = _Command(policy, started, contexts);
     on(command);
     on(_Inline());
@@ -50,15 +50,15 @@ Future<void> _flush() => Future<void>.delayed(Duration.zero);
 
 void main() {
   test('V-T-SM-CORE-002: inline has a synchronous fast path', () {
-    final machine = _Machine(const EventPolicy.inline())..init();
+    final machine = _Machine(const CommandPolicy.inline())..init();
     machine.add(8);
     expect(machine.state.value, 8);
     machine.dispose();
   });
 
   for (final policy in [
-    const EventPolicy.inline(),
-    const EventPolicy.concurrent(),
+    const CommandPolicy.inline(),
+    const CommandPolicy.concurrent(),
   ]) {
     test('${policy.kind} allows overlapping command execution', () async {
       final machine = _Machine(policy);
@@ -80,7 +80,7 @@ void main() {
   }
 
   test('sequential queues events until the active command finishes', () async {
-    final machine = _Machine(const EventPolicy.sequential());
+    final machine = _Machine(const CommandPolicy.sequential());
     await machine.init();
     final first = _Event(1);
     final second = _Event(2);
@@ -100,7 +100,7 @@ void main() {
   test(
     'restartable cancels immediately and suppresses stale emissions',
     () async {
-      final machine = _Machine(const EventPolicy.restartable());
+      final machine = _Machine(const CommandPolicy.restartable());
       await machine.init();
       final first = _Event(1);
       final a = machine.addCompletable(first);
@@ -120,7 +120,7 @@ void main() {
   );
 
   test('droppable settles incoming events while busy', () async {
-    final machine = _Machine(const EventPolicy.droppable());
+    final machine = _Machine(const CommandPolicy.droppable());
     await machine.init();
     final first = _Event(1);
     final a = machine.addCompletable(first);
@@ -132,7 +132,7 @@ void main() {
   });
 
   test('restartable isolates a failing cancellation listener', () async {
-    final machine = _Machine(const EventPolicy.restartable());
+    final machine = _Machine(const CommandPolicy.restartable());
     await machine.init();
     final first = _Event(1);
     final a = machine.addCompletable(first);
@@ -150,7 +150,7 @@ void main() {
   test('re-entrant dispatch inside onCommandCancel preserves restartable and '
       'droppable exclusivity (SM-M6)', () async {
     var injectedRestart = false;
-    final rMachine = _Machine(const EventPolicy.restartable());
+    final rMachine = _Machine(const CommandPolicy.restartable());
     rMachine.registerObserver(
       _ReentrantCancelObserver((sm, event) {
         if (!injectedRestart && event is _Event && event.value == 1) {
@@ -197,9 +197,9 @@ void main() {
 
   const debounce = Duration(milliseconds: 10);
   final policies = [
-    const EventPolicy.debounceSequential(debounce),
-    const EventPolicy.debounceRestartable(debounce),
-    const EventPolicy.debounceDroppable(debounce),
+    const CommandPolicy.debounceSequential(debounce),
+    const CommandPolicy.debounceRestartable(debounce),
+    const CommandPolicy.debounceDroppable(debounce),
   ];
   for (final policy in policies) {
     test(
@@ -232,24 +232,24 @@ void main() {
         final b = machine.addCompletable(second);
         await Future<void>.delayed(const Duration(milliseconds: 30));
         switch (policy.kind) {
-          case EventPolicyKind.sequential:
+          case CommandPolicyKind.sequential:
             expect(machine.started, [1]);
             expect(old.cancelToken.isCancelled, isFalse);
-          case EventPolicyKind.restartable:
+          case CommandPolicyKind.restartable:
             expect(machine.started, [1, 2]);
             expect(old.cancelToken.isCancelled, isTrue);
             expect(old.emit.isDone, isTrue);
-          case EventPolicyKind.droppable:
+          case CommandPolicyKind.droppable:
             expect(machine.started, [1]);
             expect(old.cancelToken.isCancelled, isFalse);
-          case EventPolicyKind.inline || EventPolicyKind.concurrent:
+          case CommandPolicyKind.inline || CommandPolicyKind.concurrent:
             fail('Unexpected policy: ${policy.kind}');
         }
         first.release.complete();
         await Future.wait([a, b]);
         expect(
           machine.state.value,
-          policy.kind == EventPolicyKind.droppable ? 1 : 2,
+          policy.kind == CommandPolicyKind.droppable ? 1 : 2,
         );
         await machine.dispose();
       },
@@ -257,7 +257,7 @@ void main() {
   }
 
   test('dispose settles active, queued and debounced events', () async {
-    for (final policy in [const EventPolicy.sequential(), ...policies]) {
+    for (final policy in [const CommandPolicy.sequential(), ...policies]) {
       final machine = _Machine(policy);
       await machine.init();
       final a = machine.addCompletable(_Event(1));
@@ -270,9 +270,9 @@ void main() {
 
   test('throwing bindContext settles job and does not lock runner', () async {
     for (final policy in [
-      const EventPolicy.droppable(),
-      const EventPolicy.sequential(),
-      const EventPolicy.debounceSequential(Duration(milliseconds: 1)),
+      const CommandPolicy.droppable(),
+      const CommandPolicy.sequential(),
+      const CommandPolicy.debounceSequential(Duration(milliseconds: 1)),
     ]) {
       final errors = <Object>[];
       final machine = _BindFailMachine(policy, errors);
@@ -413,7 +413,7 @@ void main() {
 final class _BindFailCommand extends Command<int, int> {
   _BindFailCommand(this.policy);
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   @override
   Type get eventType => int;
   @override
@@ -459,7 +459,7 @@ final class _BaseEventCommand extends Command<int, _BaseEvent> {
   _BaseEventCommand(this.started);
   final List<int> started;
   @override
-  EventPolicy get policy => const EventPolicy.sequential();
+  CommandPolicy get policy => const CommandPolicy.sequential();
   @override
   Future<void> execute(CommandContext<int, _BaseEvent> context) async {
     started.add(context.event.value);
@@ -521,7 +521,7 @@ final class _BindFailMachine extends CommandStateMachine<int, int> {
   _BindFailMachine(this.policy, this.errors) : super(initialState: 0) {
     on(_BindFailCommand(policy));
   }
-  final EventPolicy policy;
+  final CommandPolicy policy;
   final List<Object> errors;
   @override
   void onError(Object error, StackTrace stackTrace) => errors.add(error);
@@ -643,10 +643,13 @@ final class _ReentrantCancelObserver implements CommandObserver {
 final class _ReentrantGroupMachine extends CommandStateMachine<int, Object> {
   _ReentrantGroupMachine(this.group, this.peerStarted, this.dropStarted)
     : super(initialState: 0) {
-    on(_PeerGroupCmd(peerStarted), cancelGroups: [group]);
+    on(
+      _PeerGroupCmd(peerStarted),
+      dispatch: DispatchPolicy.cancelGroups([group]),
+    );
     on(
       _DropWithCancelGroupCmd(dropStarted),
-      coordination: CommandCoordination.cancelAndAwaitGroups([group]),
+      dispatch: DispatchPolicy.cancelAndAwaitGroups([group]),
     );
   }
   final CancelGroup group;
@@ -679,7 +682,7 @@ final class _DropWithCancelGroupCmd extends Command<int, _DropWithCancelEvent> {
   _DropWithCancelGroupCmd(this.started);
   final List<int> started;
   @override
-  EventPolicy get policy => const EventPolicy.droppable();
+  CommandPolicy get policy => const CommandPolicy.droppable();
   @override
   void execute(CommandContext<int, _DropWithCancelEvent> context) {
     started.add(context.event.id);

@@ -481,7 +481,7 @@ void main() {
               set: (page, nextFilter) =>
                   (count: page.count, filter: nextFilter),
             )
-            .withPolicy(const EventPolicy.restartable());
+            .withPolicy(const CommandPolicy.restartable());
 
         final machine = _PageMachine(
           initialState: (count: 10, filter: (query: 'old', active: false)),

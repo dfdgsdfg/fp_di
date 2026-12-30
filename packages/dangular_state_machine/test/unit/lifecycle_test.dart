@@ -369,7 +369,7 @@ final class _SyncViolationCmd extends Command<int, String> {
   _SyncViolationCmd(this.trace);
   final List<String> trace;
   @override
-  EventPolicy get policy => const EventPolicy.sequential();
+  CommandPolicy get policy => const CommandPolicy.sequential();
   @override
   void execute(CommandContext<int, String> context) {
     trace.add('execute:${context.event}');
@@ -507,7 +507,7 @@ final class _NonVoidHookCommand extends Command<int, int> {
   @override
   Type get eventType => int;
   @override
-  EventPolicy get policy => const EventPolicy.sequential();
+  CommandPolicy get policy => const CommandPolicy.sequential();
   @override
   void execute(CommandContext<int, int> context) {
     events.add('exec:${context.event}');

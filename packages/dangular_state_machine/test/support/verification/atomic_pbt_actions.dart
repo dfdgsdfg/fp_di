@@ -351,8 +351,7 @@ abstract final class StateMachinePbtActions {
     int weight = 1,
     required CommandStateMachine<S, E> Function(H host) machineOf,
     required CommandPlan<S, E> Function(H host, PbtContext ctx) buildPlan,
-    CommandCoordination Function(H host, PbtContext ctx)? coordinationOf,
-    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelGroupsOf,
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
     CancelSource Function(H host, PbtContext ctx)? createCancelSource,
     bool allowUninitialized = false,
     bool allowClosed = false,
@@ -381,10 +380,7 @@ abstract final class StateMachinePbtActions {
       try {
         future = machine.runPlan(
           buildPlan(host, ctx),
-          coordination:
-              coordinationOf?.call(host, ctx) ??
-              const CommandCoordination.none(),
-          cancelGroups: cancelGroupsOf?.call(host, ctx) ?? const [],
+          dispatch: dispatchOf?.call(host, ctx) ?? const DispatchPolicy.none(),
           cancelToken: source?.token,
         );
       } catch (error, stack) {
@@ -586,9 +582,7 @@ abstract final class StateMachinePbtActions {
     int weight = 1,
     required CommandStateMachine<S, E>? Function(H host) machineOf,
     required Command<S, Ev> Function(H host, PbtContext ctx) buildCommand,
-    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelGroupsOf,
-    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelsGroupsOf,
-    CommandCoordination Function(H host, PbtContext ctx)? coordinationOf,
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
     bool allowInitialized = false,
     bool allowClosed = false,
     bool Function(H host)? guard,
@@ -614,11 +608,7 @@ abstract final class StateMachinePbtActions {
         host,
         () => machine.on<Ev>(
           command,
-          cancelGroups: cancelGroupsOf?.call(host, ctx) ?? const [],
-          cancelsGroups: cancelsGroupsOf?.call(host, ctx) ?? const [],
-          coordination:
-              coordinationOf?.call(host, ctx) ??
-              const CommandCoordination.none(),
+          dispatch: dispatchOf?.call(host, ctx) ?? const DispatchPolicy.none(),
         ),
         onError,
       );
@@ -635,9 +625,7 @@ abstract final class StateMachinePbtActions {
     required CommandStateMachine<S, E>? Function(H host) machineOf,
     required Command<dynamic, dynamic> Function(H host, PbtContext ctx)
     buildCommand,
-    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelGroupsOf,
-    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelsGroupsOf,
-    CommandCoordination Function(H host, PbtContext ctx)? coordinationOf,
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
     bool allowInitialized = false,
     bool allowClosed = false,
     bool Function(H host)? guard,
@@ -663,11 +651,7 @@ abstract final class StateMachinePbtActions {
         host,
         () => machine.onDelegated(
           command,
-          cancelGroups: cancelGroupsOf?.call(host, ctx) ?? const [],
-          cancelsGroups: cancelsGroupsOf?.call(host, ctx) ?? const [],
-          coordination:
-              coordinationOf?.call(host, ctx) ??
-              const CommandCoordination.none(),
+          dispatch: dispatchOf?.call(host, ctx) ?? const DispatchPolicy.none(),
         ),
         onError,
       );
@@ -686,11 +670,9 @@ abstract final class StateMachinePbtActions {
       PbtContext ctx,
     )
     buildPlanFactory,
-    EventPolicy policy = const EventPolicy.concurrent(),
-    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelGroupsOf,
-    Iterable<CancelGroup> Function(H host, PbtContext ctx)? cancelsGroupsOf,
-    CommandCoordination Function(H host, PbtContext ctx)? coordinationOf,
-    Iterable<ExecutionLane> Function(H host, PbtContext ctx)? childLanesOf,
+    CommandPolicy policy = const CommandPolicy.concurrent(),
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
+    Iterable<CommandLane> Function(H host, PbtContext ctx)? childLanesOf,
     bool allowInitialized = false,
     bool allowClosed = false,
     bool Function(H host)? guard,
@@ -717,11 +699,7 @@ abstract final class StateMachinePbtActions {
         () => machine.onPlan<Ev>(
           factory,
           policy: policy,
-          cancelGroups: cancelGroupsOf?.call(host, ctx) ?? const [],
-          cancelsGroups: cancelsGroupsOf?.call(host, ctx) ?? const [],
-          coordination:
-              coordinationOf?.call(host, ctx) ??
-              const CommandCoordination.none(),
+          dispatch: dispatchOf?.call(host, ctx) ?? const DispatchPolicy.none(),
           childLanes: childLanesOf?.call(host, ctx) ?? const [],
         ),
         onError,

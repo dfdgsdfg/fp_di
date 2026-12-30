@@ -296,7 +296,7 @@ final class _SyncCmd extends Command<SmBenchState, _SyncEv> {
 
 final class _SeqCmd extends Command<SmBenchState, _SeqEv> {
   @override
-  EventPolicy get policy => EventPolicy.sequential();
+  CommandPolicy get policy => CommandPolicy.sequential();
 
   @override
   Future<void> execute(CommandContext<SmBenchState, _SeqEv> context) async {
@@ -311,7 +311,7 @@ final class _SeqCmd extends Command<SmBenchState, _SeqEv> {
 
 final class _RestartableCmd extends Command<SmBenchState, _BurstEv> {
   @override
-  EventPolicy get policy => EventPolicy.restartable();
+  CommandPolicy get policy => CommandPolicy.restartable();
 
   @override
   Future<void> execute(CommandContext<SmBenchState, _BurstEv> context) async {
@@ -330,7 +330,7 @@ final class _RestartableCmd extends Command<SmBenchState, _BurstEv> {
 
 final class _DroppableCmd extends Command<SmBenchState, _BurstEv> {
   @override
-  EventPolicy get policy => EventPolicy.droppable();
+  CommandPolicy get policy => CommandPolicy.droppable();
 
   @override
   Future<void> execute(CommandContext<SmBenchState, _BurstEv> context) async {

@@ -68,7 +68,7 @@ extension CommandAlgebra<S, E> on Command<S, E> {
 
   /// Returns a command with concurrency [policy] applied while preserving all
   /// lifecycle hooks and event matching.
-  Command<S, E> withPolicy(EventPolicy policy) =>
+  Command<S, E> withPolicy(CommandPolicy policy) =>
       _PolicyCommand<S, E>(this, policy);
 
   /// Returns a command attaching a per-run scoped [CancelToken] built from each
@@ -424,7 +424,7 @@ final class _ContramapEventCommand<S, InnerE, OuterE>
   final InnerE Function(OuterE event) _extract;
 
   @override
-  EventPolicy get policy => _inner.policy;
+  CommandPolicy get policy => _inner.policy;
 
   CommandContext<S, InnerE> _resolveInner(CommandContext<S, OuterE> context) =>
       context is _PairedCommandContext<S, OuterE>
@@ -476,7 +476,7 @@ final class _FocusedStateCommand<OuterS, SubS, E> extends Command<OuterS, E> {
   bool matches(Object? event) => _inner.matches(event);
 
   @override
-  EventPolicy get policy => _inner.policy;
+  CommandPolicy get policy => _inner.policy;
 
   CommandContext<SubS, E> _resolveInner(CommandContext<OuterS, E> context) =>
       context is _PairedCommandContext<OuterS, E>
@@ -518,7 +518,7 @@ final class _PolicyCommand<S, E> extends Command<S, E> {
   final Command<S, E> _inner;
 
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
 
   @override
   Type get eventType => _inner.eventType;
@@ -561,7 +561,7 @@ final class _ScopedCancelCommand<S, E> extends Command<S, E> {
   bool matches(Object? event) => _inner.matches(event);
 
   @override
-  EventPolicy get policy => _inner.policy;
+  CommandPolicy get policy => _inner.policy;
 
   CommandContext<S, E> _resolveInner(CommandContext<S, E> context) =>
       context is _PairedCommandContext<S, E>

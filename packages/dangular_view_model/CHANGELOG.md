@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Aligned with `dangular_state_machine` Alternative A naming: `CommandPolicy`,
+  `CommandLane`, and `DispatchPolicy` (folding `cancelGroups` and
+  `cancelsGroups` under `dispatch:`) across examples, tests, and docs.
+
 ## 0.1.0
 
 - Initial public release of `dangular_view_model` over

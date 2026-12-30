@@ -3,45 +3,45 @@ import 'dart:async';
 import '../cancel/contract.dart';
 
 /// Concurrency and debounce policy controlling how a command handles events.
-sealed class EventPolicy {
-  const EventPolicy._();
+sealed class CommandPolicy {
+  const CommandPolicy._();
 
   /// Executes each event immediately without queuing or cancellation.
-  const factory EventPolicy.inline() = _Inline;
+  const factory CommandPolicy.inline() = _Inline;
 
   /// Allows multiple overlapping executions to run concurrently.
-  const factory EventPolicy.concurrent() = _Concurrent;
+  const factory CommandPolicy.concurrent() = _Concurrent;
 
   /// Queues events and runs them one at a time in arrival order.
-  const factory EventPolicy.sequential() = _Sequential;
+  const factory CommandPolicy.sequential() = _Sequential;
 
   /// Cancels any active execution when a new event arrives.
-  const factory EventPolicy.restartable() = _Restartable;
+  const factory CommandPolicy.restartable() = _Restartable;
 
   /// Drops incoming events while an execution is already active.
-  const factory EventPolicy.droppable() = _Droppable;
+  const factory CommandPolicy.droppable() = _Droppable;
 
   /// Debounces events by [duration], then runs accepted events sequentially.
-  const factory EventPolicy.debounceSequential([Duration duration]) =
+  const factory CommandPolicy.debounceSequential([Duration duration]) =
       _DebounceSequential;
 
   /// Debounces events by [duration], then runs them as restartable.
-  const factory EventPolicy.debounceRestartable([Duration duration]) =
+  const factory CommandPolicy.debounceRestartable([Duration duration]) =
       _DebounceRestartable;
 
   /// Debounces events by [duration], then drops events while busy.
-  const factory EventPolicy.debounceDroppable([Duration duration]) =
+  const factory CommandPolicy.debounceDroppable([Duration duration]) =
       _DebounceDroppable;
 
   /// Underlying concurrency strategy for this policy.
-  EventPolicyKind get kind;
+  CommandPolicyKind get kind;
 
   /// Optional debounce interval applied before dispatching an event.
   Duration? get debounce => null;
 }
 
-/// Concurrency strategy variants for [EventPolicy].
-enum EventPolicyKind {
+/// Concurrency strategy variants for [CommandPolicy].
+enum CommandPolicyKind {
   /// Executes events inline on arrival.
   inline,
 
@@ -58,62 +58,62 @@ enum EventPolicyKind {
   droppable,
 }
 
-final class _Inline extends EventPolicy {
+final class _Inline extends CommandPolicy {
   const _Inline() : super._();
   @override
-  EventPolicyKind get kind => EventPolicyKind.inline;
+  CommandPolicyKind get kind => CommandPolicyKind.inline;
 }
 
-final class _Concurrent extends EventPolicy {
+final class _Concurrent extends CommandPolicy {
   const _Concurrent() : super._();
   @override
-  EventPolicyKind get kind => EventPolicyKind.concurrent;
+  CommandPolicyKind get kind => CommandPolicyKind.concurrent;
 }
 
-final class _Sequential extends EventPolicy {
+final class _Sequential extends CommandPolicy {
   const _Sequential() : super._();
   @override
-  EventPolicyKind get kind => EventPolicyKind.sequential;
+  CommandPolicyKind get kind => CommandPolicyKind.sequential;
 }
 
-final class _Restartable extends EventPolicy {
+final class _Restartable extends CommandPolicy {
   const _Restartable() : super._();
   @override
-  EventPolicyKind get kind => EventPolicyKind.restartable;
+  CommandPolicyKind get kind => CommandPolicyKind.restartable;
 }
 
-final class _Droppable extends EventPolicy {
+final class _Droppable extends CommandPolicy {
   const _Droppable() : super._();
   @override
-  EventPolicyKind get kind => EventPolicyKind.droppable;
+  CommandPolicyKind get kind => CommandPolicyKind.droppable;
 }
 
-final class _DebounceSequential extends EventPolicy {
+final class _DebounceSequential extends CommandPolicy {
   const _DebounceSequential([this.debounce = const Duration(milliseconds: 300)])
     : super._();
   @override
   final Duration debounce;
   @override
-  EventPolicyKind get kind => EventPolicyKind.sequential;
+  CommandPolicyKind get kind => CommandPolicyKind.sequential;
 }
 
-final class _DebounceRestartable extends EventPolicy {
+final class _DebounceRestartable extends CommandPolicy {
   const _DebounceRestartable([
     this.debounce = const Duration(milliseconds: 300),
   ]) : super._();
   @override
   final Duration debounce;
   @override
-  EventPolicyKind get kind => EventPolicyKind.restartable;
+  CommandPolicyKind get kind => CommandPolicyKind.restartable;
 }
 
-final class _DebounceDroppable extends EventPolicy {
+final class _DebounceDroppable extends CommandPolicy {
   const _DebounceDroppable([this.debounce = const Duration(milliseconds: 300)])
     : super._();
   @override
   final Duration debounce;
   @override
-  EventPolicyKind get kind => EventPolicyKind.droppable;
+  CommandPolicyKind get kind => CommandPolicyKind.droppable;
 }
 
 /// Emits states and binds stream subscriptions scoped to one command run.
@@ -183,7 +183,7 @@ abstract class Command<S, E> {
   ///
   /// `CommandStateMachine.init` snapshots this getter once per registration,
   /// so overrides must return a constant value.
-  EventPolicy get policy => const EventPolicy.inline();
+  CommandPolicy get policy => const CommandPolicy.inline();
 
   /// Adapts host [context] into a typed [CommandContext<S, E>] once per run.
   ///

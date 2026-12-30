@@ -34,21 +34,21 @@ final class CoordinationTap {
   final void Function(
     int runId,
     Set<int> ancestorRunIds,
-    ExecutionLane? lane,
+    CommandLane? lane,
     Set<int> waitOnRunIds,
     Set<CancelGroup> waitOnGroups,
   )?
   onRunWaiting;
 
   /// Invoked when a run acquires a lane lock.
-  final void Function(int runId, ExecutionLane lane, Set<int> ancestorRunIds)?
+  final void Function(int runId, CommandLane lane, Set<int> ancestorRunIds)?
   onLaneAcquired;
 
   /// Invoked immediately before a command or plan run begins.
   final void Function(
     int runId,
     Object? event,
-    ExecutionLane? lane,
+    CommandLane? lane,
     Set<int> ancestorRunIds,
     Set<int> replacedRunIds,
     bool inEnsureCleanup,
@@ -56,16 +56,16 @@ final class CoordinationTap {
   onRunStarted;
 
   /// Invoked once a run's `after()` or `ensure` cleanup completes.
-  final void Function(int runId, ExecutionLane? lane)? onRunAfterCompleted;
+  final void Function(int runId, CommandLane? lane)? onRunAfterCompleted;
 
   /// Invoked when an `ensure` cleanup window starts.
-  final void Function(int runId, ExecutionLane? lane)? onEnsureStarted;
+  final void Function(int runId, CommandLane? lane)? onEnsureStarted;
 
   /// Invoked when an `ensure` cleanup window finishes.
-  final void Function(int runId, ExecutionLane? lane)? onEnsureCompleted;
+  final void Function(int runId, CommandLane? lane)? onEnsureCompleted;
 
   /// Invoked when a run releases its lane lock.
-  final void Function(int runId, ExecutionLane lane)? onLaneReleased;
+  final void Function(int runId, CommandLane lane)? onLaneReleased;
 
   /// Invoked when a `CommandPlan` executes a step node.
   final void Function(int runId, String stepKind, int stepIndex)?
@@ -113,7 +113,7 @@ void _tapRunWaiting(
   CommandStateMachine<dynamic, dynamic> machine,
   int runId,
   Set<int> ancestorRunIds,
-  ExecutionLane? lane,
+  CommandLane? lane,
   Set<int> waitOnRunIds,
   Set<CancelGroup> waitOnGroups,
 ) {
@@ -133,7 +133,7 @@ void _tapRunWaiting(
 void _tapLaneAcquired(
   CommandStateMachine<dynamic, dynamic> machine,
   int runId,
-  ExecutionLane lane,
+  CommandLane lane,
   Set<int> ancestorRunIds,
 ) {
   final taps = machine._coordinationTaps;
@@ -147,7 +147,7 @@ void _tapRunStarted(
   CommandStateMachine<dynamic, dynamic> machine,
   int runId,
   Object? event,
-  ExecutionLane? lane,
+  CommandLane? lane,
   Set<int> ancestorRunIds,
   Set<int> replacedRunIds,
   bool inEnsureCleanup,
@@ -169,7 +169,7 @@ void _tapRunStarted(
 void _tapRunAfterCompleted(
   CommandStateMachine<dynamic, dynamic> machine,
   int runId,
-  ExecutionLane? lane,
+  CommandLane? lane,
 ) {
   final taps = machine._coordinationTaps;
   if (taps == null || taps.isEmpty) return;
@@ -181,7 +181,7 @@ void _tapRunAfterCompleted(
 void _tapEnsureStarted(
   CommandStateMachine<dynamic, dynamic> machine,
   int runId,
-  ExecutionLane? lane,
+  CommandLane? lane,
 ) {
   final taps = machine._coordinationTaps;
   if (taps == null || taps.isEmpty) return;
@@ -193,7 +193,7 @@ void _tapEnsureStarted(
 void _tapEnsureCompleted(
   CommandStateMachine<dynamic, dynamic> machine,
   int runId,
-  ExecutionLane? lane,
+  CommandLane? lane,
 ) {
   final taps = machine._coordinationTaps;
   if (taps == null || taps.isEmpty) return;
@@ -205,7 +205,7 @@ void _tapEnsureCompleted(
 void _tapLaneReleased(
   CommandStateMachine<dynamic, dynamic> machine,
   int runId,
-  ExecutionLane lane,
+  CommandLane lane,
 ) {
   final taps = machine._coordinationTaps;
   if (taps == null || taps.isEmpty) return;

@@ -71,12 +71,12 @@ enum UnstartedEventReason {
   /// superseded it.
   debounced,
 
-  /// Rejected by `EventPolicy.droppable`, `dropWhileLanes`, or
+  /// Rejected by `CommandPolicy.droppable`, `dropWhileLanes`, or
   /// `dropWhileGroups`.
   policyDropped,
 
   /// Cancelled before command or plan execution began (for example while
-  /// debouncing, waiting on barriers, queued in an `ExecutionLane`, or during
+  /// debouncing, waiting on barriers, queued in a `CommandLane`, or during
   /// disposal).
   cancelled,
 }

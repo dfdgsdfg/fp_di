@@ -9,7 +9,7 @@ final class _PlanCommand<S, E, Ev> extends Command<S, Ev> {
 
   final CommandPlan<S, E> Function(Ev event) buildPlan;
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
 
   @override
   Type get eventType => Ev;
@@ -75,7 +75,7 @@ final class _PlanRunner<S, E> {
 
   final CommandStateMachine<S, E> machine;
   final _CoordinatedJob<S, E> parentJob;
-  final ExecutionLane? lane;
+  final CommandLane? lane;
   final Set<int> childAncestors;
   int _stepIndex = 0;
 

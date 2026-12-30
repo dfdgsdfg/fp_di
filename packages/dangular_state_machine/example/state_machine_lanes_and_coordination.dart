@@ -1,5 +1,5 @@
-// Pure-Dart media player state machine showcasing ExecutionLane ordering,
-// CancelGroup barriers, EventPolicy concurrency modes, and CommandObserver.
+// Pure-Dart media player state machine showcasing CommandLane ordering,
+// CancelGroup barriers, CommandPolicy concurrency modes, and CommandObserver.
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
@@ -204,7 +204,7 @@ final class _AuditCommandObserver implements CommandObserver {
 final class _BootstrapCommand
     extends Command<MediaPlayerState, BootstrapPlayer> {
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(
@@ -219,7 +219,7 @@ final class _BootstrapCommand
 
 final class _LoadTrackCommand extends Command<MediaPlayerState, LoadTrack> {
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(
@@ -250,7 +250,7 @@ final class _LoadTrackCommand extends Command<MediaPlayerState, LoadTrack> {
 
 final class _SeekCommand extends Command<MediaPlayerState, SeekTo> {
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
 
   @override
   Future<void> execute(CommandContext<MediaPlayerState, SeekTo> context) async {
@@ -268,7 +268,7 @@ final class _SeekCommand extends Command<MediaPlayerState, SeekTo> {
 
 final class _BufferCommand extends Command<MediaPlayerState, BufferChunk> {
   @override
-  EventPolicy get policy => const EventPolicy.droppable();
+  CommandPolicy get policy => const CommandPolicy.droppable();
 
   @override
   Future<void> execute(
@@ -290,7 +290,7 @@ final class _BufferCommand extends Command<MediaPlayerState, BufferChunk> {
 
 final class _RebootCommand extends Command<MediaPlayerState, RebootPlayer> {
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(
@@ -322,41 +322,38 @@ final class MediaPlayerStateMachine
       ) {
     registerCapability<_MediaLog>(_log);
 
-    on(_BootstrapCommand(), coordination: CommandCoordination.onLane(initLane));
+    on(_BootstrapCommand(), dispatch: DispatchPolicy.onLane(initLane));
 
     on(
       _LoadTrackCommand(),
-      cancelGroups: <CancelGroup>[playbackGroup],
-      coordination:
-          CommandCoordination.onLane(playbackLane) +
-          CommandCoordination.afterLanes(<ExecutionLane>[initLane]) +
-          CommandCoordination.dropWhileGroups(<CancelGroup>[teardownGroup]),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.onLane(playbackLane) +
+          DispatchPolicy.afterLanes(<CommandLane>[initLane]) +
+          DispatchPolicy.dropWhileGroups(<CancelGroup>[teardownGroup]),
     );
 
     on(
       _SeekCommand(),
-      cancelGroups: <CancelGroup>[playbackGroup],
-      coordination:
-          CommandCoordination.dropWhileLanes(<ExecutionLane>[initLane]) +
-          CommandCoordination.dropWhileGroups(<CancelGroup>[teardownGroup]),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.dropWhileLanes(<CommandLane>[initLane]) +
+          DispatchPolicy.dropWhileGroups(<CancelGroup>[teardownGroup]),
     );
 
     on(
       _BufferCommand(),
-      cancelGroups: <CancelGroup>[playbackGroup],
-      coordination: CommandCoordination.dropWhileGroups(<CancelGroup>[
-        teardownGroup,
-      ]),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.dropWhileGroups(<CancelGroup>[teardownGroup]),
     );
 
     on(
       _RebootCommand(),
-      cancelGroups: <CancelGroup>[teardownGroup],
-      coordination:
-          CommandCoordination.cancelAndAwaitGroups(<CancelGroup>[
-            playbackGroup,
-          ]) +
-          CommandCoordination.onLane(initLane),
+      dispatch:
+          DispatchPolicy.cancelGroups(<CancelGroup>[teardownGroup]) +
+          DispatchPolicy.cancelAndAwaitGroups(<CancelGroup>[playbackGroup]) +
+          DispatchPolicy.onLane(initLane),
     );
   }
 
@@ -364,10 +361,10 @@ final class MediaPlayerStateMachine
   factory MediaPlayerStateMachine() => MediaPlayerStateMachine._(_MediaLog());
 
   /// Lane serializing hardware initialization and reboot routines.
-  final ExecutionLane initLane = ExecutionLane('bootstrap');
+  final CommandLane initLane = CommandLane('bootstrap');
 
   /// Lane serializing track loading in arrival order.
-  final ExecutionLane playbackLane = ExecutionLane('playback');
+  final CommandLane playbackLane = CommandLane('playback');
 
   /// Group tracking active playback commands cancelled during reboot.
   final CancelGroup playbackGroup = CancelGroup('playback');

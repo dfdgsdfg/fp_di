@@ -62,13 +62,13 @@ final class _DebouncedGroupEvent with CompletableEventMixin {
 final class _RecordedCmd<Ev extends _AsyncWork> extends Command<String, Ev> {
   _RecordedCmd(
     this.log, {
-    this.policy = const EventPolicy.concurrent(),
+    this.policy = const CommandPolicy.concurrent(),
     this.onOverlapChange,
   });
 
   final List<String> log;
   @override
-  final EventPolicy policy;
+  final CommandPolicy policy;
   final void Function(int delta)? onOverlapChange;
 
   @override
@@ -110,7 +110,7 @@ final class _InlineCmd<Ev> extends Command<int, Ev> {
   Type get eventType => Ev;
 
   @override
-  EventPolicy get policy => const EventPolicy.inline();
+  CommandPolicy get policy => const CommandPolicy.inline();
 
   @override
   void execute(CommandContext<int, Ev> context) {
@@ -126,8 +126,8 @@ final class _DebouncedGroupCmd extends Command<String, _DebouncedGroupEvent> {
   Type get eventType => _DebouncedGroupEvent;
 
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceSequential(Duration(milliseconds: 20));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceSequential(Duration(milliseconds: 20));
 
   @override
   void execute(CommandContext<String, _DebouncedGroupEvent> context) {
@@ -162,29 +162,26 @@ final class _LaneSharedMachine extends CommandStateMachine<String, Object> {
     : super(initialState: 'init') {
     on(
       _RecordedCmd<_LaneEventA>(log, onOverlapChange: onOverlapChange),
-      coordination: CommandCoordination.onLane(lane),
+      dispatch: DispatchPolicy.onLane(lane),
     );
     on(
       _RecordedCmd<_LaneEventB>(log, onOverlapChange: onOverlapChange),
-      coordination: CommandCoordination.onLane(lane),
+      dispatch: DispatchPolicy.onLane(lane),
     );
-    onDelegated(
-      _DelegatedCmd(log),
-      coordination: CommandCoordination.onLane(lane),
-    );
+    onDelegated(_DelegatedCmd(log), dispatch: DispatchPolicy.onLane(lane));
   }
 
-  final ExecutionLane lane;
+  final CommandLane lane;
   final List<String> log;
   final void Function(int delta)? onOverlapChange;
 }
 
 final class _SyncInlineMachine extends CommandStateMachine<int, Object> {
-  _SyncInlineMachine(ExecutionLane lane) : super(initialState: 0) {
+  _SyncInlineMachine(CommandLane lane) : super(initialState: 0) {
     on(_InlineCmd<_InlinePlainEvent>((e) => e.value));
     on(
       _InlineCmd<_InlineLaneEvent>((e) => e.value),
-      coordination: CommandCoordination.onLane(lane),
+      dispatch: DispatchPolicy.onLane(lane),
     );
   }
 }
@@ -309,17 +306,17 @@ final class _HookCancelMachine extends CommandStateMachine<String, int> {
         cancelInBindContext: cancelInBindContext,
         triggerCancel: () => cancelGroup(group),
       ),
-      cancelGroups: [group],
+      dispatch: DispatchPolicy.cancelGroups([group]),
     );
   }
 }
 
 void main() {
-  group('ExecutionLane and CommandCoordination (V-T-SM-ORD-001..003)', () {
+  group('CommandLane and DispatchPolicy (V-T-SM-ORD-001..003)', () {
     test(
-      'V-T-SM-ORD-001: shared ExecutionLane enforces FIFO mutual exclusion',
+      'V-T-SM-ORD-001: shared CommandLane enforces FIFO mutual exclusion',
       () async {
-        final lane = ExecutionLane('shared');
+        final lane = CommandLane('shared');
         final log = <String>[];
         var concurrent = 0;
         var maxConcurrent = 0;
@@ -381,9 +378,9 @@ void main() {
     );
 
     test(
-      'V-T-SM-ORD-001: uncontended EventPolicy.inline stays synchronous',
+      'V-T-SM-ORD-001: uncontended CommandPolicy.inline stays synchronous',
       () async {
-        final lane = ExecutionLane('sync');
+        final lane = CommandLane('sync');
         final machine = _SyncInlineMachine(lane);
         await machine.init();
 
@@ -397,74 +394,125 @@ void main() {
       },
     );
 
-    test(
-      'V-T-SM-ORD-002: CommandCoordination partial join-semilattice laws',
-      () {
-        final l1 = ExecutionLane('l1');
-        final l2 = ExecutionLane('l2');
-        final g1 = CancelGroup('g1');
-        final g2 = CancelGroup('g2');
+    test('V-T-SM-ORD-002: DispatchPolicy partial join-semilattice laws', () {
+      final l1 = CommandLane('l1');
+      final l2 = CommandLane('l2');
+      final g1 = CancelGroup('g1');
+      final g2 = CancelGroup('g2');
 
-        final a =
-            CommandCoordination.onLane(l1) +
-            CommandCoordination.afterLanes([l2]) +
-            CommandCoordination.afterGroups([g1]) +
-            CommandCoordination.dropWhileGroups([g2]);
-        final b =
-            CommandCoordination.onLane(l1) +
-            CommandCoordination.cancelAndAwaitGroups([g1]) +
-            CommandCoordination.dropWhileLanes([l2]);
-        final c = CommandCoordination.afterGroups([g2]);
-        const none = CommandCoordination.none();
+      final a =
+          DispatchPolicy.onLane(l1) +
+          DispatchPolicy.afterLanes([l2]) +
+          DispatchPolicy.afterGroups([g1]) +
+          DispatchPolicy.dropWhileGroups([g2]);
+      final b =
+          DispatchPolicy.onLane(l1) +
+          DispatchPolicy.cancelAndAwaitGroups([g1]) +
+          DispatchPolicy.dropWhileLanes([l2]);
+      final c = DispatchPolicy.afterGroups([g2]);
+      const none = DispatchPolicy.none();
 
-        // Identity, idempotence, commutativity, associativity.
-        expect(none + a, a);
-        expect(a + none, a);
-        expect(a + a, a);
-        expect(a + b, b + a);
-        expect((a + b) + c, a + (b + c));
+      // Identity, idempotence, commutativity, associativity.
+      expect(none.isNone, isTrue);
+      expect(a.isNone, isFalse);
+      expect(none + a, a);
+      expect(a + none, a);
+      expect(a + a, a);
+      expect(a + b, b + a);
+      expect((a + b) + c, a + (b + c));
+      expect((a + b).hashCode, (b + a).hashCode);
 
-        // Immutability of exposed sets.
-        expect(() => a.afterLanes.add(l1), throwsUnsupportedError);
-        expect(() => a.afterGroups.add(g2), throwsUnsupportedError);
-        expect(() => b.cancelAndAwaitGroups.add(g2), throwsUnsupportedError);
-        expect(() => b.dropWhileLanes.add(l1), throwsUnsupportedError);
-        expect(() => a.dropWhileGroups.add(g1), throwsUnsupportedError);
+      final withGroups =
+          DispatchPolicy.cancelGroups([g1]) +
+          DispatchPolicy.cancelsGroups([g2]);
+      expect(withGroups.isNone, isFalse);
+      expect(withGroups.cancelGroups, {g1});
+      expect(withGroups.cancelsGroups, {g2});
+      expect(
+        withGroups,
+        DispatchPolicy(cancelGroups: {g1}, cancelsGroups: {g2}),
+      );
+      expect(
+        withGroups.hashCode,
+        DispatchPolicy(cancelGroups: {g1}, cancelsGroups: {g2}).hashCode,
+      );
+      expect(withGroups + withGroups, withGroups);
+      expect(withGroups.toString(), contains('DispatchPolicy('));
+      expect(withGroups.toString(), contains('cancelGroups:'));
+      expect(withGroups.toString(), contains('cancelsGroups:'));
 
-        // Distinct non-null lanes reject merge with ArgumentError.
-        expect(
-          () => CommandCoordination.onLane(l1) + CommandCoordination.onLane(l2),
-          throwsArgumentError,
-        );
+      // Immutability of exposed sets.
+      expect(() => withGroups.cancelGroups.add(g2), throwsUnsupportedError);
+      expect(() => withGroups.cancelsGroups.add(g1), throwsUnsupportedError);
+      expect(() => a.afterLanes.add(l1), throwsUnsupportedError);
+      expect(() => a.afterGroups.add(g2), throwsUnsupportedError);
+      expect(() => b.cancelAndAwaitGroups.add(g2), throwsUnsupportedError);
+      expect(() => b.dropWhileLanes.add(l1), throwsUnsupportedError);
+      expect(() => a.dropWhileGroups.add(g1), throwsUnsupportedError);
 
-        // Defensive copy: mutating caller sets before init does not leak.
-        final mutableLanes = <ExecutionLane>{l2};
-        final built = CommandCoordination.afterLanes(mutableLanes);
-        mutableLanes.add(l1);
-        expect(built.afterLanes, {l2});
-      },
-    );
+      // Distinct non-null lanes reject merge with ArgumentError.
+      expect(
+        () => DispatchPolicy.onLane(l1) + DispatchPolicy.onLane(l2),
+        throwsArgumentError,
+      );
+
+      // Defensive copy: mutating caller sets before init does not leak.
+      final mutableLanes = <CommandLane>{l2};
+      final built = DispatchPolicy.afterLanes(mutableLanes);
+      mutableLanes.add(l1);
+      expect(built.afterLanes, {l2});
+
+      final mutableCancel = <CancelGroup>{g1};
+      final mutableCancels = <CancelGroup>{g2};
+      final rawPolicy = DispatchPolicy(
+        cancelGroups: mutableCancel,
+        cancelsGroups: mutableCancels,
+      );
+      final frozenCancelReasons = <CancelReason>[];
+      final frozenHost = CommandStateMachineTestHost(
+        configure: (sm) {
+          sm.registerObserver(_CancelReasonObserver(frozenCancelReasons));
+          sm.on(
+            _RecordedCmd<_GroupBarrierEvent>(<String>[]),
+            dispatch: rawPolicy,
+          );
+        },
+      );
+      mutableCancel.add(g2);
+      mutableCancels.add(g1);
+      final groupFactory = DispatchPolicy.cancelGroups(mutableCancel);
+      mutableCancel.clear();
+      expect(groupFactory.cancelGroups, {g1, g2});
+      frozenHost.init();
+      final frozenEvent = _GroupBarrierEvent('frozen');
+      final frozenFuture = frozenHost.addCompletable(frozenEvent);
+      // g2 was mutated into mutableCancel after on(...); it must not cancel.
+      frozenHost.cancelGroup(g2);
+      expect(frozenCancelReasons, isEmpty);
+      frozenEvent.gate.complete();
+      return frozenFuture.then((_) => frozenHost.dispose());
+    });
 
     test('V-T-SM-ORD-002: afterLanes and afterGroups snapshot at admission and '
         'avoid starvation', () async {
-      final targetLane = ExecutionLane('target');
+      final targetLane = CommandLane('target');
       final barrierGroup = CancelGroup('barrier');
       final log = <String>[];
       final machine = CommandStateMachineTestHost(
         configure: (sm) {
           sm.on(
             _RecordedCmd<_LaneEventA>(log),
-            coordination: CommandCoordination.onLane(targetLane),
+            dispatch: DispatchPolicy.onLane(targetLane),
           );
           sm.on(
             _RecordedCmd<_GroupBarrierEvent>(log),
-            cancelGroups: [barrierGroup],
+            dispatch: DispatchPolicy.cancelGroups([barrierGroup]),
           );
           sm.on(
             _RecordedCmd<_LaneEventB>(log),
-            coordination:
-                CommandCoordination.afterLanes([targetLane]) +
-                CommandCoordination.afterGroups([barrierGroup]),
+            dispatch:
+                DispatchPolicy.afterLanes([targetLane]) +
+                DispatchPolicy.afterGroups([barrierGroup]),
           );
         },
       );
@@ -510,23 +558,26 @@ void main() {
 
     test('V-T-SM-ORD-002: dropWhileLanes and dropWhileGroups settle dropped '
         'CompletableEvents immediately', () async {
-      final lane = ExecutionLane('busy');
+      final lane = CommandLane('busy');
       final group = CancelGroup('busyGroup');
       final log = <String>[];
       final machine = CommandStateMachineTestHost(
         configure: (sm) {
           sm.on(
             _RecordedCmd<_LaneEventA>(log),
-            coordination: CommandCoordination.onLane(lane),
+            dispatch: DispatchPolicy.onLane(lane),
           );
-          sm.on(_RecordedCmd<_GroupBarrierEvent>(log), cancelGroups: [group]);
+          sm.on(
+            _RecordedCmd<_GroupBarrierEvent>(log),
+            dispatch: DispatchPolicy.cancelGroups([group]),
+          );
           sm.on(
             _RecordedCmd<_DropLaneEvent>(log),
-            coordination: CommandCoordination.dropWhileLanes([lane]),
+            dispatch: DispatchPolicy.dropWhileLanes([lane]),
           );
           sm.on(
             _RecordedCmd<_DropGroupEvent>(log),
-            coordination: CommandCoordination.dropWhileGroups([group]),
+            dispatch: DispatchPolicy.dropWhileGroups([group]),
           );
         },
       );
@@ -572,23 +623,27 @@ void main() {
         'debounced, rotates group with self-exclusion, and awaits async '
         'after()', () async {
       final sessionGroup = CancelGroup('session');
-      final sharedLane = ExecutionLane('seq');
+      final sharedLane = CommandLane('seq');
       final log = <String>[];
       final machine = CommandStateMachineTestHost(
         configure: (sm) {
           sm.on(
             _RecordedCmd<_LaneEventA>(log),
-            cancelGroups: [sessionGroup],
-            coordination: CommandCoordination.onLane(sharedLane),
+            dispatch:
+                DispatchPolicy.cancelGroups([sessionGroup]) +
+                DispatchPolicy.onLane(sharedLane),
           );
-          sm.on(_DebouncedGroupCmd(log), cancelGroups: [sessionGroup]);
+          sm.on(
+            _DebouncedGroupCmd(log),
+            dispatch: DispatchPolicy.cancelGroups([sessionGroup]),
+          );
           sm.on(
             _RecordedCmd<_ReplacementEvent>(log),
             // Self-subscribed AND cancelAndAwaitGroups on sessionGroup.
-            cancelGroups: [sessionGroup],
-            coordination:
-                CommandCoordination.cancelAndAwaitGroups([sessionGroup]) +
-                CommandCoordination.onLane(sharedLane),
+            dispatch:
+                DispatchPolicy.cancelGroups([sessionGroup]) +
+                DispatchPolicy.cancelAndAwaitGroups([sessionGroup]) +
+                DispatchPolicy.onLane(sharedLane),
           );
         },
       );
@@ -645,9 +700,9 @@ void main() {
 
     test('V-T-SM-ORD-003: wait-queue cancellation in WaitingBarriers and '
         'QueuedInLane across cancel vectors', () async {
-      final barrierLane = ExecutionLane('barrier');
+      final barrierLane = CommandLane('barrier');
       final waitGroup = CancelGroup('waiters');
-      final sharedLane = ExecutionLane('queue');
+      final sharedLane = CommandLane('queue');
       final cancelsOtherGroup = CancelGroup('trigger');
 
       // 1. cancelGroup, cancelsGroups, and restartable while WaitingBarriers / QueuedInLane.
@@ -656,33 +711,36 @@ void main() {
         configure: (sm) {
           sm.on(
             _RecordedCmd<_LaneEventA>(log1),
-            coordination: CommandCoordination.onLane(barrierLane),
+            dispatch: DispatchPolicy.onLane(barrierLane),
           );
           sm.on(
             _RecordedCmd<_GroupBarrierEvent>(log1),
-            cancelGroups: [waitGroup],
-            coordination: CommandCoordination.afterLanes([barrierLane]),
+            dispatch:
+                DispatchPolicy.cancelGroups([waitGroup]) +
+                DispatchPolicy.afterLanes([barrierLane]),
           );
           sm.on(
             _RecordedCmd<_LaneEventB>(log1),
-            cancelGroups: [waitGroup],
-            coordination: CommandCoordination.onLane(sharedLane),
+            dispatch:
+                DispatchPolicy.cancelGroups([waitGroup]) +
+                DispatchPolicy.onLane(sharedLane),
           );
           sm.on(
             _RecordedCmd<_ReplacementEvent>(
               log1,
-              policy: const EventPolicy.restartable(),
+              policy: const CommandPolicy.restartable(),
             ),
-            coordination: CommandCoordination.afterLanes([barrierLane]),
+            dispatch: DispatchPolicy.afterLanes([barrierLane]),
           );
           sm.on(
             _RecordedCmd<_DropGroupEvent>(log1),
-            cancelsGroups: [cancelsOtherGroup],
+            dispatch: DispatchPolicy.cancelsGroups([cancelsOtherGroup]),
           );
           sm.on(
             _RecordedCmd<_DropLaneEvent>(log1),
-            cancelGroups: [cancelsOtherGroup],
-            coordination: CommandCoordination.onLane(sharedLane),
+            dispatch:
+                DispatchPolicy.cancelGroups([cancelsOtherGroup]) +
+                DispatchPolicy.onLane(sharedLane),
           );
         },
       );
@@ -737,11 +795,11 @@ void main() {
           configure: (sm) {
             sm.on(
               _RecordedCmd<_LaneEventA>(log2),
-              coordination: CommandCoordination.onLane(barrierLane),
+              dispatch: DispatchPolicy.onLane(barrierLane),
             );
             sm.on(
               _RecordedCmd<_LaneEventB>(log2),
-              coordination: CommandCoordination.afterLanes([barrierLane]),
+              dispatch: DispatchPolicy.afterLanes([barrierLane]),
             );
           },
         );
@@ -772,19 +830,17 @@ void main() {
     });
 
     test('init() rejects self-lane waits and afterLanes cycles, keeps distinct '
-        'ExecutionLane instances isolated', () {
-      final l1 = ExecutionLane('same');
-      final l2 = ExecutionLane('same');
-      final l3 = ExecutionLane('third');
+        'CommandLane instances isolated', () {
+      final l1 = CommandLane('same');
+      final l2 = CommandLane('same');
+      final l3 = CommandLane('third');
       expect(identical(l1, l2), isFalse);
 
       // Self-lane afterLanes throws StateError and keeps uninitialized.
       final selfCycle = _CyclicMachine((sm) {
         sm.on(
           _DummyCmd<int>(),
-          coordination:
-              CommandCoordination.onLane(l1) +
-              CommandCoordination.afterLanes([l1]),
+          dispatch: DispatchPolicy.onLane(l1) + DispatchPolicy.afterLanes([l1]),
         );
       });
       expect(selfCycle.init, throwsStateError);
@@ -794,15 +850,11 @@ void main() {
       final twoCycle = _CyclicMachine((sm) {
         sm.on(
           _DummyCmd<int>(),
-          coordination:
-              CommandCoordination.onLane(l1) +
-              CommandCoordination.afterLanes([l2]),
+          dispatch: DispatchPolicy.onLane(l1) + DispatchPolicy.afterLanes([l2]),
         );
         sm.on(
           _DummyCmd<String>(),
-          coordination:
-              CommandCoordination.onLane(l2) +
-              CommandCoordination.afterLanes([l1]),
+          dispatch: DispatchPolicy.onLane(l2) + DispatchPolicy.afterLanes([l1]),
         );
       });
       expect(twoCycle.init, throwsStateError);
@@ -812,36 +864,30 @@ void main() {
       final threeCycle = _CyclicMachine((sm) {
         sm.on(
           _DummyCmd<int>(),
-          coordination:
-              CommandCoordination.onLane(l1) +
-              CommandCoordination.afterLanes([l2]),
+          dispatch: DispatchPolicy.onLane(l1) + DispatchPolicy.afterLanes([l2]),
         );
         sm.on(
           _DummyCmd<String>(),
-          coordination:
-              CommandCoordination.onLane(l2) +
-              CommandCoordination.afterLanes([l3]),
+          dispatch: DispatchPolicy.onLane(l2) + DispatchPolicy.afterLanes([l3]),
         );
         sm.on(
           _DummyCmd<bool>(),
-          coordination:
-              CommandCoordination.onLane(l3) +
-              CommandCoordination.afterLanes([l1]),
+          dispatch: DispatchPolicy.onLane(l3) + DispatchPolicy.afterLanes([l1]),
         );
       });
       expect(threeCycle.init, throwsStateError);
 
-      // Distinct ExecutionLane('same') instances serialize independently.
+      // Distinct CommandLane('same') instances serialize independently.
       final log = <String>[];
       final isolated = CommandStateMachineTestHost(
         configure: (sm) {
           sm.on(
             _RecordedCmd<_LaneEventA>(log),
-            coordination: CommandCoordination.onLane(l1),
+            dispatch: DispatchPolicy.onLane(l1),
           );
           sm.on(
             _RecordedCmd<_LaneEventB>(log),
-            coordination: CommandCoordination.onLane(l2),
+            dispatch: DispatchPolicy.onLane(l2),
           );
         },
       )..init();
@@ -866,9 +912,9 @@ void main() {
             sm.on(
               _RecordedCmd<_SeqGroupEvent>(
                 log,
-                policy: const EventPolicy.sequential(),
+                policy: const CommandPolicy.sequential(),
               ),
-              cancelGroups: [group],
+              dispatch: DispatchPolicy.cancelGroups([group]),
             );
           },
         );
@@ -910,55 +956,52 @@ void main() {
       },
     );
 
-    test(
-      'G-SM-CORE-003 regression: restartable command on ExecutionLane cancels '
-      'synchronously and awaits async after()',
-      () async {
-        final lane = ExecutionLane('restartLane');
-        final log = <String>[];
-        final machine = CommandStateMachineTestHost(
-          configure: (sm) {
-            sm.on(
-              _RecordedCmd<_RestartLaneEvent>(
-                log,
-                policy: const EventPolicy.restartable(),
-              ),
-              coordination: CommandCoordination.onLane(lane),
-            );
-          },
-        );
-        await machine.init();
+    test('G-SM-CORE-003 regression: restartable command on CommandLane cancels '
+        'synchronously and awaits async after()', () async {
+      final lane = CommandLane('restartLane');
+      final log = <String>[];
+      final machine = CommandStateMachineTestHost(
+        configure: (sm) {
+          sm.on(
+            _RecordedCmd<_RestartLaneEvent>(
+              log,
+              policy: const CommandPolicy.restartable(),
+            ),
+            dispatch: DispatchPolicy.onLane(lane),
+          );
+        },
+      );
+      await machine.init();
 
-        final after1 = Completer<void>();
-        final e1 = _RestartLaneEvent('R1', afterGate: after1);
-        final e2 = _RestartLaneEvent('R2');
-        final f1 = machine.addCompletable(e1);
+      final after1 = Completer<void>();
+      final e1 = _RestartLaneEvent('R1', afterGate: after1);
+      final e2 = _RestartLaneEvent('R2');
+      final f1 = machine.addCompletable(e1);
 
-        e1.gate.complete();
-        await Future<void>.delayed(Duration.zero);
-        expect(log, ['before:R1', 'start:R1', 'after-enter:R1']);
+      e1.gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(log, ['before:R1', 'start:R1', 'after-enter:R1']);
 
-        final f2 = machine.addCompletable(e2);
-        await f1;
-        await Future<void>.delayed(Duration.zero);
-        expect(log, ['before:R1', 'start:R1', 'after-enter:R1']);
+      final f2 = machine.addCompletable(e2);
+      await f1;
+      await Future<void>.delayed(Duration.zero);
+      expect(log, ['before:R1', 'start:R1', 'after-enter:R1']);
 
-        after1.complete();
-        e2.gate.complete();
-        await f2;
-        expect(log, [
-          'before:R1',
-          'start:R1',
-          'after-enter:R1',
-          'after-exit:R1',
-          'before:R2',
-          'start:R2',
-          'after-enter:R2',
-          'after-exit:R2',
-        ]);
-        await machine.dispose();
-      },
-    );
+      after1.complete();
+      e2.gate.complete();
+      await f2;
+      expect(log, [
+        'before:R1',
+        'start:R1',
+        'after-enter:R1',
+        'after-exit:R1',
+        'before:R2',
+        'start:R2',
+        'after-enter:R2',
+        'after-exit:R2',
+      ]);
+      await machine.dispose();
+    });
 
     test('G-SM-CORE-003 regression: cancellation inside onCommandStart or '
         'bindContext skips both before() and execute()', () async {
@@ -991,7 +1034,7 @@ void main() {
 
     test('dropWhileLanes ignores barrier-waiting jobs and onCommandComplete '
         'cannot overtake barrier waiters (F-13, C6)', () async {
-      final lane = ExecutionLane('target');
+      final lane = CommandLane('target');
       final barrierGroup = CancelGroup('barrier');
       final log = <String>[];
       late CommandStateMachineTestHost machine;
@@ -999,21 +1042,21 @@ void main() {
         configure: (sm) {
           sm.on(
             _RecordedCmd<_GroupBarrierEvent>(log),
-            cancelGroups: [barrierGroup],
+            dispatch: DispatchPolicy.cancelGroups([barrierGroup]),
           );
           sm.on(
             _RecordedCmd<_LaneEventA>(log),
-            coordination: CommandCoordination.onLane(
+            dispatch: DispatchPolicy.onLane(
               lane,
-            ).merge(CommandCoordination.afterGroups([barrierGroup])),
+            ).merge(DispatchPolicy.afterGroups([barrierGroup])),
           );
           sm.on(
             _RecordedCmd<_DropLaneEvent>(log),
-            coordination: CommandCoordination.dropWhileLanes([lane]),
+            dispatch: DispatchPolicy.dropWhileLanes([lane]),
           );
           sm.on(
             _RecordedCmd<_LaneEventB>(log),
-            coordination: CommandCoordination.onLane(lane),
+            dispatch: DispatchPolicy.onLane(lane),
           );
         },
       );
@@ -1058,7 +1101,7 @@ void main() {
 
     test('stale _LaneState removal during nested promote preserves lane mutual '
         'exclusion (H1)', () async {
-      final laneL = ExecutionLane('L');
+      final laneL = CommandLane('L');
       final groupN = CancelGroup('GN');
       final groupB = CancelGroup('GB');
       var activeOnL = 0;
@@ -1076,25 +1119,27 @@ void main() {
         configure: (self) {
           self.on(
             _RecordedCmd<_LaneEventA>(log, onOverlapChange: track),
-            coordination: CommandCoordination.onLane(laneL),
+            dispatch: DispatchPolicy.onLane(laneL),
           );
           self.on(
             _SyncLaneBCmd(log, onOverlapChange: track),
-            cancelGroups: [groupN],
-            coordination: CommandCoordination.onLane(laneL),
+            dispatch:
+                DispatchPolicy.cancelGroups([groupN]) +
+                DispatchPolicy.onLane(laneL),
           );
           self.on(
             _RecordedCmd<_DropLaneEvent>(log, onOverlapChange: track),
-            cancelGroups: [groupB],
-            coordination: CommandCoordination.onLane(laneL),
+            dispatch:
+                DispatchPolicy.cancelGroups([groupB]) +
+                DispatchPolicy.onLane(laneL),
           );
           self.on(
             _RecordedCmd<_DropGroupEvent>(log, onOverlapChange: track),
-            coordination: CommandCoordination.onLane(laneL),
+            dispatch: DispatchPolicy.onLane(laneL),
           );
           self.on(
             _CancelBAndAddCCmd(self, log, groupB, gateC),
-            coordination: CommandCoordination.afterGroups([groupN]),
+            dispatch: DispatchPolicy.afterGroups([groupN]),
           );
         },
       );
@@ -1138,10 +1183,13 @@ void main() {
       late final CommandStateMachineTestHost machine;
       machine = CommandStateMachineTestHost(
         configure: (self) {
-          self.on(_RecordedCmd<_GroupBarrierEvent>(log), cancelGroups: [group]);
+          self.on(
+            _RecordedCmd<_GroupBarrierEvent>(log),
+            dispatch: DispatchPolicy.cancelGroups([group]),
+          );
           self.on(
             _RecordedCmd<_ReplacementEvent>(log),
-            coordination: CommandCoordination.cancelAndAwaitGroups([group]),
+            dispatch: DispatchPolicy.cancelAndAwaitGroups([group]),
           );
           self.registerObserver(
             _CancelSpawnObserver(
@@ -1197,12 +1245,13 @@ void main() {
         configure: (self) {
           self.on(
             _RecordedCmd<_GroupBarrierEvent>(log),
-            cancelGroups: [groupG],
+            dispatch: DispatchPolicy.cancelGroups([groupG]),
           );
           self.on(
             _RecordedCmd<_ReplacementEvent>(log),
-            cancelGroups: [groupG, groupH],
-            cancelsGroups: [groupG],
+            dispatch:
+                DispatchPolicy.cancelGroups([groupG, groupH]) +
+                DispatchPolicy.cancelsGroups([groupG]),
           );
           self.registerObserver(
             _CancelSpawnObserver(
@@ -1344,4 +1393,17 @@ final class CommandStateMachineTestHost
   }) : super(initialState: 'init') {
     configure(this);
   }
+}
+
+final class _CancelReasonObserver with StateMachineObserver, CommandObserver {
+  _CancelReasonObserver(this.reasons);
+  final List<CancelReason> reasons;
+
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) => reasons.add(reason);
 }

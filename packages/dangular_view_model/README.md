@@ -126,7 +126,7 @@ Run all Flutter examples via `flutter test packages/dangular_view_model/test/exa
 |---|---|
 | [`main.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_view_model/example/main.dart) | `ViewModelScope`, `selectListenable`, `ViewModelNotificationListener` |
 | [`search_transform.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_view_model/example/search_transform.dart) | `ViewEventTransformBuilder.debounceDistinct` with `CommandViewModel` |
-| [`media_coordination.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_view_model/example/media_coordination.dart) | `ExecutionLane`, `CancelGroup` barriers, `restartable` / `droppable`, `parentCancelToken` |
+| [`media_coordination.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_view_model/example/media_coordination.dart) | `CommandLane`, `DispatchPolicy`, `CancelGroup` barriers, `CommandPolicy.restartable` / `droppable`, `parentCancelToken` |
 | [`supervised_view_model.dart`](https://github.com/dfdgsdfg/fp_di/blob/main/packages/dangular_view_model/example/supervised_view_model.dart) | `ViewModelSupervisor`, `ViewModelScope`, child rotations, rollback, and `reboot` |
 
 ## Specifications

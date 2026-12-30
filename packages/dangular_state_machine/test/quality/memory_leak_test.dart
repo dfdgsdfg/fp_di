@@ -83,7 +83,7 @@ final class _PeriodicEv extends _LeakEvent {
 }
 
 final _workGroup = CancelGroup('leak_work');
-final _seqLane = ExecutionLane('leak_seq');
+final _seqLane = CommandLane('leak_seq');
 
 final class _PayloadCommand extends Command<Object?, _SetStateEv> {
   _PayloadCommand(this.retainedByCommand);
@@ -97,7 +97,7 @@ final class _PayloadCommand extends Command<Object?, _SetStateEv> {
 
 final class _SeqCmd extends Command<Object?, _SeqEv> {
   @override
-  EventPolicy get policy => const EventPolicy.sequential();
+  CommandPolicy get policy => const CommandPolicy.sequential();
 
   @override
   Future<void> execute(CommandContext<Object?, _SeqEv> context) async {
@@ -109,7 +109,7 @@ final class _SeqCmd extends Command<Object?, _SeqEv> {
 
 final class _RestartCmd extends Command<Object?, _RestartEv> {
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
 
   @override
   Future<void> execute(CommandContext<Object?, _RestartEv> context) async {
@@ -122,7 +122,7 @@ final class _RestartCmd extends Command<Object?, _RestartEv> {
 
 final class _DropCmd extends Command<Object?, _DropEv> {
   @override
-  EventPolicy get policy => const EventPolicy.droppable();
+  CommandPolicy get policy => const CommandPolicy.droppable();
 
   @override
   Future<void> execute(CommandContext<Object?, _DropEv> context) async {
@@ -135,8 +135,8 @@ final class _DropCmd extends Command<Object?, _DropEv> {
 
 final class _DebounceCmd extends Command<Object?, _DebounceEv> {
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceSequential(Duration(milliseconds: 5));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceSequential(Duration(milliseconds: 5));
 
   @override
   void execute(CommandContext<Object?, _DebounceEv> context) {
@@ -146,7 +146,7 @@ final class _DebounceCmd extends Command<Object?, _DebounceEv> {
 
 final class _GroupCmd extends Command<Object?, _GroupEv> {
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(CommandContext<Object?, _GroupEv> context) async {
@@ -171,7 +171,7 @@ final class _AfterLaneCmd extends Command<Object?, _AfterLaneEv> {
 
 final class _TimeoutInnerCmd extends Command<Object?, _TimeoutEv> {
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(CommandContext<Object?, _TimeoutEv> context) async {
@@ -183,7 +183,7 @@ final class _TimeoutInnerCmd extends Command<Object?, _TimeoutEv> {
 
 final class _StreamCmd extends Command<Object?, _StreamEv> {
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
 
   @override
   Future<void> execute(CommandContext<Object?, _StreamEv> context) =>
@@ -217,18 +217,15 @@ final class _LeakMachine extends CommandStateMachine<Object?, _LeakEvent>
   }) {
     on(
       _PayloadCommand(commandPayload),
-      coordination: CommandCoordination(lane: _seqLane),
+      dispatch: DispatchPolicy(lane: _seqLane),
     );
-    on(_SeqCmd(), coordination: CommandCoordination(lane: _seqLane));
+    on(_SeqCmd(), dispatch: DispatchPolicy(lane: _seqLane));
     on(_RestartCmd());
     on(_DropCmd());
     on(_DebounceCmd());
-    on(_GroupCmd(), cancelGroups: [_workGroup]);
-    on(_CancelGroupCmd(), cancelsGroups: [_workGroup]);
-    on(
-      _AfterLaneCmd(),
-      coordination: CommandCoordination(afterLanes: {_seqLane}),
-    );
+    on(_GroupCmd(), dispatch: DispatchPolicy.cancelGroups([_workGroup]));
+    on(_CancelGroupCmd(), dispatch: DispatchPolicy.cancelsGroups([_workGroup]));
+    on(_AfterLaneCmd(), dispatch: DispatchPolicy(afterLanes: {_seqLane}));
     on(_TimeoutInnerCmd().withTimeout(const Duration(hours: 1)));
     on(_StreamCmd());
     on(_PeriodicCmd());
@@ -1467,14 +1464,14 @@ final class _PlanLeakCmd extends Command<Object?, _PlanLeakEv> {
 
 final class _PlanLeakMachine extends CommandStateMachine<Object?, Object> {
   _PlanLeakMachine() : super(initialState: 'init') {
-    on(_PlanLeakCmd(), coordination: CommandCoordination.onLane(lane));
+    on(_PlanLeakCmd(), dispatch: DispatchPolicy.onLane(lane));
     onPlan<CommandPlan<Object?, Object>>(
       (plan) => plan,
-      coordination: CommandCoordination.onLane(lane),
+      dispatch: DispatchPolicy.onLane(lane),
     );
   }
 
-  final lane = ExecutionLane('plan_leak');
+  final lane = CommandLane('plan_leak');
 }
 
 Future<CoordinationTemporalObserver> _setupCoordinationObserverDetachesMachine(

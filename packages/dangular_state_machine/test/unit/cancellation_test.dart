@@ -433,7 +433,7 @@ void main() {
         await profileStarted.future;
         expect(machine.startedProfiles, [1]);
 
-        // Logout command declares cancelsGroups: {authGroup}.
+        // Logout command declares DispatchPolicy.cancelsGroups([authGroup]).
         const logoutEvent = _Logout();
         await machine.addCompletable(logoutEvent);
 
@@ -690,8 +690,14 @@ final class _DualGroupIdentityMachine extends CommandStateMachine<int, Object> {
     CancelGroup groupB,
     List<String> cancelled,
   ) : super(initialState: 0) {
-    on(_WaitGroupCmd<_GroupAEvent>('a', cancelled), cancelGroups: [groupA]);
-    on(_WaitGroupCmd<_GroupBEvent>('b', cancelled), cancelGroups: [groupB]);
+    on(
+      _WaitGroupCmd<_GroupAEvent>('a', cancelled),
+      dispatch: DispatchPolicy.cancelGroups([groupA]),
+    );
+    on(
+      _WaitGroupCmd<_GroupBEvent>('b', cancelled),
+      dispatch: DispatchPolicy.cancelGroups([groupB]),
+    );
   }
 }
 
@@ -732,7 +738,7 @@ final class _InlineSetCommand extends Command<int, int> {
   @override
   Type get eventType => int;
   @override
-  EventPolicy get policy => const EventPolicy.inline();
+  CommandPolicy get policy => const CommandPolicy.inline();
   @override
   void execute(CommandContext<int, int> context) => context.emit(context.event);
 }
@@ -793,7 +799,7 @@ final class _FetchProfileCommand extends Command<String, _FetchProfile> {
   @override
   Type get eventType => _FetchProfile;
   @override
-  EventPolicy get policy => const EventPolicy.sequential();
+  CommandPolicy get policy => const CommandPolicy.sequential();
   @override
   Future<void> execute(CommandContext<String, _FetchProfile> context) async {
     startedIds.add(context.event.id);
@@ -818,8 +824,8 @@ final class _DebouncedSearchCommand extends Command<String, _DebouncedSearch> {
   @override
   Type get eventType => _DebouncedSearch;
   @override
-  EventPolicy get policy =>
-      const EventPolicy.debounceRestartable(Duration(milliseconds: 30));
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceRestartable(Duration(milliseconds: 30));
   @override
   void execute(CommandContext<String, _DebouncedSearch> context) {
     ran.add(context.event.query);
@@ -837,10 +843,13 @@ final class _GroupMachine extends CommandStateMachine<String, Object> {
   }) : super(initialState: 'init') {
     on(
       _FetchProfileCommand(profileStarted, profileGate, startedProfiles),
-      cancelGroups: [authGroup],
+      dispatch: DispatchPolicy.cancelGroups([authGroup]),
     );
-    on(_LogoutCommand(), cancelsGroups: [authGroup]);
-    on(_DebouncedSearchCommand(searchRan), cancelGroups: [searchGroup]);
+    on(_LogoutCommand(), dispatch: DispatchPolicy.cancelsGroups([authGroup]));
+    on(
+      _DebouncedSearchCommand(searchRan),
+      dispatch: DispatchPolicy.cancelGroups([searchGroup]),
+    );
   }
 
   final startedProfiles = <int>[];
@@ -861,7 +870,7 @@ final class _ModeACommand extends Command<String, _ModeA> {
   @override
   Type get eventType => _ModeA;
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
   @override
   Future<void> execute(CommandContext<String, _ModeA> context) async {
     context.cancelToken.addListener(() => machine.modeACancelled = true);
@@ -877,7 +886,7 @@ final class _ModeBCommand extends Command<String, _ModeB> {
   @override
   Type get eventType => _ModeB;
   @override
-  EventPolicy get policy => const EventPolicy.concurrent();
+  CommandPolicy get policy => const CommandPolicy.concurrent();
   @override
   Future<void> execute(CommandContext<String, _ModeB> context) async {
     context.cancelToken.addListener(() => machine.modeBCancelled = true);
@@ -893,8 +902,18 @@ final class _MutualMachine extends CommandStateMachine<String, Object> {
     required this.gateB,
     super.observers,
   }) : super(initialState: 'idle') {
-    on(_ModeACommand(this), cancelGroups: [group], cancelsGroups: [group]);
-    on(_ModeBCommand(this), cancelGroups: [group], cancelsGroups: [group]);
+    on(
+      _ModeACommand(this),
+      dispatch:
+          DispatchPolicy.cancelGroups([group]) +
+          DispatchPolicy.cancelsGroups([group]),
+    );
+    on(
+      _ModeBCommand(this),
+      dispatch:
+          DispatchPolicy.cancelGroups([group]) +
+          DispatchPolicy.cancelsGroups([group]),
+    );
   }
 
   final Completer<void> gateA;

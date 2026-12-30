@@ -1,9 +1,9 @@
 /-!
 # Horizontal Coordination Partial Join-Semilattice
 
-Models `CommandCoordination` (`specs/state_machine/coordination/spec.md`) as a
-bounded partial join-semilattice over optional `ExecutionLane` identity plus
-five target-set predicates, and proves identity, commutativity, associativity,
+Models `DispatchPolicy` (`specs/state_machine/coordination/spec.md`) as a
+bounded partial join-semilattice over optional `CommandLane` identity plus
+seven target-set predicates, and proves identity, commutativity, associativity,
 idempotence, and distinct-lane conflict rejection.
 
 Hypotheses:
@@ -14,9 +14,11 @@ Hypotheses:
 
 namespace Verification.StateMachine
 
-/-- Abstract horizontal coordination metadata over lanes `L` and groups `G`. -/
+/-- Abstract dispatch policy metadata over lanes `L` and groups `G`. -/
 structure Coordination (L G : Type) where
   lane : Option L
+  cancelGroups : G → Prop
+  cancelsGroups : G → Prop
   afterLanes : L → Prop
   afterGroups : G → Prop
   cancelAndAwaitGroups : G → Prop
@@ -25,18 +27,22 @@ structure Coordination (L G : Type) where
 
 namespace Coordination
 
-/-- Identity element `CommandCoordination.none()`. -/
+/-- Identity element `DispatchPolicy.none()`. -/
 def none {L G : Type} : Coordination L G where
   lane := Option.none
+  cancelGroups := fun _ => False
+  cancelsGroups := fun _ => False
   afterLanes := fun _ => False
   afterGroups := fun _ => False
   cancelAndAwaitGroups := fun _ => False
   dropWhileLanes := fun _ => False
   dropWhileGroups := fun _ => False
 
-/-- Extensional equivalence comparing `lane` and all five target sets. -/
+/-- Extensional equivalence comparing `lane` and all seven target sets. -/
 def Equiv {L G : Type} (a b : Coordination L G) : Prop :=
   a.lane = b.lane ∧
+    (∀ g, a.cancelGroups g ↔ b.cancelGroups g) ∧
+    (∀ g, a.cancelsGroups g ↔ b.cancelsGroups g) ∧
     (∀ l, a.afterLanes l ↔ b.afterLanes l) ∧
     (∀ g, a.afterGroups g ↔ b.afterGroups g) ∧
     (∀ g, a.cancelAndAwaitGroups g ↔ b.cancelAndAwaitGroups g) ∧
@@ -50,7 +56,7 @@ def mergeLane {L : Type} [DecidableEq L] : Option L → Option L → Option (Opt
   | Option.some l₁, Option.some l₂ =>
       if l₁ = l₂ then Option.some (Option.some l₁) else Option.none
 
-/-- Partial `CommandCoordination.merge` returning `Option.none` on lane conflict. -/
+/-- Partial `DispatchPolicy.merge` returning `Option.none` on lane conflict. -/
 def merge {L G : Type} [DecidableEq L] (a b : Coordination L G) :
     Option (Coordination L G) :=
   match mergeLane a.lane b.lane with
@@ -58,6 +64,8 @@ def merge {L G : Type} [DecidableEq L] (a b : Coordination L G) :
   | Option.some mergedLane =>
       Option.some {
         lane := mergedLane
+        cancelGroups := fun g => a.cancelGroups g ∨ b.cancelGroups g
+        cancelsGroups := fun g => a.cancelsGroups g ∨ b.cancelsGroups g
         afterLanes := fun l => a.afterLanes l ∨ b.afterLanes l
         afterGroups := fun g => a.afterGroups g ∨ b.afterGroups g
         cancelAndAwaitGroups := fun g => a.cancelAndAwaitGroups g ∨ b.cancelAndAwaitGroups g
@@ -85,7 +93,7 @@ def mergeBind {L G : Type} [DecidableEq L] (a : Coordination L G)
   | Option.some b => merge a b
 
 theorem equiv_refl {L G : Type} (a : Coordination L G) : Equiv a a :=
-  ⟨rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl⟩
+  ⟨rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => Iff.rfl⟩
 
 theorem merge_none_left {L G : Type} [DecidableEq L] (a : Coordination L G) :
     OptEquiv (merge (none : Coordination L G) a) (Option.some a) := by

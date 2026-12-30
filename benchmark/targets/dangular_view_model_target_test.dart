@@ -34,7 +34,7 @@ final class _GateEv {
 
 final class _GateCmd extends ViewCommand<int, int, _GateEv> {
   @override
-  EventPolicy get policy => EventPolicy.sequential();
+  CommandPolicy get policy => CommandPolicy.sequential();
 
   @override
   Future<void> execute(ViewCommandContext<int, int, _GateEv> context) async {

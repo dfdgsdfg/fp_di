@@ -79,7 +79,7 @@ final class _SearchSubmittedCommand
   ];
 
   @override
-  EventPolicy get policy => const EventPolicy.restartable();
+  CommandPolicy get policy => const CommandPolicy.restartable();
 
   @override
   Future<void> execute(
@@ -103,7 +103,7 @@ final class _SearchSubmittedCommand
 
 final class _ClearSearchCommand extends Command<SearchState, ClearSearch> {
   @override
-  EventPolicy get policy => const EventPolicy.sequential();
+  CommandPolicy get policy => const CommandPolicy.sequential();
 
   @override
   void execute(CommandContext<SearchState, ClearSearch> context) {
