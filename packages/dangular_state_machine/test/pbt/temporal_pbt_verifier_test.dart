@@ -515,6 +515,7 @@ void main() {
   );
 
   _registerNarrowInferenceTests();
+  _registerCoordinationSynthesisTests();
 }
 
 final class _DebouncedCmd extends Command<int, String> {
@@ -710,5 +711,306 @@ void _registerNarrowInferenceTests() {
         expect(failReport.passed, isFalse);
       },
     );
+  });
+}
+
+final class _CoordSynthEvent with CompletableEventMixin {
+  _CoordSynthEvent(this.id, {required this.behavior, this.token});
+
+  final int id;
+  final LaneQueueBehavior behavior;
+  final CancelToken? token;
+}
+
+final class _CoordSynthReplaceEvent with CompletableEventMixin {
+  _CoordSynthReplaceEvent(this.id);
+
+  final int id;
+}
+
+final class _CoordSynthCmd extends Command<int, _CoordSynthEvent> {
+  const _CoordSynthCmd(this.fuzz);
+
+  final AsyncFuzzController fuzz;
+
+  @override
+  Type get eventType => _CoordSynthEvent;
+
+  @override
+  Future<void> execute(CommandContext<int, _CoordSynthEvent> context) async {
+    final ev = context.event;
+    final task = fuzz.schedule<void>(
+      'synth:${ev.id}',
+      () {},
+      onError: () => StateError('synth-err:${ev.id}'),
+    );
+    final race = Completer<void>();
+    final detach = context.cancelToken.addListener(() {
+      if (!race.isCompleted) race.complete();
+    });
+    unawaited(
+      task.then(
+        (_) {
+          if (!race.isCompleted) race.complete();
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!race.isCompleted) race.completeError(error, stack);
+        },
+      ),
+    );
+    try {
+      await race.future;
+    } finally {
+      detach();
+    }
+    if (!context.cancelToken.isCancelled) {
+      context.emit(context.currentState + 1);
+    }
+  }
+}
+
+final class _CoordSynthReplaceCmd
+    extends Command<int, _CoordSynthReplaceEvent> {
+  const _CoordSynthReplaceCmd(this.fuzz);
+
+  final AsyncFuzzController fuzz;
+
+  @override
+  Type get eventType => _CoordSynthReplaceEvent;
+
+  @override
+  Future<void> execute(
+    CommandContext<int, _CoordSynthReplaceEvent> context,
+  ) async {
+    final task = fuzz.schedule<void>('synth_rep:${context.event.id}', () {});
+    final race = Completer<void>();
+    final detach = context.cancelToken.addListener(() {
+      if (!race.isCompleted) race.complete();
+    });
+    unawaited(
+      task.then(
+        (_) {
+          if (!race.isCompleted) race.complete();
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!race.isCompleted) race.completeError(error, stack);
+        },
+      ),
+    );
+    try {
+      await race.future;
+    } finally {
+      detach();
+    }
+    if (!context.cancelToken.isCancelled) {
+      context.emit(context.currentState + 10);
+    }
+  }
+}
+
+final class _CoordSynthMachine extends CommandStateMachine<int, Object> {
+  _CoordSynthMachine(this.fuzz, {required this.onUnstarted})
+    : super(initialState: 0) {
+    on(
+      _CoordSynthCmd(fuzz),
+      dispatch:
+          DispatchPolicy.onLane(lane) + DispatchPolicy.cancelGroups([group]),
+    );
+    on(
+      _CoordSynthReplaceCmd(fuzz),
+      dispatch: DispatchPolicy(lane: lane, cancelAndAwaitGroups: {group}),
+    );
+  }
+
+  final AsyncFuzzController fuzz;
+  final CommandLane lane = CommandLane('synth.lane');
+  final CancelGroup group = CancelGroup('synth.group');
+  final void Function(Object event, UnstartedEventReason reason) onUnstarted;
+
+  @override
+  CancelToken? eventCancelToken(Object event) =>
+      event is _CoordSynthEvent ? event.token : null;
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(Object event) =>
+      event is _CoordSynthEvent ? event.behavior : LaneQueueBehavior.enqueue;
+
+  @override
+  void onUnstartedEventSettled(Object event, UnstartedEventReason reason) =>
+      onUnstarted(event, reason);
+}
+
+final class _HungEnsurePlanEvent {
+  const _HungEnsurePlanEvent();
+}
+
+final class _HungEnsureMachine extends CommandStateMachine<int, Object> {
+  _HungEnsureMachine() : super(initialState: 0) {
+    onPlan<_HungEnsurePlanEvent>(
+      (_) => const CommandPlan<int, Object>.empty().ensure(
+        CommandPlan.awaitEffect<int, Object, void>((_) => hungCompleter.future),
+      ),
+    );
+  }
+
+  final Completer<void> hungCompleter = Completer<void>();
+}
+
+void _registerCoordinationSynthesisTests() {
+  group('Automatic coordination synthesis in StateMachineVerifier', () {
+    test(
+      'synthesizeCoordination drives cancelGroups, runPlan, token cancel, '
+      'policyStressBurst, and midFlightDispose with liveness non-vacuously',
+      () async {
+        var nextId = 1;
+        var policyDroppedCount = 0;
+        var cancelledCount = 0;
+
+        final verifier =
+            StateMachineVerifier.pbtOnly<
+              _CoordSynthMachine,
+              int,
+              dynamic,
+              Object,
+              dynamic,
+              dynamic
+            >(
+              create: (_, fuzz) => _CoordSynthMachine(
+                fuzz,
+                onUnstarted: (_, reason) {
+                  if (reason == UnstartedEventReason.policyDropped) {
+                    policyDroppedCount++;
+                  } else if (reason == UnstartedEventReason.cancelled) {
+                    cancelledCount++;
+                  }
+                },
+              ),
+              eventProbes: [
+                EventProbe<_CoordSynthMachine, Object>.withCancel(
+                  name: 'coordWork',
+                  weight: 4,
+                  build: (_, ctx, token) => _CoordSynthEvent(
+                    nextId++,
+                    behavior:
+                        LaneQueueBehavior.values[ctx.rng.nextInt(
+                          LaneQueueBehavior.values.length,
+                        )],
+                    token: token,
+                  ),
+                ),
+                EventProbe<_CoordSynthMachine, Object>.generated(
+                  name: 'coordReplace',
+                  weight: 2,
+                  build: (_, _) => _CoordSynthReplaceEvent(nextId++),
+                ),
+              ],
+              pbtConfig: const StateMachinePbtConfig(
+                runs: 50,
+                maxSteps: 22,
+                seed: 20261230,
+                synthesizeCoordination: true,
+                coordinationLiveness: true,
+                policyStressBurst: true,
+                includeMidFlightDispose: true,
+                requireTriggered: ['lane_releases', 'ensure_completes'],
+              ),
+            );
+
+        final result = await verifier.checkProperties();
+        expect(
+          result.passed,
+          isTrue,
+          reason: '${result.failure ?? result.vacuityFailure}',
+        );
+        final report = result.report!;
+        expect(report.actionStats['coordWork']?.executed, greaterThan(0));
+        expect(report.actionStats['__cancelGroup']?.executed, greaterThan(0));
+        expect(report.actionStats['__runPlan']?.executed, greaterThan(0));
+        expect(
+          report.actionStats['__cancelSynthesizedToken']?.executed,
+          greaterThan(0),
+        );
+        expect(
+          report.actionStats['__policyStressBurst']?.executed,
+          greaterThan(0),
+        );
+        expect(
+          report.actionStats['__midFlightDispose']?.executed,
+          greaterThan(0),
+        );
+        expect(report.vacuousProperties, isNot(contains('lane_releases')));
+        expect(report.vacuousProperties, isNot(contains('ensure_completes')));
+        expect(policyDroppedCount, greaterThan(0));
+        expect(cancelledCount, greaterThan(0));
+      },
+    );
+
+    test('monitorCoordination satisfies missing-spec guard without '
+        'allowMissingSpec', () async {
+      final verifier =
+          StateMachineVerifier.pbtOnly<
+            _NoSpecMachine,
+            int,
+            dynamic,
+            String,
+            dynamic,
+            dynamic
+          >(
+            create: (_, _) => _NoSpecMachine(),
+            eventProbes: [
+              EventProbe.finite(name: 'go', values: const ['x']),
+            ],
+            pbtConfig: const StateMachinePbtConfig(
+              runs: 3,
+              maxSteps: 4,
+              seed: 13,
+              monitorCoordination: true,
+            ),
+          );
+
+      final result = await verifier.checkProperties().timeout(
+        const Duration(seconds: 2),
+      );
+      expect(result.passed, isTrue, reason: '${result.failure}');
+    });
+
+    test('coordinationLiveness catches hung ensure cleanup', () async {
+      final verifier =
+          StateMachineVerifier.pbtOnly<
+            _HungEnsureMachine,
+            int,
+            dynamic,
+            Object,
+            dynamic,
+            dynamic
+          >(
+            create: (_, _) => _HungEnsureMachine(),
+            eventProbes: [
+              EventProbe.finite(
+                name: 'hung',
+                values: const [_HungEnsurePlanEvent()],
+                useCompletable: false,
+              ),
+            ],
+            dispose: (vm) {
+              if (!vm.hungCompleter.isCompleted) {
+                vm.hungCompleter.complete();
+              }
+              return vm.dispose();
+            },
+            pbtConfig: const StateMachinePbtConfig(
+              runs: 5,
+              maxSteps: 4,
+              seed: 17,
+              coordinationLiveness: true,
+            ),
+          );
+
+      final result = await verifier.checkProperties().timeout(
+        const Duration(seconds: 2),
+      );
+      expect(result.passed, isFalse);
+      expect(result.failure?.violation.propertyName, 'ensure_completes');
+    });
   });
 }

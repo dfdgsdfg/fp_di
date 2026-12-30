@@ -18,6 +18,11 @@ final class StateMachinePbtConfig {
     this.checkQuiescence = true,
     this.shrink = true,
     this.allowMissingSpec = false,
+    this.monitorCoordination = false,
+    this.coordinationLiveness = false,
+    this.synthesizeCoordination = false,
+    this.synthesizeCancelGroups = false,
+    this.synthesizePlans = false,
   }) : assert(runs > 0, 'runs must be positive'),
        assert(maxSteps > 0, 'maxSteps must be positive'),
        assert(burstSize >= 2, 'burstSize must be at least 2');
@@ -65,4 +70,35 @@ final class StateMachinePbtConfig {
   /// Whether `checkProperties()` allows running when no [TemporalSpec] resolves
   /// for the target machine.
   final bool allowMissingSpec;
+
+  /// Whether to attach `CoordinationTemporalObserver` automatically during
+  /// verifier runs.
+  final bool monitorCoordination;
+
+  /// Whether to enable `lane_releases` and `ensure_completes` liveness checks
+  /// on the auto-attached `CoordinationTemporalObserver`.
+  final bool coordinationLiveness;
+
+  /// Whether to enable automatic coordination monitoring, `cancelGroup`
+  /// actions, `runPlan` actions, and synthesized token cancellation actions.
+  final bool synthesizeCoordination;
+
+  /// Whether to synthesize `cancelGroup` actions for discovered cancel groups.
+  final bool synthesizeCancelGroups;
+
+  /// Whether to synthesize `runPlan` actions using deadlock-free topology
+  /// rules and optional `CancelSource` cancellation tokens.
+  final bool synthesizePlans;
+
+  /// Whether coordination monitoring is active under this configuration.
+  bool get effectiveMonitorCoordination =>
+      monitorCoordination || coordinationLiveness || synthesizeCoordination;
+
+  /// Whether `cancelGroup` synthesis is active under this configuration.
+  bool get effectiveSynthesizeCancelGroups =>
+      synthesizeCancelGroups || synthesizeCoordination;
+
+  /// Whether `runPlan` synthesis is active under this configuration.
+  bool get effectiveSynthesizePlans =>
+      synthesizePlans || synthesizeCoordination;
 }

@@ -1142,3 +1142,28 @@ bool stateMachineHasPendingWork(
 ) =>
     machine._pending.isNotEmpty ||
     machine._orderedSlots.any((slot) => slot.hasPending);
+
+/// Package-internal helper returning the distinct declared [CommandLane]s and
+/// [CancelGroup]s registered on [machine].
+({List<CommandLane> lanes, List<CancelGroup> cancelGroups})
+stateMachineCoordinationTopology(
+  CommandStateMachine<dynamic, dynamic> machine,
+) {
+  final lanes = LinkedHashSet<CommandLane>.identity();
+  final groups = LinkedHashSet<CancelGroup>.identity();
+  for (final slot in machine._orderedSlots) {
+    if (slot.declaredLane != null) lanes.add(slot.declaredLane!);
+    lanes.addAll(slot.childLanes);
+    lanes.addAll(slot.dispatch.afterLanes);
+    lanes.addAll(slot.dispatch.dropWhileLanes);
+    groups.addAll(slot.dispatch.cancelGroups);
+    groups.addAll(slot.dispatch.cancelsGroups);
+    groups.addAll(slot.dispatch.afterGroups);
+    groups.addAll(slot.dispatch.cancelAndAwaitGroups);
+    groups.addAll(slot.dispatch.dropWhileGroups);
+  }
+  return (
+    lanes: List<CommandLane>.unmodifiable(lanes),
+    cancelGroups: List<CancelGroup>.unmodifiable(groups),
+  );
+}

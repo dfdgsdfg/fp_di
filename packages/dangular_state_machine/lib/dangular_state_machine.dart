@@ -13,6 +13,7 @@ export 'src/machine/command_state_machine.dart'
         attachMachineChannelTap,
         isCapabilityLookupClosed,
         notifyRegisteredObservers,
+        stateMachineCoordinationTopology,
         stateMachineHasPendingWork;
 export 'src/mixins/external_channel_mixin.dart'
     hide attachExternalNotificationTap;

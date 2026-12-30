@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/src/machine/command_state_machine.dart'
+    show stateMachineCoordinationTopology, stateMachineHasPendingWork;
 import 'package:dangular_state_machine/testing.dart';
 import 'package:temporal_prop/temporal_prop.dart';
 
@@ -94,6 +97,7 @@ final class StateMachineVerifier<
     required this.externalProbes,
     required this.extraActions,
     required this.pbtConfig,
+    this.cancelGroupsOf,
     this.spec,
     this.directConfig,
     this.binding,
@@ -107,6 +111,7 @@ final class StateMachineVerifier<
   direct<VM extends CommandStateMachine<S, E>, S, N, E, ExtE, ExtN>({
     required DirectFiniteModelConfig<VM, S, N, E, ExtE, ExtN> config,
     TemporalSpec<S, N, E, ExtE, ExtN> Function()? spec,
+    List<CancelGroup> Function(VM vm)? cancelGroupsOf,
     StateMachinePbtConfig pbtConfig = const StateMachinePbtConfig(),
     List<PbtAction<VM>> extraActions = const [],
     FutureOr<void> Function(VM vm)? dispose,
@@ -114,6 +119,7 @@ final class StateMachineVerifier<
       StateMachineVerifier<VM, S, N, E, ExtE, ExtN, DirectMachineSnapshot<S>>._(
         create: (_, _) => config.create(),
         spec: spec,
+        cancelGroupsOf: cancelGroupsOf,
         directConfig: config,
         bindingFactory: config.toModelBinding,
         eventProbes: config.probes,
@@ -132,6 +138,7 @@ final class StateMachineVerifier<
     List<EventProbe<VM, E>> eventProbes = const [],
     List<ExternalEventProbe<VM, ExtE>> externalProbes = const [],
     List<PbtAction<VM>> extraActions = const [],
+    List<CancelGroup> Function(VM vm)? cancelGroupsOf,
     StateMachinePbtConfig pbtConfig = const StateMachinePbtConfig(),
     FutureOr<void> Function(VM vm)? dispose,
   }) => StateMachineVerifier<VM, S, N, E, ExtE, ExtN, M>._(
@@ -141,6 +148,7 @@ final class StateMachineVerifier<
     eventProbes: eventProbes,
     externalProbes: externalProbes,
     extraActions: extraActions,
+    cancelGroupsOf: cancelGroupsOf,
     pbtConfig: pbtConfig,
     dispose: dispose,
   );
@@ -153,6 +161,7 @@ final class StateMachineVerifier<
     List<EventProbe<VM, E>> eventProbes = const [],
     List<ExternalEventProbe<VM, ExtE>> externalProbes = const [],
     List<PbtAction<VM>> extraActions = const [],
+    List<CancelGroup> Function(VM vm)? cancelGroupsOf,
     StateMachinePbtConfig pbtConfig = const StateMachinePbtConfig(),
     FutureOr<void> Function(VM vm)? dispose,
   }) => StateMachineVerifier<VM, S, N, E, ExtE, ExtN, Never>._(
@@ -161,6 +170,7 @@ final class StateMachineVerifier<
     eventProbes: eventProbes,
     externalProbes: externalProbes,
     extraActions: extraActions,
+    cancelGroupsOf: cancelGroupsOf,
     pbtConfig: pbtConfig,
     dispose: dispose,
   );
@@ -194,11 +204,16 @@ final class StateMachineVerifier<
   /// Extra custom `PbtAction`s appended to Stateful PBT.
   final List<PbtAction<VM>> extraActions;
 
+  /// Optional extra [CancelGroup] supplier merged with slot-declared groups.
+  final List<CancelGroup> Function(VM vm)? cancelGroupsOf;
+
   /// Configuration for Stateful PBT runs.
   final StateMachinePbtConfig pbtConfig;
 
   /// Optional custom teardown callback replacing `vm.dispose()`.
   final FutureOr<void> Function(VM vm)? dispose;
+
+  int _nextPlanSeq = 0;
 
   final _attachedObservers =
       Expando<
@@ -211,6 +226,18 @@ final class StateMachineVerifier<
         >
       >('state_machine_verifier_observer');
 
+  final _attachedCoordObservers = Expando<CoordinationTemporalObserver>(
+    'state_machine_verifier_coord_observer',
+  );
+
+  final _allCancelSources = Expando<List<CancelSource>>(
+    'state_machine_verifier_all_cancel_sources',
+  );
+
+  final _openCancelSources = Expando<List<CancelSource>>(
+    'state_machine_verifier_open_cancel_sources',
+  );
+
   TemporalSpec<S, N, E, ExtE, ExtN> Function()? get _effectiveSpec =>
       spec ?? directConfig?.spec;
 
@@ -219,7 +246,9 @@ final class StateMachineVerifier<
     final VM vm = _create(rng, fuzz);
     final TemporalSpec<S, dynamic, E, dynamic, dynamic>? resolvedSpec =
         overrideSpec?.call() ?? _extractHostSpec(vm);
-    if (resolvedSpec == null && !pbtConfig.allowMissingSpec) {
+    if (resolvedSpec == null &&
+        !pbtConfig.allowMissingSpec &&
+        !pbtConfig.effectiveMonitorCoordination) {
       throw StateError(
         'StateMachineVerifier requires either an explicit spec: parameter or '
         '${vm.runtimeType} to implement StateMachineTemporalSpecifiable '
@@ -241,6 +270,13 @@ final class StateMachineVerifier<
             spec: resolvedSpec,
             registerInRegistry: true,
           );
+    }
+    if (pbtConfig.effectiveMonitorCoordination) {
+      _attachedCoordObservers[vm] = CoordinationTemporalObserver.attach(
+        vm,
+        registerInRegistry: true,
+        includeLiveness: pbtConfig.coordinationLiveness,
+      );
     }
     if (!vm.isInitialized) {
       final result = vm.init();
@@ -279,8 +315,20 @@ final class StateMachineVerifier<
   FutureOr<void> _disposeVm(VM vm) {
     final result = dispose != null ? dispose!(vm) : vm.dispose();
     void cleanup() {
+      _attachedCoordObservers[vm]?.dispose();
+      _attachedCoordObservers[vm] = null;
       _attachedObservers[vm]?.dispose();
       _attachedObservers[vm] = null;
+      final sources = _allCancelSources[vm];
+      if (sources != null) {
+        for (final source in sources) {
+          source.dispose();
+        }
+        sources.clear();
+        _allCancelSources[vm] = null;
+      }
+      _openCancelSources[vm]?.clear();
+      _openCancelSources[vm] = null;
     }
 
     if (result is Future<void>) {
@@ -439,12 +487,21 @@ final class StateMachineVerifier<
     final includeRawProbes = directConfig == null || b == null;
     final probeActions = <PbtAction<VM>>[
       if (includeRawProbes) ...[
-        for (final probe in eventProbes) eventProbeToPbtAction<VM, E>(probe),
+        for (final probe in eventProbes)
+          eventProbeToPbtAction<VM, E>(
+            probe,
+            onCancelSourceCreated: _trackCancelSource,
+          ),
         for (final probe in externalProbes) _externalProbeAction(probe),
       ],
       ...extraActions,
       if (pbtConfig.policyStressBurst && eventProbes.isNotEmpty)
         _policyStressBurstAction(),
+      if (pbtConfig.effectiveSynthesizeCancelGroups) _cancelGroupAction(),
+      if (pbtConfig.effectiveSynthesizePlans) _runPlanAction(),
+      if (pbtConfig.effectiveSynthesizePlans ||
+          eventProbes.any((p) => p.hasCancelBuilder))
+        _cancelSynthesizedTokenAction(),
       if (pbtConfig.includeMidFlightDispose) _midFlightDisposeAction(),
     ];
 
@@ -542,6 +599,170 @@ final class StateMachineVerifier<
         },
       );
 
+  void _trackCancelSource(VM vm, CancelSource source) {
+    (_allCancelSources[vm] ??= <CancelSource>[]).add(source);
+    if (!source.token.isCancelled) {
+      (_openCancelSources[vm] ??= <CancelSource>[]).add(source);
+    }
+  }
+
+  List<CancelGroup> _discoverCancelGroups(VM vm) {
+    final topology = stateMachineCoordinationTopology(vm);
+    final extra = cancelGroupsOf?.call(vm);
+    if (extra == null || extra.isEmpty) return topology.cancelGroups;
+    final merged = LinkedHashSet<CancelGroup>.identity()
+      ..addAll(topology.cancelGroups)
+      ..addAll(extra);
+    return List<CancelGroup>.unmodifiable(merged);
+  }
+
+  E _sampleProbeEvent(EventProbe<VM, E> probe, VM vm, PbtContext ctx) {
+    if (probe.hasCancelBuilder) {
+      final sampled = probe.sampleWithCancel(
+        vm,
+        ctx,
+        createSource: CancelSource.new,
+      );
+      final source = sampled.source;
+      if (source != null) {
+        _trackCancelSource(vm, source);
+      }
+      return sampled.event;
+    }
+    return probe.sample(vm, ctx);
+  }
+
+  PbtAction<VM> _cancelGroupAction() => PbtAction<VM>.guided(
+    name: '__cancelGroup',
+    guard: (vm) =>
+        !vm.isDisposing &&
+        !vm.isDisposed &&
+        _discoverCancelGroups(vm).isNotEmpty,
+    run: (vm, ctx) {
+      final groups = _discoverCancelGroups(vm);
+      if (groups.isEmpty) return;
+      final group = groups[ctx.rng.nextInt(groups.length)];
+      vm.cancelGroup(
+        group,
+        reason: const ExternalCancelReason('verifier_cancel_group'),
+      );
+    },
+  );
+
+  PbtAction<VM> _runPlanAction() => PbtAction<VM>.guided(
+    name: '__runPlan',
+    guard: (vm) =>
+        !vm.isDisposing &&
+        !vm.isDisposed &&
+        (eventProbes.any((p) => p.isEnabled(vm)) ||
+            stateMachineCoordinationTopology(vm).lanes.isNotEmpty ||
+            _discoverCancelGroups(vm).isNotEmpty),
+    run: (vm, ctx) {
+      final enabled = [
+        for (final p in eventProbes)
+          if (p.isEnabled(vm)) p,
+      ];
+      E pickEvent() =>
+          _sampleProbeEvent(enabled[ctx.rng.nextInt(enabled.length)], vm, ctx);
+
+      final bool hasChildDispatch;
+      CommandPlan<S, E> body;
+      if (enabled.isEmpty) {
+        hasChildDispatch = false;
+        body = CommandPlan.awaitEffect<S, E, void>(
+          (_) =>
+              ctx.fuzz.schedule<void>('verifier_plan:${++_nextPlanSeq}', () {}),
+          onCancel: () {},
+        );
+      } else if (ctx.rng.nextBool()) {
+        final effect = CommandPlan.awaitEffect<S, E, void>(
+          (_) =>
+              ctx.fuzz.schedule<void>('verifier_plan:${++_nextPlanSeq}', () {}),
+          onCancel: () {},
+        );
+        if (ctx.rng.nextBool()) {
+          hasChildDispatch = true;
+          body = effect.then(CommandPlan.dispatch(pickEvent()));
+        } else {
+          hasChildDispatch = false;
+          body = effect;
+        }
+      } else {
+        hasChildDispatch = true;
+        final first = CommandPlan<S, E>.dispatch(pickEvent());
+        body = ctx.rng.nextBool()
+            ? first.then(CommandPlan<S, E>.dispatch(pickEvent()))
+            : first;
+      }
+
+      final addEnsure = ctx.rng.nextBool();
+      final CommandPlan<S, E> plan;
+      if (addEnsure) {
+        final ensureStep = enabled.isNotEmpty && ctx.rng.nextBool()
+            ? CommandPlan<S, E>.dispatch(pickEvent())
+            : CommandPlan<S, E>.empty();
+        plan = body.ensure(ensureStep);
+      } else {
+        plan = body;
+      }
+
+      final topology = stateMachineCoordinationTopology(vm);
+      final lanes = topology.lanes;
+      final groups = _discoverCancelGroups(vm);
+      final policies = <DispatchPolicy>[const DispatchPolicy.none()];
+      for (final lane in lanes) {
+        policies.add(DispatchPolicy.afterLanes([lane]));
+        policies.add(DispatchPolicy.dropWhileLanes([lane]));
+        if (lanes.length == 1 || !hasChildDispatch) {
+          policies.add(DispatchPolicy.onLane(lane));
+        }
+      }
+      for (final group in groups) {
+        policies.add(DispatchPolicy.cancelGroups([group]));
+        policies.add(DispatchPolicy.afterGroups([group]));
+        policies.add(DispatchPolicy.cancelAndAwaitGroups([group]));
+        policies.add(DispatchPolicy.dropWhileGroups([group]));
+      }
+      final chosenDispatch = policies[ctx.rng.nextInt(policies.length)];
+
+      CancelSource? source;
+      if (ctx.rng.nextDouble() < 0.6) {
+        source = CancelSource();
+        if (ctx.rng.nextDouble() < 0.2) {
+          source.cancel(const ExternalCancelReason('verifier_plan_pre_cancel'));
+        }
+        _trackCancelSource(vm, source);
+      }
+
+      final future = vm.runPlan(
+        plan,
+        dispatch: chosenDispatch,
+        cancelToken: source?.token,
+      );
+      if (ctx.fuzz.hasPending || stateMachineHasPendingWork(vm)) {
+        unawaited(future);
+        return null;
+      }
+      return future.then<void>((_) {});
+    },
+  );
+
+  PbtAction<VM> _cancelSynthesizedTokenAction() => PbtAction<VM>.guided(
+    name: '__cancelSynthesizedToken',
+    guard: (vm) =>
+        !vm.isDisposing &&
+        !vm.isDisposed &&
+        (_openCancelSources[vm]?.isNotEmpty ?? false),
+    run: (vm, ctx) {
+      final open = _openCancelSources[vm];
+      if (open == null || open.isEmpty) return;
+      final source = open.removeAt(ctx.rng.nextInt(open.length));
+      if (!source.token.isCancelled) {
+        source.cancel(const ExternalCancelReason('verifier_cancel_token'));
+      }
+    },
+  );
+
   PbtAction<VM> _policyStressBurstAction() => PbtAction<VM>.guided(
     name: '__policyStressBurst',
     guard: (vm) =>
@@ -557,7 +778,7 @@ final class StateMachineVerifier<
       for (var i = 0; i < pbtConfig.burstSize; i++) {
         if (vm.isDisposing || vm.isDisposed) break;
         final chosen = enabled[ctx.rng.nextInt(enabled.length)];
-        vm.add(chosen.sample(vm, ctx));
+        vm.add(_sampleProbeEvent(chosen, vm, ctx));
       }
     },
   );
@@ -565,7 +786,15 @@ final class StateMachineVerifier<
   PbtAction<VM> _midFlightDisposeAction() => PbtAction<VM>.guided(
     name: '__midFlightDispose',
     guard: (vm) => !vm.isDisposing && !vm.isDisposed,
-    run: (vm, _) => vm.dispose(),
+    run: (vm, ctx) {
+      final result = vm.dispose();
+      if (result is Future<void> &&
+          (ctx.fuzz.hasPending || stateMachineHasPendingWork(vm))) {
+        unawaited(result);
+        return null;
+      }
+      return result;
+    },
   );
 }
 
