@@ -6,6 +6,9 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
+import 'package:temporal_prop/temporal_prop.dart';
+
+import '../support/router_pbt_actions.dart';
 
 const _seed = 0x6b003;
 const _guard = Duration(seconds: 2);
@@ -188,5 +191,367 @@ void main() {
         unlisten();
       }
     });
+  }
+
+  test('adversarial RouteExitTracker TemporalGenerator injects '
+      'completed.completeError, mid-session removes, duplicate pushes, and '
+      'verifies zero uncaught zone errors and full settlement', () async {
+    final uncaughtZoneErrors = <Object>[];
+    var errorCompletions = 0;
+    var normalCompletions = 0;
+    var midSessionRemoves = 0;
+    var duplicatePushes = 0;
+    final done = Completer<void>();
+
+    runZonedGuarded(
+      () => unawaited(() async {
+        try {
+          final generator = TemporalGenerator<_ExitTrackerFuzzHarness>(
+            name: 'RouteExitTrackerAdversarialPbt',
+            create: (_, _) => _ExitTrackerFuzzHarness(uncaughtZoneErrors),
+            dispose: (h) => h.teardown(
+              onErrorComplete: () => errorCompletions++,
+              onNormalComplete: () => normalCompletions++,
+            ),
+            actions: [
+              RouterPbtActions.exitTrackerPush<_ExitTrackerFuzzHarness>(
+                name: 'push_new_transition_route',
+                weight: 4,
+                guard: (h) => !h.disposed && h.allEntries.length < 8,
+                trackerOf: (h) => h.tracker,
+                routeOf: (h, _) => h.createRoute().route,
+                onAfter: (h, route) {
+                  h.modelMounted.add(route);
+                  h.record('push_new_transition_route');
+                },
+              ),
+              RouterPbtActions.exitTrackerPush<_ExitTrackerFuzzHarness>(
+                name: 'push_duplicate_route',
+                weight: 2,
+                guard: (h) => !h.disposed && h.modelMounted.isNotEmpty,
+                trackerOf: (h) => h.tracker,
+                routeOf: (h, ctx) => h.modelMounted.elementAt(
+                  ctx.rng.nextInt(h.modelMounted.length),
+                ),
+                onAfter: (h, _) {
+                  duplicatePushes++;
+                  h.record('push_duplicate_route');
+                },
+              ),
+              RouterPbtActions.exitTrackerPop<_ExitTrackerFuzzHarness>(
+                name: 'pop_mounted_route',
+                weight: 4,
+                guard: (h) => !h.disposed && h.modelMounted.isNotEmpty,
+                trackerOf: (h) => h.tracker,
+                routeOf: (h, ctx) => h.modelMounted.elementAt(
+                  ctx.rng.nextInt(h.modelMounted.length),
+                ),
+                onAfter: (h, route) {
+                  if (h.isPendingRoute(route)) {
+                    h.modelExiting.add(route);
+                  }
+                  h.record('pop_mounted_route');
+                },
+              ),
+              RouterPbtActions.exitTrackerRemove<_ExitTrackerFuzzHarness>(
+                name: 'remove_mid_session_unpushed_route',
+                weight: 3,
+                guard: (h) => !h.disposed && h.allEntries.length < 8,
+                trackerOf: (h) => h.tracker,
+                routeOf: (h, _) => h.createRoute().route,
+                onAfter: (h, route) {
+                  midSessionRemoves++;
+                  h.modelExiting.add(route);
+                  h.record('remove_mid_session_unpushed_route');
+                },
+              ),
+              RouterPbtActions.exitTrackerReplace<_ExitTrackerFuzzHarness>(
+                name: 'replace_route',
+                weight: 2,
+                guard: (h) => !h.disposed && h.modelMounted.isNotEmpty,
+                trackerOf: (h) => h.tracker,
+                newRouteOf: (h, _) => h.createRoute().route,
+                oldRouteOf: (h, ctx) => h.modelMounted.elementAt(
+                  ctx.rng.nextInt(h.modelMounted.length),
+                ),
+                onAfter: (h, newRoute, oldRoute) {
+                  if (newRoute != null) h.modelMounted.add(newRoute);
+                  if (oldRoute != null && h.isPendingRoute(oldRoute)) {
+                    h.modelExiting.add(oldRoute);
+                  }
+                  h.record('replace_route');
+                },
+              ),
+              RouterPbtActions.exitTrackerCompleteRoute<
+                _ExitTrackerFuzzHarness
+              >(
+                name: 'complete_route_with_error_or_ok',
+                weight: 5,
+                guard: (h) => h.pendingEntries.isNotEmpty,
+                completerOf: (h, ctx) {
+                  final pending = h.pendingEntries;
+                  final chosen = pending[ctx.rng.nextInt(pending.length)];
+                  h.lastCompletedRoute = chosen.route;
+                  return chosen.completer;
+                },
+                withErrorOf: (_, ctx) => ctx.rng.nextBool(),
+                onAfter: (h, withError) {
+                  if (withError) {
+                    errorCompletions++;
+                  } else {
+                    normalCompletions++;
+                  }
+                  final completedRoute = h.lastCompletedRoute;
+                  if (completedRoute != null) {
+                    h.modelMounted.remove(completedRoute);
+                    h.modelExiting.remove(completedRoute);
+                  }
+                  h.pendingMicrotaskFlush = true;
+                },
+              ),
+              PbtAction<_ExitTrackerFuzzHarness>.guided(
+                name: 'drain_microtasks',
+                weight: 4,
+                run: (h, _) async {
+                  await Future<void>.delayed(Duration.zero);
+                  h.pendingMicrotaskFlush = false;
+                  h.record('drain_microtasks');
+                },
+              ),
+              RouterPbtActions.waitForExit<_ExitTrackerFuzzHarness>(
+                name: 'wait_for_exit',
+                weight: 2,
+                trackerOf: (h) => h.tracker,
+                predicateOf: (h, ctx) {
+                  if (h.modelMounted.isEmpty) return (_) => false;
+                  final target = h.modelMounted.elementAt(
+                    ctx.rng.nextInt(h.modelMounted.length),
+                  );
+                  return (r) => identical(r, target);
+                },
+                timeout: const Duration(milliseconds: 50),
+                onPending: (h, f) => h.waitFutures.add(f),
+                onAfter: (h) => h.record('wait_for_exit'),
+              ),
+              RouterPbtActions.awaitExitTrackerSettled<_ExitTrackerFuzzHarness>(
+                name: 'await_settled',
+                weight: 2,
+                trackerOf: (h) => h.tracker,
+                onPending: (h, f) => h.settledFutures.add(f),
+                onAfter: (h) => h.record('await_settled'),
+              ),
+              RouterPbtActions.disposeExitTracker<_ExitTrackerFuzzHarness>(
+                name: 'dispose_exit_tracker',
+                weight: 1,
+                guard: (h) => !h.disposed,
+                trackerOf: (h) => h.tracker,
+                onAfter: (h) {
+                  h.markDisposed();
+                  h.record('dispose_exit_tracker');
+                },
+              ),
+            ],
+          );
+
+          final result = await runTemporalGenerator(
+            generator,
+            runs: 40,
+            maxSteps: 18,
+            seed: 20261230,
+          );
+          expect(result.passed, isTrue, reason: '${result.failure}');
+          expect(errorCompletions, greaterThan(0));
+          expect(normalCompletions, greaterThan(0));
+          expect(midSessionRemoves, greaterThan(0));
+          expect(duplicatePushes, greaterThan(0));
+          done.complete();
+        } catch (error, stackTrace) {
+          if (!done.isCompleted) done.completeError(error, stackTrace);
+        }
+      }()),
+      (error, _) => uncaughtZoneErrors.add(error),
+    );
+    await done.future;
+    expect(uncaughtZoneErrors, isEmpty);
+  });
+}
+
+final class _FaultTransitionRoute extends PageRoute<void> {
+  _FaultTransitionRoute(this._completed);
+
+  final Completer<void> _completed;
+
+  @override
+  Future<void> get completed => _completed.future;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 50);
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => const SizedBox.shrink();
+}
+
+final class _TrackedRouteEntry {
+  _TrackedRouteEntry(this.route, this.completer);
+
+  final _FaultTransitionRoute route;
+  final Completer<void> completer;
+}
+
+final class _ExitTrackerSnap {
+  const _ExitTrackerSnap({
+    required this.uncaughtCount,
+    required this.hasExitingRoute,
+    required this.expectedHasExiting,
+    required this.microtaskFlushed,
+  });
+
+  final int uncaughtCount;
+  final bool hasExitingRoute;
+  final bool expectedHasExiting;
+  final bool microtaskFlushed;
+}
+
+final class _ExitTrackerFuzzHarness
+    with TemporalHostMixin<_ExitTrackerSnap, Never, String, Never, Never> {
+  _ExitTrackerFuzzHarness(this.uncaughtZoneErrors) {
+    initTemporalMonitor(
+      initialState: const _ExitTrackerSnap(
+        uncaughtCount: 0,
+        hasExitingRoute: false,
+        expectedHasExiting: false,
+        microtaskFlushed: true,
+      ),
+      hasInitialState: true,
+    );
+  }
+
+  final List<Object> uncaughtZoneErrors;
+  final RouteExitTracker tracker = RouteExitTracker();
+  final List<_TrackedRouteEntry> allEntries = <_TrackedRouteEntry>[];
+  final Set<Route<dynamic>> modelMounted = Set<Route<dynamic>>.identity();
+  final Set<Route<dynamic>> modelExiting = Set<Route<dynamic>>.identity();
+  final List<Future<bool>> waitFutures = <Future<bool>>[];
+  final List<Future<void>> settledFutures = <Future<void>>[];
+  Route<dynamic>? lastCompletedRoute;
+  bool pendingMicrotaskFlush = false;
+  bool disposed = false;
+
+  @override
+  TemporalSpec<_ExitTrackerSnap, Never, String, Never, Never>
+  get temporalSpec => TemporalSpec.all([
+    TemporalSpec.invariant(
+      'zero_uncaught_zone_errors',
+      holds: (s) => !s.hasState || s.state!.uncaughtCount == 0,
+    ),
+    TemporalSpec.invariant(
+      'has_exiting_route_matches_model_after_flush',
+      holds: (s) =>
+          !s.hasState ||
+          !s.state!.microtaskFlushed ||
+          s.state!.hasExitingRoute == s.state!.expectedHasExiting,
+    ),
+  ]);
+
+  _TrackedRouteEntry createRoute() {
+    final completer = Completer<void>();
+    final entry = _TrackedRouteEntry(
+      _FaultTransitionRoute(completer),
+      completer,
+    );
+    allEntries.add(entry);
+    return entry;
+  }
+
+  bool isPendingRoute(Route<dynamic> route) => allEntries.any(
+    (e) => identical(e.route, route) && !e.completer.isCompleted,
+  );
+
+  List<_TrackedRouteEntry> get pendingEntries =>
+      allEntries.where((e) => !e.completer.isCompleted).toList(growable: false);
+
+  void record(String action) {
+    recordTemporal(
+      (m) => m.onStateChange(
+        _ExitTrackerSnap(
+          uncaughtCount: uncaughtZoneErrors.length,
+          hasExitingRoute: tracker.hasExitingRoute,
+          expectedHasExiting: !disposed && modelExiting.isNotEmpty,
+          microtaskFlushed: !pendingMicrotaskFlush,
+        ),
+        label: action,
+      ),
+    );
+  }
+
+  void markDisposed() {
+    disposed = true;
+    pendingMicrotaskFlush = false;
+    modelMounted.clear();
+    modelExiting.clear();
+  }
+
+  Future<void> teardown({
+    required void Function() onErrorComplete,
+    required void Function() onNormalComplete,
+  }) async {
+    var flip = false;
+    for (final entry in allEntries.toList()) {
+      if (!entry.completer.isCompleted) {
+        if (flip) {
+          entry.completer.completeError(
+            StateError('teardown injected error'),
+            StackTrace.current,
+          );
+          onErrorComplete();
+        } else {
+          entry.completer.complete();
+          onNormalComplete();
+        }
+        flip = !flip;
+      }
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(tracker.hasExitingRoute, isFalse);
+    await tracker.settled.timeout(_guard);
+    for (final wait in waitFutures) {
+      await wait.timeout(_guard);
+    }
+    for (final settled in settledFutures) {
+      await settled.timeout(_guard);
+    }
+    // Register a route before dispose (when still live) and fail its
+    // completed future after dispose to verify zero unhandled async errors.
+    Completer<void>? postDisposeCompleter;
+    if (!disposed) {
+      postDisposeCompleter = Completer<void>();
+      final lateRoute = _FaultTransitionRoute(postDisposeCompleter);
+      tracker.didRemove(lateRoute, null);
+      tracker.dispose();
+      markDisposed();
+    }
+    if (postDisposeCompleter != null) {
+      postDisposeCompleter.completeError(
+        StateError('post-dispose late error'),
+        StackTrace.current,
+      );
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(tracker.hasExitingRoute, isFalse);
+    expect(uncaughtZoneErrors, isEmpty);
+    disposeTemporalMonitor();
   }
 }

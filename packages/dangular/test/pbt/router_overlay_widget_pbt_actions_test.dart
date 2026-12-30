@@ -437,4 +437,410 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'NavigationRouterDelegate adversarial widget PBT mixes path-free shell '
+    'keys, custom ValueKeys, and const Pages with onTransition always enabled '
+    'and enforces resource oracles',
+    (tester) async {
+      final uncaughtZoneErrors = <Object>[];
+      final previousOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        uncaughtZoneErrors.add(details.exception);
+        previousOnError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = previousOnError);
+
+      final actions = <WidgetPbtAction<_AdversarialDelegateHarness>>[
+        RouterOverlayWidgetPbtActions.mountHost<_AdversarialDelegateHarness>(
+          name: 'mount_delegate_host',
+          weight: 3,
+          isMounted: (h) => h.mounted,
+          mount: (h, _) async {
+            await h.init();
+            h.mounted = true;
+            await h.tester.pumpWidget(h.buildTree());
+            await h.tester.pumpAndSettle();
+            h.assertResourceOracles();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.fromPbtAction(
+          RouterPbtActions.replaceTop<_AdversarialDelegateHarness>(
+            name: 'switch_shell_tab',
+            weight: 4,
+            guard: (h) =>
+                h.initialized &&
+                h.mounted &&
+                h.router.currentState.currentRoute is _ShellTabWidgetRoute,
+            routerOf: (h) => h.router,
+            routeOf: (h, ctx) {
+              const tabs = ['feed', 'my', 'club'];
+              final tab = tabs[ctx.rng.nextInt(tabs.length)];
+              return _ShellTabWidgetRoute(tab, onMount: () => h.shellMounts++);
+            },
+          ),
+          afterExecute: (h) async {
+            final mountsBefore = h.shellMounts;
+            await h.tester.pumpAndSettle();
+            expect(
+              h.shellMounts,
+              mountsBefore,
+              reason: 'Path-free shell key must not remount on tab switch.',
+            );
+            h.assertResourceOracles();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.fromPbtAction(
+          RouterPbtActions.push<_AdversarialDelegateHarness>(
+            name: 'push_custom_value_key_leaf',
+            weight: 3,
+            guard: (h) =>
+                h.initialized && h.mounted && h.router.currentState.length < 6,
+            routerOf: (h) => h.router,
+            routeOf: (h, _) => _CustomValueKeyRoute('leaf-${++h.seq}'),
+            allowDuplicate: true,
+          ),
+          afterExecute: (h) async {
+            await h.tester.pumpAndSettle();
+            h.assertResourceOracles();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.fromPbtAction(
+          RouterPbtActions.push<_AdversarialDelegateHarness>(
+            name: 'push_const_page_leaf',
+            weight: 3,
+            guard: (h) =>
+                h.initialized &&
+                h.mounted &&
+                h.router.currentState.length < 6 &&
+                h.availableConstRoutes().isNotEmpty,
+            routerOf: (h) => h.router,
+            routeOf: (h, ctx) {
+              final available = h.availableConstRoutes();
+              return available[ctx.rng.nextInt(available.length)];
+            },
+          ),
+          afterExecute: (h) async {
+            await h.tester.pumpAndSettle();
+            h.assertResourceOracles();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.fromPbtAction(
+          RouterPbtActions.pop<_AdversarialDelegateHarness>(
+            name: 'pop_route',
+            weight: 4,
+            guard: (h) =>
+                h.initialized && h.mounted && h.router.currentState.canPop,
+            routerOf: (h) => h.router,
+          ),
+          afterExecute: (h) async {
+            final beforeTransitions = h.transitions.length;
+            await h.tester.pumpAndSettle();
+            expect(h.transitions.length, greaterThan(beforeTransitions));
+            for (final t in h.transitions.sublist(beforeTransitions)) {
+              if (t.type == RouteStackMutationType.pop) {
+                expect(
+                  t.departing,
+                  isNotNull,
+                  reason: 'departing must be attributed for custom/const pages',
+                );
+              }
+            }
+            h.assertResourceOracles();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.fromPbtAction(
+          RouterPbtActions.setStack<_AdversarialDelegateHarness>(
+            name: 'set_stack_shell_or_login',
+            weight: 2,
+            guard: (h) => h.initialized && h.mounted,
+            routerOf: (h) => h.router,
+            routesOf: (h, ctx) => ctx.rng.nextBool()
+                ? [
+                    _ShellTabWidgetRoute(
+                      const ['feed', 'my', 'club'][ctx.rng.nextInt(3)],
+                      onMount: () => h.shellMounts++,
+                    ),
+                  ]
+                : [_CustomValueKeyRoute('login-${++h.seq}')],
+          ),
+          afterExecute: (h) async {
+            await h.tester.pumpAndSettle();
+            h.assertResourceOracles();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.unmountHost<_AdversarialDelegateHarness>(
+          name: 'unmount_delegate_host',
+          weight: 1,
+          isMounted: (h) => h.mounted,
+          unmount: (h, _) async {
+            h.mounted = false;
+            await h.tester.pumpWidget(const SizedBox.shrink());
+            await h.tester.pumpAndSettle();
+            expect(h.exitTracker.hasExitingRoute, isFalse);
+            await h.exitTracker.settled;
+            expect(h.uncaughtZoneErrors, isEmpty);
+          },
+        ),
+      ];
+
+      final result = await runWidgetPropertyTest<_AdversarialDelegateHarness>(
+        name: 'AdversarialDelegatePageKeyResourceOracleSuite',
+        setup: (_, _) async =>
+            _AdversarialDelegateHarness(tester, uncaughtZoneErrors),
+        pump: ([duration]) => tester.pump(duration),
+        teardown: (h) => h.dispose(),
+        actions: actions,
+        initialPrefixes: const [
+          [
+            'mount_delegate_host',
+            'switch_shell_tab',
+            'switch_shell_tab',
+            'push_custom_value_key_leaf',
+            'push_const_page_leaf',
+            'pop_route',
+            'pop_route',
+            'set_stack_shell_or_login',
+            'unmount_delegate_host',
+          ],
+        ],
+        runs: 10,
+        maxSteps: 16,
+        seed: 20261230,
+        throwOnFailure: true,
+      );
+
+      expect(result.passed, isTrue);
+      final stats = result.report!.actionStats;
+      for (final action in actions) {
+        expect(
+          stats[action.name]?.executed,
+          greaterThan(0),
+          reason: action.name,
+        );
+      }
+      expect(uncaughtZoneErrors, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+final class _ShellTabWidgetRoute extends NavigationRoute {
+  _ShellTabWidgetRoute(this.tab, {required this.onMount})
+    : path = (PatternPath.root / 'home' / tab).toCanonical();
+
+  final String tab;
+  final VoidCallback onMount;
+
+  @override
+  final CanonicalPath<Object?> path;
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / 'home';
+
+  @override
+  IdentityKey get key => const ValueIdentityKey<String>('home');
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
+    key: pageKey,
+    name: path.toString(),
+    path: path,
+    patternPath: patternPath,
+    child: _ShellMountTracker(label: 'Shell:$tab', onMount: onMount),
+  );
+}
+
+final class _CustomValueKeyRoute extends NavigationRoute {
+  _CustomValueKeyRoute(this.id)
+    : path = (PatternPath.root / 'custom' / id).toCanonical();
+
+  final String id;
+
+  @override
+  final CanonicalPath<Object?> path;
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / 'custom';
+
+  @override
+  IdentityKey get key => ValueIdentityKey<String>(id);
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
+    key: ValueKey<String>('custom:$id'),
+    name: path.toString(),
+    path: path,
+    patternPath: patternPath,
+    child: Text('Custom:$id'),
+  );
+}
+
+final class _ConstPage extends Page<void> {
+  const _ConstPage({
+    required super.key,
+    required super.name,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  Route<void> createRoute(BuildContext context) => PageRouteBuilder<void>(
+    settings: this,
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+    pageBuilder: (_, _, _) => child,
+  );
+}
+
+final class _ConstPageWidgetRoute extends NavigationRoute {
+  const _ConstPageWidgetRoute.primary()
+    : id = 'const-primary',
+      _page = const _ConstPage(
+        key: ValueKey<String>('const-primary'),
+        name: '/const-primary',
+        child: Text('Const:primary'),
+      );
+
+  const _ConstPageWidgetRoute.secondary()
+    : id = 'const-secondary',
+      _page = const _ConstPage(
+        key: ValueKey<String>('const-secondary'),
+        name: '/const-secondary',
+        child: Text('Const:secondary'),
+      );
+
+  final String id;
+  final _ConstPage _page;
+
+  @override
+  CanonicalPath<Object?> get path => (PatternPath.root / id).toCanonical();
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / id;
+
+  @override
+  IdentityKey get key => ValueIdentityKey<String>(id);
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => _page;
+}
+
+final class _ShellMountTracker extends StatefulWidget {
+  const _ShellMountTracker({required this.label, required this.onMount});
+
+  final String label;
+  final VoidCallback onMount;
+
+  @override
+  State<_ShellMountTracker> createState() => _ShellMountTrackerState();
+}
+
+class _ShellMountTrackerState extends State<_ShellMountTracker> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(widget.label);
+}
+
+final class _AdversarialDelegateHarness {
+  _AdversarialDelegateHarness(this.tester, this.uncaughtZoneErrors) {
+    router = RouterStateMachine(
+      initialRoutes: [
+        _ShellTabWidgetRoute('feed', onMount: () => shellMounts++),
+      ],
+    );
+  }
+
+  final WidgetTester tester;
+  final List<Object> uncaughtZoneErrors;
+  final RouteExitTracker exitTracker = RouteExitTracker();
+  final List<RouteTransition> transitions = <RouteTransition>[];
+  late final RouterStateMachine router;
+  late final NavigationRouterDelegate delegate;
+
+  bool initialized = false;
+  bool mounted = false;
+  int shellMounts = 0;
+  int seq = 0;
+
+  List<_ConstPageWidgetRoute> availableConstRoutes() {
+    const candidates = <_ConstPageWidgetRoute>[
+      _ConstPageWidgetRoute.primary(),
+      _ConstPageWidgetRoute.secondary(),
+    ];
+    final activeKeys = router.currentState.stack.map((r) => r.key).toSet();
+    return candidates
+        .where((c) => !activeKeys.contains(c.key))
+        .toList(growable: false);
+  }
+
+  Future<void> init() async {
+    if (initialized) return;
+    initialized = true;
+    await router.init();
+    delegate = NavigationRouterDelegate(
+      router: router,
+      observers: [exitTracker],
+      onTransition: transitions.add,
+      pageDecorator: (route, page) {
+        if (route is _ShellTabWidgetRoute &&
+            page is NoTransitionRouterPage<void>) {
+          return NoTransitionRouterPage<void>(
+            key: const ValueKey<String>('shell-home'),
+            name: page.name,
+            path: page.path,
+            patternPath: page.patternPath,
+            child: page.child,
+          );
+        }
+        return page;
+      },
+    );
+  }
+
+  Widget buildTree() {
+    if (!mounted) return const SizedBox.shrink();
+    return WidgetsApp.router(
+      color: const Color(0xFFFFFFFF),
+      debugShowCheckedModeBanner: false,
+      routerDelegate: delegate,
+    );
+  }
+
+  void assertResourceOracles() {
+    expect(uncaughtZoneErrors, isEmpty);
+    expect(tester.takeException(), isNull);
+    expect(exitTracker.hasExitingRoute, isFalse);
+    expect(
+      delegate.debugTransitionRouteCount,
+      lessThanOrEqualTo(router.currentState.length),
+      reason:
+          'Tracked transition routes must stay bounded by active stack '
+          'after settlement (count=${delegate.debugTransitionRouteCount}, '
+          'stack=${router.currentState.length}).',
+    );
+  }
+
+  Future<void> dispose() async {
+    if (mounted) {
+      mounted = false;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+    expect(exitTracker.hasExitingRoute, isFalse);
+    await exitTracker.settled;
+    if (initialized) {
+      delegate.dispose();
+      expect(delegate.debugTransitionRouteCount, 0);
+      await router.dispose();
+    }
+    exitTracker.dispose();
+    expect(uncaughtZoneErrors, isEmpty);
+  }
 }

@@ -1013,6 +1013,156 @@ abstract final class RouterPbtActions {
     },
   );
 
+  /// Builds an atomic action invoking `exitTracker.didPush(route, previous)`.
+  static PbtAction<H> exitTrackerPush<H>({
+    String name = 'router_exit_tracker_push',
+    int weight = 1,
+    required RouteExitTracker Function(H host) trackerOf,
+    required Route<dynamic> Function(H host, PbtContext ctx) routeOf,
+    Route<dynamic>? Function(H host, PbtContext ctx)? previousRouteOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, Route<dynamic> route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      trackerOf(host).didPush(route, previousRouteOf?.call(host, ctx));
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action invoking `exitTracker.didPop(route, previous)`.
+  static PbtAction<H> exitTrackerPop<H>({
+    String name = 'router_exit_tracker_pop',
+    int weight = 1,
+    required RouteExitTracker Function(H host) trackerOf,
+    required Route<dynamic> Function(H host, PbtContext ctx) routeOf,
+    Route<dynamic>? Function(H host, PbtContext ctx)? previousRouteOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, Route<dynamic> route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      trackerOf(host).didPop(route, previousRouteOf?.call(host, ctx));
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action invoking `exitTracker.didRemove(route, previous)`.
+  static PbtAction<H> exitTrackerRemove<H>({
+    String name = 'router_exit_tracker_remove',
+    int weight = 1,
+    required RouteExitTracker Function(H host) trackerOf,
+    required Route<dynamic> Function(H host, PbtContext ctx) routeOf,
+    Route<dynamic>? Function(H host, PbtContext ctx)? previousRouteOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, Route<dynamic> route)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final route = routeOf(host, ctx);
+      trackerOf(host).didRemove(route, previousRouteOf?.call(host, ctx));
+      onAfter?.call(host, route);
+    },
+  );
+
+  /// Builds an atomic action invoking `exitTracker.didReplace(...)`.
+  static PbtAction<H> exitTrackerReplace<H>({
+    String name = 'router_exit_tracker_replace',
+    int weight = 1,
+    required RouteExitTracker Function(H host) trackerOf,
+    Route<dynamic>? Function(H host, PbtContext ctx)? newRouteOf,
+    Route<dynamic>? Function(H host, PbtContext ctx)? oldRouteOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, Route<dynamic>? newRoute, Route<dynamic>? oldRoute)?
+    onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final newRoute = newRouteOf?.call(host, ctx);
+      final oldRoute = oldRouteOf?.call(host, ctx);
+      trackerOf(host).didReplace(newRoute: newRoute, oldRoute: oldRoute);
+      onAfter?.call(host, newRoute, oldRoute);
+    },
+  );
+
+  /// Builds an atomic fault-injection action completing a tracked
+  /// [TransitionRoute.completed] [Completer] normally or with
+  /// [Completer.completeError].
+  static PbtAction<H> exitTrackerCompleteRoute<H>({
+    String name = 'router_exit_tracker_complete_route',
+    int weight = 1,
+    required Completer<void> Function(H host, PbtContext ctx) completerOf,
+    bool Function(H host, PbtContext ctx)? withErrorOf,
+    Object Function(H host, PbtContext ctx)? errorOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, bool withError)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final completer = completerOf(host, ctx);
+      final withError = withErrorOf?.call(host, ctx) ?? false;
+      if (!completer.isCompleted) {
+        if (withError) {
+          final error =
+              errorOf?.call(host, ctx) ??
+              StateError('injected transition route error');
+          completer.completeError(error, StackTrace.current);
+        } else {
+          completer.complete();
+        }
+      }
+      onAfter?.call(host, withError);
+    },
+  );
+
+  /// Builds an atomic action observing `exitTracker.settled`.
+  static PbtAction<H> awaitExitTrackerSettled<H>({
+    String name = 'router_exit_tracker_settled',
+    int weight = 1,
+    required RouteExitTracker Function(H host) trackerOf,
+    bool Function(H host)? guard,
+    void Function(H host, Future<void> future)? onPending,
+    void Function(H host)? onSettled,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: guard,
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final future = trackerOf(host).settled;
+      if (onPending != null) {
+        onPending(host, future);
+      } else {
+        unawaited(future.then<void>((_) => onSettled?.call(host)));
+      }
+      onAfter?.call(host);
+    },
+  );
+
   /// Builds an atomic action disposing a [RouteExitTracker].
   static PbtAction<H> disposeExitTracker<H>({
     String name = 'router_exit_tracker_dispose',
