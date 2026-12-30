@@ -378,6 +378,385 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  group('PageRetention', () {
+    test('value semantics, presets, copyWith, merge, and RouterState key '
+        'derivation keep pageIdentityAt invariant', () {
+      expect(PageRetention.none.onPathChange, isFalse);
+      expect(PageRetention.none.acrossScopes, isFalse);
+      expect(PageRetention.onPath, const PageRetention(onPathChange: true));
+      expect(
+        PageRetention.acrossScope,
+        const PageRetention(acrossScopes: true),
+      );
+      expect(
+        PageRetention.always,
+        const PageRetention(onPathChange: true, acrossScopes: true),
+      );
+      expect(
+        PageRetention.onPath | PageRetention.acrossScope,
+        PageRetention.always,
+      );
+      expect(
+        PageRetention.acrossScope.copyWith(onPathChange: true),
+        PageRetention.always,
+      );
+      expect(
+        PageRetention.none.merge(PageRetention.onPath),
+        PageRetention.onPath,
+      );
+      expect(
+        PageRetention.onPath.hashCode,
+        const PageRetention(onPathChange: true).hashCode,
+      );
+      expect(
+        PageRetention.onPath.toString(),
+        'PageRetention(onPathChange: true, acrossScopes: false)',
+      );
+
+      final rNone = _RetentionRoute('a', 'v1', PageRetention.none);
+      final rPath = _RetentionRoute('b', 'v1', PageRetention.onPath);
+      final rScope = _RetentionRoute('c', 'v1', PageRetention.acrossScope);
+      final rAlways = _RetentionRoute('d', 'v1', PageRetention.always);
+
+      final gen0 = RouterState(
+        stack: [rNone, rPath, rScope, rAlways],
+      ).withScope(scopeId: 'guest', scopeGeneration: 0);
+      final gen1 = RouterState(
+        stack: [rNone, rPath, rScope, rAlways],
+      ).withScope(scopeId: 'member', scopeGeneration: 1);
+
+      // Engine identity always retains prefix and path across all modes.
+      for (var i = 0; i < 4; i++) {
+        expect(gen0.pageIdentityAt(i), isNot(gen1.pageIdentityAt(i)));
+      }
+
+      // Widget key identity reflects PageRetention axes.
+      expect(gen0.pageKeyIdentityAt(0), gen0.pageIdentityAt(0));
+      expect(gen0.pageKeyIdentityAt(0), isNot(gen1.pageKeyIdentityAt(0)));
+      expect(gen0.pageKeyIdentityAt(1), isNot(gen1.pageKeyIdentityAt(1)));
+      expect(gen0.pageKeyIdentityAt(2), gen1.pageKeyIdentityAt(2));
+      expect(gen0.pageKeyIdentityAt(3), gen1.pageKeyIdentityAt(3));
+
+      final gen0Path2 = RouterState(
+        stack: [
+          _RetentionRoute('a', 'v2', PageRetention.none),
+          _RetentionRoute('b', 'v2', PageRetention.onPath),
+          _RetentionRoute('c', 'v2', PageRetention.acrossScope),
+          _RetentionRoute('d', 'v2', PageRetention.always),
+        ],
+      ).withScope(scopeId: 'guest', scopeGeneration: 0);
+
+      expect(gen0.pageKeyIdentityAt(0), isNot(gen0Path2.pageKeyIdentityAt(0)));
+      expect(gen0.pageKeyIdentityAt(1), gen0Path2.pageKeyIdentityAt(1));
+      expect(gen0.pageKeyIdentityAt(2), isNot(gen0Path2.pageKeyIdentityAt(2)));
+      expect(gen0.pageKeyIdentityAt(3), gen0Path2.pageKeyIdentityAt(3));
+    });
+
+    testWidgets(
+      'preserves or remounts widget state per PageRetention across path '
+      'updates, RouterProxy scope switches, and imperative Navigator.pop()',
+      (tester) async {
+        final mounts = <String, int>{};
+        void onMount(String id) => mounts[id] = (mounts[id] ?? 0) + 1;
+
+        final guestRouter = RouterStateMachine(
+          initialRoutes: [
+            _RetentionRoute(
+              'shell',
+              'feed',
+              PageRetention.onPath,
+              onMount: () => onMount('shell'),
+            ),
+            _RetentionRoute(
+              'public',
+              'terms',
+              PageRetention.acrossScope,
+              onMount: () => onMount('public'),
+            ),
+            _RetentionRoute(
+              'always',
+              'v1',
+              PageRetention.always,
+              onMount: () => onMount('always'),
+            ),
+            _RetentionRoute(
+              'strict',
+              'v1',
+              PageRetention.none,
+              onMount: () => onMount('strict'),
+            ),
+          ],
+        );
+        final memberRouter = RouterStateMachine(
+          initialRoutes: [
+            _RetentionRoute(
+              'shell',
+              'my',
+              PageRetention.onPath,
+              onMount: () => onMount('shell'),
+            ),
+            _RetentionRoute(
+              'public',
+              'terms',
+              PageRetention.acrossScope,
+              onMount: () => onMount('public'),
+            ),
+            _RetentionRoute(
+              'always',
+              'v2',
+              PageRetention.always,
+              onMount: () => onMount('always'),
+            ),
+            _RetentionRoute(
+              'strict',
+              'v1',
+              PageRetention.none,
+              onMount: () => onMount('strict'),
+            ),
+          ],
+        );
+        await guestRouter.init();
+        await memberRouter.init();
+        addTearDown(guestRouter.dispose);
+        addTearDown(memberRouter.dispose);
+
+        final proxy = RouterProxy(
+          initialRouter: guestRouter,
+          initialScopeId: 'guest',
+        );
+        addTearDown(proxy.dispose);
+
+        final transitions = <RouteTransition>[];
+        final delegate = NavigationRouterDelegate(
+          router: proxy,
+          onTransition: transitions.add,
+        );
+        addTearDown(delegate.dispose);
+
+        await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+        await tester.pumpAndSettle();
+
+        expect(mounts, {'shell': 1, 'public': 1, 'always': 1, 'strict': 1});
+        expect(delegate.debugTransitionRouteCount, 4);
+
+        // 1) Same-scope path change on all four routes:
+        //    onPath & always keep state; acrossScope & none remount.
+        await guestRouter.setStack([
+          _RetentionRoute(
+            'shell',
+            'club',
+            PageRetention.onPath,
+            onMount: () => onMount('shell'),
+          ),
+          _RetentionRoute(
+            'public',
+            'privacy',
+            PageRetention.acrossScope,
+            onMount: () => onMount('public'),
+          ),
+          _RetentionRoute(
+            'always',
+            'v2',
+            PageRetention.always,
+            onMount: () => onMount('always'),
+          ),
+          _RetentionRoute(
+            'strict',
+            'v2',
+            PageRetention.none,
+            onMount: () => onMount('strict'),
+          ),
+        ]);
+        await tester.pumpAndSettle();
+
+        expect(mounts['shell'], 1);
+        expect(mounts['always'], 1);
+        expect(mounts['public'], 2);
+        expect(mounts['strict'], 2);
+        expect(delegate.debugTransitionRouteCount, 4);
+
+        // Restore public/strict back to terms/v1 before scope switch so the
+        // member stack matches their paths.
+        await guestRouter.setStack([
+          _RetentionRoute(
+            'shell',
+            'my',
+            PageRetention.onPath,
+            onMount: () => onMount('shell'),
+          ),
+          _RetentionRoute(
+            'public',
+            'terms',
+            PageRetention.acrossScope,
+            onMount: () => onMount('public'),
+          ),
+          _RetentionRoute(
+            'always',
+            'v1',
+            PageRetention.always,
+            onMount: () => onMount('always'),
+          ),
+          _RetentionRoute(
+            'strict',
+            'v1',
+            PageRetention.none,
+            onMount: () => onMount('strict'),
+          ),
+        ]);
+        await tester.pumpAndSettle();
+        final beforeSwitch = Map<String, int>.of(mounts);
+
+        // 2) Scope switch guest -> member:
+        //    acrossScope & always stay mounted; onPath & none remount.
+        proxy.switchRouter(memberRouter, scopeId: 'member');
+        await tester.pumpAndSettle();
+
+        expect(mounts['public'], beforeSwitch['public']);
+        expect(mounts['always'], beforeSwitch['always']);
+        expect(mounts['shell'], beforeSwitch['shell']! + 1);
+        expect(mounts['strict'], beforeSwitch['strict']! + 1);
+        expect(delegate.debugTransitionRouteCount, 4);
+
+        // 3) Imperative Navigator.pop() on pages updated in place across scope
+        //    switches must still translate through RouterProxy.stripPrefix.
+        delegate.navigatorKey.currentState!.pop(); // pops strict
+        await tester.pumpAndSettle();
+        expect(memberRouter.currentState.length, 3);
+        expect(delegate.debugTransitionRouteCount, 3);
+
+        delegate.navigatorKey.currentState!.pop(); // pops always (retained!)
+        await tester.pumpAndSettle();
+        expect(memberRouter.currentState.length, 2);
+        expect(delegate.debugTransitionRouteCount, 2);
+
+        delegate.navigatorKey.currentState!.pop(); // pops public (retained!)
+        await tester.pumpAndSettle();
+        expect(memberRouter.currentState.length, 1);
+        expect(
+          memberRouter.currentState.currentRoute.key,
+          const ValueIdentityKey<String>('shell'),
+        );
+        expect(delegate.debugTransitionRouteCount, 1);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'RouterSupervisor tears down outgoing onPath shell cleanly while '
+      'keeping acrossScope routes mounted across phase transitions',
+      (tester) async {
+        final mounts = <String, int>{};
+        void onMount(String id) => mounts[id] = (mounts[id] ?? 0) + 1;
+
+        final exitTracker = RouteExitTracker();
+        final disposed = <(String, bool)>[];
+        final supervisor = RouterSupervisor<String>(
+          plan: SupervisorPlan<String>(
+            initial: 'guest',
+            transitions: const {
+              'guest': {'member'},
+              'member': {'guest'},
+            },
+          ),
+          initialRoutes: [
+            _RetentionRoute(
+              'public',
+              'root',
+              PageRetention.acrossScope,
+              onMount: () => onMount('public'),
+            ),
+          ],
+          exitTracker: exitTracker,
+          factory: (phase, _) {
+            final router = RouterStateMachine(
+              initialRoutes: [
+                _RetentionRoute(
+                  'public',
+                  'root',
+                  PageRetention.acrossScope,
+                  onMount: () => onMount('public'),
+                ),
+                _RetentionRoute(
+                  'shell',
+                  phase,
+                  PageRetention.onPath,
+                  onMount: () => onMount('shell'),
+                ),
+              ],
+            );
+            return SupervisedRouteScope(
+              router: router,
+              scopeId: phase,
+              onDispose: ({required exitTimedOut}) {
+                disposed.add((phase, exitTimedOut));
+              },
+            );
+          },
+        );
+        await supervisor.init();
+        addTearDown(supervisor.dispose);
+
+        final delegate = NavigationRouterDelegate(
+          router: supervisor,
+          observers: [exitTracker],
+        );
+        addTearDown(delegate.dispose);
+
+        await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+        await tester.pumpAndSettle();
+
+        expect(mounts['public'], 1);
+        expect(mounts['shell'], 1);
+
+        final switchFuture = supervisor.transitionTo('member');
+        await tester.pumpAndSettle();
+        await switchFuture;
+
+        // Public route stayed mounted across scope switch; shell remounted;
+        // outgoing guest scope finished exit cleanly without timeout.
+        expect(mounts['public'], 1);
+        expect(mounts['shell'], 2);
+        expect(disposed, [('guest', false)]);
+        expect(exitTracker.hasExitingRoute, isFalse);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  });
+}
+
+final class _RetentionRoute extends NavigationRoute {
+  _RetentionRoute(this.id, this.variant, this.pageRetention, {this.onMount})
+    : path = (PatternPath.root / id / variant).toCanonical();
+
+  final String id;
+  final String variant;
+  final VoidCallback? onMount;
+
+  @override
+  final PageRetention pageRetention;
+
+  @override
+  final CanonicalPath<Object?> path;
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / id;
+
+  @override
+  IdentityKey get key => ValueIdentityKey<String>(id);
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
+    key: pageKey,
+    name: path.toString(),
+    path: path,
+    patternPath: patternPath,
+    child: onMount == null
+        ? Text('$id:$variant')
+        : _MountCounter(label: '$id:$variant', onMount: onMount!),
+  );
 }
 
 final class _ShellTabRoute extends NavigationRoute {

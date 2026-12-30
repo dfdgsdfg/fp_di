@@ -623,6 +623,318 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'PageRetention adversarial widget PBT verifies onPath, acrossScope, '
+    'always, and none across RouterProxy scope switches, path updates, and '
+    'imperative Navigator.pop() with zero leaks',
+    (tester) async {
+      final uncaughtZoneErrors = <Object>[];
+
+      final actions = <WidgetPbtAction<_PageRetentionPbtHarness>>[
+        RouterOverlayWidgetPbtActions.mountHost<_PageRetentionPbtHarness>(
+          name: 'mount_retention_host',
+          weight: 4,
+          isMounted: (h) => h.mounted,
+          mount: (h, _) async {
+            await h.init();
+            h.mounted = true;
+            await h.tester.pumpWidget(h.buildTree());
+            await h.tester.pumpAndSettle();
+            h.assertOracles();
+          },
+        ),
+        WidgetPbtAction<_PageRetentionPbtHarness>(
+          name: 'update_shell_path',
+          weight: 4,
+          guard: (h) => h.initialized && h.mounted,
+          run: (h, rng, _) async {
+            final tab = const ['feed', 'my', 'club'][rng.nextInt(3)];
+            final beforeMounts = h.shellMounts;
+            final current = h.activeRouter.currentState.stack;
+            await h.activeRouter.setStack([
+              _PbtRetentionRoute(
+                'shell',
+                tab,
+                PageRetention.onPath,
+                onMount: () => h.shellMounts++,
+              ),
+              ...current.skip(1),
+            ]);
+            await h.tester.pumpAndSettle();
+            expect(
+              h.shellMounts,
+              beforeMounts,
+              reason: 'PageRetention.onPath must keep shell state on path swap',
+            );
+            h.assertOracles();
+          },
+        ),
+        WidgetPbtAction<_PageRetentionPbtHarness>(
+          name: 'push_retained_leaf',
+          weight: 4,
+          guard: (h) =>
+              h.initialized &&
+              h.mounted &&
+              h.activeRouter.currentState.length < 5,
+          run: (h, rng, _) async {
+            final modes = const [
+              PageRetention.none,
+              PageRetention.acrossScope,
+              PageRetention.always,
+            ];
+            final mode = modes[rng.nextInt(modes.length)];
+            final id = 'leaf-${++h.seq}';
+            await h.activeRouter.pushRoute(_PbtRetentionRoute(id, 'v1', mode));
+            await h.tester.pumpAndSettle();
+            h.assertOracles();
+          },
+        ),
+        WidgetPbtAction<_PageRetentionPbtHarness>(
+          name: 'switch_proxy_scope',
+          weight: 3,
+          guard: (h) => h.initialized && h.mounted,
+          run: (h, _, _) async {
+            final nextIsB = identical(h.activeRouter, h.routerA);
+            final target = nextIsB ? h.routerB : h.routerA;
+            final sharedBefore = h.publicMounts;
+            final shellBefore = h.shellMounts;
+            h.proxy.switchRouter(target, scopeId: nextIsB ? 'member' : 'guest');
+            await h.tester.pumpAndSettle();
+            expect(
+              h.shellMounts,
+              greaterThan(shellBefore),
+              reason: 'PageRetention.onPath must remount on scope switch',
+            );
+            // Public route at index 1 in both routers stays mounted when both
+            // stacks contain it at the same index and path.
+            if (h.routerA.currentState.length > 1 &&
+                h.routerB.currentState.length > 1 &&
+                h.routerA.currentState.stack[1].key ==
+                    const ValueIdentityKey<String>('public') &&
+                h.routerB.currentState.stack[1].key ==
+                    const ValueIdentityKey<String>('public')) {
+              expect(
+                h.publicMounts,
+                sharedBefore,
+                reason:
+                    'PageRetention.acrossScope must keep public route mounted '
+                    'across scope switches',
+              );
+            }
+            h.assertOracles();
+          },
+        ),
+        WidgetPbtAction<_PageRetentionPbtHarness>(
+          name: 'imperative_navigator_pop',
+          weight: 4,
+          guard: (h) =>
+              h.initialized &&
+              h.mounted &&
+              h.activeRouter.currentState.length > 2,
+          run: (h, _, _) async {
+            final beforeLen = h.activeRouter.currentState.length;
+            h.delegate.navigatorKey.currentState!.pop();
+            await h.tester.pumpAndSettle();
+            expect(h.activeRouter.currentState.length, beforeLen - 1);
+            h.assertOracles();
+          },
+        ),
+        RouterOverlayWidgetPbtActions.unmountHost<_PageRetentionPbtHarness>(
+          name: 'unmount_retention_host',
+          weight: 1,
+          isMounted: (h) => h.mounted,
+          unmount: (h, _) async {
+            h.mounted = false;
+            await h.tester.pumpWidget(const SizedBox.shrink());
+            await h.tester.pumpAndSettle();
+            expect(h.exitTracker.hasExitingRoute, isFalse);
+            await h.exitTracker.settled;
+          },
+        ),
+      ];
+
+      final result = await runWidgetPropertyTest<_PageRetentionPbtHarness>(
+        name: 'PageRetentionAdversarialWidgetPbtSuite',
+        setup: (_, _) async =>
+            _PageRetentionPbtHarness(tester, uncaughtZoneErrors),
+        pump: ([duration]) => tester.pump(duration),
+        teardown: (h) => h.dispose(),
+        actions: actions,
+        initialPrefixes: const [
+          [
+            'mount_retention_host',
+            'update_shell_path',
+            'push_retained_leaf',
+            'switch_proxy_scope',
+            'push_retained_leaf',
+            'imperative_navigator_pop',
+            'switch_proxy_scope',
+            'imperative_navigator_pop',
+            'unmount_retention_host',
+          ],
+        ],
+        runs: 10,
+        maxSteps: 16,
+        seed: 20261231,
+        throwOnFailure: true,
+      );
+
+      expect(result.passed, isTrue);
+      final stats = result.report!.actionStats;
+      for (final action in actions) {
+        expect(
+          stats[action.name]?.executed,
+          greaterThan(0),
+          reason: action.name,
+        );
+      }
+      expect(uncaughtZoneErrors, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+final class _PbtRetentionRoute extends NavigationRoute {
+  _PbtRetentionRoute(this.id, this.variant, this.pageRetention, {this.onMount})
+    : path = (PatternPath.root / id / variant).toCanonical();
+
+  final String id;
+  final String variant;
+  final VoidCallback? onMount;
+
+  @override
+  final PageRetention pageRetention;
+
+  @override
+  final CanonicalPath<Object?> path;
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / id;
+
+  @override
+  IdentityKey get key => ValueIdentityKey<String>(id);
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
+    key: pageKey,
+    name: path.toString(),
+    path: path,
+    patternPath: patternPath,
+    child: onMount == null
+        ? Text('Ret:$id:$variant')
+        : _ShellMountTracker(label: 'Ret:$id:$variant', onMount: onMount!),
+  );
+}
+
+final class _PageRetentionPbtHarness {
+  _PageRetentionPbtHarness(this.tester, this.uncaughtZoneErrors) {
+    routerA = RouterStateMachine(
+      initialRoutes: [
+        _PbtRetentionRoute(
+          'shell',
+          'feed',
+          PageRetention.onPath,
+          onMount: () => shellMounts++,
+        ),
+        _PbtRetentionRoute(
+          'public',
+          'shared',
+          PageRetention.acrossScope,
+          onMount: () => publicMounts++,
+        ),
+      ],
+    );
+    routerB = RouterStateMachine(
+      initialRoutes: [
+        _PbtRetentionRoute(
+          'shell',
+          'feed',
+          PageRetention.onPath,
+          onMount: () => shellMounts++,
+        ),
+        _PbtRetentionRoute(
+          'public',
+          'shared',
+          PageRetention.acrossScope,
+          onMount: () => publicMounts++,
+        ),
+      ],
+    );
+  }
+
+  final WidgetTester tester;
+  final List<Object> uncaughtZoneErrors;
+  final RouteExitTracker exitTracker = RouteExitTracker();
+  final List<RouteTransition> transitions = <RouteTransition>[];
+  late final RouterStateMachine routerA;
+  late final RouterStateMachine routerB;
+  late final RouterProxy proxy;
+  late final NavigationRouterDelegate delegate;
+
+  bool initialized = false;
+  bool mounted = false;
+  int shellMounts = 0;
+  int publicMounts = 0;
+  int seq = 0;
+
+  RouterStateMachine get activeRouter =>
+      proxy.activeRouter! as RouterStateMachine;
+
+  Future<void> init() async {
+    if (initialized) return;
+    initialized = true;
+    await routerA.init();
+    await routerB.init();
+    proxy = RouterProxy(initialRouter: routerA, initialScopeId: 'guest');
+    delegate = NavigationRouterDelegate(
+      router: proxy,
+      observers: [exitTracker],
+      onTransition: transitions.add,
+    );
+  }
+
+  Widget buildTree() {
+    if (!mounted) return const SizedBox.shrink();
+    return WidgetsApp.router(
+      color: const Color(0xFFFFFFFF),
+      debugShowCheckedModeBanner: false,
+      routerDelegate: delegate,
+    );
+  }
+
+  void assertOracles() {
+    expect(uncaughtZoneErrors, isEmpty);
+    expect(tester.takeException(), isNull);
+    expect(exitTracker.hasExitingRoute, isFalse);
+    expect(
+      delegate.debugTransitionRouteCount,
+      lessThanOrEqualTo(activeRouter.currentState.length),
+      reason:
+          'Tracked transition routes must stay bounded by active stack '
+          '(count=${delegate.debugTransitionRouteCount}, '
+          'stack=${activeRouter.currentState.length}).',
+    );
+  }
+
+  Future<void> dispose() async {
+    if (mounted) {
+      mounted = false;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+    expect(exitTracker.hasExitingRoute, isFalse);
+    await exitTracker.settled;
+    if (initialized) {
+      delegate.dispose();
+      expect(delegate.debugTransitionRouteCount, 0);
+      await proxy.dispose();
+      await routerA.dispose();
+      await routerB.dispose();
+    }
+    exitTracker.dispose();
+    expect(uncaughtZoneErrors, isEmpty);
+  }
 }
 
 final class _ShellTabWidgetRoute extends NavigationRoute {

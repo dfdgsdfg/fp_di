@@ -179,6 +179,27 @@ final class RouterState {
     ]);
   }
 
+  /// Deterministic Flutter widget reconciliation [IdentityKey] for the route
+  /// at [index], honoring [NavigationRoute.pageRetention].
+  ///
+  /// Omits [pageIdentityPrefix] when `pageRetention.acrossScopes` is `true`
+  /// and omits `route.path.identityKey` when `pageRetention.onPathChange` is
+  /// `true`, while [pageIdentityAt] continues to enforce cache invalidation
+  /// and scope-isolated `PopRouterEvent.forPage` delivery.
+  IdentityKey pageKeyIdentityAt(int index) {
+    final route = stack[index];
+    final retention = route.pageRetention;
+    if (!retention.onPathChange && !retention.acrossScopes) {
+      return pageIdentityAt(index);
+    }
+    return IdentityKey.fromSegments(<IdentityKey>[
+      if (!retention.acrossScopes) pageIdentityPrefix,
+      route.key,
+      ValueIdentityKey<int>(index),
+      if (!retention.onPathChange) route.path.identityKey,
+    ]);
+  }
+
   /// Returns a snapshot preserving [stack] under [scopeId] and
   /// [scopeGeneration], composing [scopeGeneration]'s prefix (and optional
   /// [scopeToken]) ahead of any existing inner [pageIdentityPrefix].

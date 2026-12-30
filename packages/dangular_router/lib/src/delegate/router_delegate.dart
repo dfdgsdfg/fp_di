@@ -225,7 +225,8 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
         activeKeys.add(key);
         final route = stack[index];
         final page = _pages.putIfAbsent(key, () {
-          final built = route.buildPage(key.toLocalKey());
+          final pageKey = state.pageKeyIdentityAt(index).toLocalKey();
+          final built = route.buildPage(pageKey);
           final scoped = scopeDecorator == null
               ? built
               : scopeDecorator(route, built);
