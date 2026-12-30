@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Handle errored `TransitionRoute.completed` futures in `RouteExitTracker`
   without leaking unhandled async errors, deduplicate repeated tracking, and
