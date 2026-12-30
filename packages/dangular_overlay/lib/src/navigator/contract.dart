@@ -100,6 +100,24 @@ abstract interface class OverlayNavigatorHost implements OverlayNavigator {
   int get scopeGeneration;
 }
 
+/// Capability interface exposed by [OverlayNavigatorStateMachine] so
+/// overriding or custom commands can emit [OverlayNavigatorObserver] callbacks
+/// safely through `context.capability<OverlayObserverNotifier>()`.
+abstract interface class OverlayObserverNotifier {
+  /// Notifies observers that [route] was pushed onto the overlay stack.
+  void notifyDidPush(OverlayRoute<dynamic> route);
+
+  /// Notifies observers that [previousRoute] was replaced by [newRoute].
+  void notifyDidReplace({
+    required OverlayRoute<dynamic> previousRoute,
+    required OverlayRoute<dynamic> newRoute,
+  });
+
+  /// Notifies observers that [route] was removed from the overlay stack with
+  /// [result].
+  void notifyDidPop(OverlayRoute<dynamic> route, [Object? result]);
+}
+
 /// Observer notified when overlay routes are pushed, replaced, or dismissed.
 ///
 /// Use `extends OverlayNavigatorObserver` or `with OverlayNavigatorObserver`

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart'
+    show CoordinationTemporalObserver;
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
@@ -433,4 +437,705 @@ void main() {
     expect(scheduler.clears, 1);
     await tester.pumpWidget(const SizedBox());
   });
+
+  group('SM OOP contracts, shared CommandLane, and observer capability', () {
+    test('OverlayNavigatorStateMachine serializes async extraCommands with '
+        'built-in events on shared commandLane without interleaving', () async {
+      final gate = Completer<void>();
+      final log = <String>[];
+      final nav = OverlayNavigatorStateMachine(
+        extraCommands: [_AsyncSequentialOverlayCommand(gate, log)],
+      );
+      await nav.init();
+      addTearDown(nav.dispose);
+
+      final refreshed = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('refreshed'),
+        builder: content,
+      );
+      final followUp = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('follow-up'),
+        builder: content,
+      );
+      final targetPath = PatternPath.root.literal('home');
+
+      final asyncFuture = nav.addCompletable(
+        _AsyncRefreshOverlayEvent(refreshed),
+      );
+      final pushFuture = nav.push(followUp);
+      final routeChangeFuture = nav.setCurrentPatternPath(targetPath);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(log, ['refresh:start']);
+      expect(nav.currentState.stack, isEmpty);
+      expect(nav.currentState.currentPatternPath, isNull);
+
+      gate.complete();
+      await Future.wait([asyncFuture, pushFuture, routeChangeFuture]);
+
+      expect(log, ['refresh:start', 'refresh:end']);
+      expect(nav.currentState.stack, [refreshed, followUp]);
+      expect(nav.currentState.currentPatternPath, targetPath);
+    });
+
+    test('queued PushOverlayEvent and SetStackOverlayEvent settle route '
+        'futures on dispose and on parentCancelToken cancellation', () async {
+      // 1) Disposal while queued on commandLane
+      final disposeGate = Completer<void>();
+      final nav1 = OverlayNavigatorStateMachine(
+        extraCommands: [
+          _AsyncSequentialOverlayCommand(disposeGate, <String>[]),
+        ],
+      );
+      await nav1.init();
+
+      final held = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('held'),
+        builder: content,
+      );
+      final queuedPush = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('queued-push'),
+        builder: content,
+      );
+      final queuedSet = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('queued-set'),
+        builder: content,
+      );
+
+      final f0 = nav1.addCompletable(_AsyncRefreshOverlayEvent(held));
+      final f1 = nav1.push(queuedPush);
+      final f2 = nav1.setStack([queuedSet]);
+      await Future<void>.delayed(Duration.zero);
+
+      await nav1.dispose();
+      await Future.wait([f0, f1, f2]);
+      expect(queuedPush.isDismissed, isTrue);
+      expect(queuedSet.isDismissed, isTrue);
+      await expectLater(queuedPush.future, completion(isNull));
+      await expectLater(queuedSet.future, completion(isNull));
+      disposeGate.complete();
+
+      // 2) parentCancelToken cancellation without dispose
+      final parentCancel = CancelSource();
+      addTearDown(parentCancel.dispose);
+      final cancelGate = Completer<void>();
+      final nav2 = OverlayNavigatorStateMachine(
+        parentCancelToken: parentCancel.token,
+        extraCommands: [_AsyncSequentialOverlayCommand(cancelGate, <String>[])],
+      );
+      await nav2.init();
+      addTearDown(nav2.dispose);
+
+      final queuedCancel = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('queued-cancel'),
+        builder: content,
+      );
+      final postCancel = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('post-cancel'),
+        builder: content,
+      );
+
+      final c0 = nav2.addCompletable(_AsyncRefreshOverlayEvent(held));
+      final c1 = nav2.push(queuedCancel);
+      await Future<void>.delayed(Duration.zero);
+
+      parentCancel.cancel(const ExternalCancelReason('logout'));
+      await Future.wait([c0, c1]);
+      await expectLater(queuedCancel.future, completion(isNull));
+
+      // Post-cancel dispatch must also settle cleanly without hanging.
+      await nav2.push(postCancel);
+      await expectLater(postCancel.future, completion(isNull));
+      cancelGate.complete();
+    });
+
+    test(
+      'subclass OOP overrides via on/onPlan, applyDefaultOverlayEvent, '
+      'OverlayObserverNotifier capability, and SM constructor parity',
+      () async {
+        final navObs = _RecordingOverlayObserver();
+        final smObs = _RecordingSmObserver();
+        final emitter = SeededStateEmitter<OverlayNavigatorState>(
+          initialState: OverlayNavigatorState(),
+        );
+        addTearDown(emitter.close);
+
+        final nav = _OopOverlayNavigator(
+          observers: [navObs],
+          stateMachineObservers: [smObs],
+          stateEmitter: emitter,
+        );
+        await nav.init();
+        addTearDown(nav.dispose);
+
+        expect(nav.capability<OverlayNavigator>(), same(nav));
+        expect(nav.capability<OverlayObserverNotifier>(), isNotNull);
+
+        final r1 = DialogOverlayRoute<String>(
+          key: const ValueIdentityKey<String>('r1'),
+          builder: content,
+        );
+        final r2 = DialogOverlayRoute<String>(
+          key: const ValueIdentityKey<String>('r2'),
+          builder: content,
+        );
+
+        // Overridden PushOverlayEvent delegates to applyDefaultOverlayEvent
+        await nav.push(r1);
+        expect(nav.interceptedPushes, [r1.key]);
+        expect(navObs.events, ['push:r1']);
+        expect(smObs.events, contains(PushOverlayEvent));
+
+        // Standalone extraCommand notifies observers via capability
+        await nav.addCompletable(_NotifyCustomPushEvent(r2));
+        expect(nav.currentState.stack, [r1, r2]);
+        expect(navObs.events, ['push:r1', 'push:r2']);
+
+        // Re-entrant onPlan child dispatch shares commandLane cleanly.
+        final r3 = DialogOverlayRoute<String>(
+          key: const ValueIdentityKey<String>('r3'),
+          builder: content,
+        );
+        await nav.addCompletable(_PlanPushOverlayEvent(r3));
+        expect(nav.currentState.stack, [r1, r2, r3]);
+        expect(navObs.events, ['push:r1', 'push:r2', 'push:r3']);
+
+        // DelegatableEvent wrapping a non-OverlayNavigatorEvent must NOT be
+        // misclassified as dropped after executing.
+        final r4 = DialogOverlayRoute<String>(
+          key: const ValueIdentityKey<String>('r4'),
+          builder: content,
+        );
+        await nav.addCompletable(
+          _DelegatedForeignOverlayEvent(_ForeignPayload(r4)),
+        );
+        expect(nav.currentState.stack, [r1, r2, r3, r4]);
+        expect(r4.isDismissed, isFalse);
+
+        // Custom onUnstartedEventSettled hook runs when machine is disposed.
+        await nav.dispose();
+        final droppedCustom = DialogOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('dropped-custom'),
+          builder: content,
+        );
+        nav.add(_NotifyCustomPushEvent(droppedCustom));
+        await expectLater(droppedCustom.future, completion(isNull));
+        expect(nav.unstartedReasons, [UnstartedEventReason.inactive]);
+      },
+    );
+
+    test(
+      'PageOverlayStateMachine supports shared commandLane, subclass '
+      'overrides, applyDefaultPageOverlayEvent, and cancel settlement',
+      () async {
+        final gate = Completer<void>();
+        final parentCancel = CancelSource();
+        addTearDown(parentCancel.dispose);
+        final smObs = _RecordingSmObserver();
+        final emitter = SeededStateEmitter<PageOverlayState>(
+          initialState: PageOverlayState(),
+        );
+        addTearDown(emitter.close);
+
+        final page = _OopPageOverlayMachine(
+          gate: gate,
+          observers: [smObs],
+          parentCancelToken: parentCancel.token,
+          stateEmitter: emitter,
+        );
+        await page.init();
+        addTearDown(page.dispose);
+
+        expect(page.capability<PageOverlayTarget>(), same(page));
+
+        final r1 = PageOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('p1'),
+          builder: content,
+        );
+        final r2 = PageOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('p2'),
+          builder: content,
+        );
+
+        final gatedFuture = page.addCompletable(_AsyncPageOverlayEvent(r1));
+        final queuedFuture = page.addCompletable(PushPageOverlayEvent(r2));
+        await Future<void>.delayed(Duration.zero);
+        expect(page.state.value.stack, isEmpty);
+
+        gate.complete();
+        await Future.wait([gatedFuture, queuedFuture]);
+        expect(page.state.value.stack, [r1, r2]);
+        expect(page.interceptedPushes, [r2.key]);
+        expect(smObs.events, contains(PushPageOverlayEvent));
+
+        // Cancel parent token -> isAlive becomes false & new pushes settle
+        parentCancel.cancel(const ExternalCancelReason('page-closed'));
+        expect(page.isAlive, isFalse);
+        final r3 = PageOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('p3'),
+          builder: content,
+        );
+        page.pushPageOverlay(r3);
+        await expectLater(r3.future, completion(isNull));
+      },
+    );
+
+    test(
+      'CommandPlan.dispatch dropped/cancelled settles overlay route future',
+      () async {
+        final gate = Completer<void>();
+        final nav = _PlanDropOverlayNavigator(gate);
+        await nav.init();
+        addTearDown(nav.dispose);
+
+        final held = DialogOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('held'),
+          builder: content,
+        );
+        final planRoute = DialogOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('plan-route'),
+          builder: content,
+        );
+        final holdFuture = nav.addCompletable(_HoldOverlayEvent(held));
+        final planCancel = CancelSource();
+        addTearDown(planCancel.dispose);
+        final planFuture = nav.runPlan(
+          CommandPlan.dispatch(PushOverlayEvent(planRoute)),
+          cancelToken: planCancel.token,
+        );
+        await Future<void>.delayed(Duration.zero);
+        planCancel.cancel(const ExternalCancelReason('plan-cancelled'));
+
+        expect(await planFuture, PlanOutcome.cancelled);
+        expect(planRoute.isDismissed, isTrue);
+        gate.complete();
+        await holdFuture;
+      },
+    );
+
+    test(
+      'onPlan<PushOverlayEvent> override does not falsely dismiss active route',
+      () async {
+        final nav = _PlanOverrideOverlayNavigator();
+        await nav.init();
+        addTearDown(nav.dispose);
+
+        final route = DialogOverlayRoute<void>(
+          key: const ValueIdentityKey<String>('plan-override'),
+          builder: content,
+        );
+        await nav.push(route);
+        expect(nav.currentState.stack, [route]);
+        expect(route.isDismissed, isFalse);
+      },
+    );
+
+    test('re-entrant dispose inside CommandObserver.onCommandStart settles '
+        'overlay route future', () async {
+      late final OverlayNavigatorStateMachine nav;
+      final obs = _DisposeOnPushStartObserver(() => nav);
+      nav = OverlayNavigatorStateMachine(stateMachineObservers: [obs]);
+      await nav.init();
+
+      final route = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('dispose-on-start'),
+        builder: content,
+      );
+      await nav.push(route);
+      expect(route.isDismissed, isTrue);
+      expect(nav.isDisposed, isTrue);
+    });
+
+    test('await nav.push after dispose or cancel observes isDismissed '
+        'synchronously on return', () async {
+      final nav = OverlayNavigatorStateMachine();
+      await nav.init();
+      await nav.dispose();
+
+      final route = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('sync-dismissed'),
+        builder: content,
+      );
+      await nav.push(route);
+      expect(route.isDismissed, isTrue);
+    });
+
+    test('CoordinationTemporalObserver verifies event_conservation and lane '
+        'exclusion across OverlayNavigatorStateMachine and '
+        'PageOverlayStateMachine', () async {
+      final violations = <Object>[];
+
+      // 1) OverlayNavigatorStateMachine
+      final navGate = Completer<void>();
+      final nav = OverlayNavigatorStateMachine(
+        extraCommands: [_AsyncSequentialOverlayCommand(navGate, <String>[])],
+      );
+      final navTemporal = CoordinationTemporalObserver.attach(
+        nav,
+        includeLiveness: true,
+        onTemporalViolation: (v, _) => violations.add(v),
+      );
+      await nav.init();
+      final r1 = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('t-r1'),
+        builder: content,
+      );
+      final r2 = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('t-r2'),
+        builder: content,
+      );
+      final r3 = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('t-r3'),
+        builder: content,
+      );
+      final f0 = nav.addCompletable(_AsyncRefreshOverlayEvent(r1));
+      final f1 = nav.push(r2);
+      await Future<void>.delayed(Duration.zero);
+      await nav.dispose();
+      await Future.wait([f0, f1]);
+      nav.add(PushOverlayEvent(r3));
+      navGate.complete();
+      navTemporal.dispose();
+      expect(r2.isDismissed, isTrue);
+      expect(r3.isDismissed, isTrue);
+
+      // 2) PageOverlayStateMachine
+      final pageGate = Completer<void>();
+      final page = _OopPageOverlayMachine(gate: pageGate);
+      final pageTemporal = CoordinationTemporalObserver.attach(
+        page,
+        includeLiveness: true,
+        onTemporalViolation: (v, _) => violations.add(v),
+      );
+      await page.init();
+      final p1 = PageOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('t-p1'),
+        builder: content,
+      );
+      final p2 = PageOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('t-p2'),
+        builder: content,
+      );
+      final pf0 = page.addCompletable(_AsyncPageOverlayEvent(p1));
+      final pf1 = page.addCompletable(PushPageOverlayEvent(p2));
+      await Future<void>.delayed(Duration.zero);
+      await page.dispose();
+      await Future.wait([pf0, pf1]);
+      pageGate.complete();
+      pageTemporal.dispose();
+      expect(p2.isDismissed, isTrue);
+
+      expect(violations, isEmpty);
+    });
+  });
+}
+
+final class _AsyncRefreshOverlayEvent extends OverlayNavigatorEvent {
+  const _AsyncRefreshOverlayEvent(this.route);
+  final OverlayRoute<dynamic> route;
+}
+
+final class _AsyncSequentialOverlayCommand
+    extends Command<OverlayNavigatorState, _AsyncRefreshOverlayEvent> {
+  _AsyncSequentialOverlayCommand(this.gate, this.log);
+  final Completer<void> gate;
+  final List<String> log;
+
+  @override
+  Type get eventType => _AsyncRefreshOverlayEvent;
+
+  @override
+  CommandPolicy get policy => const CommandPolicy.sequential();
+
+  @override
+  Future<void> execute(
+    CommandContext<OverlayNavigatorState, _AsyncRefreshOverlayEvent> c,
+  ) async {
+    log.add('refresh:start');
+    await gate.future;
+    if (c.cancelToken.isCancelled) return;
+    c.emit(
+      OverlayNavigatorState(
+        stack: [...c.currentState.stack, c.event.route],
+        currentPatternPath: c.currentState.currentPatternPath,
+      ),
+    );
+    log.add('refresh:end');
+  }
+}
+
+final class _NotifyCustomPushEvent extends OverlayNavigatorEvent {
+  const _NotifyCustomPushEvent(this.route);
+  final OverlayRoute<dynamic> route;
+}
+
+final class _NotifyCustomPushCommand
+    extends Command<OverlayNavigatorState, _NotifyCustomPushEvent> {
+  const _NotifyCustomPushCommand();
+
+  @override
+  Type get eventType => _NotifyCustomPushEvent;
+
+  @override
+  void execute(
+    CommandContext<OverlayNavigatorState, _NotifyCustomPushEvent> c,
+  ) {
+    c.emit(
+      OverlayNavigatorState(
+        stack: [...c.currentState.stack, c.event.route],
+        currentPatternPath: c.currentState.currentPatternPath,
+      ),
+    );
+    c.capability<OverlayObserverNotifier>()?.notifyDidPush(c.event.route);
+  }
+}
+
+final class _PlanPushOverlayEvent extends OverlayNavigatorEvent {
+  const _PlanPushOverlayEvent(this.route);
+  final OverlayRoute<dynamic> route;
+}
+
+final class _ForeignPayload {
+  const _ForeignPayload(this.route);
+  final OverlayRoute<dynamic> route;
+}
+
+final class _DelegatedForeignOverlayEvent extends OverlayNavigatorEvent
+    implements DelegatableEvent<_ForeignPayload> {
+  const _DelegatedForeignOverlayEvent(this.event);
+  @override
+  final _ForeignPayload event;
+}
+
+final class _ForeignOverlayCommand
+    extends Command<OverlayNavigatorState, _ForeignPayload> {
+  const _ForeignOverlayCommand();
+  @override
+  Type get eventType => _ForeignPayload;
+  @override
+  void execute(CommandContext<OverlayNavigatorState, _ForeignPayload> c) {
+    c.emit(
+      OverlayNavigatorState(
+        stack: [...c.currentState.stack, c.event.route],
+        currentPatternPath: c.currentState.currentPatternPath,
+      ),
+    );
+  }
+}
+
+final class _OopOverlayNavigator extends OverlayNavigatorStateMachine {
+  _OopOverlayNavigator({
+    super.observers,
+    super.stateMachineObservers,
+    super.stateEmitter,
+  }) : super(extraCommands: const [_NotifyCustomPushCommand()]) {
+    on(
+      _InterceptingPushCommand(this),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+    onPlan<_PlanPushOverlayEvent>(
+      (event) => CommandPlan.dispatch(PushOverlayEvent(event.route)),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+    onDelegated(
+      const _ForeignOverlayCommand(),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+  }
+
+  final interceptedPushes = <IdentityKey>[];
+  final unstartedReasons = <UnstartedEventReason>[];
+
+  @override
+  void onUnstartedEventSettled(
+    OverlayNavigatorEvent event,
+    UnstartedEventReason reason,
+  ) {
+    unstartedReasons.add(reason);
+    if (event is _NotifyCustomPushEvent) {
+      event.route.onDismiss(null);
+    }
+    super.onUnstartedEventSettled(event, reason);
+  }
+}
+
+final class _InterceptingPushCommand
+    extends Command<OverlayNavigatorState, PushOverlayEvent> {
+  const _InterceptingPushCommand(this.owner);
+  final _OopOverlayNavigator owner;
+
+  @override
+  Type get eventType => PushOverlayEvent;
+
+  @override
+  void execute(CommandContext<OverlayNavigatorState, PushOverlayEvent> c) {
+    owner.interceptedPushes.add(c.event.route.key);
+    owner.applyDefaultOverlayEvent(c);
+  }
+}
+
+final class _RecordingOverlayObserver extends OverlayNavigatorObserver {
+  final events = <String>[];
+
+  String _name(OverlayRoute<dynamic> route) =>
+      (route.key as ValueIdentityKey<String>).value;
+
+  @override
+  void didPush(OverlayRoute<dynamic> route) =>
+      events.add('push:${_name(route)}');
+
+  @override
+  void didReplace({
+    required OverlayRoute<dynamic> previousRoute,
+    required OverlayRoute<dynamic> newRoute,
+  }) => events.add('replace:${_name(previousRoute)}->${_name(newRoute)}');
+
+  @override
+  void didPop(OverlayRoute<dynamic> route, Object? result) =>
+      events.add('pop:${_name(route)}');
+}
+
+final class _RecordingSmObserver extends StateMachineObserver {
+  final events = <Type>[];
+
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {
+    events.add(event.runtimeType);
+  }
+}
+
+final class _AsyncPageOverlayEvent extends PageOverlayEvent {
+  const _AsyncPageOverlayEvent(this.route);
+  final PageOverlayRoute<dynamic> route;
+}
+
+final class _OopPageOverlayMachine extends PageOverlayStateMachine {
+  _OopPageOverlayMachine({
+    required Completer<void> gate,
+    super.observers,
+    super.parentCancelToken,
+    super.stateEmitter,
+  }) {
+    on(
+      _AsyncPageOverlayCommand(gate),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+    on(
+      _InterceptingPagePushCommand(this),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+  }
+
+  final interceptedPushes = <IdentityKey>[];
+}
+
+final class _AsyncPageOverlayCommand
+    extends Command<PageOverlayState, _AsyncPageOverlayEvent> {
+  const _AsyncPageOverlayCommand(this.gate);
+  final Completer<void> gate;
+
+  @override
+  Type get eventType => _AsyncPageOverlayEvent;
+
+  @override
+  Future<void> execute(
+    CommandContext<PageOverlayState, _AsyncPageOverlayEvent> c,
+  ) async {
+    await gate.future;
+    if (c.cancelToken.isCancelled) return;
+    c.emit(PageOverlayState(stack: [...c.currentState.stack, c.event.route]));
+  }
+}
+
+final class _InterceptingPagePushCommand
+    extends Command<PageOverlayState, PushPageOverlayEvent> {
+  const _InterceptingPagePushCommand(this.owner);
+  final _OopPageOverlayMachine owner;
+
+  @override
+  Type get eventType => PushPageOverlayEvent;
+
+  @override
+  void execute(CommandContext<PageOverlayState, PushPageOverlayEvent> c) {
+    owner.interceptedPushes.add(c.event.route.key);
+    owner.applyDefaultPageOverlayEvent(c);
+  }
+}
+
+final class _HoldOverlayEvent extends OverlayNavigatorEvent {
+  const _HoldOverlayEvent(this.route);
+  final OverlayRoute<dynamic> route;
+}
+
+final class _HoldOverlayCommand
+    extends Command<OverlayNavigatorState, _HoldOverlayEvent> {
+  const _HoldOverlayCommand(this.gate);
+  final Completer<void> gate;
+  @override
+  Type get eventType => _HoldOverlayEvent;
+  @override
+  Future<void> execute(
+    CommandContext<OverlayNavigatorState, _HoldOverlayEvent> c,
+  ) async {
+    await gate.future;
+  }
+}
+
+final class _PlanDropOverlayNavigator extends OverlayNavigatorStateMachine {
+  _PlanDropOverlayNavigator(Completer<void> gate) {
+    on(_HoldOverlayCommand(gate), dispatch: DispatchPolicy.onLane(commandLane));
+  }
+}
+
+final class _CommitPlanPushEvent extends OverlayNavigatorEvent {
+  const _CommitPlanPushEvent(this.route);
+  final OverlayRoute<dynamic> route;
+}
+
+final class _CommitPlanPushCommand
+    extends Command<OverlayNavigatorState, _CommitPlanPushEvent> {
+  const _CommitPlanPushCommand();
+  @override
+  Type get eventType => _CommitPlanPushEvent;
+  @override
+  void execute(CommandContext<OverlayNavigatorState, _CommitPlanPushEvent> c) {
+    c.emit(
+      OverlayNavigatorState(
+        stack: [...c.currentState.stack, c.event.route],
+        currentPatternPath: c.currentState.currentPatternPath,
+      ),
+    );
+  }
+}
+
+final class _PlanOverrideOverlayNavigator extends OverlayNavigatorStateMachine {
+  _PlanOverrideOverlayNavigator() {
+    on(
+      const _CommitPlanPushCommand(),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+    onPlan<PushOverlayEvent>(
+      (event) => CommandPlan.dispatch(_CommitPlanPushEvent(event.route)),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+  }
+}
+
+final class _DisposeOnPushStartObserver extends StateMachineObserver
+    with CommandObserver {
+  _DisposeOnPushStartObserver(this.navOf);
+  final OverlayNavigatorStateMachine Function() navOf;
+  var _triggered = false;
+
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {
+    if (!_triggered && event is PushOverlayEvent) {
+      _triggered = true;
+      unawaited(Future<void>.sync(navOf().dispose));
+    }
+  }
 }

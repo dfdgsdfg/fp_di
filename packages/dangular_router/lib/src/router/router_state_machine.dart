@@ -11,35 +11,38 @@ import 'contract.dart';
 
 /// One FIFO queue serializes commands across all router event types.
 ///
-/// Initialize the machine before dispatch. Extra commands can replace defaults
-/// or handle app-defined subtypes of the public router events.
+/// Built-in navigation commands and constructor [extraCommands] also share
+/// [commandLane] so `onPlan` and `runPlan` workflows can coordinate with
+/// active router mutations. Subclasses may override built-in events or register
+/// custom events in their constructor via [on], [onDelegated], or [onPlan]
+/// before [init].
 class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     implements NavigationRouter, SystemBackHandleable {
   /// Creates a [RouterStateMachine] starting with [initialRoutes].
+  ///
+  /// When supplying a custom [stateEmitter], it must already be seeded with an
+  /// initial [RouterState].
   RouterStateMachine({
     required List<NavigationRoute> initialRoutes,
     this.parser,
     this.resolver,
     List<Command<RouterState, dynamic>> extraCommands = const [],
+    CommandLane? commandLane,
     super.observers,
     super.parentCancelToken,
-  }) : _extraCommandTypes = {
-         for (final command in extraCommands) command.eventType,
-       },
+    super.stateEmitter,
+    super.selectorOverrides,
+  }) : assert(
+         stateEmitter == null || stateEmitter.hasValue,
+         'A custom stateEmitter supplied to RouterStateMachine must be seeded.',
+       ),
+       commandLane = commandLane ?? CommandLane('router.navigation'),
        super(initialState: RouterState(stack: initialRoutes)) {
-    for (final type in const [
-      PushRouterEvent,
-      PopRouterEvent,
-      PopUntilRouterEvent,
-      ReplaceTopRouterEvent,
-      SetStackRouterEvent,
-      ResolveRawPathRouterEvent,
-    ]) {
-      if (!extraCommands.any((c) => c.eventType == type)) {
-        on(_RouterCommand(type, this));
-      }
+    registerCapability<NavigationRouter>(this);
+    final laneDispatch = DispatchPolicy.onLane(this.commandLane);
+    for (final command in extraCommands) {
+      onDelegated(command, dispatch: laneDispatch);
     }
-    extraCommands.forEach(onDelegated);
     _detachCancel = cancelToken.addListener(_clearQueueAndActive);
   }
 
@@ -48,12 +51,78 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
 
   /// Optional resolver used by [ResolveRawPathRouterEvent].
   final RouteResolver<dynamic>? resolver;
-  final Set<Type> _extraCommandTypes;
+
+  /// Shared FIFO [CommandLane] used by built-in router commands and
+  /// constructor [extraCommands].
+  final CommandLane commandLane;
+
+  final Set<Type> _registeredEventTypes = <Type>{};
+  final Set<Type> _customCommandTypes = <Type>{};
+  bool _defaultsRegistered = false;
   final _queue = Queue<_QueueEntry>();
   _QueueEntry? _active;
   Type? _activeType;
   CancelListener? _detachCancel;
   bool _draining = false;
+
+  @override
+  void on<Ev extends RouterEvent>(
+    Command<RouterState, Ev> command, {
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+  }) {
+    super.on<Ev>(command, dispatch: dispatch);
+    _registeredEventTypes.add(command.eventType);
+    _customCommandTypes.add(command.eventType);
+  }
+
+  @override
+  void onDelegated(
+    Command<dynamic, dynamic> command, {
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+  }) {
+    super.onDelegated(command, dispatch: dispatch);
+    _registeredEventTypes.add(command.eventType);
+    _customCommandTypes.add(command.eventType);
+  }
+
+  @override
+  void onPlan<Ev extends RouterEvent>(
+    CommandPlan<RouterState, RouterEvent> Function(Ev event) buildPlan, {
+    CommandPolicy policy = const CommandPolicy.concurrent(),
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+    Iterable<CommandLane> childLanes = const [],
+  }) {
+    super.onPlan<Ev>(
+      buildPlan,
+      policy: policy,
+      dispatch: dispatch,
+      childLanes: childLanes,
+    );
+    _registeredEventTypes.add(Ev);
+    _customCommandTypes.add(Ev);
+  }
+
+  @override
+  FutureOr<void> init() {
+    if (!_defaultsRegistered && !isInitialized && !isDisposing && !isDisposed) {
+      _defaultsRegistered = true;
+      final laneDispatch = DispatchPolicy.onLane(commandLane);
+      for (final type in const [
+        PushRouterEvent,
+        PopRouterEvent,
+        PopUntilRouterEvent,
+        ReplaceTopRouterEvent,
+        SetStackRouterEvent,
+        ResolveRawPathRouterEvent,
+      ]) {
+        if (!_registeredEventTypes.contains(type)) {
+          super.on(_RouterCommand(type, this), dispatch: laneDispatch);
+          _registeredEventTypes.add(type);
+        }
+      }
+    }
+    return super.init();
+  }
 
   @override
   Future<bool> Function()? onSystemBack;
@@ -94,7 +163,7 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
       final next = cursor.event;
       if (identical(next, cursor) || next == null) break;
       cursor = next;
-      if (_extraCommandTypes.contains(cursor.runtimeType)) {
+      if (_customCommandTypes.contains(cursor.runtimeType)) {
         return cursor;
       }
     }
@@ -317,6 +386,21 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     }
     return cursor is RouterEvent ? cursor : raw;
   }
+
+  /// Applies the built-in navigation transition for [context.event].
+  ///
+  /// Overriding commands may invoke this helper after custom guards or async
+  /// preconditions to reuse default stack mutation behavior.
+  void applyDefaultRouterEvent(
+    CommandContext<RouterState, RouterEvent> context,
+  ) => _apply(context);
+
+  /// Applies a resolved [routes] list with [mutation] onto [context].
+  void applyResolvedRoutes(
+    CommandContext<RouterState, RouterEvent> context,
+    List<NavigationRoute> routes,
+    RouteStackMutationType mutation,
+  ) => _applyResolved(context, routes, mutation);
 
   void _apply(CommandContext<RouterState, RouterEvent> context) {
     final event = _unwrapEvent(context.event);

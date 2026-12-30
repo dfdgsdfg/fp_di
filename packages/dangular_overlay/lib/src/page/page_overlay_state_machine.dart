@@ -8,32 +8,126 @@ import 'contract.dart';
 /// Initialize before dispatch or host mounting. Caller-owned hosts do not
 /// dispose this machine automatically; use `PageOverlayHost.owned` or dispose
 /// explicitly when the page lifecycle ends.
+///
+/// Built-in page overlay commands and constructor [extraCommands] serialize
+/// FIFO on [commandLane]. Subclasses may override built-in events or register
+/// custom events in their constructor via [on], [onDelegated], or [onPlan]
+/// using `DispatchPolicy.onLane(commandLane)` before [init].
 class PageOverlayStateMachine
     extends CommandStateMachine<PageOverlayState, PageOverlayEvent>
     implements PageOverlayTarget {
   /// Creates a [PageOverlayStateMachine].
+  ///
+  /// When supplying a custom [stateEmitter], it must already be seeded with an
+  /// initial [PageOverlayState].
   PageOverlayStateMachine({
     List<Command<PageOverlayState, dynamic>> extraCommands = const [],
-  }) : super(initialState: PageOverlayState()) {
-    for (final type in const [
-      PushPageOverlayEvent,
-      PopPageOverlayEvent,
-      PopPageOverlaysByPrefixEvent,
-      PopAllPageOverlaysEvent,
-    ]) {
-      if (!extraCommands.any((command) => command.eventType == type)) {
-        on(_PageCommand(type, this));
+    CommandLane? commandLane,
+    super.observers,
+    super.parentCancelToken,
+    super.stateEmitter,
+    super.selectorOverrides,
+  }) : assert(
+         stateEmitter == null || stateEmitter.hasValue,
+         'A custom stateEmitter supplied to PageOverlayStateMachine must be '
+         'seeded.',
+       ),
+       commandLane = commandLane ?? CommandLane('overlay.page'),
+       super(initialState: PageOverlayState()) {
+    registerCapability<PageOverlayTarget>(this);
+    final laneDispatch = DispatchPolicy.onLane(this.commandLane);
+    for (final command in extraCommands) {
+      onDelegated(command, dispatch: laneDispatch);
+    }
+  }
+
+  /// Shared FIFO [CommandLane] used by built-in page overlay commands and
+  /// constructor [extraCommands].
+  final CommandLane commandLane;
+
+  final Set<Type> _registeredEventTypes = <Type>{};
+  bool _defaultsRegistered = false;
+
+  @override
+  bool get isAlive =>
+      isInitialized && !isDisposing && !isDisposed && !cancelToken.isCancelled;
+
+  @override
+  void on<Ev extends PageOverlayEvent>(
+    Command<PageOverlayState, Ev> command, {
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+  }) {
+    super.on<Ev>(command, dispatch: dispatch);
+    _registeredEventTypes.add(command.eventType);
+  }
+
+  @override
+  void onDelegated(
+    Command<dynamic, dynamic> command, {
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+  }) {
+    super.onDelegated(command, dispatch: dispatch);
+    _registeredEventTypes.add(command.eventType);
+  }
+
+  @override
+  void onPlan<Ev extends PageOverlayEvent>(
+    CommandPlan<PageOverlayState, PageOverlayEvent> Function(Ev event)
+    buildPlan, {
+    CommandPolicy policy = const CommandPolicy.concurrent(),
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+    Iterable<CommandLane> childLanes = const [],
+  }) {
+    super.onPlan<Ev>(
+      buildPlan,
+      policy: policy,
+      dispatch: dispatch,
+      childLanes: childLanes,
+    );
+    _registeredEventTypes.add(Ev);
+  }
+
+  @override
+  FutureOr<void> init() {
+    if (!_defaultsRegistered && !isInitialized && !isDisposing && !isDisposed) {
+      _defaultsRegistered = true;
+      final laneDispatch = DispatchPolicy.onLane(commandLane);
+      for (final type in const [
+        PushPageOverlayEvent,
+        PopPageOverlayEvent,
+        PopPageOverlaysByPrefixEvent,
+        PopAllPageOverlaysEvent,
+      ]) {
+        if (!_registeredEventTypes.contains(type)) {
+          super.on(_PageCommand(type, this), dispatch: laneDispatch);
+          _registeredEventTypes.add(type);
+        }
       }
     }
-    extraCommands.forEach(onDelegated);
+    return super.init();
   }
-  @override
-  bool get isAlive => isInitialized && !isDisposing && !isDisposed;
 
-  static void _settleDroppedEvent(Object? event) {
+  bool _isRouteActive(PageOverlayRoute<dynamic> route) {
+    final current = state.valueOrNull;
+    if (current == null) return false;
+    return current.stack.any((active) => identical(active, route));
+  }
+
+  /// Settles route futures carried by an [event] that settled without starting
+  /// command or plan execution.
+  ///
+  /// Subclasses overriding this hook MUST invoke
+  /// `super.onUnstartedEventSettled(event, reason)` so built-in
+  /// [PushPageOverlayEvent] route futures never hang.
+  @override
+  @mustCallSuper
+  void onUnstartedEventSettled(
+    PageOverlayEvent event,
+    UnstartedEventReason reason,
+  ) {
     Object? cursor = event;
     for (var depth = 0; cursor != null && depth < 16; depth++) {
-      if (cursor is PushPageOverlayEvent) {
+      if (cursor is PushPageOverlayEvent && !_isRouteActive(cursor.route)) {
         cursor.route.onDismiss(null);
       }
       if (cursor is DelegatableEvent) {
@@ -47,25 +141,11 @@ class PageOverlayStateMachine
   }
 
   @override
-  void add(PageOverlayEvent event) {
-    if (isDisposing || isDisposed) {
-      _settleDroppedEvent(event);
-    }
-    super.add(event);
-  }
-
-  @override
-  Future<void> addCompletable(PageOverlayEvent event) {
-    if (isDisposing || isDisposed) {
-      _settleDroppedEvent(event);
-    }
-    return super.addCompletable(event);
-  }
-
-  @override
   void pushPageOverlay(PageOverlayRoute<dynamic> route) {
     if (!isAlive) {
-      route.onDismiss(null);
+      if (!_isRouteActive(route)) {
+        route.onDismiss(null);
+      }
       return;
     }
     add(PushPageOverlayEvent(route));
@@ -88,6 +168,14 @@ class PageOverlayStateMachine
     }
     return cursor is PageOverlayEvent ? cursor : raw;
   }
+
+  /// Applies the built-in page overlay transition for [context.event].
+  ///
+  /// Overriding commands may invoke this helper after custom guards or async
+  /// preconditions to reuse default stack mutation and dismissal settlement.
+  void applyDefaultPageOverlayEvent(
+    CommandContext<PageOverlayState, PageOverlayEvent> context,
+  ) => _apply(context);
 
   void _apply(CommandContext<PageOverlayState, PageOverlayEvent> c) {
     final old = c.currentState.stack;
@@ -135,6 +223,7 @@ class PageOverlayStateMachine
     if (isInitialized &&
         !isDisposing &&
         !isDisposed &&
+        !cancelToken.isCancelled &&
         state.value.stack.isNotEmpty) {
       super.add(const PopAllPageOverlaysEvent());
     }

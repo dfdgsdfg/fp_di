@@ -1,51 +1,154 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
-import 'package:flutter/foundation.dart' show mustCallSuper;
+import 'package:flutter/foundation.dart' show mustCallSuper, protected;
 import 'package:fp_path/fp_path.dart';
 
 import '../route/contract.dart';
 import 'contract.dart';
 
 /// Call [init] before dispatching events. Dispose after all hosts unmount.
+///
+/// Built-in overlay commands and constructor [extraCommands] serialize FIFO on
+/// [commandLane]. Subclasses may override built-in events or register custom
+/// events in their constructor via [on], [onDelegated], or [onPlan] using
+/// `DispatchPolicy.onLane(commandLane)` before [init].
 class OverlayNavigatorStateMachine
     extends CommandStateMachine<OverlayNavigatorState, OverlayNavigatorEvent>
     implements OverlayNavigator {
   /// Creates an [OverlayNavigatorStateMachine].
+  ///
+  /// When supplying a custom [stateEmitter], it must already be seeded with an
+  /// initial [OverlayNavigatorState].
   OverlayNavigatorStateMachine({
     List<OverlayNavigatorObserver> observers = const [],
     List<Command<OverlayNavigatorState, dynamic>> extraCommands = const [],
-  }) : _navigatorObservers = List.unmodifiable(observers),
-       super(initialState: OverlayNavigatorState()) {
-    for (final type in const [
-      PushOverlayEvent,
-      PopOverlayEvent,
-      PopOverlayByPrefixEvent,
-      PopAllOverlayEvent,
-      SetStackOverlayEvent,
-      RouteChangedOverlayEvent,
-    ]) {
-      if (!extraCommands.any((command) => command.eventType == type)) {
-        on(_OverlayCommand(type, this));
-      }
+    CommandLane? commandLane,
+    Iterable<StateMachineObserver> stateMachineObservers = const [],
+    super.parentCancelToken,
+    super.stateEmitter,
+    super.selectorOverrides,
+  }) : assert(
+         stateEmitter == null || stateEmitter.hasValue,
+         'A custom stateEmitter supplied to OverlayNavigatorStateMachine must '
+         'be seeded.',
+       ),
+       commandLane = commandLane ?? CommandLane('overlay.navigator'),
+       _navigatorObservers = List.unmodifiable(observers),
+       super(
+         initialState: OverlayNavigatorState(),
+         observers: stateMachineObservers,
+       ) {
+    registerCapability<OverlayNavigator>(this);
+    registerCapability<OverlayObserverNotifier>(_OverlayObserverNotifier(this));
+    final laneDispatch = DispatchPolicy.onLane(this.commandLane);
+    for (final command in extraCommands) {
+      onDelegated(command, dispatch: laneDispatch);
     }
-    extraCommands.forEach(onDelegated);
   }
 
+  /// Shared FIFO [CommandLane] used by built-in overlay commands and
+  /// constructor [extraCommands].
+  final CommandLane commandLane;
+
   final List<OverlayNavigatorObserver> _navigatorObservers;
+  final Set<Type> _registeredEventTypes = <Type>{};
+  bool _defaultsRegistered = false;
+
+  /// Read-only list of [OverlayNavigatorObserver]s registered on this machine.
+  @protected
+  List<OverlayNavigatorObserver> get navigatorObservers => _navigatorObservers;
 
   @override
   OverlayNavigatorState get currentState => state.value;
 
-  static void _settleDroppedEvent(Object? event) {
+  @override
+  void on<Ev extends OverlayNavigatorEvent>(
+    Command<OverlayNavigatorState, Ev> command, {
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+  }) {
+    super.on<Ev>(command, dispatch: dispatch);
+    _registeredEventTypes.add(command.eventType);
+  }
+
+  @override
+  void onDelegated(
+    Command<dynamic, dynamic> command, {
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+  }) {
+    super.onDelegated(command, dispatch: dispatch);
+    _registeredEventTypes.add(command.eventType);
+  }
+
+  @override
+  void onPlan<Ev extends OverlayNavigatorEvent>(
+    CommandPlan<OverlayNavigatorState, OverlayNavigatorEvent> Function(Ev event)
+    buildPlan, {
+    CommandPolicy policy = const CommandPolicy.concurrent(),
+    DispatchPolicy dispatch = const DispatchPolicy.none(),
+    Iterable<CommandLane> childLanes = const [],
+  }) {
+    super.onPlan<Ev>(
+      buildPlan,
+      policy: policy,
+      dispatch: dispatch,
+      childLanes: childLanes,
+    );
+    _registeredEventTypes.add(Ev);
+  }
+
+  @override
+  FutureOr<void> init() {
+    if (!_defaultsRegistered && !isInitialized && !isDisposing && !isDisposed) {
+      _defaultsRegistered = true;
+      final laneDispatch = DispatchPolicy.onLane(commandLane);
+      for (final type in const [
+        PushOverlayEvent,
+        PopOverlayEvent,
+        PopOverlayByPrefixEvent,
+        PopAllOverlayEvent,
+        SetStackOverlayEvent,
+        RouteChangedOverlayEvent,
+      ]) {
+        if (!_registeredEventTypes.contains(type)) {
+          super.on(_OverlayCommand(type, this), dispatch: laneDispatch);
+          _registeredEventTypes.add(type);
+        }
+      }
+    }
+    return super.init();
+  }
+
+  bool _isRouteActive(OverlayRoute<dynamic> route) {
+    final current = state.valueOrNull;
+    if (current == null) return false;
+    return current.stack.any((active) => identical(active, route));
+  }
+
+  /// Settles route futures carried by an [event] that settled without starting
+  /// command or plan execution.
+  ///
+  /// Subclasses overriding this hook MUST invoke
+  /// `super.onUnstartedEventSettled(event, reason)` so built-in
+  /// [PushOverlayEvent] and [SetStackOverlayEvent] route futures never hang.
+  @override
+  @mustCallSuper
+  void onUnstartedEventSettled(
+    OverlayNavigatorEvent event,
+    UnstartedEventReason reason,
+  ) {
     Object? cursor = event;
     for (var depth = 0; cursor != null && depth < 16; depth++) {
       switch (cursor) {
         case PushOverlayEvent(:final route):
-          route.onDismiss(null);
+          if (!_isRouteActive(route)) {
+            route.onDismiss(null);
+          }
         case SetStackOverlayEvent(:final routes):
           for (final route in routes) {
-            route.onDismiss(null);
+            if (!_isRouteActive(route)) {
+              route.onDismiss(null);
+            }
           }
         default:
           break;
@@ -58,22 +161,6 @@ class OverlayNavigatorStateMachine
         break;
       }
     }
-  }
-
-  @override
-  void add(OverlayNavigatorEvent event) {
-    if (isDisposing || isDisposed) {
-      _settleDroppedEvent(event);
-    }
-    super.add(event);
-  }
-
-  @override
-  Future<void> addCompletable(OverlayNavigatorEvent event) {
-    if (isDisposing || isDisposed) {
-      _settleDroppedEvent(event);
-    }
-    return super.addCompletable(event);
   }
 
   @override
@@ -134,6 +221,15 @@ class OverlayNavigatorStateMachine
     }
     return cursor is OverlayNavigatorEvent ? cursor : raw;
   }
+
+  /// Applies the built-in overlay transition for [context.event].
+  ///
+  /// Overriding commands may invoke this helper after custom guards or async
+  /// preconditions to reuse default stack mutation, dismissal settlement, and
+  /// observer notification behavior.
+  void applyDefaultOverlayEvent(
+    CommandContext<OverlayNavigatorState, OverlayNavigatorEvent> context,
+  ) => _apply(context);
 
   void _apply(CommandContext<OverlayNavigatorState, OverlayNavigatorEvent> c) {
     final old = c.currentState;
@@ -268,25 +364,51 @@ class OverlayNavigatorStateMachine
     }
     if (_navigatorObservers.isNotEmpty) {
       for (final route in pushed) {
-        for (final observer in _navigatorObservers) {
-          _notifyObserver(() => observer.didPush(route));
-        }
+        notifyDidPush(route);
       }
       for (final (previousRoute, newRoute) in replaced) {
-        for (final observer in _navigatorObservers) {
-          _notifyObserver(
-            () => observer.didReplace(
-              previousRoute: previousRoute,
-              newRoute: newRoute,
-            ),
-          );
-        }
+        notifyDidReplace(previousRoute: previousRoute, newRoute: newRoute);
       }
       for (final (route, result) in popped) {
-        for (final observer in _navigatorObservers) {
-          _notifyObserver(() => observer.didPop(route, result));
-        }
+        notifyDidPop(route, result);
       }
+    }
+  }
+
+  /// Notifies registered [OverlayNavigatorObserver]s that [route] was pushed.
+  @protected
+  void notifyDidPush(OverlayRoute<dynamic> route) {
+    if (_navigatorObservers.isEmpty) return;
+    for (final observer in _navigatorObservers) {
+      _notifyObserver(() => observer.didPush(route));
+    }
+  }
+
+  /// Notifies registered [OverlayNavigatorObserver]s that [previousRoute] was
+  /// replaced by [newRoute].
+  @protected
+  void notifyDidReplace({
+    required OverlayRoute<dynamic> previousRoute,
+    required OverlayRoute<dynamic> newRoute,
+  }) {
+    if (_navigatorObservers.isEmpty) return;
+    for (final observer in _navigatorObservers) {
+      _notifyObserver(
+        () => observer.didReplace(
+          previousRoute: previousRoute,
+          newRoute: newRoute,
+        ),
+      );
+    }
+  }
+
+  /// Notifies registered [OverlayNavigatorObserver]s that [route] was popped
+  /// with [result].
+  @protected
+  void notifyDidPop(OverlayRoute<dynamic> route, [Object? result]) {
+    if (_navigatorObservers.isEmpty) return;
+    for (final observer in _navigatorObservers) {
+      _notifyObserver(() => observer.didPop(route, result));
     }
   }
 
@@ -316,6 +438,7 @@ class OverlayNavigatorStateMachine
     if (isInitialized &&
         !isDisposing &&
         !isDisposed &&
+        !cancelToken.isCancelled &&
         state.value.stack.isNotEmpty) {
       super.add(
         const PopAllOverlayEvent(includePinned: true, includePersistent: true),
@@ -338,9 +461,7 @@ class OverlayNavigatorStateMachine
     }
     if (_navigatorObservers.isNotEmpty) {
       for (final route in remaining) {
-        for (final observer in _navigatorObservers) {
-          _notifyObserver(() => observer.didPop(route, null));
-        }
+        notifyDidPop(route, null);
       }
     }
   }
@@ -356,4 +477,27 @@ final class _OverlayCommand
   void execute(
     CommandContext<OverlayNavigatorState, OverlayNavigatorEvent> c,
   ) => machine._apply(c);
+}
+
+final class _OverlayObserverNotifier implements OverlayObserverNotifier {
+  const _OverlayObserverNotifier(this._machine);
+
+  final OverlayNavigatorStateMachine _machine;
+
+  @override
+  void notifyDidPush(OverlayRoute<dynamic> route) =>
+      _machine.notifyDidPush(route);
+
+  @override
+  void notifyDidReplace({
+    required OverlayRoute<dynamic> previousRoute,
+    required OverlayRoute<dynamic> newRoute,
+  }) => _machine.notifyDidReplace(
+    previousRoute: previousRoute,
+    newRoute: newRoute,
+  );
+
+  @override
+  void notifyDidPop(OverlayRoute<dynamic> route, [Object? result]) =>
+      _machine.notifyDidPop(route, result);
 }

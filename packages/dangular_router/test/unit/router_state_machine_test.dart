@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart'
+    show CoordinationTemporalObserver;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_routes.dart';
@@ -312,4 +314,222 @@ void main() {
       ]);
     },
   );
+
+  group('SM OOP contracts, overrides, and shared CommandLane', () {
+    test(
+      'subclass overrides PushRouterEvent via on(), runs onPlan child '
+      'dispatch on commandLane, and forwards SM constructor options',
+      () async {
+        final emitter = SeededStateEmitter<RouterState>(
+          initialState: RouterState(stack: [TestRoute('root')]),
+        );
+        addTearDown(emitter.close);
+        final router = _OopRouter(
+          initialRoutes: [TestRoute('root')],
+          stateEmitter: emitter,
+        );
+        await router.init();
+        addTearDown(router.dispose);
+
+        expect(router.capability<NavigationRouter>(), same(router));
+
+        await router.pushRoute(TestRoute('a'));
+        expect(router.interceptedPushes, const [ValueIdentityKey<String>('a')]);
+
+        // Re-entrant onPlan child dispatch shares commandLane without
+        // deadlocking RouterStateMachine.
+        await router.addCompletable(_PlanPushRouterEvent(TestRoute('b')));
+        expect(router.currentState.stack.map((r) => r.key), const [
+          ValueIdentityKey<String>('root'),
+          ValueIdentityKey<String>('a'),
+          ValueIdentityKey<String>('b'),
+        ]);
+
+        // CancelGuardedRouterEvent unwraps subclass-registered commands.
+        final liveToken = CancelSource();
+        addTearDown(liveToken.dispose);
+        await router.addCompletable(
+          CancelGuardedRouterEvent(
+            _PlanPushRouterEvent(TestRoute('c')),
+            cancelToken: liveToken.token,
+          ),
+        );
+        expect(router.currentState.stack.map((r) => r.key), const [
+          ValueIdentityKey<String>('root'),
+          ValueIdentityKey<String>('a'),
+          ValueIdentityKey<String>('b'),
+          ValueIdentityKey<String>('c'),
+        ]);
+      },
+    );
+
+    test('commandLane coordinates runPlan (onLane and afterLanes) with '
+        'active router commands', () async {
+      final gate = Completer<void>();
+      final order = <String>[];
+      final router = RouterStateMachine(
+        initialRoutes: [TestRoute('root')],
+        extraCommands: [_GatedCommand(<IdentityKey>[])],
+      );
+      await router.init();
+      addTearDown(router.dispose);
+
+      // 1) runPlan on commandLane blocks pushRoute until plan finishes.
+      final planGate = Completer<void>();
+      final planFuture = router.runPlan(
+        CommandPlan.awaitEffect<RouterState, RouterEvent, void>((_) async {
+          order.add('plan:start');
+          await planGate.future;
+          order.add('plan:end');
+        }),
+        dispatch: DispatchPolicy.onLane(router.commandLane),
+      );
+      final pushDuringPlan = router
+          .pushRoute(TestRoute('after-plan'))
+          .then((_) => order.add('push:done'));
+
+      await Future<void>.delayed(Duration.zero);
+      expect(order, ['plan:start']);
+      expect(router.currentState.length, 1);
+
+      planGate.complete();
+      await Future.wait([planFuture, pushDuringPlan]);
+      expect(order, ['plan:start', 'plan:end', 'push:done']);
+      expect(
+        router.currentState.currentRoute.key,
+        const ValueIdentityKey('after-plan'),
+      );
+
+      // 2) afterLanes waits for an active async router command to commit.
+      order.clear();
+      IdentityKey? observedTopInAfterPlan;
+      final activeRouter = router.addCompletable(
+        _AwaitedPush(TestRoute('gated'), gate: gate),
+      );
+      final afterPlan = router.runPlan(
+        CommandPlan<RouterState, RouterEvent>.branch((context) {
+          observedTopInAfterPlan = context.currentState.currentRoute.key;
+          order.add('after-lane:ran');
+          return const CommandPlan.empty();
+        }),
+        dispatch: DispatchPolicy.afterLanes([router.commandLane]),
+      );
+
+      await Future<void>.delayed(Duration.zero);
+      expect(order, isEmpty);
+
+      gate.complete();
+      await Future.wait([activeRouter, afterPlan]);
+      expect(observedTopInAfterPlan, const ValueIdentityKey<String>('gated'));
+      expect(order, ['after-lane:ran']);
+    });
+
+    test('CoordinationTemporalObserver verifies event_conservation and '
+        'onUnstartedEventSettled across droppable, restartable, '
+        'CancelGuardedRouterEvent, and dispose', () async {
+      final violations = <Object>[];
+      final gate = Completer<void>();
+      final router = _UnstartedTrackingRouter(
+        initialRoutes: [TestRoute('root')],
+        extraCommands: [_GatedCommand(<IdentityKey>[])],
+      );
+      final temporal = CoordinationTemporalObserver.attach(
+        router,
+        includeLiveness: true,
+        onTemporalViolation: (v, _) => violations.add(v),
+      );
+      await router.init();
+
+      final active = _AwaitedPush(TestRoute('active'), gate: gate);
+      final activeFuture = router.addCompletable(active);
+      // Dropped by RouterQueuePolicy.droppable while same type is active.
+      await router.addCompletable(
+        _AwaitedPush(TestRoute('dropped'), policy: RouterQueuePolicy.droppable),
+      );
+      // Superseded in queue by RouterQueuePolicy.restartable.
+      final supersededFuture = router.pushRoute(TestRoute('stale'));
+      final latestFuture = router.pushRoute(
+        TestRoute('latest'),
+        policy: RouterQueuePolicy.restartable,
+      );
+      // Cancelled before dequeue via CancelGuardedRouterEvent.
+      final guard = CancelSource();
+      addTearDown(guard.dispose);
+      final guardedFuture = router.addCompletable(
+        CancelGuardedRouterEvent(
+          PushRouterEvent(TestRoute('guarded')),
+          cancelToken: guard.token,
+        ),
+      );
+      guard.cancel(const ExternalCancelReason('stale-scope'));
+
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+      await Future.wait([
+        activeFuture,
+        supersededFuture,
+        latestFuture,
+        guardedFuture,
+      ]);
+
+      // Dispatched after dispose triggers UnstartedEventReason.inactive.
+      await router.dispose();
+      await router.pushRoute(TestRoute('post-dispose'));
+      temporal.dispose();
+
+      expect(router.unstartedReasons, [
+        UnstartedEventReason.scheduleDropped,
+        UnstartedEventReason.scheduleDropped,
+        UnstartedEventReason.scheduleDropped,
+        UnstartedEventReason.inactive,
+      ]);
+      expect(violations, isEmpty);
+    });
+  });
+}
+
+final class _PlanPushRouterEvent extends RouterEvent {
+  const _PlanPushRouterEvent(this.route);
+  final NavigationRoute route;
+}
+
+final class _OopRouter extends RouterStateMachine {
+  _OopRouter({required super.initialRoutes, super.stateEmitter}) {
+    on(
+      _InterceptingPushRouterCommand(this),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+    onPlan<_PlanPushRouterEvent>(
+      (event) => CommandPlan.dispatch(PushRouterEvent(event.route)),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+  }
+
+  final interceptedPushes = <IdentityKey>[];
+}
+
+final class _InterceptingPushRouterCommand
+    extends Command<RouterState, PushRouterEvent> {
+  const _InterceptingPushRouterCommand(this.owner);
+  final _OopRouter owner;
+
+  @override
+  Type get eventType => PushRouterEvent;
+
+  @override
+  void execute(CommandContext<RouterState, PushRouterEvent> context) {
+    owner.interceptedPushes.add(context.event.route.key);
+    owner.applyDefaultRouterEvent(context);
+  }
+}
+
+final class _UnstartedTrackingRouter extends RouterStateMachine {
+  _UnstartedTrackingRouter({required super.initialRoutes, super.extraCommands});
+
+  final unstartedReasons = <UnstartedEventReason>[];
+
+  @override
+  void onUnstartedEventSettled(RouterEvent event, UnstartedEventReason reason) {
+    unstartedReasons.add(reason);
+  }
 }
