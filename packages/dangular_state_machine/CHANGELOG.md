@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - **Breaking:** Rename `EventPolicy` to `CommandPolicy`, `EventPolicyKind` to
   `CommandPolicyKind`, `ExecutionLane` to `CommandLane`, and
@@ -13,6 +13,8 @@
 - Added `UnstartedEventReason` and `onUnstartedEventSettled` on
   `CommandStateMachine` and `StateMachineSupervisor`, plus the
   `event_conservation` temporal safety invariant.
+- Fixed `CommandPlan.dispatch` to settle `CompletableEvent` completers across
+  completion, failure, drop, unhandled, and cancellation paths.
 
 ## 0.1.0
 
