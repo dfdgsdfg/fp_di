@@ -92,12 +92,13 @@ final class _CommandSlot<S, E> {
     required Set<int> ancestorRunIds,
     required bool inEnsureCleanup,
     required CancelToken parentPlanToken,
+    VoidCallback? onSettled,
     _CoordinatedJob<S, E>? parentJob,
   }) {
     final job = _CoordinatedJob<S, E>(
       this,
       event,
-      null,
+      onSettled,
       originalEvent: originalEvent,
       hasOriginalEvent: true,
       dispatchId: dispatchId,

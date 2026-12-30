@@ -287,6 +287,11 @@ final class _PlanRunner<S, E> {
     return PlanOutcome.completed;
   }
 
+  bool _hasCompletable(Object? candidate) {
+    if (candidate is CompletableEvent) return true;
+    return candidate is DelegatableEvent && candidate.event is CompletableEvent;
+  }
+
   FutureOr<PlanOutcome> _executeDispatch(
     E event,
     PlanDropBehavior onDrop, {
@@ -306,10 +311,20 @@ final class _PlanRunner<S, E> {
         UnstartedEventReason.cancelled,
         dispatchId: dispatchId,
       );
+      _settleOrphanCompletable(event);
       return PlanOutcome.cancelled;
     }
     _tapPlanStepStarted(machine, parentJob.runId, 'dispatch', _nextStepIndex());
     final unwrapped = machine._safeUnwrap(event);
+    final hasSeparateUnwrapped =
+        unwrapped != null && !identical(unwrapped, event);
+    void settleChildCompletable() {
+      _settleOrphanCompletable(event);
+      if (hasSeparateUnwrapped) {
+        _settleOrphanCompletable(unwrapped);
+      }
+    }
+
     final resolved = machine._resolveRunner(event, unwrapped);
     if (resolved == null) {
       errorSlot.set(
@@ -325,9 +340,13 @@ final class _PlanRunner<S, E> {
         UnstartedEventReason.unhandled,
         dispatchId: dispatchId,
       );
+      settleChildCompletable();
       return PlanOutcome.failed;
     }
     final (slot, matchedEvent) = resolved;
+    final needsSettlement =
+        _hasCompletable(event) ||
+        (hasSeparateUnwrapped && _hasCompletable(unwrapped));
     final childJob = slot.addChild(
       matchedEvent,
       originalEvent: event,
@@ -335,6 +354,7 @@ final class _PlanRunner<S, E> {
       ancestorRunIds: childAncestors,
       inEnsureCleanup: inEnsureCleanup,
       parentPlanToken: cancelToken,
+      onSettled: needsSettlement ? settleChildCompletable : null,
       parentJob: parentJob,
     );
 

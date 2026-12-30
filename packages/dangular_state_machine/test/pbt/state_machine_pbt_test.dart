@@ -374,7 +374,7 @@ void main() {
           expect(observedIds.containsAll(expectedIds), isTrue);
           expect(
             dispatched.every(
-              (w) => w.completer.isCompleted || planChildIds.contains(w.id),
+              (w) => w.completer.isCompleted || !observedIds.contains(w.id),
             ),
             isTrue,
           );

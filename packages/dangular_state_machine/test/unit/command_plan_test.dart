@@ -904,6 +904,165 @@ void main() {
       await runningDrop;
       await host.dispose();
     });
+
+    test('CommandPlan.dispatch settles CompletableEvent and nested '
+        'DelegatableEvent completers across all outcomes', () async {
+      final order = <String>[];
+      final lane = ExecutionLane('plan-settle');
+      final dropGate = Completer<void>();
+      final holdGate = Completer<void>();
+      final machine = _CompletablePlanMachine(
+        lane: lane,
+        onUnstarted: (event, reason) {
+          final target = event is CompletableEvent
+              ? event
+              : (event is DelegatableEvent && event.event is CompletableEvent
+                    ? event.event as CompletableEvent
+                    : null);
+          if (target != null) {
+            expect(
+              target.completer.isCompleted,
+              isFalse,
+              reason: 'onUnstartedEventSettled must precede completer',
+            );
+          }
+          order.add('${event.runtimeType}:${reason.name}');
+        },
+      );
+      await machine.init();
+
+      // 1. Normal completion (plain and DelegatableEvent-wrapped).
+      final okStep = _StepEvent('ok');
+      final wrappedInner = _StepEvent('wrapped-ok');
+      final wrappedOk = _DelegatedPlanChild(wrappedInner);
+      expect(
+        await machine.runPlan(
+          CommandPlan<String, Object>.dispatch(
+            okStep,
+          ).then(CommandPlan.dispatch(wrappedOk)),
+        ),
+        PlanOutcome.completed,
+      );
+      expect(okStep.completer.isCompleted, isTrue);
+      expect(wrappedInner.completer.isCompleted, isTrue);
+
+      // 2. Command failure.
+      final failStep = _StepEvent('fail', failWith: StateError('boom'));
+      expect(
+        await machine.runPlan(CommandPlan.dispatch(failStep)),
+        PlanOutcome.failed,
+      );
+      expect(failStep.completer.isCompleted, isTrue);
+
+      // 3. Droppable drop (hook fires strictly before completer completes).
+      final runningDrop = _DropEvent('busy', gate: dropGate);
+      final runningFuture = machine.addCompletable(runningDrop);
+      await Future<void>.delayed(Duration.zero);
+      final dropped = _DropEvent('dropped');
+      final droppedDone = dropped.completer.future.then(
+        (_) => order.add('completer:dropped'),
+      );
+      expect(
+        await machine.runPlan(CommandPlan.dispatch(dropped)),
+        PlanOutcome.dropped,
+      );
+      await droppedDone;
+      expect(
+        order.indexOf('_DropEvent:policyDropped'),
+        lessThan(order.indexOf('completer:dropped')),
+      );
+      dropGate.complete();
+      await runningFuture;
+
+      // 4a. parentPlanToken cancelled mid-plan leaves unreached sequence node
+      // untouched while a branch-returned dispatch entering _executeDispatch
+      // with a cancelled token settles its completer.
+      final preCancelled = _StepEvent('pre-cancelled');
+      final seqCancel = CancelSource();
+      addTearDown(seqCancel.dispose);
+      expect(
+        await machine.runPlan(
+          CommandPlan<String, Object>.branch((_) {
+            seqCancel.cancel(const ExternalCancelReason('mid-plan'));
+            return const CommandPlan.empty();
+          }).then(CommandPlan.dispatch(preCancelled)),
+          cancelToken: seqCancel.token,
+        ),
+        PlanOutcome.cancelled,
+      );
+      expect(preCancelled.completer.isCompleted, isFalse);
+
+      final directCancelSource = CancelSource();
+      addTearDown(directCancelSource.dispose);
+      final directCancelled = _StepEvent('direct-cancelled');
+      expect(
+        await machine.runPlan(
+          CommandPlan<String, Object>.branch((_) {
+            directCancelSource.cancel(const ExternalCancelReason('now'));
+            return CommandPlan.dispatch(directCancelled);
+          }),
+          cancelToken: directCancelSource.token,
+        ),
+        PlanOutcome.cancelled,
+      );
+      expect(directCancelled.completer.isCompleted, isTrue);
+
+      // 4b. Debounced supersede and debounced cancel via parentPlanToken.
+      final db1 = _CompletableDebouncedEv('db1');
+      final db2 = _CompletableDebouncedEv('db2');
+      final dbCancel1 = CancelSource();
+      final dbCancel2 = CancelSource();
+      addTearDown(dbCancel1.dispose);
+      addTearDown(dbCancel2.dispose);
+      final dbPlan1 = machine.runPlan(
+        CommandPlan.dispatch(db1),
+        cancelToken: dbCancel1.token,
+      );
+      final dbPlan2 = machine.runPlan(
+        CommandPlan.dispatch(db2),
+        cancelToken: dbCancel2.token,
+      );
+      expect(await dbPlan1, PlanOutcome.cancelled);
+      expect(db1.completer.isCompleted, isTrue);
+      dbCancel2.cancel(const ExternalCancelReason('stop-db2'));
+      expect(await dbPlan2, PlanOutcome.cancelled);
+      expect(db2.completer.isCompleted, isTrue);
+
+      // 5. Unhandled (unregistered) plain and wrapped child events.
+      final unhandled = _CompletableUnhandledEv();
+      final unhandledInner = _CompletableUnhandledEv();
+      expect(
+        await machine.runPlan(CommandPlan.dispatch(unhandled)),
+        PlanOutcome.failed,
+      );
+      expect(unhandled.completer.isCompleted, isTrue);
+      expect(
+        await machine.runPlan(
+          CommandPlan.dispatch(_DelegatedPlanChild(unhandledInner)),
+        ),
+        PlanOutcome.failed,
+      );
+      expect(unhandledInner.completer.isCompleted, isTrue);
+
+      // 4c. Queued on lane during dispose() + 6. ensure cleanup dispatch.
+      final holder = _HoldLaneEv(holdGate);
+      final holderFuture = machine.addCompletable(holder);
+      await Future<void>.delayed(Duration.zero);
+      final queuedStep = _StepEvent('queued');
+      final queuedPlan = machine.runPlan(CommandPlan.dispatch(queuedStep));
+      final ensureCleanup = _StepEvent('ensure-cleanup');
+      final ensurePlan = machine.runPlan(
+        CommandPlan.awaitEffect<String, Object, void>(
+          (_) => Completer<void>().future,
+        ).ensure(CommandPlan.dispatch(ensureCleanup)),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final disposing = Future<void>.sync(machine.dispose);
+      holdGate.complete();
+      await Future.wait([holderFuture, queuedPlan, ensurePlan, disposing]);
+      expect(queuedStep.completer.isCompleted, isTrue);
+      expect(ensureCleanup.completer.isCompleted, isTrue);
+    });
   });
 }
 
@@ -1014,5 +1173,64 @@ final class CommandStateMachineTestHost
     required void Function(CommandStateMachineTestHost self) configure,
   }) : super(initialState: 'init') {
     configure(this);
+  }
+}
+
+final class _DelegatedPlanChild implements DelegatableEvent<Object> {
+  const _DelegatedPlanChild(this.event);
+  @override
+  final Object event;
+}
+
+final class _CompletableDebouncedEv with CompletableEventMixin {
+  _CompletableDebouncedEv(this.tag);
+  final String tag;
+}
+
+final class _CompletableDebouncedCmd
+    extends Command<String, _CompletableDebouncedEv> {
+  const _CompletableDebouncedCmd();
+  @override
+  Type get eventType => _CompletableDebouncedEv;
+  @override
+  EventPolicy get policy =>
+      const EventPolicy.debounceSequential(Duration(milliseconds: 80));
+  @override
+  void execute(CommandContext<String, _CompletableDebouncedEv> context) {}
+}
+
+final class _CompletableUnhandledEv with CompletableEventMixin {}
+
+final class _HoldLaneEv with CompletableEventMixin {
+  _HoldLaneEv(this.gate);
+  final Completer<void> gate;
+}
+
+final class _HoldLaneCmd extends Command<String, _HoldLaneEv> {
+  const _HoldLaneCmd();
+  @override
+  Type get eventType => _HoldLaneEv;
+  @override
+  Future<void> execute(CommandContext<String, _HoldLaneEv> context) =>
+      context.event.gate.future;
+}
+
+final class _CompletablePlanMachine
+    extends CommandStateMachine<String, Object> {
+  _CompletablePlanMachine({
+    required ExecutionLane lane,
+    required this.onUnstarted,
+  }) : super(initialState: 'init') {
+    on(_StepCmd(<String>[]), coordination: CommandCoordination.onLane(lane));
+    on(_DropCmd(<String>[]));
+    on(const _CompletableDebouncedCmd());
+    on(const _HoldLaneCmd(), coordination: CommandCoordination.onLane(lane));
+  }
+
+  final void Function(Object event, UnstartedEventReason reason) onUnstarted;
+
+  @override
+  void onUnstartedEventSettled(Object event, UnstartedEventReason reason) {
+    onUnstarted(event, reason);
   }
 }
