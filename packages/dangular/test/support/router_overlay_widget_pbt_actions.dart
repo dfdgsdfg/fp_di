@@ -119,6 +119,35 @@ abstract final class RouterOverlayWidgetPbtActions {
     },
   );
 
+  /// Builds a widget action invoking
+  /// `delegate.navigatorKey.currentState!.pop()` to exercise imperative
+  /// Navigator removals and `onDidRemovePage`.
+  static WidgetPbtAction<H> imperativeNavigatorPop<H>({
+    String name = 'router_overlay_imperative_pop',
+    int weight = 1,
+    required NavigationRouterDelegate Function(H host) delegateOf,
+    Object? Function(H host, WidgetPbtContext ctx)? resultOf,
+    bool Function(H host)? guard,
+    FutureOr<void> Function(H host)? afterPop,
+    String? label,
+    void Function(H host)? onAfter,
+  }) => WidgetPbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) =>
+        (guard?.call(host) ?? true) &&
+        (delegateOf(host).navigatorKey.currentState?.canPop() ?? false),
+    run: (host, ctx) async {
+      if (label != null) ctx.classify(label);
+      final navState = delegateOf(host).navigatorKey.currentState;
+      if (navState != null && navState.canPop()) {
+        navState.pop(resultOf?.call(host, ctx));
+      }
+      await afterPop?.call(host);
+      onAfter?.call(host);
+    },
+  );
+
   /// Builds a widget action invoking `delegate.popRoute()` to test 4-tier
   /// system back precedence.
   static WidgetPbtAction<H> systemBack<H>({

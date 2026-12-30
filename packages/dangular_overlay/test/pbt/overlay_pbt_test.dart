@@ -1,11 +1,17 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 import 'dart:math';
 
 import 'package:dangular_overlay/dangular_overlay.dart';
 import 'package:dangular_router/dangular_router.dart';
+import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart'
+    show CoordinationTemporalObserver;
 import 'package:flutter/widgets.dart' hide OverlayRoute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
+import 'package:temporal_prop/temporal_prop.dart';
+
+import '../support/overlay_pbt_actions.dart';
 
 const _seed = 0x6b004;
 const _guard = Duration(seconds: 2);
@@ -481,4 +487,364 @@ void main() {
       }
     }
   });
+
+  test('TemporalGenerator verifies single-lane OverlayNavigatorStateMachine '
+      'and PageOverlayStateMachine with CancelGuarded events, '
+      'LaneQueueBehavior, runPlan, and CoordinationTemporalObserver', () async {
+    final actions = <PbtAction<_SingleLaneOverlayHost>>[
+      OverlayPbtActions.dispatchNavigator<_SingleLaneOverlayHost>(
+        name: 'hold_nav_lane',
+        weight: 3,
+        navigatorOf: (h) => h.nav,
+        guard: (h) => !h.nav.isDisposed,
+        eventOf: (h, _) => _HoldNavLaneEvent(++h.seq),
+        onPending: (h, _, future) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.dispatchGuardedNavigator<_SingleLaneOverlayHost>(
+        name: 'push_guarded_nav',
+        weight: 5,
+        navigatorOf: (h) => h.nav,
+        allowClosed: true,
+        createCancelSource: (h, _) {
+          final src = CancelSource();
+          h.cancelSources.add(src);
+          return src;
+        },
+        preCancel: (_, ctx) => ctx.rng.nextInt(5) == 0,
+        eventOf: (h, ctx) {
+          final route = h.makeNavRoute(ctx.rng);
+          h.nav.nextPushBehavior = LaneQueueBehavior.values[ctx.rng.nextInt(3)];
+          return PushOverlayEvent(route);
+        },
+        onPending: (h, _, future, _) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.setStack<_SingleLaneOverlayHost>(
+        name: 'set_stack_nav',
+        weight: 3,
+        navigatorOf: (h) => h.nav,
+        allowClosed: true,
+        routesOf: (h, ctx) => [
+          for (var i = 0; i < ctx.rng.nextInt(3); i++) h.makeNavRoute(ctx.rng),
+        ],
+        onPending: (h, _, future) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.runNavigatorPlan<_SingleLaneOverlayHost>(
+        name: 'run_nav_plan',
+        weight: 3,
+        navigatorOf: (h) => h.nav,
+        createCancelSource: (h, _) {
+          final src = CancelSource();
+          h.cancelSources.add(src);
+          return src;
+        },
+        preCancel: (_, ctx) => ctx.rng.nextInt(5) == 0,
+        buildPlan: (h, ctx) {
+          final key = ValueIdentityKey<String>('k${ctx.rng.nextInt(4)}');
+          final isPinned = ctx.rng.nextInt(4) == 0;
+          return CommandPlan.branch(
+            (_) => CommandPlan.dispatch(
+              PushOverlayEvent(h.makeNavRouteFixed(key, isPinned: isPinned)),
+              onDrop: PlanDropBehavior.continuePlan,
+            ),
+          );
+        },
+        onStarted: (h, future, _) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.dispatchPageTarget<_SingleLaneOverlayHost>(
+        name: 'hold_page_lane',
+        weight: 3,
+        targetOf: (h, _) => h.page,
+        guard: (h) => !h.page.isDisposed,
+        eventOf: (h, _) => _HoldPageLaneEvent(++h.seq),
+        onPending: (h, _, future) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.dispatchGuardedPageTarget<_SingleLaneOverlayHost>(
+        name: 'push_guarded_page',
+        weight: 5,
+        targetOf: (h, _) => h.page,
+        createCancelSource: (h, _) {
+          final src = CancelSource();
+          h.cancelSources.add(src);
+          return src;
+        },
+        preCancel: (_, ctx) => ctx.rng.nextInt(5) == 0,
+        eventOf: (h, ctx) {
+          final route = h.makePageRoute(ctx.rng);
+          h.page.nextPushBehavior =
+              LaneQueueBehavior.values[ctx.rng.nextInt(3)];
+          return PushPageOverlayEvent(route);
+        },
+        onPending: (h, _, future, _) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.runPagePlan<_SingleLaneOverlayHost>(
+        name: 'run_page_plan',
+        weight: 3,
+        targetOf: (h, _) => h.page,
+        createCancelSource: (h, _) {
+          final src = CancelSource();
+          h.cancelSources.add(src);
+          return src;
+        },
+        preCancel: (_, ctx) => ctx.rng.nextInt(5) == 0,
+        buildPlan: (h, ctx) {
+          final key = ValueIdentityKey<String>('p${ctx.rng.nextInt(4)}');
+          return CommandPlan.branch(
+            (_) => CommandPlan.dispatch(
+              PushPageOverlayEvent(h.makePageRouteFixed(key)),
+              onDrop: PlanDropBehavior.continuePlan,
+            ),
+          );
+        },
+        onStarted: (h, future, _) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.cancelToken<_SingleLaneOverlayHost>(
+        name: 'cancel_overlay_token',
+        weight: 4,
+        guard: (h) => h.cancelSources.any((s) => !s.token.isCancelled),
+        selectSource: (h, ctx) {
+          final live = h.cancelSources
+              .where((s) => !s.token.isCancelled)
+              .toList(growable: false);
+          return live.isEmpty ? null : live[ctx.rng.nextInt(live.length)];
+        },
+      ),
+      PbtAction<_SingleLaneOverlayHost>.guided(
+        name: 'complete_one_fuzz',
+        weight: 6,
+        guard: (h) => h.fuzz.hasPending,
+        run: (h, ctx) {
+          unawaited(h.fuzz.completeRandom(ctx.rng));
+        },
+      ),
+      OverlayPbtActions.disposeNavigator<_SingleLaneOverlayHost>(
+        name: 'dispose_nav',
+        weight: 1,
+        navigatorOf: (h) => h.nav,
+        onPending: (h, future) => h.pendingFutures.add(future),
+      ),
+      OverlayPbtActions.disposePageTarget<_SingleLaneOverlayHost>(
+        name: 'dispose_page',
+        weight: 1,
+        targetOf: (h, _) => h.page,
+        guard: (h) => !h.page.isDisposed,
+      ),
+    ];
+
+    final generator = TemporalGenerator<_SingleLaneOverlayHost>(
+      name: 'OverlaySingleCommandLaneCoordPbt',
+      actions: actions,
+      create: (_, fuzz) => _SingleLaneOverlayHost(fuzz),
+      dispose: (host) => host.verifyAndDispose(),
+    );
+
+    final result = await runTemporalGenerator<_SingleLaneOverlayHost>(
+      generator,
+      runs: 25,
+      maxSteps: 22,
+      seed: 0x0f1a2026,
+      throwOnFailure: true,
+    );
+    expect(result.passed, isTrue, reason: result.toString());
+    for (final action in actions) {
+      expect(
+        result.report!.actionStats[action.name]?.executed,
+        greaterThan(0),
+        reason: 'Action ${action.name} was never executed',
+      );
+    }
+  });
+}
+
+final class _HoldNavLaneEvent extends OverlayNavigatorEvent {
+  const _HoldNavLaneEvent(this.id);
+  final int id;
+}
+
+final class _HoldNavLaneCommand
+    extends Command<OverlayNavigatorState, _HoldNavLaneEvent> {
+  const _HoldNavLaneCommand(this.fuzz);
+  final AsyncFuzzController fuzz;
+  @override
+  Type get eventType => _HoldNavLaneEvent;
+  @override
+  Future<void> execute(
+    CommandContext<OverlayNavigatorState, _HoldNavLaneEvent> c,
+  ) async {
+    final task = fuzz.schedule<void>('nav-hold:${c.event.id}', () {});
+    final race = Completer<void>();
+    final detach = c.cancelToken.addListener(() {
+      if (!race.isCompleted) race.complete();
+    });
+    unawaited(
+      task.then((_) {
+        if (!race.isCompleted) race.complete();
+      }),
+    );
+    try {
+      await race.future;
+    } finally {
+      detach();
+    }
+  }
+}
+
+final class _HoldPageLaneEvent extends PageOverlayEvent {
+  const _HoldPageLaneEvent(this.id);
+  final int id;
+}
+
+final class _HoldPageLaneCommand
+    extends Command<PageOverlayState, _HoldPageLaneEvent> {
+  const _HoldPageLaneCommand(this.fuzz);
+  final AsyncFuzzController fuzz;
+  @override
+  Type get eventType => _HoldPageLaneEvent;
+  @override
+  Future<void> execute(
+    CommandContext<PageOverlayState, _HoldPageLaneEvent> c,
+  ) async {
+    final task = fuzz.schedule<void>('page-hold:${c.event.id}', () {});
+    final race = Completer<void>();
+    final detach = c.cancelToken.addListener(() {
+      if (!race.isCompleted) race.complete();
+    });
+    unawaited(
+      task.then((_) {
+        if (!race.isCompleted) race.complete();
+      }),
+    );
+    try {
+      await race.future;
+    } finally {
+      detach();
+    }
+  }
+}
+
+final class _PbtLaneOverlayNavigator extends OverlayNavigatorStateMachine {
+  _PbtLaneOverlayNavigator(AsyncFuzzController fuzz) {
+    on(_HoldNavLaneCommand(fuzz), dispatch: DispatchPolicy.onLane(commandLane));
+  }
+
+  LaneQueueBehavior nextPushBehavior = LaneQueueBehavior.enqueue;
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(OverlayNavigatorEvent event) {
+    final unwrapped = unwrapEvent(event) ?? event;
+    return unwrapped is PushOverlayEvent
+        ? nextPushBehavior
+        : super.laneQueueBehavior(event);
+  }
+}
+
+final class _PbtLanePageOverlayMachine extends PageOverlayStateMachine {
+  _PbtLanePageOverlayMachine(AsyncFuzzController fuzz) {
+    on(
+      _HoldPageLaneCommand(fuzz),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+  }
+
+  LaneQueueBehavior nextPushBehavior = LaneQueueBehavior.enqueue;
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(PageOverlayEvent event) {
+    final unwrapped = unwrapEvent(event) ?? event;
+    return unwrapped is PushPageOverlayEvent
+        ? nextPushBehavior
+        : super.laneQueueBehavior(event);
+  }
+}
+
+final class _SingleLaneOverlayHost {
+  _SingleLaneOverlayHost(this.fuzz)
+    : nav = _PbtLaneOverlayNavigator(fuzz),
+      page = _PbtLanePageOverlayMachine(fuzz) {
+    navObserver = CoordinationTemporalObserver.attach(
+      nav,
+      includeLiveness: true,
+      onTemporalViolation: (v, _) => violations.add(v),
+    );
+    pageObserver = CoordinationTemporalObserver.attach(
+      page,
+      includeLiveness: true,
+      onTemporalViolation: (v, _) => violations.add(v),
+    );
+    nav.init();
+    page.init();
+  }
+
+  final AsyncFuzzController fuzz;
+  final _PbtLaneOverlayNavigator nav;
+  final _PbtLanePageOverlayMachine page;
+  int seq = 0;
+  final List<CancelSource> cancelSources = <CancelSource>[];
+  final List<Future<Object?>> pendingFutures = <Future<Object?>>[];
+  final List<OverlayRoute<dynamic>> createdNavRoutes =
+      <OverlayRoute<dynamic>>[];
+  final List<PageOverlayRoute<dynamic>> createdPageRoutes =
+      <PageOverlayRoute<dynamic>>[];
+  final List<Object> violations = <Object>[];
+  late final CoordinationTemporalObserver navObserver;
+  late final CoordinationTemporalObserver pageObserver;
+
+  OverlayRoute<void> makeNavRoute(Random rng) => makeNavRouteFixed(
+    ValueIdentityKey<String>('k${rng.nextInt(4)}'),
+    isPinned: rng.nextInt(4) == 0,
+  );
+
+  OverlayRoute<void> makeNavRouteFixed(
+    IdentityKey key, {
+    required bool isPinned,
+  }) {
+    final route = DialogOverlayRoute<void>(
+      key: key,
+      builder: _content,
+      isPinned: isPinned,
+    );
+    createdNavRoutes.add(route);
+    return route;
+  }
+
+  PageOverlayRoute<void> makePageRoute(Random rng) =>
+      makePageRouteFixed(ValueIdentityKey<String>('p${rng.nextInt(4)}'));
+
+  PageOverlayRoute<void> makePageRouteFixed(IdentityKey key) {
+    final route = PageOverlayRoute<void>(key: key, builder: _content);
+    createdPageRoutes.add(route);
+    return route;
+  }
+
+  Future<void> verifyAndDispose() async {
+    var guard = 0;
+    while (fuzz.hasPending && guard++ < 100) {
+      unawaited(fuzz.completeAt(0));
+    }
+    if (!nav.isDisposed) await nav.dispose();
+    if (!page.isDisposed) await page.dispose();
+    await Future.wait(pendingFutures).timeout(_guard);
+    await _flush();
+    for (final route in createdNavRoutes) {
+      expect(
+        route.isDismissed,
+        isTrue,
+        reason: 'Every overlay route future must settle on drop/cancel/dispose',
+      );
+      await route.future.timeout(_guard);
+    }
+    for (final route in createdPageRoutes) {
+      expect(
+        route.isDismissed,
+        isTrue,
+        reason: 'Every page overlay route future must settle on dispose',
+      );
+      await route.future.timeout(_guard);
+    }
+    navObserver.dispose();
+    pageObserver.dispose();
+    for (final src in cancelSources) {
+      src.dispose();
+    }
+    expect(violations, isEmpty);
+  }
 }

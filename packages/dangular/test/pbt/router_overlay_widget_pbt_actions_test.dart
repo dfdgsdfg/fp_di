@@ -725,18 +725,18 @@ void main() {
             h.assertOracles();
           },
         ),
-        WidgetPbtAction<_PageRetentionPbtHarness>(
+        RouterOverlayWidgetPbtActions.imperativeNavigatorPop<
+          _PageRetentionPbtHarness
+        >(
           name: 'imperative_navigator_pop',
           weight: 4,
+          delegateOf: (h) => h.delegate,
           guard: (h) =>
               h.initialized &&
               h.mounted &&
               h.activeRouter.currentState.length > 2,
-          run: (h, _, _) async {
-            final beforeLen = h.activeRouter.currentState.length;
-            h.delegate.navigatorKey.currentState!.pop();
+          afterPop: (h) async {
             await h.tester.pumpAndSettle();
-            expect(h.activeRouter.currentState.length, beforeLen - 1);
             h.assertOracles();
           },
         ),

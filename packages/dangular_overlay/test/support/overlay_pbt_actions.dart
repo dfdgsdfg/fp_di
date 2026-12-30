@@ -215,6 +215,321 @@ abstract final class OverlayPbtActions {
     },
   );
 
+  /// Builds an atomic action dispatching a [CancelGuardedOverlayEvent] onto
+  /// [navigatorOf].
+  static PbtAction<H> dispatchGuardedNavigator<H>({
+    String name = 'overlay_dispatch_guarded_navigator',
+    int weight = 1,
+    required OverlayNavigator Function(H host) navigatorOf,
+    required OverlayNavigatorEvent Function(H host, PbtContext ctx) eventOf,
+    CancelToken Function(H host, PbtContext ctx)? cancelTokenOf,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(
+      H host,
+      CancelGuardedOverlayEvent event,
+      Future<void> future,
+      CancelSource? source,
+    )?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, CancelGuardedOverlayEvent event)? onAfter,
+  }) {
+    assert(
+      cancelTokenOf != null || createCancelSource != null,
+      'Provide cancelTokenOf or createCancelSource.',
+    );
+    return PbtAction<H>.guided(
+      name: name,
+      weight: weight,
+      guard: (host) =>
+          (guard?.call(host) ?? true) &&
+          (allowClosed || _isOverlayNavOpen(navigatorOf(host))),
+      run: (host, ctx) {
+        if (label != null) ctx.classify(label);
+        final source = createCancelSource?.call(host, ctx);
+        if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+          source.cancel(
+            preCancelReasonOf?.call(host, ctx) ??
+                ExternalCancelReason('pbt_pre_cancel:$name'),
+          );
+        }
+        final token = cancelTokenOf?.call(host, ctx) ?? source!.token;
+        final wrapped = CancelGuardedOverlayEvent(
+          eventOf(host, ctx),
+          cancelToken: token,
+        );
+        final future = navigatorOf(host).addCompletable(wrapped);
+        if (onPending != null) {
+          onPending(
+            host,
+            wrapped,
+            _guardOverlayVoidFuture(host, future, onError),
+            source,
+          );
+        } else {
+          _handleOverlayAsyncFailure(host, future, onError);
+        }
+        onAfter?.call(host, wrapped);
+      },
+    );
+  }
+
+  /// Builds an atomic action dispatching a [CancelGuardedPageOverlayEvent]
+  /// onto [targetOf].
+  static PbtAction<H> dispatchGuardedPageTarget<H>({
+    String name = 'overlay_dispatch_guarded_page_target',
+    int weight = 1,
+    required PageOverlayStateMachine Function(H host, PbtContext ctx) targetOf,
+    required PageOverlayEvent Function(H host, PbtContext ctx) eventOf,
+    CancelToken Function(H host, PbtContext ctx)? cancelTokenOf,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
+    bool Function(H host)? guard,
+    void Function(
+      H host,
+      CancelGuardedPageOverlayEvent event,
+      Future<void> future,
+      CancelSource? source,
+    )?
+    onPending,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, CancelGuardedPageOverlayEvent event)? onAfter,
+  }) {
+    assert(
+      cancelTokenOf != null || createCancelSource != null,
+      'Provide cancelTokenOf or createCancelSource.',
+    );
+    return PbtAction<H>.guided(
+      name: name,
+      weight: weight,
+      guard: guard,
+      run: (host, ctx) {
+        if (label != null) ctx.classify(label);
+        final source = createCancelSource?.call(host, ctx);
+        if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+          source.cancel(
+            preCancelReasonOf?.call(host, ctx) ??
+                ExternalCancelReason('pbt_pre_cancel:$name'),
+          );
+        }
+        final token = cancelTokenOf?.call(host, ctx) ?? source!.token;
+        final wrapped = CancelGuardedPageOverlayEvent(
+          eventOf(host, ctx),
+          cancelToken: token,
+        );
+        final future = targetOf(host, ctx).addCompletable(wrapped);
+        if (onPending != null) {
+          onPending(
+            host,
+            wrapped,
+            _guardOverlayVoidFuture(host, future, onError),
+            source,
+          );
+        } else {
+          _handleOverlayAsyncFailure(host, future, onError);
+        }
+        onAfter?.call(host, wrapped);
+      },
+    );
+  }
+
+  /// Builds an atomic action starting a [CommandPlan] on an
+  /// [OverlayNavigatorStateMachine] (defaulting to its shared `commandLane`).
+  static PbtAction<H> runNavigatorPlan<H>({
+    String name = 'overlay_run_navigator_plan',
+    int weight = 1,
+    required OverlayNavigatorStateMachine Function(H host) navigatorOf,
+    required CommandPlan<OverlayNavigatorState, OverlayNavigatorEvent> Function(
+      H host,
+      PbtContext ctx,
+    )
+    buildPlan,
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
+    bool useCommandLane = true,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
+    bool allowUninitialized = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<PlanOutcome> future, CancelSource? source)?
+    onStarted,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, CancelSource? source)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      final nav = navigatorOf(host);
+      return (allowUninitialized || nav.isInitialized) &&
+          (allowClosed || _isOverlayNavOpen(nav));
+    },
+    run: (host, ctx) {
+      if (label != null) ctx.classify(label);
+      final nav = navigatorOf(host);
+      final source = createCancelSource?.call(host, ctx);
+      if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+        source.cancel(
+          preCancelReasonOf?.call(host, ctx) ??
+              ExternalCancelReason('pbt_pre_cancel:$name'),
+        );
+      }
+      final dispatch =
+          dispatchOf?.call(host, ctx) ??
+          (useCommandLane
+              ? DispatchPolicy.onLane(nav.commandLane)
+              : const DispatchPolicy.none());
+      Future<PlanOutcome> future;
+      try {
+        future = nav.runPlan(
+          buildPlan(host, ctx),
+          dispatch: dispatch,
+          cancelToken: source?.token,
+        );
+      } catch (error, stack) {
+        if (error is TemporalViolation || onError == null) rethrow;
+        onError(host, error, stack);
+        return;
+      }
+      if (onStarted != null) {
+        if (onError != null) {
+          unawaited(
+            future.then<void>(
+              (_) {},
+              onError: (Object error, StackTrace stack) {
+                if (error is TemporalViolation) {
+                  Error.throwWithStackTrace(error, stack);
+                }
+                onError(host, error, stack);
+              },
+            ),
+          );
+        }
+        onStarted(host, future, source);
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, source);
+    },
+  );
+
+  /// Builds an atomic action starting a [CommandPlan] on a
+  /// [PageOverlayStateMachine] (defaulting to its shared `commandLane`).
+  static PbtAction<H> runPagePlan<H>({
+    String name = 'overlay_run_page_plan',
+    int weight = 1,
+    required PageOverlayStateMachine Function(H host, PbtContext ctx) targetOf,
+    required CommandPlan<PageOverlayState, PageOverlayEvent> Function(
+      H host,
+      PbtContext ctx,
+    )
+    buildPlan,
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
+    bool useCommandLane = true,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
+    bool allowUninitialized = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<PlanOutcome> future, CancelSource? source)?
+    onStarted,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, CancelSource? source)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      return true;
+    },
+    run: (host, ctx) {
+      final target = targetOf(host, ctx);
+      if ((!allowUninitialized && !target.isInitialized) ||
+          (!allowClosed && (target.isDisposed || target.isDisposing))) {
+        return;
+      }
+      if (label != null) ctx.classify(label);
+      final source = createCancelSource?.call(host, ctx);
+      if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+        source.cancel(
+          preCancelReasonOf?.call(host, ctx) ??
+              ExternalCancelReason('pbt_pre_cancel:$name'),
+        );
+      }
+      final dispatch =
+          dispatchOf?.call(host, ctx) ??
+          (useCommandLane
+              ? DispatchPolicy.onLane(target.commandLane)
+              : const DispatchPolicy.none());
+      Future<PlanOutcome> future;
+      try {
+        future = target.runPlan(
+          buildPlan(host, ctx),
+          dispatch: dispatch,
+          cancelToken: source?.token,
+        );
+      } catch (error, stack) {
+        if (error is TemporalViolation || onError == null) rethrow;
+        onError(host, error, stack);
+        return;
+      }
+      if (onStarted != null) {
+        if (onError != null) {
+          unawaited(
+            future.then<void>(
+              (_) {},
+              onError: (Object error, StackTrace stack) {
+                if (error is TemporalViolation) {
+                  Error.throwWithStackTrace(error, stack);
+                }
+                onError(host, error, stack);
+              },
+            ),
+          );
+        }
+        onStarted(host, future, source);
+      } else {
+        _handleOverlayAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host, source);
+    },
+  );
+
+  /// Builds an atomic action cancelling a single active [CancelSource].
+  static PbtAction<H> cancelToken<H>({
+    String name = 'overlay_cancel_token',
+    int weight = 1,
+    required CancelSource? Function(H host, PbtContext ctx) selectSource,
+    CancelReason Function(H host, PbtContext ctx)? reasonOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, CancelSource source)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) {
+      final source = selectSource(host, ctx);
+      if (source == null || source.token.isCancelled) return;
+      if (label != null) ctx.classify(label);
+      source.cancel(
+        reasonOf?.call(host, ctx) ?? ExternalCancelReason('pbt_cancel:$name'),
+      );
+      onAfter?.call(host, source);
+    },
+  );
+
   /// Builds an atomic action pushing an [OverlayRoute] onto [navigatorOf].
   static PbtAction<H> push<H>({
     String name = 'overlay_push',
