@@ -72,9 +72,16 @@ abstract final class OverlayPlanSteps {
         originNav = _resolveConcreteNavigator(resolved);
         activeRoute = route;
         unawaited(
-          resolved.push(route).catchError((Object _, StackTrace _) {
-            route.onDismiss(null);
-          }),
+          resolved
+              .addCompletable(
+                CancelGuardedOverlayEvent(
+                  PushOverlayEvent(route),
+                  cancelToken: context.cancelToken,
+                ),
+              )
+              .catchError((Object _, StackTrace _) {
+                route.onDismiss(null);
+              }),
         );
         return route.future;
       },

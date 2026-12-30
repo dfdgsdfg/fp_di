@@ -46,6 +46,7 @@ class PageOverlayStateMachine
   final CommandLane commandLane;
 
   final Set<Type> _registeredEventTypes = <Type>{};
+  final Set<Type> _customCommandTypes = <Type>{};
   bool _defaultsRegistered = false;
 
   @override
@@ -59,6 +60,7 @@ class PageOverlayStateMachine
   }) {
     super.on<Ev>(command, dispatch: dispatch);
     _registeredEventTypes.add(command.eventType);
+    _customCommandTypes.add(command.eventType);
   }
 
   @override
@@ -68,6 +70,7 @@ class PageOverlayStateMachine
   }) {
     super.onDelegated(command, dispatch: dispatch);
     _registeredEventTypes.add(command.eventType);
+    _customCommandTypes.add(command.eventType);
   }
 
   @override
@@ -85,6 +88,7 @@ class PageOverlayStateMachine
       childLanes: childLanes,
     );
     _registeredEventTypes.add(Ev);
+    _customCommandTypes.add(Ev);
   }
 
   @override
@@ -138,6 +142,48 @@ class PageOverlayStateMachine
         break;
       }
     }
+  }
+
+  @override
+  Object? unwrapEvent(PageOverlayEvent event) {
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      final next = cursor.event;
+      if (identical(next, cursor) || next == null) break;
+      cursor = next;
+      if (_customCommandTypes.contains(cursor.runtimeType)) {
+        return cursor;
+      }
+    }
+    return identical(cursor, event) ? null : cursor;
+  }
+
+  List<CancelToken>? _collectCancelTokens(PageOverlayEvent event) {
+    List<CancelToken>? tokens;
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      if (cursor is CancelGuardedPageOverlayEvent) {
+        (tokens ??= <CancelToken>[]).add(cursor.cancelToken);
+      }
+      final next = cursor.event;
+      if (identical(next, cursor)) break;
+      cursor = next;
+    }
+    return tokens;
+  }
+
+  /// Returns the combined [CancelToken] from any enclosing
+  /// [CancelGuardedPageOverlayEvent] wrappers on [event].
+  ///
+  /// Subclasses overriding this hook SHOULD compose with
+  /// `super.eventCancelToken(event)` so guarded page overlay events stay
+  /// cancelled.
+  @override
+  CancelToken? eventCancelToken(PageOverlayEvent event) {
+    final tokens = _collectCancelTokens(event);
+    if (tokens == null || tokens.isEmpty) return null;
+    if (tokens.length == 1) return tokens.single;
+    return CancelToken.any(tokens);
   }
 
   @override

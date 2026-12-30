@@ -1,5 +1,5 @@
+import 'package:dangular_state_machine/contract.dart';
 import 'package:flutter/widgets.dart' hide OverlayRoute;
-import 'package:fp_key/contract.dart';
 
 import '../route/contract.dart';
 
@@ -102,4 +102,19 @@ final class PopPageOverlaysByPrefixEvent extends PageOverlayEvent {
 final class PopAllPageOverlaysEvent extends PageOverlayEvent {
   /// Creates a [PopAllPageOverlaysEvent].
   const PopAllPageOverlaysEvent();
+}
+
+/// Wraps a [PageOverlayEvent] with a [CancelToken] verified before admission,
+/// while queued on `commandLane`, and during execution.
+final class CancelGuardedPageOverlayEvent extends PageOverlayEvent
+    implements DelegatableEvent<PageOverlayEvent> {
+  /// Creates a [CancelGuardedPageOverlayEvent] guarding [event] with
+  /// [cancelToken].
+  const CancelGuardedPageOverlayEvent(this.event, {required this.cancelToken});
+
+  @override
+  final PageOverlayEvent event;
+
+  /// Token verified prior to and during execution of [event].
+  final CancelToken cancelToken;
 }

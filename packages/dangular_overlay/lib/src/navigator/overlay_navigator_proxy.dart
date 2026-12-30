@@ -192,10 +192,25 @@ final class OverlayNavigatorProxy implements OverlayNavigatorHost {
     }
   }
 
+  static bool _isEventCancelled(OverlayNavigatorEvent event) {
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      if (cursor is CancelGuardedOverlayEvent &&
+          cursor.cancelToken.isCancelled) {
+        return true;
+      }
+      final next = cursor.event;
+      if (identical(next, cursor)) break;
+      cursor = next;
+    }
+    return cursor is CancelGuardedOverlayEvent &&
+        cursor.cancelToken.isCancelled;
+  }
+
   @override
   void add(OverlayNavigatorEvent event) {
     final active = _activeNavigator;
-    if (_disposed || _isInactive(active)) {
+    if (_disposed || _isInactive(active) || _isEventCancelled(event)) {
       _settleDroppedEvent(event);
       return;
     }
@@ -205,7 +220,7 @@ final class OverlayNavigatorProxy implements OverlayNavigatorHost {
   @override
   Future<void> addCompletable(OverlayNavigatorEvent event) {
     final active = _activeNavigator;
-    if (_disposed || _isInactive(active)) {
+    if (_disposed || _isInactive(active) || _isEventCancelled(event)) {
       _settleDroppedEvent(event);
       return Future<void>.value();
     }

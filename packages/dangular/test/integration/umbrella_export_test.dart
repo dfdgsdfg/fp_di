@@ -115,6 +115,25 @@ void main() {
       final lane = dangular.CommandLane('flow');
       final coord = dangular.DispatchPolicy.onLane(lane);
       expect(coord.lane, same(lane));
+      expect(dangular.LaneQueueBehavior.values, hasLength(3));
+      expect(
+        dangular.PageRetention.onPath | dangular.PageRetention.acrossScope,
+        dangular.PageRetention.always,
+      );
+      expect(
+        dangular.CancelGuardedOverlayEvent(
+          const dangular.PopAllOverlayEvent(),
+          cancelToken: dangular.CancelToken.never,
+        ).cancelToken,
+        dangular.CancelToken.never,
+      );
+      expect(
+        dangular.CancelGuardedPageOverlayEvent(
+          const dangular.PopAllPageOverlaysEvent(),
+          cancelToken: dangular.CancelToken.never,
+        ).cancelToken,
+        dangular.CancelToken.never,
+      );
 
       final router = dangular.RouterStateMachine(
         initialRoutes: [_UmbrellaRoute('home')],

@@ -53,6 +53,7 @@ class OverlayNavigatorStateMachine
 
   final List<OverlayNavigatorObserver> _navigatorObservers;
   final Set<Type> _registeredEventTypes = <Type>{};
+  final Set<Type> _customCommandTypes = <Type>{};
   bool _defaultsRegistered = false;
 
   /// Read-only list of [OverlayNavigatorObserver]s registered on this machine.
@@ -69,6 +70,7 @@ class OverlayNavigatorStateMachine
   }) {
     super.on<Ev>(command, dispatch: dispatch);
     _registeredEventTypes.add(command.eventType);
+    _customCommandTypes.add(command.eventType);
   }
 
   @override
@@ -78,6 +80,7 @@ class OverlayNavigatorStateMachine
   }) {
     super.onDelegated(command, dispatch: dispatch);
     _registeredEventTypes.add(command.eventType);
+    _customCommandTypes.add(command.eventType);
   }
 
   @override
@@ -95,6 +98,7 @@ class OverlayNavigatorStateMachine
       childLanes: childLanes,
     );
     _registeredEventTypes.add(Ev);
+    _customCommandTypes.add(Ev);
   }
 
   @override
@@ -161,6 +165,47 @@ class OverlayNavigatorStateMachine
         break;
       }
     }
+  }
+
+  @override
+  Object? unwrapEvent(OverlayNavigatorEvent event) {
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      final next = cursor.event;
+      if (identical(next, cursor) || next == null) break;
+      cursor = next;
+      if (_customCommandTypes.contains(cursor.runtimeType)) {
+        return cursor;
+      }
+    }
+    return identical(cursor, event) ? null : cursor;
+  }
+
+  List<CancelToken>? _collectCancelTokens(OverlayNavigatorEvent event) {
+    List<CancelToken>? tokens;
+    Object? cursor = event;
+    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
+      if (cursor is CancelGuardedOverlayEvent) {
+        (tokens ??= <CancelToken>[]).add(cursor.cancelToken);
+      }
+      final next = cursor.event;
+      if (identical(next, cursor)) break;
+      cursor = next;
+    }
+    return tokens;
+  }
+
+  /// Returns the combined [CancelToken] from any enclosing
+  /// [CancelGuardedOverlayEvent] wrappers on [event].
+  ///
+  /// Subclasses overriding this hook SHOULD compose with
+  /// `super.eventCancelToken(event)` so guarded overlay events stay cancelled.
+  @override
+  CancelToken? eventCancelToken(OverlayNavigatorEvent event) {
+    final tokens = _collectCancelTokens(event);
+    if (tokens == null || tokens.isEmpty) return null;
+    if (tokens.length == 1) return tokens.single;
+    return CancelToken.any(tokens);
   }
 
   @override

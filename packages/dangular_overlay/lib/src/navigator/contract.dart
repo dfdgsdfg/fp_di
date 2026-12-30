@@ -229,3 +229,18 @@ final class RouteChangedOverlayEvent extends OverlayNavigatorEvent {
   /// Active router pattern path, or `null` if unknown.
   final PatternPath<Object?>? patternPath;
 }
+
+/// Wraps an [OverlayNavigatorEvent] with a [CancelToken] verified before
+/// admission, while queued on `commandLane`, and during execution.
+final class CancelGuardedOverlayEvent extends OverlayNavigatorEvent
+    implements DelegatableEvent<OverlayNavigatorEvent> {
+  /// Creates a [CancelGuardedOverlayEvent] guarding [event] with
+  /// [cancelToken].
+  const CancelGuardedOverlayEvent(this.event, {required this.cancelToken});
+
+  @override
+  final OverlayNavigatorEvent event;
+
+  /// Token verified prior to and during execution of [event].
+  final CancelToken cancelToken;
+}

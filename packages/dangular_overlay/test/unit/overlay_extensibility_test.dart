@@ -827,6 +827,179 @@ void main() {
 
       expect(violations, isEmpty);
     });
+
+    test('CancelGuardedOverlayEvent, CancelGuardedPageOverlayEvent, and '
+        'LaneQueueBehavior integrate with commandLane, '
+        'onUnstartedEventSettled, and lane_queue_non_preemption', () async {
+      final violations = <Object>[];
+
+      // 1) OverlayNavigatorStateMachine: eventCancelToken + LaneQueueBehavior
+      final gate = Completer<void>();
+      final nav = _LaneBehaviorOverlayNavigator(gate);
+      final navTemporal = CoordinationTemporalObserver.attach(
+        nav,
+        includeLiveness: true,
+        onTemporalViolation: (v, _) => violations.add(v),
+      );
+      await nav.init();
+      addTearDown(() async {
+        if (!nav.isDisposed) await nav.dispose();
+        navTemporal.dispose();
+      });
+
+      final proxy = OverlayNavigatorProxy(initialNavigator: nav);
+      addTearDown(proxy.dispose);
+
+      // Pre-cancelled event dropped immediately by OverlayNavigatorProxy.
+      final preCancel = CancelSource()
+        ..cancel(const ExternalCancelReason('pre-cancel'));
+      addTearDown(preCancel.dispose);
+      final preCancelledRoute = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('pre-cancelled'),
+        builder: content,
+      );
+      await proxy.addCompletable(
+        CancelGuardedOverlayEvent(
+          PushOverlayEvent(preCancelledRoute),
+          cancelToken: preCancel.token,
+        ),
+      );
+      expect(preCancelledRoute.isDismissed, isTrue);
+      expect(nav.currentState.stack, isEmpty);
+
+      // Hold commandLane with an async command.
+      final held = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('held-lane'),
+        builder: content,
+      );
+      final heldFuture = nav.addCompletable(_HoldOverlayEvent(held));
+      await Future<void>.delayed(Duration.zero);
+
+      // Queue a nested CancelGuardedOverlayEvent and cancel while queued.
+      final outerGuard = CancelSource();
+      final innerGuard = CancelSource();
+      addTearDown(outerGuard.dispose);
+      addTearDown(innerGuard.dispose);
+      final queuedCancelled = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('queued-cancel'),
+        builder: content,
+      );
+      final queuedCancelFuture = nav.addCompletable(
+        CancelGuardedOverlayEvent(
+          CancelGuardedOverlayEvent(
+            PushOverlayEvent(queuedCancelled),
+            cancelToken: innerGuard.token,
+          ),
+          cancelToken: outerGuard.token,
+        ),
+      );
+      innerGuard.cancel(const ExternalCancelReason('inner-cancel'));
+      await queuedCancelFuture;
+      expect(queuedCancelled.isDismissed, isTrue);
+
+      // Queue PushOverlayEvent (r1), drop r2 via dropIfBusy, then replace r1
+      // with r3 via replaceQueued without interrupting the active holder.
+      final r1 = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('queued-r1'),
+        builder: content,
+      );
+      final r2 = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('dropped-r2'),
+        builder: content,
+      );
+      final r3 = DialogOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('latest-r3'),
+        builder: content,
+      );
+      final f1 = nav.push(r1);
+      nav.nextPushBehavior = LaneQueueBehavior.dropIfBusy;
+      await nav.push(r2);
+      expect(r2.isDismissed, isTrue);
+
+      nav.nextPushBehavior = LaneQueueBehavior.replaceQueued;
+      final f3 = nav.push(r3);
+      nav.nextPushBehavior = LaneQueueBehavior.enqueue;
+
+      await f1;
+      expect(r1.isDismissed, isTrue);
+      expect(nav.currentState.stack, isEmpty);
+
+      gate.complete();
+      await Future.wait([heldFuture, f3]);
+      expect(nav.currentState.stack, [r3]);
+      expect(r3.isDismissed, isFalse);
+      expect(nav.unstartedReasons, [
+        UnstartedEventReason.cancelled,
+        UnstartedEventReason.policyDropped,
+        UnstartedEventReason.policyDropped,
+      ]);
+
+      // 2) PageOverlayStateMachine: guarded cancel + replaceQueued.
+      final pageGate = Completer<void>();
+      final page = _LaneBehaviorPageOverlayMachine(pageGate);
+      final pageTemporal = CoordinationTemporalObserver.attach(
+        page,
+        includeLiveness: true,
+        onTemporalViolation: (v, _) => violations.add(v),
+      );
+      await page.init();
+      addTearDown(() async {
+        if (!page.isDisposed) await page.dispose();
+        pageTemporal.dispose();
+      });
+
+      final pHeld = PageOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('p-held'),
+        builder: content,
+      );
+      final pHeldFuture = page.addCompletable(_AsyncPageOverlayEvent(pHeld));
+      await Future<void>.delayed(Duration.zero);
+
+      final pGuard = CancelSource();
+      addTearDown(pGuard.dispose);
+      final pCancelled = PageOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('p-cancel'),
+        builder: content,
+      );
+      final pCancelFuture = page.addCompletable(
+        CancelGuardedPageOverlayEvent(
+          PushPageOverlayEvent(pCancelled),
+          cancelToken: pGuard.token,
+        ),
+      );
+      pGuard.cancel(const ExternalCancelReason('page-nav-cancel'));
+      await pCancelFuture;
+      expect(pCancelled.isDismissed, isTrue);
+
+      final pStale = PageOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('p-stale'),
+        builder: content,
+      );
+      final pLatest = PageOverlayRoute<void>(
+        key: const ValueIdentityKey<String>('p-latest'),
+        builder: content,
+      );
+      final pStaleFuture = page.addCompletable(PushPageOverlayEvent(pStale));
+      page.nextPushBehavior = LaneQueueBehavior.replaceQueued;
+      final pLatestFuture = page.addCompletable(PushPageOverlayEvent(pLatest));
+      page.nextPushBehavior = LaneQueueBehavior.enqueue;
+      await pStaleFuture;
+      expect(pStale.isDismissed, isTrue);
+
+      pageGate.complete();
+      await Future.wait([pHeldFuture, pLatestFuture]);
+      expect(page.state.value.stack, [pHeld, pLatest]);
+      expect(page.unstartedReasons, [
+        UnstartedEventReason.cancelled,
+        UnstartedEventReason.policyDropped,
+      ]);
+
+      await nav.dispose();
+      navTemporal.dispose();
+      await page.dispose();
+      pageTemporal.dispose();
+      expect(violations, isEmpty);
+    });
   });
 }
 
@@ -1137,5 +1310,56 @@ final class _DisposeOnPushStartObserver extends StateMachineObserver
       _triggered = true;
       unawaited(Future<void>.sync(navOf().dispose));
     }
+  }
+}
+
+final class _LaneBehaviorOverlayNavigator extends OverlayNavigatorStateMachine {
+  _LaneBehaviorOverlayNavigator(Completer<void> gate) {
+    on(_HoldOverlayCommand(gate), dispatch: DispatchPolicy.onLane(commandLane));
+  }
+
+  LaneQueueBehavior nextPushBehavior = LaneQueueBehavior.enqueue;
+  final unstartedReasons = <UnstartedEventReason>[];
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(OverlayNavigatorEvent event) =>
+      event is PushOverlayEvent
+      ? nextPushBehavior
+      : super.laneQueueBehavior(event);
+
+  @override
+  void onUnstartedEventSettled(
+    OverlayNavigatorEvent event,
+    UnstartedEventReason reason,
+  ) {
+    unstartedReasons.add(reason);
+    super.onUnstartedEventSettled(event, reason);
+  }
+}
+
+final class _LaneBehaviorPageOverlayMachine extends PageOverlayStateMachine {
+  _LaneBehaviorPageOverlayMachine(Completer<void> gate) {
+    on(
+      _AsyncPageOverlayCommand(gate),
+      dispatch: DispatchPolicy.onLane(commandLane),
+    );
+  }
+
+  LaneQueueBehavior nextPushBehavior = LaneQueueBehavior.enqueue;
+  final unstartedReasons = <UnstartedEventReason>[];
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(PageOverlayEvent event) =>
+      event is PushPageOverlayEvent
+      ? nextPushBehavior
+      : super.laneQueueBehavior(event);
+
+  @override
+  void onUnstartedEventSettled(
+    PageOverlayEvent event,
+    UnstartedEventReason reason,
+  ) {
+    unstartedReasons.add(reason);
+    super.onUnstartedEventSettled(event, reason);
   }
 }
