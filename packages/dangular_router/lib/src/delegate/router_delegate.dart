@@ -62,7 +62,8 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
 
   late final List<NavigatorObserver> _resolvedObservers;
   final _pages = <IdentityKey, Page<dynamic>>{};
-  final _routeByPageKey = <IdentityKey, NavigationRoute>{};
+  final _routeByPage = Map<Page<dynamic>, NavigationRoute>.identity();
+  final _mountedPages = Set<Page<dynamic>>.identity();
   final List<String> _pendingRoutePaths = <String>[];
   final List<String> _pendingInitRoutePaths = <String>[];
   bool _replayingInitRoutePaths = false;
@@ -76,6 +77,10 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
   bool _notificationPending = false;
   bool _disposed = false;
   FutureOr<void> Function(String configuration)? _onNewRoutePath;
+
+  /// Number of [Page] instances currently retained for transition attribution.
+  @visibleForTesting
+  int get debugTransitionRouteCount => _routeByPage.length;
 
   /// Optional tier-4 fallback invoked when [popRoute] reaches the root of the
   /// active navigation stack without [onSystemBack], [PopScope], or
@@ -214,22 +219,55 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
           ? (host as RoutePageDecoratorHost).activePageDecorator
           : null;
       final activeKeys = <IdentityKey>{};
+      final activePages = Set<Page<dynamic>>.identity();
       pages = List<Page<dynamic>>.generate(stack.length, (index) {
         final key = state.pageIdentityAt(index);
         activeKeys.add(key);
         final route = stack[index];
-        if (onTransition != null) {
-          _routeByPageKey[key] = route;
-        }
-        return _pages.putIfAbsent(key, () {
+        final page = _pages.putIfAbsent(key, () {
           final built = route.buildPage(key.toLocalKey());
           final scoped = scopeDecorator == null
               ? built
               : scopeDecorator(route, built);
           return pageDecorator?.call(route, scoped) ?? scoped;
         });
+        activePages.add(page);
+        if (onTransition != null) {
+          _routeByPage[page] = route;
+        }
+        return page;
       }, growable: false);
       _pages.removeWhere((key, _) => !activeKeys.contains(key));
+      if (onTransition != null) {
+        // When a route updates its Page in place via Page.canUpdate (e.g. a
+        // shell route changing tabs with a path-free Page.key), Flutter swaps
+        // Route.settings without firing didPop/didPush. Swap the tracked
+        // mounted page so the superseded Page is evicted immediately.
+        if (_mountedPages.isNotEmpty) {
+          final replaced = <Page<dynamic>>[];
+          final replacements = <Page<dynamic>>[];
+          for (final mountedPage in _mountedPages) {
+            if (activePages.contains(mountedPage)) continue;
+            for (final activePage in activePages) {
+              if (mountedPage.canUpdate(activePage)) {
+                replaced.add(mountedPage);
+                replacements.add(activePage);
+                break;
+              }
+            }
+          }
+          for (final oldPage in replaced) {
+            _mountedPages.remove(oldPage);
+          }
+          _mountedPages.addAll(replacements);
+        }
+        if (_routeByPage.length > activePages.length) {
+          _routeByPage.removeWhere(
+            (page, _) =>
+                !activePages.contains(page) && !_mountedPages.contains(page),
+          );
+        }
+      }
       _cachedStack = stack;
       _cachedScopeGeneration = scopeGeneration;
       _cachedPageIdentityPrefix = pageIdentityPrefix;
@@ -359,7 +397,8 @@ final class NavigationRouterDelegate extends RouterDelegate<String>
     _pendingInitRoutePaths.clear();
     _onNewRoutePath = null;
     _pages.clear();
-    _routeByPageKey.clear();
+    _routeByPage.clear();
+    _mountedPages.clear();
     _cachedStack = null;
     _cachedScopeGeneration = -1;
     _cachedPageIdentityPrefix = null;
@@ -386,9 +425,9 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
     if (evictInvolved) {
       final settings = involved?.settings;
       if (settings is Page<dynamic>) {
-        final pageKey = settings.key?.tryToIdentityKey();
-        if (pageKey != null && !_delegate._pages.containsKey(pageKey)) {
-          _delegate._routeByPageKey.remove(pageKey);
+        _delegate._mountedPages.remove(settings);
+        if (!_delegate._pages.values.any((p) => identical(p, settings))) {
+          _delegate._routeByPage.remove(settings);
         }
       }
     }
@@ -414,10 +453,10 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
   ) {
     final settings = route?.settings;
     if (settings is Page<dynamic>) {
+      final tracked = _delegate._routeByPage[settings];
+      if (tracked != null) return tracked;
       final pageKey = settings.key?.tryToIdentityKey();
       if (pageKey != null) {
-        final tracked = _delegate._routeByPageKey[pageKey];
-        if (tracked != null) return tracked;
         final state = _delegate.router.currentState;
         for (var i = stack.length - 1; i >= 0; i--) {
           if (state.pageIdentityAt(i) == pageKey) {
@@ -438,11 +477,17 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
   }
 
   @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _emit(
-    RouteStackMutationType.push,
-    previousRoute,
-    'didPush: ${route.settings.name}',
-  );
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final settings = route.settings;
+    if (settings is Page<dynamic>) {
+      _delegate._mountedPages.add(settings);
+    }
+    _emit(
+      RouteStackMutationType.push,
+      previousRoute,
+      'didPush: ${route.settings.name}',
+    );
+  }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _emit(
@@ -461,13 +506,18 @@ final class _TransitionNavigatorObserver extends NavigatorObserver {
   );
 
   @override
-  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
-      _emit(
-        RouteStackMutationType.replaceTop,
-        oldRoute,
-        'didReplace: ${newRoute?.settings.name}',
-        evictInvolved: true,
-      );
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final newSettings = newRoute?.settings;
+    if (newSettings is Page<dynamic>) {
+      _delegate._mountedPages.add(newSettings);
+    }
+    _emit(
+      RouteStackMutationType.replaceTop,
+      oldRoute,
+      'didReplace: ${newRoute?.settings.name}',
+      evictInvolved: true,
+    );
+  }
 }
 
 /// Minimal [RouteInformationParser] forwarding [RouteInformation.uri] strings.

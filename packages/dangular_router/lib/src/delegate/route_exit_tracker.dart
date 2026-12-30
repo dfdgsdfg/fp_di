@@ -8,29 +8,91 @@ import '../router/contract.dart';
 final class RouteExitTracker extends NavigatorObserver
     implements RouteExitObserver {
   final _mounted = <Route<dynamic>>{};
+  final _exiting = <Route<dynamic>>{};
+  final _attachedToNavigator = <Route<dynamic>>{};
   final _waiters = <_ExitWaiter>{};
+  Completer<void>? _settled;
   Timer? _poll;
   bool _disposed = false;
 
+  bool _isDetachedFromNavigator(Route<dynamic> route) =>
+      _attachedToNavigator.contains(route) && route.navigator == null;
+
+  /// Whether at least one exiting [TransitionRoute] is still mounted.
+  bool get hasExitingRoute {
+    _pruneDetachedExiting();
+    return _exiting.isNotEmpty;
+  }
+
+  /// Completes when no exiting [TransitionRoute] remains mounted, or on
+  /// [dispose].
+  Future<void> get settled {
+    if (_disposed) return Future<void>.value();
+    _pruneDetachedExiting();
+    if (_exiting.isEmpty) return Future<void>.value();
+    return (_settled ??= Completer<void>()).future;
+  }
+
   void _track(Route<dynamic> route) {
     if (_disposed) return;
-    _mounted.removeWhere((candidate) => candidate.navigator == null);
-    _mounted.add(route);
+    _mounted.removeWhere(_isDetachedFromNavigator);
+    if (route.navigator != null) {
+      _attachedToNavigator.add(route);
+    }
+    if (!_mounted.add(route)) return;
     if (route is TransitionRoute<dynamic>) {
-      unawaited(route.completed.then((_) => _unmounted(route)));
+      unawaited(
+        route.completed.then<void>(
+          (_) => _unmounted(route),
+          onError: (Object _, StackTrace _) => _unmounted(route),
+        ),
+      );
     }
   }
 
   void _unmounted(Route<dynamic> route) {
     if (_disposed) return;
     _mounted.remove(route);
+    _attachedToNavigator.remove(route);
+    _finishExiting(route);
     _checkWaiters();
+  }
+
+  void _finishExiting(Route<dynamic> route) {
+    if (_disposed) return;
+    _exiting.remove(route);
+    if (_exiting.isNotEmpty) return;
+    final settled = _settled;
+    _settled = null;
+    if (settled != null && !settled.isCompleted) {
+      settled.complete();
+    }
+  }
+
+  void _pruneDetachedExiting() {
+    if (_exiting.isEmpty) return;
+    _exiting.removeWhere((route) {
+      final detached = _isDetachedFromNavigator(route);
+      if (detached) _attachedToNavigator.remove(route);
+      return detached;
+    });
+    if (_exiting.isNotEmpty) return;
+    final settled = _settled;
+    _settled = null;
+    if (settled != null && !settled.isCompleted) {
+      settled.complete();
+    }
   }
 
   void _checkWaiters() {
     if (_disposed) return;
     // Plain routes and whole-Navigator disposal have no completion callback.
-    _mounted.removeWhere((route) => route.navigator == null);
+    _mounted.removeWhere((route) {
+      final detached = _isDetachedFromNavigator(route);
+      if (detached) _attachedToNavigator.remove(route);
+      return detached;
+    });
+    _pruneDetachedExiting();
     if (_waiters.isEmpty) return;
     for (final waiter in _waiters.toList()) {
       try {
@@ -51,11 +113,27 @@ final class RouteExitTracker extends NavigatorObserver
     }
   }
 
-  void _exiting(Route<dynamic> route) {
+  void _exitingRoute(Route<dynamic> route) {
     if (_disposed) return;
+    if (route.navigator != null) {
+      _attachedToNavigator.add(route);
+    }
     // TransitionRoute.completed resolves after its overlay entries unmount.
-    if (route is TransitionRoute<dynamic>) return;
-    scheduleMicrotask(_checkWaiters);
+    if (route is! TransitionRoute<dynamic>) {
+      scheduleMicrotask(_checkWaiters);
+      return;
+    }
+    if (!_exiting.add(route)) return;
+    // Attach completion listener even if the route exited without a prior
+    // didPush on this observer (e.g. observer attached mid-session).
+    if (!_mounted.contains(route)) {
+      unawaited(
+        route.completed.then<void>(
+          (_) => _unmounted(route),
+          onError: (Object _, StackTrace _) => _unmounted(route),
+        ),
+      );
+    }
   }
 
   /// Waits until no mounted route satisfies [predicate], or [timeout] elapses.
@@ -97,6 +175,13 @@ final class RouteExitTracker extends NavigatorObserver
     }
     _waiters.clear();
     _mounted.clear();
+    _exiting.clear();
+    _attachedToNavigator.clear();
+    final settled = _settled;
+    _settled = null;
+    if (settled != null && !settled.isCompleted) {
+      settled.complete();
+    }
   }
 
   @override
@@ -104,14 +189,14 @@ final class RouteExitTracker extends NavigatorObserver
       _track(route);
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _exiting(route);
+      _exitingRoute(route);
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _exiting(route);
+      _exitingRoute(route);
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     if (newRoute != null) _track(newRoute);
-    if (oldRoute != null) _exiting(oldRoute);
+    if (oldRoute != null) _exitingRoute(oldRoute);
   }
 }
 

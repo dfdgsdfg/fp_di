@@ -14,6 +14,34 @@ class _PlainRoute extends OverlayRoute<void> {
   ];
 }
 
+class _ErroredTransitionRoute extends PageRoute<void> {
+  _ErroredTransitionRoute(this._completed);
+
+  final Completer<void> _completed;
+
+  @override
+  Future<void> get completed => _completed.future;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 50);
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => const SizedBox.shrink();
+}
+
 void main() {
   testWidgets(
     'V-T-NV-RTR-004 plain routes unmount when their Navigator disposes',
@@ -123,4 +151,47 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  test('RouteExitTracker handles errored TransitionRoute.completed without '
+      'unhandled async errors and settles waitForExit and settled', () async {
+    final uncaught = <Object>[];
+    await runZonedGuarded(() async {
+      final tracker = RouteExitTracker();
+      final completed = Completer<void>();
+      final route = _ErroredTransitionRoute(completed);
+
+      tracker.didPush(route, null);
+      tracker.didPush(route, null);
+      expect(tracker.hasExitingRoute, isFalse);
+
+      tracker.didPop(route, null);
+      expect(tracker.hasExitingRoute, isTrue);
+
+      final exitFuture = tracker.waitForExit(
+        (candidate) => identical(candidate, route),
+      );
+      final settledFuture = tracker.settled;
+
+      completed.completeError(StateError('aborted transition'));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(await exitFuture, isTrue);
+      await settledFuture;
+      expect(tracker.hasExitingRoute, isFalse);
+
+      // Also verify mid-session didRemove without prior didPush and
+      // dispose settlement.
+      final orphanCompleted = Completer<void>();
+      final orphanRoute = _ErroredTransitionRoute(orphanCompleted);
+      tracker.didRemove(orphanRoute, null);
+      expect(tracker.hasExitingRoute, isTrue);
+      final orphanSettled = tracker.settled;
+      tracker.dispose();
+      await orphanSettled;
+      expect(tracker.hasExitingRoute, isFalse);
+      orphanCompleted.completeError(StateError('late error after dispose'));
+      await Future<void>.delayed(Duration.zero);
+    }, (error, _) => uncaught.add(error));
+    expect(uncaught, isEmpty);
+  });
 }

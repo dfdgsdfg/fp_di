@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Handle errored `TransitionRoute.completed` futures in `RouteExitTracker`
+  without leaking unhandled async errors, deduplicate repeated tracking, and
+  expose `hasExitingRoute` / `settled`.
+- Track `NavigationRouterDelegate` departing transitions by `Page` instance
+  identity with `Page.canUpdate` mounted-page replacement so custom or
+  path-free shell `Page.key` policies preserve `RouteTransition.departing`
+  without leaking cached route entries.
+
 ## 0.1.0
 
 - Initial public release of `dangular_router` over `dangular_state_machine: ^0.1.0`,

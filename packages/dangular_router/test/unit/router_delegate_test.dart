@@ -5,6 +5,7 @@ import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_key_flutter/fp_key_flutter.dart';
+import 'package:fp_path/fp_path.dart';
 
 import '../support/test_routes.dart' show TestRoute;
 
@@ -292,4 +293,161 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'NavigationRouterDelegate tracks departing routes by Page identity '
+    'without leaking across custom shell Page.key updates and pops',
+    (tester) async {
+      var mountCount = 0;
+      final transitions = <RouteTransition>[];
+      final router = RouterStateMachine(
+        initialRoutes: [_ShellTabRoute('feed', onMount: () => mountCount++)],
+      );
+      await router.init();
+      addTearDown(router.dispose);
+
+      final delegate = NavigationRouterDelegate(
+        router: router,
+        onTransition: transitions.add,
+        pageDecorator: (route, page) {
+          if (route is _ShellTabRoute && page is NoTransitionRouterPage<void>) {
+            // Path-free shell key so tab switches update in place without
+            // remounting the shell widget.
+            return NoTransitionRouterPage<void>(
+              key: const ValueKey<String>('shell-home'),
+              name: page.name,
+              path: page.path,
+              patternPath: page.patternPath,
+              child: page.child,
+            );
+          }
+          return page;
+        },
+      );
+      addTearDown(delegate.dispose);
+
+      await tester.pumpWidget(MaterialApp.router(routerDelegate: delegate));
+      await tester.pumpAndSettle();
+      expect(mountCount, 1);
+      expect(delegate.debugTransitionRouteCount, 1);
+
+      // Repeated tab switches change path while keeping the same shell key.
+      for (final tab in const ['my', 'club', 'feed', 'my']) {
+        await router.replaceTop(
+          _ShellTabRoute(tab, onMount: () => mountCount++),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(mountCount, 1);
+      expect(delegate.debugTransitionRouteCount, 1);
+
+      // Push and pop leaf routes with custom ValueKey pages.
+      for (var i = 0; i < 4; i++) {
+        await router.pushRoute(_CustomKeyRoute('leaf-$i'));
+        await tester.pumpAndSettle();
+        expect(delegate.debugTransitionRouteCount, 2);
+
+        transitions.clear();
+        await router.pop();
+        await tester.pumpAndSettle();
+        expect(
+          transitions.any(
+            (t) =>
+                t.type == RouteStackMutationType.pop &&
+                t.departing?.key == ValueIdentityKey<String>('leaf-$i'),
+          ),
+          isTrue,
+        );
+        expect(delegate.debugTransitionRouteCount, 1);
+      }
+
+      // Replacing the shell route itself still attributes the latest departing
+      // tab route and evicts the old shell page cleanly.
+      transitions.clear();
+      await router.setStack([TestRoute('login')]);
+      await tester.pumpAndSettle();
+      expect(
+        transitions.any(
+          (t) =>
+              t.departing is _ShellTabRoute &&
+              (t.departing! as _ShellTabRoute).tab == 'my',
+        ),
+        isTrue,
+      );
+      expect(delegate.debugTransitionRouteCount, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+final class _ShellTabRoute extends NavigationRoute {
+  _ShellTabRoute(this.tab, {required this.onMount})
+    : path = (PatternPath.root / 'home' / tab).toCanonical();
+
+  final String tab;
+  final VoidCallback onMount;
+
+  @override
+  final CanonicalPath<Object?> path;
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / 'home';
+
+  @override
+  IdentityKey get key => const ValueIdentityKey<String>('home');
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
+    key: pageKey,
+    name: path.toString(),
+    path: path,
+    patternPath: patternPath,
+    child: _MountCounter(label: 'tab:$tab', onMount: onMount),
+  );
+}
+
+final class _CustomKeyRoute extends NavigationRoute {
+  _CustomKeyRoute(this.id)
+    : path = (PatternPath.root / 'leaf' / id).toCanonical();
+
+  final String id;
+
+  @override
+  final CanonicalPath<Object?> path;
+
+  @override
+  PatternPath<Object?> get patternPath => PatternPath.root / 'leaf';
+
+  @override
+  IdentityKey get key => ValueIdentityKey<String>(id);
+
+  @override
+  Page<dynamic> buildPage(LocalKey pageKey) => NoTransitionRouterPage<void>(
+    key: ValueKey<String>('custom:$id'),
+    name: path.toString(),
+    path: path,
+    patternPath: patternPath,
+    child: Text(id),
+  );
+}
+
+final class _MountCounter extends StatefulWidget {
+  const _MountCounter({required this.label, required this.onMount});
+
+  final String label;
+  final VoidCallback onMount;
+
+  @override
+  State<_MountCounter> createState() => _MountCounterState();
+}
+
+class _MountCounterState extends State<_MountCounter> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(widget.label);
 }
