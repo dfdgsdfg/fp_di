@@ -31,7 +31,7 @@ flowchart LR
   subgraph rtr[dangular_router - Flutter, Free of dangular_overlay]
     defs[RouteDefinition & NavigationRoute]
     pipeline[RouteParser -> RouteResolver -> Apply]
-    sm[RouterStateMachine - Queued scheduleEvent]
+    sm[RouterStateMachine - Unified commandLane]
     delegate[NavigationRouterDelegate - Page Cache & Navigator]
     safety[RouteExitTracker, RouterNavigatorObserver, RouterHistoryStore]
     defs --> pipeline
@@ -82,12 +82,16 @@ flowchart LR
 - `enum RouterQueuePolicy { sequential, restartable, droppable }` per event
   (default `sequential`).
 - `class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent> implements NavigationRouter, SystemBackHandleable`:
-  - Overrides `scheduleEvent` with a single FIFO command queue supporting
-    `sequential`, `restartable` (dropping queued same-type pending work), and
-    `droppable` (dropping incoming event if same type is active or queued),
-    resolving `DelegatableEvent` wrappers to the unwrapped event runtime type.
+  - Serializes built-in commands, `extraCommands`, `onPlan`, and `runPlan` onto
+    one shared FIFO `commandLane` (no separate `_queue`).
+  - Overrides `laneQueueBehavior(RouterEvent)` to map `RouterQueuePolicy`
+    (`sequential` -> `enqueue`, `droppable` -> `dropIfBusy`, `restartable` ->
+    `replaceQueued`), keeping active lane holders uninterrupted.
+  - Overrides `eventCancelToken(RouterEvent)` to compose enclosing
+    `CancelGuardedRouterEvent` tokens across queue waiting and in-flight
+    execution.
   - Guarantees every scheduled `CompletableEvent` settles on completion, error,
-    drop, or machine disposal.
+    drop, cancellation, or machine disposal.
   - Enforces invariants: `SetStackRouterEvent.routes` non-empty, `PopRouterEvent`
     leaves `stack.length >= 1`, `PushRouterEvent` suppresses duplicate top
     `CanonicalPath` unless `allowDuplicate: true`.
@@ -226,7 +230,7 @@ flowchart LR
 - **Non-empty stack quotient:** Every valid `RouterState` satisfies `stack.length >= 1`; `PopRouterEvent` clamps at length 1 and `PushRouterEvent` deduplicates consecutive equal `CanonicalPath` tops unless `allowDuplicate` is `true`.
 - **Sum-type pipeline (`Parse -> Resolve -> Apply`):** `RouteParser` and `RouteResolver` form pure total transitions into closed `RouteParseResult` and `RouteResolveResult` sums before `RouterStateMachine` mutates stack state.
 - **Monotone authority revocation (`RouterProxy` / `dangular`'s `SessionRouterProxy`):** Transitions monotonically from `Active -> Disposed/Detached`; once closed, future mutations settle as no-ops without mutating the underlying `NavigationRouter`.
-- **Queue policy distinction (`RouterQueuePolicy.restartable`):** Unlike `CommandPolicy.restartable` (which cancels active runs), `RouterQueuePolicy.restartable` drops only pending queued events of the same `runtimeType` while letting an active `_active` step finish.
+- **Queue policy distinction (`RouterQueuePolicy.restartable`):** Unlike `CommandPolicy.restartable` (which cancels active runs), `RouterQueuePolicy.restartable` maps to `LaneQueueBehavior.replaceQueued` on `commandLane`, dropping only queued same-slot waiters while letting the active lane holder finish.
 - **Route scope graph join-semilattice (`RouteScopeGraph.union`):** For graphs sharing `initial`, `union` satisfies idempotence (`g.union(g) == g`), commutativity (`g1.union(g2) == g2.union(g1)`), and associativity; `product` preserves axis transition legality and reachability from `(g1.initial, g2.initial)`.
 - **Declarative switching (`RouterProxy.fromSignal`):** Satisfies identity under `ConstantSignal`, idempotent scope deduplication, `switchLatest` stale-router isolation, glitch-free single `scopeGeneration` increment per `SignalBatch.run`, and associative nesting.
 

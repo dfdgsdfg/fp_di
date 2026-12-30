@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
 import 'package:flutter/foundation.dart' show mustCallSuper;
@@ -9,11 +8,13 @@ import '../resolver/contract.dart';
 import '../route/contract.dart';
 import 'contract.dart';
 
-/// One FIFO queue serializes commands across all router event types.
+/// One [commandLane] serializes commands FIFO across all router event types.
 ///
-/// Built-in navigation commands and constructor [extraCommands] also share
-/// [commandLane] so `onPlan` and `runPlan` workflows can coordinate with
-/// active router mutations. Subclasses may override built-in events or register
+/// Built-in navigation commands and constructor [extraCommands] share
+/// [commandLane] so `onPlan` and `runPlan` workflows participate in the exact
+/// same queue as [pushRoute], [pop], and custom events. Per-event queue
+/// admission uses [laneQueueBehavior] and per-event cancellation uses
+/// [eventCancelToken]. Subclasses may override built-in events or register
 /// custom events in their constructor via [on], [onDelegated], or [onPlan]
 /// before [init].
 class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
@@ -43,7 +44,6 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     for (final command in extraCommands) {
       onDelegated(command, dispatch: laneDispatch);
     }
-    _detachCancel = cancelToken.addListener(_clearQueueAndActive);
   }
 
   /// Optional parser used by [ResolveRawPathRouterEvent].
@@ -59,11 +59,6 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
   final Set<Type> _registeredEventTypes = <Type>{};
   final Set<Type> _customCommandTypes = <Type>{};
   bool _defaultsRegistered = false;
-  final _queue = Queue<_QueueEntry>();
-  _QueueEntry? _active;
-  Type? _activeType;
-  CancelListener? _detachCancel;
-  bool _draining = false;
 
   @override
   void on<Ev extends RouterEvent>(
@@ -170,20 +165,6 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     return identical(cursor, event) ? null : cursor;
   }
 
-  bool _isEventCancelled(RouterEvent event) {
-    Object? cursor = event;
-    for (var depth = 0; depth < 16 && cursor is DelegatableEvent; depth++) {
-      if (cursor is CancelGuardedRouterEvent &&
-          cursor.cancelToken.isCancelled) {
-        return true;
-      }
-      final next = cursor.event;
-      if (identical(next, cursor)) break;
-      cursor = next;
-    }
-    return cursor is CancelGuardedRouterEvent && cursor.cancelToken.isCancelled;
-  }
-
   List<CancelToken>? _collectCancelTokens(RouterEvent event) {
     List<CancelToken>? tokens;
     Object? cursor = event;
@@ -198,181 +179,37 @@ class RouterStateMachine extends CommandStateMachine<RouterState, RouterEvent>
     return tokens;
   }
 
-  Type _queueEventType(RouterEvent event) {
-    final unwrapped = unwrapEvent(event);
-    return unwrapped == null ? event.runtimeType : unwrapped.runtimeType;
-  }
-
-  bool _queueHasType(Type type) {
-    for (final entry in _queue) {
-      if (_queueEventType(entry.event) == type) return true;
-    }
-    return false;
-  }
-
-  void _dropQueuedByType(Type type) {
-    if (_queue.isEmpty) return;
-    List<_QueueEntry>? dropped;
-    _queue.removeWhere((entry) {
-      if (_queueEventType(entry.event) == type) {
-        (dropped ??= <_QueueEntry>[]).add(entry);
-        return true;
-      }
-      return false;
-    });
-    if (dropped != null) {
-      for (final entry in dropped!) {
-        entry.settle();
-      }
-    }
-  }
-
-  void _clearQueueAndActive() {
-    if (_queue.isNotEmpty) {
-      for (final entry in _queue) {
-        entry.settle();
-      }
-      _queue.clear();
-    }
-    final active = _active;
-    _active = null;
-    _activeType = null;
-    active?.settle();
-  }
-
+  /// Returns the combined [CancelToken] from any enclosing
+  /// [CancelGuardedRouterEvent] wrappers on [event].
+  ///
+  /// Subclasses overriding this hook SHOULD compose with
+  /// `super.eventCancelToken(event)` so guarded router events remain cancelled.
   @override
-  FutureOr<void> scheduleEvent(
-    RouterEvent event,
-    FutureOr<void> Function(RouterEvent) run, {
-    required bool shouldComplete,
-  }) {
-    if (isDisposed ||
-        isDisposing ||
-        cancelToken.isCancelled ||
-        _isEventCancelled(event)) {
-      return null;
-    }
-    final type = _queueEventType(event);
-    if (event.policy == RouterQueuePolicy.droppable &&
-        (_activeType == type || _queueHasType(type))) {
-      return null;
-    }
-    if (event.policy == RouterQueuePolicy.restartable) {
-      _dropQueuedByType(type);
-    }
-    if (_active == null && _activeType == null && _queue.isEmpty) {
-      _activeType = type;
-      try {
-        final result = run(event);
-        if (result is Future<void>) {
-          final entry = _QueueEntry(event, run);
-          _active = entry;
-          unawaited(
-            result.whenComplete(() {
-              if (identical(_active, entry)) {
-                _active = null;
-                _activeType = null;
-              }
-              entry.settle();
-              _drain();
-            }),
-          );
-          return entry.done.future;
-        }
-      } catch (_) {
-        _activeType = null;
-        if (_queue.isNotEmpty) _drain();
-        rethrow;
-      }
-      _activeType = null;
-      if (_queue.isNotEmpty) _drain();
-      return null;
-    }
-    final entry = _QueueEntry(event, run);
+  CancelToken? eventCancelToken(RouterEvent event) {
     final tokens = _collectCancelTokens(event);
-    if (tokens != null) {
-      entry.bindCancelTokens(tokens, () {
-        if (_queue.remove(entry)) {
-          entry.settle();
-        }
-      });
-    }
-    _queue.add(entry);
-    _drain();
-    return entry.done.future;
+    if (tokens == null || tokens.isEmpty) return null;
+    if (tokens.length == 1) return tokens.single;
+    return CancelToken.any(tokens);
   }
 
-  void _drain() {
-    if (_draining) return;
-    _draining = true;
-    try {
-      while (_active == null &&
-          _activeType == null &&
-          _queue.isNotEmpty &&
-          !isDisposed &&
-          !isDisposing &&
-          !cancelToken.isCancelled) {
-        final entry = _queue.removeFirst();
-        entry.detachCancelListeners();
-        if (_isEventCancelled(entry.event)) {
-          entry.settle();
-          continue;
-        }
-        _active = entry;
-        _activeType = _queueEventType(entry.event);
-        var syncDone = false;
-        try {
-          final result = entry.run(entry.event);
-          if (result is Future<void>) {
-            unawaited(
-              result.whenComplete(() {
-                if (identical(_active, entry)) {
-                  _active = null;
-                  _activeType = null;
-                }
-                entry.settle();
-                _drain();
-              }),
-            );
-          } else {
-            syncDone = true;
-          }
-        } catch (_) {
-          if (identical(_active, entry)) {
-            _active = null;
-            _activeType = null;
-          }
-          entry.settle();
-          if (_queue.isNotEmpty &&
-              !isDisposed &&
-              !isDisposing &&
-              !cancelToken.isCancelled) {
-            scheduleMicrotask(_drain);
-          }
-          rethrow;
-        }
-        if (syncDone) {
-          if (identical(_active, entry)) {
-            _active = null;
-            _activeType = null;
-          }
-          entry.settle();
-        }
-      }
-    } finally {
-      _draining = false;
-    }
-  }
+  /// Maps [RouterEvent.policy] onto [commandLane] queue admission behavior.
+  ///
+  /// Subclasses overriding this hook SHOULD fall back to
+  /// `super.laneQueueBehavior(event)` for built-in [RouterEvent] policies.
+  @override
+  LaneQueueBehavior laneQueueBehavior(RouterEvent event) =>
+      switch (event.policy) {
+        RouterQueuePolicy.sequential => LaneQueueBehavior.enqueue,
+        RouterQueuePolicy.droppable => LaneQueueBehavior.dropIfBusy,
+        RouterQueuePolicy.restartable => LaneQueueBehavior.replaceQueued,
+      };
 
-  /// Detaches parent cancellation, drains queued work, and disposes state.
+  /// Detaches callbacks and disposes the underlying state machine.
   ///
   /// Subclasses overriding this method MUST invoke `super.dispose`.
   @override
   @mustCallSuper
   FutureOr<void> dispose() {
-    _detachCancel?.call();
-    _detachCancel = null;
-    _clearQueueAndActive();
     onSystemBack = null;
     return super.dispose();
   }
@@ -537,34 +374,4 @@ final class _RouterCommand extends Command<RouterState, RouterEvent> {
   @override
   void execute(CommandContext<RouterState, RouterEvent> context) =>
       router._apply(context);
-}
-
-final class _QueueEntry {
-  _QueueEntry(this.event, this.run);
-  final RouterEvent event;
-  final FutureOr<void> Function(RouterEvent) run;
-  final done = Completer<void>();
-  List<CancelListener>? _cancelDetachers;
-
-  void bindCancelTokens(List<CancelToken> tokens, void Function() onCancelled) {
-    final detachers = <CancelListener>[];
-    for (final token in tokens) {
-      detachers.add(token.addListener(onCancelled));
-    }
-    _cancelDetachers = detachers;
-  }
-
-  void detachCancelListeners() {
-    final detachers = _cancelDetachers;
-    if (detachers == null) return;
-    _cancelDetachers = null;
-    for (final detach in detachers) {
-      detach();
-    }
-  }
-
-  void settle() {
-    detachCancelListeners();
-    if (!done.isCompleted) done.complete();
-  }
 }

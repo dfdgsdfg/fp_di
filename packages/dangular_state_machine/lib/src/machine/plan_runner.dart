@@ -325,6 +325,22 @@ final class _PlanRunner<S, E> {
       }
     }
 
+    final eventToken = inEnsureCleanup
+        ? null
+        : machine._safeEventCancelToken(event);
+    if (eventToken != null && eventToken.isCancelled) {
+      if (!suppressAbortTap) {
+        _tapPlanAborted(machine, parentJob.runId, 'cancelled');
+      }
+      machine._notifyUnstartedEvent(
+        event,
+        UnstartedEventReason.cancelled,
+        dispatchId: dispatchId,
+      );
+      settleChildCompletable();
+      return PlanOutcome.cancelled;
+    }
+
     final resolved = machine._resolveRunner(event, unwrapped);
     if (resolved == null) {
       errorSlot.set(
@@ -344,6 +360,9 @@ final class _PlanRunner<S, E> {
       return PlanOutcome.failed;
     }
     final (slot, matchedEvent) = resolved;
+    final queueBehavior = inEnsureCleanup
+        ? LaneQueueBehavior.enqueue
+        : machine._safeLaneQueueBehavior(event);
     final needsSettlement =
         _hasCompletable(event) ||
         (hasSeparateUnwrapped && _hasCompletable(unwrapped));
@@ -354,6 +373,8 @@ final class _PlanRunner<S, E> {
       ancestorRunIds: childAncestors,
       inEnsureCleanup: inEnsureCleanup,
       parentPlanToken: cancelToken,
+      externalCancelToken: eventToken,
+      laneQueueBehavior: queueBehavior,
       onSettled: needsSettlement ? settleChildCompletable : null,
       parentJob: parentJob,
     );

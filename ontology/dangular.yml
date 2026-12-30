@@ -51,6 +51,9 @@ nodes:
         symbol: DispatchPolicy
       - type: file
         path: packages/dangular_state_machine/lib/src/coordination/contract.dart
+        symbol: LaneQueueBehavior
+      - type: file
+        path: packages/dangular_state_machine/lib/src/coordination/contract.dart
         symbol: CommandPlan
       - type: file
         path: packages/dangular_state_machine/lib/src/coordination/contract.dart
@@ -70,6 +73,9 @@ nodes:
       - type: file
         path: packages/dangular_state_machine/lib/src/temporal/coordination_spec.dart
         symbol: CoordinationMachineDisposed
+      - type: file
+        path: packages/dangular_state_machine/lib/src/temporal/coordination_spec.dart
+        symbol: CoordinationLaneQueueReplaced
       - type: file
         path: packages/dangular_state_machine/lib/src/command/contract.dart
         symbol: Command

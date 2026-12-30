@@ -598,6 +598,12 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       }
       currentEvent = scheduled;
       invoked = true;
+      final eventToken = _safeEventCancelToken(scheduled);
+      if (eventToken != null && eventToken.isCancelled) {
+        notifyUnstartedOnce(UnstartedEventReason.cancelled);
+        finish();
+        return null;
+      }
       if (_observers.isNotEmpty && scheduled != null) {
         for (final observer in List<StateMachineObserver>.of(_observers)) {
           _notify(() => observer.onEvent(this, scheduled as Object));
@@ -615,6 +621,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         return null;
       }
       final (slot, matchedEvent) = resolved;
+      final queueBehavior = _safeLaneQueueBehavior(scheduled);
       final bool settled;
       try {
         handedOff = true;
@@ -623,6 +630,8 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
           finish,
           originalEvent: scheduled,
           dispatchId: dispatchId,
+          externalCancelToken: eventToken,
+          laneQueueBehavior: queueBehavior,
         );
       } catch (error, stack) {
         _reportError(error, stack);
@@ -676,12 +685,45 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   Object? unwrapEvent(E event) =>
       event is DelegatableEvent ? event.event : null;
 
+  /// Returns an optional per-event [CancelToken] bound across pre-admission,
+  /// debounce, barriers, lane queuing, and command execution.
+  ///
+  /// Subclass overrides must be pure and synchronous. This hook is bypassed
+  /// during `CommandPlan.ensure` cleanup windows.
+  CancelToken? eventCancelToken(E event) => null;
+
+  /// Returns the fixed-[CommandLane] queue admission behavior for [event].
+  ///
+  /// Subclass overrides must be pure and synchronous. Slots without an
+  /// effective [CommandLane] ignore non-default values, and
+  /// `CommandPlan.ensure` cleanup dispatches always use
+  /// [LaneQueueBehavior.enqueue].
+  LaneQueueBehavior laneQueueBehavior(E event) => LaneQueueBehavior.enqueue;
+
   Object? _safeUnwrap(E event) {
     try {
       return unwrapEvent(event);
     } catch (error, stack) {
       _reportError(error, stack);
       return null;
+    }
+  }
+
+  CancelToken? _safeEventCancelToken(E event) {
+    try {
+      return eventCancelToken(event);
+    } catch (error, stack) {
+      _reportError(error, stack);
+      return null;
+    }
+  }
+
+  LaneQueueBehavior _safeLaneQueueBehavior(E event) {
+    try {
+      return laneQueueBehavior(event);
+    } catch (error, stack) {
+      _reportError(error, stack);
+      return LaneQueueBehavior.enqueue;
     }
   }
 

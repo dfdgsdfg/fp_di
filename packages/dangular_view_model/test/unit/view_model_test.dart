@@ -692,6 +692,42 @@ void main() {
       expect(log.indexOf('start:first') < log.indexOf('reset:done'), isTrue);
       await supervisor.dispose();
     });
+
+    test('CommandViewModel inherits eventCancelToken and laneQueueBehavior '
+        'hooks cleanly', () async {
+      final gate = Completer<void>();
+      final qCancel = CancelSource();
+      addTearDown(qCancel.dispose);
+      final log = <String>[];
+      final lane = CommandLane('vm.queue.hooks');
+      final vm = _HookViewModel(lane, log);
+      await vm.init();
+      addTearDown(vm.dispose);
+
+      final f1 = vm.addCompletable(_VmHookEv('hold', gate: gate));
+      final fDrop = vm.addCompletable(
+        _VmHookEv('drop', behavior: LaneQueueBehavior.dropIfBusy),
+      );
+      final fStale = vm.addCompletable(_VmHookEv('stale'));
+      final fLatest = vm.addCompletable(
+        _VmHookEv('latest', behavior: LaneQueueBehavior.replaceQueued),
+      );
+      final fGuarded = vm.addCompletable(
+        _VmHookEv('guarded', token: qCancel.token),
+      );
+      qCancel.cancel(const ExternalCancelReason('vm-cancel'));
+
+      await Future.wait([fDrop, fStale, fGuarded]);
+      gate.complete();
+      await Future.wait([f1, fLatest]);
+
+      expect(log, ['hold', 'latest']);
+      expect(vm.unstarted, [
+        ('drop', UnstartedEventReason.policyDropped),
+        ('stale', UnstartedEventReason.policyDropped),
+        ('guarded', UnstartedEventReason.cancelled),
+      ]);
+    });
   });
 }
 
@@ -1212,5 +1248,51 @@ final class _DispatchComposedVm extends CommandViewModel<int, String, Object> {
           DispatchPolicy.onLane(lane) + DispatchPolicy.cancelGroups([group]),
     );
     on(_VmCancelCmd(log), dispatch: DispatchPolicy.cancelsGroups([group]));
+  }
+}
+
+final class _VmHookEv with CompletableEventMixin {
+  _VmHookEv(
+    this.label, {
+    this.gate,
+    this.token,
+    this.behavior = LaneQueueBehavior.enqueue,
+  });
+
+  final String label;
+  final Completer<void>? gate;
+  final CancelToken? token;
+  final LaneQueueBehavior behavior;
+}
+
+final class _VmHookCmd extends ViewCommand<int, String, _VmHookEv> {
+  _VmHookCmd(this.log);
+  final List<String> log;
+
+  @override
+  Future<void> execute(ViewCommandContext<int, String, _VmHookEv> ctx) async {
+    log.add(ctx.event.label);
+    await ctx.event.gate?.future;
+  }
+}
+
+final class _HookViewModel extends CommandViewModel<int, String, Object> {
+  _HookViewModel(CommandLane lane, List<String> log) : super(initialState: 0) {
+    on(_VmHookCmd(log), dispatch: DispatchPolicy.onLane(lane));
+  }
+
+  final unstarted = <(String, UnstartedEventReason)>[];
+
+  @override
+  CancelToken? eventCancelToken(Object event) =>
+      event is _VmHookEv ? event.token : null;
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(Object event) =>
+      event is _VmHookEv ? event.behavior : LaneQueueBehavior.enqueue;
+
+  @override
+  void onUnstartedEventSettled(Object event, UnstartedEventReason reason) {
+    if (event is _VmHookEv) unstarted.add((event.label, reason));
   }
 }

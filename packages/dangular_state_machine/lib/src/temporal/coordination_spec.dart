@@ -123,6 +123,27 @@ final class CoordinationLaneReleased extends CoordinationTraceEvent {
   final CommandLane lane;
 }
 
+/// Emitted when `LaneQueueBehavior.replaceQueued` evicts a queued waiter on
+/// [lane].
+final class CoordinationLaneQueueReplaced extends CoordinationTraceEvent {
+  /// Creates a [CoordinationLaneQueueReplaced] event.
+  const CoordinationLaneQueueReplaced({
+    required int runId,
+    required this.replacedRunId,
+    required this.lane,
+    required this.replacedInEnsureCleanup,
+  }) : super(runId);
+
+  /// Run ID of the evicted waiter.
+  final int replacedRunId;
+
+  /// Command lane whose queue held the evicted waiter.
+  final CommandLane lane;
+
+  /// Whether the evicted waiter belonged to an `ensure` cleanup window.
+  final bool replacedInEnsureCleanup;
+}
+
 /// Emitted when a `CommandPlan` executes a step node.
 final class CoordinationPlanStepStarted extends CoordinationTraceEvent {
   /// Creates a [CoordinationPlanStepStarted] event.
@@ -199,6 +220,7 @@ final class CoordinationTraceState {
     this.laneHolders = const <CommandLane, int>{},
     this.pendingBarrierDeps = const <int, Set<int>>{},
     this.afterCompletedRuns = const <int>{},
+    this.startedRunIds = const <int>{},
     this.activeEnsureDepth = const <int, int>{},
     this.abortedOutcomes = const <int, String>{},
     this.cancelledRuns = const <int>{},
@@ -208,6 +230,7 @@ final class CoordinationTraceState {
     this.planTailSafetyViolated = false,
     this.absorbingCancellationViolated = false,
     this.ensureBeforeReplacementViolated = false,
+    this.laneQueueReplacementViolated = false,
     this.pendingDispatchedEvents = const <int>{},
     this.startedDispatchedEvents = const <int>{},
     this.unstartedSettledEvents = const <int>{},
@@ -225,6 +248,9 @@ final class CoordinationTraceState {
 
   /// Run IDs whose `after()` / `ensure` settlement has completed.
   final Set<int> afterCompletedRuns;
+
+  /// Run IDs that have entered command or plan execution.
+  final Set<int> startedRunIds;
 
   /// Nesting depth of active `ensure` cleanup windows per run ID.
   final Map<int, int> activeEnsureDepth;
@@ -253,6 +279,10 @@ final class CoordinationTraceState {
 
   /// Whether a replacement started while a target's `ensure` remained active.
   final bool ensureBeforeReplacementViolated;
+
+  /// Whether `LaneQueueBehavior.replaceQueued` evicted an active holder, an
+  /// already-started run, or an `ensure` cleanup waiter.
+  final bool laneQueueReplacementViolated;
 
   /// Dispatched event IDs that have neither started nor settled unstarted yet.
   final Set<int> pendingDispatchedEvents;
@@ -320,10 +350,14 @@ final class CoordinationTraceState {
         final nextDeps = deps == null
             ? pendingBarrierDeps
             : (Map<int, Set<int>>.of(pendingBarrierDeps)..remove(runId));
+        final nextStartedRuns = startedRunIds.contains(runId)
+            ? startedRunIds
+            : Set<int>.unmodifiable(Set<int>.of(startedRunIds)..add(runId));
         return _copy(
           pendingBarrierDeps: deps == null
               ? pendingBarrierDeps
               : Map<int, Set<int>>.unmodifiable(nextDeps),
+          startedRunIds: nextStartedRuns,
           afterBarrierViolated: nextAfterViolated,
           cleanupBeforeStartViolated: nextCleanupViolated,
           ensureBeforeReplacementViolated: nextEnsureViolated,
@@ -355,6 +389,18 @@ final class CoordinationTraceState {
         return _copy(
           laneHolders: Map<CommandLane, int>.unmodifiable(nextHolders),
         );
+
+      case CoordinationLaneQueueReplaced(
+        :final replacedRunId,
+        :final lane,
+        :final replacedInEnsureCleanup,
+      ):
+        final violated =
+            laneHolders[lane] == replacedRunId ||
+            startedRunIds.contains(replacedRunId) ||
+            replacedInEnsureCleanup;
+        if (!violated || laneQueueReplacementViolated) return this;
+        return _copy(laneQueueReplacementViolated: true);
 
       case CoordinationPlanStepStarted(:final runId):
         final violated =
@@ -436,6 +482,7 @@ final class CoordinationTraceState {
     Map<CommandLane, int>? laneHolders,
     Map<int, Set<int>>? pendingBarrierDeps,
     Set<int>? afterCompletedRuns,
+    Set<int>? startedRunIds,
     Map<int, int>? activeEnsureDepth,
     Map<int, String>? abortedOutcomes,
     Set<int>? cancelledRuns,
@@ -445,6 +492,7 @@ final class CoordinationTraceState {
     bool? planTailSafetyViolated,
     bool? absorbingCancellationViolated,
     bool? ensureBeforeReplacementViolated,
+    bool? laneQueueReplacementViolated,
     Set<int>? pendingDispatchedEvents,
     Set<int>? startedDispatchedEvents,
     Set<int>? unstartedSettledEvents,
@@ -453,6 +501,7 @@ final class CoordinationTraceState {
     laneHolders: laneHolders ?? this.laneHolders,
     pendingBarrierDeps: pendingBarrierDeps ?? this.pendingBarrierDeps,
     afterCompletedRuns: afterCompletedRuns ?? this.afterCompletedRuns,
+    startedRunIds: startedRunIds ?? this.startedRunIds,
     activeEnsureDepth: activeEnsureDepth ?? this.activeEnsureDepth,
     abortedOutcomes: abortedOutcomes ?? this.abortedOutcomes,
     cancelledRuns: cancelledRuns ?? this.cancelledRuns,
@@ -467,6 +516,8 @@ final class CoordinationTraceState {
         absorbingCancellationViolated ?? this.absorbingCancellationViolated,
     ensureBeforeReplacementViolated:
         ensureBeforeReplacementViolated ?? this.ensureBeforeReplacementViolated,
+    laneQueueReplacementViolated:
+        laneQueueReplacementViolated ?? this.laneQueueReplacementViolated,
     pendingDispatchedEvents:
         pendingDispatchedEvents ?? this.pendingDispatchedEvents,
     startedDispatchedEvents:
@@ -488,7 +539,7 @@ typedef CoordinationTemporalSnapshot =
       Never
     >;
 
-/// Pure contract-only [TemporalSpec] verifying the seven coordination safety
+/// Pure contract-only [TemporalSpec] verifying the eight coordination safety
 /// invariants for [machine].
 ///
 /// When [includeLiveness] is `true`, adds `lane_releases`
@@ -541,6 +592,11 @@ buildCoordinationTemporalSpec(
       'event_conservation',
       holds: (CoordinationTemporalSnapshot s) =>
           !s.hasState || !s.state!.eventConservationViolated,
+    ),
+    TemporalSpec.invariant(
+      'lane_queue_non_preemption',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.laneQueueReplacementViolated,
     ),
     if (includeLiveness) ...[
       TemporalSpec.leadsTo(

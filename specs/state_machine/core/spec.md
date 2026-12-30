@@ -282,7 +282,18 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
   guarantees mixin cleanup without requiring `super.dispose()`.
 - `FutureOr<void> scheduleEvent(E event, FutureOr<void> Function(E scheduled) run, {required bool shouldComplete})` —
   default invokes `run(event)` directly; subclasses such as routers override
-  this hook to enforce cross-event queues.
+  this hook to enforce custom pre-admission queues.
+- `CancelToken? eventCancelToken(E event)` —
+  default returns `null`. Subclasses override this pure synchronous hook to bind
+  a per-event `CancelToken` across pre-admission, debounce, barriers, lane
+  queuing, and execution. Exceptions isolate via `_reportError`. `CommandPlan.ensure`
+  cleanup bypasses this hook.
+- `LaneQueueBehavior laneQueueBehavior(E event)` —
+  default returns `LaneQueueBehavior.enqueue`. Subclasses override this pure
+  synchronous hook to select fixed-`CommandLane` queue admission behavior
+  (`enqueue`, `dropIfBusy`, `replaceQueued`) without cancelling active holders.
+  Exceptions isolate via `_reportError`. `CommandPlan.ensure` cleanup always
+  uses `LaneQueueBehavior.enqueue`.
 - `void onUnstartedEventSettled(E event, UnstartedEventReason reason)` —
   invoked synchronously at most once when a dispatched event settles before
   command `bindContext` or plan `buildForEvent` runs, strictly before

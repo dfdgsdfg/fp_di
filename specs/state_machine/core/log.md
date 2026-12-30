@@ -108,3 +108,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Adopt Alternative A across `dangular_state_machine` and `dangular_view_model`: rename `EventPolicy` to `CommandPolicy`, `EventPolicyKind` to `CommandPolicyKind`, `ExecutionLane` to `CommandLane`, and `CommandCoordination` to `DispatchPolicy`, and absorb `cancelGroups` / `cancelsGroups` into `DispatchPolicy` passed via `dispatch:`.
 - Consequences: Public registration APIs take a single `DispatchPolicy dispatch` parameter while `Command.policy` uses `CommandPolicy`. This is a breaking 0.x rename recorded under `## Unreleased`.
 - References: [Core spec](spec.md), [Coordination spec](../coordination/spec.md).
+
+## [2026-12-30] decision | Add eventCancelToken and laneQueueBehavior virtual OOP hooks
+
+- Context: Subclasses such as `RouterStateMachine` needed fixed-lane queue admission (`dropIfBusy`, `replaceQueued`) and per-event `CancelToken` binding without duplicating `_CoordinationScheduler` via `scheduleEvent` or introducing a general per-call `EventPolicy`.
+- Decision: Add unannotated virtual hooks `CancelToken? eventCancelToken(E event) => null` and `LaneQueueBehavior laneQueueBehavior(E event) => LaneQueueBehavior.enqueue` on `CommandStateMachine`, with error isolation and `CommandPlan.ensure` bypass.
+- Consequences: `CommandPolicy` stays slot-fixed while subclasses compose per-event cancellation and non-preemptive lane queue admission directly inside `_CoordinationScheduler`.
+- References: [Core spec](spec.md), [Coordination spec](../coordination/spec.md).

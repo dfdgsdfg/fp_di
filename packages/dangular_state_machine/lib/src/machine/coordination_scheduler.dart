@@ -62,6 +62,8 @@ final class _CommandSlot<S, E> {
     VoidCallback onSettled, {
     required E originalEvent,
     required int dispatchId,
+    CancelToken? externalCancelToken,
+    LaneQueueBehavior laneQueueBehavior = LaneQueueBehavior.enqueue,
   }) {
     final job = _CoordinatedJob<S, E>(
       this,
@@ -70,15 +72,36 @@ final class _CommandSlot<S, E> {
       originalEvent: originalEvent,
       hasOriginalEvent: true,
       dispatchId: dispatchId,
+      externalCancelToken: externalCancelToken,
+      laneQueueBehavior: laneQueueBehavior,
     );
     final duration = debounce;
     if (duration != null) {
+      if (externalCancelToken?.isCancelled ?? false) {
+        job.wasCancelled = true;
+        job.planOutcome = PlanOutcome.cancelled;
+        job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
+        job.settleCaller();
+        job.markRunSettled();
+        return true;
+      }
       cancelDebounced(reason: UnstartedEventReason.debounced);
       _debounced = job;
+      if (externalCancelToken != null) {
+        _detachDebouncedCancel = externalCancelToken.addListener(() {
+          if (identical(_debounced, job)) {
+            cancelDebounced(reason: UnstartedEventReason.cancelled);
+          }
+        });
+        if (!identical(_debounced, job)) return job.isCallerSettled;
+      }
       _timer = Timer(duration, () {
         if (!identical(_debounced, job)) return;
         _debounced = null;
         _timer = null;
+        final detach = _detachDebouncedCancel;
+        _detachDebouncedCancel = null;
+        detach?.call();
         machine._scheduler.admit(this, job);
       });
       return job.isCallerSettled;
@@ -93,6 +116,8 @@ final class _CommandSlot<S, E> {
     required Set<int> ancestorRunIds,
     required bool inEnsureCleanup,
     required CancelToken parentPlanToken,
+    CancelToken? externalCancelToken,
+    LaneQueueBehavior laneQueueBehavior = LaneQueueBehavior.enqueue,
     VoidCallback? onSettled,
     _CoordinatedJob<S, E>? parentJob,
   }) {
@@ -105,12 +130,19 @@ final class _CommandSlot<S, E> {
       dispatchId: dispatchId,
       ancestorRunIds: ancestorRunIds,
       inEnsureCleanup: inEnsureCleanup,
+      externalCancelToken: inEnsureCleanup ? null : externalCancelToken,
       parentPlanToken: parentPlanToken,
+      laneQueueBehavior: inEnsureCleanup
+          ? LaneQueueBehavior.enqueue
+          : laneQueueBehavior,
       parentJob: parentJob,
     );
     final duration = debounce;
     if (duration != null && !inEnsureCleanup) {
-      if (parentPlanToken.isCancelled) {
+      final debounceCancel = externalCancelToken == null
+          ? parentPlanToken
+          : (parentPlanToken | externalCancelToken);
+      if (debounceCancel.isCancelled) {
         job.wasCancelled = true;
         job.planOutcome = PlanOutcome.cancelled;
         job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
@@ -120,7 +152,7 @@ final class _CommandSlot<S, E> {
       }
       cancelDebounced(reason: UnstartedEventReason.debounced);
       _debounced = job;
-      _detachDebouncedCancel = parentPlanToken.addListener(() {
+      _detachDebouncedCancel = debounceCancel.addListener(() {
         if (identical(_debounced, job)) {
           cancelDebounced(reason: UnstartedEventReason.cancelled);
         }
@@ -178,6 +210,7 @@ final class _CoordinatedJob<S, E> {
     this.inEnsureCleanup = false,
     this.externalCancelToken,
     this.parentPlanToken,
+    this.laneQueueBehavior = LaneQueueBehavior.enqueue,
     this.parentJob,
   });
 
@@ -190,6 +223,7 @@ final class _CoordinatedJob<S, E> {
   final bool inEnsureCleanup;
   final CancelToken? externalCancelToken;
   final CancelToken? parentPlanToken;
+  final LaneQueueBehavior laneQueueBehavior;
   final _CoordinatedJob<S, E>? parentJob;
   int runId = 0;
   int activeEnsureCount = 0;
@@ -323,6 +357,42 @@ final class _CoordinationScheduler<S, E> {
     return false;
   }
 
+  bool _hasSameSlotOnLane(
+    CommandLane lane,
+    _CommandSlot<S, E> slot,
+    Set<int> excludeRunIds,
+  ) {
+    final active = _laneRuns[lane];
+    if (active == null || active.isEmpty) return false;
+    for (final run in active) {
+      if (identical(run.slot, slot) &&
+          (excludeRunIds.isEmpty || !excludeRunIds.contains(run.runId))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _hasSameSlotInLaneState(
+    _LaneState<S, E> laneState,
+    _CommandSlot<S, E> slot,
+    Set<int> excludeRunIds,
+  ) {
+    final holder = laneState.holder;
+    if (holder != null &&
+        identical(holder.slot, slot) &&
+        (excludeRunIds.isEmpty || !excludeRunIds.contains(holder.runId))) {
+      return true;
+    }
+    for (final queued in laneState.queue) {
+      if (identical(queued.slot, slot) &&
+          (excludeRunIds.isEmpty || !excludeRunIds.contains(queued.runId))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool _isGroupBusy(CancelGroup group, Set<int> excludeRunIds) {
     final active = _groupRuns[group];
     if (active == null || active.isEmpty) return false;
@@ -426,6 +496,19 @@ final class _CoordinationScheduler<S, E> {
           return true;
         }
       }
+    }
+
+    if (!job.inEnsureCleanup &&
+        slot.effectiveLane != null &&
+        job.laneQueueBehavior == LaneQueueBehavior.dropIfBusy &&
+        _hasSameSlotOnLane(slot.effectiveLane!, slot, ancestors)) {
+      job.wasDropped = true;
+      job.planOutcome = PlanOutcome.dropped;
+      if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
+      job.notifyUnstartedOnce(machine, UnstartedEventReason.policyDropped);
+      job.settleCaller();
+      job.markRunSettled();
+      return true;
     }
 
     final useDirect =
@@ -767,6 +850,52 @@ final class _CoordinationScheduler<S, E> {
     }
     final lane = job.slot.effectiveLane;
     if (lane != null) {
+      if (!job.inEnsureCleanup) {
+        final behavior = job.laneQueueBehavior;
+        if (behavior == LaneQueueBehavior.dropIfBusy) {
+          final existing = _laneQueues[lane];
+          if (existing != null &&
+              _hasSameSlotInLaneState(existing, job.slot, job.ancestorRunIds)) {
+            _dropBeforeStart(job);
+            return;
+          }
+        } else if (behavior == LaneQueueBehavior.replaceQueued) {
+          final existing = _laneQueues[lane];
+          if (existing != null && existing.queue.isNotEmpty) {
+            List<_CoordinatedJob<S, E>>? evicted;
+            existing.queue.removeWhere((queued) {
+              if (identical(queued.slot, job.slot) &&
+                  !queued.inEnsureCleanup &&
+                  !job.ancestorRunIds.contains(queued.runId)) {
+                (evicted ??= <_CoordinatedJob<S, E>>[]).add(queued);
+                return true;
+              }
+              return false;
+            });
+            if (evicted != null) {
+              if (identical(_laneQueues[lane], existing) &&
+                  existing.holder == null &&
+                  existing.queue.isEmpty) {
+                _laneQueues.remove(lane);
+              }
+              for (final queued in evicted!) {
+                _tapLaneQueueReplaced(
+                  machine,
+                  job.runId,
+                  queued.runId,
+                  lane,
+                  queued.inEnsureCleanup,
+                );
+                _dropBeforeStart(queued);
+              }
+              if (!_acceptsJob(job) || job.waitToken!.isCancelled) {
+                _cancelBeforeStart(job);
+                return;
+              }
+            }
+          }
+        }
+      }
       final laneState = _laneQueues[lane] ??= _LaneState<S, E>();
       final holder = laneState.holder;
       if (holder != null && job.ancestorRunIds.contains(holder.runId)) {
@@ -814,6 +943,21 @@ final class _CoordinationScheduler<S, E> {
       return;
     }
     _runNow(job);
+  }
+
+  void _dropBeforeStart(_CoordinatedJob<S, E> job) {
+    final detach = job.detachWaitCancel;
+    job.detachWaitCancel = null;
+    detach?.call();
+    _unregisterJob(job);
+    job.jobCancel?.dispose();
+    job.wasDropped = true;
+    job.planOutcome ??= PlanOutcome.dropped;
+    if (job.slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
+    _tapRunAfterCompleted(machine, job.runId, job.slot.effectiveLane);
+    job.notifyUnstartedOnce(machine, UnstartedEventReason.policyDropped);
+    job.settleCaller();
+    job.markRunSettled();
   }
 
   void _cancelBeforeStart(_CoordinatedJob<S, E> job) {

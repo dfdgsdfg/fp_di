@@ -1146,6 +1146,212 @@ void main() {
         expect(coverage.recoverStartedCount, greaterThan(0));
       },
     );
+
+    test('synthetic lane_queue_non_preemption violations are caught for '
+        'holder, started run, and ensure cleanup waiter', () {
+      for (final scenario in ['holder', 'started', 'ensure']) {
+        final machine = _CoordMachine()..init();
+        final spec = buildCoordinationTemporalSpec(machine);
+        final monitor =
+            TemporalMonitor<
+              CoordinationTraceState,
+              Never,
+              CoordinationTraceEvent,
+              Never,
+              Never
+            >(
+              name: 'non_preemption_$scenario',
+              properties: spec.properties,
+              maxTraceHistory: spec.maxTraceHistory,
+            );
+        var state = CoordinationTraceState.empty;
+        monitor.onCreate(initialState: state, hasInitialState: true);
+        void send(CoordinationTraceEvent ev) {
+          state = state.apply(ev);
+          monitor.onEvent(ev);
+          monitor.onStateChange(state);
+        }
+
+        if (scenario == 'holder') {
+          send(
+            CoordinationLaneAcquired(
+              runId: 1,
+              lane: machine.lane,
+              ancestorRunIds: const {},
+            ),
+          );
+        } else if (scenario == 'started') {
+          send(
+            CoordinationRunStarted(
+              runId: 1,
+              event: null,
+              lane: machine.lane,
+              ancestorRunIds: const {},
+              replacedRunIds: const {},
+              inEnsureCleanup: false,
+            ),
+          );
+        }
+
+        expect(
+          () => send(
+            CoordinationLaneQueueReplaced(
+              runId: 2,
+              replacedRunId: 1,
+              lane: machine.lane,
+              replacedInEnsureCleanup: scenario == 'ensure',
+            ),
+          ),
+          throwsA(isA<TemporalViolation>()),
+        );
+        monitor.disposeMonitor();
+        machine.dispose();
+      }
+    });
+
+    test('stateful PBT verifies LaneQueueBehavior and eventCancelToken across '
+        'all 8 invariants, liveness, and settlement', () async {
+      var dropIfBusyCount = 0;
+      var replaceQueuedCount = 0;
+      var preStartCancelCount = 0;
+      var inflightCancelCount = 0;
+      var ensureProtectedCount = 0;
+      var reentrantEvictCount = 0;
+
+      final actions = <PbtAction<_LaneQueuePbtHarness>>[
+        PbtAction.guided(
+          name: 'dispatch_slot_a',
+          weight: 5,
+          guard: (h) => !h.disposed && !h.machine.isDisposed,
+          run: (h, ctx) {
+            final behavior = LaneQueueBehavior.values[ctx.rng.nextInt(3)];
+            final useToken = ctx.rng.nextBool();
+            final source = useToken ? h.newSource() : null;
+            if (useToken && ctx.rng.nextInt(5) == 0) {
+              source!.cancel(const ExternalCancelReason('pre-admit'));
+            }
+            final ev = _LanePbtEv(
+              h.nextId++,
+              slot: 'A',
+              behavior: behavior,
+              token: source?.token,
+              onInflightCancel: () => inflightCancelCount++,
+            );
+            h.trackEvent(ev, h.machine.addCompletable(ev));
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispatch_slot_b',
+          weight: 3,
+          guard: (h) => !h.disposed && !h.machine.isDisposed,
+          run: (h, ctx) {
+            final behavior = LaneQueueBehavior.values[ctx.rng.nextInt(3)];
+            final source = ctx.rng.nextBool() ? h.newSource() : null;
+            final ev = _LanePbtOtherEv(
+              h.nextId++,
+              behavior: behavior,
+              token: source?.token,
+              onInflightCancel: () => inflightCancelCount++,
+            );
+            h.trackEvent(ev, h.machine.addCompletable(ev));
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispatch_debounced',
+          weight: 3,
+          guard: (h) => !h.disposed && !h.machine.isDisposed,
+          run: (h, ctx) {
+            final source = h.newSource();
+            final ev = _LanePbtDebouncedEv(h.nextId++, token: source.token);
+            h.trackEvent(ev, h.machine.addCompletable(ev));
+          },
+        ),
+        PbtAction.guided(
+          name: 'run_ensure_plan_on_lane',
+          weight: 2,
+          guard: (h) => !h.disposed && !h.machine.isDisposed,
+          run: (h, ctx) {
+            final source = ctx.rng.nextBool() ? h.newSource() : null;
+            final plan =
+                CommandPlan.awaitEffect<int, Object, void>(
+                  (_) =>
+                      h.fuzz.schedule<void>('plan-body:${h.nextId++}', () {}),
+                ).ensure(
+                  CommandPlan<int, Object>.dispatch(
+                    _LanePbtEv(
+                      h.nextId++,
+                      slot: 'A',
+                      behavior: LaneQueueBehavior.dropIfBusy,
+                      token: CancelToken.cancelled(),
+                      onExecute: () => ensureProtectedCount++,
+                    ),
+                  ),
+                );
+            h.pending.add(
+              h.machine.runPlan(
+                plan,
+                dispatch: DispatchPolicy.onLane(h.machine.lane),
+                cancelToken: source?.token,
+              ),
+            );
+          },
+        ),
+        PbtAction.guided(
+          name: 'cancel_one_token',
+          weight: 5,
+          guard: (h) => h.openSources.isNotEmpty,
+          run: (h, ctx) {
+            final idx = ctx.rng.nextInt(h.openSources.length);
+            final src = h.openSources.removeAt(idx);
+            src.cancel(const ExternalCancelReason('fuzz-cancel'));
+          },
+        ),
+        PbtAction.guided(
+          name: 'complete_one_fuzz',
+          weight: 6,
+          guard: (h) => h.fuzz.hasPending,
+          run: (h, ctx) {
+            h.fuzz.completeRandom(ctx.rng, errorProbability: 0.15);
+          },
+        ),
+        PbtAction.guided(
+          name: 'dispose_mid_flight',
+          weight: 1,
+          guard: (h) => !h.disposed && !h.machine.isDisposed,
+          run: (h, _) async {
+            await h.disposeMidFlight();
+          },
+        ),
+      ];
+
+      final generator = TemporalGenerator<_LaneQueuePbtHarness>(
+        name: 'LaneQueueAndEventTokenPbt',
+        create: (_, fuzz) => _LaneQueuePbtHarness(
+          fuzz,
+          onDropIfBusy: () => dropIfBusyCount++,
+          onReplaceQueued: () => replaceQueuedCount++,
+          onPreStartCancel: () => preStartCancelCount++,
+          onReentrantEvict: () => reentrantEvictCount++,
+        ),
+        dispose: (h) => h.dispose(),
+        actions: actions,
+      );
+      final result = await runTemporalGenerator<_LaneQueuePbtHarness>(
+        generator,
+        runs: 60,
+        maxSteps: 28,
+        seed: 20261230,
+        throwOnFailure: true,
+        shrink: true,
+      );
+      expect(result.passed, isTrue, reason: '${result.failure}');
+      expect(dropIfBusyCount, greaterThan(0));
+      expect(replaceQueuedCount, greaterThan(0));
+      expect(preStartCancelCount, greaterThan(0));
+      expect(inflightCancelCount, greaterThan(0));
+      expect(ensureProtectedCount, greaterThan(0));
+      expect(reentrantEvictCount, greaterThan(0));
+    });
   });
 }
 
@@ -2094,5 +2300,240 @@ final class _FaultyCoordHarness {
   Future<void> dispose() async {
     monitor.disposeMonitor();
     await machine.dispose();
+  }
+}
+
+sealed class _LanePbtBase with CompletableEventMixin {
+  _LanePbtBase(
+    this.id, {
+    this.token,
+    this.behavior = LaneQueueBehavior.enqueue,
+    this.onInflightCancel,
+    this.onExecute,
+  });
+
+  final int id;
+  final CancelToken? token;
+  final LaneQueueBehavior behavior;
+  final VoidCallback? onInflightCancel;
+  final VoidCallback? onExecute;
+}
+
+final class _LanePbtEv extends _LanePbtBase {
+  _LanePbtEv(
+    super.id, {
+    required this.slot,
+    super.behavior,
+    super.token,
+    super.onInflightCancel,
+    super.onExecute,
+  });
+  final String slot;
+}
+
+final class _LanePbtOtherEv extends _LanePbtBase {
+  _LanePbtOtherEv(
+    super.id, {
+    super.behavior,
+    super.token,
+    super.onInflightCancel,
+  });
+}
+
+final class _LanePbtDebouncedEv extends _LanePbtBase {
+  _LanePbtDebouncedEv(super.id, {super.token});
+}
+
+final class _LanePbtCmd<Ev extends _LanePbtBase> extends Command<int, Ev> {
+  const _LanePbtCmd(
+    this.fuzz, {
+    this.policy = const CommandPolicy.concurrent(),
+  });
+
+  final AsyncFuzzController fuzz;
+  @override
+  final CommandPolicy policy;
+
+  @override
+  Type get eventType => Ev;
+
+  @override
+  Future<void> execute(CommandContext<int, Ev> context) async {
+    final ev = context.event;
+    ev.onExecute?.call();
+    await _awaitFuzzOrCancel(
+      fuzz,
+      'lq:${ev.id}',
+      context.cancelToken,
+      onCancel: ev.onInflightCancel,
+    );
+    if (!context.cancelToken.isCancelled) {
+      context.emit(context.currentState + 1);
+    }
+  }
+}
+
+final class _LaneQueuePbtMachine extends CommandStateMachine<int, Object> {
+  _LaneQueuePbtMachine(this.fuzz, {required this.onUnstartedEvent})
+    : super(initialState: 0) {
+    on(_LanePbtCmd<_LanePbtEv>(fuzz), dispatch: DispatchPolicy.onLane(lane));
+    on(
+      _LanePbtCmd<_LanePbtOtherEv>(fuzz),
+      dispatch: DispatchPolicy.onLane(lane),
+    );
+    on(
+      _LanePbtCmd<_LanePbtDebouncedEv>(
+        fuzz,
+        policy: const CommandPolicy.debounceSequential(
+          Duration(milliseconds: 1),
+        ),
+      ),
+    );
+  }
+
+  final AsyncFuzzController fuzz;
+  final CommandLane lane = CommandLane('pbt.lq.lane');
+  final void Function(Object event, UnstartedEventReason reason)
+  onUnstartedEvent;
+
+  @override
+  CancelToken? eventCancelToken(Object event) =>
+      event is _LanePbtBase ? event.token : null;
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(Object event) =>
+      event is _LanePbtBase ? event.behavior : LaneQueueBehavior.enqueue;
+
+  @override
+  void onUnstartedEventSettled(Object event, UnstartedEventReason reason) =>
+      onUnstartedEvent(event, reason);
+}
+
+final class _LaneQueuePbtHarness {
+  _LaneQueuePbtHarness(
+    this.fuzz, {
+    required this.onDropIfBusy,
+    required this.onReplaceQueued,
+    required this.onPreStartCancel,
+    required this.onReentrantEvict,
+  }) {
+    machine = _LaneQueuePbtMachine(
+      fuzz,
+      onUnstartedEvent: (event, reason) {
+        if (reason == UnstartedEventReason.policyDropped &&
+            event is _LanePbtBase) {
+          if (event.behavior == LaneQueueBehavior.dropIfBusy) {
+            onDropIfBusy();
+          } else {
+            onReplaceQueued();
+          }
+          if (!didReentrantEvict &&
+              !machine.isDisposing &&
+              !machine.isDisposed) {
+            didReentrantEvict = true;
+            onReentrantEvict();
+            final extra = _LanePbtOtherEv(nextId++);
+            trackEvent(extra, machine.addCompletable(extra));
+          }
+        } else if (reason == UnstartedEventReason.cancelled) {
+          onPreStartCancel();
+        }
+      },
+    );
+    observer = CoordinationTemporalObserver.attach(
+      machine,
+      includeLiveness: true,
+    );
+    machine.init();
+  }
+
+  final AsyncFuzzController fuzz;
+  final VoidCallback onDropIfBusy;
+  final VoidCallback onReplaceQueued;
+  final VoidCallback onPreStartCancel;
+  final VoidCallback onReentrantEvict;
+  late final _LaneQueuePbtMachine machine;
+  late final CoordinationTemporalObserver observer;
+  final openSources = <CancelSource>[];
+  final allSources = <CancelSource>[];
+  final trackedEvents = <_LanePbtBase>[];
+  final pending = <Future<Object?>>[];
+  int nextId = 1;
+  bool didReentrantEvict = false;
+  bool disposed = false;
+
+  CancelSource newSource() {
+    final source = CancelSource();
+    openSources.add(source);
+    allSources.add(source);
+    return source;
+  }
+
+  void trackEvent(_LanePbtBase ev, Future<void> future) {
+    trackedEvents.add(ev);
+    pending.add(future);
+  }
+
+  void _drainFuzz() {
+    var guard = 0;
+    while (fuzz.hasPending && guard++ < 50) {
+      fuzz.completeAt(0);
+    }
+  }
+
+  Future<void> _settleAll() async {
+    await Future<void>.delayed(const Duration(milliseconds: 3));
+    final all = Future.wait<Object?>(pending).catchError((_) => <Object?>[]);
+    var done = false;
+    unawaited(all.whenComplete(() => done = true));
+    for (var i = 0; i < 80 && (!done || fuzz.hasPending); i++) {
+      _drainFuzz();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await all.timeout(const Duration(seconds: 2));
+  }
+
+  Future<void> disposeMidFlight() async {
+    if (disposed) return;
+    disposed = true;
+    final disposing = Future<void>.sync(machine.dispose);
+    var done = false;
+    unawaited(disposing.whenComplete(() => done = true));
+    for (var i = 0; i < 60; i++) {
+      _drainFuzz();
+      if (done && !fuzz.hasPending) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+    await disposing.timeout(const Duration(seconds: 2));
+    final all = Future.wait<Object?>(pending).catchError((_) => <Object?>[]);
+    var allDone = false;
+    unawaited(all.whenComplete(() => allDone = true));
+    for (var i = 0; i < 60 && !allDone; i++) {
+      _drainFuzz();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await all.timeout(const Duration(seconds: 2));
+    for (final ev in trackedEvents) {
+      expect(ev.completer.isCompleted, isTrue);
+    }
+    for (final src in allSources) {
+      src.dispose();
+    }
+    observer.dispose();
+  }
+
+  Future<void> dispose() async {
+    if (disposed) return;
+    disposed = true;
+    await _settleAll();
+    expect(observer.traceState.laneHolders, isEmpty);
+    for (final ev in trackedEvents) {
+      expect(ev.completer.isCompleted, isTrue);
+    }
+    await machine.dispose();
+    for (final src in allSources) {
+      src.dispose();
+    }
+    observer.dispose();
   }
 }

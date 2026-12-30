@@ -21,6 +21,7 @@ final class CoordinationTap {
     this.onEnsureStarted,
     this.onEnsureCompleted,
     this.onLaneReleased,
+    this.onLaneQueueReplaced,
     this.onPlanStepStarted,
     this.onRecoverStarted,
     this.onPlanAborted,
@@ -66,6 +67,15 @@ final class CoordinationTap {
 
   /// Invoked when a run releases its lane lock.
   final void Function(int runId, CommandLane lane)? onLaneReleased;
+
+  /// Invoked when `LaneQueueBehavior.replaceQueued` evicts a queued waiter.
+  final void Function(
+    int runId,
+    int replacedRunId,
+    CommandLane lane,
+    bool replacedInEnsureCleanup,
+  )?
+  onLaneQueueReplaced;
 
   /// Invoked when a `CommandPlan` executes a step node.
   final void Function(int runId, String stepKind, int stepIndex)?
@@ -211,6 +221,25 @@ void _tapLaneReleased(
   if (taps == null || taps.isEmpty) return;
   for (final tap in List<CoordinationTap>.of(taps)) {
     tap.onLaneReleased?.call(runId, lane);
+  }
+}
+
+void _tapLaneQueueReplaced(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int runId,
+  int replacedRunId,
+  CommandLane lane,
+  bool replacedInEnsureCleanup,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onLaneQueueReplaced?.call(
+      runId,
+      replacedRunId,
+      lane,
+      replacedInEnsureCleanup,
+    );
   }
 }
 

@@ -86,3 +86,10 @@ Append accepted decisions only. Newest at the bottom.
 - Context: Concrete implementations (`NavigationRouterDelegate`, `PatternRouteParser`, `FpDiSessionRouterController`) and built-in `RouterEvent` subtypes were open `class` types without safe subclassing hooks, allowing subclasses to bypass `pageDecorator` caching or distort `runtimeType`-keyed queue policies.
 - Decision: Mark `NavigationRouterDelegate` (unifying decoration on `pageDecorator`), `PatternRouteParser`, `FpDiSessionRouterController`, and built-in `RouterEvent` subtypes as `final class`, and unwrap `DelegatableEvent` inside `RouterProxy._translateEvent`.
 - Consequences: Custom router events extend `RouterEvent` or compose built-ins via `DelegatableEvent` cleanly while preserving queue policy and page-cache invariants.
+
+## [2026-12-30] decision | Replace dual _queue in RouterStateMachine with commandLane hooks
+
+- Context: `RouterStateMachine` maintained a hand-rolled `scheduleEvent` FIFO `_queue` alongside `commandLane`, allowing `runPlan(onLane(commandLane))` to overtake queued events and leaving `CancelGuardedRouterEvent` unmonitored while waiting on `commandLane`.
+- Decision: Remove `_queue`, `_drain`, `_QueueEntry`, and the `scheduleEvent` override in `RouterStateMachine`, and override `eventCancelToken` and `laneQueueBehavior` to run built-in events, `extraCommands`, `onPlan`, and `runPlan` through one `commandLane`.
+- Consequences: Dual-queue overtaking and queued cancellation gaps are eliminated, ~193 lines of queue boilerplate are removed, and dropped router events settle with `UnstartedEventReason.policyDropped` while cancelled guarded events settle with `UnstartedEventReason.cancelled`.
+- References: [Router spec](spec.md), [Coordination spec](../../state_machine/coordination/spec.md).

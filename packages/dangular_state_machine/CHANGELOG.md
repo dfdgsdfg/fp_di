@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Added `LaneQueueBehavior` (`enqueue`, `dropIfBusy`, `replaceQueued`) and
+  virtual hooks `eventCancelToken(E event)` and `laneQueueBehavior(E event)`
+  on `CommandStateMachine` for fixed-lane queue admission and per-event
+  cancellation without dual queues.
+- Added the eighth coordination safety invariant `lane_queue_non_preemption`
+  (`CoordinationLaneQueueReplaced`) to `buildCoordinationTemporalSpec` and
+  `CoordinationTemporalObserver`.
+
 ## 0.2.0
 
 - **Breaking:** Rename `EventPolicy` to `CommandPolicy`, `EventPolicyKind` to

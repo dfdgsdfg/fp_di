@@ -86,6 +86,15 @@ CoordinationTap _buildCoordinationTap(
       runner.record(CoordinationEnsureCompleted(runId: runId, lane: lane)),
   onLaneReleased: (runId, lane) =>
       runner.record(CoordinationLaneReleased(runId: runId, lane: lane)),
+  onLaneQueueReplaced: (runId, replacedRunId, lane, replacedInEnsureCleanup) =>
+      runner.record(
+        CoordinationLaneQueueReplaced(
+          runId: runId,
+          replacedRunId: replacedRunId,
+          lane: lane,
+          replacedInEnsureCleanup: replacedInEnsureCleanup,
+        ),
+      ),
   onPlanStepStarted: (runId, stepKind, stepIndex) => runner.record(
     CoordinationPlanStepStarted(
       runId: runId,

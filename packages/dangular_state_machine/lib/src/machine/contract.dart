@@ -71,8 +71,9 @@ enum UnstartedEventReason {
   /// superseded it.
   debounced,
 
-  /// Rejected by `CommandPolicy.droppable`, `dropWhileLanes`, or
-  /// `dropWhileGroups`.
+  /// Rejected by `CommandPolicy.droppable`, `dropWhileLanes`,
+  /// `dropWhileGroups`, `LaneQueueBehavior.dropIfBusy`, or
+  /// `LaneQueueBehavior.replaceQueued`.
   policyDropped,
 
   /// Cancelled before command or plan execution began (for example while

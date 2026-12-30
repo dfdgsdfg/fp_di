@@ -606,5 +606,103 @@ void main() {
       });
       expect(captured, isEmpty);
     });
+
+    test('LaneQueueBehavior dropIfBusy/replaceQueued and eventCancelToken '
+        'uphold all 8 coordination temporal invariants', () async {
+      final violations = <Object>[];
+      final machine = _LaneQueueConformanceMachine();
+      final observer = CoordinationTemporalObserver.attach(
+        machine,
+        includeLiveness: true,
+        onTemporalViolation: (v, _) => violations.add(v),
+      );
+      await machine.init();
+
+      final hold = Completer<void>();
+      final qCancel = CancelSource();
+      addTearDown(qCancel.dispose);
+
+      final f1 = machine.addCompletable(_LaneQueueEv('h1', gate: hold));
+      final fDrop = machine.addCompletable(
+        _LaneQueueEv('drop', behavior: LaneQueueBehavior.dropIfBusy),
+      );
+      final fStale = machine.addCompletable(_LaneQueueEv('stale'));
+      final fLatest = machine.addCompletable(
+        _LaneQueueEv('latest', behavior: LaneQueueBehavior.replaceQueued),
+      );
+      final fGuarded = machine.addCompletable(
+        _LaneQueueEv('guarded', token: qCancel.token),
+      );
+      qCancel.cancel(const ExternalCancelReason('cancel-queued'));
+
+      await Future.wait([fDrop, fStale, fGuarded]);
+      hold.complete();
+      await Future.wait([f1, fLatest]);
+
+      await machine.dispose();
+      observer.dispose();
+
+      expect(machine.log, ['h1', 'latest']);
+      expect(machine.unstarted, [
+        ('drop', UnstartedEventReason.policyDropped),
+        ('stale', UnstartedEventReason.policyDropped),
+        ('guarded', UnstartedEventReason.cancelled),
+      ]);
+      expect(violations, isEmpty);
+    });
   });
+}
+
+final class _LaneQueueEv with CompletableEventMixin {
+  _LaneQueueEv(
+    this.tag, {
+    this.gate,
+    this.token,
+    this.behavior = LaneQueueBehavior.enqueue,
+  });
+
+  final String tag;
+  final Completer<void>? gate;
+  final CancelToken? token;
+  final LaneQueueBehavior behavior;
+}
+
+final class _LaneQueueConformanceCmd extends Command<int, _LaneQueueEv> {
+  const _LaneQueueConformanceCmd(this.log);
+  final List<String> log;
+
+  @override
+  Type get eventType => _LaneQueueEv;
+
+  @override
+  Future<void> execute(CommandContext<int, _LaneQueueEv> context) async {
+    log.add(context.event.tag);
+    await context.event.gate?.future;
+  }
+}
+
+final class _LaneQueueConformanceMachine
+    extends CommandStateMachine<int, Object> {
+  _LaneQueueConformanceMachine() : super(initialState: 0) {
+    on(_LaneQueueConformanceCmd(log), dispatch: DispatchPolicy.onLane(lane));
+  }
+
+  final lane = CommandLane('conformance');
+  final log = <String>[];
+  final unstarted = <(String, UnstartedEventReason)>[];
+
+  @override
+  CancelToken? eventCancelToken(Object event) =>
+      event is _LaneQueueEv ? event.token : null;
+
+  @override
+  LaneQueueBehavior laneQueueBehavior(Object event) =>
+      event is _LaneQueueEv ? event.behavior : LaneQueueBehavior.enqueue;
+
+  @override
+  void onUnstartedEventSettled(Object event, UnstartedEventReason reason) {
+    if (event is _LaneQueueEv) {
+      unstarted.add((event.tag, reason));
+    }
+  }
 }

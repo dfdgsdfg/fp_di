@@ -356,7 +356,7 @@ Future<PlanOutcome> runPlan(
 
 ```dart
 /// Contract-only trace model exported by `dangular_state_machine/temporal.dart`.
-sealed class CoordinationTraceEvent { ... } // runWaiting, laneAcquired, runStarted, runAfterCompleted, ensureStarted, ensureCompleted, laneReleased, planStepStarted, recoverStarted, planAborted, eventDispatched, eventStarted, eventUnstartedSettled, machineDisposed
+sealed class CoordinationTraceEvent { ... } // runWaiting, laneAcquired, runStarted, runAfterCompleted, ensureStarted, ensureCompleted, laneReleased, laneQueueReplaced, planStepStarted, recoverStarted, planAborted, eventDispatched, eventStarted, eventUnstartedSettled, machineDisposed
 final class CoordinationTraceState { ... }
 
 TemporalSpec<CoordinationTraceState, Never, CoordinationTraceEvent, Never, Never>
@@ -366,7 +366,7 @@ buildCoordinationTemporalSpec(
 });
 ```
 
-- `CoordinationTemporalObserver.attach(machine)` attaches a monitor built from `buildCoordinationTemporalSpec(machine)` and verifies seven safety properties inside `TemporalTestZone` (unifying with `fp_di`, `fp_signal`, and domain observers), plus two `leadsTo` liveness obligations when `includeLiveness` is `true` (`lane_releases` with `allowDispose: true` and `ensure_completes` with `allowDispose: false`):
+- `CoordinationTemporalObserver.attach(machine)` attaches a monitor built from `buildCoordinationTemporalSpec(machine)` and verifies eight safety properties inside `TemporalTestZone` (unifying with `fp_di`, `fp_signal`, and domain observers), plus two `leadsTo` liveness obligations when `includeLiveness` is `true` (`lane_releases` with `allowDispose: true` and `ensure_completes` with `allowDispose: false`):
   - **Lane Mutual Exclusion**: for every declared `CommandLane`, at most one non-ancestor run chain holds that lane at any trace step.
   - **After-Barrier Ordering**: when command B depends on active handle H via `afterLanes` or `afterGroups`, B's `runStarted` never precedes H's `runAfterCompleted`.
   - **Cleanup-Before-Start (`cancelAndAwaitGroups`)**: when command B replaces active run A in a `cancelAndAwaitGroups` target group, B never records `runStarted` before A records `runAfterCompleted` and any active `CommandPlan` invokes `awaitEffect.onCancel`.
@@ -374,6 +374,14 @@ buildCoordinationTemporalSpec(
   - **Absorbing Cancellation**: no `recoverStarted` fallback executes after a `CommandPlan` run transitions to `cancelled`.
   - **Ensure Before Replacement**: for `cancelAndAwaitGroups`, no replacement command records `runStarted` while a cancelled plan's `ensureStarted` cleanup has not emitted `ensureCompleted`.
   - **Event Conservation (`event_conservation`)**: every dispatched event (`eventDispatched`) has a unique ID, transitions to `eventStarted` or `eventUnstartedSettled` exclusively and at most once, and leaves `pendingDispatchedEvents.isEmpty` when `machineDisposed` fires at teardown.
+  - **Lane Queue Non-Preemption (`lane_queue_non_preemption`)**: `LaneQueueBehavior.replaceQueued` (`CoordinationLaneQueueReplaced`) never evicts an active lane holder, an already-started run (`startedRunIds`), or an `ensure` cleanup waiter (`replacedInEnsureCleanup`).
+
+### 8. Fixed-Lane Queue Admission & Per-Event Cancel Hooks
+
+- `enum LaneQueueBehavior { enqueue, dropIfBusy, replaceQueued }` selects fixed-`CommandLane` queue admission behavior without altering `CommandPolicy` or cancelling an active lane holder.
+- `CommandStateMachine.eventCancelToken(E event)` returns an optional per-event `CancelToken` bound across pre-admission, debounce, `WaitingBarriers`, `QueuedInLane`, and execution. Pre-cancelled events settle with `UnstartedEventReason.cancelled` before `onEvent` and `_resolveRunner`. `CommandPlan.ensure` cleanup dispatches ignore this hook.
+- `CommandStateMachine.laneQueueBehavior(E event)` maps an event to `LaneQueueBehavior`. Slots without an effective `CommandLane` ignore non-default values. `CommandPlan.ensure` cleanup dispatches always use `LaneQueueBehavior.enqueue`.
+- Both hooks are pure, synchronous, and error-isolated (`_reportError`). `dropIfBusy` and `replaceQueued` evictions settle with `UnstartedEventReason.policyDropped` strictly before `addCompletable` and `CompletableEvent` completers finish.
 
 ## Runtime Behavior
 
@@ -387,7 +395,7 @@ Every event dispatched through `add` or `addCompletable` advances through the fo
 4. **Cancel & Snapshot Target Groups (`cancelAndAwaitGroups`)**: Synchronously cancel active, queued, and debounced work in each target `CancelGroup` (excluding the starting job), rotate each group to a fresh generation, and collect settlement handles for currently active runs in those groups.
 5. **Admission Barrier Snapshot (`afterLanes` / `afterGroups`)**: Collect settlement handles for all currently active and already lane-queued runs in `afterLanes` and `afterGroups` (deduplicated against step 4 handles).
 6. **Wait Barriers (`WaitingBarriers`)**: If the barrier handle set is non-empty, attach cancellation listeners and wait until all snapshotted handles settle.
-7. **Acquire Execution Lane (`QueuedInLane`)**: If `dispatch.lane` is non-null and currently held or queued ahead, append to that lane's FIFO queue and wait until reaching the queue head.
+7. **Acquire Execution Lane (`QueuedInLane`)**: Apply `laneQueueBehavior(event)` on non-`ensure` jobs (`dropIfBusy` drops when the same slot holds or waits on the lane; `replaceQueued` evicts non-`ensure` queued same-slot waiters without cancelling the active holder). If `dispatch.lane` is non-null and currently held or queued ahead, append to that lane's FIFO queue and wait until reaching the queue head.
 8. **Fire-and-Forget Cancel (`cancelsGroups`) & Execute**: Synchronously trigger `cancelsGroups` (excluding self), acquire combined `CancelToken` (`machine`, `cancelGroups`, `restartable`), and run command lifecycle (`before` -> `execute` -> `onError` -> `after`).
 9. **Release & Settle**: In `finally`, mark the active run handle settled, release `dispatch.lane` and advance the next live lane waiter, unblock `WaitingBarriers` listeners, and settle any attached `CompletableEvent`.
 

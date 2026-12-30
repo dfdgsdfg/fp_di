@@ -79,3 +79,10 @@ Append accepted decisions only. Newest at the bottom.
 - Decision: Rename `ExecutionLane` to `CommandLane`, `CommandCoordination` to `DispatchPolicy`, and `EventPolicy` to `CommandPolicy`; add `cancelGroups` and `cancelsGroups` fields and factories to `DispatchPolicy` (with full equality, `isNone`, `merge`, `hashCode`, `toString`, and `_freezeDispatch` coverage); and replace `cancelGroups:`, `cancelsGroups:`, and `coordination:` on `on`, `onDelegated`, `onPlan`, and `runPlan` with `DispatchPolicy dispatch = const DispatchPolicy.none()`.
 - Consequences: Horizontal cross-command dispatch rules compose uniformly through one 7-set partial join-semilattice, also extended in `verification/lean/Verification/StateMachine/Coordination.lean`.
 - References: [Coordination spec](spec.md), [Coordination requirements](requirements.md).
+
+## [2026-12-30] decision | Add LaneQueueBehavior, eventCancelToken, and lane_queue_non_preemption invariant
+
+- Context: Fixed-lane machines such as `RouterStateMachine` needed non-preemptive queue admission (`dropIfBusy`, `replaceQueued`) and per-event `CancelToken` propagation across barriers, debounce, lane queues, and execution without duplicating `_CoordinationScheduler`.
+- Decision: Add `LaneQueueBehavior` (`enqueue`, `dropIfBusy`, `replaceQueued`) in `coordination/contract.dart`, integrate `eventCancelToken` and `laneQueueBehavior` into `_CoordinationScheduler` and `_PlanRunner` (with `ensure` cleanup protection), emit `CoordinationLaneQueueReplaced`, and add the eighth coordination safety invariant `lane_queue_non_preemption` (plus Lean `evictQueued` preservation theorems).
+- Consequences: `RouterStateMachine` collapses onto one `commandLane`, `replaceQueued` cannot preempt active holders or `ensure` cleanup waiters, and temporal/PBT suites verify all eight invariants continuously.
+- References: [Coordination spec](spec.md), [Coordination requirements](requirements.md#v-t-sm-ord-007).

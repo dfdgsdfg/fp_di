@@ -191,6 +191,25 @@ bool _setEquals<T>(Set<T> a, Set<T> b) {
   return true;
 }
 
+/// Queue admission behavior applied on a fixed [CommandLane] when an
+/// incoming event arrives while another run holds or waits on that lane.
+///
+/// Unlike [CommandPolicy.restartable], lane queue admission policies never
+/// cancel an already executing lane holder; they act only on admission and
+/// queued waiters sharing the same [CommandLane] and command slot.
+enum LaneQueueBehavior {
+  /// Appends the incoming run to the lane's FIFO queue (default).
+  enqueue,
+
+  /// Drops the incoming run if another non-ancestor run for the same
+  /// command slot is already holding or queued on the lane.
+  dropIfBusy,
+
+  /// Drops queued pending runs for the same command slot on the lane before
+  /// enqueuing the incoming run, without cancelling an active lane holder.
+  replaceQueued,
+}
+
 /// Behavior when a child dispatch step inside a [CommandPlan] is dropped by
 /// policy or dispatch policy rules.
 enum PlanDropBehavior {

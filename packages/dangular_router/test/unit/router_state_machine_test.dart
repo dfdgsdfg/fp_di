@@ -478,12 +478,127 @@ void main() {
       temporal.dispose();
 
       expect(router.unstartedReasons, [
-        UnstartedEventReason.scheduleDropped,
-        UnstartedEventReason.scheduleDropped,
-        UnstartedEventReason.scheduleDropped,
+        UnstartedEventReason.policyDropped,
+        UnstartedEventReason.policyDropped,
+        UnstartedEventReason.cancelled,
         UnstartedEventReason.inactive,
       ]);
       expect(violations, isEmpty);
+    });
+
+    test('single commandLane FIFO prevents runPlan from overtaking queued '
+        'pushRoute', () async {
+      final gate = Completer<void>();
+      final order = <String>[];
+      final router = RouterStateMachine(
+        initialRoutes: [TestRoute('root')],
+        extraCommands: [_GatedCommand(<IdentityKey>[])],
+      );
+      await router.init();
+      addTearDown(router.dispose);
+
+      final active = router.addCompletable(
+        _AwaitedPush(TestRoute('active'), gate: gate),
+      );
+      final unlisten = router.state.listen((state) {
+        if (state.currentRoute.key ==
+            const ValueIdentityKey<String>('queued-push')) {
+          order.add('push:queued');
+        }
+      });
+      addTearDown(unlisten);
+      final queuedPush = router.pushRoute(TestRoute('queued-push'));
+      IdentityKey? topWhenPlanRan;
+      final queuedPlan = router.runPlan(
+        CommandPlan.awaitEffect<RouterState, RouterEvent, void>((context) {
+          topWhenPlanRan = context.currentState.currentRoute.key;
+          order.add('plan:queued');
+        }),
+        dispatch: DispatchPolicy.onLane(router.commandLane),
+      );
+
+      await Future<void>.delayed(Duration.zero);
+      expect(order, isEmpty);
+
+      gate.complete();
+      await Future.wait([active, queuedPush, queuedPlan]);
+      expect(order, ['push:queued', 'plan:queued']);
+      expect(topWhenPlanRan, const ValueIdentityKey<String>('queued-push'));
+    });
+
+    test('CancelGuardedRouterEvent queued behind active runPlan cancels and '
+        'settles before execution', () async {
+      final planGate = Completer<void>();
+      final guard = CancelSource();
+      addTearDown(guard.dispose);
+      final router = _UnstartedTrackingRouter(
+        initialRoutes: [TestRoute('root')],
+      );
+      await router.init();
+      addTearDown(router.dispose);
+
+      final activePlan = router.runPlan(
+        CommandPlan.awaitEffect<RouterState, RouterEvent, void>(
+          (_) => planGate.future,
+        ),
+        dispatch: DispatchPolicy.onLane(router.commandLane),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final guarded = router.addCompletable(
+        CancelGuardedRouterEvent(
+          PushRouterEvent(TestRoute('cancelled-behind-plan')),
+          cancelToken: guard.token,
+        ),
+      );
+      guard.cancel(const ExternalCancelReason('scope-closed'));
+      await guarded;
+
+      expect(router.unstartedReasons, [UnstartedEventReason.cancelled]);
+      expect(router.currentState.length, 1);
+
+      planGate.complete();
+      expect(await activePlan, PlanOutcome.completed);
+      expect(router.currentState.length, 1);
+    });
+
+    test('CancelGuardedRouterEvent cancels an in-flight async custom command '
+        'cooperatively', () async {
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      final cancelledObserved = Completer<void>();
+      final guard = CancelSource();
+      addTearDown(guard.dispose);
+      final router = RouterStateMachine(
+        initialRoutes: [TestRoute('root')],
+        extraCommands: [
+          _CancellableAsyncCommand(
+            gate: gate,
+            started: started,
+            onCancelled: () {
+              if (!cancelledObserved.isCompleted) cancelledObserved.complete();
+            },
+          ),
+        ],
+      );
+      await router.init();
+      addTearDown(router.dispose);
+
+      final future = router.addCompletable(
+        CancelGuardedRouterEvent(
+          _AwaitedPush(TestRoute('inflight'), gate: gate),
+          cancelToken: guard.token,
+        ),
+      );
+      await started.future;
+      guard.cancel(const ExternalCancelReason('abort-inflight'));
+      await cancelledObserved.future;
+      gate.complete();
+      await future;
+
+      expect(router.currentState.stack.map((r) => r.key), const [
+        ValueIdentityKey<String>('root'),
+      ]);
     });
   });
 }
@@ -531,5 +646,40 @@ final class _UnstartedTrackingRouter extends RouterStateMachine {
   @override
   void onUnstartedEventSettled(RouterEvent event, UnstartedEventReason reason) {
     unstartedReasons.add(reason);
+  }
+}
+
+final class _CancellableAsyncCommand
+    extends Command<RouterState, _AwaitedPush> {
+  const _CancellableAsyncCommand({
+    required this.gate,
+    required this.started,
+    required this.onCancelled,
+  });
+
+  final Completer<void> gate;
+  final Completer<void> started;
+  final VoidCallback onCancelled;
+
+  @override
+  Type get eventType => _AwaitedPush;
+
+  @override
+  Future<void> execute(
+    CommandContext<RouterState, _AwaitedPush> context,
+  ) async {
+    started.complete();
+    final detach = context.cancelToken.addListener(onCancelled);
+    try {
+      await gate.future;
+      if (context.cancelToken.isCancelled) return;
+      context.emit(
+        RouterState(
+          stack: [...context.currentState.stack, context.event.route],
+        ),
+      );
+    } finally {
+      detach();
+    }
   }
 }

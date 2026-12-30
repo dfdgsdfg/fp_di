@@ -475,6 +475,9 @@ inductive SchedStep {J L : Type} [DecidableEq J] [DecidableEq L] :
       SchedStep st { st with phase := fun x => if x = j then .running (some l) none anc else st.phase x }
   | settle {st : SchedState J L} (j : J) :
       SchedStep st { st with phase := fun x => if x = j then .settled else st.phase x }
+  | evictQueued {st : SchedState J L} (j : J) (l : L) (pos : Nat) :
+      st.phase j = .queuedInLane l pos →
+      SchedStep st { st with phase := fun x => if x = j then .settled else st.phase x }
 
 theorem step_preserves_lane_mutex {J L : Type} [DecidableEq J] [DecidableEq L]
     {st st' : SchedState J L} (hmut : LaneMutex st) (hstep : SchedStep st st') :
@@ -528,6 +531,28 @@ theorem step_preserves_lane_mutex {J L : Type} [DecidableEq J] [DecidableEq L]
         · subst hbj; simp at hb
         · simp [haj, hbj] at ha hb
           exact hmut l₀ a b nca anca ncb ancb ha hb hna hnb
+  | evictQueued j l pos _ =>
+      intro l₀ a b nca anca ncb ancb ha hb hna hnb
+      by_cases haj : a = j
+      · subst haj; simp at ha
+      · by_cases hbj : b = j
+        · subst hbj; simp at hb
+        · simp [haj, hbj] at ha hb
+          exact hmut l₀ a b nca anca ncb ancb ha hb hna hnb
+
+/-- Evicting a queued waiter never changes any currently running lane holder. -/
+theorem evictQueued_preserves_running_holders {J L : Type} [DecidableEq J]
+    (st : SchedState J L) (j k : J) (l : L) (pos : Nat)
+    (hqueued : st.phase j = .queuedInLane l pos)
+    (held : Option L) (nc : Option J) (anc : List J)
+    (hrunning : st.phase k = .running held nc anc) :
+    (if k = j then JobPhase.settled else st.phase k) = .running held nc anc := by
+  have hne : k ≠ j := by
+    intro hk
+    subst hk
+    rw [hqueued] at hrunning
+    cases hrunning
+  simp [hne, hrunning]
 
 /-- Admission snapshot invariance: new unrelated jobs cannot enlarge `deps` or its unsettled count. -/
 theorem admission_snapshot_bounded_wait {J L : Type} [DecidableEq J]
