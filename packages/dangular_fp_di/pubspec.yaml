@@ -9,7 +9,7 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  dangular_state_machine: ^0.2.0
+  dangular_state_machine: ^0.2.1
   fp_di: ^0.8.0
 
 dev_dependencies:

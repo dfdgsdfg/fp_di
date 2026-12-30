@@ -91,6 +91,9 @@ Future<void> main() async {
 - **Two-axis coordination.** Combine `CommandLane` queues, `CancelGroup`
   cancellation sets, `afterLanes` / `afterGroups` barriers, and
   `dropWhile*` / `cancelAndAwaitGroups` rules in a single `DispatchPolicy`.
+  Customize fixed-lane admission with `LaneQueueBehavior` (`enqueue`,
+  `dropIfBusy`, `replaceQueued`) and per-event `eventCancelToken` /
+  `laneQueueBehavior` hooks.
 - **Vertical sequential workflows.** Compose `CommandPlan` sequences, guards,
   branches, `awaitEffect`, `recover`, and uninterruptible `ensure` cleanup.
 - **Composable commands.** Transform reusable commands with `focusState`,
@@ -110,7 +113,7 @@ Future<void> main() async {
 | `Command<S, E>` | Typed event handler with `policy`, `before`, `execute`, and `after` hooks |
 | `StateEmitter<S>` / `SeededStateEmitter<S>` | Batched state source over `fp_signal` with replay streams and cached `StateSelector` views |
 | `CommandPolicy` | Per-command concurrency and debounce strategy |
-| `CommandLane` / `CancelGroup` / `DispatchPolicy` | Two-axis ordering, barrier, and group-cancellation rules (`dispatch:`) |
+| `CommandLane` / `CancelGroup` / `DispatchPolicy` / `LaneQueueBehavior` | Two-axis ordering, barrier, group-cancellation, and fixed-lane queue admission rules (`dispatch:`) |
 | `CommandPlan<S, E>` | Reusable sequential orchestration AST with `recover` and `ensure` |
 | `SupervisorPlan<K>` / `StateMachineSupervisor<K, S, E>` | Graph-constrained child machine rotation with rollback and `resync` |
 | `ExternalChannelMixin`, `PeriodicEventMixin`, `ShadowStateMixin` | Opt-in capability mixins for external streams, timers, and non-UI state |

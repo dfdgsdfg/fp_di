@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Added `LaneQueueBehavior` (`enqueue`, `dropIfBusy`, `replaceQueued`) and
   virtual hooks `eventCancelToken(E event)` and `laneQueueBehavior(E event)`

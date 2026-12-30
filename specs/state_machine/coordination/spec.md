@@ -515,6 +515,11 @@ sequenceDiagram
   - **Artifact:** `agents/scripts/check_boundaries.dart`, `packages/dangular_state_machine/lib/dangular_state_machine.dart`, `packages/dangular_state_machine/lib/contract.dart`
   - **Assertion:** `dart run agents/scripts/check_boundaries.dart` and `dart analyze` report zero errors, core runtime barrels import zero `temporal_prop*` packages, `temporal.dart` imports only `temporal_prop_core/contract.dart` with explicit `show`, `testing.dart` avoids `temporal_prop`, and core packages exclude Flutter, `dangular_overlay`, `fp_di`, or `rxdart`.
   - **Evidence:** present
+- <a id="v-t-sm-ord-007"></a>**V-T-SM-ORD-007** `[test]` Fixed-lane `LaneQueueBehavior`, per-event `eventCancelToken`, and `lane_queue_non_preemption`
+  - **Covers:** `R-US-SM-ORD-001`, `R-US-SM-ORD-002`, `R-US-SM-ORD-003`
+  - **Artifact:** `packages/dangular_state_machine/test/unit/lane_queue_and_event_token_test.dart`, `packages/dangular_state_machine/test/temporal/coordination_temporal_test.dart`, `verification/test/coordination_scheduler_model_test.dart`, `verification/lean/Verification/StateMachine/Coordination.lean`
+  - **Assertion:** `LaneQueueBehavior.dropIfBusy` drops same-slot lane arrivals without blocking other slots; `LaneQueueBehavior.replaceQueued` evicts only non-`ensure` queued same-slot waiters without cancelling active holders; `eventCancelToken` cancels across pre-admission, debounce, barriers, lane queuing, and execution while bypassing `CommandPlan.ensure`; throwing hooks isolate via error reporting; and `lane_queue_non_preemption` detects synthetic holder, started-run, and `ensure` evictions.
+  - **Evidence:** present
 
 ## Trade-offs & Future Alignment
 
