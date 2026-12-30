@@ -11,6 +11,7 @@ nodes:
     definition: Words with the meaning that the Dart SDK and its conventions give them.
     identifiers:
       - access
+      - across
       - add
       - alias
       - alive

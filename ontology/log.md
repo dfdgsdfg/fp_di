@@ -566,3 +566,10 @@ Current definitions live in YAML. Authoring guidance lives in [AGENTS.md](AGENTS
 - Decision: Bind `LaneQueueBehavior` and `CoordinationLaneQueueReplaced` under `state_machine.bindings` in [dangular.yml](dangular.yml).
 - Consequences: `check_vocabulary.dart --prose` recognizes both symbols with zero new vocabulary words.
 - References: [dangular.yml](dangular.yml), [coordination spec](../specs/state_machine/coordination/spec.md), [router spec](../specs/router/core/spec.md).
+
+## [2026-12-30] decision | Add PageRetention vocabulary and binding in ontology
+
+- Context: Commit `d4a773a` added `PageRetention` (`acrossScope`, `acrossScopes`) to `packages/dangular_router/lib/src/route/contract.dart`, introducing the public identifier words `across` and `scopes`.
+- Decision: Add `across` under `dart_words.identifiers` in [vocabulary.yml](vocabulary.yml). Add `scopes` under `queued_router.identifiers` and bind `PageRetention` under `queued_router.bindings` in [dangular.yml](dangular.yml).
+- Consequences: `check_vocabulary.dart --prose` recognizes `PageRetention` and its members with zero unknown words or stale bindings.
+- References: [vocabulary.yml](vocabulary.yml), [dangular.yml](dangular.yml), [router core spec](../specs/router/core/spec.md), [check_vocabulary.dart](../agents/scripts/check_vocabulary.dart).

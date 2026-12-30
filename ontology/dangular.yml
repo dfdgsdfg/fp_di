@@ -196,7 +196,7 @@ nodes:
   queued_router:
     kind: concept
     term: Queued router
-    identifiers: [router, routes, route, navigation, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, proxy, handle, handleable, back, pageable, switching, guest, supervisor, supervised, disposer, factory, platform]
+    identifiers: [router, routes, route, navigation, definition, definitions, delegate, resolve, resolver, proceed, redirect, push, restoration, tracker, proxy, handle, handleable, back, pageable, switching, guest, supervisor, supervised, disposer, factory, platform, scopes]
     definition: >-
       An event-queued Flutter navigation state machine (`RouterStateMachine`, `RouterProxy`, `NavigationRouterDelegate`,
       `NavigationRoute`, `NavigationRouter`) running
@@ -209,6 +209,9 @@ nodes:
       - type: file
         path: packages/dangular_router/lib/src/route/contract.dart
         symbol: NavigationRoute
+      - type: file
+        path: packages/dangular_router/lib/src/route/contract.dart
+        symbol: PageRetention
       - type: file
         path: packages/dangular_router/lib/src/router/contract.dart
         symbol: NavigationRouter
