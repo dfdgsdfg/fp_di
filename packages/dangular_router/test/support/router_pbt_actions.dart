@@ -24,6 +24,9 @@ void _handleAsyncFailure<H>(
     future.then<void>(
       (_) {},
       onError: (Object error, StackTrace stack) {
+        if (error is TemporalViolation) {
+          Error.throwWithStackTrace(error, stack);
+        }
         if (onError != null) {
           onError(host, error, stack);
           return;
@@ -43,6 +46,9 @@ Future<void> _guardVoidFuture<H>(
   return future.then<void>(
     (_) {},
     onError: (Object error, StackTrace stack) {
+      if (error is TemporalViolation) {
+        Error.throwWithStackTrace(error, stack);
+      }
       onError(host, error, stack);
     },
   );
@@ -57,6 +63,9 @@ Future<Object?> _guardObjectFuture<H>(
   return future.then<Object?>(
     (value) => value,
     onError: (Object error, StackTrace stack) {
+      if (error is TemporalViolation) {
+        Error.throwWithStackTrace(error, stack);
+      }
       onError(host, error, stack);
       return null;
     },
@@ -72,11 +81,9 @@ bool _runSyncWithOptionalError<H>(
     action();
     return true;
   } catch (error, stack) {
-    if (onError != null) {
-      onError(host, error, stack);
-      return false;
-    }
-    rethrow;
+    if (error is TemporalViolation || onError == null) rethrow;
+    onError(host, error, stack);
+    return false;
   }
 }
 
@@ -170,6 +177,7 @@ abstract final class RouterPbtActions {
     required NavigationRoute Function(H host, PbtContext ctx) routeOf,
     bool allowDuplicate = false,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    RouterQueuePolicy Function(H host, PbtContext ctx)? policyOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, NavigationRoute route, Future<void> future)?
@@ -186,9 +194,12 @@ abstract final class RouterPbtActions {
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
       final route = routeOf(host, ctx);
-      final future = routerOf(
-        host,
-      ).pushRoute(route, allowDuplicate: allowDuplicate, policy: policy);
+      final resolvedPolicy = policyOf?.call(host, ctx) ?? policy;
+      final future = routerOf(host).pushRoute(
+        route,
+        allowDuplicate: allowDuplicate,
+        policy: resolvedPolicy,
+      );
       if (onPending != null) {
         onPending(host, route, _guardVoidFuture(host, future, onError));
       } else {
@@ -204,6 +215,7 @@ abstract final class RouterPbtActions {
     int weight = 1,
     required NavigationRouter Function(H host) routerOf,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    RouterQueuePolicy Function(H host, PbtContext ctx)? policyOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, Future<void> future)? onPending,
@@ -218,7 +230,8 @@ abstract final class RouterPbtActions {
         (allowClosed || _isRouterOpen(routerOf(host))),
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
-      final future = routerOf(host).pop(policy: policy);
+      final resolvedPolicy = policyOf?.call(host, ctx) ?? policy;
+      final future = routerOf(host).pop(policy: resolvedPolicy);
       if (onPending != null) {
         onPending(host, _guardVoidFuture(host, future, onError));
       } else {
@@ -236,6 +249,7 @@ abstract final class RouterPbtActions {
     required NavigationRouter Function(H host) routerOf,
     required IdentityKey Function(H host, PbtContext ctx) pageIdentityOf,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    RouterQueuePolicy Function(H host, PbtContext ctx)? policyOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, IdentityKey identity, Future<void> future)? onPending,
@@ -251,9 +265,10 @@ abstract final class RouterPbtActions {
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
       final identity = pageIdentityOf(host, ctx);
-      final future = routerOf(
-        host,
-      ).addCompletable(PopRouterEvent.forPage(identity, policy: policy));
+      final resolvedPolicy = policyOf?.call(host, ctx) ?? policy;
+      final future = routerOf(host).addCompletable(
+        PopRouterEvent.forPage(identity, policy: resolvedPolicy),
+      );
       if (onPending != null) {
         onPending(host, identity, _guardVoidFuture(host, future, onError));
       } else {
@@ -274,6 +289,7 @@ abstract final class RouterPbtActions {
     )
     predicateOf,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    RouterQueuePolicy Function(H host, PbtContext ctx)? policyOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, Future<void> future)? onPending,
@@ -288,9 +304,10 @@ abstract final class RouterPbtActions {
         (allowClosed || _isRouterOpen(routerOf(host))),
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
+      final resolvedPolicy = policyOf?.call(host, ctx) ?? policy;
       final future = routerOf(
         host,
-      ).popUntil(predicateOf(host, ctx), policy: policy);
+      ).popUntil(predicateOf(host, ctx), policy: resolvedPolicy);
       if (onPending != null) {
         onPending(host, _guardVoidFuture(host, future, onError));
       } else {
@@ -307,6 +324,7 @@ abstract final class RouterPbtActions {
     required NavigationRouter Function(H host) routerOf,
     required NavigationRoute Function(H host, PbtContext ctx) routeOf,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    RouterQueuePolicy Function(H host, PbtContext ctx)? policyOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, NavigationRoute route, Future<void> future)?
@@ -323,7 +341,8 @@ abstract final class RouterPbtActions {
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
       final route = routeOf(host, ctx);
-      final future = routerOf(host).replaceTop(route, policy: policy);
+      final resolvedPolicy = policyOf?.call(host, ctx) ?? policy;
+      final future = routerOf(host).replaceTop(route, policy: resolvedPolicy);
       if (onPending != null) {
         onPending(host, route, _guardVoidFuture(host, future, onError));
       } else {
@@ -340,6 +359,7 @@ abstract final class RouterPbtActions {
     required NavigationRouter Function(H host) routerOf,
     required List<NavigationRoute> Function(H host, PbtContext ctx) routesOf,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    RouterQueuePolicy Function(H host, PbtContext ctx)? policyOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, List<NavigationRoute> routes, Future<void> future)?
@@ -356,7 +376,8 @@ abstract final class RouterPbtActions {
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
       final routes = routesOf(host, ctx);
-      final future = routerOf(host).setStack(routes, policy: policy);
+      final resolvedPolicy = policyOf?.call(host, ctx) ?? policy;
+      final future = routerOf(host).setStack(routes, policy: resolvedPolicy);
       if (onPending != null) {
         onPending(host, routes, _guardVoidFuture(host, future, onError));
       } else {
@@ -372,33 +393,162 @@ abstract final class RouterPbtActions {
     int weight = 1,
     required NavigationRouter Function(H host) routerOf,
     required RouterEvent Function(H host, PbtContext ctx) eventOf,
-    required CancelToken Function(H host, PbtContext ctx) cancelTokenOf,
+    CancelToken Function(H host, PbtContext ctx)? cancelTokenOf,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, RouterEvent event, Future<void> future)? onPending,
+    void Function(
+      H host,
+      RouterEvent event,
+      Future<void> future,
+      CancelSource? source,
+    )?
+    onPendingWithSource,
     void Function(H host, Object error, StackTrace stack)? onError,
     String? label,
     void Function(H host, RouterEvent event)? onAfter,
+  }) {
+    assert(
+      cancelTokenOf != null || createCancelSource != null,
+      'Provide cancelTokenOf or createCancelSource.',
+    );
+    return PbtAction<H>.guided(
+      name: name,
+      weight: weight,
+      guard: (host) =>
+          (guard?.call(host) ?? true) &&
+          (allowClosed || _isRouterOpen(routerOf(host))),
+      run: (host, ctx) {
+        if (label != null) ctx.classify(label);
+        final source = createCancelSource?.call(host, ctx);
+        if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+          source.cancel(
+            preCancelReasonOf?.call(host, ctx) ??
+                ExternalCancelReason('pbt_pre_cancel:$name'),
+          );
+        }
+        final token = cancelTokenOf?.call(host, ctx) ?? source!.token;
+        final inner = eventOf(host, ctx);
+        final wrapped = CancelGuardedRouterEvent(inner, cancelToken: token);
+        final future = routerOf(host).addCompletable(wrapped);
+        if (onPendingWithSource != null || onPending != null) {
+          final guarded = _guardVoidFuture(host, future, onError);
+          onPending?.call(host, wrapped, guarded);
+          onPendingWithSource?.call(host, wrapped, guarded, source);
+        } else {
+          _handleAsyncFailure(host, future, onError);
+        }
+        onAfter?.call(host, wrapped);
+      },
+    );
+  }
+
+  /// Builds an atomic action starting a [CommandPlan] on a
+  /// [RouterStateMachine] (defaulting to its shared `commandLane`).
+  static PbtAction<H> runPlan<H>({
+    String name = 'router_run_plan',
+    int weight = 1,
+    required RouterStateMachine Function(H host) routerOf,
+    required CommandPlan<RouterState, RouterEvent> Function(
+      H host,
+      PbtContext ctx,
+    )
+    buildPlan,
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
+    bool useRouterCommandLane = true,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
+    bool allowUninitialized = false,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, Future<PlanOutcome> future, CancelSource? source)?
+    onStarted,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? label,
+    void Function(H host, CancelSource? source)? onAfter,
   }) => PbtAction<H>.guided(
     name: name,
     weight: weight,
-    guard: (host) =>
-        (guard?.call(host) ?? true) &&
-        (allowClosed || _isRouterOpen(routerOf(host))),
+    guard: (host) {
+      if (!(guard?.call(host) ?? true)) return false;
+      final router = routerOf(host);
+      return (allowUninitialized || router.isInitialized) &&
+          (allowClosed || _isRouterOpen(router));
+    },
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
-      final inner = eventOf(host, ctx);
-      final wrapped = CancelGuardedRouterEvent(
-        inner,
-        cancelToken: cancelTokenOf(host, ctx),
-      );
-      final future = routerOf(host).addCompletable(wrapped);
-      if (onPending != null) {
-        onPending(host, wrapped, _guardVoidFuture(host, future, onError));
+      final router = routerOf(host);
+      final source = createCancelSource?.call(host, ctx);
+      if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+        source.cancel(
+          preCancelReasonOf?.call(host, ctx) ??
+              ExternalCancelReason('pbt_pre_cancel:$name'),
+        );
+      }
+      final dispatch =
+          dispatchOf?.call(host, ctx) ??
+          (useRouterCommandLane
+              ? DispatchPolicy.onLane(router.commandLane)
+              : const DispatchPolicy.none());
+      Future<PlanOutcome> future;
+      try {
+        future = router.runPlan(
+          buildPlan(host, ctx),
+          dispatch: dispatch,
+          cancelToken: source?.token,
+        );
+      } catch (error, stack) {
+        if (error is TemporalViolation || onError == null) rethrow;
+        onError(host, error, stack);
+        return;
+      }
+      if (onStarted != null) {
+        if (onError != null) {
+          unawaited(
+            future.then<void>(
+              (_) {},
+              onError: (Object error, StackTrace stack) {
+                if (error is TemporalViolation) {
+                  Error.throwWithStackTrace(error, stack);
+                }
+                onError(host, error, stack);
+              },
+            ),
+          );
+        }
+        onStarted(host, future, source);
       } else {
         _handleAsyncFailure(host, future, onError);
       }
-      onAfter?.call(host, wrapped);
+      onAfter?.call(host, source);
+    },
+  );
+
+  /// Builds an atomic action cancelling a single active [CancelSource].
+  static PbtAction<H> cancelToken<H>({
+    String name = 'router_cancel_token',
+    int weight = 1,
+    required CancelSource? Function(H host, PbtContext ctx) selectSource,
+    CancelReason Function(H host, PbtContext ctx)? reasonOf,
+    bool Function(H host)? guard,
+    String? label,
+    void Function(H host, CancelSource source)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) {
+      final source = selectSource(host, ctx);
+      if (source == null || source.token.isCancelled) return;
+      if (label != null) ctx.classify(label);
+      source.cancel(
+        reasonOf?.call(host, ctx) ?? ExternalCancelReason('pbt_cancel:$name'),
+      );
+      onAfter?.call(host, source);
     },
   );
 
@@ -411,6 +561,7 @@ abstract final class RouterPbtActions {
     Object? Function(H host, PbtContext ctx)? entryTypeOf,
     RouteStackMutationType mutationType = RouteStackMutationType.setStack,
     RouterQueuePolicy policy = RouterQueuePolicy.sequential,
+    RouterQueuePolicy Function(H host, PbtContext ctx)? policyOf,
     bool allowClosed = false,
     bool Function(H host)? guard,
     void Function(H host, Uri uri, Future<void> future)? onPending,
@@ -426,12 +577,13 @@ abstract final class RouterPbtActions {
     run: (host, ctx) {
       if (label != null) ctx.classify(label);
       final uri = uriOf(host, ctx);
+      final resolvedPolicy = policyOf?.call(host, ctx) ?? policy;
       final future = routerOf(host).addCompletable(
         ResolveRawPathRouterEvent(
           uri,
           entryType: entryTypeOf?.call(host, ctx),
           mutationType: mutationType,
-          policy: policy,
+          policy: resolvedPolicy,
         ),
       );
       if (onPending != null) {

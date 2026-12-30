@@ -197,6 +197,7 @@ final class _AtomicSmHarness {
   temporalObserver;
   final subscriptions = <StreamSubscription<dynamic>>[];
   final observers = <StateMachineObserver>[];
+  final coordObservers = <CoordinationTemporalObserver>[];
   final stateDetaches = <VoidCallback>[];
   final signalListeners = <SignalListener>[];
   final tokenListeners = <SignalListener>[];
@@ -267,6 +268,10 @@ final class _AtomicSmHarness {
       temporalDisposed = true;
       temporalObserver.dispose();
     }
+    for (final observer in coordObservers) {
+      observer.dispose();
+    }
+    coordObservers.clear();
   }
 }
 
@@ -314,6 +319,7 @@ final class _AtomicSupHarness {
   late final StateMachinePlanKeySource<_SupPhase> source;
   late final StateMachineSupervisor<_SupPhase, int, Object> supervisor;
   final observers = <StateMachineObserver>[];
+  final planSources = <CancelSource>[];
   final pending = <Future<Object?>>[];
   int nextId = 0;
   int errorCount = 0;
@@ -322,6 +328,13 @@ final class _AtomicSupHarness {
 
   Future<void> dispose() async {
     await Future.wait(pending);
+    for (final source in planSources) {
+      if (!source.token.isCancelled) {
+        source.cancel(const ExternalCancelReason('sup_harness_dispose'));
+      }
+      source.dispose();
+    }
+    planSources.clear();
     await Future<void>.sync(supervisor.dispose);
     source.dispose();
   }
@@ -509,6 +522,23 @@ void main() {
           h.temporalObserver.dispose();
         },
       ),
+      StateMachinePbtActions.attachCoordinationObserver<
+        _AtomicSmHarness,
+        int,
+        Object
+      >(
+        name: 'attach_coordination_observer',
+        weight: 1,
+        machineOf: (h) => h.machine,
+        onAttached: (h, observer) => h.coordObservers.add(observer),
+      ),
+      StateMachinePbtActions.disposeCoordinationObserver<_AtomicSmHarness>(
+        name: 'dispose_coordination_observer',
+        weight: 1,
+        guard: (h) => h.coordObservers.isNotEmpty,
+        selectObserver: (h, _) =>
+            h.coordObservers.isEmpty ? null : h.coordObservers.removeLast(),
+      ),
       StateMachinePbtActions.disposeCancelSource<_AtomicSmHarness>(
         name: 'dispose_cancel_source',
         weight: 2,
@@ -533,6 +563,20 @@ void main() {
         machineOf: (h) => h.machine,
         buildEvent: (h, _) => _AtomicEvent('e${h.nextId++}'),
         onPending: (h, _, future) => h.pending.add(future),
+      ),
+      StateMachinePbtActions.dispatchWithCancel<_AtomicSmHarness, int, Object>(
+        name: 'dispatch_with_cancel',
+        weight: 2,
+        classification: 'dispatch_with_cancel',
+        machineOf: (h) => h.machine,
+        createCancelSource: (h, _) {
+          final source = CancelSource();
+          h.sources.add(source);
+          return source;
+        },
+        preCancel: (_, _) => true,
+        buildEvent: (h, _, _) => _AtomicEvent('ec${h.nextId++}'),
+        onPending: (h, _, future, _) => h.pending.add(future),
       ),
       StateMachinePbtActions.dispatch<_AtomicSmHarness, int, Object>(
         name: 'dispatch_uninit_or_closed',
@@ -611,6 +655,15 @@ void main() {
         classification: 'throwing_observer',
         targetOf: (h) => h.machine,
         throwOnChange: true,
+        oneShot: true,
+        onRegistered: (h, observer) => h.observers.add(observer),
+      ),
+      StateMachinePbtActions.registerThrowingCommandObserver<_AtomicSmHarness>(
+        name: 'register_throwing_command_observer',
+        weight: 2,
+        classification: 'throwing_command_observer',
+        targetOf: (h) => h.machine,
+        throwOnComplete: true,
         oneShot: true,
         onRegistered: (h, observer) => h.observers.add(observer),
       ),
@@ -811,6 +864,8 @@ void main() {
           'init_repeat_allowed',
           'register_observer',
           'register_throwing_observer',
+          'register_throwing_command_observer',
+          'attach_coordination_observer',
           'attach_state_listener',
           'attach_throwing_state_listener',
           'subscribe_ext_stream',
@@ -826,6 +881,7 @@ void main() {
           'start_periodic',
           'stop_periodic',
           'dispatch_event',
+          'dispatch_with_cancel',
           'burst_dispatch',
           'run_signal_batch',
           'run_plan',
@@ -837,6 +893,7 @@ void main() {
           'report_error',
           'check_quiescence',
           'dispose_temporal_observer',
+          'dispose_coordination_observer',
           'ext_event',
           'emit_ext_notice',
           'complete_one_fuzz',
@@ -855,7 +912,7 @@ void main() {
     final result = await runTemporalGenerator(
       generator,
       runs: 10,
-      maxSteps: 54,
+      maxSteps: 60,
       seed: 42,
       throwOnFailure: true,
     );
@@ -871,6 +928,7 @@ void main() {
         'override_selector',
         'register_disposer',
         'dispatch',
+        'dispatch_with_cancel',
         'burst',
         'signal_batch',
         'plan',
@@ -878,6 +936,7 @@ void main() {
         'cancel_token',
         'observer',
         'throwing_observer',
+        'throwing_command_observer',
         'ext',
         'ext_out',
         'dispose',
@@ -1031,6 +1090,22 @@ void main() {
           supervisorOf: (h) => h.supervisor,
           groupOf: (h, _) => (h.supervisor.activeMachine! as _SupChild).group,
         ),
+        SupervisorPbtActions.runActiveChildPlan<
+          _AtomicSupHarness,
+          _SupPhase,
+          int,
+          Object
+        >(
+          weight: 2,
+          supervisorOf: (h) => h.supervisor,
+          createCancelSource: (h, _) {
+            final source = CancelSource();
+            h.planSources.add(source);
+            return source;
+          },
+          buildPlan: (_, _) => const CommandPlan<int, Object>.empty(),
+          onStarted: (h, future, _) => h.pending.add(future),
+        ),
         StateMachinePbtActions.cancelGroup<_AtomicSupHarness, int, Object>(
           name: 'nullable_cancel_child_group',
           weight: 2,
@@ -1080,6 +1155,7 @@ void main() {
             'supervisor_resync',
             'mutate_key_signal',
             'supervisor_cancel_child_group',
+            'supervisor_run_active_child_plan',
             'nullable_cancel_child_group',
             'supervisor_await_settled',
             'supervisor_unregister_observer',
@@ -1093,7 +1169,7 @@ void main() {
       final result = await runTemporalGenerator(
         generator,
         runs: 10,
-        maxSteps: 22,
+        maxSteps: 25,
         seed: 7,
         throwOnFailure: true,
       );

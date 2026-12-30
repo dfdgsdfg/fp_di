@@ -370,6 +370,85 @@ abstract final class SupervisorPbtActions {
     },
   );
 
+  /// Builds an atomic action starting a [CommandPlan] on the supervisor's
+  /// active [CommandStateMachine] child without blocking on its completion.
+  static PbtAction<H> runActiveChildPlan<H, K, S, E>({
+    String name = 'supervisor_run_active_child_plan',
+    int weight = 1,
+    required StateMachineSupervisor<K, S, E> Function(H host) supervisorOf,
+    required CommandPlan<S, E> Function(H host, PbtContext ctx) buildPlan,
+    DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
+    bool allowUninitialized = false,
+    bool allowClosed = false,
+    bool yieldMicrotask = false,
+    FutureOr<void> Function(H host)? flush,
+    bool Function(H host)? guard,
+    void Function(H host, Future<PlanOutcome> future, CancelSource? source)?
+    onStarted,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final active = supervisorOf(host).activeMachine;
+      return active is CommandStateMachine<S, E> &&
+          (allowUninitialized || active.isInitialized) &&
+          (allowClosed || (!active.isDisposing && !active.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) async {
+      final active = supervisorOf(host).activeMachine;
+      if (active is! CommandStateMachine<S, E>) return;
+      if (classification != null) ctx.classify(classification);
+      final source = createCancelSource?.call(host, ctx);
+      if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+        source.cancel(
+          preCancelReasonOf?.call(host, ctx) ??
+              ExternalCancelReason('pbt_pre_cancel:$name'),
+        );
+      }
+      Future<PlanOutcome> future;
+      try {
+        future = active.runPlan(
+          buildPlan(host, ctx),
+          dispatch: dispatchOf?.call(host, ctx) ?? const DispatchPolicy.none(),
+          cancelToken: source?.token,
+        );
+      } catch (error, stack) {
+        if (error is TemporalViolation || onError == null) rethrow;
+        onError(host, error, stack);
+        return;
+      }
+      if (onStarted != null) {
+        if (onError != null) {
+          unawaited(
+            future.then<void>(
+              (_) {},
+              onError: (Object error, StackTrace stack) {
+                if (error is TemporalViolation) {
+                  Error.throwWithStackTrace(error, stack);
+                }
+                onError(host, error, stack);
+              },
+            ),
+          );
+        }
+        onStarted(host, future, source);
+      } else {
+        _handleAsyncFailure(host, future, onError);
+      }
+      onAfter?.call(host);
+      if (yieldMicrotask) {
+        await _yieldTurn(host, flush);
+      }
+    },
+  );
+
   /// Builds an atomic action disposing a [StateMachinePlanKeySource].
   static PbtAction<H> disposeKeySource<H, K>({
     String name = 'dispose_key_source',

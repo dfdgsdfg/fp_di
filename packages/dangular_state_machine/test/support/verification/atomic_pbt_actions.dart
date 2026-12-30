@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart'
+    show CoordinationTemporalObserver, CoordinationTemporalViolationHandler;
 import 'package:temporal_prop/temporal_prop.dart';
 
 part 'fuzz_pbt_actions.dart';
@@ -168,6 +170,107 @@ final class _ThrowingStateMachineObserver extends StateMachineObserver {
       _maybeThrow(throwOnDispose);
 }
 
+final class _ThrowingCommandObserver extends StateMachineObserver
+    with CommandObserver {
+  _ThrowingCommandObserver({
+    required this.buildError,
+    required this.throwOnStart,
+    required this.throwOnCancel,
+    required this.throwOnComplete,
+    required this.throwOnCommandError,
+    required this.oneShot,
+    this.onStart,
+    this.onCancel,
+    this.onComplete,
+    this.onCommandErrorCallback,
+  });
+
+  final Object Function() buildError;
+  final bool throwOnStart;
+  final bool throwOnCancel;
+  final bool throwOnComplete;
+  final bool throwOnCommandError;
+  final bool oneShot;
+  final void Function(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  )?
+  onStart;
+  final void Function(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  )?
+  onCancel;
+  final void Function(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  )?
+  onComplete;
+  final void Function(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  )?
+  onCommandErrorCallback;
+  bool _fired = false;
+
+  void _maybeThrow(bool enabled) {
+    if (!enabled) return;
+    if (oneShot && _fired) return;
+    _fired = true;
+    Error.throwWithStackTrace(buildError(), StackTrace.current);
+  }
+
+  @override
+  void onCommandStart(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {
+    onStart?.call(sm, command, event);
+    _maybeThrow(throwOnStart);
+  }
+
+  @override
+  void onCommandCancel(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    CancelReason reason,
+  ) {
+    onCancel?.call(sm, command, event, reason);
+    _maybeThrow(throwOnCancel);
+  }
+
+  @override
+  void onCommandComplete(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+  ) {
+    onComplete?.call(sm, command, event);
+    _maybeThrow(throwOnComplete);
+  }
+
+  @override
+  void onCommandError(
+    StateMachine<dynamic, dynamic> sm,
+    Command<dynamic, dynamic> command,
+    Object? event,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    onCommandErrorCallback?.call(sm, command, event, error, stackTrace);
+    _maybeThrow(throwOnCommandError);
+  }
+}
+
 /// Reusable one-operation [PbtAction] builders for [StateMachine] and
 /// [CommandStateMachine] hosts and harnesses under [TemporalGenerator].
 abstract final class StateMachinePbtActions {
@@ -253,6 +356,67 @@ abstract final class StateMachinePbtActions {
       );
       if (!ok) return;
       onAfter?.call(host, event);
+      if (yieldMicrotask) {
+        await _yieldTurn(host, flush);
+      }
+    },
+  );
+
+  /// Builds an atomic action dispatching a single event with an optional
+  /// per-event [CancelSource] (optionally pre-cancelled before dispatch).
+  static PbtAction<H> dispatchWithCancel<H, S, E>({
+    required String name,
+    int weight = 1,
+    required StateMachine<S, E> Function(H host) machineOf,
+    required E Function(H host, PbtContext ctx, CancelToken? cancelToken)
+    buildEvent,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
+    bool Function(H host, PbtContext ctx)? preCancel,
+    CancelReason Function(H host, PbtContext ctx)? preCancelReasonOf,
+    bool Function(H host)? guard,
+    bool useCompletable = true,
+    bool allowUninitialized = false,
+    bool allowClosed = false,
+    bool yieldMicrotask = false,
+    FutureOr<void> Function(H host)? flush,
+    void Function(H host, E event, Future<void> future, CancelSource? source)?
+    onPending,
+    void Function(H host, E event, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, E event, CancelSource? source)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return (allowUninitialized || machine.isInitialized) &&
+          (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) async {
+      if (classification != null) ctx.classify(classification);
+      final machine = machineOf(host);
+      final source = createCancelSource?.call(host, ctx);
+      if (source != null && (preCancel?.call(host, ctx) ?? false)) {
+        source.cancel(
+          preCancelReasonOf?.call(host, ctx) ??
+              ExternalCancelReason('pbt_pre_cancel:$name'),
+        );
+      }
+      final event = buildEvent(host, ctx, source?.token);
+      final ok = _dispatchOne(
+        host: host,
+        machine: machine,
+        event: event,
+        useCompletable: useCompletable,
+        onPending: onPending == null
+            ? null
+            : (H h, E ev, Future<void> future) =>
+                  onPending(h, ev, future, source),
+        onError: onError,
+      );
+      if (!ok) return;
+      onAfter?.call(host, event, source);
       if (yieldMicrotask) {
         await _yieldTurn(host, flush);
       }
@@ -352,7 +516,7 @@ abstract final class StateMachinePbtActions {
     required CommandStateMachine<S, E> Function(H host) machineOf,
     required CommandPlan<S, E> Function(H host, PbtContext ctx) buildPlan,
     DispatchPolicy Function(H host, PbtContext ctx)? dispatchOf,
-    CancelSource Function(H host, PbtContext ctx)? createCancelSource,
+    CancelSource? Function(H host, PbtContext ctx)? createCancelSource,
     bool allowUninitialized = false,
     bool allowClosed = false,
     bool Function(H host)? guard,
@@ -815,6 +979,65 @@ abstract final class StateMachinePbtActions {
     },
   );
 
+  /// Builds an atomic action attaching a [CoordinationTemporalObserver] to a
+  /// [CommandStateMachine].
+  static PbtAction<H> attachCoordinationObserver<H, S, E>({
+    String name = 'attach_coordination_observer',
+    int weight = 1,
+    required CommandStateMachine<S, E> Function(H host) machineOf,
+    bool includeLiveness = false,
+    bool registerInRegistry = false,
+    CoordinationTemporalViolationHandler? onTemporalViolation,
+    bool allowClosed = false,
+    bool Function(H host)? guard,
+    void Function(H host, CoordinationTemporalObserver observer)? onAttached,
+    String? classification,
+    void Function(H host, CoordinationTemporalObserver observer)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) {
+      final machine = machineOf(host);
+      return (allowClosed || (!machine.isDisposing && !machine.isDisposed)) &&
+          (guard?.call(host) ?? true);
+    },
+    run: (host, ctx) {
+      if (classification != null) ctx.classify(classification);
+      final observer = CoordinationTemporalObserver.attach(
+        machineOf(host),
+        includeLiveness: includeLiveness,
+        registerInRegistry: registerInRegistry,
+        onTemporalViolation: onTemporalViolation,
+      );
+      onAttached?.call(host, observer);
+      onAfter?.call(host, observer);
+    },
+  );
+
+  /// Builds an atomic action disposing a [CoordinationTemporalObserver].
+  static PbtAction<H> disposeCoordinationObserver<H>({
+    String name = 'dispose_coordination_observer',
+    int weight = 1,
+    required CoordinationTemporalObserver? Function(H host, PbtContext ctx)
+    selectObserver,
+    bool Function(H host)? guard,
+    void Function(H host, CoordinationTemporalObserver observer)? onDisposed,
+    String? classification,
+    void Function(H host, CoordinationTemporalObserver observer)? onAfter,
+  }) => PbtAction<H>.guided(
+    name: name,
+    weight: weight,
+    guard: (host) => guard?.call(host) ?? true,
+    run: (host, ctx) {
+      final observer = selectObserver(host, ctx);
+      if (observer == null || observer.isDisposed) return;
+      if (classification != null) ctx.classify(classification);
+      observer.dispose();
+      onDisposed?.call(host, observer);
+      onAfter?.call(host, observer);
+    },
+  );
+
   /// Builds an atomic action cancelling a single active [CancelSource].
   static PbtAction<H> cancelToken<H>({
     String name = 'cancel_token',
@@ -939,6 +1162,77 @@ abstract final class StateMachinePbtActions {
       throwOnError: throwOnError,
       throwOnDispose: throwOnDispose,
       oneShot: oneShot,
+    ),
+  );
+
+  /// Builds a fault-injection action registering a [CommandObserver] that runs
+  /// optional re-entrancy hooks and throws on the selected callbacks.
+  static PbtAction<H> registerThrowingCommandObserver<H>({
+    String name = 'register_throwing_command_observer',
+    int weight = 1,
+    required ObserverManageable Function(H host) targetOf,
+    bool throwOnStart = false,
+    bool throwOnCancel = false,
+    bool throwOnComplete = true,
+    bool throwOnCommandError = false,
+    bool oneShot = true,
+    void Function(
+      StateMachine<dynamic, dynamic> sm,
+      Command<dynamic, dynamic> command,
+      Object? event,
+    )?
+    onStart,
+    void Function(
+      StateMachine<dynamic, dynamic> sm,
+      Command<dynamic, dynamic> command,
+      Object? event,
+      CancelReason reason,
+    )?
+    onCancel,
+    void Function(
+      StateMachine<dynamic, dynamic> sm,
+      Command<dynamic, dynamic> command,
+      Object? event,
+    )?
+    onComplete,
+    void Function(
+      StateMachine<dynamic, dynamic> sm,
+      Command<dynamic, dynamic> command,
+      Object? event,
+      Object error,
+      StackTrace stackTrace,
+    )?
+    onCommandError,
+    bool allowClosed = false,
+    Object Function(H host, PbtContext ctx)? buildError,
+    bool Function(H host)? guard,
+    void Function(H host, StateMachineObserver observer)? onRegistered,
+    void Function(H host, Object error, StackTrace stack)? onError,
+    String? classification,
+    void Function(H host, StateMachineObserver observer)? onAfter,
+  }) => registerObserver<H>(
+    name: name,
+    weight: weight,
+    targetOf: targetOf,
+    allowClosed: allowClosed,
+    guard: guard,
+    onRegistered: onRegistered,
+    onError: onError,
+    classification: classification,
+    onAfter: onAfter,
+    createObserver: (host, ctx) => _ThrowingCommandObserver(
+      buildError: () =>
+          buildError?.call(host, ctx) ??
+          StateError('pbt_throwing_command_observer:$name'),
+      throwOnStart: throwOnStart,
+      throwOnCancel: throwOnCancel,
+      throwOnComplete: throwOnComplete,
+      throwOnCommandError: throwOnCommandError,
+      oneShot: oneShot,
+      onStart: onStart,
+      onCancel: onCancel,
+      onComplete: onComplete,
+      onCommandErrorCallback: onCommandError,
     ),
   );
 

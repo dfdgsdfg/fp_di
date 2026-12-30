@@ -1219,107 +1219,107 @@ void main() {
       var reentrantEvictCount = 0;
 
       final actions = <PbtAction<_LaneQueuePbtHarness>>[
-        PbtAction.guided(
+        StateMachinePbtActions.dispatchWithCancel<
+          _LaneQueuePbtHarness,
+          int,
+          Object
+        >(
           name: 'dispatch_slot_a',
           weight: 5,
-          guard: (h) => !h.disposed && !h.machine.isDisposed,
-          run: (h, ctx) {
-            final behavior = LaneQueueBehavior.values[ctx.rng.nextInt(3)];
-            final useToken = ctx.rng.nextBool();
-            final source = useToken ? h.newSource() : null;
-            if (useToken && ctx.rng.nextInt(5) == 0) {
-              source!.cancel(const ExternalCancelReason('pre-admit'));
-            }
-            final ev = _LanePbtEv(
-              h.nextId++,
-              slot: 'A',
-              behavior: behavior,
-              token: source?.token,
-              onInflightCancel: () => inflightCancelCount++,
-            );
-            h.trackEvent(ev, h.machine.addCompletable(ev));
-          },
+          machineOf: (h) => h.machine,
+          createCancelSource: (h, ctx) =>
+              ctx.rng.nextBool() ? h.newSource() : null,
+          preCancel: (_, ctx) => ctx.rng.nextInt(5) == 0,
+          buildEvent: (h, ctx, token) => _LanePbtEv(
+            h.nextId++,
+            slot: 'A',
+            behavior: LaneQueueBehavior.values[ctx.rng.nextInt(3)],
+            token: token,
+            onInflightCancel: () => inflightCancelCount++,
+          ),
+          onPending: (h, ev, future, _) =>
+              h.trackEvent(ev as _LanePbtBase, future),
         ),
-        PbtAction.guided(
+        StateMachinePbtActions.dispatchWithCancel<
+          _LaneQueuePbtHarness,
+          int,
+          Object
+        >(
           name: 'dispatch_slot_b',
           weight: 3,
-          guard: (h) => !h.disposed && !h.machine.isDisposed,
-          run: (h, ctx) {
-            final behavior = LaneQueueBehavior.values[ctx.rng.nextInt(3)];
-            final source = ctx.rng.nextBool() ? h.newSource() : null;
-            final ev = _LanePbtOtherEv(
-              h.nextId++,
-              behavior: behavior,
-              token: source?.token,
-              onInflightCancel: () => inflightCancelCount++,
-            );
-            h.trackEvent(ev, h.machine.addCompletable(ev));
-          },
+          machineOf: (h) => h.machine,
+          createCancelSource: (h, ctx) =>
+              ctx.rng.nextBool() ? h.newSource() : null,
+          buildEvent: (h, ctx, token) => _LanePbtOtherEv(
+            h.nextId++,
+            behavior: LaneQueueBehavior.values[ctx.rng.nextInt(3)],
+            token: token,
+            onInflightCancel: () => inflightCancelCount++,
+          ),
+          onPending: (h, ev, future, _) =>
+              h.trackEvent(ev as _LanePbtBase, future),
         ),
-        PbtAction.guided(
+        StateMachinePbtActions.dispatchWithCancel<
+          _LaneQueuePbtHarness,
+          int,
+          Object
+        >(
           name: 'dispatch_debounced',
           weight: 3,
-          guard: (h) => !h.disposed && !h.machine.isDisposed,
-          run: (h, ctx) {
-            final source = h.newSource();
-            final ev = _LanePbtDebouncedEv(h.nextId++, token: source.token);
-            h.trackEvent(ev, h.machine.addCompletable(ev));
-          },
+          machineOf: (h) => h.machine,
+          createCancelSource: (h, _) => h.newSource(),
+          buildEvent: (h, _, token) =>
+              _LanePbtDebouncedEv(h.nextId++, token: token),
+          onPending: (h, ev, future, _) =>
+              h.trackEvent(ev as _LanePbtBase, future),
         ),
-        PbtAction.guided(
+        StateMachinePbtActions.runPlan<_LaneQueuePbtHarness, int, Object>(
           name: 'run_ensure_plan_on_lane',
           weight: 2,
-          guard: (h) => !h.disposed && !h.machine.isDisposed,
-          run: (h, ctx) {
-            final source = ctx.rng.nextBool() ? h.newSource() : null;
-            final plan =
-                CommandPlan.awaitEffect<int, Object, void>(
-                  (_) =>
-                      h.fuzz.schedule<void>('plan-body:${h.nextId++}', () {}),
-                ).ensure(
-                  CommandPlan<int, Object>.dispatch(
-                    _LanePbtEv(
-                      h.nextId++,
-                      slot: 'A',
-                      behavior: LaneQueueBehavior.dropIfBusy,
-                      token: CancelToken.cancelled(),
-                      onExecute: () => ensureProtectedCount++,
-                    ),
+          machineOf: (h) => h.machine,
+          dispatchOf: (h, _) => DispatchPolicy.onLane(h.machine.lane),
+          createCancelSource: (h, ctx) =>
+              ctx.rng.nextBool() ? h.newSource() : null,
+          buildPlan: (h, _) =>
+              CommandPlan.awaitEffect<int, Object, void>(
+                (_) => h.fuzz.schedule<void>('plan-body:${h.nextId++}', () {}),
+              ).ensure(
+                CommandPlan<int, Object>.dispatch(
+                  _LanePbtEv(
+                    h.nextId++,
+                    slot: 'A',
+                    behavior: LaneQueueBehavior.dropIfBusy,
+                    token: CancelToken.cancelled(),
+                    onExecute: () => ensureProtectedCount++,
                   ),
-                );
-            h.pending.add(
-              h.machine.runPlan(
-                plan,
-                dispatch: DispatchPolicy.onLane(h.machine.lane),
-                cancelToken: source?.token,
+                ),
               ),
-            );
-          },
+          onStarted: (h, future, _) => h.pending.add(future),
         ),
-        PbtAction.guided(
+        StateMachinePbtActions.cancelToken<_LaneQueuePbtHarness>(
           name: 'cancel_one_token',
           weight: 5,
           guard: (h) => h.openSources.isNotEmpty,
-          run: (h, ctx) {
-            final idx = ctx.rng.nextInt(h.openSources.length);
-            final src = h.openSources.removeAt(idx);
-            src.cancel(const ExternalCancelReason('fuzz-cancel'));
-          },
+          selectSource: (h, ctx) => h.openSources.isEmpty
+              ? null
+              : h.openSources.removeAt(ctx.rng.nextInt(h.openSources.length)),
         ),
-        PbtAction.guided(
+        FuzzPbtActions.completeOne<_LaneQueuePbtHarness>(
           name: 'complete_one_fuzz',
           weight: 6,
-          guard: (h) => h.fuzz.hasPending,
-          run: (h, ctx) {
-            h.fuzz.completeRandom(ctx.rng, errorProbability: 0.15);
-          },
+          fuzzOf: (h) => h.fuzz,
+          errorProbability: 0.15,
+          yieldMicrotask: false,
         ),
-        PbtAction.guided(
+        StateMachinePbtActions.dispose<_LaneQueuePbtHarness>(
           name: 'dispose_mid_flight',
           weight: 1,
           guard: (h) => !h.disposed && !h.machine.isDisposed,
-          run: (h, _) async {
-            await h.disposeMidFlight();
+          targetOf: (h) => h.machine,
+          customDispose: (h) {
+            final future = h.disposeMidFlight();
+            h.pendingDispose = future;
+            return future;
           },
         ),
       ];
@@ -1345,6 +1345,11 @@ void main() {
         shrink: true,
       );
       expect(result.passed, isTrue, reason: '${result.failure}');
+      final report = result.report!;
+      expect(report.vacuousProperties, isEmpty);
+      for (final entry in report.actionStats.entries) {
+        expect(entry.value.executed, greaterThan(0), reason: entry.key);
+      }
       expect(dropIfBusyCount, greaterThan(0));
       expect(replaceQueuedCount, greaterThan(0));
       expect(preStartCancelCount, greaterThan(0));
@@ -2461,6 +2466,7 @@ final class _LaneQueuePbtHarness {
   int nextId = 1;
   bool didReentrantEvict = false;
   bool disposed = false;
+  Future<void>? pendingDispose;
 
   CancelSource newSource() {
     final source = CancelSource();
@@ -2523,6 +2529,11 @@ final class _LaneQueuePbtHarness {
   }
 
   Future<void> dispose() async {
+    final inFlightDispose = pendingDispose;
+    if (inFlightDispose != null) {
+      await inFlightDispose;
+      return;
+    }
     if (disposed) return;
     disposed = true;
     await _settleAll();

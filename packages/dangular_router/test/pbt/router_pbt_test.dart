@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:dangular_router/dangular_router.dart';
 import 'package:dangular_state_machine/dangular_state_machine.dart';
+import 'package:dangular_state_machine/testing.dart'
+    show CoordinationTemporalObserver;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fp_path/fp_path.dart';
@@ -374,6 +376,163 @@ void main() {
     await done.future;
     expect(uncaughtZoneErrors, isEmpty);
   });
+
+  test('single commandLane stateful PBT verifies RouterStateMachine with '
+      'CoordinationTemporalObserver across dynamic policies, guarded events, '
+      'and CommandPlan ensure', () async {
+    var droppableDrops = 0;
+    var restartableReplacements = 0;
+    var preStartCancels = 0;
+    var inflightCancels = 0;
+    var plansExecuted = 0;
+    var ensureStepsExecuted = 0;
+
+    RouterQueuePolicy randomPolicy(PbtContext ctx) =>
+        RouterQueuePolicy.values[ctx.rng.nextInt(
+          RouterQueuePolicy.values.length,
+        )];
+
+    final actions = <PbtAction<_RouterLaneCoordHarness>>[
+      RouterPbtActions.push<_RouterLaneCoordHarness>(
+        name: 'router_push_dynamic',
+        weight: 4,
+        routerOf: (h) => h.router,
+        routeOf: (h, ctx) => h.pickRoute(ctx),
+        policyOf: (_, ctx) => randomPolicy(ctx),
+        onPending: (h, _, future) => h.pending.add(future),
+      ),
+      RouterPbtActions.pop<_RouterLaneCoordHarness>(
+        name: 'router_pop_dynamic',
+        weight: 2,
+        routerOf: (h) => h.router,
+        policyOf: (_, ctx) => randomPolicy(ctx),
+        onPending: (h, future) => h.pending.add(future),
+      ),
+      RouterPbtActions.replaceTop<_RouterLaneCoordHarness>(
+        name: 'router_replace_top_dynamic',
+        weight: 2,
+        routerOf: (h) => h.router,
+        routeOf: (h, ctx) => h.pickRoute(ctx),
+        policyOf: (_, ctx) => randomPolicy(ctx),
+        onPending: (h, _, future) => h.pending.add(future),
+      ),
+      RouterPbtActions.dispatch<_RouterLaneCoordHarness>(
+        name: 'router_dispatch_fuzz_push',
+        weight: 5,
+        routerOf: (h) => h.router,
+        eventOf: (h, ctx) => _FuzzPushEvent(
+          h.nextId++,
+          h.pickRoute(ctx),
+          policy: randomPolicy(ctx),
+          onInflightCancel: () => inflightCancels++,
+        ),
+        onPending: (h, event, future) => h.trackEvent(event, future),
+      ),
+      RouterPbtActions.dispatchGuarded<_RouterLaneCoordHarness>(
+        name: 'router_dispatch_guarded',
+        weight: 4,
+        routerOf: (h) => h.router,
+        createCancelSource: (h, _) => h.newSource(),
+        preCancel: (_, ctx) => ctx.rng.nextInt(5) == 0,
+        eventOf: (h, ctx) => ctx.rng.nextBool()
+            ? _FuzzPushEvent(
+                h.nextId++,
+                h.pickRoute(ctx),
+                policy: randomPolicy(ctx),
+                onInflightCancel: () => inflightCancels++,
+              )
+            : PushRouterEvent(h.pickRoute(ctx), policy: randomPolicy(ctx)),
+        onPendingWithSource: (h, event, future, _) =>
+            h.trackEvent(event, future),
+      ),
+      RouterPbtActions.runPlan<_RouterLaneCoordHarness>(
+        name: 'router_run_plan_on_lane',
+        weight: 3,
+        routerOf: (h) => h.router,
+        createCancelSource: (h, ctx) =>
+            ctx.rng.nextBool() ? h.newSource() : null,
+        buildPlan: (h, ctx) {
+          final planId = h.nextId++;
+          final stepRoute = h.pickRoute(ctx);
+          final ensureRoute = h.pickRoute(ctx);
+          return CommandPlan.awaitEffect<RouterState, RouterEvent, void>((_) {
+                plansExecuted++;
+                return h.fuzz.schedule<void>('router-plan:$planId', () {});
+              })
+              .then(CommandPlan.dispatch(PushRouterEvent(stepRoute)))
+              .ensure(
+                CommandPlan.awaitEffect<RouterState, RouterEvent, void>((_) {
+                  ensureStepsExecuted++;
+                }).then(CommandPlan.dispatch(PushRouterEvent(ensureRoute))),
+              );
+        },
+        onStarted: (h, future, _) => h.pending.add(future),
+      ),
+      RouterPbtActions.cancelToken<_RouterLaneCoordHarness>(
+        name: 'router_cancel_token',
+        weight: 4,
+        guard: (h) => h.openSources.isNotEmpty,
+        selectSource: (h, ctx) => h.openSources.isEmpty
+            ? null
+            : h.openSources.removeAt(ctx.rng.nextInt(h.openSources.length)),
+      ),
+      PbtAction<_RouterLaneCoordHarness>.guided(
+        name: 'complete_one_fuzz',
+        weight: 6,
+        guard: (h) => h.fuzz.hasPending,
+        run: (h, ctx) {
+          unawaited(h.fuzz.completeRandom(ctx.rng, errorProbability: 0.1));
+        },
+      ),
+      RouterPbtActions.disposeRouter<_RouterLaneCoordHarness>(
+        name: 'router_dispose_mid_flight',
+        weight: 1,
+        routerOf: (h) => h.router,
+        onPending: (h, future) => h.pending.add(future),
+      ),
+    ];
+
+    final generator = TemporalGenerator<_RouterLaneCoordHarness>(
+      name: 'RouterSingleCommandLaneCoordPbt',
+      create: (_, fuzz) => _RouterLaneCoordHarness(
+        fuzz,
+        onUnstartedEvent: (event, reason) {
+          if (reason == UnstartedEventReason.policyDropped) {
+            if (event.policy == RouterQueuePolicy.droppable) {
+              droppableDrops++;
+            } else if (event.policy == RouterQueuePolicy.restartable) {
+              restartableReplacements++;
+            }
+          } else if (reason == UnstartedEventReason.cancelled) {
+            preStartCancels++;
+          }
+        },
+      ),
+      dispose: (h) => h.dispose(),
+      actions: actions,
+    );
+
+    final result = await runTemporalGenerator<_RouterLaneCoordHarness>(
+      generator,
+      runs: 50,
+      maxSteps: 26,
+      seed: 20261230,
+      throwOnFailure: true,
+      shrink: true,
+    );
+    expect(result.passed, isTrue, reason: '${result.failure}');
+    final report = result.report!;
+    expect(report.vacuousProperties, isEmpty);
+    for (final entry in report.actionStats.entries) {
+      expect(entry.value.executed, greaterThan(0), reason: entry.key);
+    }
+    expect(droppableDrops, greaterThan(0));
+    expect(restartableReplacements, greaterThan(0));
+    expect(preStartCancels, greaterThan(0));
+    expect(inflightCancels, greaterThan(0));
+    expect(plansExecuted, greaterThan(0));
+    expect(ensureStepsExecuted, greaterThan(0));
+  });
 }
 
 final class _FaultTransitionRoute extends PageRoute<void> {
@@ -553,5 +712,156 @@ final class _ExitTrackerFuzzHarness
     expect(tracker.hasExitingRoute, isFalse);
     expect(uncaughtZoneErrors, isEmpty);
     disposeTemporalMonitor();
+  }
+}
+
+final class _FuzzPushEvent extends RouterEvent with CompletableEventMixin {
+  _FuzzPushEvent(this.id, this.route, {super.policy, this.onInflightCancel});
+
+  final int id;
+  final NavigationRoute route;
+  final VoidCallback? onInflightCancel;
+}
+
+final class _FuzzPushCommand extends Command<RouterState, _FuzzPushEvent> {
+  const _FuzzPushCommand(this.fuzz);
+
+  final AsyncFuzzController fuzz;
+
+  @override
+  Type get eventType => _FuzzPushEvent;
+
+  @override
+  Future<void> execute(
+    CommandContext<RouterState, _FuzzPushEvent> context,
+  ) async {
+    final ev = context.event;
+    final task = fuzz.schedule<void>(
+      'rpush:${ev.id}',
+      () {},
+      onError: () => StateError('router-fuzz-err:${ev.id}'),
+    );
+    final race = Completer<void>();
+    final detach = context.cancelToken.addListener(() {
+      ev.onInflightCancel?.call();
+      if (!race.isCompleted) race.complete();
+    });
+    unawaited(
+      task.then(
+        (_) {
+          if (!race.isCompleted) race.complete();
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!race.isCompleted) race.completeError(error, stack);
+        },
+      ),
+    );
+    try {
+      await race.future;
+    } finally {
+      detach();
+    }
+    if (!context.cancelToken.isCancelled) {
+      final stack = context.currentState.stack;
+      if (stack.last.path != ev.route.path) {
+        context.emit(RouterState(stack: [...stack, ev.route]));
+      }
+    }
+  }
+}
+
+final class _FuzzRouter extends RouterStateMachine {
+  _FuzzRouter({
+    required super.initialRoutes,
+    required AsyncFuzzController fuzz,
+    required this.onUnstartedEvent,
+  }) : super(extraCommands: [_FuzzPushCommand(fuzz)]);
+
+  final void Function(RouterEvent event, UnstartedEventReason reason)
+  onUnstartedEvent;
+
+  @override
+  void onUnstartedEventSettled(
+    RouterEvent event,
+    UnstartedEventReason reason,
+  ) => onUnstartedEvent(event, reason);
+}
+
+final class _RouterLaneCoordHarness {
+  _RouterLaneCoordHarness(this.fuzz, {required this.onUnstartedEvent})
+    : routes = List.generate(5, (i) => _Route('lane_r$i')) {
+    router = _FuzzRouter(
+      initialRoutes: [routes.first],
+      fuzz: fuzz,
+      onUnstartedEvent: onUnstartedEvent,
+    );
+    router.init();
+    observer = CoordinationTemporalObserver.attach(
+      router,
+      includeLiveness: true,
+    );
+  }
+
+  final AsyncFuzzController fuzz;
+  final void Function(RouterEvent event, UnstartedEventReason reason)
+  onUnstartedEvent;
+  final List<_Route> routes;
+  late final _FuzzRouter router;
+  late final CoordinationTemporalObserver observer;
+  final openSources = <CancelSource>[];
+  final allSources = <CancelSource>[];
+  final trackedEvents = <CompletableEvent>[];
+  final pending = <Future<Object?>>[];
+  int nextId = 1;
+  bool disposed = false;
+
+  NavigationRoute pickRoute(PbtContext ctx) =>
+      routes[ctx.rng.nextInt(routes.length)];
+
+  CancelSource newSource() {
+    final source = CancelSource();
+    openSources.add(source);
+    allSources.add(source);
+    return source;
+  }
+
+  void trackEvent(RouterEvent event, Future<void> future) {
+    if (event is CompletableEvent) {
+      trackedEvents.add(event as CompletableEvent);
+    } else if (event is CancelGuardedRouterEvent &&
+        event.event is CompletableEvent) {
+      trackedEvents.add(event.event as CompletableEvent);
+    }
+    pending.add(future);
+  }
+
+  void _drainFuzz() {
+    var guard = 0;
+    while (fuzz.hasPending && guard++ < 100) {
+      fuzz.completeAt(0);
+    }
+  }
+
+  Future<void> dispose() async {
+    if (disposed) return;
+    disposed = true;
+    final all = Future.wait<Object?>(pending).catchError((_) => <Object?>[]);
+    var done = false;
+    unawaited(all.whenComplete(() => done = true));
+    for (var i = 0; i < 80 && (!done || fuzz.hasPending); i++) {
+      _drainFuzz();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await all.timeout(_guard);
+    await router.dispose();
+    expect(router.currentState.stack, isNotEmpty);
+    for (final ev in trackedEvents) {
+      expect(ev.completer.isCompleted, isTrue);
+    }
+    expect(observer.traceState.laneHolders, isEmpty);
+    for (final source in allSources) {
+      source.dispose();
+    }
+    observer.dispose();
   }
 }
