@@ -71,6 +71,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       _CoordinationScheduler<S, E>(this);
   final _observers = LinkedHashSet<StateMachineObserver>.identity();
   int _commandObserverCount = 0;
+  int _nextDispatchId = 0;
   final _disposers = <FutureOr<void> Function()>[];
   final _capabilities = <Type, Object>{};
   final _registeredCommands = <_RegisteredCommand>[];
@@ -349,6 +350,34 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
   /// Subclass hook invoked when an unhandled [error] and [stackTrace] occur.
   void onError(Object error, StackTrace stackTrace) {}
 
+  /// Subclass hook invoked synchronously at most once when a dispatched
+  /// [event] settles without starting command or plan execution (before
+  /// `bindContext` or `buildForEvent`), strictly before caller settlement
+  /// (`addCompletable` and [CompletableEvent] completers) completes.
+  ///
+  /// Unreached `CommandPlan` nodes skipped by an earlier sequence failure,
+  /// cancellation, or unselected branch are never dispatched and do not invoke
+  /// this hook. Exceptions thrown by overrides are isolated through error
+  /// reporting.
+  void onUnstartedEventSettled(E event, UnstartedEventReason reason) {}
+
+  void _notifyUnstartedEvent(
+    E event,
+    UnstartedEventReason reason, {
+    required int dispatchId,
+  }) {
+    _tapEventUnstartedSettled(this, dispatchId, reason);
+    try {
+      onUnstartedEventSettled(event, reason);
+    } catch (error, stack) {
+      if (_isTemporalViolation(error)) {
+        _reportErrorImpl(error, stack, rethrowTemporalViolation: false);
+      } else {
+        _reportError(error, stack);
+      }
+    }
+  }
+
   /// Registers a replacement [Signal] for [selector] before its first lookup.
   ///
   /// Intended for subclass setup before state selectors are read.
@@ -444,6 +473,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       _lastCommittedState = null;
       _initFuture = null;
       _channelTaps = null;
+      _tapMachineDisposed(this);
       _coordinationTaps = null;
       _registeredCommands.clear();
       _registeredDelegatedCommands.clear();
@@ -499,7 +529,7 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     final reason = _machineCancelToken.reason ?? const DisposedCancelReason();
     _scheduler.cancelAll(reason);
     for (final settlement in List<_Settlement>.of(_pending)) {
-      settlement.complete();
+      settlement.cancelUnstarted();
     }
     _pending.clear();
   }
@@ -529,13 +559,34 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
 
   Future<void>? _dispatchCore(E event, bool shouldComplete) {
     if (!_canAcceptWork) {
+      final dispatchId = ++_nextDispatchId;
+      _tapEventDispatched(this, dispatchId, event);
+      _notifyUnstartedEvent(
+        event,
+        UnstartedEventReason.inactive,
+        dispatchId: dispatchId,
+      );
       _settleOrphanCompletable(event);
       return shouldComplete ? _Settlement._completedFuture : null;
     }
     if (!_initialized) {
       throw StateError('Initialize the state machine before adding events.');
     }
-    final settlement = _Settlement(event);
+    final dispatchId = ++_nextDispatchId;
+    _tapEventDispatched(this, dispatchId, event);
+    var currentEvent = event;
+    var unstartedNotified = false;
+    var handedOff = false;
+    void notifyUnstartedOnce(UnstartedEventReason reason) {
+      if (unstartedNotified || handedOff) return;
+      unstartedNotified = true;
+      _notifyUnstartedEvent(currentEvent, reason, dispatchId: dispatchId);
+    }
+
+    final settlement = _Settlement(
+      event,
+      onCancelUnstarted: notifyUnstartedOnce,
+    );
     _pending.add(settlement);
     var unwrappedOriginal = false;
     Object? cachedOriginalUnwrapped;
@@ -564,9 +615,14 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
     FutureOr<void> run(E scheduled) {
       settlement.track(scheduled);
       if (invoked || !_canAcceptWork || settlement.isComplete) {
+        if (!invoked) {
+          currentEvent = scheduled;
+          notifyUnstartedOnce(UnstartedEventReason.cancelled);
+        }
         finish();
         return null;
       }
+      currentEvent = scheduled;
       invoked = true;
       if (_observers.isNotEmpty && scheduled != null) {
         for (final observer in List<StateMachineObserver>.of(_observers)) {
@@ -580,13 +636,20 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
           StateError('No command for ${scheduled.runtimeType}.'),
           StackTrace.current,
         );
+        notifyUnstartedOnce(UnstartedEventReason.unhandled);
         finish();
         return null;
       }
       final (slot, matchedEvent) = resolved;
       final bool settled;
       try {
-        settled = slot.add(matchedEvent, finish);
+        handedOff = true;
+        settled = slot.add(
+          matchedEvent,
+          finish,
+          originalEvent: scheduled,
+          dispatchId: dispatchId,
+        );
       } catch (error, stack) {
         _reportError(error, stack);
         finish();
@@ -600,7 +663,10 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       result = scheduleEvent(event, run, shouldComplete: shouldComplete);
     } catch (error, stack) {
       _reportError(error, stack);
-      if (!invoked) finish();
+      if (!invoked) {
+        notifyUnstartedOnce(UnstartedEventReason.scheduleDropped);
+        finish();
+      }
       return shouldComplete ? settlement.future : null;
     }
     if (result is Future<void>) {
@@ -608,16 +674,23 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
         unawaited(
           result.then<void>(
             (_) {
-              if (!invoked) finish();
+              if (!invoked) {
+                notifyUnstartedOnce(UnstartedEventReason.scheduleDropped);
+                finish();
+              }
             },
             onError: (Object error, StackTrace stack) {
               _reportError(error, stack);
-              if (!invoked) finish();
+              if (!invoked) {
+                notifyUnstartedOnce(UnstartedEventReason.scheduleDropped);
+                finish();
+              }
             },
           ),
         );
       }
     } else if (!invoked) {
+      notifyUnstartedOnce(UnstartedEventReason.scheduleDropped);
       finish();
     }
     return shouldComplete ? settlement.future : null;
@@ -883,13 +956,14 @@ void _settleOrphanCompletable(Object? event) {
 }
 
 final class _Settlement {
-  _Settlement(this.event) {
+  _Settlement(this.event, {this.onCancelUnstarted}) {
     track(event);
   }
 
   static Future<void> get _completedFuture => Future<void>.value();
 
   final Object? event;
+  final void Function(UnstartedEventReason reason)? onCancelUnstarted;
   Completer<void>? _completer;
   List<CompletableEvent>? _targets;
   bool _completed = false;
@@ -898,6 +972,12 @@ final class _Settlement {
   Future<void> get future =>
       _completed ? _completedFuture : (_completer ??= Completer<void>()).future;
   bool get isComplete => _completed;
+
+  void cancelUnstarted() {
+    if (_completed) return;
+    onCancelUnstarted?.call(UnstartedEventReason.cancelled);
+    complete();
+  }
 
   void track(Object? candidate) {
     if (candidate is CompletableEvent) {

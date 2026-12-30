@@ -56,11 +56,23 @@ final class _CommandSlot<S, E> {
   bool get hasPending =>
       admittedJobs.isNotEmpty || _timer != null || _debounced != null;
 
-  bool add(Object? event, VoidCallback onSettled) {
-    final job = _CoordinatedJob<S, E>(this, event, onSettled);
+  bool add(
+    Object? event,
+    VoidCallback onSettled, {
+    required E originalEvent,
+    required int dispatchId,
+  }) {
+    final job = _CoordinatedJob<S, E>(
+      this,
+      event,
+      onSettled,
+      originalEvent: originalEvent,
+      hasOriginalEvent: true,
+      dispatchId: dispatchId,
+    );
     final duration = debounce;
     if (duration != null) {
-      cancelDebounced();
+      cancelDebounced(reason: UnstartedEventReason.debounced);
       _debounced = job;
       _timer = Timer(duration, () {
         if (!identical(_debounced, job)) return;
@@ -75,6 +87,8 @@ final class _CommandSlot<S, E> {
 
   _CoordinatedJob<S, E> addChild(
     Object? event, {
+    required E originalEvent,
+    required int dispatchId,
     required Set<int> ancestorRunIds,
     required bool inEnsureCleanup,
     required CancelToken parentPlanToken,
@@ -84,6 +98,9 @@ final class _CommandSlot<S, E> {
       this,
       event,
       null,
+      originalEvent: originalEvent,
+      hasOriginalEvent: true,
+      dispatchId: dispatchId,
       ancestorRunIds: ancestorRunIds,
       inEnsureCleanup: inEnsureCleanup,
       parentPlanToken: parentPlanToken,
@@ -94,15 +111,16 @@ final class _CommandSlot<S, E> {
       if (parentPlanToken.isCancelled) {
         job.wasCancelled = true;
         job.planOutcome = PlanOutcome.cancelled;
+        job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
         job.settleCaller();
         job.markRunSettled();
         return job;
       }
-      cancelDebounced();
+      cancelDebounced(reason: UnstartedEventReason.debounced);
       _debounced = job;
       _detachDebouncedCancel = parentPlanToken.addListener(() {
         if (identical(_debounced, job)) {
-          cancelDebounced();
+          cancelDebounced(reason: UnstartedEventReason.cancelled);
         }
       });
       if (!identical(_debounced, job)) return job;
@@ -121,7 +139,9 @@ final class _CommandSlot<S, E> {
     return job;
   }
 
-  void cancelDebounced() {
+  void cancelDebounced({
+    UnstartedEventReason reason = UnstartedEventReason.debounced,
+  }) {
     _timer?.cancel();
     _timer = null;
     final detach = _detachDebouncedCancel;
@@ -132,6 +152,7 @@ final class _CommandSlot<S, E> {
       _debounced = null;
       debounced.wasCancelled = true;
       debounced.planOutcome ??= PlanOutcome.cancelled;
+      debounced.notifyUnstartedOnce(machine, reason);
       debounced.settleCaller();
       debounced.markRunSettled();
     }
@@ -148,6 +169,9 @@ final class _CoordinatedJob<S, E> {
     this.slot,
     this.event,
     this._onCallerSettled, {
+    this.originalEvent,
+    this.hasOriginalEvent = false,
+    this.dispatchId = 0,
     this.ancestorRunIds = const <int>{},
     this.inEnsureCleanup = false,
     this.externalCancelToken,
@@ -157,6 +181,9 @@ final class _CoordinatedJob<S, E> {
 
   final _CommandSlot<S, E> slot;
   final Object? event;
+  final E? originalEvent;
+  final bool hasOriginalEvent;
+  final int dispatchId;
   final Set<int> ancestorRunIds;
   final bool inEnsureCleanup;
   final CancelToken? externalCancelToken;
@@ -168,6 +195,8 @@ final class _CoordinatedJob<S, E> {
   bool ownsLaneHolder = false;
   bool wasDropped = false;
   bool wasCancelled = false;
+  bool _executionStarted = false;
+  bool _unstartedNotified = false;
   Object? failedError;
   StackTrace? failedStack;
   bool failedErrorReported = false;
@@ -185,6 +214,27 @@ final class _CoordinatedJob<S, E> {
   VoidCallback? detachWaitCancel;
 
   bool get isCallerSettled => _callerSettled;
+
+  void markExecutionStarted(CommandStateMachine<S, E> machine) {
+    if (_executionStarted) return;
+    _executionStarted = true;
+    if (hasOriginalEvent) {
+      _tapEventStarted(machine, dispatchId);
+    }
+  }
+
+  void notifyUnstartedOnce(
+    CommandStateMachine<S, E> machine,
+    UnstartedEventReason reason,
+  ) {
+    if (_executionStarted || _unstartedNotified || !hasOriginalEvent) return;
+    _unstartedNotified = true;
+    machine._notifyUnstartedEvent(
+      originalEvent as E,
+      reason,
+      dispatchId: dispatchId,
+    );
+  }
 
   void incrementActiveEnsure() {
     for (
@@ -297,7 +347,7 @@ final class _CoordinationScheduler<S, E> {
     if (machine._isClosing) return;
     for (final slot in machine._orderedSlots) {
       if (slot.cancelGroups.contains(group)) {
-        slot.cancelDebounced();
+        slot.cancelDebounced(reason: UnstartedEventReason.cancelled);
       }
     }
     final previous = _groupControllers.remove(group);
@@ -312,6 +362,9 @@ final class _CoordinationScheduler<S, E> {
     previous?.dispose();
     if (activeToSettleCaller != null) {
       for (final job in activeToSettleCaller) {
+        if (job.waitToken?.isCancelled ?? false) {
+          job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
+        }
         job.settleCaller();
       }
     }
@@ -325,9 +378,13 @@ final class _CoordinationScheduler<S, E> {
         (!job.inEnsureCleanup &&
             ((job.parentPlanToken?.isCancelled ?? false) ||
                 (job.externalCancelToken?.isCancelled ?? false)))) {
+      final reason = !_acceptsJob(job)
+          ? UnstartedEventReason.inactive
+          : UnstartedEventReason.cancelled;
       job.wasCancelled = true;
       job.planOutcome ??= PlanOutcome.cancelled;
       if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
+      job.notifyUnstartedOnce(machine, reason);
       job.settleCaller();
       job.markRunSettled();
       return true;
@@ -339,6 +396,7 @@ final class _CoordinationScheduler<S, E> {
       job.wasDropped = true;
       job.planOutcome = PlanOutcome.dropped;
       if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
+      job.notifyUnstartedOnce(machine, UnstartedEventReason.policyDropped);
       job.settleCaller();
       job.markRunSettled();
       return true;
@@ -352,6 +410,7 @@ final class _CoordinationScheduler<S, E> {
           job.wasDropped = true;
           job.planOutcome = PlanOutcome.dropped;
           if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
+          job.notifyUnstartedOnce(machine, UnstartedEventReason.policyDropped);
           job.settleCaller();
           job.markRunSettled();
           return true;
@@ -362,6 +421,7 @@ final class _CoordinationScheduler<S, E> {
           job.wasDropped = true;
           job.planOutcome = PlanOutcome.dropped;
           if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
+          job.notifyUnstartedOnce(machine, UnstartedEventReason.policyDropped);
           job.settleCaller();
           job.markRunSettled();
           return true;
@@ -402,6 +462,9 @@ final class _CoordinationScheduler<S, E> {
           } catch (error, stack) {
             machine._reportError(error, stack);
           }
+          if (active.jobCancel?.isCancelled ?? false) {
+            active.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
+          }
           active.settleCaller();
         }
         if (!active._runSettled &&
@@ -419,6 +482,7 @@ final class _CoordinationScheduler<S, E> {
         job.wasCancelled = true;
         job.planOutcome ??= PlanOutcome.cancelled;
         if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
+        job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
         job.settleCaller();
         job.markRunSettled();
         return true;
@@ -430,7 +494,7 @@ final class _CoordinationScheduler<S, E> {
         for (final group in coord.cancelAndAwaitGroups) {
           for (final candidate in machine._orderedSlots) {
             if (candidate.cancelGroups.contains(group)) {
-              candidate.cancelDebounced();
+              candidate.cancelDebounced(reason: UnstartedEventReason.cancelled);
             }
           }
           final groupJobs = _groupRuns[group];
@@ -447,6 +511,12 @@ final class _CoordinationScheduler<S, E> {
                 continue;
               }
               if (!active.inEnsureCleanup) {
+                if (active.waitToken?.isCancelled ?? false) {
+                  active.notifyUnstartedOnce(
+                    machine,
+                    UnstartedEventReason.cancelled,
+                  );
+                }
                 active.settleCaller();
               }
               if (remaining != null &&
@@ -466,6 +536,7 @@ final class _CoordinationScheduler<S, E> {
           job.wasCancelled = true;
           job.planOutcome ??= PlanOutcome.cancelled;
           if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
+          job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
           job.settleCaller();
           job.markRunSettled();
           return true;
@@ -493,6 +564,10 @@ final class _CoordinationScheduler<S, E> {
             job.wasDropped = true;
             job.planOutcome = PlanOutcome.dropped;
             if (slot.isPlan) _tapPlanAborted(machine, job.runId, 'dropped');
+            job.notifyUnstartedOnce(
+              machine,
+              UnstartedEventReason.policyDropped,
+            );
             job.settleCaller();
             job.markRunSettled();
             return true;
@@ -752,6 +827,7 @@ final class _CoordinationScheduler<S, E> {
     job.planOutcome ??= PlanOutcome.cancelled;
     if (job.slot.isPlan) _tapPlanAborted(machine, job.runId, 'cancelled');
     _tapRunAfterCompleted(machine, job.runId, job.slot.effectiveLane);
+    job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
     job.settleCaller();
     job.markRunSettled();
   }
@@ -826,6 +902,7 @@ final class _CoordinationScheduler<S, E> {
       return;
     }
 
+    job.markExecutionStarted(machine);
     _tapRunStarted(
       machine,
       job.runId,
@@ -1077,6 +1154,7 @@ final class _CoordinationScheduler<S, E> {
     ExecutionLane? lane,
     CancelToken effectiveToken,
   ) {
+    job.markExecutionStarted(machine);
     _tapRunStarted(
       machine,
       job.runId,
@@ -1485,6 +1563,7 @@ final class _CoordinationScheduler<S, E> {
       }
     }
     job.jobCancel?.dispose();
+    job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
     job.settleCaller();
     job.markRunSettled();
     if (lane != null) {
@@ -1527,7 +1606,7 @@ final class _CoordinationScheduler<S, E> {
 
   void cancelAll(CancelReason reason) {
     for (final slot in machine._orderedSlots) {
-      slot.cancelDebounced();
+      slot.cancelDebounced(reason: UnstartedEventReason.cancelled);
     }
     final deferred = _deferredBarrierLaunches;
     if (deferred != null && deferred.isNotEmpty) {
@@ -1571,6 +1650,7 @@ final class _CoordinationScheduler<S, E> {
         } catch (error, stack) {
           machine._reportError(error, stack);
         }
+        job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
         job.settleCaller();
       }
     }
@@ -1582,6 +1662,7 @@ final class _CoordinationScheduler<S, E> {
         } catch (error, stack) {
           machine._reportError(error, stack);
         }
+        job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
         job.settleCaller();
       }
     }
@@ -1616,6 +1697,7 @@ final class _CoordinationScheduler<S, E> {
         ready.wasCancelled = true;
         ready.planOutcome ??= PlanOutcome.cancelled;
         ready.jobCancel?.dispose();
+        ready.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
         ready.settleCaller();
         ready.markRunSettled();
       }

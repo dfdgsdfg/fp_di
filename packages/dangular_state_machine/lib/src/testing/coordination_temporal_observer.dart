@@ -97,6 +97,15 @@ CoordinationTap _buildCoordinationTap(
       runner.record(CoordinationRecoverStarted(runId: runId)),
   onPlanAborted: (runId, outcome) =>
       runner.record(CoordinationPlanAborted(runId: runId, outcome: outcome)),
+  onEventDispatched: (dispatchId, event) => runner.record(
+    CoordinationEventDispatched(runId: dispatchId, event: event),
+  ),
+  onEventStarted: (dispatchId) =>
+      runner.record(CoordinationEventStarted(runId: dispatchId)),
+  onEventUnstartedSettled: (dispatchId, reason) => runner.record(
+    CoordinationEventUnstartedSettled(runId: dispatchId, reason: reason),
+  ),
+  onMachineDisposed: () => runner.record(const CoordinationMachineDisposed()),
 );
 
 /// Test-only runtime observer attaching [buildCoordinationTemporalSpec]

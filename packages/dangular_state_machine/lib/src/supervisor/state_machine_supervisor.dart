@@ -498,14 +498,18 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
     return completer.future;
   }
 
-  void _settleDroppedEvent(E event) {
-    if (event is CompletableEvent && !event.completer.isCompleted) {
-      event.completer.complete();
-    }
-    if (event is DelegatableEvent) {
-      final inner = event.event;
-      if (inner is CompletableEvent && !inner.completer.isCompleted) {
-        inner.completer.complete();
+  void _settleDroppedEvent(E event, UnstartedEventReason reason) {
+    try {
+      _invokeHook(() => onUnstartedEventSettled(event, reason));
+    } finally {
+      if (event is CompletableEvent && !event.completer.isCompleted) {
+        event.completer.complete();
+      }
+      if (event is DelegatableEvent) {
+        final inner = event.event;
+        if (inner is CompletableEvent && !inner.completer.isCompleted) {
+          inner.completer.complete();
+        }
       }
     }
   }
@@ -514,7 +518,7 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   void add(E event) {
     final active = _activeMachine;
     if (_isClosedOrCancelled || active == null || active.isDisposed) {
-      _settleDroppedEvent(event);
+      _settleDroppedEvent(event, UnstartedEventReason.inactive);
       return;
     }
     final Object? boxedEvent = event;
@@ -530,7 +534,7 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   Future<void> addCompletable(E event) {
     final active = _activeMachine;
     if (_isClosedOrCancelled || active == null || active.isDisposed) {
-      _settleDroppedEvent(event);
+      _settleDroppedEvent(event, UnstartedEventReason.inactive);
       if (event is CompletableEvent) {
         return event.completer.future;
       }
@@ -685,6 +689,15 @@ base class StateMachineSupervisor<K, S, E> implements StateMachine<S, E> {
   ///
   /// Exceptions thrown by overrides are isolated through error reporting.
   void onSupervisorDisposeStart() {}
+
+  /// Subclass hook called synchronously when an [event] dispatched to this
+  /// supervisor settles without reaching an active child machine (for example
+  /// before [init], during a `disposeBeforeCreate` swap gap, or after
+  /// cancellation or [dispose]).
+  ///
+  /// Called strictly before any [CompletableEvent] completer settles.
+  /// Exceptions thrown by overrides are isolated through error reporting.
+  void onUnstartedEventSettled(E event, UnstartedEventReason reason) {}
 
   /// Subclass hook called when [dispose] finishes shutting down active
   /// children.

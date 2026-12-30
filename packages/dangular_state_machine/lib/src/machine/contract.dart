@@ -54,6 +54,33 @@ abstract interface class StateMachine<S, E>
         LifecycleManageable,
         ObserverManageable {}
 
+/// Classification of why a dispatched event settled without starting command
+/// or plan execution.
+enum UnstartedEventReason {
+  /// Rejected because the machine or supervisor was disposing, disposed,
+  /// cancelled, or had no active child.
+  inactive,
+
+  /// Dropped or aborted by a custom `scheduleEvent` override before running.
+  scheduleDropped,
+
+  /// Failed resolution because no registered command or plan matched the event.
+  unhandled,
+
+  /// Discarded while waiting in a debounce window because a newer event
+  /// superseded it.
+  debounced,
+
+  /// Rejected by `EventPolicy.droppable`, `dropWhileLanes`, or
+  /// `dropWhileGroups`.
+  policyDropped,
+
+  /// Cancelled before command or plan execution began (for example while
+  /// debouncing, waiting on barriers, queued in an `ExecutionLane`, or during
+  /// disposal).
+  cancelled,
+}
+
 /// Observer receiving lifecycle, event, state, and error callbacks.
 ///
 /// Use `extends StateMachineObserver` or `with StateMachineObserver` to inherit

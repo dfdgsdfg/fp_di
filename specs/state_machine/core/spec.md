@@ -280,9 +280,18 @@ Core cancellation primitives (`CancelToken`, `CancelTokenAlgebra`, `CancelReason
   4. **Complete**: `onCommandComplete(this, command, matchedEvent)` fires once **only after `command.after(context)` finishes cleanly** with zero uncaught errors across the entire run (`bindContext`, `before`, `execute`, `command.onError`, `after`) and zero cancellation.
 - `@protected void registerDisposer(FutureOr<void> Function() disposer)` —
   guarantees mixin cleanup without requiring `super.dispose()`.
-- `@protected FutureOr<void> scheduleEvent(E event, FutureOr<void> Function(E scheduled) run, {required bool shouldComplete})` —
+- `FutureOr<void> scheduleEvent(E event, FutureOr<void> Function(E scheduled) run, {required bool shouldComplete})` —
   default invokes `run(event)` directly; subclasses such as routers override
   this hook to enforce cross-event queues.
+- `void onUnstartedEventSettled(E event, UnstartedEventReason reason)` —
+  invoked synchronously at most once when a dispatched event settles before
+  command `bindContext` or plan `buildForEvent` runs, strictly before
+  `addCompletable` and `CompletableEvent` completers finish. `UnstartedEventReason`
+  distinguishes `inactive`, `scheduleDropped`, `unhandled`, `debounced`,
+  `policyDropped`, and `cancelled`. Unreached `CommandPlan` nodes are not
+  dispatched and never invoke this hook. Exceptions thrown by overrides are
+  isolated through error reporting. Internal `runPlan` sentinels never invoke
+  this hook.
 - Flutter `ViewModel` specialization lives in `packages/dangular_view_model/` over
   `fp_listenable` (documented in [the view model spec](../view_model/spec.md))
   while `dangular_state_machine` remains pure Dart and free of UI channels.

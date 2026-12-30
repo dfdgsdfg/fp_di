@@ -116,7 +116,7 @@ Flutter or `rxdart` dependencies.
   - Preconditions: state machine defines a custom scheduler policy
   - Main flow: Both `add` and `addCompletable` **MUST** route through `scheduleEvent`. `addCompletable` **MUST** return a `Future<void>` that completes when the scheduled command finishes (or settles cleanly if dropped or disposed before execution).
   - Alternative flows: Machines without a custom `scheduleEvent` **MUST** execute `inline` commands immediately without adding unnecessary queue hops.
-  - Postcondition: Callers awaiting `addCompletable` never hang forever when an event is dropped or the machine disposes.
+  - Postcondition: Callers awaiting `addCompletable` never hang forever when an event is dropped or the machine disposes. `CommandStateMachine.onUnstartedEventSettled(E event, UnstartedEventReason reason)` **MUST** fire synchronously at most once before caller settlement for every dispatched event that settles before command `bindContext` or plan `buildForEvent` runs (covering `inactive`, `scheduleDropped`, `unhandled`, `debounced`, `policyDropped`, and `cancelled`), while never firing for internal `runPlan` sentinels or unreached `CommandPlan` nodes.
 
 - <a id="r-uc-sm-core-004"></a>**R-UC-SM-CORE-004** — Extend machines with capability mixins, delegated commands, and observers
   - Actor: domain author or mediator

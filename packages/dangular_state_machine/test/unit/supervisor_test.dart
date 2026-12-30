@@ -1014,6 +1014,72 @@ void main() {
       );
       await sup.dispose();
     });
+
+    test('onUnstartedEventSettled fires inactive strictly before '
+        'CompletableEvent settlement across inactive windows and isolates '
+        'errors', () async {
+      final order = <String>[];
+      final parent = CancelSource();
+      addTearDown(parent.dispose);
+      final observer = _RecordingObserver();
+      final disposeGate = Completer<void>();
+      final sup = _UnstartedSupervisor(
+        order: order,
+        observers: [observer],
+        parentCancelToken: parent.token,
+        disposeBeforeCreate: true,
+        plan: plan,
+        create: (key, token) => _ScriptedMachine(
+          keyLabel: key.name,
+          cancelTokenObserved: token,
+          eventsLog: <String>[],
+          parentCancelToken: token,
+          disposeGate: key == _Phase.idle ? disposeGate : null,
+        ),
+      );
+
+      // 1. Before init
+      final preInit = _CompletableChildEvent();
+      await sup.addCompletable(preInit);
+      expect(preInit.completer.isCompleted, isTrue);
+      expect(order, ['unstarted:inactive']);
+      order.clear();
+
+      // 2. Active child receives event without firing supervisor hook
+      await sup.init();
+      final activeEv = _CompletableChildEvent();
+      await sup.addCompletable(activeEv);
+      expect(order, isEmpty);
+
+      // 3. During disposeBeforeCreate swap gap
+      final swapping = sup.transitionTo(_Phase.loading);
+      await Future<void>.delayed(Duration.zero);
+      final gapEv = _CompletableChildEvent();
+      await sup.addCompletable(gapEv);
+      expect(order, ['unstarted:inactive']);
+      order.clear();
+      disposeGate.complete();
+      await swapping;
+
+      // 4. Parent cancelled + throwing hook still settles inner
+      // DelegatableEvent.
+      observer.errors.clear();
+      sup.throwOnUnstarted = true;
+      parent.cancel(const ExternalCancelReason('bye'));
+      final inner = _CompletableChildEvent();
+      await sup.addCompletable(_DelegatedChildWrapper(inner));
+      expect(inner.completer.isCompleted, isTrue);
+      expect(order, ['unstarted:inactive']);
+      expect(observer.errors, hasLength(1));
+
+      // 5. After dispose
+      await sup.dispose();
+      order.clear();
+      final postDispose = _CompletableChildEvent();
+      sup.add(postDispose);
+      expect(postDispose.completer.isCompleted, isTrue);
+      expect(order, ['unstarted:inactive']);
+    });
   });
 }
 
@@ -1093,5 +1159,37 @@ final class _HookSupervisor
   @override
   void onSupervisorDisposeComplete() {
     if (throwOnDisposeComplete) throw StateError('dispose-complete-boom');
+  }
+}
+
+final class _UnstartedSupervisor
+    extends StateMachineSupervisor<_Phase, String, _ChildEvent> {
+  _UnstartedSupervisor({
+    required this.order,
+    required super.plan,
+    required super.create,
+    super.disposeBeforeCreate,
+    super.parentCancelToken,
+    super.observers,
+  });
+
+  final List<String> order;
+  bool throwOnUnstarted = false;
+
+  @override
+  void onUnstartedEventSettled(_ChildEvent event, UnstartedEventReason reason) {
+    final Object candidate = event;
+    final completable = candidate is CompletableEvent
+        ? candidate
+        : (candidate is DelegatableEvent && candidate.event is CompletableEvent
+              ? candidate.event as CompletableEvent
+              : null);
+    expect(
+      completable?.completer.isCompleted ?? false,
+      isFalse,
+      reason: 'supervisor hook must fire before completer settles',
+    );
+    order.add('unstarted:${reason.name}');
+    if (throwOnUnstarted) throw StateError('sup-unstarted-boom');
   }
 }

@@ -25,6 +25,8 @@ final class _PlanEvent with CompletableEventMixin {
   final CommandPlan<int, Object> plan;
 }
 
+final class _UnhandledCoordEv with CompletableEventMixin {}
+
 final class _WorkCmd extends Command<int, _WorkEvent> {
   _WorkCmd(this.log);
   final List<String> log;
@@ -284,6 +286,87 @@ void main() {
         ),
       ]);
       expect(v6.single.propertyName, 'ensure_before_replacement');
+
+      // 7a. event_conservation: started + unstarted overlap
+      final v7a = replay([
+        const CoordinationEventDispatched(runId: 10, event: 'e'),
+        const CoordinationEventStarted(runId: 10),
+        const CoordinationEventUnstartedSettled(
+          runId: 10,
+          reason: UnstartedEventReason.cancelled,
+        ),
+      ]);
+      expect(v7a.single.propertyName, 'event_conservation');
+
+      // 7b. event_conservation: duplicate unstarted settled
+      final v7b = replay([
+        const CoordinationEventDispatched(runId: 11, event: 'e'),
+        const CoordinationEventUnstartedSettled(
+          runId: 11,
+          reason: UnstartedEventReason.debounced,
+        ),
+        const CoordinationEventUnstartedSettled(
+          runId: 11,
+          reason: UnstartedEventReason.cancelled,
+        ),
+      ]);
+      expect(v7b.single.propertyName, 'event_conservation');
+
+      // 7c. event_conservation catches leaked pending event on machineDisposed
+      final v7c = replay([
+        const CoordinationEventDispatched(runId: 99, event: 'x'),
+        const CoordinationMachineDisposed(),
+      ]);
+      expect(v7c.single.propertyName, 'event_conservation');
+    });
+
+    test('live CoordinationTemporalObserver passes event_conservation across '
+        'drop, debounce, unhandled, cancel, plan, and dispose', () async {
+      final captured = await TemporalTestZone.capture(() async {
+        final fuzz = AsyncFuzzController();
+        final machine = _MultiCoordMachine(fuzz);
+        await machine.init();
+        final observer = CoordinationTemporalObserver.attach(
+          machine,
+          includeLiveness: true,
+        );
+
+        final f1 = machine.addCompletable(_DebounceG1Ev('d1'));
+        final f2 = machine.addCompletable(_DebounceG1Ev('d2'));
+        final fHold = machine.addCompletable(_LaneAEv('plan-hold'));
+        final f3 = machine.addCompletable(_DropWhileEv('drop'));
+        final f4 = machine.addCompletable(_UnhandledCoordEv());
+        final planCancel = CancelSource();
+        final planFuture = machine.runPlan(
+          CommandPlan.dispatch(_AfterGroupEv('plan-child')),
+          cancelToken: planCancel.token,
+        );
+        await Future<void>.delayed(Duration.zero);
+        planCancel.cancel(const ExternalCancelReason('stop-plan'));
+        expect(await planFuture, PlanOutcome.cancelled);
+        planCancel.dispose();
+
+        final f6 = machine.addCompletable(_ReplaceG1Ev('r1'));
+        final rng = Random(7);
+        for (var i = 0; i < 40 && fuzz.hasPending; i++) {
+          unawaited(fuzz.completeRandom(rng));
+          await Future<void>.delayed(Duration.zero);
+        }
+        await machine.dispose();
+        await Future.wait([f1, f2, fHold, f3, f4, f6]);
+        expect(observer.traceState.eventConservationViolated, isFalse);
+        expect(observer.traceState.pendingDispatchedEvents, isEmpty);
+        expect(
+          observer.traceState.startedDispatchedEvents.intersection(
+            observer.traceState.unstartedSettledEvents,
+          ),
+          isEmpty,
+        );
+        expect(observer.traceState.startedDispatchedEvents, isNotEmpty);
+        expect(observer.traceState.unstartedSettledEvents, isNotEmpty);
+        observer.dispose();
+      });
+      expect(captured, isEmpty);
     });
 
     test('legal ensure with guarded cleanup and cancelled recover inside '

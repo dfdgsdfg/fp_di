@@ -102,7 +102,7 @@ Invariants enforced by `SupervisorPlan<K>`:
 
 ### `StateMachineSupervisor<K, S, E>`
 
-`base class StateMachineSupervisor<K, S, E>` implements `StateMachine<S, E>` and isolates exceptions thrown by all 6 subclass lifecycle hooks (`onTransitionStarting`, `onActiveMachineChanged`, `onTransitionSucceeded`, `onTransitionFailed`, `onSupervisorDisposeStart`, `onSupervisorDisposeComplete`) through error reporting so hook failures never leak children or stall `dispose()`:
+`base class StateMachineSupervisor<K, S, E>` implements `StateMachine<S, E>` and isolates exceptions thrown by all 7 subclass lifecycle hooks (`onTransitionStarting`, `onActiveMachineChanged`, `onTransitionSucceeded`, `onTransitionFailed`, `onSupervisorDisposeStart`, `onSupervisorDisposeComplete`, `onUnstartedEventSettled`) through error reporting so hook failures never leak children or stall `dispose()`. `onUnstartedEventSettled(E event, UnstartedEventReason reason)` fires synchronously with `UnstartedEventReason.inactive` strictly before any `CompletableEvent` completer settles whenever an event is dropped without reaching an active child (before `init`, during a `disposeBeforeCreate` swap gap, or after cancellation or `dispose`):
 
 - **Constructors**:
   - `StateMachineSupervisor({required SupervisorPlan<K> plan, required SupervisedMachineFactory<K, StateMachine<S, E>> create, K? initialKey, S? initialState, bool disposeBeforeCreate = false, CancelToken? parentCancelToken, Iterable<StateMachineObserver> observers = const [], MutableStateSource<S>? stateEmitter, List<StateSelectorOverride<S?, Object?>> selectorOverrides = const []})`

@@ -295,10 +295,17 @@ final class _PlanRunner<S, E> {
     required _PlanErrorSlot errorSlot,
     required bool suppressAbortTap,
   }) {
+    final dispatchId = ++machine._nextDispatchId;
+    _tapEventDispatched(machine, dispatchId, event);
     if (cancelToken.isCancelled) {
       if (!suppressAbortTap) {
         _tapPlanAborted(machine, parentJob.runId, 'cancelled');
       }
+      machine._notifyUnstartedEvent(
+        event,
+        UnstartedEventReason.cancelled,
+        dispatchId: dispatchId,
+      );
       return PlanOutcome.cancelled;
     }
     _tapPlanStepStarted(machine, parentJob.runId, 'dispatch', _nextStepIndex());
@@ -313,11 +320,18 @@ final class _PlanRunner<S, E> {
       if (!suppressAbortTap) {
         _tapPlanAborted(machine, parentJob.runId, 'failed');
       }
+      machine._notifyUnstartedEvent(
+        event,
+        UnstartedEventReason.unhandled,
+        dispatchId: dispatchId,
+      );
       return PlanOutcome.failed;
     }
     final (slot, matchedEvent) = resolved;
     final childJob = slot.addChild(
       matchedEvent,
+      originalEvent: event,
+      dispatchId: dispatchId,
       ancestorRunIds: childAncestors,
       inEnsureCleanup: inEnsureCleanup,
       parentPlanToken: cancelToken,

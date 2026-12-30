@@ -8,7 +8,7 @@ nodes:
   state_machine:
     kind: concept
     term: State machine
-    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, cancel, cancelled, source, scope, task, tasks, zip, exit, child, token, throw, identity, listener, handler, bridge, group, groups, cancels, reason, timeout, timed, future, never, signal, algebra, external, disposed, superseded, combined, triggered, cause, causes, duration, message, label, exception, event, state, capability, focus, update, contramap, scoped, fn, sibling, lift, both, then, flat, map, tap, local, disposer, unregister, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification, poll, waiters, coordination, drop, lane, lanes, plan, reboot, resync, settled, starting, succeeded, supervised, supervisor, self, loops, abort, aborted, absorbing, acquired, behavior, cleanup, continue, deps, dispatch, dropped, ensure, exclusion, holders, ids, mutual, recover, released, replaced, tail, arm, coalesce, pulse, shot]
+    identifiers: [machine, mutable, seeded, select, readable, manageable, controllable, delegatable, matches, unwrap, observer, disposing, events, emitter, override, overrides, replacement, command, commands, completable, completer, policy, inline, sequential, restartable, droppable, debounce, debounced, cancel, cancelled, source, scope, task, tasks, zip, exit, child, token, throw, identity, listener, handler, bridge, group, groups, cancels, reason, timeout, timed, future, never, signal, algebra, external, disposed, superseded, combined, triggered, cause, causes, duration, message, label, exception, event, state, capability, focus, update, contramap, scoped, fn, sibling, lift, both, then, flat, map, tap, local, disposer, unregister, shadow, periodic, observers, specifiable, attach, own, verifier, verification, probe, probes, finite, direct, pbt, extra, mid, flight, burst, unrolls, stuttering, abstract, confirm, allow, binding, config, generated, stress, values, current, notification, poll, waiters, coordination, drop, lane, lanes, plan, reboot, resync, settled, starting, succeeded, supervised, supervisor, self, loops, abort, aborted, absorbing, acquired, behavior, cleanup, continue, deps, dispatch, dispatched, dropped, ensure, exclusion, holders, ids, mutual, recover, released, replaced, tail, arm, coalesce, pulse, shot, unhandled, unstarted, conservation]
     definition: >-
       A pure-Dart contract-first state machine (`StateMachine`, `CommandStateMachine`, `StateEmitter`,
       `SeededStateEmitter`, `StateSelector`, `MutableStateSource`, `SupervisorPlan`,
@@ -28,6 +28,9 @@ nodes:
       - type: file
         path: packages/dangular_state_machine/lib/src/machine/command_state_machine.dart
         symbol: CommandStateMachine
+      - type: file
+        path: packages/dangular_state_machine/lib/src/machine/contract.dart
+        symbol: UnstartedEventReason
       - type: file
         path: packages/dangular_state_machine/lib/src/supervisor/contract.dart
         symbol: SupervisorPlan
@@ -55,6 +58,18 @@ nodes:
       - type: file
         path: packages/dangular_state_machine/lib/src/testing/coordination_temporal_observer.dart
         symbol: CoordinationTemporalObserver
+      - type: file
+        path: packages/dangular_state_machine/lib/src/temporal/coordination_spec.dart
+        symbol: CoordinationEventDispatched
+      - type: file
+        path: packages/dangular_state_machine/lib/src/temporal/coordination_spec.dart
+        symbol: CoordinationEventStarted
+      - type: file
+        path: packages/dangular_state_machine/lib/src/temporal/coordination_spec.dart
+        symbol: CoordinationEventUnstartedSettled
+      - type: file
+        path: packages/dangular_state_machine/lib/src/temporal/coordination_spec.dart
+        symbol: CoordinationMachineDisposed
       - type: file
         path: packages/dangular_state_machine/lib/src/command/contract.dart
         symbol: Command

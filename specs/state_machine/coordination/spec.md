@@ -354,20 +354,24 @@ Future<PlanOutcome> runPlan(
 
 ```dart
 /// Contract-only trace model exported by `dangular_state_machine/temporal.dart`.
-sealed class CoordinationTraceEvent { ... } // runWaiting, laneAcquired, runStarted, runAfterCompleted, ensureStarted, ensureCompleted, laneReleased, planStepStarted, recoverStarted, planAborted
+sealed class CoordinationTraceEvent { ... } // runWaiting, laneAcquired, runStarted, runAfterCompleted, ensureStarted, ensureCompleted, laneReleased, planStepStarted, recoverStarted, planAborted, eventDispatched, eventStarted, eventUnstartedSettled, machineDisposed
 final class CoordinationTraceState { ... }
 
 TemporalSpec<CoordinationTraceState, Never, CoordinationTraceEvent, Never, Never>
-buildCoordinationTemporalSpec(CommandStateMachine<dynamic, dynamic> machine);
+buildCoordinationTemporalSpec(
+  StateMachine<dynamic, dynamic> machine, {
+  bool includeLiveness = false,
+});
 ```
 
-- `CoordinationTemporalObserver.attach(machine)` attaches a monitor built from `buildCoordinationTemporalSpec(machine)` and verifies six safety properties inside `TemporalTestZone` (unifying with `fp_di`, `fp_signal`, and domain observers):
+- `CoordinationTemporalObserver.attach(machine)` attaches a monitor built from `buildCoordinationTemporalSpec(machine)` and verifies seven safety properties inside `TemporalTestZone` (unifying with `fp_di`, `fp_signal`, and domain observers), plus two `leadsTo` liveness obligations when `includeLiveness` is `true` (`lane_releases` with `allowDispose: true` and `ensure_completes` with `allowDispose: false`):
   - **Lane Mutual Exclusion**: for every declared `ExecutionLane`, at most one non-ancestor run chain holds that lane at any trace step.
   - **After-Barrier Ordering**: when command B depends on active handle H via `afterLanes` or `afterGroups`, B's `runStarted` never precedes H's `runAfterCompleted`.
   - **Cleanup-Before-Start (`cancelAndAwaitGroups`)**: when command B replaces active run A in a `cancelAndAwaitGroups` target group, B never records `runStarted` before A records `runAfterCompleted` and any active `CommandPlan` invokes `awaitEffect.onCancel`.
   - **Plan Tail Safety**: once a `CommandPlan` run records `planAborted` (`cancelled`, `failed`, or `PlanDropBehavior.abort`), no trailing sequential `planStepStarted` (`dispatch`, `when`, `branch`, `guard`, or `awaitEffect`) from that run ID ever occurs.
   - **Absorbing Cancellation**: no `recoverStarted` fallback executes after a `CommandPlan` run transitions to `cancelled`.
   - **Ensure Before Replacement**: for `cancelAndAwaitGroups`, no replacement command records `runStarted` while a cancelled plan's `ensureStarted` cleanup has not emitted `ensureCompleted`.
+  - **Event Conservation (`event_conservation`)**: every dispatched event (`eventDispatched`) has a unique ID, transitions to `eventStarted` or `eventUnstartedSettled` exclusively and at most once, and leaves `pendingDispatchedEvents.isEmpty` when `machineDisposed` fires at teardown.
 
 ## Runtime Behavior
 

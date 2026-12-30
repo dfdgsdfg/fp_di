@@ -274,6 +274,120 @@ void main() {
       });
     }
   });
+
+  group('Unstarted event conservation law PBT', () {
+    for (var trial = 0; trial < 60; trial++) {
+      final seed = 0xb4000 + trial;
+      test('conservation seed=$seed trial=$trial', () async {
+        final random = Random(seed);
+        final group = CancelGroup('cons_$trial');
+        final lane = ExecutionLane('cons_lane_$trial');
+        final parent = CancelSource();
+        final startedIds = <int>{};
+        final unstartedIds = <int>[];
+        final orderingViolations = <String>[];
+        final machine = _ConservationMachine(
+          group: group,
+          lane: lane,
+          parentToken: parent.token,
+          onStarted: startedIds.add,
+          onUnstarted: (event, reason) {
+            if (event.completer.isCompleted) {
+              orderingViolations.add('completed-before-hook:${event.id}');
+            }
+            unstartedIds.add(event.id);
+          },
+        );
+        await machine.init();
+        final dispatched = <_ConsWork>[];
+        final planChildIds = <int>{};
+        final futures = <Future<void>>[];
+        var nextId = 0;
+
+        _ConsWork makeWork(int kind) {
+          final id = nextId++;
+          final work = switch (kind) {
+            0 => _ConsInline(id),
+            1 => _ConsSeq(id),
+            2 => _ConsRestart(id),
+            3 => _ConsDrop(id),
+            4 => _ConsDebounce(id),
+            _ => _ConsBarrier(id),
+          };
+          dispatched.add(work);
+          return work;
+        }
+
+        try {
+          for (var step = 0; step < 24; step++) {
+            final op = random.nextInt(10);
+            if (op < 6) {
+              final work = makeWork(op);
+              futures.add(machine.addCompletable(work));
+              futures.add(work.completer.future);
+            } else if (op == 6) {
+              final planId = nextId++;
+              final child = makeWork(random.nextInt(6));
+              planChildIds.add(child.id);
+              final planWork = _ConsPlan(planId, child);
+              dispatched.add(planWork);
+              futures.add(machine.addCompletable(planWork));
+              futures.add(planWork.completer.future);
+            } else if (op == 7) {
+              machine.cancelGroup(group);
+            } else if (op == 8) {
+              final open = dispatched
+                  .where((w) => !w.gate.isCompleted)
+                  .toList();
+              if (open.isNotEmpty) {
+                open[random.nextInt(open.length)].gate.complete();
+              }
+            } else if (step > 16) {
+              parent.cancel(const ExternalCancelReason('pbt-cancel'));
+            }
+            if (random.nextInt(3) == 0) {
+              await Future<void>.delayed(Duration.zero);
+            }
+          }
+          for (final work in dispatched) {
+            if (!work.gate.isCompleted) work.gate.complete();
+          }
+          await machine.dispose();
+          await Future.wait(futures).timeout(_guard);
+
+          expect(orderingViolations, isEmpty);
+          expect(
+            unstartedIds.length,
+            unstartedIds.toSet().length,
+            reason: 'duplicate onUnstartedEventSettled call',
+          );
+          final unstartedSet = unstartedIds.toSet();
+          final overlap = startedIds.intersection(unstartedSet);
+          expect(overlap, isEmpty, reason: 'started and unstarted overlapped');
+          final expectedIds = <int>{
+            for (final work in dispatched)
+              if (!planChildIds.contains(work.id)) work.id,
+          };
+          // A plan child may legitimately be unreached if the outer plan
+          // cancelled before entering CommandPlan.dispatch.
+          final observedIds = {...startedIds, ...unstartedSet};
+          expect(observedIds.containsAll(expectedIds), isTrue);
+          expect(
+            dispatched.every(
+              (w) => w.completer.isCompleted || planChildIds.contains(w.id),
+            ),
+            isTrue,
+          );
+        } finally {
+          for (final work in dispatched) {
+            if (!work.gate.isCompleted) work.gate.complete();
+          }
+          await machine.dispose();
+          parent.dispose();
+        }
+      });
+    }
+  });
 }
 
 abstract class _ExtWork with CompletableEventMixin {
@@ -427,5 +541,132 @@ final class _ExtendedMachine extends CommandStateMachine<int, _ExtWork> {
       ),
     );
     on(const _ExtCmd<_BoolAfterWork>(policy: EventPolicy.sequential()));
+  }
+}
+
+abstract class _ConsWork with CompletableEventMixin {
+  _ConsWork(this.id);
+  final int id;
+  final gate = Completer<void>();
+}
+
+final class _ConsInline extends _ConsWork {
+  _ConsInline(super.id);
+}
+
+final class _ConsSeq extends _ConsWork {
+  _ConsSeq(super.id);
+}
+
+final class _ConsRestart extends _ConsWork {
+  _ConsRestart(super.id);
+}
+
+final class _ConsDrop extends _ConsWork {
+  _ConsDrop(super.id);
+}
+
+final class _ConsDebounce extends _ConsWork {
+  _ConsDebounce(super.id);
+}
+
+final class _ConsBarrier extends _ConsWork {
+  _ConsBarrier(super.id);
+}
+
+final class _ConsPlan extends _ConsWork {
+  _ConsPlan(super.id, this.child);
+  final _ConsWork child;
+}
+
+final class _ConsCmd<Ev extends _ConsWork> extends Command<int, Ev> {
+  const _ConsCmd(
+    this.eventType, {
+    required this.onStarted,
+    this.policy = const EventPolicy.concurrent(),
+  });
+
+  @override
+  final Type eventType;
+  @override
+  final EventPolicy policy;
+  final void Function(int id) onStarted;
+
+  @override
+  CommandContext<int, Ev> bindContext(CommandContext<dynamic, dynamic> source) {
+    final bound = super.bindContext(source);
+    onStarted(bound.event.id);
+    return bound;
+  }
+
+  @override
+  FutureOr<void> execute(CommandContext<int, Ev> context) async {
+    await context.event.gate.future;
+    if (!context.cancelToken.isCancelled) {
+      context.emit(context.event.id);
+    }
+  }
+}
+
+final class _ConservationMachine extends CommandStateMachine<int, _ConsWork> {
+  _ConservationMachine({
+    required CancelGroup group,
+    required ExecutionLane lane,
+    required CancelToken parentToken,
+    required this.onStarted,
+    required this.onUnstarted,
+  }) : super(initialState: -1, parentCancelToken: parentToken) {
+    on(_ConsCmd<_ConsInline>(_ConsInline, onStarted: onStarted));
+    on(
+      _ConsCmd<_ConsSeq>(
+        _ConsSeq,
+        policy: const EventPolicy.sequential(),
+        onStarted: onStarted,
+      ),
+      coordination: CommandCoordination.onLane(lane),
+      cancelGroups: [group],
+    );
+    on(
+      _ConsCmd<_ConsRestart>(
+        _ConsRestart,
+        policy: const EventPolicy.restartable(),
+        onStarted: onStarted,
+      ),
+      cancelGroups: [group],
+    );
+    on(
+      _ConsCmd<_ConsDrop>(
+        _ConsDrop,
+        policy: const EventPolicy.droppable(),
+        onStarted: onStarted,
+      ),
+    );
+    on(
+      _ConsCmd<_ConsDebounce>(
+        _ConsDebounce,
+        policy: const EventPolicy.debounceRestartable(
+          Duration(milliseconds: 2),
+        ),
+        onStarted: onStarted,
+      ),
+      cancelGroups: [group],
+    );
+    on(
+      _ConsCmd<_ConsBarrier>(_ConsBarrier, onStarted: onStarted),
+      coordination: CommandCoordination.afterLanes([lane]),
+      cancelGroups: [group],
+    );
+    onPlan<_ConsPlan>((plan) {
+      onStarted(plan.id);
+      return CommandPlan.dispatch(plan.child);
+    }, cancelGroups: [group]);
+  }
+
+  final void Function(int id) onStarted;
+  final void Function(_ConsWork event, UnstartedEventReason reason) onUnstarted;
+
+  @override
+  void onUnstartedEventSettled(_ConsWork event, UnstartedEventReason reason) {
+    onUnstarted(event, reason);
   }
 }

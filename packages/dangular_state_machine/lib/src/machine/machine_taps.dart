@@ -24,6 +24,10 @@ final class CoordinationTap {
     this.onPlanStepStarted,
     this.onRecoverStarted,
     this.onPlanAborted,
+    this.onEventDispatched,
+    this.onEventStarted,
+    this.onEventUnstartedSettled,
+    this.onMachineDisposed,
   });
 
   /// Invoked when a run enters `WaitingBarriers`.
@@ -72,6 +76,21 @@ final class CoordinationTap {
 
   /// Invoked when a `CommandPlan` aborts with a non-completed outcome.
   final void Function(int runId, String outcome)? onPlanAborted;
+
+  /// Invoked when an event is dispatched into the machine or a plan dispatch
+  /// step.
+  final void Function(int dispatchId, Object? event)? onEventDispatched;
+
+  /// Invoked when a dispatched event enters command or plan execution.
+  final void Function(int dispatchId)? onEventStarted;
+
+  /// Invoked immediately before `onUnstartedEventSettled` runs for a
+  /// dispatched event.
+  final void Function(int dispatchId, UnstartedEventReason reason)?
+  onEventUnstartedSettled;
+
+  /// Invoked when the state machine completes disposal teardown.
+  final void Function()? onMachineDisposed;
 }
 
 /// Package-internal hook attaching coordination trace taps to [machine] for
@@ -228,6 +247,49 @@ void _tapPlanAborted(
   if (taps == null || taps.isEmpty) return;
   for (final tap in List<CoordinationTap>.of(taps)) {
     tap.onPlanAborted?.call(runId, outcome);
+  }
+}
+
+void _tapEventDispatched(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int dispatchId,
+  Object? event,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onEventDispatched?.call(dispatchId, event);
+  }
+}
+
+void _tapEventStarted(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int dispatchId,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onEventStarted?.call(dispatchId);
+  }
+}
+
+void _tapEventUnstartedSettled(
+  CommandStateMachine<dynamic, dynamic> machine,
+  int dispatchId,
+  UnstartedEventReason reason,
+) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onEventUnstartedSettled?.call(dispatchId, reason);
+  }
+}
+
+void _tapMachineDisposed(CommandStateMachine<dynamic, dynamic> machine) {
+  final taps = machine._coordinationTaps;
+  if (taps == null || taps.isEmpty) return;
+  for (final tap in List<CoordinationTap>.of(taps)) {
+    tap.onMachineDisposed?.call();
   }
 }
 

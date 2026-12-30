@@ -156,6 +156,41 @@ final class CoordinationPlanAborted extends CoordinationTraceEvent {
   final String outcome;
 }
 
+/// Emitted when an event enters machine or plan dispatch tracking.
+final class CoordinationEventDispatched extends CoordinationTraceEvent {
+  /// Creates a [CoordinationEventDispatched] event.
+  const CoordinationEventDispatched({required int runId, required this.event})
+    : super(runId);
+
+  /// Originally dispatched event payload.
+  final Object? event;
+}
+
+/// Emitted when a dispatched event enters command or plan execution.
+final class CoordinationEventStarted extends CoordinationTraceEvent {
+  /// Creates a [CoordinationEventStarted] event.
+  const CoordinationEventStarted({required int runId}) : super(runId);
+}
+
+/// Emitted when a dispatched event settles without starting execution.
+final class CoordinationEventUnstartedSettled extends CoordinationTraceEvent {
+  /// Creates a [CoordinationEventUnstartedSettled] event.
+  const CoordinationEventUnstartedSettled({
+    required int runId,
+    required this.reason,
+  }) : super(runId);
+
+  /// Classification of why the event settled before starting execution.
+  final UnstartedEventReason reason;
+}
+
+/// Emitted when the host state machine finishes disposal teardown so
+/// `event_conservation` can assert no dispatched event leaked unsettled.
+final class CoordinationMachineDisposed extends CoordinationTraceEvent {
+  /// Creates a [CoordinationMachineDisposed] event.
+  const CoordinationMachineDisposed() : super(0);
+}
+
 /// Immutable state folded from [CoordinationTraceEvent] values for temporal
 /// invariant checking.
 final class CoordinationTraceState {
@@ -173,6 +208,10 @@ final class CoordinationTraceState {
     this.planTailSafetyViolated = false,
     this.absorbingCancellationViolated = false,
     this.ensureBeforeReplacementViolated = false,
+    this.pendingDispatchedEvents = const <int>{},
+    this.startedDispatchedEvents = const <int>{},
+    this.unstartedSettledEvents = const <int>{},
+    this.eventConservationViolated = false,
   });
 
   /// Empty initial coordination trace state.
@@ -214,6 +253,19 @@ final class CoordinationTraceState {
 
   /// Whether a replacement started while a target's `ensure` remained active.
   final bool ensureBeforeReplacementViolated;
+
+  /// Dispatched event IDs that have neither started nor settled unstarted yet.
+  final Set<int> pendingDispatchedEvents;
+
+  /// Dispatched event IDs that entered command or plan execution.
+  final Set<int> startedDispatchedEvents;
+
+  /// Dispatched event IDs that settled without starting execution.
+  final Set<int> unstartedSettledEvents;
+
+  /// Whether a dispatched event overlapped started/unstarted states or fired
+  /// duplicate dispatch/start/unstarted transitions.
+  final bool eventConservationViolated;
 
   /// Returns the next immutable [CoordinationTraceState] after applying
   /// [event].
@@ -329,6 +381,55 @@ final class CoordinationTraceState {
           abortedOutcomes: Map<int, String>.unmodifiable(nextAborted),
           cancelledRuns: nextCancelled,
         );
+
+      case CoordinationEventDispatched(:final runId):
+        final duplicate =
+            pendingDispatchedEvents.contains(runId) ||
+            startedDispatchedEvents.contains(runId) ||
+            unstartedSettledEvents.contains(runId);
+        final nextPending = Set<int>.of(pendingDispatchedEvents)..add(runId);
+        return _copy(
+          pendingDispatchedEvents: Set<int>.unmodifiable(nextPending),
+          eventConservationViolated: eventConservationViolated || duplicate,
+        );
+
+      case CoordinationEventStarted(:final runId):
+        final violated =
+            unstartedSettledEvents.contains(runId) ||
+            startedDispatchedEvents.contains(runId);
+        final nextPending = pendingDispatchedEvents.contains(runId)
+            ? Set<int>.unmodifiable(
+                Set<int>.of(pendingDispatchedEvents)..remove(runId),
+              )
+            : pendingDispatchedEvents;
+        final nextStarted = Set<int>.of(startedDispatchedEvents)..add(runId);
+        return _copy(
+          pendingDispatchedEvents: nextPending,
+          startedDispatchedEvents: Set<int>.unmodifiable(nextStarted),
+          eventConservationViolated: eventConservationViolated || violated,
+        );
+
+      case CoordinationEventUnstartedSettled(:final runId):
+        final violated =
+            startedDispatchedEvents.contains(runId) ||
+            unstartedSettledEvents.contains(runId);
+        final nextPending = pendingDispatchedEvents.contains(runId)
+            ? Set<int>.unmodifiable(
+                Set<int>.of(pendingDispatchedEvents)..remove(runId),
+              )
+            : pendingDispatchedEvents;
+        final nextUnstarted = Set<int>.of(unstartedSettledEvents)..add(runId);
+        return _copy(
+          pendingDispatchedEvents: nextPending,
+          unstartedSettledEvents: Set<int>.unmodifiable(nextUnstarted),
+          eventConservationViolated: eventConservationViolated || violated,
+        );
+
+      case CoordinationMachineDisposed():
+        return _copy(
+          eventConservationViolated:
+              eventConservationViolated || pendingDispatchedEvents.isNotEmpty,
+        );
     }
   }
 
@@ -345,6 +446,10 @@ final class CoordinationTraceState {
     bool? planTailSafetyViolated,
     bool? absorbingCancellationViolated,
     bool? ensureBeforeReplacementViolated,
+    Set<int>? pendingDispatchedEvents,
+    Set<int>? startedDispatchedEvents,
+    Set<int>? unstartedSettledEvents,
+    bool? eventConservationViolated,
   }) => CoordinationTraceState(
     laneHolders: laneHolders ?? this.laneHolders,
     pendingBarrierDeps: pendingBarrierDeps ?? this.pendingBarrierDeps,
@@ -363,6 +468,14 @@ final class CoordinationTraceState {
         absorbingCancellationViolated ?? this.absorbingCancellationViolated,
     ensureBeforeReplacementViolated:
         ensureBeforeReplacementViolated ?? this.ensureBeforeReplacementViolated,
+    pendingDispatchedEvents:
+        pendingDispatchedEvents ?? this.pendingDispatchedEvents,
+    startedDispatchedEvents:
+        startedDispatchedEvents ?? this.startedDispatchedEvents,
+    unstartedSettledEvents:
+        unstartedSettledEvents ?? this.unstartedSettledEvents,
+    eventConservationViolated:
+        eventConservationViolated ?? this.eventConservationViolated,
   );
 }
 
@@ -376,7 +489,7 @@ typedef CoordinationTemporalSnapshot =
       Never
     >;
 
-/// Pure contract-only [TemporalSpec] verifying the six coordination safety
+/// Pure contract-only [TemporalSpec] verifying the seven coordination safety
 /// invariants for [machine].
 ///
 /// When [includeLiveness] is `true`, adds `lane_releases`
@@ -424,6 +537,11 @@ buildCoordinationTemporalSpec(
       'ensure_before_replacement',
       holds: (CoordinationTemporalSnapshot s) =>
           !s.hasState || !s.state!.ensureBeforeReplacementViolated,
+    ),
+    TemporalSpec.invariant(
+      'event_conservation',
+      holds: (CoordinationTemporalSnapshot s) =>
+          !s.hasState || !s.state!.eventConservationViolated,
     ),
     if (includeLiveness) ...[
       TemporalSpec.leadsTo(
