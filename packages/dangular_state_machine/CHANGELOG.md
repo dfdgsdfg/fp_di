@@ -9,6 +9,9 @@
 - Added the eighth coordination safety invariant `lane_queue_non_preemption`
   (`CoordinationLaneQueueReplaced`) to `buildCoordinationTemporalSpec` and
   `CoordinationTemporalObserver`.
+- Fixed synchronous `dispose()` inside `StateMachineObserver.onEvent` (or
+  event-routing hooks) so unstarted events settle at most once and debounced
+  commands never arm timers after disposal.
 
 ## 0.2.0
 

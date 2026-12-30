@@ -1358,6 +1358,65 @@ void main() {
       expect(reentrantEvictCount, greaterThan(0));
     });
   });
+
+  group('dispose-during-onEvent regression', () {
+    test(
+      'normal command settles unstarted once with zero coordination violations',
+      () async {
+        final machine = _OnEventDisposeMachine();
+        await machine.init();
+        final coordViolations = <TemporalViolation>[];
+        final coord = CoordinationTemporalObserver.attach(
+          machine,
+          includeLiveness: true,
+          onTemporalViolation: (v, _) => coordViolations.add(v),
+        );
+        final obs = _OnEventDisposeObserver(machine);
+        machine.registerObserver(obs);
+
+        final future = machine.addCompletable(const _OnEventDisposeEv());
+        await future.timeout(const Duration(seconds: 1));
+        await (obs.pendingDispose ?? Future<void>.value()).timeout(
+          const Duration(seconds: 1),
+        );
+
+        expect(machine.unstartedReasons, hasLength(1));
+        expect(machine.commandExecuted, isFalse);
+        expect(coordViolations, isEmpty);
+        coord.dispose();
+      },
+    );
+
+    test(
+      'debounced command settles unstarted once and never fires after dispose',
+      () async {
+        final machine = _OnEventDisposeMachine();
+        await machine.init();
+        final coordViolations = <TemporalViolation>[];
+        final coord = CoordinationTemporalObserver.attach(
+          machine,
+          includeLiveness: true,
+          onTemporalViolation: (v, _) => coordViolations.add(v),
+        );
+        final obs = _OnEventDisposeObserver(machine);
+        machine.registerObserver(obs);
+
+        final future = machine.addCompletable(
+          const _OnEventDisposeDebouncedEv(),
+        );
+        await future.timeout(const Duration(seconds: 1));
+        await (obs.pendingDispose ?? Future<void>.value()).timeout(
+          const Duration(seconds: 1),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+
+        expect(machine.unstartedReasons, hasLength(1));
+        expect(machine.commandExecuted, isFalse);
+        expect(coordViolations, isEmpty);
+        coord.dispose();
+      },
+    );
+  });
 }
 
 final class _AdversarialOracle {
@@ -2546,5 +2605,72 @@ final class _LaneQueuePbtHarness {
       src.dispose();
     }
     observer.dispose();
+  }
+}
+
+final class _OnEventDisposeEv {
+  const _OnEventDisposeEv();
+}
+
+final class _OnEventDisposeDebouncedEv {
+  const _OnEventDisposeDebouncedEv();
+}
+
+final class _OnEventDisposeCmd extends Command<int, _OnEventDisposeEv> {
+  const _OnEventDisposeCmd(this.onExecute);
+  final VoidCallback onExecute;
+
+  @override
+  Type get eventType => _OnEventDisposeEv;
+
+  @override
+  void execute(CommandContext<int, _OnEventDisposeEv> context) {
+    onExecute();
+    context.emit(context.currentState + 1);
+  }
+}
+
+final class _OnEventDisposeDebouncedCmd
+    extends Command<int, _OnEventDisposeDebouncedEv> {
+  const _OnEventDisposeDebouncedCmd(this.onExecute);
+  final VoidCallback onExecute;
+
+  @override
+  CommandPolicy get policy =>
+      const CommandPolicy.debounceRestartable(Duration(milliseconds: 5));
+
+  @override
+  Type get eventType => _OnEventDisposeDebouncedEv;
+
+  @override
+  void execute(CommandContext<int, _OnEventDisposeDebouncedEv> context) {
+    onExecute();
+    context.emit(context.currentState + 1);
+  }
+}
+
+final class _OnEventDisposeMachine extends CommandStateMachine<int, Object> {
+  _OnEventDisposeMachine() : super(initialState: 0) {
+    on(_OnEventDisposeCmd(() => commandExecuted = true));
+    on(_OnEventDisposeDebouncedCmd(() => commandExecuted = true));
+  }
+
+  final unstartedReasons = <UnstartedEventReason>[];
+  bool commandExecuted = false;
+
+  @override
+  void onUnstartedEventSettled(Object event, UnstartedEventReason reason) {
+    unstartedReasons.add(reason);
+  }
+}
+
+final class _OnEventDisposeObserver extends StateMachineObserver {
+  _OnEventDisposeObserver(this._machine);
+  final _OnEventDisposeMachine _machine;
+  Future<void>? pendingDispose;
+
+  @override
+  void onEvent(StateMachine<dynamic, dynamic> sm, Object event) {
+    pendingDispose ??= Future<void>.sync(_machine.dispose);
   }
 }

@@ -77,10 +77,14 @@ final class _CommandSlot<S, E> {
     );
     final duration = debounce;
     if (duration != null) {
-      if (externalCancelToken?.isCancelled ?? false) {
+      if (!machine._canAcceptWork ||
+          (externalCancelToken?.isCancelled ?? false)) {
+        final reason = !machine._canAcceptWork
+            ? UnstartedEventReason.inactive
+            : UnstartedEventReason.cancelled;
         job.wasCancelled = true;
         job.planOutcome = PlanOutcome.cancelled;
-        job.notifyUnstartedOnce(machine, UnstartedEventReason.cancelled);
+        job.notifyUnstartedOnce(machine, reason);
         job.settleCaller();
         job.markRunSettled();
         return true;

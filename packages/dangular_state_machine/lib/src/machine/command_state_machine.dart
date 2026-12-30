@@ -609,6 +609,11 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
           _notify(() => observer.onEvent(this, scheduled as Object));
         }
       }
+      if (!_canAcceptWork || settlement.isComplete) {
+        notifyUnstartedOnce(UnstartedEventReason.cancelled);
+        finish();
+        return null;
+      }
       final unwrapped = unwrapOnce(scheduled);
       final resolved = _resolveRunner(scheduled, unwrapped);
       if (resolved == null) {
@@ -622,6 +627,11 @@ abstract class CommandStateMachine<S, E> implements StateMachine<S, E> {
       }
       final (slot, matchedEvent) = resolved;
       final queueBehavior = _safeLaneQueueBehavior(scheduled);
+      if (!_canAcceptWork || settlement.isComplete) {
+        notifyUnstartedOnce(UnstartedEventReason.cancelled);
+        finish();
+        return null;
+      }
       final bool settled;
       try {
         handedOff = true;
