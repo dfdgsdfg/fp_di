@@ -11,8 +11,8 @@ environment:
 
 dependencies:
   dangular_fp_di: ^0.1.0
-  dangular_overlay: ^0.1.0
-  dangular_router: ^0.1.0
+  dangular_overlay: ^0.2.0
+  dangular_router: ^0.2.0
   dangular_state_machine: ^0.2.0
   dangular_view_model: ^0.1.0
   flutter:

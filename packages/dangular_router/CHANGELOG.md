@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- **Breaking:** Upgrade `dangular_state_machine` dependency to `^0.2.0`
+  (`CommandPolicy`, `CommandLane`, `DispatchPolicy`, `onUnstartedEventSettled`).
+- Add shared `commandLane` to `RouterStateMachine` so built-in navigation
+  commands, constructor `extraCommands`, `onPlan`, and `runPlan` coordinate on
+  one FIFO `CommandLane`.
+- Support first-class OOP subclass overriding of built-in router commands via
+  `on`, `onDelegated`, and `onPlan` (with deferred default registration in
+  `init()`), `applyDefaultRouterEvent`, `applyResolvedRoutes`, `stateEmitter`,
+  `selectorOverrides`, and automatic `NavigationRouter` capability registration.
+
 ## 0.1.1
 
 - Handle errored `TransitionRoute.completed` futures in `RouteExitTracker`

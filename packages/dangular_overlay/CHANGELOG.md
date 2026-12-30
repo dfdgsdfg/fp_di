@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0
+
+- **Breaking:** Upgrade dependencies to `dangular_state_machine: ^0.2.0`
+  (`CommandPolicy`, `CommandLane`, `DispatchPolicy`, `onUnstartedEventSettled`)
+  and `dangular_router: ^0.2.0`.
+- Add shared `commandLane` to `OverlayNavigatorStateMachine` and
+  `PageOverlayStateMachine` so built-in commands, constructor `extraCommands`,
+  `onPlan`, and `runPlan` serialize FIFO without interleaving.
+- Support first-class OOP subclass overriding via `on`, `onDelegated`, and
+  `onPlan` (with deferred default registration in `init()`),
+  `applyDefaultOverlayEvent`, `applyDefaultPageOverlayEvent`,
+  `CommandStateMachine` constructor parity (`parentCancelToken`, `stateEmitter`,
+  `selectorOverrides`, `stateMachineObservers`/`observers`), and automatic
+  `OverlayNavigator` / `PageOverlayTarget` capability registration.
+- Add `OverlayObserverNotifier` capability and `@protected` observer helpers
+  (`notifyDidPush`, `notifyDidReplace`, `notifyDidPop`, `navigatorObservers`)
+  so overriding and custom commands emit `OverlayNavigatorObserver` callbacks.
+- Settle unstarted dropped/cancelled/inactive `PushOverlayEvent`,
+  `SetStackOverlayEvent`, and `PushPageOverlayEvent` route futures via
+  `@mustCallSuper onUnstartedEventSettled`.
+
 ## 0.1.0
 
 - Initial public release of `dangular_overlay` over `dangular_router: ^0.1.0`,
