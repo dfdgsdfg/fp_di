@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.1
+
+- Upgrade `dangular_state_machine` dependency to `^0.2.1` and unify
+  `RouterStateMachine` onto a single `commandLane` using `eventCancelToken`
+  and `laneQueueBehavior` (removing the separate `_queue` / `scheduleEvent`
+  dual queue).
+- Add declarative `PageRetention` value object (`none`, `onPath`,
+  `acrossScope`, `always`, `copyWith`, `merge`, `|`),
+  `NavigationRoute.pageRetention`, and `RouterState.pageKeyIdentityAt` so
+  routes control Flutter `Page.canUpdate` state preservation across path
+  updates and scope switches while keeping `RouterState.pageIdentityAt` cache
+  invalidation and `PopRouterEvent.forPage` scope isolation invariant.
+
 ## 0.2.0
 
 - **Breaking:** Upgrade `dangular_state_machine` dependency to `^0.2.0`

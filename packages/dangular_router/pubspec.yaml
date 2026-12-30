@@ -1,6 +1,6 @@
 name: dangular_router
 description: Event-queued state-machine Flutter RouterDelegate built on fp_path and dangular_state_machine with Parse -> Resolve -> Apply, session detach, exit tracking, and stray modal detection.
-version: 0.2.0
+version: 0.2.1
 repository: https://github.com/dfdgsdfg/fp_di/tree/main/packages/dangular_router
 issue_tracker: https://github.com/dfdgsdfg/fp_di/issues
 topics:

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- Upgrade dependencies to `dangular_state_machine: ^0.2.1` and
+  `dangular_router: ^0.2.1`.
+- Add `CancelGuardedOverlayEvent` and `CancelGuardedPageOverlayEvent`,
+  override `eventCancelToken` and multi-layer `unwrapEvent` on
+  `OverlayNavigatorStateMachine` and `PageOverlayStateMachine`, drop
+  pre-cancelled guarded events in `OverlayNavigatorProxy`, and guard
+  `OverlayPlanSteps.show` dispatches with `context.cancelToken`.
+
 ## 0.2.0
 
 - **Breaking:** Upgrade dependencies to `dangular_state_machine: ^0.2.0`
